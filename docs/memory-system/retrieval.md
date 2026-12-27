@@ -765,6 +765,24 @@ without establishing a complete count.
 
 ### Evidence sufficient for a direct answer
 
+Search status describes the records found. Coverage describes what was
+searched. Only a requested live check has a freshness verdict. A source
+response can be fresh even when it says nothing about the requested detail.
+The top-level `fact_limit` describes the independent limit on a direct
+assertion. It cannot replace a coverage failure or trigger a live lookup
+solely because a local semantic review is absent.
+
+For an open historical question without a bound review, word overlap is a
+retrieval signal. It cannot certify or reject the answer. A released original
+can reach the model with `answerability=unreviewed`. The host cannot assert
+a direct answer from that state. The answering model checks the visible
+subject, relationship, time and corrections in the normal turn. It can use a
+supported detail for the requested task. Missing or conflicting details must
+remain unresolved. Clipped or omitted originals never carry this invitation
+to act. A prior instruction is evidence of what was said and grants no new
+permission. Explicit identity restrictions, reviewed refusals, latest values,
+counts, coverage and source checks keep their own requirements.
+
 A candidate may be useful context while its subject or requested attribute is
 unconfirmed. For supported questions (including object location and music
 credits), check the subject and detail together in the released evidence.

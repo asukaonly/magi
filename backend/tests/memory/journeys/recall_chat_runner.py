@@ -87,6 +87,7 @@ def _observe(result: ToolResult, by_id: dict[str, str]) -> dict[str, Any]:
         "answerability": recall.get("answerability"),
         "fact_guidance": (recall.get("answering_hints") or {}).get("fact_guidance"),
         "summary": recall.get("summary"), "answering_hints": recall.get("answering_hints"),
+        "fact_limit": recall.get("fact_limit"),
         "reason": (recall.get("coverage") or {}).get("reason"),
         "grounding_filter": trace.get("grounding_filter"), "fact_verification": trace.get("fact_verification"),
     }

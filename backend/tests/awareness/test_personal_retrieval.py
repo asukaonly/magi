@@ -545,7 +545,7 @@ async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_p
         recall = result["recall"]
         assert recall["answerability"] == expected, (statement, recall)
         if expected == "partial":
-            assert recall["coverage"]["reason"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+            assert recall["fact_limit"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
             assert recall["insufficient_evidence"]
             assert not recall["answering_hints"]["prefer_direct_findings"]
             assert statement not in recall["summary"]

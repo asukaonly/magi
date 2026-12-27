@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
 from .fact_guidance import review_question
-from .answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
+from .answer_support import FactLimit, fact_limit
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .context_scope.models import normalize_context_resolution_signals
@@ -66,7 +66,7 @@ def project_historical_recall(
 
     rejection = None
     if not (normalized_request.read_event_id or parts.structured_results or normalized_request.include_conversation):
-        rejection = unsupported_fact(
+        rejection = fact_limit(
             review_question(normalized_request, normalized_payload.trace) or normalized_request.query,
             normalized_payload.trace, parts.findings,
             events=normalized_payload.l1_events, order=True,
@@ -120,19 +120,10 @@ def project_historical_recall(
             "booked, scheduled as reminders or completed."
         )
     if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
-        rejection = "unconfirmed_fact_subject"
+        rejection = FactLimit.SUBJECT
     if rejection and not incomplete:
         incomplete = True
-        summary = "检索到相关原始记录，但无法确认这些记录指向问题中提到的对象。"
-        if rejection == "conditional_fact_support":
-            summary = CONDITIONAL_GUIDANCE
-        elif rejection == "unconfirmed_fact_attribute":
-            summary = "The records do not establish the requested detail."
-        coverage.update(kind="partial", can_claim_total=False, reason=rejection)
-        hints.update(
-            prefer_direct_findings=False, can_claim_total=False,
-            must_not_claim_absence=True, subject_evidence_unconfirmed=True,
-        )
+        summary = rejection.project(hints)
 
     return HistoricalRecallPayload(
         status=status,
@@ -142,6 +133,7 @@ def project_historical_recall(
         entity_refs=parts.entity_refs,
         asset_refs=parts.asset_refs,
         insufficient_evidence=status == "not_found" or incomplete,
+        fact_limit=rejection.value if rejection else None,
         answering_hints=hints,
         provenance=_provenance(normalized_payload, parts.findings, parts.source_layers),
         coverage=coverage,

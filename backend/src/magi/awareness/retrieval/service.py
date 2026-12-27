@@ -14,7 +14,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
 from ...memory.fact_guidance import page_guidance, review_question
-from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
+from ...memory.answer_support import FactLimit, fact_limit
 from ...memory.use_context import current_use
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -307,7 +307,12 @@ class PersonalRetrievalService:
                     and not event_metadata(event).get("source_connection_id")
                 )
             local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
-        needs_source = bool(scope.object_id or scope.thread_id) or retrieval_policy == "verify_source" or current or (exhaustive and not local_exhaustive) or not local_answer
+        # A missing semantic review is not a reason to contact an external provider.
+        pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
+        needs_source = (
+            bool(scope.object_id or scope.thread_id) or current or (exhaustive and not local_exhaustive)
+            or (not local_answer and (not pending_review or bool(scope.domain) or restricted))
+        )
         live: list[dict[str, Any]] = []
         if needs_source and retrieval_policy != "memory_only" and not request.read_event_id:
             if not selected:
@@ -402,7 +407,7 @@ class PersonalRetrievalService:
         question = review_question(local_request, payload.trace) or request.query
         check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
         if live and check_support and not latest_observation:
-            unsupported_fact(question, payload.trace, ranked, events=payload.l1_events, order=True)
+            fact_limit(question, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -424,9 +429,9 @@ class PersonalRetrievalService:
             unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
                 payload, evidence, recall.get("structured_results", []),
             )
-        rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
+        rejection = FactLimit.SUBJECT if unconfirmed_subject else None
         if not rejection and check_support:
-            rejection = unsupported_fact(
+            rejection = fact_limit(
                 question, payload.trace, evidence[:1] if latest_resolved else evidence,
                 events=payload.l1_events,
             )
@@ -439,7 +444,7 @@ class PersonalRetrievalService:
         if exhaustive:
             enough = total_allowed
         if any(report.get("discovery_complete") is False for report in reports):
-            enough = False
+            verified = enough = False
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
             enough = False
@@ -454,7 +459,8 @@ class PersonalRetrievalService:
             findings=merged[:100], status=recall["status"] if unresolved or not needs_source else ("found" if merged else "not_found"),
             answerability="sufficient" if enough else ("partial" if merged else "insufficient"),
             insufficient_evidence=not enough, source_checks=reports,
-            freshness={"requirement": "current" if current else "retained", "satisfied": enough},
+            fact_limit=rejection.value if rejection else None,
+            freshness={"requirement": "current", "satisfied": verified} if current else {"requirement": "retained"},
         )
         if needs_source:
             recall["coverage"] = {"kind": "exhaustive" if total_allowed else "partial",
@@ -502,13 +508,12 @@ class PersonalRetrievalService:
             )
             recall["answering_hints"]["prefer_direct_findings"] = enough
         if rejection:
-            recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
-            if rejection == "conditional_fact_support":
-                recall["summary"] = CONDITIONAL_GUIDANCE
-            elif rejection == "unconfirmed_fact_attribute":
-                recall["summary"] = "The records do not establish the requested detail."
-            recall["coverage"].update(kind="partial", reason=rejection)
-            recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)
+            recall["summary"] = rejection.project(recall["answering_hints"])
+            if (
+                rejection is FactLimit.UNREVIEWED and not (unresolved or current or exhaustive or latest_observation)
+                and not needs_source and not leads_only
+            ):
+                recall["answerability"] = "unreviewed"
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
 

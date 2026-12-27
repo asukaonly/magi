@@ -193,6 +193,7 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                     "id": qid, "group": group, "language": "en" if question[0].isascii() else "zh",
                     "ranks": ranks, "counts": probe.counts(), "found": found,
                     "support": {key: probe.support(ids[key]) for key in found},
+                    "fact_limit": recall.get("fact_limit"),
                     "reason": recall.get("coverage", {}).get("reason"),
                     "sufficient": recall["answerability"] == "sufficient", "elapsed_ms": round(elapsed, 2),
                 })

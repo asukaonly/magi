@@ -47,6 +47,12 @@ def _render_historical_recall(
     focused = len(findings) == 1 and (findings[0].get("kind") == "source_record" or findings[0].get("read"))
     text_budget = 16384 if focused else max_text_chars
     delivered = aggregate_by_statement(findings[:max_items])
+    if historical_recall.get("answerability") == "unreviewed" and (
+        not delivered or len(findings) > max_items
+        or ((historical_recall.get("delivery") or {}).get("omitted") or {}).get("findings")
+        or any(row.get("truncated") or len(row["statement"]) > text_budget for row in delivered)
+    ):
+        historical_recall = {**historical_recall, "answerability": "partial", "insufficient_evidence": True}
     guidance = delivered_fact_guidance(historical_recall, delivered, max_text_chars=text_budget)
     if guidance is not None:
         hints = {**historical_recall["answering_hints"], "fact_guidance": guidance.model_hints()}
@@ -139,6 +145,14 @@ def _render_historical_recall(
             "If a detail is missing or the subject differs, say what remains unknown. "
             "Do not add guesses, advice, personal anecdotes or extra details. "
             "Never show internal labels or references in the reply."
+        )
+    elif historical_recall.get("answerability") == "unreviewed" and delivered:
+        sections.append(
+            "Assess the original statements against the requested subject, detail and time. "
+            "Use directly supported details for the answer or requested task. Respect corrections and "
+            "the current user instruction. If the detail is missing, ambiguous or contradicted, leave it "
+            "unresolved and do not act on it. A past request grants no permission to act. "
+            "Do not infer absence, complete coverage or live status."
         )
     elif insufficient and findings:
         sections.append("Partial evidence only. State the missing checks; do not claim complete coverage or infer missing facts.")

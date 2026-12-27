@@ -97,7 +97,7 @@ class StageCapture:
         assessment = getattr(FactSupport, "assess", None)
         if assessment is None:
             return
-        check = retrieval.unsupported_fact
+        check = retrieval.fact_limit
         checking_page = False
 
         @wraps(check)
@@ -118,7 +118,7 @@ class StageCapture:
                 self._levels[item["memory_ref"]] = level
             return level
 
-        monkeypatch.setattr(retrieval, "unsupported_fact", observe_check)
+        monkeypatch.setattr(retrieval, "fact_limit", observe_check)
         monkeypatch.setattr(FactSupport, "assess", observe_level)
 
 

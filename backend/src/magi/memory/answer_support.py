@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Iterator, Literal
 
 from .evidence.recall import requests_conversation
@@ -12,6 +13,31 @@ CONDITIONAL_GUIDANCE = (
     "If a record is a plausible match, quote its relevant detail and name the source as a possibility. "
     "Say what remains uncertain and ask whether this is the intended event. Do not assert the match."
 )
+
+
+class FactLimit(str, Enum):
+    """Limits on a host assertion, independent of ranking and search coverage."""
+
+    UNREVIEWED = "unreviewed_fact"
+    SUBJECT = "unconfirmed_fact_subject"
+    ATTRIBUTE = "unconfirmed_fact_attribute"
+    CONDITIONAL = "conditional_fact_support"
+
+    def project(self, hints: dict[str, Any]) -> str:
+        """Expose one position on the released page, without promoting a search hit."""
+        hints.update(can_claim_total=False, must_not_claim_absence=True)
+        hints.pop("subject_evidence_unconfirmed", None)
+        if self is FactLimit.UNREVIEWED:
+            hints.pop("prefer_direct_findings", None)
+            return ""
+        hints["prefer_direct_findings"] = False
+        if self is FactLimit.SUBJECT:
+            hints["subject_evidence_unconfirmed"] = True
+            return "The records do not establish a fact about the requested subject."
+        if self is FactLimit.CONDITIONAL:
+            return CONDITIONAL_GUIDANCE
+        return "The records do not establish the requested detail."
+
 
 _QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|如何|怎么|怎样|几号|几时|谁唱|哪家|哪年|哪天|哪个|哪本|几点|多长|多久|多远|\b(?:who|what|which|where|when|how)\b", re.I)
 _LOCATION = re.compile(
@@ -121,7 +147,6 @@ class FactSupport:
     exact: bool = False
     named_ids: frozenset[str] | None = None
     support_spans: dict[str, list[int]] | None = None
-    detail_terms: frozenset[str] = frozenset()
 
     def assess(
         self, item: dict[str, Any], *, event: dict[str, Any] | None = None,
@@ -175,10 +200,8 @@ class FactSupport:
             if self.field and not self.field.value.search(clause):
                 continue
             if subject:
-                if self.field or self.detail_terms.issubset(_terms(clause)):
+                if self.field:
                     return "direct"
-                # Without a known relation, the missing query terms might
-                # be the very property or qualifier being asked about.
                 level = "conditional"
             elif self.field and semantic:
                 level = "conditional"
@@ -294,7 +317,6 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
     return FactSupport(
         terms, field=field, event=event, exact=bool(explicit), named_ids=named_ids,
         support_spans=spans if isinstance(spans, dict) else None,
-        detail_terms=_terms(description) if not field else frozenset(),
     )
 
 
@@ -307,11 +329,11 @@ def fact_parts(query: str) -> list[str]:
     )
 
 
-def unsupported_fact(
+def fact_limit(
     query: str, trace: dict[str, Any], findings: list[dict[str, Any]], *,
     events: list[dict[str, Any]], order: bool = False,
-) -> str | None:
-    """Only direct evidence on the current page can support an unqualified answer."""
+) -> FactLimit | None:
+    """Separate an unchecked relationship from a known constraint on this page."""
     if not findings:
         return None
     from .fact_guidance import page_guidance
@@ -320,13 +342,16 @@ def unsupported_fact(
     if guidance:
         if guidance["strategy"] == "answer":
             return None
-        return "conditional_fact_support" if guidance["facts"] else "unconfirmed_fact_attribute"
+        return FactLimit.CONDITIONAL if guidance["facts"] else FactLimit.ATTRIBUTE
     parts = fact_parts(query)
     if len(parts) > 1 and all(is_fact_question(part) for part in parts):
         if len(parts) > 4 or any(requested_fact(part, trace) is None for part in parts):
-            return "unconfirmed_fact_attribute"
-        reasons = [unsupported_fact(part, trace, findings, events=events) for part in parts]
-        return next((reason for reason in reasons if reason), None)
+            return FactLimit.ATTRIBUTE
+        reasons = [fact_limit(part, trace, findings, events=events) for part in parts]
+        for reason in reasons:
+            if reason and reason is not FactLimit.UNREVIEWED:
+                return reason
+        return FactLimit.UNREVIEWED if any(reasons) else None
     requirement = requested_fact(query, trace)
     if requirement is None:
         return None
@@ -353,6 +378,21 @@ def unsupported_fact(
         )
     ):
         return None
+    # Overlap with a whole user turn (including format and retry instructions)
+    # cannot either prove or disprove an open-ended relation. Only the final
+    # reader sees the requested task and all the released originals together.
+    if requirement.field is None and requirement.attribute is None and not requirement.support_spans:
+        if any(
+            item.get("status") not in {"conflicted", "contradicted"}
+            and item.get("evidence_semantics") != "archive_lead"
+            and item.get("correction_status") != "later_corrected"
+            and by_id.get(item.get("memory_ref"), {}).get("correction_status") != "later_corrected"
+            and (requirement.named_ids is None or item.get("memory_ref") in requirement.named_ids)
+            and (not requirement.exact or requirement.subject[0] in str(item.get("statement") or "").casefold())
+            for item in findings
+        ):
+            return FactLimit.UNREVIEWED
+        return FactLimit.SUBJECT
     levels = [
         requirement.assess(item, event=by_id.get(item.get("memory_ref")))
         for item in findings
@@ -369,5 +409,5 @@ def unsupported_fact(
                     item["_rank"] = index
         return None
     if "conditional" in levels:
-        return "conditional_fact_support"
-    return "unconfirmed_fact_attribute" if "contextual" in levels else "unconfirmed_fact_subject"
+        return FactLimit.CONDITIONAL
+    return FactLimit.ATTRIBUTE if "contextual" in levels else FactLimit.SUBJECT

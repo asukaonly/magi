@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.memory.answer_support import unsupported_fact
+from magi.memory.answer_support import fact_limit
 from magi.memory.fact_guidance import bind_details, page_guidance, review_question
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -44,7 +44,7 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     assert prompt["query"] == query and request.query == "potter"
     assert "grog" not in str(result.trace)
     findings = _page(events)
-    assert unsupported_fact(query, result.trace, findings, events=events, order=True) is None
+    assert fact_limit(query, result.trace, findings, events=events, order=True) is None
     assert findings[0]["memory_ref"] == "record-1"
     assert result.l1_events[0]["event_id"] == "record-0"
     assert page_guidance(query, result.trace, findings[:1], events=events)["strategy"] == "answer"
@@ -67,12 +67,12 @@ def test_each_detail_must_still_be_visible_after_paging():
     trace = _review(events, _claim("linen"), _claim("3B", 2))
     page = _page(events)
     assert page_guidance(question, trace, page, events=events)["strategy"] == "answer"
-    assert unsupported_fact(question, trace, page, events=events) is None
+    assert fact_limit(question, trace, page, events=events) is None
     for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
         guidance = page_guidance(question, trace, subset, events=events)
         assert guidance["strategy"] == "qualify"
         assert len(guidance["facts"]) == 1 and guidance["missing"] == ["other_requested_detail"]
-        assert unsupported_fact(question, trace, subset, events=events)
+        assert fact_limit(question, trace, subset, events=events)
     for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
         trace = _review(events, _claim("linen"), invalid)
         assert page_guidance(question, trace, page, events=events)["strategy"] == "qualify"

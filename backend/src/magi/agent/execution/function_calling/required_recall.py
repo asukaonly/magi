@@ -206,7 +206,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
     recall = _recall(result)
     coverage = recall.get("coverage")
     coverage = coverage if isinstance(coverage, dict) else {}
-    reason = coverage.get("reason")
+    limit = recall.get("fact_limit")
     archive = coverage.get("archive_coverage")
     incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale", "skipped"}
     if recall.get("status") in {"conflicted", "ambiguous"}:
@@ -219,7 +219,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
         recall.get("status") == "found"
         and recall.get("answerability") == "sufficient"
         and recall.get("insufficient_evidence") is False
-        and reason not in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+        and not limit
     )
     if requests_prior_reply(query):
         # A matching user message alone never answers "what did you say?".
@@ -234,7 +234,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
     if guidance is not None:
         answer = _present_fact(host, result, state, guidance)
         return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
-    if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
+    if limit in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
         return _message("incomplete" if incomplete else "missing")
     total = coverage.get("total_count")
     if (

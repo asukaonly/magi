@@ -277,7 +277,7 @@ async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime)
     ({"findings": [], "status": "not_found", "insufficient_evidence": True}, "没找到足够"),
     ({"status": "conflicted"}, "多条"),
     ({"answerability": "partial", "insufficient_evidence": True}, "不能确认"),
-    ({"coverage": {"reason": "unconfirmed_fact_subject"}}, "没找到足够"),
+    ({"fact_limit": "unconfirmed_fact_subject"}, "没找到足够"),
     ({"coverage": {"reason": "memory_changed"}}, "结果已作废"),
     ({"coverage": {"archive_coverage": {"status": "failed", "next_cursor": "secret-cursor"}},
       "answerability": "partial", "insufficient_evidence": True}, "找记忆"),

@@ -100,7 +100,7 @@ async def test_chat_returns_weak_archive_lead_with_reopenable_reference(local):
     assert recall["findings"][0]["evidence_semantics"] == "archive_lead"
     assert set(emitted) == {_ORIGINAL}
     assert recall["insufficient_evidence"] and not recall["answering_hints"]["prefer_direct_findings"]
-    assert not recall["freshness"]["satisfied"] and "fact_guidance" not in recall["answering_hints"]
+    assert recall["freshness"] == {"requirement": "retained"} and "fact_guidance" not in recall["answering_hints"]
     assert "possible archive match" in compact_historical_recall(recall, max_items=10, max_text_chars=400)
     opened = await retrieval.query(_request(read_event_id="old"))
     assert opened.l1_events[0]["content"] == _ORIGINAL
