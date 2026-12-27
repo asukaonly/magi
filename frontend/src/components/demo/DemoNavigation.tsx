@@ -20,7 +20,7 @@ interface SidebarProps {
   section: Section;
   stories: DemoStory[];
   story?: string;
-  pending: boolean;
+  pending: number;
   onSelect: (section: Section) => void;
   onStory: (story: string) => void;
 }
@@ -39,7 +39,7 @@ export function DemoSidebar({ section, stories, story, pending, onSelect, onStor
       <SidebarButton label={t('nav.timeline')} icon={<Activity size={16} />} active={section === 'timeline'}
         onClick={() => onSelect('timeline')} />
       <SidebarButton label={t('nav.memory')} icon={<Brain size={16} />} active={section === 'memory'}
-        onClick={() => onSelect('memory')} count={pending ? 1 : 0} />
+        onClick={() => onSelect('memory')} count={pending} />
     </SidebarNavigation>
     <RecentSessions title={t('stories')}>
       <div className="space-y-0.5">
@@ -79,7 +79,7 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
   const menu = useRef<HTMLButtonElement>(null);
   return <PreAppTitleBarContent>
     {onToggle && <SidebarToggle collapsed={collapsed} onToggle={onToggle} />}
-    <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-1 pr-1.5 [&_button]:pointer-events-auto">
+    <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-1 pr-1.5 [&_button]:pointer-events-auto [&_nav]:pointer-events-auto">
       <div className="flex min-w-fit flex-1 items-center gap-1">
         {onBack && <Button size="icon-sm" variant="ghost" title={t('previous')} aria-label={t('previous')} onClick={onBack}>
           <ArrowLeft className="size-4" />

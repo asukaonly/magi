@@ -8,6 +8,7 @@ import { DemoWorkspace } from '@/components/demo/DemoWorkspace';
 import { demoResponses } from '@/runtime/demo/contracts';
 import type { DemoClient } from '@/runtime/demo/client';
 import edition from '../../../demo-content/cheng/manifest.json';
+import memories from '../../../demo-content/cheng/memories.json';
 import recaps from '../../../demo-content/cheng/recaps.json';
 import stories from '../../../demo-content/cheng/stories.json';
 import dialogues from '../../../demo-content/cheng/dialogues.json';
@@ -26,7 +27,7 @@ function workspace() {
   const client: DemoClient = {
     ask: vi.fn(), decide: vi.fn(), dispose: vi.fn(), evidence: vi.fn(), reset: vi.fn(),
     thread: vi.fn(), state: vi.fn(),
-    memories: vi.fn().mockResolvedValue({ revision, items: [], recaps }),
+    memories: vi.fn().mockResolvedValue({ revision, items: memories.filter(row => row.id !== 'camp'), recaps }),
     search: vi.fn().mockResolvedValue({ revision, records: [], next_cursor: null }),
     timeline: vi.fn().mockReturnValue(new Promise(() => {})),
     experiences: vi.fn().mockResolvedValue({ revision, saved: [], suggestions: [] }),
@@ -71,7 +72,7 @@ it('shows six isolated sessions and keeps timeline and memory controls in one ti
   expect(button('时间线')).toHaveAttribute('aria-current', 'page');
   await user.click(button('记忆'));
   expect(title).toContainElement(button('关于你'));
-  await user.click(button('回顾'));
+  await user.click(button('记忆故事'));
   const summaries = await screen.findAllByRole('listitem');
   expect(summaries).toHaveLength(recaps.length);
   for (const [index, recap] of recaps.entries()) {
@@ -83,7 +84,7 @@ it('shows six isolated sessions and keeps timeline and memory controls in one ti
   expect(button('找记忆')).toHaveAttribute('aria-current', 'page');
   expect(client.search).toHaveBeenCalledTimes(1);
   await user.click(button('返回上一页'));
-  expect(button('回顾')).toHaveAttribute('aria-current', 'page');
+  expect(button('记忆故事')).toHaveAttribute('aria-current', 'page');
   await user.click(button('对话'));
   expect(side.getByRole('button', { name: stories[1].short })).toHaveAttribute('aria-current', 'page');
   expect(client.ask).not.toHaveBeenCalled();
@@ -106,4 +107,49 @@ it('keeps the temporary controls available when the sidebar is collapsed', async
   await waitFor(() => expect(button('更多操作')).toHaveFocus());
   await user.click(button(i18n.t('shell.showSidebar', { ns: 'app' })));
   expect(screen.getByRole('complementary')).toBeVisible();
+});
+
+it.each(['zh-CN', 'en'])('matches the live memory navigation and browses only sample source records in %s', async lang => {
+  await i18n.changeLanguage(lang);
+  const { client, user, button } = workspace();
+  const demo = i18n.getFixedT(lang, 'demo');
+  const app = i18n.getFixedT(lang, 'app');
+  await user.click(button(demo('nav.memory')));
+  const tabs = within(screen.getByTestId('desktop-title-bar')).getByRole('navigation', { name: app('shell.memory') });
+  expect(within(tabs).getAllByRole('button').map(el => el.getAttribute('aria-label'))).toEqual(
+    ['overview', 'portrait', 'pending', 'memories', 'recall', 'sources'].map(key => app(`memory.nav.${key}`)),
+  );
+  expect(button(app('memory.nav.overview'))).toHaveAttribute('aria-current', 'page');
+  await user.click(await screen.findByRole('button', { name: demo('origin.all') }));
+  expect(button(app('memory.nav.sources'))).toHaveAttribute('aria-current', 'page');
+  for (const [source, count] of Object.entries(edition.sources)) {
+    const name = demo('memory.browse', { source: demo(`sources.${source}`) });
+    expect(button(name)).toHaveTextContent(demo(source === 'chat' ? 'origin.messages' : 'origin.records', { count }));
+    await user.click(button(name));
+    expect(button(app('memory.nav.recall'))).toHaveAttribute('aria-current', 'page');
+    expect(client.search).toHaveBeenLastCalledWith(expect.objectContaining({ source, query: '' }), expect.any(AbortSignal));
+    await user.click(button(demo('previous')));
+    expect(button(name)).toHaveFocus();
+  }
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
+});
+
+it('expands only the linked change and restores keyboard position when revisiting the portrait', async () => {
+  const { user, button } = workspace();
+  await user.click(button('记忆'));
+  await user.click(await screen.findByRole('button', { name: '看看口味怎么变了' }));
+  expect(button('关于你')).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('heading', { name: '下午喝什么' })).toHaveFocus();
+  const toggles = screen.getAllByRole('button', { name: '查看变化' });
+  expect(toggles.filter(toggle => toggle.getAttribute('aria-expanded') === 'true')).toHaveLength(1);
+  const cup = memories.find(item => item.id === 'cup')!;
+  expect(screen.getByText(cup.history![0].text)).toBeVisible();
+  toggles[0].focus();
+  await user.keyboard('{Enter}');
+  expect(screen.queryByText(cup.history![0].text)).toBeNull();
+  await user.click(button('时间线'));
+  await user.click(button('返回上一页'));
+  expect(screen.getAllByRole('button', { name: '查看变化' })[0]).toHaveFocus();
+  expect(screen.queryByText(cup.history![0].text)).toBeNull();
 });

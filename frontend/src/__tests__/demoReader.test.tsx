@@ -9,7 +9,8 @@ import { DemoTimeline } from '@/components/demo/DemoTimeline';
 import { DemoChat } from '@/components/demo/DemoChat';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
-import { DemoMemories, DemoMemoryNavigation, type MemorySection } from '@/components/demo/DemoMemories';
+import { DemoMemories, DemoMemoryNavigation } from '@/components/demo/DemoMemories';
+import type { MemorySection } from '@/components/demo/memoryNavigation';
 import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
@@ -223,7 +224,8 @@ it('explains the song using only its sources, then shows all manifest counts wit
     expect(props.ask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '这些记录是怎么留下来的？' }));
     const sheet = within(screen.getByRole('dialog'));
-    expect(sheet.getByText(/没有读取你的应用或文件/)).toBeVisible();
+    expect(sheet.getByText(/配图仅作示意。示例离线运行，不会读取你的照片、应用或文件/)).toBeVisible();
+    expect(sheet.getByText(/查看照片内容还需要单独授权/)).toBeVisible();
     expect(sheet.getByText(/已经同步的记录需要单独删除/)).toBeVisible();
     expect(sheet.getByText(/云端模型/)).toBeVisible();
     expect(sheet.getAllByRole('term').map(item => item.textContent)).toEqual(['浏览记录', '照片', '音乐']);
@@ -270,10 +272,10 @@ it('surfaces a genuine review, keeps the clarification outside the profile and l
       revision: updated.revision, origin: 'curated', items: memories.filter(item => item.id !== 'camp'), entities: [], recaps: [],
     }));
   function Profile({ state }: Pick<ReaderProps, 'state'>) {
-    const [section, setSection] = useState<MemorySection>('about');
+    const [section, setSection] = useState<MemorySection>('portrait');
     return <>
-      <DemoMemoryNavigation section={section} onSectionChange={setSection} onSearch={vi.fn()} />
-      <DemoMemories {...props} state={state} section={section} onSectionChange={setSection} />
+      <DemoMemoryNavigation section={section} pendingCount={state.actions.camp?.length ? 1 : 0} onSectionChange={setSection} onSearch={vi.fn()} />
+      <DemoMemories {...props} state={state} section={section} browse={vi.fn()} onSectionChange={setSection} />
     </>;
   }
   const view = render(show(<Profile state={{ ...state, actions: { camp: [{ to: 'clarified' }] } }} />));
@@ -501,4 +503,57 @@ it('allows a failed day to be retried without changing the date', async () => {
   expect(await screen.findByText(/宇治市の天気/)).toBeVisible();
   expect(props.client.timeline).toHaveBeenCalledTimes(2);
   expect(props.client.timeline).toHaveBeenLastCalledWith(day, 'day', expect.any(AbortSignal));
+});
+
+it('keeps each current and historical observation tied to its own originals on the read-only portrait', async () => {
+  const { props, show } = visit();
+  vi.mocked(props.client.memories).mockResolvedValue(demoResponses.memories.parse({
+    revision, origin: 'curated', items: memories, recaps: [], entities: [],
+  }));
+  const state = { ...props.state, actions: { camp: [{ to: 'clarified' }] } };
+  render(show(<DemoMemories {...props} state={state} section="portrait" onSectionChange={vi.fn()} browse={vi.fn()} />));
+  expect(await screen.findByRole('heading', { name: '小澄' })).toBeVisible();
+  expect(screen.getByTestId('portrait-world-groups')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: '露营装备' })).toBeNull();
+  expect(screen.queryByText(/条原始记录/)).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  for (const memory of memories.filter(item => item.id !== 'camp')) {
+    const row = within(screen.getByRole('heading', { name: memory.label }).closest('li')!);
+    const trigger = row.getByRole('button', { name: `查看「${memory.label}」的依据` });
+    expect(trigger).toHaveAttribute('title');
+    fireEvent.click(trigger);
+    expect(props.openEvidence).toHaveBeenLastCalledWith(memory.refs);
+    if (!memory.history) continue;
+    const toggle = row.getByRole('button', { name: '查看变化' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(row.queryByText(memory.history[0].text)).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    for (const entry of memory.history) {
+      fireEvent.click(row.getByRole('button', { name: `查看「${entry.text}」的依据` }));
+      expect(props.openEvidence).toHaveBeenLastCalledWith(entry.refs);
+    }
+  }
+  expect(props.decide).not.toHaveBeenCalled();
+  expect(props.client.search).not.toHaveBeenCalled();
+});
+
+it('keeps all archived conversations under the empty chat filter only', async () => {
+  const { props, show } = visit();
+  vi.mocked(props.client.search).mockResolvedValue({ revision, records: [], partial: false, next_cursor: null });
+  const display = (query: string, source?: 'chat' | 'music') =>
+    show(<DemoSearch {...props} query={query} source={source} search={vi.fn()} />);
+  const view = render(display('', 'chat'));
+  const toggle = screen.getByRole('button', { name: '过去的对话' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  for (const [id, title] of Object.entries(manifest.threads)) {
+    fireEvent.click(screen.getByRole('button', { name: title }));
+    expect(props.openThread).toHaveBeenLastCalledWith(id);
+  }
+  for (const next of [display('问候', 'chat'), display('', 'music'), display('')]) {
+    view.rerender(next);
+    expect(screen.queryByRole('button', { name: '过去的对话' })).toBeNull();
+    expect(screen.queryByText(manifest.threads.hello)).toBeNull();
+  }
 });

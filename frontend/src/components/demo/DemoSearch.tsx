@@ -7,12 +7,13 @@ import { Input } from '@/components/ui/input';
 import { ChoiceField } from '@/components/ui/select';
 import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoSource } from '@/runtime/demo/contracts';
+import { MemoryPageSurface } from '@/components/memory/MemoryPageSurface';
+import { demoSources } from './demoSources';
+import { DemoDisclosure } from './DemoDisclosure';
 import { RecordRow } from './RecordRow';
 import { ReaderLink, ReaderStatus, TRAIN_TRACK } from './ReaderControls';
 import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
-
-const sources: DemoSource[] = ['music', 'note', 'chat', 'browser', 'git', 'calendar', 'photo'];
 
 function KeywordSuggestions({ source, onChoose }: { source?: DemoSource; onChoose: (keyword: string) => void }) {
   const { t } = useTranslation('demoReader');
@@ -52,18 +53,31 @@ export function DemoSearch({ state, client, query, source, search, position, goD
   const trainSong = continueFriday && rows?.some(row =>
     row.id === TRAIN_TRACK && row.source === 'music' && row.title === query,
   );
-  return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-6 pt-6">
-    <h1 className="font-editorial text-2xl font-semibold">{t('search.title')}</h1>
+  return <MemoryPageSurface scrollable={false}>
+    <h1 className="text-lg font-semibold">{t('search.title')}</h1>
     <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim(), source); }}>
       <Input value={draft} maxLength={128} onChange={event => setDraft(event.target.value)}
         aria-label={t('search.title')} placeholder={t('search.placeholder')} className="min-w-32 flex-1" />
       <ChoiceField<DemoSource | ''> value={source ?? ''} onChange={value => search(draft.trim(), value || undefined)}
         ariaLabel={t('search.source')} className="w-40"
-        options={[{ label: t('search.all'), value: '' }, ...sources.map(value => ({ value, label: t(`sources.${value}`) }))]} />
+        options={[{ label: t('search.all'), value: '' }, ...demoSources.map(value => ({ value, label: t(`sources.${value}`) }))]} />
       <Button type="submit"><Search className="size-4" />{t('search.submit')}</Button>
     </form>
     <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>
     <div ref={viewport} key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
+      {source === 'chat' && !query && (
+        <div className="mb-3 border-b border-border/60 pb-3">
+          <DemoDisclosure name="threads" label={t('memory.threads')} position={position}>
+            <ul className="mt-2 grid gap-x-4 sm:grid-cols-2">
+              {Object.entries(state.edition.threads).map(([id, title]) => (
+                <li key={id}>
+                  <ReaderLink label={title} anchor={`thread-${id}`} onClick={() => openThread(id)} />
+                </li>
+              ))}
+            </ul>
+          </DemoDisclosure>
+        </div>
+      )}
       {!rows ? <ReaderStatus query={results} /> : <>
         {partial && <PanelStatus message={t('search.partial')} />}
         {!rows.length && !partial && !results.hasNextPage && (query
@@ -82,5 +96,5 @@ export function DemoSearch({ state, client, query, source, search, position, goD
           onClick={() => { void results.fetchNextPage(); }}>{t(results.isFetchNextPageError ? 'retry' : 'search.more')}</Button>}
       </>}
     </div>
-  </div>;
+  </MemoryPageSurface>;
 }

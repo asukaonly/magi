@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 export interface ReadingPosition {
   top?: number;
   anchor?: string;
+  expandedDetails?: Record<string, boolean>;
   expandedTurns?: Record<string, boolean>;
 }
 

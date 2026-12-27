@@ -411,6 +411,9 @@ it('keeps weekend as an open question and ties the correction and its next step 
     .mockResolvedValueOnce(Response.json({ ...resolved, revision: third }));
   render(<DemoVisit onExit={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: '记忆' }));
+  expect(await screen.findByText('这 90 天的记忆')).toBeVisible();
+  expect(screen.getByRole('button', { name: '待确认' })).toHaveTextContent('待确认1');
+  fireEvent.click(screen.getByRole('button', { name: '关于你' }));
   expect(await screen.findByText('周末的安排')).toBeVisible();
   expect(screen.getByText('还没定下来的事')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '七号有件事想问问你' }));
@@ -420,6 +423,7 @@ it('keeps weekend as an open question and ties the correction and its next step 
   fireEvent.click(screen.getByText('这条猜错了'));
   const outcome = await screen.findByText(/8 条浏览记录都还在/);
   expect(outcome).toBeVisible();
+  expect(screen.getByRole('button', { name: '待确认' })).toHaveTextContent(/^待确认$/);
   expect(screen.queryByText('internal effect')).toBeNull();
   expect(screen.queryByText('这条猜错了')).toBeNull();
   const ask = screen.getByRole('button', { name: '问七号「现在你觉得我喜欢露营吗？」' });

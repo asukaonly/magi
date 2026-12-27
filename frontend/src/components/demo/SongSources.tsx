@@ -4,15 +4,11 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import type { DemoOriginal, DemoState } from '@/runtime/demo/contracts';
+import { sourceGroups } from './demoSources';
 import { readerLinkClass } from './ReaderControls';
 import { RecordSourceIcon } from './RecordRow';
 
 type SourceCounts = DemoState['edition']['sources'];
-
-const groups = [
-  { title: 'connected', sources: ['browser', 'photo', 'music', 'calendar', 'git'] },
-  { title: 'written', sources: ['note', 'chat'] },
-] as const;
 
 function EditionSources({ counts }: { counts: SourceCounts }) {
   const { t } = useTranslation('demo');
@@ -25,7 +21,7 @@ function EditionSources({ counts }: { counts: SourceCounts }) {
       </Button>
       {expanded && (
         <div className="mt-2 space-y-4 rounded-xl bg-muted/40 px-4 py-4">
-          {groups.map(group => (
+          {sourceGroups.map(group => (
             <section key={group.title}>
               <h3 className="mb-1 text-xs text-muted-foreground">{t(`origin.${group.title}`)}</h3>
               <dl>

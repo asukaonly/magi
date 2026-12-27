@@ -10,7 +10,8 @@ import type { DemoScale, DemoSource } from '@/runtime/demo/contracts';
 import { DemoChat } from './DemoChat';
 import { DemoTimeline } from './DemoTimeline';
 import { DemoExperiences } from './DemoExperiences';
-import { DemoMemoryNavigation, DemoMemories, type MemorySection } from './DemoMemories';
+import { DemoMemoryNavigation, DemoMemories } from './DemoMemories';
+import { memoryPosition, type MemorySection } from './memoryNavigation';
 import { DemoSearch } from './DemoSearch';
 import { DemoSidebar, DemoTimelineNavigation, DemoTitleBar } from './DemoNavigation';
 import { OriginalsSheet, type Selection } from './OriginalsSheet';
@@ -22,7 +23,7 @@ type Page =
   | { view: 'chat'; story: string }
   | { view: 'timeline'; day: string; recordId?: string; scale?: DemoScale; readChapters?: boolean }
   | { view: 'experiences'; experienceId?: string }
-  | { view: 'memory'; memoryId?: string; section?: MemorySection }
+  | { view: 'memory'; section: MemorySection }
   | { view: 'search'; query: string; source?: DemoSource };
 
 interface Entry {
@@ -57,7 +58,8 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   const today = state.edition.as_of.slice(0, 10);
   const unavailable = problem === 'unavailable';
   const section = page.view === 'experiences' ? 'timeline' : page.view === 'search' ? 'memory' : page.view;
-  const memorySection = page.view === 'memory' ? page.section ?? 'about' : 'search';
+  const memorySection = page.view === 'memory' ? page.section : 'recall';
+  const pendingCount = state.actions.camp?.length ? 1 : 0;
   const exitLabel = returnToSetup ? setupT('sampleVisit.resume') : t('exit');
   const exitTitle = returnToSetup ? setupT('sampleVisit.resumeTitle') : t('exitTitle');
   function exit() {
@@ -96,29 +98,28 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   function selectSection(next: 'chat' | 'timeline' | 'memory') {
     if (next === section) return;
     if (next === 'timeline') resume({ view: 'timeline', day: today });
-    if (next === 'memory') resume({ view: 'memory' });
+    if (next === 'memory') resume({ view: 'memory', section: 'overview' });
     if (next === 'chat') {
       const recent = [...pages].reverse().map(entry => entry.page).find(item => item.view === 'chat');
       resume(recent ?? { view: 'chat', story: 'sky' });
     }
   }
 
-  function changeMemorySection(next: MemorySection, anchor?: string) {
-    if (next === memorySection && !anchor) return;
-    const memoryId = page.view === 'memory' ? page.memoryId : undefined;
-    navigate({ view: 'memory', section: next, memoryId }, page.view === 'memory', { anchor });
+  function changeMemorySection(next: MemorySection, id?: string) {
+    if (next === memorySection && !id) return;
+    navigate({ view: 'memory', section: next }, page.view === 'memory' && !id, memoryPosition(next, id));
   }
 
   function content() {
     switch (page.view) {
       case 'chat': return <DemoChat {...reader} storyId={page.story} opening={opening}
         requestedId={actions.pendingPromptId}
-        goMemory={memoryId => navigate({ view: 'memory', memoryId })}
+        goMemory={id => changeMemorySection('portrait', id)}
         find={(query, source) => navigate({ view: 'search', query, source })} />;
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
-      case 'memory': return <DemoMemories {...reader} memoryId={page.memoryId} section={page.section ?? 'about'}
-        onSectionChange={changeMemorySection} />;
+      case 'memory': return <DemoMemories {...reader} section={page.section}
+        browse={source => navigate({ view: 'search', query: '', source })} onSectionChange={changeMemorySection} />;
       case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
         search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
     }
@@ -144,12 +145,12 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
       {!unavailable && section === 'timeline' && <DemoTimelineNavigation experiences={page.view === 'experiences'}
         onCalendar={() => resume({ view: 'timeline', day: today })}
         onExperiences={() => { if (page.view !== 'experiences') reader.goExperience(); }} />}
-      {!unavailable && section === 'memory' && <DemoMemoryNavigation section={memorySection}
+      {!unavailable && section === 'memory' && <DemoMemoryNavigation section={memorySection} pendingCount={pendingCount}
         onSectionChange={changeMemorySection} onSearch={() => resume({ view: 'search', query: '' })} />}
     </DemoTitleBar>
     <DesktopSurface>
       {!unavailable && !collapsed && <DemoSidebar section={section}
-        story={page.view === 'chat' ? page.story : undefined} stories={state.stories} pending={!!state.actions.camp?.length}
+        story={page.view === 'chat' ? page.story : undefined} stories={state.stories} pending={pendingCount}
         onStory={story => resume({ view: 'chat', story })} onSelect={selectSection} />}
       <WorkspacePanel sidebarCollapsed={collapsed || unavailable}>
         <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
