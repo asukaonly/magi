@@ -34,3 +34,24 @@ def test_error_cache_clear_and_eviction_do_not_cross_sessions():
     assert len(view.recent_errors("desktop")) == 1
     view.evict("desktop")
     assert view.recent_state("desktop") == []
+
+
+def test_private_tool_cache_retains_status_without_arguments_handles_or_echoed_errors():
+    from unittest.mock import Mock
+
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    view = ChatToolStateView()
+    use = UseContext.capture(
+        owner_id="user-1", sender_ref="user-1", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,
+    )
+    with bind_use(use):
+        use.evidence.include(Mock(), Mock(), [], {}, derived=True)
+        view.record("user::session", {
+            "tool_name": "preview", "status": "error", "turn_id": "1",
+            "result_summary": "hidden-summary", "error_message": "hidden-error",
+            "result_data": {"asset_ref_id": "hidden-asset", "next_action": "hidden-action"},
+        })
+    state = view.recent_state("user::session")
+    assert state[0]["tool_name"] == "preview" and state[0]["status"] == "error"
+    assert "hidden" not in str(state) + str(view.recent_errors("user::session"))

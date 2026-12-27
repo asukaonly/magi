@@ -2042,6 +2042,16 @@ Only the latest host-owned snapshot is retained; memory recall, persona steer,
 attachment extraction, parent launch snapshots, and other run-local material
 are not.
 
+Once a personal read contributes private evidence, newly produced internal
+items depend on that live use context. This includes later tool arguments,
+observations and compactions. The chat adapter marks their lifetime in item
+metadata, never in user or model text. Both recovery and promotion drop them
+and any incomplete protocol groups. Earlier ordinary tools, original user
+messages and the separately committed visible answer retain their existing
+semantics. The recent tool cache can carry status after a read, without result
+text, errors or handles. Exact call snapshots remain available for governed
+audit. A restored execution must repeat any required private lookup.
+
 Agent-run terminal status is preserved across the chat turn, delivery control,
 and canonical trace, including exceptions caught by the outer chat executor
 before a structured loop outcome is available. Those exceptions return an

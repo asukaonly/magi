@@ -17,6 +17,7 @@ from magi.chat.model_context import (
 from magi.agent.execution.model_context_port import ModelContextRunClosedError
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
+from magi.memory.use_context import requires_live_memory
 from magi.utils.message_images import with_image_references
 from magi.utils.model_context_messages import (
     is_launch_context_message,
@@ -143,6 +144,9 @@ def _item_from_runtime_message(
     kind, source, scope = _classify_runtime_message(normalized_message)
     provenance = runtime_message_provenance(message)
     metadata: dict[str, Any] = {"context_item_id": context_item_id}
+    if kind not in {ModelContextItemKind.USER_MESSAGE, ModelContextItemKind.RUNTIME_WORLD_STATE} and requires_live_memory():
+        # Tool arguments, subsequent observations and compactions can all echo a private input.
+        metadata["requires_live_memory"] = True
     tool_result = tool_result_metadata(message)
     if tool_result is not None:
         metadata["tool_result"] = tool_result.to_dict()

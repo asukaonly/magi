@@ -168,6 +168,12 @@ def current_use() -> UseContext | None:
     return _current.get()
 
 
+def requires_live_memory() -> bool:
+    """Identify new working material that depends on a non-replayable read."""
+    use = current_use()
+    return bool(use and use.evidence.bound)
+
+
 @contextmanager
 def bind_use(use: UseContext) -> Iterator[UseContext]:
     """Do not let a nested operation change the actor or widen its audience."""

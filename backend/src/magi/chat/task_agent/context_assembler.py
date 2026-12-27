@@ -150,7 +150,7 @@ class ChatContextAssembler:
             model_history = model_context.to_runtime_messages()
             canonical_history = [
                 _CanonicalModelContextEntry(event=event)
-                for event in model_context.events
+                for event in model_context.replay_events
             ]
             contains_current_turn = model_context.contains_turn(current_turn_id)
         cached_entry = self._conversation_history.get(history_key)

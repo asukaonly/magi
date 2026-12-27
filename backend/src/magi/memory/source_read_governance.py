@@ -147,6 +147,11 @@ class ReadDependencies:
         self._reads: set[EvidenceRead] = set()
         self._bindings: dict[tuple[str, str], Callable[[], Any]] = {}
 
+    @property
+    def bound(self) -> bool:
+        """Whether new private working material relies on this live grant."""
+        return self._origin is not None
+
     def include(
         self, governance: SourceReadGovernance, boundary: ReadBoundary, reads: Sequence[EvidenceRead],
         bindings: dict[tuple[str, str], Callable[[], Any]], *, derived: bool = False,
