@@ -1495,6 +1495,27 @@ describe('MemorySourcesPage', () => {
     expect(screen.getByText('已显示 75 条')).toBeInTheDocument();
   });
 
+  it.each([
+    ['今天', '2026-03-15'],
+    ['近 7 天', '2026-03-09'],
+    ['近 30 天', '2026-02-14'],
+  ])('anchors %s to the viewer calendar, independent of the center date', async (name, start_date) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 2, 15, 0, 30));
+      vi.mocked(sourcesApi.getTodaySummary).mockResolvedValue({ ...todayPayload, date: '2026-03-14' } as never);
+      const user = userEvent.setup();
+      renderDetail();
+      await user.click(await screen.findByRole('button', { name: '全部' }));
+      await user.click(screen.getByRole('button', { name }));
+      expect(memoryApi.getSourceRecords).toHaveBeenLastCalledWith({
+        source: 'chrome_history', limit: 50, start_date, end_date: '2026-03-15',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps open-ended event filters when one date is cleared', async () => {
     const user = userEvent.setup();
     renderDetail();

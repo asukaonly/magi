@@ -114,7 +114,9 @@ timestamps appear only when one connection owns the row.
 
 In a source detail view, the summary still covers the source. Selecting an
 account scopes the record feed, future cursors and actions to that connection.
-Clearing the selection restores the combined feed. Report the number of
+Clearing the selection restores the combined feed. Date presets, the date
+picker and record groups use the viewer’s local calendar. The source summary
+keeps its own service day. Report the number of
 loaded originals separately from aggregate counts. A change of scope retires
 old responses. Refresh the visible depth with fresh continuations after a
 source change. Reopen a record by event ID through the ordinary evidence viewer.

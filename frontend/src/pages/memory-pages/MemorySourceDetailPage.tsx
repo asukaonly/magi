@@ -515,7 +515,7 @@ export const MemorySourceDetailPage = () => {
   }, []);
 
   const history = useSourceHistory({
-    sourceName, connection: selectedConnectionId, timeRange, query, anchorDate: todaySummary?.date,
+    sourceName, connection: selectedConnectionId, timeRange, query,
     customStartDate: customDateRange.start, customEndDate: customDateRange.end, enabled: metadataReady,
   });
 
