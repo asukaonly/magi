@@ -367,7 +367,8 @@
               "failed",
               "invalidated",
               "deferred",
-              "source_unavailable"
+              "source_unavailable",
+              "needs_review"
             ],
             "title": "Check Status",
             "type": "string"

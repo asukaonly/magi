@@ -245,7 +245,7 @@ it('locks a pending save, preserves failed edits and clears them on content rese
 
 it.each([
   ['no_match', 'backlog'], ['checking', 'checking'], ['deferred', 'deferred'],
-  ['source_unavailable', 'source_unavailable'], ['invalidated', 'invalidated'],
+  ['source_unavailable', 'source_unavailable'], ['needs_review', 'needs_review'], ['invalidated', 'invalidated'],
 ] as const)('shows incomplete watch coverage for %s', async (state, notice) => {
   const item = { ...watch, has_backlog: true, check_status: state };
   vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [item], sources: ['chat'], next_offset: null });

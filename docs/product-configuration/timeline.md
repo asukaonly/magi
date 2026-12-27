@@ -263,7 +263,9 @@ The service inspects at most hourly and spends at most two model checks per
 rolling day on each watch, with up to 24 eligible records per check. Watches
 never search the web. The last successful check time excludes attempts that
 failed or are still queued. The page shows pending coverage, budget deferral
-and loss of a saved source separately. A backlog can outlast the deadline.
+and loss of a saved source separately. A watch waits for the pending records
+before announcing a change. If the originals cannot fit in a check, the page
+asks for review and keeps the position. A backlog can outlast the deadline.
 There are at most ten active watches. The existing memory-summarizer model handles condition
 checks and a second review for positive results; usage is billed through the
 existing provider and usage reporting.

@@ -209,7 +209,7 @@ class PersonalWatchStoreMixin:
                      AND scan_after=? AND last_attempt_at IS ?
                      AND COALESCE(json_extract(fields_json,'$.expires_at')>?,1)""",
                 (after, int(has_backlog and result is None), result, json.dumps(evidence), governance,
-                 "matched" if result else "no_match", now, now, int(result is not None),
+                 "matched" if result else "waiting" if has_backlog else "no_match", now, now, int(result is not None),
                  row["id"], row["user_id"], row["version"], row["scan_after"], row["last_attempt_at"], now),
             )
             await db.commit()
@@ -218,10 +218,11 @@ class PersonalWatchStoreMixin:
         """Leave the observation position and last successful check unchanged."""
         async with sqlite_connection_async(self.db_path, profile=_PROFILE) as db:
             await db.execute(
-                """UPDATE attention_watches SET check_status=?, last_attempt_at=?
+                """UPDATE attention_watches SET check_status=?, last_attempt_at=?,
+                       has_backlog=CASE WHEN ? THEN 1 ELSE has_backlog END
                    WHERE id=? AND user_id=? AND version=? AND status='active'
                      AND scan_after=? AND last_attempt_at IS ?""",
-                (status, time.time(), row["id"], row["user_id"], row["version"],
+                (status, time.time(), int(status == "needs_review"), row["id"], row["user_id"], row["version"],
                  row["scan_after"], row["last_attempt_at"]),
             )
             await db.commit()

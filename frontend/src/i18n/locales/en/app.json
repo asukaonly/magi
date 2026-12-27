@@ -7444,6 +7444,7 @@
       "checking": "Checking new records.",
       "backlog": "More records are waiting. The last check covers only part of the available material.",
       "deferred": "The model allowance is used up. Checks will continue when it renews.",
+      "needs_review": "The records are too long to check in full. Progress is saved. Review the originals or edit the watch scope.",
       "source_unavailable": "A selected source is unavailable. Progress is saved. Check the connection or edit the watch.",
       "invalidated": "Records changed during the check. They will be checked again.",
       "withdrawn": "Supporting material changed and the previous result was withdrawn. Edit the condition to watch again."

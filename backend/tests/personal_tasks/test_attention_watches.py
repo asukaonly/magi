@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.core.sqlite import sqlite_connection_async
+from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.memory.reflection_evidence import evidence_digest
 from magi.personal_tasks.models import ItemPatch, TaskConflictError, TaskMutation, TaskNotFoundError
 from magi.personal_tasks.watch_models import WatchFields, WatchMutation
@@ -39,7 +40,8 @@ def watches(personal_service):
         watch_sources=AsyncMock(return_value=["release-notes"]),
         governance_revision=AsyncMock(return_value="r1"),
         watch_position=AsyncMock(return_value=0),
-        watch_changes=AsyncMock(return_value=(events, 1, False)),
+        watch_pending=AsyncMock(return_value=False),
+        watch_changes=AsyncMock(return_value=([(1, events[0])], 1, False)),
         current=AsyncMock(
             side_effect=lambda user, ids: [
                 e for e in events if e["event_id"] in ids and e["user_id"] == user
@@ -53,9 +55,9 @@ def watches(personal_service):
         "citations": [{"event_id": "e1", "quote": "Version 2 is now released."}],
     }
     generate = AsyncMock(
-        side_effect=lambda _prompt, review, _check: json.dumps({"supported": True} if review else matched)
+        side_effect=lambda _prompt, review, _check: json.dumps({"condition_met": True, "supported": True} if review else matched)
     )
-    service = AttentionWatchService(personal_service, evidence, generate)
+    service = AttentionWatchService(personal_service, evidence, generate, lambda prompt: True)
     bind_attention_watch_service(service)
     yield SimpleNamespace(
         service=service,
@@ -130,7 +132,7 @@ async def test_inflight_check_cannot_publish_after_its_scope_changes(watches, ac
 
     async def generate(_prompt, review, _check):
         if review:
-            return '{"supported":true}'
+            return '{"condition_met":true,"supported":true}'
         if action in {"pause", "stop", "delete"}:
             await h.service.mutate(
                 "local_user",
@@ -215,7 +217,7 @@ async def test_no_material_and_durable_daily_budget_bound_model_usage(watches):
     h.evidence.watch_changes.return_value = ([], 0, False)
     await h.service.tick("local_user")
     h.generate.assert_not_awaited()
-    h.evidence.watch_changes.return_value = (h.events, 1, False)
+    h.evidence.watch_changes.return_value = ([(1, h.events[0])], 1, False)
     h.generate.side_effect = lambda _prompt, _review, _check: '{"matched":false}'
     for _ in range(3):
         async with sqlite_connection_async(h.tasks.store.db_path) as db:
@@ -240,7 +242,7 @@ async def test_unknown_sources_false_quotes_and_review_rejection_never_match(wat
     assert (await h.service.get("local_user", watch.id)).result is None
     h.matched["citations"][0]["quote"] = h.events[0]["content"]
     h.generate.side_effect = lambda _prompt, review, _check: json.dumps(
-        {"supported": False} if review else h.matched
+        {"condition_met": True, "supported": False} if review else h.matched
     )
     async with sqlite_connection_async(h.tasks.store.db_path) as db:
         await db.execute("UPDATE attention_watches SET last_attempt_at=0")
@@ -373,9 +375,10 @@ async def test_queue_wait_cannot_outlive_a_watch_or_its_sources(watches, stage, 
                 h.events.clear()
         await before_dispatch()
         dispatched.append(review)
-        return json.dumps({"supported": True} if review else h.matched)
+        return json.dumps({"condition_met": True, "supported": True} if review else h.matched)
 
-    monkeypatch.setattr(module, "get_scenario_llm_pool", lambda: SimpleNamespace(get=lambda _: object()))
+    model = ResolvedModel(object(), ModelContextProfile("test", "watch", 8192, 2048))
+    monkeypatch.setattr(module, "get_scenario_llm_pool", lambda: SimpleNamespace(resolve=lambda _: model))
     monkeypatch.setattr(module, "LLMProviderBridge", lambda _: SimpleNamespace(chat=chat))
     h.service.generate = module.evaluate_watch_condition
     await h.service.tick("local_user")
@@ -395,7 +398,7 @@ async def test_a_lost_source_preserves_progress_and_prevents_publication(watches
         await dispatch()
         if review and stage == "publish":
             h.evidence.watch_sources.return_value = []
-        return json.dumps({"supported": True} if review else h.matched)
+        return json.dumps({"condition_met": True, "supported": True} if review else h.matched)
 
     h.generate.side_effect = generate
     await h.service.tick("local_user")
@@ -504,3 +507,38 @@ async def test_private_task_tools_share_the_authenticated_chat_grant(watches, pr
     assert not scoped_tools(preset, [tool.schema.name for tool, _ in cases], memory=lookup)
     watches.service.authorize.assert_not_awaited()
     watches.evidence.watch_sources.assert_not_awaited()
+
+@pytest.mark.parametrize("verdict", [
+    {"condition_met": False, "supported": True},
+    {"condition_met": True, "supported": "false"},
+    {"supported": True},
+])
+async def test_review_must_establish_both_timing_and_support(watches, verdict):
+    h = watches
+    watch = await create(h)
+    h.generate.side_effect = lambda _, review, check: json.dumps(verdict if review else h.matched)
+    await h.service.tick("local_user")
+    result = await h.service.get("local_user", watch.id)
+    assert h.generate.await_count == 2
+    assert result.check_status == "failed"
+    assert result.result is result.last_checked_at is None
+
+
+async def test_model_window_is_checked_for_both_calls_and_after_a_switch(monkeypatch):
+    import magi.bootstrap.attention_watches as module
+
+    def model(context):
+        return ResolvedModel(object(), ModelContextProfile("test", "watch", context, 2048))
+
+    selected = model(16384)
+    monkeypatch.setattr(module, "get_scenario_llm_pool", lambda: SimpleNamespace(resolve=lambda _: selected))
+    chat = AsyncMock()
+    monkeypatch.setattr(module, "LLMProviderBridge", lambda _: SimpleNamespace(chat=chat))
+    prompt = "A record of a result. " * 900
+    assert module.fits_watch_input(prompt)
+    selected = model(2048)
+    assert not module.fits_watch_input(prompt)
+    for review in (True, False):
+        with pytest.raises(ValueError, match="model context window"):
+            await module.evaluate_watch_condition(prompt, review, AsyncMock())
+    chat.assert_not_awaited()

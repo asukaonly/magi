@@ -297,6 +297,9 @@ only a generic label and a watch ID; results are read through the governed owner
 
 Migration `personal_tasks/v3_watch_progress` separates the L1 ingestion
 position, rolling attempt time, checked time and remaining backlog.
+An active watch with pending coverage may retain citation IDs and digests
+in `evidence_json` to reopen the originals. No proposed text is persisted.
+Forgetting those IDs invalidates pending evidence as well as finished results.
 `updated_at` on an active definition marks the start of its current grant.
 A historical capture position cannot identify a unique repository sequence.
 Upgrade therefore rescans only active windows from their existing start,

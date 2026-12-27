@@ -144,7 +144,7 @@ function AttentionWatchesView({ scope }: { scope: string }) {
 
 function activeNotice(watch: AttentionWatch) {
   const status = watch.check_status;
-  if (status === 'invalidated' || status === 'failed' || status === 'deferred' || status === 'source_unavailable') {
+  if (status === 'invalidated' || status === 'failed' || status === 'deferred' || status === 'source_unavailable' || status === 'needs_review') {
     return status;
   }
   return status === 'checking' ? 'checking' : watch.has_backlog ? 'backlog' : null;

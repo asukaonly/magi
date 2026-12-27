@@ -28,7 +28,7 @@ class WatchFields(BaseModel):
 
 
 class WatchDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
     matched: bool
     summary: str = Field(default="", max_length=1200)
     next_step: str = Field(default="", max_length=500)
@@ -51,7 +51,7 @@ class AttentionWatch(WatchFields):
     updated_at: float
     last_checked_at: float | None
     has_backlog: bool
-    check_status: Literal["waiting", "checking", "no_match", "matched", "failed", "invalidated", "deferred", "source_unavailable"]
+    check_status: Literal["waiting", "checking", "no_match", "matched", "failed", "invalidated", "deferred", "source_unavailable", "needs_review"]
     result: WatchDecision | None
 
 

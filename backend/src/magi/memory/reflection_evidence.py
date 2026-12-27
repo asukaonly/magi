@@ -65,9 +65,18 @@ class ReflectionEvidenceReader:
         await self.memory.l1.initialize()
         return int(await self.memory.l1.event_repository.event_scan_high_water())
 
+    async def watch_pending(self, user_id: str, sources: list[str], *, after: int) -> bool:
+        """Detect arrivals during generation without releasing new material to the provider."""
+        through = await self.watch_position()
+        if through <= after:
+            return False
+        return bool(await self.memory.l1.event_repository.scan_evidence_backfill(
+            EvidenceBackfillQuery(user_id=user_id, source_filters=tuple(sources)), after=after, through=through, limit=1,
+        ))
+
     async def watch_changes(
         self, user_id: str, sources: list[str], *, started_at: float, after: int,
-    ) -> tuple[list[dict], int, bool]:
+    ) -> tuple[list[tuple[int, dict]], int, bool]:
         """Scan by durable insertion order while preserving the capture-time grant."""
         if not user_id or not sources:
             raise ValueError("A watch requires an owner and sources")
@@ -76,7 +85,7 @@ class ReflectionEvidenceReader:
             return [], after, False
         query = EvidenceBackfillQuery(user_id=user_id, source_filters=tuple(sources))
         repository = self.memory.l1.event_repository
-        eligible: list[dict] = []
+        eligible: list[tuple[int, dict]] = []
         # One extra eligible record proves a backlog without consuming it.
         # Bound local work independently from the model's evidence budget.
         for _ in range(8):
@@ -96,7 +105,7 @@ class ReflectionEvidenceReader:
                 if row and row["source"] in sources and row.get("author_type") != "assistant":
                     if len(eligible) == 24:
                         return eligible, after, True
-                    eligible.append(row)
+                    eligible.append((item.sequence, row))
                 after = item.sequence
             if len(page) < 32 or after == through:
                 return eligible, through, False

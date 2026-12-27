@@ -1559,8 +1559,11 @@ repository's high-water sequence. The observation start independently filters
 capture times. A scan reads in ingestion order through a fixed high-water
 position, scoped to the owner and selected sources. It reopens eligible
 originals under current privacy and correction rules. A pass scans up to eight
-pages of 32 entries locally and sends up to 24 eligible records. The next
-record remains pending. Events that arrive late during the same authorized
+pages of 32 entries locally. Each model check packs complete originals and
+their event and capture times, up to 24 records and 60,000 content characters
+in total, subject to the selected model's window including review. The first
+unread record remains pending. If even one original and the pending evidence
+do not fit, `needs_review` preserves progress without making a model call. Events that arrive late during the same authorized
 window can still be considered. Editing or resuming does not scan a gap that
 the user chose to leave unobserved.
 
@@ -1571,8 +1574,12 @@ Only completed checks update `last_checked_at`. Tools and UI must distinguish
 `has_backlog` and `check_status` from a finding of no match.
 Model evaluation is limited to twice per watch
 and 20 times per user in a rolling day, with at most ten active watches. A
-matching decision receives a second evidence review; exact citations and current
-source hashes are mandatory. No tools or external research run in this path.
+proposed match remains private while there is unexamined material, including
+records that arrive during inference. Only the proposed citations' identities
+and digests carry across pages. Reopen their governed originals alongside the
+next batch, without reusing generated claims. Before publication an independent
+review must confirm both the condition and support for the proposal. Exact
+excerpts and current source hashes are mandatory. No tools or external research run in this path.
 
 Discretionary watch notices follow the shared 22:00–08:00 local quiet window.
 A result can be read immediately on the task page. The next eligible scheduler

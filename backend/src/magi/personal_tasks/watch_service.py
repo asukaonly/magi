@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from ..core.logger import get_logger
 from .models import TaskNotFoundError
 from .service import PersonalTaskService
+from .watch_batch import WatchInputFits, WatchScan, prepare_watch_batch
 from .watch_models import (
     AttentionWatch,
     WatchDecision,
@@ -43,13 +44,15 @@ class WatchEvidencePort(Protocol):
     async def governance_revision(self) -> str: ...
     async def watch_sources(self, user_id: str) -> list[str]: ...
     async def watch_position(self) -> int: ...
+    async def watch_pending(self, user_id: str, sources: list[str], *, after: int) -> bool: ...
     async def watch_changes(
         self, user_id: str, sources: list[str], *, started_at: float, after: int,
-    ) -> tuple[list[dict], int, bool]: ...
+    ) -> WatchScan: ...
 
 
 class WatchVerification(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
+    condition_met: bool
     supported: bool
 
 
@@ -59,11 +62,13 @@ class AttentionWatchService:
         tasks: PersonalTaskService,
         evidence: WatchEvidencePort,
         generate: Callable[[str, bool, WatchDispatchCheck], Awaitable[str]],
+        fits: WatchInputFits,
         authorize: Callable[[str, str, str, str], Awaitable[bool]] | None = None,
     ) -> None:
         self.tasks = tasks
         self.evidence = evidence
         self.generate = generate
+        self.fits = fits
         self.authorize = authorize
         self._tick_lock = asyncio.Lock()
 
@@ -135,6 +140,18 @@ class AttentionWatchService:
                         "Attention watch check failed", watch_id=row["id"], exc_info=True
                     )
 
+    async def _held_originals(self, row: dict, revision: str) -> list[dict]:
+        """Re-open provisional citations, retaining neither a draft notice nor its wording."""
+        expected = json.loads(row["evidence_json"])
+        if not expected:
+            return []
+        events = await self.evidence.current(row["user_id"], list(expected))
+        if (row["governance_revision"] != revision
+                or {event["event_id"]: self.evidence.digest(event) for event in events} != expected):
+            await self.tasks.store.invalidate_watch_result(row)
+            return []
+        return events
+
     async def evaluate(self, row: dict) -> None:
         memory = self.evidence.memory
         epoch = memory.memory_operation_epoch()
@@ -154,15 +171,22 @@ class AttentionWatchService:
                     await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
                     return
                 revision = await self.evidence.governance_revision()
-                events, after, has_backlog = await self.evidence.watch_changes(
+                held = await self._held_originals(row, revision)
+                scan = await self.evidence.watch_changes(
                     row["user_id"], watch.sources, started_at=row["updated_at"], after=row["scan_after"],
                 )
+                batch = prepare_watch_batch(watch.condition, held, scan, self.fits)
             except Exception:
                 await self.tasks.store.interrupt_watch_check(row, "failed")
                 raise
+            if batch is None:
+                await self.tasks.store.interrupt_watch_check(row, "needs_review")
+                return
+            events = batch.events
             if not events:
                 await self.tasks.store.finish_watch_check(
-                    row, after=after, has_backlog=has_backlog, result=None, evidence={}, governance=revision,
+                    row, after=batch.after, has_backlog=batch.has_backlog, result=None,
+                    evidence={event["event_id"]: self.evidence.digest(event) for event in held}, governance=revision,
                 )
                 return
             claimed_at = await self.tasks.store.reserve_watch_check(row)
@@ -201,31 +225,18 @@ class AttentionWatchService:
                 if not await still_current():
                     raise _WatchInvalidated
 
-        prompt = json.dumps(
-            {
-                "condition": watch.condition,
-                "evidence": [
-                    {
-                        "event_id": event["event_id"],
-                        "source": event["source"],
-                        "content": event["content"][:2500],
-                    }
-                    for event in events
-                ],
-            },
-            ensure_ascii=False,
-        )
+        prompt = batch.prompt
         try:
             decision = WatchDecision.model_validate_json(
                 await asyncio.wait_for(self.generate(prompt, False, before_dispatch), 90)
             )
             by_id = {event["event_id"]: event for event in events}
             if any(
-                c.event_id not in by_id or c.quote not in by_id[c.event_id]["content"][:2500]
+                c.event_id not in by_id or c.quote not in by_id[c.event_id]["content"]
                 for c in decision.citations
             ):
                 raise ValueError("Watch result contains unsupported citations")
-            if decision.matched:
+            if decision.matched and not batch.has_backlog:
                 async with self.tasks.lock, memory.memory_operation_guard():
                     if not await still_current():
                         return
@@ -245,16 +256,17 @@ class AttentionWatchService:
                         60,
                     )
                 )
-                if not review.supported:
+                if not review.condition_met or not review.supported:
                     raise ValueError("Watch result did not pass evidence review")
             async with self.tasks.lock, memory.memory_operation_guard():
                 if not await still_current():
                     return
+                pending = batch.has_backlog or (
+                    decision.matched and await self.evidence.watch_pending(row["user_id"], watch.sources, after=batch.after)
+                )
                 await self.tasks.store.finish_watch_check(
-                    row,
-                    after=after,
-                    has_backlog=has_backlog,
-                    result=decision.model_dump_json() if decision.matched else None,
+                    row, after=batch.after, has_backlog=pending,
+                    result=decision.model_dump_json() if decision.matched and not pending else None,
                     evidence={c.event_id: snapshot[c.event_id] for c in decision.citations},
                     governance=revision,
                 )
