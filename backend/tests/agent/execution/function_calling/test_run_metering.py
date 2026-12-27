@@ -126,6 +126,15 @@ async def test_meter_reconstructs_budget_without_private_data(
     first, last = events[0]["payload"], events[-1]["payload"]
     assert (first["root_call_limit"], first["step_limit"], first["root_charged"]) == (cap, steps, used)
     assert len(attempts) == last["branch_attempts"] == len(dispatches)
+    progress = records("tool_progress")
+    assert sum(row["observations"] for row in progress) == len(reads)
+    assert last["branch_tool_results"] == len(reads)
+    assert last["branch_tool_batches"] == len(progress)
+    assert last["branch_retries"] == sum(row["attempt"] > 1 for row in attempts)
+    if case == "stuck":
+        assert [row["unchanged"] for row in progress] == list(range(len(reads)))
+    elif case == "distinct_errors":
+        assert all(row["unchanged"] == 0 for row in progress)
     assert last["root_charged"] == budget.llm_calls == used + len(attempts)
     assert not last["branch_reserved"]
     assert len({row["request_id"] for row in attempts}) == len(attempts)

@@ -21,6 +21,7 @@ class AgentRunEventType(str, Enum):
     TOOL_CALL_REQUESTED = "tool_call_requested"
     TOOL_EFFECT_ADMITTED = "tool_effect_admitted"
     TOOL_RESULT = "tool_result"
+    TOOL_PROGRESS = "tool_progress"
     CHILD_STARTED = "child_started"
     CHILD_COMPLETED = "child_completed"
     CHILD_CANCELLED = "child_cancelled"

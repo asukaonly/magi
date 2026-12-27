@@ -1713,6 +1713,17 @@ unused releases, instruction version, stop reason, resumability and delivery
 independently. A resource-limited answer may end the loop with partial
 delivery. An execution result does not prove external delivery.
 
+Each finished tool batch emits one TOOL_PROGRESS event. The step owns the
+observation history. It counts distinct target and result pairs, including
+object revisions and pagination changes, and records repeated batches and
+waiting states separately. Call IDs and free-form error descriptions do not
+establish novelty. A new instruction or successful state change restarts the
+comparison. Only digests travel in the private progress checkpoint. A new
+observation is a reason to investigate further, never proof of completion.
+Terminal branch totals cover this admission, including retries, compaction
+attempts, tool results and complete batches. Resumed admissions share the
+same run ID and cumulative step index.
+
 The run journal keeps call IDs, run-scoped digests, counts and evidence
 references. It omits tool arguments, model text, tool observations, steer
 content and checkpoint notes. Conversation and turn deletion remove events

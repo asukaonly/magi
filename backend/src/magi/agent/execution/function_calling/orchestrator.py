@@ -684,6 +684,7 @@ class FunctionCallingOrchestrator:
             chat_attachments=[dict(item) for item in state.chat_attachments],
             message_payload=dict(state.message_payload),
             tool_expansion_count=state.tool_expansion_count,
+            tool_progress=state.tool_progress.snapshot(),
             consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),

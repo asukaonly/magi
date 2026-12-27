@@ -62,6 +62,11 @@ class FunctionCallingToolBatchExecutor:
         if terminal_outcome is not None:
             return terminal_outcome
 
+        progress = state.tool_progress.observe(
+            ((record.fingerprint, record.result) for record in records),
+            revision=state.instruction_version,
+        )
+        await self._journal.record_progress(state, iteration=iteration, progress=progress)
         tool_results = [record.result for record in records]
         await self._apply_tool_batch_side_effects(
             state=state,

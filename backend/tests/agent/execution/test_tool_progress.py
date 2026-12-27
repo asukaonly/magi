@@ -1,0 +1,75 @@
+"""Observable tool progress must survive handoff without retaining private inputs."""
+
+from __future__ import annotations
+
+import json
+
+from magi.agent.execution.context_fingerprint import stable_hash
+from magi.agent.execution.function_calling.types import ToolCallResult
+from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
+from magi.agent.execution.tool_progress import ToolProgress
+
+
+def _read(target, data=None, *, error=None, call_id="new"):
+    return stable_hash(target), ToolCallResult(
+        tool_call_id=call_id, tool_name="read", success=error is None, data=data, error_code=error,
+        effect_metadata=ToolCapabilityMetadata(
+            "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY, "standard",
+        ),
+    )
+
+
+def test_batch_counts_only_new_targets_and_observations_and_restores_the_cycle():
+    progress = ToolProgress()
+    a = _read("private-a", {"value": "private-answer"}, call_id="1")
+    b = _read("private-b", {"value": "private-answer"})
+    assert progress.observe([a, a], revision=1).novel == 1
+    assert progress.observe([a, b], revision=1).novel == 1
+    assert progress.observe([_read("private-a", a[1].data)], revision=1).unchanged == 1
+    serialized = json.dumps(progress.to_dict())
+    assert "private-" not in serialized
+    restored = ToolProgress.from_dict(json.loads(serialized))
+    assert restored.observe([b], revision=1).unchanged == 2
+    assert restored.observe([a], revision=1).unchanged == 3
+    assert restored.observe([b], revision=2).unchanged == 0
+    assert progress.observe([b], revision=1).unchanged == 2
+
+
+def test_changed_page_or_revision_counts_but_a_queued_job_is_distinct_from_an_empty_read():
+    progress = ToolProgress()
+    for revision in range(5):
+        page = _read("current", {"version": revision, "status": "pending"})
+        assert progress.observe([page], revision=1).unchanged == 0
+        repeat = progress.observe([page], revision=1)
+        assert repeat.waiting and repeat.unchanged == 1
+    assert not progress.observe([_read("current", {"status": "ready"})], revision=1).waiting
+    for cursor in (None, "first", "second"):
+        assert progress.observe([_read("list", {"next": cursor})], revision=1).novel == 1
+    assert progress.observe([_read("list", {"next": None})], revision=1).unchanged == 1
+
+
+def test_missing_candidates_advance_but_the_same_blocker_and_changing_error_text_do_not():
+    progress = ToolProgress()
+    for target in ("one", "two", "three", "four"):
+        observed = progress.observe([_read(target, error="NOT_FOUND")], revision=1)
+        assert observed.unchanged == 0 and observed.novel == 1
+    for offset in range(1, 4):
+        item = _read("two", error="NOT_FOUND")
+        item[1].error = f"Different request id {offset}"
+        assert progress.observe([item], revision=1).unchanged == offset
+    assert progress.observe([_read("two", {"exists": True})], revision=1).unchanged == 0
+
+
+def test_external_change_resets_prior_observations_without_treating_a_write_as_a_read():
+    progress = ToolProgress()
+    read = _read("target", {})
+    progress.observe([read], revision=1)
+    assert progress.observe([read], revision=1).unchanged == 1
+    write = ToolCallResult(
+        "write", "edit", True, effect_metadata=ToolCapabilityMetadata(
+            "edit", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE, "standard",
+        ),
+    )
+    assert progress.observe([(stable_hash("edit"), write)], revision=1).unchanged == 0
+    assert progress.observe([read], revision=1).novel == 1

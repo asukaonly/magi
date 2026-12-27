@@ -201,14 +201,17 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "partial"
         else:
             outcome.delivery_status = "none"
+        events = state.journal.events if state.journal else ()
+        attempts = [event.payload for event in events if event.event_type is AgentRunEventType.MODEL_ATTEMPT]
         summary = {
             **task_budget_snapshot(),
             "branch_id": state.run_id,
             "branch_released": released,
-            "branch_attempts": sum(
-                event.event_type is AgentRunEventType.MODEL_ATTEMPT
-                for event in state.journal.events
-            ) if state.journal else 0,
+            "branch_attempts": len(attempts),
+            "branch_retries": sum(row["attempt"] > 1 for row in attempts),
+            "branch_summaries": sum(row["call_reason"] == "context_compaction" for row in attempts),
+            "branch_tool_batches": sum(event.event_type is AgentRunEventType.TOOL_PROGRESS for event in events),
+            "branch_tool_results": sum(event.event_type is AgentRunEventType.TOOL_RESULT for event in events),
             "instruction_version": state.instruction_version,
             "stop_reason": outcome.stop_reason,
             "delivery_status": outcome.delivery_status,

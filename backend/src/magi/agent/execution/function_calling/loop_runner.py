@@ -275,6 +275,7 @@ class FunctionCallingLoopRunner:
             state.chat_attachments = [dict(item) for item in checkpoint.chat_attachments]
             state.message_payload = dict(checkpoint.message_payload)
             state.tool_expansion_count = checkpoint.tool_expansion_count
+            state.tool_progress = checkpoint.tool_progress.snapshot()
             state.consecutive_failed_tool_iterations = checkpoint.consecutive_failed_tool_iterations
             state.all_tools_failed = checkpoint.all_tools_failed
             state.failed_tool_call_fingerprints = set(checkpoint.failed_tool_call_fingerprints)

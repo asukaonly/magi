@@ -7,6 +7,7 @@ from typing import Any
 
 from ..action_claims import requires_claim_review
 from ..tool_metadata import ToolEffectClass
+from ..tool_progress import ToolProgress
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
 from ..model_attempt import ModelDecision
@@ -43,6 +44,7 @@ class FunctionCallingStepState:
     message_payload: dict[str, Any] = field(default_factory=dict)
     allow_attachment_grounding: bool = False
     tool_expansion_count: int = 0
+    tool_progress: ToolProgress = field(default_factory=ToolProgress)
     consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
