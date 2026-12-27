@@ -24,7 +24,7 @@ export function PhotoButton({ item, photo, fail, cover }: {
   const label = t('timeline.readExperience.photos.enlarge', { date });
   return <PhotoViewer title={date} meta={photo.location} actions={
     <div className="flex items-center gap-4">
-      <MemoryEvidenceButton compact label={t('timeline.find.original')} target={{title:date, eventIds:[photo.event_id]}}/>
+      <MemoryEvidenceButton label={t('timeline.find.original')} target={{title:date, eventIds:[photo.event_id]}}/>
       <OriginalDayLink item={item} record={photo}/>
     </div>
   } trigger={

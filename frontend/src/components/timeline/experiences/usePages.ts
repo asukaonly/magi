@@ -57,11 +57,11 @@ export function usePages<T>(
       const targetDepth = previous.status === 'loading' ? previous.targetDepth : previous.snapshot?.depth ?? 1;
       return { scope, status: 'loading', snapshot: null, targetDepth };
     });
-  });
+  }, { includePlugins: true });
   const visible = state?.scope === scope ? state : null;
   const page = visible?.snapshot;
   const refreshDepth = visible?.status === 'loading' ? visible.targetDepth : page?.depth;
-  useCenterRefresh(() => load(undefined, refreshDepth, true), ['memory', 'sources', 'timeline', 'chat']);
+  useCenterRefresh(() => load(undefined, refreshDepth, true), ['memory', 'sources', 'timeline', 'chat', 'plugins']);
   return {
     items: page?.items ?? [], depth: page?.depth ?? 0,
     loading: !visible || visible.status === 'loading', failed: visible?.status === 'failed',

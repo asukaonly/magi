@@ -81,8 +81,8 @@ export function useExperienceEditor(id: string, hidden: boolean) {
     begin('read'); failedWrite.current = undefined;
     setItem(undefined); setConfirm(false); setLoading(true); setError(undefined);
     void load();
-  });
-  useCenterRefresh(load, ['timeline', 'memory', 'sources', 'chat']);
+  }, { includePlugins: true });
+  useCenterRefresh(load, ['timeline', 'memory', 'sources', 'chat', 'plugins']);
   useEffect(() => {setConfirm(false);}, [item?.structure_revision, item?.annotation_revision, item?.decision_revision]);
   useEffect(() => {
     if (item?.review_status !== 'queued' || busy || editing || chapters || confirm) return;

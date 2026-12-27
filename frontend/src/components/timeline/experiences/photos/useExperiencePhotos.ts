@@ -59,7 +59,7 @@ export function useExperiencePhotos() {
   const snapshot = useSyncExternalStore(subscribe, () => read(key));
   const [failed, setFailed] = useState(() => new Set<string>());
   const retry = useCallback(() => setFailed(new Set()), []);
-  useTimelineInvalidation(retry);
+  useTimelineInvalidation(retry, { includePlugins: true });
   const fail = useCallback((ref: string) =>
     setFailed(previous => previous.has(ref) ? previous : new Set(previous).add(ref)), []);
   const { sources, picks, frames } = useMemo(() => decode(snapshot), [snapshot]);

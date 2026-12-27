@@ -59,7 +59,7 @@ beforeEach(async () => {
 });
 afterEach(() => centerLocalStorage().clear());
 
-it('requires explicit per-connection consent, discloses originals and retires a live preview on a source change', async () => {
+it.each(['sources', 'plugins'])('requires explicit consent, discloses originals and retires the preview on a %s change', async resource => {
   const header = await show();
   expect(screen.getByText('Walk to the river.')).toBeVisible();
   expect(screen.queryByText(event.content_preview)).toBeNull();
@@ -74,10 +74,11 @@ it('requires explicit per-connection consent, discloses originals and retires a 
   await userEvent.click(screen.getByRole('button',{name:/Enlarge photo/}));
   const preview = await screen.findByRole('dialog');
   expect(within(preview).getByText('Kyoto')).toBeVisible();
+  expect(within(preview).getByText('View originals')).toBeVisible();
   expect(issued()).toContain(photo.asset_ref);
   expect(within(preview).getByRole('link')).toHaveAttribute('href','/timeline');
   transport.get.mockResolvedValue(response({...demo,cover_candidates:[],reading_sections:[{...demo.reading_sections[0],images:[]}]}));
-  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'sources'}})));
+  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource}})));
   expect(screen.queryByRole('dialog')).toBeNull();
   await screen.findByText('Walk to the river.');
   expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
