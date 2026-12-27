@@ -56,47 +56,53 @@ export interface PersonaReferenceStyleProps {
   disabled: boolean;
 }
 
-export function PersonaReferenceStyle({
-  expressionLevel, onExpressionLevelChange, referenceFocus, onReferenceFocusChange, disabled,
-}: PersonaReferenceStyleProps) {
+export function PersonaReferenceFocus({
+  referenceFocus, onReferenceFocusChange, disabled,
+}: Pick<PersonaReferenceStyleProps, 'referenceFocus' | 'onReferenceFocusChange' | 'disabled'>) {
   const { t } = useTranslation('onboarding');
   return (
-    <div className="space-y-4">
-      <fieldset disabled={disabled}>
-        <legend className="text-sm font-semibold text-foreground">{t('personaPreview.reference.expressionTitle')}</legend>
-        <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1">
-          {personaExpressionSchema.options.map((level) => (
-            <button
-              key={level}
-              type="button"
-              data-testid={`persona-reference-expression-${level}`}
-              aria-pressed={expressionLevel === level}
-              className={cn('rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                expressionLevel === level ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/70')}
-              onClick={() => onExpressionLevelChange(level)}
-            >
-              {t(`personaPreview.reference.expression.${level}`)}
-            </button>
-          ))}
-        </div>
-        <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-          {t(`personaPreview.reference.expressionHint.${expressionLevel}`)}
-        </p>
-      </fieldset>
-      <label className="block text-sm font-semibold text-foreground">
-        {t('personaPreview.reference.focus')}
-        <Textarea
-          data-testid="persona-reference-focus"
-          maxLength={500}
-          rows={2}
-          disabled={disabled}
-          value={referenceFocus}
-          onChange={(event) => onReferenceFocusChange(event.target.value)}
-          placeholder={t('personaPreview.reference.focusPlaceholder')}
-          className={cn('mt-1.5 min-h-0 font-normal leading-6', MUTED_FIELD_CLASS)}
-        />
-        <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">{t('personaPreview.reference.focusHint')}</span>
-      </label>
-    </div>
+    <label className="block text-sm font-semibold text-foreground">
+      {t('personaPreview.reference.focus')}
+      <Textarea
+        data-testid="persona-reference-focus"
+        maxLength={500}
+        rows={2}
+        disabled={disabled}
+        value={referenceFocus}
+        onChange={(event) => onReferenceFocusChange(event.target.value)}
+        placeholder={t('personaPreview.reference.focusPlaceholder')}
+        className={cn('mt-1.5 min-h-0 font-normal leading-6', MUTED_FIELD_CLASS)}
+      />
+      <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">{t('personaPreview.reference.focusHint')}</span>
+    </label>
+  );
+}
+
+export function PersonaReferenceExpression({
+  expressionLevel, onExpressionLevelChange, disabled,
+}: Pick<PersonaReferenceStyleProps, 'expressionLevel' | 'onExpressionLevelChange' | 'disabled'>) {
+  const { t } = useTranslation('onboarding');
+  return (
+    <fieldset disabled={disabled} className="sm:col-span-2">
+      <legend className="text-sm font-semibold text-foreground">{t('personaPreview.reference.expressionTitle')}</legend>
+      <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1">
+        {personaExpressionSchema.options.map((level) => (
+          <button
+            key={level}
+            type="button"
+            data-testid={`persona-reference-expression-${level}`}
+            aria-pressed={expressionLevel === level}
+            className={cn('rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+              expressionLevel === level ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/70')}
+            onClick={() => onExpressionLevelChange(level)}
+          >
+            {t(`personaPreview.reference.expression.${level}`)}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+        {t(`personaPreview.reference.expressionHint.${expressionLevel}`)}
+      </p>
+    </fieldset>
   );
 }

@@ -1049,6 +1049,14 @@ describe('PersonaPreviewChat', () => {
 
     expect(await screen.findByTestId('persona-reference-work')).toHaveValue('龙珠');
     expect(screen.getByTestId('persona-reference-constraints')).toHaveValue('少说设定黑话');
+    const directions = screen.getAllByTestId(/^persona-reference-fidelity-/);
+    expect(directions.map((option) => option.dataset.testid)).toEqual([
+      'persona-reference-fidelity-natural', 'persona-reference-fidelity-traits', 'persona-reference-fidelity-faithful',
+    ]);
+    expect(directions[0]).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('persona-reference-focus')).toBeEnabled();
+    expect(screen.getByTestId('persona-reference-expression-balanced')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('persona-reference-expression-low')).toBeDisabled();
     expect(screen.getByTestId('persona-custom-description-summary')).toHaveTextContent(
       '龙珠里的孙悟空',
     );
@@ -1060,12 +1068,16 @@ describe('PersonaPreviewChat', () => {
     );
     await userEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
     expect(screen.getByTestId('persona-reference-constraints')).toBeEnabled();
+    expect(screen.getByTestId('persona-reference-expression-low')).toBeEnabled();
     await userEvent.click(screen.getByTestId('persona-custom-description-edit'));
     expect(screen.getByTestId('persona-custom-description')).toBeEnabled();
     expect(screen.getByTestId('persona-reference-aliases')).toHaveValue('Son Goku');
     expect(screen.getByTestId('persona-reference-work-aliases')).toHaveValue('Dragon Ball');
     await userEvent.click(screen.getByTestId('persona-reference-expression-low'));
     await userEvent.type(screen.getByTestId('persona-reference-focus'), '认真对待每场较量');
+    await userEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
+    expect(screen.getByTestId('persona-reference-expression-low')).toBeDisabled();
+    expect(screen.getByTestId('persona-reference-focus')).toHaveValue('认真对待每场较量');
     await userEvent.click(screen.getByTestId('persona-reference-fidelity-faithful'));
     expect(screen.getByTestId('persona-reference-expression-low')).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(screen.getByTestId('persona-custom-generate'));

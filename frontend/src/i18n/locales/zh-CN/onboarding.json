@@ -297,7 +297,7 @@
       "zh": "设定语言 · 中文",
       "en": "设定语言 · 英文"
     },
-    "createCustomHint": "用一句话描述你想要的人格。涉及现有角色或人物时，你可以先确认并修改原型来源。",
+    "createCustomHint": "用一句话描述你想要的人格。如果有喜欢的人物，也可以说说你喜欢 TA 哪一点。",
     "customDescriptionPlaceholder": "比如：一个毒舌但贴心的程序员搭子…",
     "generate": "生成",
     "generating": "生成中…",
@@ -328,7 +328,7 @@
       "verificationNeedsReview": "公开资料里有不同的人选。请选定一位，或修改身份线索后再试。",
       "verificationUnavailable": "这次未能核实身份。请补充公开线索后重试，也可以只按自己的描述创作。",
       "verificationSources": "核验时尝试读取的网页 · {{count}} 个",
-      "faithfulVerificationRequired": "完整还原需要先核验到足够的公开资料，请稍后重试或降低还原程度。",
+      "faithfulVerificationRequired": "这个方向需要足够的公开资料。请补充可靠链接，稍后重试或换个创作方向。",
       "confirmAndGenerate": "确认并生成",
       "ambiguousTitle": "你说的是哪一个人物？",
       "unknownTitle": "确认一下人物来源",
@@ -351,14 +351,14 @@
       "contextPlaceholder": "可补充平台、公开账号、代表事件、角色出处等",
       "privateDetails": "你了解的特点",
       "privateDetailsPlaceholder": "请写两三个你亲自了解的性格或表达特点",
-      "modeTitle": "想参考到什么程度？",
+      "modeTitle": "你希望创造谁？",
       "recommended": "推荐",
       "moreSettings": "更多设定",
       "constraints": "还有哪些必须遵守？",
       "constraintsPlaceholder": "例如：少说口头禅；不要频繁提作品设定",
       "webResearch": "联网核验人物资料",
       "webResearchHint": "确认后可用名称、作品、时期和身份线索检索公开资料，并读取你指定的链接。输入会发送给你配置的模型。",
-      "faithfulResearchRequired": "完整还原需要联网核验。请开启核验或选择其他还原方式。",
+      "faithfulResearchRequired": "这个方向需要联网核验。请开启核验或换个创作方向。",
       "referenceUrls": "你指定的参考链接（可选）",
       "referenceUrlsPlaceholder": "每行一个公开网页，最多 4 个",
       "referenceUrlsInvalid": "请填写 http 或 https 开头的公开网页，最多 4 个。",
@@ -370,48 +370,36 @@
       "sourcesInsufficient": "依据有限 · 查看资料与创作补充",
       "refreshSources": "调整并重新核验",
       "modes": {
-        "fictionalInspired": {
-          "title": "像 TA 的人",
-          "description": "保留性格底色，使用新的身份，不继承原作经历。"
-        },
         "fictionalNatural": {
-          "title": "日常聊天中的 TA",
-          "description": "保留角色身份与有依据的特点，允许为日常相处补充创意细节。"
+          "title": "日常相处中的 TA",
+          "description": "保留角色身份和核心性格，在日常相处中与你建立新的关系。"
+        },
+        "inspired": {
+          "title": "以 TA 为灵感的新人",
+          "description": "保留你喜欢的特点。Magi 会为新人设计独立的偏好和处事方式。"
         },
         "fictionalImmersive": {
-          "title": "原作中的 TA",
-          "description": "尽量遵循原作身份和表现，资料不足时暂停生成。"
-        },
-        "publicTraits": {
-          "title": "借鉴特点，创建新人",
-          "description": "提取公开可见的性格倾向，创建一个全新的身份。"
-        },
-        "publicExpression": {
-          "title": "性格和公开表达",
-          "description": "结合公开表达和性格特点，仍以独立身份与你相处。"
+          "title": "尽量贴近原作",
+          "description": "遵循原作设定和角色表现。需联网核验，资料不足时暂停生成。"
         },
         "publicImage": {
-          "title": "接近公开形象",
-          "description": "严格参考有依据的公开表现，资料不足时暂停生成。不会冒充本人或推断私生活。"
-        },
-        "privateTraits": {
-          "title": "参考我提供的特点",
-          "description": "只使用你明确写下的特点，不推断对方的隐私和经历。"
+          "title": "尽量贴近 TA 的公开风格",
+          "description": "参考有据可查的公开言行，以独立身份与你相处。需联网核验，资料不足时暂停生成。"
         }
       },
       "providerHint": "描述会发送给你配置的模型。识别人物时不会搜索网页。",
       "manualSource": "手动指定人物",
-      "useDescription": "仅按我的描述创作",
+      "useDescription": "只用我提供的原型信息",
       "useOriginal": "改为原创",
       "allowPrior": "允许参考模型已有印象",
-      "descriptionOnlyHint": "仅根据你提供的特点创作，不联网，也不额外生成人物资料。内容仍会发送给你配置的模型。",
+      "descriptionOnlyHint": "原型特点只取自你的描述，不联网，也不使用模型对原型的已有印象。输入仍会发送给你配置的模型。",
       "disabledHint": "不搜索网页。生成时会把输入发送给你配置的模型，并可能采用模型对人物的已有印象。",
-      "privateHint": "仅按你提供的特点创作，私人原型不会被搜索。内容会发送给你配置的模型，请避免提供隐私信息。",
+      "privateHint": "只按你提供的特点创作，不联网，也不推测对方的经历。输入会发送给你配置的模型，请避免填写隐私。",
       "periodPlaceholder": "例如早期采访、某段创作时期",
       "confirmAndResearch": "确认联网并生成",
       "retryResearch": "重新联网核验并生成",
       "identityChanged": "核验结果与所选人物不一致。请检查姓名、作品、账号或参考链接，重新确认。",
-      "insufficient": "公开资料不足以支持这个还原程度。请补充可靠链接，或选择借鉴特点。",
+      "insufficient": "公开资料不足，请补充可靠链接或选择以 TA 为灵感的新人。",
       "noEvidence": "没找到可用的行为依据。请检查参考链接，或只按自己的描述创作。",
       "checkFailed": "草稿里可能有未经证实的身份或经历。请调整要求后重试。",
       "aliasesHint": "公开别名或译名（用于检索，每栏最多 4 个，每行一个）",
@@ -429,9 +417,9 @@
         "balanced": "按日常交谈的节奏表达自己的看法。",
         "high_contextual": "聊到相关话题时，可以更明显地表现出个人风格。"
       },
-      "focus": "你最想保留哪一面？（选填）",
-      "focusPlaceholder": "比如喜欢她遇到麻烦还开玩笑的样子，平时少说口头禅。",
-      "focusHint": "只用于指导创作，不作为人物事实或检索词。",
+      "focus": "最想保留 TA 的哪些特点？（选填）",
+      "focusPlaceholder": "比如，平时话很少，聊到自己喜欢的事就停不下来。",
+      "focusHint": "可以修改。这里的内容只指导创作，不用作搜索词或事实依据。",
       "publicWork": "相关作品（选填）",
       "notice": {
         "disabled": "本次未联网核验。",
@@ -439,7 +427,7 @@
         "mismatch": "这些资料可能指向其他人物。请重新核对身份。",
         "unknownIdentity": "现有材料无法核实所选人物。",
         "conflict": "资料之间有未解决的矛盾。",
-        "insufficient": "公开材料不足以支持所选还原程度。",
+        "insufficient": "公开资料不足以支持所选创作方向。",
         "unavailable": "未能读取公开资料。",
         "review": "请核对人物和版本。",
         "duplicate": "重复页面，不作为独立证据。",

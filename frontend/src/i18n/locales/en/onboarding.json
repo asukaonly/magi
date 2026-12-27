@@ -297,7 +297,7 @@
       "zh": "Draft language · Chinese",
       "en": "Draft language · English"
     },
-    "createCustomHint": "Describe the persona you want in one sentence. If you reference an existing person or character, you can confirm and edit the source first.",
+    "createCustomHint": "Describe the persona you want in a sentence. If you have someone in mind, tell Magi what you like about them.",
     "customDescriptionPlaceholder": "e.g. a sharp-tongued but caring coding buddy…",
     "generate": "Generate",
     "generating": "Generating…",
@@ -328,7 +328,7 @@
       "verificationNeedsReview": "Public sources suggest a different match. Choose a reference or edit its details before retrying.",
       "verificationUnavailable": "The identity could not be verified. Add identifying details and retry, or use your description only.",
       "verificationSources": "Pages checked during verification · {{count}}",
-      "faithfulVerificationRequired": "Full fidelity requires enough verified public material. Retry later or choose a lower fidelity.",
+      "faithfulVerificationRequired": "This choice needs more verified sources. Add reliable links, try again later or choose a different direction.",
       "confirmAndGenerate": "Confirm and generate",
       "ambiguousTitle": "Which person or character do you mean?",
       "unknownTitle": "Confirm the reference source",
@@ -349,16 +349,16 @@
       "versionPlaceholder": "e.g. anime version, later manga",
       "context": "Public identifiers (optional, searchable when enabled, no private details)",
       "contextPlaceholder": "Add the platform, public handle, event or source work.",
-      "privateDetails": "Traits you know",
+      "privateDetails": "Traits you know firsthand",
       "privateDetailsPlaceholder": "Add two or three traits or expression habits you know firsthand",
-      "modeTitle": "How closely should this follow the reference?",
+      "modeTitle": "Who would you like to create?",
       "recommended": "Recommended",
       "moreSettings": "More settings",
       "constraints": "Anything else it must follow?",
       "constraintsPlaceholder": "e.g. use catchphrases rarely; do not mention lore constantly",
       "webResearch": "Verify with public web sources",
       "webResearchHint": "Once confirmed, research may use the name, work, period and identifying details and read your links. Your configured model receives your input.",
-      "faithfulResearchRequired": "To use full fidelity, enable public web verification or choose a different level.",
+      "faithfulResearchRequired": "This choice requires web verification. Turn it on or choose another direction.",
       "referenceUrls": "Reference links you want used (optional)",
       "referenceUrlsPlaceholder": "One public page per line, up to 4",
       "referenceUrlsInvalid": "Use up to 4 public links beginning with http or https.",
@@ -370,48 +370,36 @@
       "sourcesInsufficient": "Limited support · Review sources and creative choices",
       "refreshSources": "Review and verify again",
       "modes": {
-        "fictionalInspired": {
-          "title": "Someone like them",
-          "description": "Keep the personality foundation, use a new identity, and do not inherit canon history."
-        },
         "fictionalNatural": {
-          "title": "Them in everyday chat",
-          "description": "Keep the character and supported traits, with creative details for everyday conversation."
+          "title": "The character in everyday life",
+          "description": "Keep the character’s identity and core traits. Build a new relationship through everyday conversations."
+        },
+        "inspired": {
+          "title": "A new persona inspired by them",
+          "description": "Keep the traits you like. Magi gives the new persona their own name, preferences and way of making decisions."
         },
         "fictionalImmersive": {
-          "title": "Them in the original work",
-          "description": "Follow the character and portrayal in the original work closely. Generation pauses if evidence is insufficient."
-        },
-        "publicTraits": {
-          "title": "Create someone new with similar traits",
-          "description": "Use publicly visible tendencies to create a new identity."
-        },
-        "publicExpression": {
-          "title": "Personality and public style",
-          "description": "Borrow public traits and expression while keeping a separate identity."
+          "title": "The character as portrayed in the original",
+          "description": "Follow the original portrayal using verified web sources. Creation pauses if there’s too little evidence."
         },
         "publicImage": {
-          "title": "Close to the public image",
-          "description": "Follow documented public behavior without impersonation or personal speculation. Generation pauses if evidence is insufficient."
-        },
-        "privateTraits": {
-          "title": "Use the traits I provide",
-          "description": "Use only the traits you write down, without inferring private facts or history."
+          "title": "A close match to their public style",
+          "description": "Draw on documented public behavior while keeping a separate identity. Creation pauses if web verification finds too little evidence."
         }
       },
       "providerHint": "Your configured model receives your description. No web search runs during identification.",
       "manualSource": "Choose a reference manually",
-      "useDescription": "Use my description only",
+      "useDescription": "Use only the details I provide",
       "useOriginal": "Create an original persona",
       "allowPrior": "Allow the model’s prior knowledge",
-      "descriptionOnlyHint": "Use your traits only, without web research or a separate model profile. Your configured model still receives the input.",
+      "descriptionOnlyHint": "Only your description supplies reference traits. Magi skips web research and model background knowledge. Your configured model still receives your input.",
       "disabledHint": "No web searches. Your configured model receives your input and may draw on prior knowledge.",
-      "privateHint": "No searches for private people. Only use traits you provide. Avoid sensitive details as your configured model receives the input.",
+      "privateHint": "Magi uses only the traits you provide, without web research or guesses about their past. Your configured model receives your input, so leave out private details.",
       "periodPlaceholder": "For example, early interviews or a period in their career",
       "confirmAndResearch": "Confirm web research and generate",
       "retryResearch": "Retry web research and generate",
       "identityChanged": "The sources point to a different identity. Review the name, work, account and links, then confirm again.",
-      "insufficient": "There is too little evidence for this level of fidelity. Add reliable links or choose traits only.",
+      "insufficient": "There’s too little evidence. Add reliable links or choose a new persona inspired by them.",
       "noEvidence": "No usable behavioral evidence was found. Check your links or use your description only.",
       "checkFailed": "The draft may include unsupported identity or biographical claims. Adjust the request and retry.",
       "aliasesHint": "Public aliases for research (up to four per field, one per line)",
@@ -429,9 +417,9 @@
         "balanced": "Share a point of view at the pace of everyday conversation.",
         "high_contextual": "Let individual style stand out more on relevant topics."
       },
-      "focus": "What matters most to you? (optional)",
-      "focusPlaceholder": "I like how she jokes in a crisis. Go easy on the catchphrases.",
-      "focusHint": "Creative direction only. This is excluded from factual claims and search terms.",
+      "focus": "Which traits would you most like to keep? (optional)",
+      "focusPlaceholder": "They’re usually quiet, but get them talking about a favorite topic and they won’t stop.",
+      "focusHint": "You can edit this. It guides creation and stays out of web searches and factual claims.",
       "publicWork": "Associated work (optional)",
       "notice": {
         "disabled": "Public web verification was disabled.",
@@ -439,7 +427,7 @@
         "mismatch": "These sources may describe a different person. Check the identity again.",
         "unknownIdentity": "The sources could not establish the selected identity.",
         "conflict": "There are unresolved conflicts between sources.",
-        "insufficient": "The public material is too limited for the selected fidelity.",
+        "insufficient": "The public sources are too limited for this choice.",
         "unavailable": "The public material could not be read.",
         "review": "Check the person and version.",
         "duplicate": "Duplicate page, excluded as independent evidence.",

@@ -1,7 +1,7 @@
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +27,12 @@ import type {
 
 import { candidateToEditableReference, type EditablePersonaReference } from './personaCreationModel';
 
-import { PersonaReferenceAliases, PersonaReferenceStyle, type PersonaReferenceStyleProps } from './PersonaReferenceChoices';
+import {
+  PersonaReferenceAliases,
+  PersonaReferenceExpression,
+  PersonaReferenceFocus,
+  type PersonaReferenceStyleProps,
+} from './PersonaReferenceChoices';
 
 interface PersonaReferenceEditorProps extends PersonaReferenceStyleProps {
   resolution: PersonaIntentResolution;
@@ -49,56 +54,21 @@ interface PersonaReferenceEditorProps extends PersonaReferenceStyleProps {
 
 interface ModeOption {
   value: PersonaFidelityLevel;
-  titleKey: string;
-  descriptionKey: string;
+  label: 'inspired' | 'fictionalNatural' | 'fictionalImmersive' | 'publicImage';
   recommended?: boolean;
 }
 
 const MODE_OPTIONS: Record<PersonaReferenceKind, ModeOption[]> = {
   fictional_reference: [
-    {
-      value: 'traits',
-      titleKey: 'personaPreview.reference.modes.fictionalInspired.title',
-      descriptionKey: 'personaPreview.reference.modes.fictionalInspired.description',
-    },
-    {
-      value: 'natural',
-      titleKey: 'personaPreview.reference.modes.fictionalNatural.title',
-      descriptionKey: 'personaPreview.reference.modes.fictionalNatural.description',
-      recommended: true,
-    },
-    {
-      value: 'faithful',
-      titleKey: 'personaPreview.reference.modes.fictionalImmersive.title',
-      descriptionKey: 'personaPreview.reference.modes.fictionalImmersive.description',
-    },
+    { value: 'natural', label: 'fictionalNatural', recommended: true },
+    { value: 'traits', label: 'inspired' },
+    { value: 'faithful', label: 'fictionalImmersive' },
   ],
   public_person_reference: [
-    {
-      value: 'traits',
-      titleKey: 'personaPreview.reference.modes.publicTraits.title',
-      descriptionKey: 'personaPreview.reference.modes.publicTraits.description',
-      recommended: true,
-    },
-    {
-      value: 'natural',
-      titleKey: 'personaPreview.reference.modes.publicExpression.title',
-      descriptionKey: 'personaPreview.reference.modes.publicExpression.description',
-    },
-    {
-      value: 'faithful',
-      titleKey: 'personaPreview.reference.modes.publicImage.title',
-      descriptionKey: 'personaPreview.reference.modes.publicImage.description',
-    },
+    { value: 'traits', label: 'inspired', recommended: true },
+    { value: 'faithful', label: 'publicImage' },
   ],
-  private_person_reference: [
-    {
-      value: 'traits',
-      titleKey: 'personaPreview.reference.modes.privateTraits.title',
-      descriptionKey: 'personaPreview.reference.modes.privateTraits.description',
-      recommended: true,
-    },
-  ],
+  private_person_reference: [],
 };
 
 function candidateLabel(candidate: PersonaReferenceCandidate): string {
@@ -133,10 +103,7 @@ export function PersonaReferenceEditor({
   const shouldReduceMotion = useReducedMotion() ?? false;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedSectionRef = useRef<HTMLDivElement | null>(null);
-  const options = useMemo(
-    () => value.sourceKind === 'original' ? [] : MODE_OPTIONS[value.sourceKind],
-    [value.sourceKind],
-  );
+  const options = value.sourceKind === 'original' ? [] : MODE_OPTIONS[value.sourceKind];
   // Filling a missing version refines the chosen work. Never infer a different choice from typed text.
   const selectedCandidate = confirmed && resolution.candidates.find(
     (candidate) =>
@@ -425,12 +392,12 @@ export function PersonaReferenceEditor({
         )}
       </motion.section>
 
-      {value.sourceKind !== 'original' && options.length > 0 && (
+      {options.length > 0 && (
         <fieldset>
           <legend className="text-sm font-semibold text-foreground">
             {t('personaPreview.reference.modeTitle')}
           </legend>
-          <div className="mt-2 space-y-2" role="radiogroup">
+          <div className="mt-2 space-y-2" role="radiogroup" aria-label={t('personaPreview.reference.modeTitle')}>
             {options.map((option) => {
               const selected = fidelityLevel === option.value;
               return (
@@ -473,7 +440,7 @@ export function PersonaReferenceEditor({
                   </span>
                   <span className="relative min-w-0">
                     <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-foreground">
-                      {t(option.titleKey)}
+                      {t(`personaPreview.reference.modes.${option.label}.title`)}
                       {option.recommended && (
                         <span className="text-[11px] font-normal text-primary/80">
                           · {t('personaPreview.reference.recommended')}
@@ -481,7 +448,7 @@ export function PersonaReferenceEditor({
                       )}
                     </span>
                     <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                      {t(option.descriptionKey)}
+                      {t(`personaPreview.reference.modes.${option.label}.description`)}
                     </span>
                   </span>
                 </button>
@@ -492,7 +459,7 @@ export function PersonaReferenceEditor({
       )}
 
       {value.sourceKind !== 'original' && (
-        <PersonaReferenceStyle {...style} disabled={disabled} />
+        <PersonaReferenceFocus {...style} disabled={disabled} />
       )}
 
       {value.sourceKind !== 'original' && value.sourceKind !== 'private_person_reference' && (
@@ -551,33 +518,32 @@ export function PersonaReferenceEditor({
         >
           <div className="min-h-0 overflow-hidden">
             <div className="grid gap-3 pt-3 sm:grid-cols-2">
+              {value.sourceKind !== 'original' && (
+                <PersonaReferenceExpression {...style} disabled={disabled || !advancedOpen} />
+              )}
               {value.sourceKind !== 'original' &&
-                value.sourceKind !== 'private_person_reference' && (
-                  <div className="sm:col-span-2">
-                    {researchPreference !== 'disabled' && (
-                      <label className="mt-3 block text-xs font-medium text-muted-foreground">
-                        {t('personaPreview.reference.referenceUrls')}
-                        <Textarea
-                          data-testid="persona-reference-urls"
-                          value={referenceUrlsText}
-                          disabled={disabled || !advancedOpen}
-                          rows={2}
-                          onChange={(event) => onReferenceUrlsTextChange(event.target.value)}
-                          placeholder={t('personaPreview.reference.referenceUrlsPlaceholder')}
-                          className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
-                        />
-                        {!referenceUrlsValid && (
-                          <span
-                            data-testid="persona-reference-urls-error"
-                            className="mt-1 block text-xs font-normal text-destructive"
-                            role="alert"
-                          >
-                            {t('personaPreview.reference.referenceUrlsInvalid')}
-                          </span>
-                        )}
-                      </label>
+                value.sourceKind !== 'private_person_reference' && researchPreference !== 'disabled' && (
+                  <label className="block text-xs font-medium text-muted-foreground sm:col-span-2">
+                    {t('personaPreview.reference.referenceUrls')}
+                    <Textarea
+                      data-testid="persona-reference-urls"
+                      value={referenceUrlsText}
+                      disabled={disabled || !advancedOpen}
+                      rows={2}
+                      onChange={(event) => onReferenceUrlsTextChange(event.target.value)}
+                      placeholder={t('personaPreview.reference.referenceUrlsPlaceholder')}
+                      className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
+                    />
+                    {!referenceUrlsValid && (
+                      <span
+                        data-testid="persona-reference-urls-error"
+                        className="mt-1 block text-xs font-normal text-destructive"
+                        role="alert"
+                      >
+                        {t('personaPreview.reference.referenceUrlsInvalid')}
+                      </span>
                     )}
-                  </div>
+                  </label>
                 )}
 
               <label className="block text-xs font-medium text-muted-foreground sm:col-span-2">

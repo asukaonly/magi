@@ -344,6 +344,10 @@ describe('reference identity, research consent and recovery', () => {
   it('defaults to public traits and clears invalidated spellings before activating the next identity', async () => {
     const { submit, verify, generate } = await openReference();
     expect(screen.getByTestId('persona-reference-fidelity-traits')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('persona-reference-fidelity-faithful')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByTestId('persona-reference-fidelity-natural')).not.toBeInTheDocument();
+    expect(screen.getByTestId('persona-reference-focus')).toBeEnabled();
+    expect(screen.getByTestId('persona-reference-expression-balanced')).toBeDisabled();
     fireEvent.change(screen.getByTestId('persona-reference-aliases'), { target: { value: 'one\ntwo\nthree\nfour\nfive' } });
     expect(submit).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('personaPreview.reference.aliasesInvalid');
@@ -352,6 +356,35 @@ describe('reference identity, research consent and recovery', () => {
     expect(submit).toBeEnabled();
     expect(generate).not.toHaveBeenCalled();
     expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('creates from a private reference without extra directions or web controls', async () => {
+    const { resolve, verify, generate } = setupApis();
+    resolve.mockResolvedValue({
+      success: true, message: 'ok',
+      data: {
+        status: 'resolved', requires_confirmation: true, confidence: 0.93, explicit_constraints: [],
+        candidates: [{ candidate_id: 'one', source_kind: 'private_person_reference', name: 'Lin', confidence: 0.93 }],
+      },
+    });
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    describeDraft('A friend who enjoys books');
+    await screen.findByTestId('persona-reference-editor');
+    expect(screen.getByText('personaPreview.reference.privateHint')).toBeInTheDocument();
+    expect(screen.queryByTestId(/^persona-reference-fidelity-/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('persona-reference-research-toggle')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('persona-reference-focus'), { target: { value: 'Enjoys books' } });
+    fireEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
+    expect(screen.queryByTestId('persona-reference-urls')).not.toBeInTheDocument();
+    expect(screen.getByTestId('persona-reference-expression-balanced')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(verify).not.toHaveBeenCalled();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      source_kind: 'private_person_reference', fidelity_level: 'traits', expression_level: 'balanced',
+      reference_focus: 'Enjoys books', research: { preference: 'disabled' },
+    });
   });
 
   it('requires a separate creative choice after failure and preserves the reference without stale links', async () => {
