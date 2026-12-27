@@ -3,12 +3,15 @@ first-class DeliveryRouter target."""
 from __future__ import annotations
 
 import json
+from uuid import uuid4
 
 import pytest
 
 from magi.channels import chat_sse_channel as chat_sse_module
 from magi.channels.chat_sse_channel import ChatSseChannel
+from magi.core.client_events import ProductEvent
 from magi.runtime_trace import RuntimeNotificationRecord
+from magi.runtime_trace.store import RuntimeTraceStore
 from magi_plugin_sdk.channels import ChannelTarget
 from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent, DeliveryReceipt
 
@@ -27,6 +30,34 @@ class _StubTraceStore:
 @pytest.fixture
 def stub_trace_store() -> _StubTraceStore:
     return _StubTraceStore()
+
+
+@pytest.mark.asyncio
+async def test_nonstreamed_reply_preserves_turn_in_the_notification_feed(tmp_path, ensure_db_schema) -> None:
+    path = str(tmp_path / "trace.db")
+    ensure_db_schema("runtime_trace", path)
+    store = RuntimeTraceStore(db_path=path)
+    channel = ChatSseChannel(trace_store=store)
+    target = ChannelTarget("chat_sse", "", magi_session_id="s1", magi_user_id="local_user")
+    await channel.deliver(
+        target,
+        DeliveryContent(
+            text="Hi, Lin.", turn_id="turn-1", message_id="msg-1",
+            message_kind="assistant_final", ux_plan={"assistant_surface_mode": "final_only"},
+        ),
+    )
+
+    [event] = (await store.read_notification_feed(after_id=0)).events
+    assert event.turn_id == "turn-1"
+    assert event.channel == "agent_response"
+    epoch = str(uuid4())
+    product = ProductEvent.model_validate({
+        "contract_version": 1, "server_id": str(uuid4()), "epoch": epoch,
+        "sequence": 1, "event_id": f"{epoch}:1", "event_type": event.channel, "data": event.data,
+    }).root
+    assert product.data.turn_id == "turn-1"
+    assert product.data.message_id == "msg-1"
+    assert product.data.content == "Hi, Lin."
 
 
 @pytest.mark.asyncio
