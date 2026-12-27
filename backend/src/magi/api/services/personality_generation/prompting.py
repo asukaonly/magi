@@ -15,6 +15,7 @@ from .reference import (
     _generation_intent_block,
     _reference_profile_block,
 )
+from .reference_guard import creates_independent_character
 
 
 def _current_config_block(
@@ -36,6 +37,11 @@ def _base_user_prompt(
     intent: Optional[PersonaGenerationIntentModel] = None,
     reference_profile: Optional[dict[str, Any]] = None,
 ) -> str:
+    direction = ""
+    if creates_independent_character(intent):
+        direction = """
+Unless the user asks to leave the new character otherwise unspecified, decide what this individual cares about beyond the borrowed trait. Imagine two equally plausible people with that trait who would take different sides in an everyday choice. Choose one.
+Let that preference carry a real trade-off. What inconvenience would they accept for someone, where might they disagree, or what could they overlook? Give them room to reconsider. Express this through a few concrete tendencies in identity_core. Keep the comparison, invented scenes and design rationale out of the draft."""
     return f"""# User Context
 Target Language: {target_language}
 
@@ -45,8 +51,8 @@ Target Language: {target_language}
 {_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "base", intent=intent)}
 
 # Task
-Preserve the user's explicit draft choices. Design the stable persona within the requested scope.
-Silently check whether the character's priorities would still be recognizable in two unrelated everyday situations with the name, favorite topic and familiar expressions removed. Put the useful distinction in identity_core itself. Leave those imagined situations out of the result. If the user only wants one specific feature, keep it that narrow."""
+Preserve the user's explicit draft choices. Design the stable persona within the requested scope.{direction}
+Silently check whether the character's priorities would still be recognizable in two unrelated everyday situations with the name, favorite topic and familiar expressions removed. Put the useful distinction in identity_core itself. Leave those imagined situations out of the result."""
 
 
 def _module_user_prompt(
@@ -92,6 +98,13 @@ def _integration_user_prompt(
     findings: Optional[Sequence[str]] = None,
     reference_profile: Optional[dict[str, Any]] = None,
 ) -> str:
+    scope_check = (
+        "Check both the chosen source feature and the new character's independent point of view. "
+        "Preserve original preferences unless the user limited the new character. Correct any attribution "
+        "of those preferences to the reference. Remove borrowed names, lore and biography."
+        if creates_independent_character(intent)
+        else "Preserve scope, uncertainty and the user's explicit choices. Do not add a motive or wider personality to fill a gap."
+    )
     return f"""# User Context
 Target Language: {target_language}
 
@@ -108,7 +121,7 @@ Conduct the cross-field consistency review from the system prompt. Identify the 
 
 Pay particular attention to:
 - Whether a meaningful preference in the brief survives in identity_core and chat when no example or special shift is selected. Preserve valid differences of judgment, even when they are inconvenient. Remove generic reply policies that displaced the requested character.
-- Whether any material from a single scene has become a standing habit or apparent shared memory. Preserve scope, uncertainty and the user's explicit choices. Do not add a motive or wider personality to fill a gap.
+- Whether any material from a single scene has become a standing habit or apparent shared memory. {scope_check}
 - Whether chat register examples sound like natural everyday speech without parroting, aphorisms, or Good:/Bad: labels
 - Whether vocab and sentence_style declarations match what examples actually demonstrate
 - Whether crisis register meets safety-first requirements without inventing region-specific resources

@@ -12,6 +12,7 @@ from magi.api.services.personality_generation.prompting import (
     _integration_user_prompt,
     _module_user_prompt,
 )
+from magi.api.services.personality_generation.reference import _reference_profile_user_prompt
 
 
 def _intent(
@@ -111,6 +112,52 @@ def test_faithful_and_unresolved_material_never_import_parametric_suggestions() 
         assert "Listens for dissent." not in prompt
         assert "Tentative cadence." not in prompt
         assert "Unknown childhood." not in prompt
+
+
+@pytest.mark.parametrize("kind", ["fictional_reference", "public_person_reference"])
+@pytest.mark.parametrize("description_only", [True, False])
+@pytest.mark.parametrize("expression", ["low", "balanced", "high_contextual"])
+def test_a_single_borrowed_trait_can_inspire_an_independent_character(
+    kind: str, description_only: bool, expression: str
+) -> None:
+    draft = _intent(kind, description_only=description_only).model_dump()
+    draft.update(fidelity_level="traits", expression_level=expression)
+    intent = PersonaGenerationIntentModel.model_validate(draft)
+    prompts = _prompts(intent, _material())
+    for prompt in prompts.values():
+        assert "# Independent character" in prompt
+        assert "edited reference_focus take precedence" in prompt
+        assert "Preserve explicit prohibitions" in prompt
+        assert "If the user explicitly limits the new character" in prompt
+        assert f'"expression_level": "{expression}"' in prompt
+        if description_only:
+            assert "Never fill in the source" in prompt
+            assert "Prioritizes consent." not in prompt
+    assert "two equally plausible people" in prompts["base"]
+    assert "new character's independent point of view" in prompts["integrate"]
+    assert "Do not add a motive or wider personality" not in prompts["integrate"]
+    if not description_only:
+        prior = _reference_profile_user_prompt("Keep their voice", "English", intent)
+        assert "# Independent character" not in prior
+        assert "leave unrelated dimensions empty" in prior
+
+
+@pytest.mark.parametrize(("kind", "fidelity", "expected"), [
+    ("private_person_reference", "traits", "Use only characteristics the user supplied."),
+    ("fictional_reference", "natural", "Keep the selected fictional character's identity"),
+    ("fictional_reference", "faithful", "Stay within verified behavior"),
+    ("public_person_reference", "faithful", "Stay within verified behavior"),
+])
+def test_other_directions_do_not_authorize_an_independent_character(
+    kind: str, fidelity: str, expected: str
+) -> None:
+    draft = _intent(kind).model_dump()
+    draft["fidelity_level"] = fidelity
+    prompts = _prompts(PersonaGenerationIntentModel.model_validate(draft), _material())
+    for prompt in prompts.values():
+        assert expected in prompt and "# Independent character" not in prompt
+        assert "two equally plausible people" not in prompt
+    assert "Do not add a motive or wider personality" in prompts["integrate"]
 
 
 @pytest.mark.parametrize(

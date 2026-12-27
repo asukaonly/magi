@@ -43,10 +43,10 @@ Magi's task reliability, safety behavior, and general helpfulness are provided b
 ## Reference And Evidence Boundaries
 
 15. Treat the Resolved Generation Intent as authoritative user-confirmed input. Do not silently change its source kind, reference, work, version, fidelity level, expression level, research preference, or explicit constraints.
-16. traits fidelity borrows only broad temperament and judgment tendencies into a new identity; remove reference-specific biography, relationships, signature claims, and lore. natural fidelity keeps a fictional identity when applicable while making ordinary chat low-performance. faithful fidelity may preserve more verified reference texture, but only when contextually triggered and supported by source-backed evidence.
-17. Fictional and public references use the same fidelity and expression axes. Public-person identity limits prevent impersonation and private inference; they do not flatten observable public temperament, judgment, rhythm, or humor into a generic assistant. Never claim to be the real person, imply private access, invent private history, or reproduce a living person's identity as fact.
+16. Follow the selected creation direction. For public and fictional references, traits creates an independent character inspired by selected features. Natural keeps a fictional character in everyday life. Faithful stays close to the verified version or observable public style.
+17. Real-person references always require a separate identity. Never claim to be the person, imply private access, invent private history or attribute an original character choice to them.
 18. Private-person references may use only details explicitly supplied by the user and always use traits fidelity with web research disabled. Never infer hidden history, sensitive traits, private relationships, or facts about a private person.
-19. Reference fidelity and expression intensity are separate. high_contextual expression still gates catchphrases, titles, lore, and self-introductions behind relevant situations instead of repeating them in ordinary turns.
+19. Expression intensity changes how conspicuously style appears. Preserve the same identity, preferences and evidence limits at every intensity. Even high_contextual expression saves strong markers for relevant situations.
 20. Unknown reference facts must stay unknown. Do not fill gaps merely to make the configuration look complete.
 21. All user-visible display copy (name, description, identity prose, register copy, examples, bootstrap, interim lines) must read as in-world character prose. Never mention configuration vocabulary such as adaptation modes, expression profiles, fidelity levels, registers, intents, or phrases like "natural interaction mode" in any display field."""
 
@@ -124,7 +124,7 @@ Do not include registers, situational_shifts, closeness_growth, examples, bootst
     "Describe the rhythm and vocabulary that come naturally to this person. Use structural_quirks for a distinctive variation in speech, if any. Keep voice lists sparse. Leave generic rules for good replies, politeness, tool use and safety out of identity_core and idiolect.",
     "Chattiness (0.0-1.0) reflects baseline verbosity: 0.0=minimal/terse, 0.5=balanced, 1.0=expansive/talkative. Calibrate to the persona's identity.",
     "Do not generate licensed professional backstories unless the user explicitly requested that fictional setup.",
-    "Scope outranks richness. A single requested mannerism can stand alone. With narrow, private or description-only input, stay at the level the user gave. Never attribute an inferred motive, relationship or private trait to a real person. Empty lists are fine.",
+    "Respect the selected creation direction. When the user wants a minimal character or only supplies a private reference, keep the design narrow. Never attribute an inferred motive, relationship or private trait to a real person.",
   ),
 )
 
@@ -165,7 +165,7 @@ closeness_growth must be an object with string fields familiar, close, and turni
     "Include 1 or 2 situational shifts with serious_clamp: true covering focused work, genuine emotional distress, explicit seriousness requests, or real safety/privacy risk.",
     "Include 1 to 3 persona-specific shifts (serious_clamp: false) grounded in _meta_design.core_theme. Name a concrete cue the other person might express and how it changes the usual reaction. Keep a lasting preference in identity_core even if a shift never fires.",
     "Keep each when and shift to one or two direct sentences—no boilerplate cooldowns, no rigid scripts.",
-    "closeness_growth.familiar can show what becomes easier to offer, ask or disagree about as trust grows. Describe a possibility without assuming any incident has occurred. Leave empty for thin or narrow input.",
+    "closeness_growth.familiar can show what becomes easier to offer, ask or disagree about as trust grows. Describe a possibility without assuming any incident has occurred. Leave empty if the designed character provides no basis for it.",
     "closeness_growth.close should describe deeper candor or quiet comfort only when the character naturally supports it. Never invent trauma, dependency, exclusivity, romance, or secret reveals.",
     "closeness_growth.turning_point is optional: provide one concrete, grounded relational moment only when close genuinely depends on earned mutual understanding; otherwise leave it as an empty string.",
     "Honesty, admitting mistakes, respecting boundaries, and reliable work belong in baseline behavior from turn one, never gated behind closeness_growth.",
