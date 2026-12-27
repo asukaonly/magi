@@ -56,7 +56,7 @@
     "kyoto": "京都 → 宇治",
     "scenes": {
       "start": "三个月前，你第一次打开 Magi",
-      "hello": "第一次和七号聊天",
+      "hello": "第一次和$t(demo:cast.assistant)聊天",
       "walk": "周六，去运河边走走",
       "books": "想拍张空椅子，没等到",
       "sun": "一个月后，再去折页书店",
@@ -66,7 +66,7 @@
     },
     "seven": "你选了$t(demo:cast.assistant)做助手。",
     "name": "记住了，以后叫你$t(demo:cast.user)。",
-    "preference": "现在，$t(demo:cast.assistant)记得的是",
+    "preference": "$t(demo:cast.assistant)记下的习惯",
     "connections": "连接应用后，你允许同步的记录会按时间排在一起。",
     "snapshot": "拍了一张照片",
     "listening": "听了一首日语歌",

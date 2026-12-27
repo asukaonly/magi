@@ -82,7 +82,11 @@ it('starts reduced-motion visits in manual mode, reveals full scenes and keeps t
     expect(screen.getByRole('heading')).toHaveTextContent(i18n.t('intro.scenes.' + chapter.id, { ns: 'demo' }));
     expect(screen.queryByText(/花の塔/)).toBeNull();
     if (chapter.id === 'train') expect(screen.getByText(/日语歌副歌一起/)).toBeVisible();
-    if (chapter.id === 'tea') expect(screen.getByText('你早上在家手冲咖啡，下午在公司泡茶。')).toBeVisible();
+    if (chapter.id === 'tea') {
+      expect(screen.getByText('你早上在家手冲咖啡，下午在公司泡茶。')).toBeVisible();
+      expect(screen.getByText('11月10日')).toHaveAttribute('datetime', '2025-11-10T15:12:00+08:00');
+      expect(screen.getByText('12月3日')).toHaveAttribute('datetime', '2025-12-03');
+    }
   }
   expect(screen.getByText(/那只白猫？/)).toBeVisible();
   expect(screen.getAllByRole('img')).toHaveLength(3);
@@ -94,6 +98,28 @@ it('starts reduced-motion visits in manual mode, reveals full scenes and keeps t
   expect(client.ask).not.toHaveBeenCalled();
   expect(client.decide).not.toHaveBeenCalled();
   expect(client.evidence).toHaveBeenCalledOnce();
+});
+
+it('resumes a page opened while paused with the full reading time and restarts an active scene', () => {
+  vi.useFakeTimers();
+  const finish = vi.fn();
+  const { result } = renderHook(() => useStoryClock(true, false, finish), { wrapper: StrictMode });
+  const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  act(() => result.current.toggle());
+  act(() => result.current.seek(1));
+  const { replay } = result.current;
+  tick(30000);
+  expect(result.current.beat).toBe(chapters[1].beats.length - 1);
+  act(() => result.current.toggle());
+  tick(duration(chapters[1]) - 1);
+  expect(result.current).toMatchObject({ index: 1, beat: chapters[1].beats.length - 1 });
+  tick(1);
+  expect(result.current).toMatchObject({ index: 2, beat: 0 });
+  tick(chapters[2].beats[0]);
+  expect(result.current.beat).toBe(1);
+  act(() => result.current.seek(2));
+  expect(result.current).toMatchObject({ index: 2, beat: 0, replay: replay + 1 });
+  expect(finish).not.toHaveBeenCalled();
 });
 
 it('can skip a failed read or retry without a mutation', async () => {

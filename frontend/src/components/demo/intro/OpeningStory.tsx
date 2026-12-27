@@ -25,7 +25,7 @@ function StoryControls({ clock, skip }: { clock: Clock; skip: () => void }) {
         aria-current={index === n ? 'step' : undefined} onClick={() => seek(n)}>
         <span className={cn('h-[3px] w-full overflow-hidden rounded-sm bg-border/70 group-hover:bg-foreground/40',
           n < index && 'bg-muted-foreground/70')}>
-          {n === index && <span className="demo-story-progress block size-full origin-left bg-primary"
+          {n === index && <span key={clock.replay} className="demo-story-progress block size-full origin-left bg-primary"
             style={{ animationDuration: duration(chapter) + 'ms', animationPlayState: running ? 'running' : 'paused' }} />}
         </span>
       </button>)}
@@ -72,7 +72,7 @@ export function OpeningStory({ client, revision, suspended, onFinish }: {
   }, [index, preload]);
   useEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0;
-  }, [index]);
+  }, [index, clock.replay]);
 
   return <main ref={player} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none" aria-label={t('intro.index')}
     onKeyDown={event => {
@@ -88,7 +88,7 @@ export function OpeningStory({ client, revision, suspended, onFinish }: {
     }}>
     <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-live="polite">
       {index === 0 || story.data
-        ? <StoryScene key={chapter.id} chapter={chapter} beat={clock.reduced ? chapter.beats.length - 1 : beat} scenes={story.data} />
+        ? <StoryScene key={chapter.id} chapter={chapter} beat={beat} scenes={story.data} />
         : <div className="m-auto"><ReaderStatus query={story} /></div>}
     </div>
     <StoryControls clock={clock} skip={() => onFinish(false)} />

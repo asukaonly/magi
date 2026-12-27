@@ -34,13 +34,17 @@ function Conversation({ exchange, replied }: { exchange: Exchange; replied: bool
   </div>;
 }
 
-function DatedPhoto({ photo }: { photo: Scenes['photos']['september'] }) {
+function StoryDate({ at }: { at: string }) {
   const { i18n } = useTranslation('demo');
-  const date = parseISO(photo.at.slice(0, 10));
+  const date = parseISO(at.slice(0, 10));
+  return <time dateTime={at}>{periodLabel(date, date, i18n.language)}</time>;
+}
+
+function DatedPhoto({ photo }: { photo: Scenes['photos']['september'] }) {
   return <figure className="space-y-2">
     <StoryPhoto id={photo.id} className="aspect-4/3 w-full" />
     <figcaption className="text-center text-xs text-muted-foreground">
-      <time dateTime={photo.at}>{periodLabel(date, date, i18n.language)}</time>
+      <StoryDate at={photo.at} />
     </figcaption>
   </figure>;
 }
@@ -99,8 +103,9 @@ function SceneBody({ id, beat, scenes }: { id: Exclude<Chapter['id'], 'start'>; 
     </div>;
     case 'tea': return <div className={cn(single, 'space-y-5')}>
       <p className="text-sm text-muted-foreground">{scenes.tea.before}</p>
-      <Reveal show={beat >= 1} className={cn(userBubbleClass, 'ml-auto')}>
-        <p className={userTextClass}>{scenes.tea.change}</p>
+      <Reveal show={beat >= 1} className="space-y-1">
+        <p className={cn(note, 'text-right')}><StoryDate at={scenes.tea.change.at} /></p>
+        <div className={cn(userBubbleClass, 'ml-auto')}><p className={userTextClass}>{scenes.tea.change.text}</p></div>
       </Reveal>
       <Reveal show={beat >= 2}>
         <p className={note}>{t('intro.preference')}</p>
@@ -119,15 +124,14 @@ function SceneBody({ id, beat, scenes }: { id: Exclude<Chapter['id'], 'start'>; 
 }
 
 export function StoryScene({ chapter, beat, scenes }: { chapter: Chapter; beat: number; scenes?: Scenes }) {
-  const { t, i18n } = useTranslation('demo');
-  const date = parseISO(chapter.day);
+  const { t } = useTranslation('demo');
   const first = chapter.id === 'start';
   return <section className="mx-auto my-auto w-full max-w-[920px] px-5 py-6 sm:px-8 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
     {first && <FirstEvening />}
     {chapter.id === 'tea' && <TwoCups />}
     <header className={cn('text-center', first ? 'mt-5' : 'mb-[clamp(1.25rem,4vh,3rem)]', chapter.id === 'tea' && 'mt-3')}>
       <p className="mb-2 text-[13px] text-muted-foreground">
-        <time dateTime={chapter.day}>{periodLabel(date, date, i18n.language)}</time>
+        <StoryDate at={chapter.day} />
         <span aria-hidden className="mx-2">·</span>
         {t(chapter.id === 'train' ? 'intro.kyoto' : 'intro.hangzhou')}
       </p>

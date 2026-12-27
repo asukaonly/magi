@@ -56,7 +56,7 @@
     "kyoto": "Kyoto → Uji",
     "scenes": {
       "start": "Three months ago, you opened Magi for the first time",
-      "hello": "Your first chat with Seven",
+      "hello": "Your first chat with $t(demo:cast.assistant)",
       "walk": "Saturday by the canal",
       "books": "You waited for the cat to leave",
       "sun": "Back at the bookshop a month later",
@@ -66,7 +66,7 @@
     },
     "seven": "You chose $t(demo:cast.assistant) as your assistant.",
     "name": "Remembered your preferred name, $t(demo:cast.user).",
-    "preference": "What $t(demo:cast.assistant) remembers now",
+    "preference": "What $t(demo:cast.assistant) remembers about your routine",
     "connections": "When you connect apps, the records you choose to sync appear here in time order.",
     "snapshot": "Took a photo",
     "listening": "Listened to a song in Japanese",

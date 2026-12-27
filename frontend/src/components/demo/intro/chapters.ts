@@ -61,7 +61,7 @@ export async function readScenes(client: Pick<DemoClient, 'thread' | 'evidence' 
       original('1124-1035', 'music'), original('1124-1126', 'photo'),
     ],
     message: original('1124-1038', 'chat'),
-    tea: { before: before.text, change: original('1110-1512', 'chat').text, current: cup.text },
+    tea: { before: before.text, change: original('1110-1512', 'chat'), current: cup.text },
     chair: exchange(books.messages, 'books', '1206-1604'),
     photos: { september, october, december },
   };
