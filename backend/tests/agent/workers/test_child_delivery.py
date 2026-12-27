@@ -169,7 +169,7 @@ async def test_user_input_interrupts_wait_and_cancellation_wins_at_commit(childr
     tool, manager, loop = children
     key = await launch(tool, "success")
     for _ in range(100):
-        if await manager.suspend_waiting_user(key):
+        if await manager.suspend_waiting_user(key, request_id="ask-1"):
             break
         await asyncio.sleep(0.01)
     else:
@@ -180,7 +180,7 @@ async def test_user_input_interrupts_wait_and_cancellation_wins_at_commit(childr
     data = observation(result)["data"]
     assert not result.success and data["status"] == "suspended_waiting_user"
     assert data["requires_user_input"] and not data["needs_await"]
-    assert await manager.resume_from_wait(key)
+    assert await manager.resume_from_wait(key, request_id="ask-1")
     terminal = manager.store.persist_terminal_transition
 
     async def cancel_before_commit(task, event):
@@ -211,7 +211,7 @@ async def test_stale_wait_cannot_replace_cancellation(children, monkeypatch):
         if (await manager.get_task(key)).status.value == "running":
             break
         await asyncio.sleep(0.01)
-    assert not await manager.suspend_waiting_user(key)
+    assert not await manager.suspend_waiting_user(key, request_id="ask-1")
     loop.release.set()
     task = await manager.await_terminal(key, timeout_seconds=5)
     assert task.status.value == "cancelled"

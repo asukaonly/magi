@@ -2110,6 +2110,14 @@ operation time. The control service supervises opening, publishing and waiting.
 Stopping during any of these stages removes both waiters and closes only the
 matching pending question.
 
+A background attempt parks only after its exact question and durable wait
+transition have been recorded. This releases its execution slot. Returning
+from the broker must acquire a slot again, validate live access, then move
+the same attempt from waiting to running. An answer that arrived in time
+does not expire while queuing for readmission. The original attempt deadline
+still includes this wait. Cancellation, a changed question or attempt, and
+lost authority prevent further work. Terminal listeners run outside the slot.
+
 Background completion is stored before delivery fan-out so startup can resume
 pending completion intents without rerunning the model task.
 On worker restart, interrupted `running`, `cancelling`, and
