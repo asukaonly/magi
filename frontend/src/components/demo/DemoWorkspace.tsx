@@ -14,7 +14,7 @@ import { DemoExperiences } from './DemoExperiences';
 import { DemoMemoryNavigation, DemoMemories } from './DemoMemories';
 import { memoryPosition, type MemorySection } from './memoryNavigation';
 import { DemoSourceDetail, type SourceView } from './DemoSourceDetail';
-import { DemoSearch } from './DemoSearch';
+import { DemoSearch, type SearchDates } from './DemoSearch';
 import { DemoSidebar, DemoTimelineNavigation, DemoTitleBar } from './DemoNavigation';
 import { OriginalsSheet, type Selection } from './OriginalsSheet';
 import type { DemoVisitProps, ReaderProps } from './visit';
@@ -26,7 +26,7 @@ type Page =
   | { view: 'timeline'; day: string; recordId?: string; scale?: DemoScale; readChapters?: boolean }
   | { view: 'experiences'; experienceId?: string }
   | { view: 'memory'; section: MemorySection; source?: DemoSource; filters?: SourceView }
-  | { view: 'search'; query: string; source?: DemoSource };
+  | { view: 'search'; query: string; source?: DemoSource; dates?: SearchDates };
 
 interface Entry {
   page: Page;
@@ -151,12 +151,15 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
       case 'memory': return page.source
         ? <DemoSourceDetail key={page.source} {...reader} source={page.source} filters={page.filters}
-            onBack={backToSources} onSearch={(query, source) => navigate({ view: 'search', query, source })}
+            onBack={backToSources} onSearch={(query, source) => {
+              const { start, end } = page.filters ?? {};
+              navigate({ view: 'search', query, source, dates: start && end ? { start, end } : undefined });
+            }}
             onChange={filters => navigate({ ...page, filters }, true, position)} />
         : <DemoMemories {...reader} section={page.section}
             browse={source => navigate({ view: 'memory', section: 'sources', source })} onSectionChange={openMemory} />;
-      case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
-        search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
+      case 'search': return <DemoSearch {...reader} query={page.query} source={page.source} dates={page.dates}
+        search={(query, source, dates) => navigate({ view: 'search', query, source, dates }, true)} />;
     }
   }
 

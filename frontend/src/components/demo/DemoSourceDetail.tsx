@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useOriginalPages } from './readerQueries';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -41,14 +41,7 @@ export function DemoSourceDetail({
   const first = state.edition.begins;
   const last = state.edition.as_of.slice(0, 10);
   const count = state.edition.sources[source];
-  const result = useInfiniteQuery({
-    queryKey: ['demo', state.revision, 'source', source, query, start, end],
-    initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => client.search({
-      source, query, start, end, limit: source === 'photo' ? 100 : 50, cursor: pageParam,
-    }, signal),
-    getNextPageParam: page => page.next_cursor,
-  });
+  const result = useOriginalPages(client, { source, query, start, end, limit: source === 'photo' ? 100 : 50 });
   const viewport = useReadingPosition(position, !!result.data);
   const rows: SourceRecord[] = (result.data?.pages ?? []).flatMap(page => page.records).map(record => ({
     id: record.id,

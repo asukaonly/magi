@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useOriginalPages } from './readerQueries';
 import { Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,17 +36,18 @@ function KeywordSuggestions({ source, onChoose }: { source?: DemoSource; onChoos
   );
 }
 
-export function DemoSearch({ state, client, query, source, search, position, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
-  query: string; source?: DemoSource; search: (query: string, source?: DemoSource) => void;
+export type SearchDates = { start: string; end: string };
+
+export function DemoSearch({ state, client, query, source, dates, search, position, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
+  query: string; source?: DemoSource; dates?: SearchDates;
+  search: (query: string, source?: DemoSource, dates?: SearchDates) => void;
 }) {
   const { t } = useTranslation('demo');
   const [draft, setDraft] = useState(query);
-  const results = useInfiniteQuery({
-    queryKey: ['demo', state.revision, 'search', query, source],
-    initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => client.search({ query, source, cursor: pageParam, limit: 25 }, signal),
-    getNextPageParam: last => last.next_cursor,
-  });
+  function find(word: string, filter?: DemoSource) {
+    search(word, filter, dates);
+  }
+  const results = useOriginalPages(client, { query, source, ...dates, limit: 25 });
   const rows = results.data?.pages.flatMap(page => page.records);
   const viewport = useReadingPosition(position, !!rows);
   const partial = results.data?.pages.some(page => page.partial);
@@ -55,17 +56,20 @@ export function DemoSearch({ state, client, query, source, search, position, goD
   );
   return <MemoryPageSurface scrollable={false}>
     <h1 className="text-lg font-semibold">{t('search.title')}</h1>
-    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim(), source); }}>
+    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); find(draft.trim(), source); }}>
       <Input value={draft} maxLength={128} onChange={event => setDraft(event.target.value)}
         aria-label={t('search.title')} placeholder={t('search.placeholder')} className="min-w-32 flex-1" />
-      <ChoiceField<DemoSource | ''> value={source ?? ''} onChange={value => search(draft.trim(), value || undefined)}
+      <ChoiceField<DemoSource | ''> value={source ?? ''} onChange={value => find(draft.trim(), value || undefined)}
         ariaLabel={t('search.source')} className="w-40"
         options={[{ label: t('search.all'), value: '' }, ...demoSources.map(value => ({ value, label: t(`sources.${value}`) }))]} />
       <Button type="submit"><Search className="size-4" />{t('search.submit')}</Button>
     </form>
-    <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>
-    <div ref={viewport} key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
-      {source === 'chat' && !query && (
+    {dates ? <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span>{dates.start} – {dates.end}</span>
+      <Button variant="ghost" size="sm" onClick={() => search(draft.trim(), source)}>{t('search.allDates')}</Button>
+    </div> : <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>}
+    <div ref={viewport} key={JSON.stringify([query, source, dates])} className="min-h-0 flex-1 overflow-y-auto pb-6">
+      {source === 'chat' && !query && !dates && (
         <div className="mb-3 border-b border-border/60 pb-3">
           <DemoDisclosure name="threads" label={t('memory.threads')} position={position}>
             <ul className="mt-2 grid gap-x-4 sm:grid-cols-2">
@@ -81,7 +85,7 @@ export function DemoSearch({ state, client, query, source, search, position, goD
       {!rows ? <ReaderStatus query={results} /> : <>
         {partial && <PanelStatus message={t('search.partial')} />}
         {!rows.length && !partial && !results.hasNextPage && (query
-          ? <KeywordSuggestions source={source} onChoose={word => { setDraft(word); search(word, source); }} />
+          ? <KeywordSuggestions source={source} onChoose={word => { setDraft(word); find(word, source); }} />
           : <PanelStatus message={t('search.empty')} />)}
         <ul className="divide-y divide-border/60">
           {rows.map(record => <li key={record.id} className="py-1">

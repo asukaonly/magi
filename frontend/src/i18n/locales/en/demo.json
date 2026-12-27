@@ -126,6 +126,7 @@
     "all": "All sources",
     "submit": "Find",
     "placeholder": "Try 花の塔, 冰美式 or 宇治",
+    "allDates": "Search all 90 days",
     "hint": "Search these 90 days by keyword. Clear the keyword to browse by source.",
     "more": "Load more",
     "partial": "Only some results were available.",

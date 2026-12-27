@@ -381,7 +381,11 @@ Memory uses the regular six consumer tabs, page surface, portrait cards
 and evidence controls. Keep live routes, stores and mutations out of the
 sample. Overview links to the portrait, stories and read-only source counts.
 Selecting a source stays on Sources and opens a read-only record browser.
-Filters use the edition calendar. A gallery includes only records with matching
+Filters use the edition calendar. Entering Search memories from a source keeps
+the date range until the reader explicitly expands it. Source and search pages
+cache immutable originals by filters and page size in the private visit cache.
+New conversation turns leave the loaded pages and keyboard position intact.
+Reset and exit discard the cache. A gallery includes only records with matching
 artwork, and the list retains all matching metadata. Open the original thread or
 timeline day from the record. Search memories is a separate explicit action.
 No sample action installs or connects a source. Returning from the source list restores the overview

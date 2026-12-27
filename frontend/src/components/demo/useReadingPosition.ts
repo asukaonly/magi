@@ -20,14 +20,16 @@ export function useReadingPosition(position?: ReadingPosition, ready = true) {
       target?.focus({ preventScroll: true });
       if (position.top === undefined) target?.scrollIntoView?.({ block: 'nearest' });
     }
-    const remember = (event: MouseEvent) => {
+    const remember = (event: Event) => {
       if (event.target instanceof Element) {
         position.anchor = event.target.closest<HTMLElement>('[data-reader-anchor]')?.dataset.readerAnchor;
       }
     };
+    frame.addEventListener('focusin', remember);
     frame.addEventListener('click', remember, true);
     return () => {
       position.top = frame.scrollTop;
+      frame.removeEventListener('focusin', remember);
       frame.removeEventListener('click', remember, true);
     };
   }, [position, ready]);

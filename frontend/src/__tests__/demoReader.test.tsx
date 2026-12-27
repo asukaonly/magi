@@ -7,6 +7,7 @@ import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
 import type { DemoClient } from '@/runtime/demo/client';
 import { DemoTimeline } from '@/components/demo/DemoTimeline';
 import { DemoChat } from '@/components/demo/DemoChat';
+import { DemoSourceDetail } from '@/components/demo/DemoSourceDetail';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
 import { DemoMemories, DemoMemoryNavigation } from '@/components/demo/DemoMemories';
@@ -358,14 +359,14 @@ it('offers original wording after a miss and keeps the selected source when tryi
   vi.mocked(props.client.search).mockResolvedValue(miss);
   const view = render(show(<DemoSearch {...props} query="电车上那首歌" search={search} />));
   fireEvent.click(await screen.findByRole('button', { name: '一大片天' }));
-  expect(search).toHaveBeenCalledWith('一大片天', undefined);
+  expect(search).toHaveBeenCalledWith('一大片天', undefined, undefined);
   expect(screen.getByRole('textbox')).toHaveValue('一大片天');
   view.rerender(show(<DemoSearch {...props} query="一大片天" source="music" search={search} />));
   fireEvent.click(await screen.findByRole('button', { name: '花の塔' }));
-  expect(search).toHaveBeenCalledWith('花の塔', 'music');
+  expect(search).toHaveBeenCalledWith('花の塔', 'music', undefined);
   expect(screen.queryByRole('button', { name: '一大片天' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '清空关键词' }));
-  expect(search).toHaveBeenLastCalledWith('', 'music');
+  expect(search).toHaveBeenLastCalledWith('', 'music', undefined);
   expect(screen.getByRole('textbox')).toHaveValue('');
   vi.mocked(props.client.search).mockResolvedValueOnce({ ...miss, partial: true });
   view.rerender(show(<DemoSearch {...props} query="宇治站" source="photo" search={search} />));
@@ -613,4 +614,46 @@ it('keeps all archived conversations under the empty chat filter only', async ()
     expect(screen.queryByRole('button', { name: '过去的对话' })).toBeNull();
     expect(screen.queryByText(manifest.threads.hello)).toBeNull();
   }
+});
+
+it('restores loaded source pages, scroll and keyboard focus across an automatic answer', async () => {
+  const { props, show } = visit();
+  const source = 'browser';
+  const position = {};
+  const original = { at: '2025-12-03T10:10:00+08:00', source, site: 'example.org' };
+  const page = (id: string, next: string | null) => demoResponses.search.parse({
+    revision, records: [{ ...original, id, title: id }], next_cursor: next, partial: false,
+  });
+  vi.mocked(props.client.search).mockResolvedValueOnce(page('first', 'page-two')).mockResolvedValueOnce(page('older', null));
+  const browse = (version: string) => show(<DemoSourceDetail {...props} position={position}
+    state={{ ...state, revision: version }} source={source} onBack={vi.fn()} onSearch={vi.fn()} onChange={vi.fn()} />);
+  const view = render(browse(revision));
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('app:memory.sourcesPage.detail.loadMore') }));
+  const row = await screen.findByRole('button', { name: /older/ });
+  row.focus();
+  screen.getByTestId('memory-theme-root').scrollTop = 1500;
+  view.rerender(show(null));
+  view.rerender(browse('b'.repeat(32)));
+  expect(screen.getByRole('button', { name: /older/ })).toHaveFocus();
+  expect(screen.getByTestId('memory-theme-root').scrollTop).toBe(1500);
+  expect(props.client.search).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the source calendar window until the reader explicitly expands the search', async () => {
+  const { props, show } = visit();
+  const dates = { start: '2025-12-13', end: last };
+  const search = vi.fn();
+  vi.mocked(props.client.search).mockResolvedValue({ revision, records: [], partial: false, next_cursor: null });
+  const result = (window?: typeof dates) => show(<DemoSearch {...props} query="花の塔"
+    source="music" dates={window} search={search} />);
+  const view = render(result(dates));
+  await screen.findByText(dates.start + ' – ' + last);
+  expect(props.client.search).toHaveBeenCalledWith(expect.objectContaining({ ...dates, source: 'music' }), expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: '查找' }));
+  expect(search).toHaveBeenCalledWith('花の塔', 'music', dates);
+  fireEvent.click(screen.getByRole('button', { name: '查全部 90 天' }));
+  expect(search).toHaveBeenLastCalledWith('花の塔', 'music');
+  view.rerender(result());
+  expect(vi.mocked(props.client.search).mock.lastCall?.[0]).not.toHaveProperty('start');
+  expect(props.client.search).toHaveBeenCalledTimes(2);
 });
