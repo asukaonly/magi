@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -33,6 +34,7 @@ from .models import (
     RetrievalPayload,
     RetrievalQuery,
 )
+from .model_binding import RetrievalModel
 from .model_egress import apply_llm_egress_privacy
 from .manifest_selector import ManifestSelector
 from .result_fusion import ResultFusion
@@ -271,6 +273,11 @@ class HybridRetrievalService(
         if request.read_event_id:
             from ..recall_events import read_recall_event
             return await read_recall_event(self._memory, request)
+        model = self._llm_provider_bridge
+        with model.bind() if isinstance(model, RetrievalModel) else nullcontext():
+            return await self._plan_and_retrieve(request)
+
+    async def _plan_and_retrieve(self, request: RetrievalQuery) -> RetrievalPayload:
         self._refresh_runtime_config()
         self._refresh_handlers()
         request = await self._resolve_context_scope(request)

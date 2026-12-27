@@ -21,6 +21,20 @@ Authorization is checked again before model dispatch. These checks complement
 source withdrawal, correction, archive and model egress checks. They cannot
 retract a previous provider call or erase text already seen by a recipient.
 
+### Auxiliary model selection
+
+Activation validates the auxiliary scenario before projection workers start.
+Each assisted query then resolves the live scenario pool used by foreground
+reservations. Intent, expansion and evidence selection share the query's
+adapter and privacy snapshot, including parallel work. Literal previews and
+direct original reads bypass model selection.
+
+After waiting for capacity, each dispatch rechecks the audience, adapter
+identity, endpoint and privacy policy. A changed recipient or policy blocks
+the prepared request, even when the replacement has the same URL. Optional
+model stages retain their local fallbacks. A revoked lookup remains denied.
+The next query can use the new selection without restarting the service.
+
 ### External records and chat
 
 [Memory settings](../product-configuration/memory-settings.md#external-records-in-conversation)
