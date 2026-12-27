@@ -102,6 +102,14 @@ class RecallFeedbackRequestModel(BaseModel):
         return self
 
 
+class OnboardingPrecondition(BaseModel):
+    """Bind a guided answer to the settings and persona acknowledged by its author."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    persona_id: str = Field(min_length=1, max_length=256)
+
+
 class FirstContextStoryRequestModel(BaseModel):
     """Reference to the question that the onboarding answer responds to."""
 
@@ -180,6 +188,7 @@ class UserMessageRequest(BaseModel):
         None,
         description="Optional one-turn recall correction request",
     )
+    onboarding_precondition: OnboardingPrecondition | None = None
     interaction_kind: Optional[Literal["first_context_story"]] = Field(
         None,
         description="Controlled interaction type for a first-context answer",
@@ -213,6 +222,10 @@ class UserMessageRequest(BaseModel):
             if any((self.attachments, self.skill_invocation, self.recall_feedback, self.first_context,
                     self.personal_task_id, self.delivery_targets, self.run_disposition != "message")):
                 raise ValueError("Reply feedback must be a standalone private text message")
+        if self.onboarding_precondition is not None and (
+            self.first_context is None or not self.client_turn_id or not (self.session_id or "").strip()
+        ):
+            raise ValueError("An onboarding precondition requires a guided answer with stable session and turn ids")
         if self.interaction_kind == "first_context_story" and self.first_context is None:
             raise ValueError("first_context is required for first_context_story")
         if self.first_context is not None and self.interaction_kind != "first_context_story":

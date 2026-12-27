@@ -36,10 +36,12 @@ from ..events.user_message_dispatch import (
     RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED,
     SESSION_ID_REQUIRED,
     MessageDispatchOutcome,
+    NewTurnValidator,
 )
 from ..i18n import t
 from ..llm import LLMScenario
 from ..llm.foreground import reserve_foreground
+from . import ingress_receipts
 from .contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_QUEUED,
@@ -124,6 +126,7 @@ async def dispatch_user_message(
     ingress_origin: EndpointRef | None = None,
     delivery_targets: tuple[EndpointRef, ...] | None = None,
     validate_delivery_targets: DeliveryTargetValidator | None = None,
+    validate_new_turn: NewTurnValidator | None = None,
     user_id: str,
     message: str,
     session_id: str | None = None,
@@ -237,6 +240,10 @@ async def dispatch_user_message(
                 return retry_error
 
             if persisted is None:
+                # Reject stale submissions before pending interactions or plugin hooks
+                # see the text. Revalidate after those awaits at the persistence boundary.
+                if validate_new_turn is not None:
+                    validate_new_turn(await ingress_receipts._resolve_active_persona_id())
                 pending_outcome = await _resolve_new_turn_pending_interaction(
                     user_id=user_id,
                     validated=validated,
@@ -271,6 +278,7 @@ async def dispatch_user_message(
                 persisted, persist_error = await _persist_user_message_turn(
                     dependencies.chat_store,
                     submission,
+                    validate_new_turn=validate_new_turn,
                 )
                 if persist_error is not None:
                     return persist_error

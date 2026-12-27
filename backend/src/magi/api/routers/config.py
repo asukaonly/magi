@@ -38,6 +38,7 @@ from ..services.revisions import require_snapshot_revision, snapshot_revision
 from ..services.config_onboarding import (
     build_onboarding_template as _build_onboarding_template_service,
     read_onboarding_completed,
+    onboarding_revision,
 )
 from ..services.config_secrets import (
     is_masked_api_key,
@@ -203,12 +204,7 @@ def _build_update_paths(
 def _build_onboarding_snapshot(mask_secrets: bool = True) -> SystemConfigModel:
     """Scope onboarding edits to the settings this flow actually owns."""
     config = _build_system_config(mask_secrets=False)
-    config.revision = snapshot_revision({
-        "llm": config.llm.model_dump(mode="json"),
-        "language": config.preferences.language,
-        "communication_language": config.preferences.communication_language,
-        "completed": config.preferences.onboarding_completed,
-    })
+    config.revision = onboarding_revision(config.llm, config.preferences)
     return mask_system_config_secrets(config) if mask_secrets else config
 
 

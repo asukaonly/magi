@@ -2410,3 +2410,66 @@ async def test_feedback_binds_selected_bubble_and_replays_accepted_scope(monkeyp
     conflict = await service.dispatch_user_message(**{**args, "metadata": {"reply_feedback_scope": "user"}})
     assert conflict.error_code == ingress_receipts.CHAT_TURN_CONFLICT
     assert len(queue.commands) == len(store.created_turns) == 1
+
+
+def test_guided_answer_rechecks_context_only_for_new_turns(monkeypatch, tmp_path, _default_chat_projector):
+    """A change after setup readiness must not admit text under a different recipient."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
+    from magi.api.routers import config, messages, messages_dispatch
+    from magi.api.routers.config_schemas import FullPersonalityConfigModel
+    from magi.api.services import message_dispatch_service
+    from magi.config import loader
+
+    active = AsyncMock(return_value="persona-active")
+    hook = AsyncMock(return_value=None)
+    store = _FakeChatStore()
+    queue = _FakeRuntimeCommandQueue()
+    monkeypatch.setattr(loader, "get_magi_home", lambda: tmp_path)
+    monkeypatch.setattr(loader, "_loader", None)
+    monkeypatch.setattr(config, "_load_full_personality", FullPersonalityConfigModel)
+    monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", AsyncMock(return_value={"runtime_ready": True}))
+    monkeypatch.setattr(message_dispatch_service, "require_user_message_dispatcher", lambda: service.dispatch_user_message)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "_apply_user_prompt_submit_hook", hook)
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", active)
+    monkeypatch.setattr(ingress_delivery, "wait_for_chat_memory_projection", AsyncMock(return_value=True))
+    monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", AsyncMock(return_value=None))
+    app = FastAPI()
+    app.include_router(_build_public_router(messages.user_messages_router, _PUBLIC_ROUTE_METHODS["messages"]),
+                       prefix="/api/messages")
+    guard = {"revision": config._build_onboarding_snapshot().revision, "persona_id": "persona-active"}
+    body = {
+        "message": "Lin", "session_id": "s-guided", "client_turn_id": "t-guided",
+        "interaction_kind": "first_context_story",
+        "first_context": {"question_id": "preferred_name", "question_text": "希望 Magi 平时怎么称呼你？昵称就可以。"},
+        "onboarding_precondition": guard, "metadata": {"onboarding_precondition": {"revision": "fake"}},
+    }
+    with TestClient(app) as client:
+        url = "/api/messages/send"
+        assert client.post(url, json={**body, "client_turn_id": None}).status_code == 422
+        assert client.post(url, json={**body, "first_context": None, "interaction_kind": None}).status_code == 422
+        active.return_value = "other"
+        assert client.post(url, json=body).status_code == 409
+        active.return_value = "persona-active"
+        old_language = config._build_onboarding_snapshot().preferences.language
+        assert loader.save_config({"preferences.language": "en" if old_language == "zh" else "zh"})
+        assert client.post(url, json=body).status_code == 409
+        hook.assert_not_awaited()
+        guard["revision"] = config._build_onboarding_snapshot().revision
+        active.side_effect = ["persona-active", "other"]
+        assert client.post(url, json=body).status_code == 409
+        hook.assert_awaited_once()
+        assert not store.created_turns and not queue.commands and not _default_chat_projector.user_messages
+        active.side_effect = None
+        accepted = client.post(url, json=body).json()
+        assert accepted["success"]
+        active.return_value = "other"
+        guard["revision"] = "f" * 64
+        replay = client.post(url, json=body).json()
+        assert replay["success"] and replay["data"]["message_id"] == accepted["data"]["message_id"]
+        assert "onboarding_precondition" not in str(store.created_turns)
+        assert len(store.created_turns) == len(queue.commands) == len(_default_chat_projector.user_messages) == 1

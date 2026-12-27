@@ -1469,6 +1469,31 @@ describe("OnboardingFlow (linear 5-step)", () => {
     ]);
   });
 
+  it("surfaces an admission conflict after session creation without completing or losing the draft", async () => {
+    const user = userEvent.setup();
+    localStorageMock.getItem.mockReturnValue(null);
+    const complete = vi.spyOn(configApi, "completeOnboarding");
+    vi.mocked(messagesApi.createNewSession).mockImplementationOnce(async () => {
+      // A second client changed the persona or draft after the ready check.
+      vi.mocked(messagesApi.sendMessage).mockRejectedValueOnce({ status: 409 });
+      return { success: true, user_id: "local_user", session_id: "session-new", message: "ok" };
+    });
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await enterFirstContextStep(user);
+    await user.click(screen.getByTestId("first-context-route-question"));
+    await user.type(screen.getByTestId("first-context-story-input"), "Lin");
+    await user.click(screen.getByTestId("first-context-story-submit"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("messages.centerConflict");
+    expect(messagesApi.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      session_id: "session-new",
+      onboarding_precondition: { revision: "b".repeat(64), persona_id: "uuid-ember" },
+    }));
+    expect(screen.getByTestId("first-context-story-input")).toHaveValue("Lin");
+    expect(screen.queryByTestId("first-context-story-continue-without-confirmation")).not.toBeInTheDocument();
+    expect(complete).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
   it("retries an uncertain answer with the same turn without trusting history alone", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
@@ -1512,6 +1537,9 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByTestId("first-context-story-submit"));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/chat"));
     expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    expect(configApi.prepareOnboarding).toHaveBeenCalledTimes(1);
+    const attempts = vi.mocked(messagesApi.sendMessage).mock.calls;
+    expect(attempts[1][0].onboarding_precondition).toEqual(attempts[0][0].onboarding_precondition);
     expect(messagesApi.sendMessage).toHaveBeenCalledTimes(2);
     expect(
       vi.mocked(messagesApi.sendMessage).mock.calls[1][0].client_turn_id,

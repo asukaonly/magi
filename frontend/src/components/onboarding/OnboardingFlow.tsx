@@ -640,8 +640,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       onboardingProgressRef.current.firstContextProgress,
     updateProgress: updateFirstContextProgress,
     finishOnboarding: handleFinish,
-    waitForRuntimeReady: async () => {
-      if (!firstContextProgress.sendUncertain && !(await persistOnboardingDraft())) return null;
+    onAdmissionConflict: () => setWriteIssue("conflict"),
+    prepareFirstTurn: async () => {
+      if (!(await persistOnboardingDraft())) return null;
       const revision = onboardingRevisionRef.current;
       const personaId = personaConfirmation.confirmedPersonaId;
       if (!revision || !personaId || !mountedRef.current) return null;
@@ -657,7 +658,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           if (mountedRef.current) setWriteIssue("conflict");
           return null;
         }
-        return waitForRuntimeReadyAfterOnboarding();
+        const snapshot = await waitForRuntimeReadyAfterOnboarding();
+        return snapshot?.runtime_ready ? { revision, persona_id: personaId } : null;
       } catch (error) {
         if (mountedRef.current && !(error instanceof OnboardingTimeoutError)) recordWriteIssue(error);
         return null;

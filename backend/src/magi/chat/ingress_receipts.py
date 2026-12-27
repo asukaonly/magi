@@ -22,6 +22,7 @@ from ..events.user_message_dispatch import (
     CHAT_STORE_PERSIST_FAILED,
     CHAT_TURN_CONFLICT,
     MessageDispatchOutcome,
+    NewTurnValidator,
 )
 from ..i18n import t
 from .errors import ChatTurnConflictError
@@ -170,10 +171,14 @@ def _persisted_user_turn_from_result(result: Any) -> _PersistedUserTurn:
 async def _persist_user_message_turn(
     chat_store: Any,
     submission: _UserMessageSubmission,
+    *,
+    validate_new_turn: NewTurnValidator | None = None,
 ) -> tuple[_PersistedUserTurn | None, MessageDispatchOutcome | None]:
     created_at = time.time()
     created_at_ms = int(created_at * 1000)
     active_persona_id = await _resolve_active_persona_id()
+    if validate_new_turn is not None:
+        validate_new_turn(active_persona_id)
     submission.metadata.pop("feedback_target_message_id", None)
     submission.metadata.pop("feedback_target_turn_id", None)
     if submission.source != "api":

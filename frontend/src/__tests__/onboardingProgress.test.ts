@@ -171,6 +171,23 @@ describe("onboarding progress restoration", () => {
     });
   });
 
+  it("retains the original admission condition only for an uncertain turn", () => {
+    const pending = { revision: "c".repeat(64), persona_id: "test-persona" };
+    const restore = (admission: unknown, sendUncertain = true) => restoreOnboardingProgress(
+      JSON.stringify({
+        version: 1, current: 3, values: DEFAULT_SYSTEM_CONFIG,
+        firstContextProgress: {
+          sessionCreationKey: "key", sessionId: "s", turnId: "t", admission, sendUncertain,
+        },
+      }),
+      DEFAULT_SYSTEM_CONFIG,
+      null,
+    ).firstContextProgress;
+    expect(restore(pending).admission).toEqual(pending);
+    expect(restore({ ...pending, revision: "invalid" }).admission).toBeUndefined();
+    expect(restore(pending, false).admission).toBeUndefined();
+  });
+
   it("returns to model setup while retaining persona and first-context work", () => {
     const customPersona = {
       personaId: "11111111-1111-4111-8111-111111111111",

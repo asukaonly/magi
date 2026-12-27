@@ -7,14 +7,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
+from fastapi import HTTPException
 
+from ...config.loader import config_write_guard, get_config, get_loader
 from ...core.logger import get_logger
 from ...i18n import language_family
 from ...utils.packaged_paths import get_backend_root
+from ..routers.config_response_builders import build_llm_config_model
 from ..routers.config_schemas import (
+    LLMConfigModel,
+    UserPreferencesModel,
     FullPersonalityConfigModel,
     SystemConfigModel,
 )
+
+from .llm_testing_service import get_llm_provider_registry
+from .revisions import require_snapshot_revision, snapshot_revision
 
 logger = get_logger(__name__)
 
@@ -24,6 +32,33 @@ QUICK_MODE_PERSONALITY_SEEDS = {
     "knowledge_partner": "sichen_studio",
     "default": "xiaoman",
 }
+
+
+def onboarding_revision(llm: LLMConfigModel, preferences: UserPreferencesModel) -> str:
+    """Only fields owned by onboarding participate in its revision."""
+    return snapshot_revision({
+        "llm": llm.model_dump(mode="json"),
+        "language": preferences.language,
+        "communication_language": preferences.communication_language,
+        "completed": preferences.onboarding_completed,
+    })
+
+
+def require_open_onboarding_revision(revision: str) -> None:
+    """Check admission against the same scoped revision without applying any settings."""
+    with config_write_guard():
+        runtime = get_config()
+        loader = get_loader()
+        if loader is None:
+            raise HTTPException(status_code=503, detail="Configuration unavailable")
+        raw = loader.get_raw_value()
+        preferences = UserPreferencesModel(**raw.get("preferences", {}))
+        if preferences.onboarding_completed:
+            raise HTTPException(status_code=409, detail="Onboarding is already complete")
+        llm = build_llm_config_model(
+            runtime_config=runtime, raw_llm=raw.get("llm") or {}, registry=get_llm_provider_registry(),
+        )
+        require_snapshot_revision(revision, onboarding_revision(llm, preferences))
 
 
 def read_onboarding_completed(config_path: Path) -> bool:

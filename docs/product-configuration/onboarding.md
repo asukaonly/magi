@@ -44,8 +44,14 @@ Safety and configuration ownership rules:
    saved revision. It checks the draft before and after joining lifecycle startup
    and verifies that the intended model and network configuration are active.
    A failed activation can be retried before creating a session. The client
-   also checks the active persona and service readiness. A stale revision or
-   changed persona stops this handoff without sending the answer.
+   also checks the active persona and service readiness. On the guided
+   `POST /messages/send` it supplies the acknowledged `onboarding_precondition`
+   (`revision`, `persona_id`). The server checks for a matching receipt first.
+   For a new turn it validates the precondition before hooks and again at
+   persistence. A stale draft or persona returns 409 before writing the turn.
+   A lost response retains the original condition and turn key for retry.
+   Neither the stored message nor its identity includes this condition.
+   Regular chat and later optional questions do not send it.
 3. After message acceptance, `POST /config/onboarding-complete` takes only the
    acknowledged revision. The same operation finishes a skip, import, source
    connection or console setup after its last draft save. It atomically changes

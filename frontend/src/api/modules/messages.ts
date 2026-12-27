@@ -26,6 +26,11 @@ export interface ChatAttachment {
   [key: string]: unknown;
 }
 
+export interface OnboardingPrecondition {
+  revision: string;
+  persona_id: string;
+}
+
 export interface UserMessageRequest {
   delivery_targets?: EndpointRef[];
   personal_task_id?: string;
@@ -39,6 +44,7 @@ export interface UserMessageRequest {
   recall_feedback?: RecallFeedbackRequest;
   reply_feedback_scope?: ReplyFeedbackScope;
   interaction_kind?: 'first_context_story';
+  onboarding_precondition?: OnboardingPrecondition;
   first_context?: {
     question_id: string;
     question_text: string;

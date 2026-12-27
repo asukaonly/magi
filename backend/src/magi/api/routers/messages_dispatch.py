@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Request
 from magi_plugin_sdk.endpoints import EndpointRef
@@ -19,7 +20,8 @@ from ...utils.agent_logger import get_agent_logger
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..services import dispatch_user_message, get_runtime_system_status
 from ..runtime_dependencies import get_api_runtime_dependencies
-from .messages_models import MessageResponse, UserMessageRequest
+from ..services.config_onboarding import require_open_onboarding_revision
+from .messages_models import MessageResponse, OnboardingPrecondition, UserMessageRequest
 
 logger = get_logger(__name__)
 agent_logger = get_agent_logger("api")
@@ -110,6 +112,12 @@ def _log_runtime_not_ready(
     )
 
 
+def _check_onboarding_context(expected: OnboardingPrecondition, active_persona_id: str | None) -> None:
+    if expected.persona_id != active_persona_id:
+        raise HTTPException(status_code=409, detail="The active persona has changed")
+    require_open_onboarding_revision(expected.revision)
+
+
 async def _dispatch_api_user_message(request: UserMessageRequest, *, device_id: str | None = None):
     targets = None if request.delivery_targets is None else tuple(request.delivery_targets)
     if request.reply_feedback_scope is not None:
@@ -125,6 +133,10 @@ async def _dispatch_api_user_message(request: UserMessageRequest, *, device_id: 
         source="api",
         delivery_targets=targets,
         validate_delivery_targets=_validate_delivery_targets,
+        validate_new_turn=(
+            partial(_check_onboarding_context, request.onboarding_precondition)
+            if request.onboarding_precondition is not None else None
+        ),
         ingress_origin=(EndpointRef(None, "chat_sse", request.session_id, device_id=device_id)
                         if request.session_id else None),
         user_id=request.user_id,
@@ -185,6 +197,7 @@ async def _prepare_api_dispatch_metadata(
     metadata.pop("recall_feedback", None)
     metadata.pop("interaction_kind", None)
     metadata.pop("first_context", None)
+    metadata.pop("onboarding_precondition", None)
     for key in tuple(metadata):
         if key.startswith("l2_batch_"):
             del metadata[key]
