@@ -53,7 +53,7 @@ async def _resolve_slot(
     """Resolve a partial observation only within one accepted task history."""
     scope_digest = _digest(scope)
     unnamed = _digest((*scope, ""))
-    rows = await db.execute_fetchall(
+    rows = tuple(await db.execute_fetchall(
         f"""SELECT current.slot_digest, current.accepted_at, skills.skill_id,
                    json_extract(skills.optimized_params, '$.dimension') AS dimension,
                    skills.optimized_prompt
@@ -63,7 +63,7 @@ async def _resolve_slot(
               AND {active_skill_predicate('skills')}
             WHERE current.scope_digest=?""",
         (TASK_PREFERENCE_CATEGORY, scope_digest),
-    )
+    ))
     words = _task_words(statement)
     matches = {
         row["dimension"] for row in rows
@@ -91,6 +91,9 @@ class L4TaskPreferenceMixin:
     """Persist only the latest accepted instruction for each task aspect."""
 
     db_path: str
+
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        raise NotImplementedError
 
     async def initialize(self) -> None:
         raise NotImplementedError
@@ -138,11 +141,12 @@ class L4TaskPreferenceMixin:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             if post_turn_effect_key:
-                receipt = await db.execute_fetchall(
+                async with db.execute(
                     "SELECT result_json FROM post_turn_effect_receipts WHERE effect_key=?", (post_turn_effect_key,),
-                )
-                if receipt:
-                    return str(json.loads(receipt[0][0])["skill_id"])
+                ) as cursor:
+                    receipt = await cursor.fetchone()
+                if receipt is not None:
+                    return str(json.loads(receipt[0])["skill_id"])
             for source in sources:
                 if not await skill_accepts_source_event(db, event_id=source):
                     return None
@@ -155,15 +159,16 @@ class L4TaskPreferenceMixin:
                 return None
             params["dimension"] = slot.dimension
             digest = slot.digest
-            versions = await db.execute_fetchall(
+            async with db.execute(
                 "SELECT accepted_at FROM l4_task_defaults WHERE slot_digest=?", (digest,),
-            )
-            if versions and accepted_at <= versions[0][0]:
+            ) as cursor:
+                version = await cursor.fetchone()
+            if version is not None and accepted_at <= version[0]:
                 return None
 
             if slot.previous:
                 # Promote the old task-wide slot without leaving a second active instruction.
-                if versions:
+                if version is not None:
                     await db.execute(f"DELETE FROM {SKILL_EVENT_LINKS_TABLE} WHERE skill_id=?", (slot.previous,))
                     await db.execute("DELETE FROM procedural_skills WHERE skill_id=?", (slot.previous,))
                     await db.execute("DELETE FROM l4_task_defaults WHERE skill_id=?", (slot.previous,))
@@ -172,17 +177,17 @@ class L4TaskPreferenceMixin:
                         "UPDATE l4_task_defaults SET slot_digest=? WHERE skill_id=?", (digest, slot.previous),
                     )
 
-            existing = await db.execute_fetchall(
+            async with db.execute(
                 f"""SELECT skills.skill_id, optimized_prompt, optimized_params, source_event_ids
                     FROM l4_task_defaults AS current JOIN procedural_skills AS skills USING(skill_id)
                     WHERE current.slot_digest=? AND skill_category=? AND {active_skill_predicate('skills')}""",
                 (digest, TASK_PREFERENCE_CATEGORY),
-            )
-            skill_id = str(existing[0]["skill_id"]) if existing else f"task_pref_{uuid.uuid4().hex}"
+            ) as cursor:
+                old = await cursor.fetchone()
+            skill_id = str(old["skill_id"]) if old is not None else f"task_pref_{uuid.uuid4().hex}"
             now = time.time()
             lineage = sources
-            if existing:
-                old = existing[0]
+            if old is not None:
                 if old["optimized_prompt"] == preference and json.loads(old["optimized_params"])["operation"] == operation:
                     lineage = normalize_source_event_ids((*json.loads(old["source_event_ids"]), *sources))
                 else:

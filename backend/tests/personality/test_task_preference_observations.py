@@ -58,7 +58,7 @@ async def test_observer_cannot_create_or_delete_a_default_from_weak_evidence(mem
     ]):
         assert not await _observe(memory, text, index + 1)
     for options in [
-        {"confidence": True}, {"confidence": float("nan")}, {"confidence": .5}, {"confidence": "0.9"},
+        {"confidence": True}, {"confidence": None}, {"confidence": float("nan")}, {"confidence": .5}, {"confidence": "0.9"},
         {"operation": "withdraw"}, {"operation": "delete"}, {"persona": None}, {"task_scope": "报"},
         {"task_scope": "weekly report"}, {"dimension": "opening"}, {"dimension": None},
         {"evidence_text": "周报先写风险"}, {"task_scope": ["周报"]},

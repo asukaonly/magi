@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 import aiosqlite
 
+from ...config.memory_models import MemoryL4Settings
 from ...core.sqlite import sqlite_connection_async
 from ..event_contracts import MemoryEvent
 from ..source_event_governance import govern_source_events_by_time_range
@@ -36,6 +37,9 @@ class L4ProceduralRecordingMixin:
     db_path: str
     breaker_failure_threshold: int
     breaker_recovery_successes: int
+
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        raise NotImplementedError
 
     async def initialize(self) -> None:
         raise NotImplementedError

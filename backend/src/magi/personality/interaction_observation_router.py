@@ -237,7 +237,8 @@ async def _apply_task_preference(
         not isinstance(scope, str) or not _has_meaningful_evidence(_compact_for_match(scope))
         or not isinstance(aspect, str) or scope not in message or aspect not in message
         or not 0 < len(message) <= MAX_NORM_CONTENT_CHARS or args.get("evidence_text") != message
-        or type(confidence) not in (int, float) or not 0.65 <= confidence <= 1
+        or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+        or not 0.65 <= confidence <= 1
         or _AMBIGUOUS_NORM.search(message) or excludes_durable_feedback(message)
         or _LEARNING_VETO.search(message)
     ):
