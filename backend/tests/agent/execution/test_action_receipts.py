@@ -549,3 +549,20 @@ def test_file_request_and_target_parser_agree_on_quoted_names(query):
 def test_references_to_reading_do_not_create_file_obligations(sentence):
     assert not requested_actions(sentence)
     assert not receipt_gap(sentence, "OK", [])
+
+@pytest.mark.parametrize("query", [
+    "读取 west.txt。只给答案，不要保存任何文件。",
+    "读 west.txt，不要读取 east.txt。",
+    "读 west.txt，但不要保存到 east.txt。",
+    "Read west.txt, please don't save it as east.txt.",
+    "Read west.txt and do not open east.txt.",
+    'Read "west.txt" and do not open east.txt.',
+    'Read "west.txt", and do not save to "east.txt".',
+    "Do not read east.txt, then read west.txt.",
+    "Read west.txt, and don't save anything.",
+    "Read west.txt and don't send an email.",
+])
+def test_negated_followup_does_not_require_the_forbidden_action(query):
+    assert [(item.kind, item.target) for item in requested_actions(query)] == [("file", "west.txt")]
+    assert receipt_gap(query, "ALPHA", []) == "file"
+    assert not receipt_gap(query, "ALPHA", [_read("/work/west.txt")])

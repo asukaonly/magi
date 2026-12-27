@@ -42,7 +42,14 @@ _NOT_DISPATCH = re.compile(
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _QUOTED_COPY = re.compile(r'["“「`][^"”」`\n]*["”」`]')
-_NEGATED_REQUEST = re.compile(r"^(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I)
+_NEGATED_REQUEST = re.compile(
+    r"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I,
+)
+_CLAUSE_BREAK = re.compile(
+    r"[\n。；;!?！？]|(?<!\.)\.\s+"
+    rf"|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then |{_NEGATED_REQUEST.pattern}))"
+    rf"|\b(?:and|but|then)\s+(?={_NEGATED_REQUEST.pattern})", re.I,
+)
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
 _FILE_REFERENT = re.compile(r"文件|附件|桌面|本地|\b(?:files?|attachments?)\b", re.I)
@@ -221,13 +228,16 @@ def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
 
 def _action_clauses(text: str) -> Iterator[str]:
     """Preserve commands outside the message, including a later explicit send."""
+    # Split outside quoted payloads while binding targets to the original text.
+    masked = _QUOTED_COPY.sub(lambda m: "\ufffc" * len(m[0]), text)
     if not _MESSAGE_DRAFT.search(text):
         if not _draft(text):
-            yield from re.split(r"[\n。；;!?！？]|(?<!\.)\.\s+|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then ))", text)
+            start = 0
+            for separator in _CLAUSE_BREAK.finditer(masked):
+                yield text[start:separator.start()]
+                start = separator.end()
+            yield text[start:]
         return
-    # Keep offsets into the original request so a quoted payload on a real
-    # send still has to match the receipt, even when it contains punctuation.
-    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), text)
     for match in re.finditer(r"(?:[^，,。；;!?！？\n.]|\.(?!\s|$))+", masked):
         start = match.start()
         if _MESSAGE_DRAFT.search(match[0]):
