@@ -819,7 +819,12 @@ It keeps only references, offsets, classifications
 and counts in the verification trace. No generated answer enters storage.
 A missing, invented, ambiguously located or clipped quotation cannot support
 an answer. An unavailable verifier leaves ordinary local evidence checks in
-place. Review cannot discard other candidates or grant access to records.
+place. The recall renderer owns evidence and limitations only. It does
+not replace the current task with a short factual reply. A complete page
+can support the next requested operation after the model checks subject,
+time, corrections and value. An uncertain, conflicting or omitted detail
+must be resolved first. Earlier instructions never grant execution authority,
+and a fact or a proposed argument is not a tool receipt. Review cannot discard other candidates or grant access to records.
 
 Semantic matching can establish paraphrases without a majority of common
 words. It remains fallible. The host checks explicit subjects, corrections,
