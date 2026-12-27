@@ -1578,7 +1578,9 @@ proposed match remains private while there is unexamined material, including
 records that arrive during inference. Only the proposed citations' identities
 and digests carry across pages. Reopen their governed originals alongside the
 next batch, without reusing generated claims. Before publication an independent
-review must confirm both the condition and support for the proposal. Exact
+review must confirm both the condition and support for the proposal. Apply
+the whole condition across the authorized batch. The summary describes
+only the change directly supported by its quotes. Exact
 excerpts and current source hashes are mandatory. No tools or external research run in this path.
 
 Discretionary watch notices follow the shared 22:00–08:00 local quiet window.
