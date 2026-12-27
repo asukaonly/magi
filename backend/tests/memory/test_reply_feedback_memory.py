@@ -175,3 +175,31 @@ async def test_only_direct_reviewed_communication_instruction_can_leave_feedback
     ground_phase1_fact_claims(result, batch)
     assert not result.remember_event_ids
     assert [c.predicate for c in result.fact_claims] == (["PREFERRED_COMMUNICATION_STYLE"] if expected else [])
+
+
+async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_preference(tmp_path):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
+
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue="stable"))
+    payload["fact_claims"][0].update(predicate="PREFERRED_COMMUNICATION_STYLE", object_ref="先给结论")
+    adapter = _FakeAdapter(json.dumps(payload), review_responses=[json.dumps({
+        "reviews": [{"claim_index": 0, "verdict": "supported", "chat_action": "set", "directive_ref": "E1.S1"}],
+    })])
+    await apply_memory_shared_schema(str(tmp_path / "memory.db"))
+    memory = memory_at(tmp_path, adapter)
+    await memory.initialize()
+    try:
+        for scope in ("turn", "relationship", "user"):
+            await memory.ingest_event(_event(scope, key=scope))
+        await wait_for_projection(memory, timeout=20, poll_interval=0.02)
+        choices = await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert [(row["trait_name"], row["trait_value"], row["user_feedback"]) for row in choices] == [
+            ("communication.response_style.preferred", "先给结论", "confirmed")
+        ]
+        assert len(adapter.calls) == len(adapter.review_calls) == 1
+        await memory.forget_source_events(["user"], reason="user_request")
+        assert not await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert await memory.l1.get_user_visible_event("relationship")
+    finally:
+        await memory.shutdown()
