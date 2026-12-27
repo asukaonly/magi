@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
@@ -34,35 +35,56 @@ def _task_words(value: str) -> str:
     return " " + " ".join(words) + " " if words else ""
 
 
-async def _resolve_dimension(
-    db: aiosqlite.Connection, *, params: dict[str, str], statement: str, accepted_at: float,
-) -> str | None:
-    """Resolve a literal reference against existing aspects, including out-of-order withdrawal."""
+def _digest(parts: tuple[str, ...]) -> str:
+    return sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class _TaskSlot:
+    dimension: str
+    digest: str
+    scope_digest: str
+    previous: str | None
+
+
+async def _resolve_slot(
+    db: aiosqlite.Connection, *, scope: tuple[str, ...], nominated: str, statement: str, accepted_at: float,
+) -> _TaskSlot | None:
+    """Resolve a partial observation only within one accepted task history."""
+    scope_digest = _digest(scope)
+    unnamed = _digest((*scope, ""))
     rows = await db.execute_fetchall(
-        f"""SELECT json_extract(optimized_params, '$.dimension') AS dimension, optimized_prompt,
-                   current.accepted_at
-            FROM l4_task_defaults AS current JOIN procedural_skills AS skills USING(skill_id)
-            WHERE skills.skill_category=? AND {active_skill_predicate('skills')}
-              AND json_extract(optimized_params, '$.user_id')=?
-              AND json_extract(optimized_params, '$.persona_id')=?
-              AND json_extract(optimized_params, '$.task_category')=?
-              AND json_extract(optimized_params, '$.scope_words')=?""",
-        (TASK_PREFERENCE_CATEGORY, params["user_id"], params["persona_id"],
-         params["task_category"], params["scope_words"]),
+        f"""SELECT current.slot_digest, current.accepted_at, skills.skill_id,
+                   json_extract(skills.optimized_params, '$.dimension') AS dimension,
+                   skills.optimized_prompt
+            FROM l4_task_defaults AS current
+            LEFT JOIN procedural_skills AS skills
+              ON skills.skill_id=current.skill_id AND skills.skill_category=?
+              AND {active_skill_predicate('skills')}
+            WHERE current.scope_digest=?""",
+        (TASK_PREFERENCE_CATEGORY, scope_digest),
     )
-    nominated = params["dimension"]
     words = _task_words(statement)
-    matches = set()
-    for row in rows:
-        known = row["dimension"]
-        if known and _task_words(known) in words:
-            matches.add(known)
-        if (not known and nominated and accepted_at <= row["accepted_at"]
-                and _task_words(nominated) in _task_words(row["optimized_prompt"])):
-            return None
+    matches = {
+        row["dimension"] for row in rows
+        if row["dimension"] and _task_words(row["dimension"]) in words
+    }
     if len(matches) > 1:
         return None
-    return next(iter(matches), nominated)
+    dimension = next(iter(matches), nominated)
+    aspect = _task_words(dimension)
+    digest = _digest((*scope, aspect))
+    previous = None
+    for row in rows:
+        if not row["skill_id"]:
+            # An erased statement can no longer disambiguate a late, unlabelled observation.
+            if accepted_at <= row["accepted_at"] and (not aspect or row["slot_digest"] == unnamed):
+                return None
+        elif row["slot_digest"] == unnamed and aspect and aspect in _task_words(row["optimized_prompt"]):
+            if accepted_at <= row["accepted_at"]:
+                return None
+            previous = row["skill_id"]
+    return _TaskSlot(dimension, digest, scope_digest, previous)
 
 
 class L4TaskPreferenceMixin:
@@ -125,18 +147,30 @@ class L4TaskPreferenceMixin:
                 if not await skill_accepts_source_event(db, event_id=source):
                     return None
 
-            resolved = await _resolve_dimension(db, params=params, statement=preference, accepted_at=accepted_at)
-            if resolved is None:
+            slot = await _resolve_slot(
+                db, scope=(owner, persona, category, words), nominated=params["dimension"],
+                statement=preference, accepted_at=accepted_at,
+            )
+            if slot is None:
                 return None
-            params["dimension"] = resolved
-            # The ordering fence outlives source scrubbing without retaining the statement.
-            slot = json.dumps([owner, persona, category, words, _task_words(resolved)], ensure_ascii=False)
-            digest = sha256(slot.encode()).hexdigest()
+            params["dimension"] = slot.dimension
+            digest = slot.digest
             versions = await db.execute_fetchall(
                 "SELECT accepted_at FROM l4_task_defaults WHERE slot_digest=?", (digest,),
             )
             if versions and accepted_at <= versions[0][0]:
                 return None
+
+            if slot.previous:
+                # Promote the old task-wide slot without leaving a second active instruction.
+                if versions:
+                    await db.execute(f"DELETE FROM {SKILL_EVENT_LINKS_TABLE} WHERE skill_id=?", (slot.previous,))
+                    await db.execute("DELETE FROM procedural_skills WHERE skill_id=?", (slot.previous,))
+                    await db.execute("DELETE FROM l4_task_defaults WHERE skill_id=?", (slot.previous,))
+                else:
+                    await db.execute(
+                        "UPDATE l4_task_defaults SET slot_digest=? WHERE skill_id=?", (digest, slot.previous),
+                    )
 
             existing = await db.execute_fetchall(
                 f"""SELECT skills.skill_id, optimized_prompt, optimized_params, source_event_ids
@@ -170,11 +204,11 @@ class L4TaskPreferenceMixin:
             for source in sources:
                 await link_skill_source_event(db, skill_id=skill_id, event_id=source, created_at=now)
             await db.execute(
-                """INSERT INTO l4_task_defaults(slot_digest, skill_id, accepted_at, revision)
-                   VALUES (?, ?, ?, 1)
+                """INSERT INTO l4_task_defaults(slot_digest, skill_id, accepted_at, revision, scope_digest)
+                   VALUES (?, ?, ?, 1, ?)
                    ON CONFLICT(slot_digest) DO UPDATE SET skill_id=excluded.skill_id,
-                       accepted_at=excluded.accepted_at, revision=revision+1""",
-                (digest, skill_id, accepted_at),
+                       accepted_at=excluded.accepted_at, revision=revision+1, scope_digest=excluded.scope_digest""",
+                (digest, skill_id, accepted_at, slot.scope_digest),
             )
             if post_turn_effect_key:
                 await db.execute("INSERT INTO post_turn_effect_receipts VALUES (?, ?, ?)",

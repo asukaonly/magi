@@ -164,3 +164,37 @@ async def test_user_instruction_is_never_counted_as_a_vector_source(store, monke
     assert await _write(store)
     assert (await vector_admin.collect_vector_rebuild_source_counts())["l4"] == 0
     assert (await vector_admin.collect_vector_ready_counts())["l4"] == 0
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["set", "withdraw"])
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_a_later_named_aspect_replaces_the_matching_unlabelled_default(store, action, reverse):
+    old = {"when": 1, "preference": "以后周报格式用表格"}
+    text = "以后周报格式改用列表" if action == "set" else "撤回周报格式的偏好"
+    new = {"when": 3, "preference": text, "dimension": "格式", "operation": action}
+    await _write(store, 2, dimension="顺序", preference="周报顺序先列风险")
+    for item in ([new, old] if reverse else [old, new]):
+        await _write(store, **item)
+    rows = await _read(store, limit=6)
+    assert [(r["dimension"], r["summary"]) for r in rows] == (
+        ([("格式", text)] if action == "set" else []) + [("顺序", "周报顺序先列风险")]
+    )
+    await store.forget_source_events(["turn-3"])
+    assert not await _write(store, 1.5, preference="周报格式先用表格")
+    assert [r["dimension"] for r in await _read(store, limit=6)] == ["顺序"]
+    assert await _write(store, 4, preference="今后周报开头用一句话")
+    assert len(await _read(store, limit=6)) == 2
+
+@pytest.mark.asyncio
+async def test_late_unnamed_update_is_blocked_only_for_an_erased_scope(store):
+    first = await _write(store, 10, preference="以后周报字号用 11", dimension="字号")
+    assert first
+    await store.forget_source_events(["turn-10"])
+    assert not await _write(store, 7, preference="以后周报字号用 18")
+    assert await _write(store, 7, preference="以后周报顺序先介绍风险", dimension="顺序")
+    for changes in [{"user_id": "v"}, {"persona_id": "two"}, {"task_scope": "月报"}, {"task_category": "coding"}]:
+        assert await _write(store, 4, **changes)
+    assert await _write(store, 11, preference="以后周报字号用 17")
+    assert await _write(store, 13, preference="以后周报字号用 13", dimension="字号")
+    assert [r["summary"] for r in await _read(store, limit=10)] == ["以后周报字号用 13", "以后周报顺序先介绍风险"]
+    assert await _write(store, 12, preference="以后周报格式用列表", dimension="格式")

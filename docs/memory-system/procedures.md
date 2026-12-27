@@ -26,10 +26,17 @@ including negation. Matching normalizes width, case and word boundaries. A
 previously registered aspect named in the sentence can resolve an omitted
 label. Multiple matches are ambiguous.
 
+When the same aspect was originally left unnamed, a later statement naming
+that literal aspect replaces the matching task-wide slot. An erased slot
+retains a task partition digest so a delayed observation without a reliable
+aspect cannot bypass the ordering check. An erased task-wide instruction
+also blocks ambiguous older named updates. Other owners, personas and tasks
+remain independent.
+
 The current record uses L4 source governance. The order of acceptance wins
 over worker completion order. A replacement gets independent source links.
 Identical repetitions keep complete lineage. The small `l4_task_defaults` index
-keeps the slot digest, opaque record id, accepted timestamp and revision so
+keeps the task and slot digests, opaque record id, accepted timestamp and revision so
 a delayed older statement cannot undo deletion. It retains no instruction.
 A full clear resets both stores. No unscoped row can enter this index through
 inference or a data backfill.
