@@ -1290,8 +1290,10 @@ never repeats a write to obtain proof. A pending registration can prove the
 task was saved without proving its reminder was scheduled.
 
 The language boundary recognizes common explicit Chinese and English requests,
-including compound requests. Questions, explanations and refusals can still be
-delivered. This does not establish the meaning of arbitrary prose or infer a
+including compound requests. A direct file request binds the same literal
+path syntax used for receipt matching, including quoted names. A quoted read
+example or a negated instruction does not establish an obligation. Questions,
+explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer a
 recipient from a pronoun. These checks do not decide access or choose tools.
 
 Explicit, verified feedback on an assistant message also holds the reply

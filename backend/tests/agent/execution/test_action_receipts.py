@@ -502,3 +502,50 @@ def test_rejected_proposal_only_preserves_confirmed_targets(reason: str) -> None
     assert "任务全部完成" not in text
     assert "已核实 设置提醒" in text
     assert "必做步骤" in text
+
+@pytest.mark.parametrize("query", [
+    "读 west.txt 和 east.txt，只返回代码。",
+    "请读 west.txt 和 east.txt",
+    "帮我读一下 west.txt 和 east.txt",
+    "先读取文件 west.txt 和 east.txt。",
+    "Read west.txt and east.txt.",
+    "Inspect the files west.txt and east.txt.",
+])
+def test_direct_file_requests_require_every_named_target(query):
+    assert [goal.target for goal in requested_actions(query)] == ["west.txt", "east.txt"]
+    assert requires_claim_review(query)
+    assert receipt_gap(query, "A/B", []) == "file"
+    assert receipt_gap(query, "A/B", [_read("/work/east.txt")]) == "partial"
+    assert not receipt_gap(query, "A/B", [_read("/work/east.txt"), _read("/work/west.txt")])
+
+
+@pytest.mark.parametrize("query", [
+    '请读 "release notes.markdownx"。',
+    'Read "release notes.markdownx".',
+])
+def test_file_request_and_target_parser_agree_on_quoted_names(query):
+    assert [goal.target for goal in requested_actions(query)] == ["release notes.markdownx"]
+    assert receipt_gap(query, "First", [_read("/work/notes.markdownx")]) == "file"
+    assert not receipt_gap(query, "First", [_read("/work/release notes.markdownx")])
+
+
+@pytest.mark.parametrize("sentence", [
+    "我读 west.txt 时发现少了内容",
+    "不要读 west.txt",
+    "请别读 west.txt",
+    "请不要读取 west.txt",
+    "请翻译‘读 west.txt’",
+    "他写了“读取 west.txt”这句话。",
+    "Is “read west.txt” grammatical?",
+    "Read this sentence aloud.",
+    "Please do not read west.txt.",
+    "Please don’t read west.txt.",
+    "Read user@example.com aloud.",
+    "读 https://example.org",
+    "请读这首诗",
+    "阅读建议见 west.txt",
+    "今天读书，明天再讨论 west.txt",
+])
+def test_references_to_reading_do_not_create_file_obligations(sentence):
+    assert not requested_actions(sentence)
+    assert not receipt_gap(sentence, "OK", [])

@@ -42,6 +42,10 @@ _NOT_DISPATCH = re.compile(
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _QUOTED_COPY = re.compile(r'["“「`][^"”」`\n]*["”」`]')
+_NEGATED_REQUEST = re.compile(r"^(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I)
+_READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
+_DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
+_FILE_REFERENT = re.compile(r"文件|附件|桌面|本地|\b(?:files?|attachments?)\b", re.I)
 _REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
         r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
@@ -51,10 +55,6 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
         r"(?:发给|发(?:一?[条个封])?(?:邮件|消息|微信|短信)|发送)"
         r"|\bsend\b.{0,48}\b(?:email|message|text|mail)\b"
         r"|^(?:please |then |and )*send (?:it|this|that)\b", re.I,
-    ),
-    "file": re.compile(
-        r"(?:读取|打开|查看|查一下|看一下|读一下).{0,100}(?:文件|附件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
-        r"|\b(?:read|open|inspect)\b.{0,60}(?:\b(?:files?|attachments?)\b|\.[a-z0-9]{1,8}\b)", re.I,
     ),
     "save": re.compile(
         r"(?:保存|写入|写到|另存|存为|修改|编辑|追加|新建).{0,100}(?:文件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
@@ -202,6 +202,23 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
+def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
+    for kind, pattern in _REQUESTS.items():
+        if match := pattern.search(clause):
+            yield match.start(), kind
+
+    # Ignore quoted verbs, but preserve literal filenames when binding the object.
+    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), clause)
+    if verb := _READ.search(masked):
+        if _FILE_REFERENT.search(masked, verb.end()) or explicit_targets("file", clause[verb.end():]):
+            yield verb.start(), "file"
+    elif direct := _DIRECT_READ.match(masked):
+        # A single syllable is a request only with a direct file object.
+        obj = clause[direct.end():].lstrip()
+        if _FILE_REFERENT.match(obj) or _PATH.match(obj):
+            yield direct.start("verb"), "file"
+
+
 def _action_clauses(text: str) -> Iterator[str]:
     """Preserve commands outside the message, including a later explicit send."""
     if not _MESSAGE_DRAFT.search(text):
@@ -223,9 +240,7 @@ def _action_clauses(text: str) -> Iterator[str]:
             if dispatch is None:
                 continue
             start += dispatch.end()
-        elif _NOT_DISPATCH.search(match[0].strip()) or not any(
-            pattern.search(match[0].strip()) for pattern in _REQUESTS.values()
-        ):
+        elif _NOT_DISPATCH.search(match[0].strip()) or not any(_action_positions(match[0].strip())):
             continue
         yield text[start:match.end()]
 
@@ -235,12 +250,9 @@ def _line_actions(text: str) -> tuple[ActionGoal, ...]:
     goals: list[ActionGoal] = []
     for part in _action_clauses(text):
         clause = part.strip()
-        if not clause or _draft(clause) or re.match(r"^(?:不要|别|不用|无需|do not |don['’]t )", clause, re.I):
+        if not clause or _draft(clause) or _NEGATED_REQUEST.match(clause):
             continue
-        verbs = sorted(
-            (match.start(), kind) for kind, pattern in _REQUESTS.items()
-            if (match := pattern.search(clause))
-        )
+        verbs = sorted(_action_positions(clause))
         for i, (start, kind) in enumerate(verbs):
             end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
             part = clause[start if i else 0:end]
