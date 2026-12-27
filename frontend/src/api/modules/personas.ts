@@ -141,9 +141,20 @@ export const personaIntentResolutionSchema = z.object({
   explicit_constraints: z.array(z.string()),
 });
 
+const publicSourceUrl = z.url({ protocol: /^https?$/ }).max(2000).refine((value) => {
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+});
 export const personaReferenceSourceSchema = z.object({
-  source_id: z.string(),
-  url: z.url({ protocol: /^https?$/ }),
+  source_id: z.string().min(1),
+  url: publicSourceUrl,
+  fetch_status: z.enum(['fetched', 'failed']).optional(),
+  final_url: publicSourceUrl.nullish(),
+  truncated: z.boolean().optional(),
   title: z.string(),
   domain: z.string(),
   source_type: z.string(),
@@ -162,11 +173,18 @@ export const personaReferenceDossierSchema = z.object({
   grounding_status: referenceGroundingStatus,
   research_level: z.enum(['none', 'identity', 'representative', 'full']),
   canonical_identity: referenceIdentity.nullish(),
+  identity_mismatch: z.boolean().optional(),
+  model_inferences: z.array(z.string().max(500)).max(8).optional(),
+  adaptations: z.array(z.string().max(500)).max(8).optional(),
   profile_dimensions: z.record(z.string(), z.array(z.string())),
   evidence: z.array(z.object({
     dimension: z.string(),
     claim: z.string(),
     source_ids: z.array(z.string()),
+    citations: z.array(z.object({
+      source_id: z.string().min(1), excerpt: z.string().min(1).max(300),
+    })).max(8).optional(),
+    support: z.enum(['verified', 'limited', 'event']).optional(),
     confidence,
   })),
   unknowns: z.array(z.string()),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isRecord } from '@/utils/value-guards';
-import type { PersonalityConfig } from '@/api/modules/personas';
+import { personaReferenceDossierSchema, type PersonaReferenceDossier, type PersonalityConfig } from '@/api/modules/personas';
 
 export const presentationSchema = z.object({
   locale: z.enum(['en', 'zh']),
@@ -16,6 +16,14 @@ export interface PersonaBaseline {
   revision: number;
   config: PersonalityConfig;
   presentation: PersonaPresentation;
+  referenceDossier?: PersonaReferenceDossier | 'invalid';
+}
+
+// A broken reference record must not prevent editing the saved persona itself.
+export function readReferenceDossier(raw: unknown): PersonaBaseline['referenceDossier'] {
+  if (raw == null) return undefined;
+  const result = personaReferenceDossierSchema.safeParse(raw);
+  return result.success ? result.data : 'invalid';
 }
 
 /** Mirror the registry's two self-name slots, never replace arbitrary mentions. */

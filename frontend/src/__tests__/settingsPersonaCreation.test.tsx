@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PERSONALITY_CONFIG, personasApi, type PersonalityGenerateResponse, type PersonaReferenceDossier,
+  DEFAULT_PERSONALITY_CONFIG, personasApi, personaReferenceDossierSchema, type PersonalityGenerateResponse, type PersonaReferenceDossier,
 } from '@/api/modules/personas';
+import { usePersonaConfirmation } from '@/components/onboarding/usePersonaConfirmation';
 import PersonalityModern from '@/components/personality/PersonalityModern';
 
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -391,6 +393,97 @@ describe('reference identity, research consent and recovery', () => {
     expect(generate.mock.calls[0][0].intent).toMatchObject({
       description_only: false, reference: { name: 'Actual' }, research: { preference: 'disabled' },
     });
+  });
+
+  it('shows weak evidence, read failures and the creative record before and after saving', async () => {
+    const { generate, verify, submit, create } = await openReference();
+    verify.mockResolvedValue({
+      success: true, message: 'ok',
+      data: { status: 'verified', canonical_identity: first, alternatives: [], confidence: 1,
+        requires_confirmation: false, sources: [], reference_fingerprint: 'fingerprint' },
+    });
+    const page = {
+      domain: 'example.org', title: 'Interviews', source_type: 'official', authority: 0.9, directness: 1,
+      summary: 'Told one joke', retrieved_at: '2026', warnings: [], user_provided: false,
+    };
+    const review = personaReferenceDossierSchema.parse({
+      ...dossier, canonical_identity: first, identity_status: 'verified', grounding_status: 'insufficient',
+      sources: [
+        { ...page, source_id: 'a', url: 'https://example.org/', final_url: 'https://news.example.org/archive',
+          fetch_status: 'fetched', truncated: true },
+        { ...page, source_id: 'b', url: 'https://example.org/b', title: 'Unavailable', fetch_status: 'failed',
+          warnings: ['Link requires a login'], user_provided: true },
+      ],
+      evidence: [{
+        dimension: 'speech_rhythm', claim: 'Made a joke at a launch', confidence: 0.4, source_ids: ['a'],
+        citations: [{ source_id: 'a', excerpt: 'Told one joke' }], support: 'event',
+      }],
+      contradictions: ['Dates disagree'], unknowns: ['Everyday behavior'],
+      model_inferences: ['Possibly terse'], adaptations: ['Quiet greeting'],
+    });
+    expect(personaReferenceDossierSchema.safeParse({
+      ...review, sources: [{ ...review.sources[0], final_url: 'javascript:alert(1)' }],
+    }).success).toBe(false);
+    generate.mockResolvedValue({ success: true, message: 'ok', data: config, reference_dossier: review });
+    fireEvent.click(submit);
+    const summary = await screen.findByTestId('persona-reference-sources');
+    fireEvent.click(screen.getByText('personaPreview.reference.sourcesInsufficient'));
+    for (const text of ['personaPreview.reference.failedCount', 'Link requires a login',
+      'personaPreview.reference.support.event', 'Told one joke', 'Dates disagree', 'Everyday behavior',
+      'Possibly terse', 'Quiet greeting', 'personaPreview.reference.partial']) {
+      expect(summary).toHaveTextContent(text);
+    }
+    expect(screen.getByRole('link', { name: /Interviews/ })).toHaveAttribute('href', 'https://news.example.org/archive');
+    expect(screen.getByTestId('persona-reference-refresh')).toBeInTheDocument();
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].reference_dossier).toEqual(review);
+    await waitFor(() => expect(screen.queryByTestId('persona-reference-refresh')).not.toBeInTheDocument());
+    expect(screen.getByTestId('persona-reference-sources')).toHaveTextContent('Quiet greeting');
+  });
+
+  it('opens the saved record read-only and isolates an invalid external URL from the editor', async () => {
+    setupApis();
+    vi.mocked(personasApi.get).mockResolvedValue({
+      success: true, message: 'ok', data: { ...record, reference_dossier: { ...dossier, adaptations: ['Opening line'] } },
+    });
+    const view = render(<PersonalityModern embedded authoringLocale="zh" />);
+    expect(await screen.findByTestId('persona-reference-sources')).toHaveTextContent('Opening line');
+    expect(screen.queryByTestId('persona-reference-refresh')).not.toBeInTheDocument();
+    view.unmount();
+    vi.mocked(personasApi.get).mockResolvedValue({
+      success: true, message: 'ok', data: { ...record, reference_dossier: { ...dossier, sources: [{
+        source_id: 'a', url: 'javascript:alert(1)', domain: 'example.org', title: 'Hostile',
+        authority: 0, directness: 0, source_type: 'community', summary: '', retrieved_at: '', warnings: [], user_provided: false,
+      }] } },
+    });
+    render(<PersonalityModern embedded authoringLocale="zh" />);
+    await screen.findByText('personaPreview.reference.invalidDossier');
+    expect(screen.queryByText('Hostile')).not.toBeInTheDocument();
+    expect(nameField()).toBeEnabled();
+  });
+
+  it('keeps a rejected public draft available for editing in settings and onboarding', async () => {
+    const { submit, create } = await openReference();
+    create.mockRejectedValue({ status: 422, code: 'PERSONA_REFERENCE_CHECK_FAILED' });
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    fireEvent.click(submit);
+    await screen.findByTestId('persona-reference-summary');
+    fireEvent.click(save());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('personaPreview.reference.saveBlocked'));
+    expect(nameField()).toHaveValue('Aster');
+    expect(save()).toBeEnabled();
+    const activate = vi.spyOn(personasApi, 'setActive');
+    const savePoint = vi.fn();
+    const { result } = renderHook(() => usePersonaConfirmation({
+      seedSlug: 'custom-1', seedLocale: 'en', selectedCustomPersona: {
+        slug: 'custom-1', name: 'Aster', description: 'Custom', config, personaId: 'custom-id',
+      },
+    }));
+    await act(async () => { await result.current.confirm(savePoint); });
+    expect(result.current.error).toBe('personaPreview.reference.saveBlocked');
+    expect(savePoint).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it('drops stale precheck after a terminal identity error and uses a fresh request', async () => {

@@ -19,7 +19,8 @@ import {
   type PersonalityConfig,
   type PersonaSummary,
 } from '@/api/modules/personas';
-import { bindDisplayName, presentationSchema, type PersonaBaseline } from '@/components/personality/authoring/personaPresentation';
+import { errorCode } from '@/components/personality/authoring/personaCreationModel';
+import { bindDisplayName, presentationSchema, readReferenceDossier, type PersonaBaseline } from '@/components/personality/authoring/personaPresentation';
 import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
 import type { LanguageCode } from '@/api/modules/config';
 import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
@@ -296,9 +297,11 @@ export function usePersonality(
           edits.write(id, null);
           clearUndo();
         }
+        const referenceDossier = readReferenceDossier(snapshot.reference_dossier);
         baseline.current = local
-          ? { id, revision: local.revision, config: local.original, presentation: local.presentation }
-          : { id, revision, config: next, presentation: presentationSchema.parse(snapshot) };
+          ? { id, revision: local.revision, config: local.original, presentation: local.presentation,
+              referenceDossier: local.revision === revision ? referenceDossier : undefined }
+          : { id, revision, config: next, presentation: presentationSchema.parse(snapshot), referenceDossier };
         setConfig(local?.config ?? next);
         setConflict(local !== null && local.revision !== revision);
         setDetailError(false);
@@ -407,7 +410,8 @@ export function usePersonality(
         const newerDraft = configRef.current !== submitted;
         const next = detail.config;
         setSelectedId(detail.persona_id);
-        baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next, presentation: presentationSchema.parse(detail) };
+        baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next,
+          presentation: presentationSchema.parse(detail), referenceDossier: readReferenceDossier(detail.reference_dossier) };
         if (!newerDraft) setConfig(next);
         else retainEdit(configRef.current);
         discardDraft();
@@ -421,7 +425,8 @@ export function usePersonality(
         if (!isCurrent() || view.current !== selected) return;
         beginRequest('detail');
         const { updated_at: revision, config: next } = detail;
-        baseline.current = { id: selected.id, revision, config: next, presentation: presentationSchema.parse(detail) };
+        baseline.current = { id: selected.id, revision, config: next,
+          presentation: presentationSchema.parse(detail), referenceDossier: readReferenceDossier(detail.reference_dossier) };
         if (configRef.current === submitted) setConfig(next);
         retainEdit(configRef.current);
         setConflict(false);
@@ -434,6 +439,8 @@ export function usePersonality(
       if (isPersonaConflict(error)) {
         setConflict(true);
         if (creation) await loadList();
+      } else if (errorCode(error) === 'PERSONA_REFERENCE_CHECK_FAILED') {
+        toast.error(t('personaPreview.reference.saveBlocked', { ns: 'onboarding' }));
       } else handleError(error, 'Save personality');
     } finally {
       savePending.current = false;

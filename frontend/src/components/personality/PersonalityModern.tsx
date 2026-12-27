@@ -15,6 +15,7 @@ import { ProtectedImage } from '@/components/media/ProtectedImage';
 import type { LanguageCode } from '@/api/modules/config';
 import { IdentityImpact, PersonaSaveActions } from './authoring/PersonaSaveActions';
 import { editImpact, mentionsPreviousName } from './authoring/personaPresentation';
+import { PersonaReferenceSources } from './authoring/PersonaReferenceSources';
 import { PersonaWorkbench } from './trial/PersonaWorkbench';
 import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
 import {
@@ -396,6 +397,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
 
               {!isNewMode && selectedId && detailReady ? (
                 <>
+                  {baseline?.referenceDossier && <PersonaReferenceSources dossier={baseline.referenceDossier} />}
                   <PersonaRelationshipCard key={`rel-${selectedId}`} personaId={selectedId} />
                   <PersonaThoughts key={selectedId} personaId={selectedId} canDiscuss={selectedId === currentId} />
                 </>

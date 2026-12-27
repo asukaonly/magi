@@ -1284,11 +1284,16 @@ describe('PersonaPreviewChat', () => {
           work_title: 'Example Work',
         },
         profile_dimensions: {},
-        evidence: [],
+        evidence: [{
+          claim: 'Quiet in public', dimension: 'ordinary_baseline', confidence: 0.9,
+          support: 'verified', citations: [{ source_id: 'source-1', excerpt: 'She is quiet in public.' }],
+          source_ids: ['source-1'],
+        }],
         unknowns: [],
         contradictions: [],
         sources: [{
           source_id: 'source-1',
+          fetch_status: 'fetched',
           url: 'https://example.com/reference',
           title: 'Reference source',
           domain: 'example.com',

@@ -327,7 +327,7 @@
       "invalidVerification": "The verification response was incomplete. Your choice is saved in the draft. Try again.",
       "verificationNeedsReview": "Public sources suggest a different match. Choose a reference or edit its details before retrying.",
       "verificationUnavailable": "The identity could not be verified. Add identifying details and retry, or use your description only.",
-      "verificationSources": "Verification material · {{count}} public sources",
+      "verificationSources": "Pages checked during verification · {{count}}",
       "faithfulVerificationRequired": "Full fidelity requires enough verified public material. Retry later or choose a lower fidelity.",
       "confirmAndGenerate": "Confirm and generate",
       "ambiguousTitle": "Which person or character do you mean?",
@@ -364,11 +364,11 @@
       "referenceUrlsInvalid": "Use up to 4 public links beginning with http or https.",
       "currentReference": "Current reference",
       "edit": "Edit",
-      "sourcesVerified": "Used {{count}} public sources · View",
-      "sourcesUnverified": "Based on the model's existing understanding · Not verified",
-      "sourcesUnavailable": "Public sources are unavailable · View details",
-      "sourcesInsufficient": "Some sources were found, but not enough for full fidelity · View",
-      "refreshSources": "Verify again and regenerate",
+      "sourcesVerified": "Pages with supporting excerpts · {{count}} · Review",
+      "sourcesUnverified": "Public sources unverified · Review generation record",
+      "sourcesUnavailable": "Sources unavailable · Review generation record",
+      "sourcesInsufficient": "Limited support · Review sources and creative choices",
+      "refreshSources": "Review and verify again",
       "modes": {
         "fictionalInspired": {
           "title": "Someone like them",
@@ -432,7 +432,45 @@
       "focus": "What matters most to you? (optional)",
       "focusPlaceholder": "I like how she jokes in a crisis. Go easy on the catchphrases.",
       "focusHint": "Creative direction only. This is excluded from factual claims and search terms.",
-      "publicWork": "Associated work (optional)"
+      "publicWork": "Associated work (optional)",
+      "notice": {
+        "disabled": "Public web verification was disabled.",
+        "prior": "The model’s prior knowledge was used without verification.",
+        "mismatch": "These sources may describe a different person. Check the identity again.",
+        "unknownIdentity": "The sources could not establish the selected identity.",
+        "conflict": "There are unresolved conflicts between sources.",
+        "insufficient": "The public material is too limited for the selected fidelity.",
+        "unavailable": "The public material could not be read.",
+        "review": "Check the person and version.",
+        "duplicate": "Duplicate page, excluded as independent evidence.",
+        "empty": "This page had no readable text.",
+        "blocked": "This link could not be accessed."
+      },
+      "read": {
+        "failed": "Read failed",
+        "fetched": "Read",
+        "unknown": "Read status unknown"
+      },
+      "userProvided": "Your link",
+      "partial": "Partial text only",
+      "invalidDossier": "The generation record could not be read. You can still edit the persona.",
+      "yourFocus": "Your creative direction",
+      "sourcesDescription": "Your description only · No web research",
+      "sourcesDisabled": "Web research off · View generation record",
+      "sourcesIdentity": "Identity verified · Traits are creative choices",
+      "failedCount": "Links that could not be read · {{count}}",
+      "contradictions": "Conflicting accounts",
+      "unknowns": "Still unknown",
+      "evidence": "Claims and source excerpts",
+      "support": {
+        "verified": "Source supported",
+        "event": "Single event only",
+        "limited": "Limited evidence"
+      },
+      "inferences": "Model inferences (unverified)",
+      "adaptations": "Creative choices (excerpts from the generated draft)",
+      "pages": "Page retrieval record",
+      "saveBlocked": "Not saved. Check the name, identity and opening line for claims of being the real person or unsupported experiences. Your draft is still here."
     },
     "adjustment": {
       "title": "Adjust persona",

@@ -327,7 +327,7 @@
       "invalidVerification": "核验结果不完整。已保留你选的人物，请重试。",
       "verificationNeedsReview": "公开资料里有不同的人选。请选定一位，或修改身份线索后再试。",
       "verificationUnavailable": "这次未能核实身份。请补充公开线索后重试，也可以只按自己的描述创作。",
-      "verificationSources": "核验依据 · {{count}} 个公开来源",
+      "verificationSources": "核验时尝试读取的网页 · {{count}} 个",
       "faithfulVerificationRequired": "完整还原需要先核验到足够的公开资料，请稍后重试或降低还原程度。",
       "confirmAndGenerate": "确认并生成",
       "ambiguousTitle": "你说的是哪一个人物？",
@@ -364,11 +364,11 @@
       "referenceUrlsInvalid": "请填写 http 或 https 开头的公开网页，最多 4 个。",
       "currentReference": "当前人物原型",
       "edit": "修改",
-      "sourcesVerified": "已参考 {{count}} 个公开来源 · 查看",
-      "sourcesUnverified": "基于模型已有理解生成 · 尚未核验",
-      "sourcesUnavailable": "公开资料暂时不可用 · 查看说明",
-      "sourcesInsufficient": "已找到部分资料，但不足以完整还原 · 查看",
-      "refreshSources": "重新核验并生成",
+      "sourcesVerified": "有原文依据的网页 {{count}} 个 · 查看创作依据",
+      "sourcesUnverified": "未经公开资料核验 · 查看创作依据",
+      "sourcesUnavailable": "未能读取资料 · 查看创作依据",
+      "sourcesInsufficient": "依据有限 · 查看资料与创作补充",
+      "refreshSources": "调整并重新核验",
       "modes": {
         "fictionalInspired": {
           "title": "像 TA 的人",
@@ -432,7 +432,45 @@
       "focus": "你最想保留哪一面？（选填）",
       "focusPlaceholder": "比如喜欢她遇到麻烦还开玩笑的样子，平时少说口头禅。",
       "focusHint": "只用于指导创作，不作为人物事实或检索词。",
-      "publicWork": "相关作品（选填）"
+      "publicWork": "相关作品（选填）",
+      "notice": {
+        "disabled": "本次未联网核验。",
+        "prior": "本次参考了模型已有印象，未经公开资料核验。",
+        "mismatch": "这些资料可能指向其他人物。请重新核对身份。",
+        "unknownIdentity": "现有材料无法核实所选人物。",
+        "conflict": "资料之间有未解决的矛盾。",
+        "insufficient": "公开材料不足以支持所选还原程度。",
+        "unavailable": "未能读取公开资料。",
+        "review": "请核对人物和版本。",
+        "duplicate": "重复页面，不作为独立证据。",
+        "empty": "网页没有可读取的正文。",
+        "blocked": "无法访问此链接。"
+      },
+      "read": {
+        "failed": "读取失败",
+        "fetched": "已读取",
+        "unknown": "读取状态未知"
+      },
+      "userProvided": "你提供的链接",
+      "partial": "仅部分正文",
+      "invalidDossier": "无法读取这份创作依据。人格仍可正常编辑。",
+      "yourFocus": "你的创作偏好",
+      "sourcesDescription": "仅按你的描述创作 · 未联网",
+      "sourcesDisabled": "未联网核验 · 查看创作依据",
+      "sourcesIdentity": "已核实人物身份 · 性格仍属创作",
+      "failedCount": "{{count}} 个链接读取失败",
+      "contradictions": "存在分歧的说法",
+      "unknowns": "尚不明确",
+      "evidence": "公开资料与原文摘录",
+      "support": {
+        "verified": "有原文支持",
+        "event": "仅限该次事件",
+        "limited": "依据有限"
+      },
+      "inferences": "模型推测（未经核实）",
+      "adaptations": "创作处理（生成时的草稿节选）",
+      "pages": "网页读取记录",
+      "saveBlocked": "未能保存。请检查名字、身份和开场白，去掉自称本人或未经证实的经历。已保留草稿。"
     },
     "adjustment": {
       "title": "调整人格",

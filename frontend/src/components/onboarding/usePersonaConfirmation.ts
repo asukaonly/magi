@@ -7,6 +7,7 @@ import {
   persistCustomPersona,
   type PersonaSavePoint,
 } from "@/components/personality/authoring/persistCustomPersona";
+import { errorCode } from "@/components/personality/authoring/personaCreationModel";
 import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { CustomPersonaDraft } from "./PersonaPreviewChat";
 
@@ -202,9 +203,11 @@ export function usePersonaConfirmation({
         setError(
           caught instanceof PersonaConfirmationError
             ? caught.message
-            : isPersonaConflict(caught)
-              ? t("messages.personaSaveConflict")
-              : t("messages.personaActivationFailed"),
+            : errorCode(caught) === "PERSONA_REFERENCE_CHECK_FAILED"
+              ? t("personaPreview.reference.saveBlocked")
+              : isPersonaConflict(caught)
+                ? t("messages.personaSaveConflict")
+                : t("messages.personaActivationFailed"),
         );
         return false;
       }

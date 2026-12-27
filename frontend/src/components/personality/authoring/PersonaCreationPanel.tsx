@@ -1,6 +1,7 @@
 import { Textarea } from '@/components/ui/textarea';
 import { AnimatePresence, motion } from "framer-motion";
-import { ExternalLink, PencilLine } from "lucide-react";
+import { ReferenceNotice, ReferencePages } from "./PersonaReferenceSources";
+import { PencilLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { MUTED_FIELD_CLASS } from "@/components/ui/formStyles";
@@ -212,7 +213,7 @@ export function PersonaCreationPanel({
                 onReferenceUrlsTextChange={updateReferenceUrlsText}
               />
               {creationDraft.verificationWarning && (
-                <p className="mt-3 text-xs leading-5 text-muted-foreground">{creationDraft.verificationWarning}</p>
+                <ReferenceNotice text={creationDraft.verificationWarning} />
               )}
               {creationDraft.verificationSources.length > 0 ? (
                 <details
@@ -229,25 +230,7 @@ export function PersonaCreationPanel({
                     )}
                   </summary>
                   <div className="mt-2 space-y-1 border-t border-border/40 pt-2">
-                    {creationDraft.verificationSources.map(
-                      (source) => (
-                        <a
-                          key={source.source_id}
-                          href={source.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-xs hover:bg-background"
-                        >
-                          <span className="truncate">
-                            {source.title || source.domain}
-                          </span>
-                          <ExternalLink
-                            className="h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        </a>
-                      ),
-                    )}
+                    <ReferencePages sources={creationDraft.verificationSources} />
                   </div>
                 </details>
               ) : null}
