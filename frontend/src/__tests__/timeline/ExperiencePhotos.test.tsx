@@ -84,7 +84,8 @@ it.each(['sources', 'plugins'])('requires explicit consent, discloses originals 
   expect(within(preview).getByRole('link')).toHaveAttribute('href','/timeline');
   transport.get.mockResolvedValue(response({...demo,cover_candidates:[],reading_sections:[{...demo.reading_sections[0],images:[]}]}));
   act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource}})));
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await screen.findByText('Walk to the river.');
   expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
   expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
@@ -197,6 +198,7 @@ it.each(['focus', 'visibilitychange'])('rechecks open previews on %s and drops i
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
   expect(screen.getByText('Walk to the river.')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
 });
 
 it('keeps custom cover and chapter choices independent and never transfers a selection to another binding', async () => {
@@ -264,3 +266,43 @@ it.each([{connection_revision:2},{plugin_id:'replacement'},{enabled:false},{acti
     expect(screen.queryByRole('button',{name:'Remove permission'})).toBeNull();
   },
 );
+
+it('keeps the photo sheet and its keyboard focus through unrelated plugin updates', async () => {
+  await show();
+  await toggle();
+  await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+  const sheet = await screen.findByRole('dialog');
+  const control = within(sheet).getByRole('switch');
+  control.focus();
+  let finish!: (result:unknown) => void;
+  transport.get.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  transport.post.mockClear();
+  await act(async () => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'plugins'}})));
+  expect(sheet).toBeVisible();
+  expect(sheet.querySelector('img[src]')).toBeNull();
+  expect(issued()).toEqual([]);
+  await act(async () => finish(response(demo)));
+  await waitFor(() => expect(sheet.querySelector('img[src]')).toBeInTheDocument());
+  expect(control).toHaveFocus();
+});
+
+it('retries a previously denied visible photo once on resume without reviving forgotten events', async () => {
+  await show();
+  await toggle();
+  transport.post.mockRejectedValue(new Error('Permission revoked'));
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull());
+  transport.post.mockClear();
+  transport.post.mockImplementation(async (_, body:{asset_ref:string}) => ({data:{
+    access_url:'/api/timeline/asset/'+encodeURIComponent(body.asset_ref)+'?resource_ticket=fresh', expires_at_ms:Date.now()+60_000,
+  }}));
+  fireEvent(document, new Event('visibilitychange'));
+  fireEvent.focus(window);
+  await waitFor(() => expect(document.querySelector('img[src*="fresh"]')).toBeInTheDocument(), {timeout:3000});
+  expect(issued()).toHaveLength(1);
+  transport.post.mockClear();
+  transport.get.mockResolvedValue(response({...demo, cover_candidates:[], reading_sections:[demo.reading_sections[1]]}));
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByRole('button',{name:'Photo settings'})).toBeNull(), {timeout:3000});
+  expect(issued()).toEqual([]);
+}, 10000);

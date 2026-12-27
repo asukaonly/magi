@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -52,7 +52,7 @@ function decode(snapshot: string | null): Preferences {
   return { sources: [], picks: [] };
 }
 
-export function useExperiencePhotos(owner?: PhotoOwner) {
+export function useExperiencePhotos(owner?: PhotoOwner, mediaPending = false) {
   const { t } = useTranslation('app');
   const profile = getRuntimeConfig().profileId;
   const key = 'timeline.experiencePhotos.' + encodeURIComponent(profile ?? '');
@@ -65,7 +65,15 @@ export function useExperiencePhotos(owner?: PhotoOwner) {
     setFailed(previous => previous.has(ref) ? previous : new Set(previous).add(ref)), []);
   const { sources, picks, frames } = useMemo(() => decode(snapshot), [snapshot]);
   const [measurement, setMeasurement] = useState<{ asset: string; wide: boolean }>();
-  const { accounts, suspended } = usePhotoAccounts(scope, owner);
+  const { accounts, suspended: checkingBinding, revision } = usePhotoAccounts(scope, owner);
+  const suspended = checkingBinding || mediaPending;
+  // Retry once on resume. Selection still enforces live membership and matching consent.
+  useEffect(() => {
+    if (revision < 0) return;
+    setFailed(previous => previous.size
+      ? new Set([...previous].filter(ref => !ref.startsWith('source-object://')))
+      : previous);
+  }, [revision]);
   const permissions = new Set<string>();
   for (const grant of sources) {
     const id = sourceKey(grant.source, grant.connection);

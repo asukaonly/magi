@@ -56,7 +56,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-const snapshot = () => document.visibilityState === 'hidden' || resumeTimer !== undefined ? -1 : revision;
+export const timelineMediaRevision = () => document.visibilityState === 'hidden' || resumeTimer !== undefined ? -1 : revision;
 export function useTimelineMediaRevision() {
-  return useSyncExternalStore(subscribe, snapshot);
+  return useSyncExternalStore(subscribe, timelineMediaRevision);
 }

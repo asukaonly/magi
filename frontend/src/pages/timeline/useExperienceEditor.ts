@@ -7,6 +7,7 @@ import {
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
+import { timelineMediaRevision, useTimelineMediaRevision } from '@/components/media/timelineMediaAccess';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { useEditorNavigation } from '@/components/timeline/experiences/useEditorNavigation';
@@ -28,6 +29,8 @@ export function useExperienceEditor(id: string, hidden: boolean) {
   const {calendar, eventId} = useTimelineState();
   const navigate = useAppNavigate();
   const begin = useRequestOwner();
+  const mediaRevision = useTimelineMediaRevision();
+  const [verifiedRevision, setVerifiedRevision] = useState<number>();
   const [item, setItem] = useState<ExperienceDetail>();
   const [editing, setEditing] = useState<AnnotationEdit>();
   const [chapters, setChapters] = useState<ChapterEdit>();
@@ -51,6 +54,7 @@ export function useExperienceEditor(id: string, hidden: boolean) {
   const load = useCallback(async () => {
     if (writing.current) return;
     const current = begin('read');
+    const revision = timelineMediaRevision();
     try {
       const next = await experienceApi.get(id, hidden, eventId);
       if (!current()) return;
@@ -60,6 +64,7 @@ export function useExperienceEditor(id: string, hidden: boolean) {
         setEditing(local => local?.structure === next.structure_revision && local.revision === next.annotation_revision ? local : undefined);
         redacted.current = false;
       }
+      setVerifiedRevision(revision);
       setItem(next);
       setError(previous => previous === 'editInterrupted' || previous === 'unavailable' || (!failedWrite.current && previous === 'failed') ? undefined : previous);
       return true;
@@ -75,11 +80,15 @@ export function useExperienceEditor(id: string, hidden: boolean) {
   }, [begin, id, hidden, eventId, reset]);
 
   useEffect(() => {void load();}, [load]);
-  useTimelineInvalidation(reason => {
+  useTimelineInvalidation((reason, resource) => {
     if (reason === 'reset') {reset(); return;}
     redacted.current = true;
     begin('read'); failedWrite.current = undefined;
-    setItem(undefined); setConfirm(false); setLoading(true); setError(undefined);
+    // Plugin refreshes may withdraw media. Suspend tickets immediately, keeping the
+    // editor and its sheet mounted until both the membership and account checks settle.
+    setVerifiedRevision(undefined);
+    if (resource !== 'plugins') setItem(undefined);
+    setConfirm(false); setLoading(true); setError(undefined);
     void load();
   }, { includePlugins: true });
   useCenterRefresh(load, ['timeline', 'memory', 'sources', 'chat', 'plugins']);
@@ -178,6 +187,7 @@ export function useExperienceEditor(id: string, hidden: boolean) {
 
   return {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
+    mediaPending: mediaRevision < 0 || verifiedRevision !== mediaRevision,
     chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
   };
 }

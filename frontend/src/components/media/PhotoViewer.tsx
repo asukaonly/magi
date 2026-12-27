@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 export const photoPreviewClass = 'mx-auto max-h-[calc(95dvh-8rem)] max-w-full rounded-lg object-contain';
@@ -15,10 +15,19 @@ interface PhotoViewerProps {
 }
 
 export function PhotoViewer({ title, description, meta, actions, children, trigger, open, onOpenChange }: PhotoViewerProps) {
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const reader = useRef<HTMLElement | null>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
+      {trigger && <DialogTrigger ref={opener} asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[95dvh] max-w-4xl overflow-auto p-3"
+        onOpenAutoFocus={() => { reader.current = opener.current?.closest('[data-photo-reader]') ?? null; }}
+        onCloseAutoFocus={event => {
+          // Revocation can remove the trigger itself. Keep keyboard focus in the reader.
+          if (opener.current?.isConnected || !reader.current?.isConnected || document.activeElement?.closest('[role="dialog"]')) return;
+          event.preventDefault();
+          reader.current.focus({ preventScroll: true });
+        }}
         {...(!description && { 'aria-describedby': undefined })}>
         <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 pb-2 pl-2 pr-12">
           <DialogTitle className="text-sm">{title}</DialogTitle>

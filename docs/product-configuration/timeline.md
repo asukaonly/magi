@@ -268,7 +268,10 @@ experiences and drafts open at `/timeline/experiences/:id` and
   inaccessible photos leave the text available. No stock images are used.
   Source images, including an open original, are concealed while the app is
   hidden. On visibility recovery or window focus the viewer retires its old
-  tickets and rechecks access before displaying the images again.
+  tickets and rechecks access before displaying the images again. Previously
+  unavailable source images can retry on resume only under the current
+  account choice and membership. An unrelated plugin update conceals images
+  during the recheck without closing the settings sheet or resetting its focus.
 - Organization settings control automatic discovery and model assistance
   separately. Model assistance starts off. Review requests use permitted
   original excerpts and require confirmation before the result is adopted.

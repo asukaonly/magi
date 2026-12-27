@@ -39,9 +39,9 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   };
   const {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
-    chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
+    chapterConflict, confirm, setConfirm, mediaPending, write, retry, reload, cancel, continueEditing,
   } = useExperienceEditor(id, hidden);
-  const photos = useExperiencePhotos(item);
+  const photos = useExperiencePhotos(item, mediaPending);
   if (!item) return <main className="mx-auto max-w-[860px] space-y-5 p-6"><ReturnLink/>
     {loading ? <p role="status">{t('common.loading')}</p> : <p role="alert">{t(`timeline.curate.${error === 'editInterrupted' ? 'failed' : error ?? 'unavailable'}`)}
       <Button variant="ghost" size="sm" onClick={retry}>{t('timeline.review.retry')}</Button></p>}
@@ -72,7 +72,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   const hasReviewControls = organizing || item.review_preview || item.review_status === 'queued' || item.review_status === 'failed';
   const reviewPanel = item.status === 'active' && (showReviewFirst || hasReviewControls) &&
     <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>;
-  return <TimelineMediaSuspended.Provider value={photos.suspended}><main ref={scroll} className="memory-theme-surface h-full overflow-y-auto"
+  return <TimelineMediaSuspended.Provider value={photos.suspended}><main ref={scroll} tabIndex={-1} data-photo-reader className="memory-theme-surface h-full overflow-y-auto"
     onScroll={event => setCompact(event.currentTarget.scrollTop > 96)}>
     <ExperienceReader className="space-y-5 px-5 pt-2 pb-6 sm:px-8">
       <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-2 bg-background px-2 py-2">
