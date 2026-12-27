@@ -47,7 +47,7 @@ class AttentionWatchQueryTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            caller = context.require_private_caller(self.schema.name)
+            caller = context.require_private_caller(self.get_schema().name)
             if not caller.may_read_watch_evidence:
                 raise ValueError("Watch results are outside the selected record scope")
             user_id = caller.user_id
@@ -126,7 +126,7 @@ class AttentionWatchUpdateTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            caller = context.require_private_caller(self.schema.name)
+            caller = context.require_private_caller(self.get_schema().name)
             if not caller.may_read_watch_evidence:
                 raise ValueError("Watch changes are outside the selected record scope")
             turn_id = context.env_vars.get("turn_id", "").strip()

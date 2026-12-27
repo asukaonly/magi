@@ -21,19 +21,18 @@ class WatchEvidenceReader(ReflectionEvidenceReader):
         self._resolve_source = resolve_source
 
     async def _binding(self, name: str, originals: list[dict]) -> str | None:
-        origins = set()
+        origins: set[tuple[str, ...] | None] = set()
+        keys = ("source_connection_id", "source_plugin_id", "source_id")
         for event in originals:
             metadata = parse_event_metadata(event.get("metadata_json") or event.get("metadata"))
-            keys = ("source_connection_id", "source_plugin_id", "source_id")
             if not any(key in metadata for key in keys):
                 if event.get("event_type") == "SOURCE_EVENT":
                     return None
                 origins.add(None)
                 continue
-            values = tuple(metadata.get(key) for key in keys)
-            if not all(isinstance(value, str) and value for value in values):
+            if not all(isinstance(metadata.get(key), str) and metadata[key] for key in keys):
                 return None
-            origins.add(values)
+            origins.add(tuple(metadata[key] for key in keys))
         if len(origins) != 1:
             return None
         origin = origins.pop()

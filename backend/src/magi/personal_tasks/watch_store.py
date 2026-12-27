@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from ..core.sqlite import SqliteProfile, secure_compact_sqlite, sqlite_connection_async
 from .models import TaskConflictError, TaskNotFoundError
-from .watch_models import AttentionWatch, WatchMutation, WatchMutationResult
+from .watch_models import AttentionWatch, WatchFields, WatchMutation, WatchMutationResult
 
 _PROFILE = SqliteProfile(synchronous="FULL")
 
@@ -114,7 +114,16 @@ class PersonalWatchStoreMixin:
             if command.action == "delete":
                 await db.execute("DELETE FROM attention_watches WHERE id=?", (identity,))
             else:
-                fields = command.fields or watch_from_row(dict(row))
+                if command.fields is not None:
+                    fields = command.fields
+                    fields_json = fields.model_dump_json()
+                    bindings_json = json.dumps(source_bindings)
+                else:
+                    if row is None:
+                        raise ValueError("A new watch requires complete fields")
+                    fields_json = row["fields_json"]
+                    fields = WatchFields.model_validate_json(fields_json)
+                    bindings_json = row["source_bindings_json"]
                 status = {
                     "create": "active",
                     "update": "active",
@@ -142,6 +151,8 @@ class PersonalWatchStoreMixin:
                             (user_id, identity),
                         )
                     ).fetchone()
+                    if count is None:
+                        raise RuntimeError("Could not check the active watch limit")
                     if count[0] >= 10:
                         raise ValueError(
                             "Pause another watch before adding more than ten active watches"
@@ -149,16 +160,12 @@ class PersonalWatchStoreMixin:
                 if command.action == "create":
                     await db.execute(
                         "INSERT INTO attention_watches (id,user_id,fields_json,version,status,created_at,updated_at,scan_after,source_bindings_json) VALUES (?,?,?,1,?,?,?,?,?)",
-                        (identity, user_id, fields.model_dump_json(), status, now, now, start_after, json.dumps(source_bindings)),
+                        (identity, user_id, fields_json, status, now, now, start_after, bindings_json),
                     )
                 elif command.action in {"update", "resume"}:
-                    fields_json = (
-                        command.fields.model_dump_json() if command.fields else row["fields_json"]
-                    )
                     await db.execute(
                         "UPDATE attention_watches SET fields_json=?,version=version+1,status=?,updated_at=?,scan_after=?,source_bindings_json=?,last_attempt_at=NULL,has_backlog=0,result_json=NULL,evidence_json='{}',check_status='waiting',last_checked_at=NULL WHERE id=?",
-                        (fields_json, status, now, start_after,
-                         json.dumps(source_bindings) if command.fields else row["source_bindings_json"], identity),
+                        (fields_json, status, now, start_after, bindings_json, identity),
                     )
                 else:
                     await db.execute(
@@ -188,6 +195,8 @@ class PersonalWatchStoreMixin:
                     (row["id"], row["user_id"], now - 86400),
                 )
             ).fetchone()
+            if counts is None:
+                raise RuntimeError("Could not check the watch review budget")
             admitted = counts[0] < 20 and (counts[1] or 0) < 2
             cursor = await db.execute(
                 """UPDATE attention_watches SET last_attempt_at=?, check_status=?, has_backlog=1
