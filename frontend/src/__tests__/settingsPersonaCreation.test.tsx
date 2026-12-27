@@ -414,6 +414,22 @@ describe('reference identity, research consent and recovery', () => {
     });
   });
 
+  it('keeps a description-only choice after editing the initial sentence and resolving again', async () => {
+    const { generate, submit, verify, resolve } = await openReference();
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    fireEvent.click(screen.getByTestId('persona-custom-description-edit'));
+    fireEvent.change(screen.getByTestId('persona-custom-description'), { target: { value: 'A calmer Lin' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('persona-reference-use-description')).toHaveTextContent('personaPreview.reference.allowPrior');
+    fireEvent.click(submit);
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(verify).not.toHaveBeenCalled();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      description_only: true, research: { preference: 'disabled' },
+    });
+  });
+
   it('keeps manual creation offline and bypasses automatic detection', async () => {
     const { generate, resolve, verify } = setupApis();
     render(<PersonalityModern embedded authoringLocale="zh" />);

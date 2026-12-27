@@ -315,7 +315,8 @@ export function applyIntentResolution(
     referenceConfirmed: !needsChoice,
     referenceFocus: "",
     expressionLevel: "balanced",
-    descriptionOnly: false,
+    descriptionOnly: sourceDraft.descriptionOnly === true && reference.sourceKind !== "original" &&
+      reference.sourceKind !== "private_person_reference",
     verificationChoice: undefined,
     fidelityLevel: defaultFidelityLevel(reference.sourceKind),
     researchPreference:
