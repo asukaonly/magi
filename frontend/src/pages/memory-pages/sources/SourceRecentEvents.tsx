@@ -58,6 +58,34 @@ interface Props extends SourceFilters {
   onRequestForgetEvent: (event: L1Event) => void;
 }
 
+export function SourcePreviewControls({ controls, name, verified, checking }: {
+  controls: ReturnType<typeof useSourcePreviews>['controls'];
+  name: (id: string) => string;
+  verified: boolean;
+  checking: boolean;
+}) {
+  const { t } = useTranslation('app');
+  if (!controls.length) return null;
+  return <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      {controls.map(({ id, enabled, saved, unavailable, toggle }) => {
+        const label = t('memory.sourcesPage.detail.preview', { name: name(id) });
+        return <div key={id} role="group" aria-label={label} className="flex flex-wrap items-center gap-2 text-sm">
+          <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
+          <span className="min-w-0 wrap-anywhere">{label}</span>
+          {(unavailable || !verified) && <span className="text-xs text-muted-foreground">
+            {t(checking ? 'memory.sourcesPage.detail.previewChecking' : 'memory.sourcesPage.detail.previewPaused')}
+          </span>}
+          {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
+            {t('memory.sourcesPage.detail.revoke')}
+          </Button>}
+        </div>;
+      })}
+    </div>
+    <p className="text-xs leading-5 text-muted-foreground">{t('memory.sourcesPage.detail.previewHint')}</p>
+  </div>;
+}
+
 export function SourceRecentEvents({
   events, connections, accounts, source, connection, verified, checking, loading, loadingMore, hasMore, onLoadMore, onRequestForgetEvent,
   partial, failed, retry, ...filters
@@ -107,27 +135,10 @@ export function SourceRecentEvents({
     : partial && <p role="status" className="text-xs text-muted-foreground">{t('memory.sourcesPage.detail.partial')}</p>;
   return <TimelineMediaSuspended.Provider value={!verified}>
     <SourceRecords {...{ rows, loading, loadingMore, hasMore, onLoadMore, status }} filters={{ ...filters, queryLimit: 256 }}>
-      {!!previews.controls.length && <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {previews.controls.map(({ id, enabled, saved, unavailable, toggle }) => {
-            const label = t('memory.sourcesPage.detail.preview', { name: accounts.name(id) });
-            return <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
-              <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
-              <span className="min-w-0 wrap-anywhere">{label}</span>
-              {(unavailable || !verified) && <span className="text-xs text-muted-foreground">
-                {t(checking ? 'memory.sourcesPage.detail.previewChecking' : 'memory.sourcesPage.detail.previewPaused')}
-              </span>}
-              {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
-                {t('memory.sourcesPage.detail.revoke')}
-              </Button>}
-            </div>;
-          })}
-        </div>
-        <p className="text-xs leading-5 text-muted-foreground">{t('memory.sourcesPage.detail.previewHint')}</p>
-        {events.some(row => row.presentation?.image && previews.allowed.has(row.presentation.image.connection_id)
-          && previews.failures.has(row.presentation.image.asset_ref)) &&
-          <InlineLoadError message={t('memory.sourcesPage.detail.mediaUnavailable')} onRetry={previews.retry} />}
-      </div>}
+      <SourcePreviewControls controls={previews.controls} name={accounts.name} verified={verified} checking={checking} />
+      {events.some(row => row.presentation?.image && previews.allowed.has(row.presentation.image.connection_id)
+        && previews.failures.has(row.presentation.image.asset_ref)) &&
+        <InlineLoadError message={t('memory.sourcesPage.detail.mediaUnavailable')} onRetry={previews.retry} />}
     </SourceRecords>
     {selected && original && <MemoryEvidenceDetail target={{ title: selected.title, eventIds: [selected.id] }}
       onClose={() => setOriginal(undefined)} restoreFocus={() => original.trigger.focus({ preventScroll: true })} />}

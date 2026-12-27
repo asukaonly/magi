@@ -87,6 +87,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.detail.disconnectedAccount': '{{id}} · 已断开',
         'memory.sourcesPage.detail.previewChecking': '正在核对连接',
         'memory.sourcesPage.detail.previewPaused': '已暂停显示',
+        'memory.sourcesPage.detail.revoke': '移除授权',
         'memory.sourcesPage.actions.add': '添加来源',
         'memory.sourcesPage.pulseEmpty': '今天还没有来源活动；有新内容进入记忆后会显示在这里。',
         'memory.sourcesPage.feedback.backfillQueued': '{{source}} 已开始在后台补旧数据',
@@ -1794,6 +1795,28 @@ describe('source media through the detail route', () => {
       await waitFor(() => expect(within(viewer).getByRole('img')).toHaveAttribute('src', expect.stringContaining('resource_ticket')));
       expect(button).toHaveFocus();
     });
+
+  it('lets an offline visitor revoke a saved grant before the first status snapshot', async () => {
+    const user = userEvent.setup();
+    const view = renderDetail();
+    await user.click(await accountSwitch('Home'));
+    await user.click(await accountSwitch('Work'));
+    view.unmount();
+    requests.length = 0;
+    clearPrivateResourceAccessCache();
+    vi.mocked(sourcesApi.getStatus).mockRejectedValueOnce(new Error('offline'));
+    renderDetail();
+    await screen.findByRole('alert');
+    const homeGroup = screen.getByRole('group', { name: '显示「chrome-home」的图片' });
+    expect(within(homeGroup).getByRole('switch')).toBeDisabled();
+    await user.click(within(homeGroup).getByRole('button', { name: '移除授权' }));
+    expect(requests).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await accountSwitch('Home')).not.toBeChecked();
+    expect(await accountSwitch('Work')).toBeChecked();
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toContain('chrome-work');
+  });
 
   it('keeps grants revocable when a records refresh is rejected', async () => {
     const user = userEvent.setup();

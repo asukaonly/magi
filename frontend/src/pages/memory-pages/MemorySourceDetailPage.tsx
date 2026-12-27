@@ -6,6 +6,7 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { sourceBindingKey } from '@/lib/sourceIdentity';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
+import { useSourcePreviews } from './sources/useSourcePreviews';
 import { useSourceDetailMetadata } from './sources/useSourceDetailMetadata';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -56,7 +57,7 @@ import {
   type SourceStatusItem,
 } from '@/api/modules/sources';
 import { cn } from '@/lib/utils';
-import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
+import MemoryPageFrame from './MemoryPageFrame';
 import {
   formatInteger,
   formatOverviewTimestamp,
@@ -80,6 +81,7 @@ import { SourceIcon, MemorySourcesLoading } from './sources/SourcePresentation';
 import {
   type SourceDetailTimeRange,
   SourceRecentEvents,
+  SourcePreviewControls,
 } from './sources/SourceRecentEvents';
 
 const sourceSyncModeLabel = (syncMode: string | null, t: OverviewTranslateFn): string => {
@@ -232,9 +234,17 @@ const sourceEnabledSettingKey = (
   ?? `sources.${sourceName}.enabled`
 );
 
-function MemorySourcesError() {
+function MemorySourcesError({ source, connection, retry }: {
+  source: string;
+  connection: string | null;
+  retry: () => void;
+}) {
   const { t } = useTranslation('app');
-  return <section role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.sourcesPage.error')}</section>;
+  const { controls } = useSourcePreviews(source, connection, [], []);
+  return <section>
+    <InlineLoadError message={t('memory.sourcesPage.error')} onRetry={retry} />
+    <SourcePreviewControls controls={controls} name={id => id} verified={false} checking={false} />
+  </section>;
 }
 
 function SourceDetailHeader({
@@ -682,7 +692,9 @@ export const MemorySourceDetailPage = () => {
   return (
     <MemoryPageFrame title={row.label} description={t('memory.sourcesPage.subtitle')} hideHeader>
       {!metadata.ready ? (
-        metadata.failed ? <MemorySourcesError /> : <MemorySourcesLoading />
+        metadata.failed
+          ? <MemorySourcesError source={sourceName} connection={selectedConnectionId} retry={() => { void loadMetadata(); }} />
+          : <MemorySourcesLoading />
       ) : (
         <div className="space-y-3">
           {metadata.failed && <InlineLoadError message={t('memory.overview.partialError')} onRetry={() => { void refresh(); }} />}
