@@ -44,10 +44,6 @@ class ToolAdvisoryReranker:
                 float(updated.get("score") or 0.0) + self._compute_l4_score_bonus(advisory),
                 4,
             )
-            updated["reason"] = self._merge_reason(
-                base_reason=str(updated.get("reason") or "").strip(),
-                advisory=advisory,
-            )
             updated["l4_advisory"] = self._compact_advisory(advisory)
             ranked.append(updated)
 
@@ -77,27 +73,6 @@ class ToolAdvisoryReranker:
             bonus += 0.05
 
         return bonus
-
-    @staticmethod
-    def _merge_reason(*, base_reason: str, advisory: dict[str, Any]) -> str:
-        notes: list[str] = []
-
-        try:
-            success_rate = float(advisory.get("success_rate") or 0.0)
-        except (TypeError, ValueError):
-            success_rate = 0.0
-        try:
-            total_attempts = int(advisory.get("total_attempts") or 0)
-        except (TypeError, ValueError):
-            total_attempts = 0
-        if total_attempts >= 3 and success_rate >= 0.8:
-            notes.append(f"strong historical success ({success_rate:.0%} over {total_attempts} runs)")
-
-        if not notes:
-            return base_reason
-        if not base_reason:
-            return "; ".join(notes)
-        return f"{base_reason}; {'; '.join(notes)}"
 
     @staticmethod
     def _compact_advisory(advisory: dict[str, Any]) -> dict[str, Any]:

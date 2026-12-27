@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Any, Dict
@@ -112,9 +113,15 @@ class FindRelevantToolsTool(Tool):
             request=request,
             context=context,
         )
-        payload = self._build_payload(request, discovery)
-
-        return ToolResult(success=True, data=payload)
+        names = [
+            self._tool_registry_ref.exported_tool_name(item["name"], skill=item["type"] == "skill")
+            for item in discovery.recommendations
+        ]
+        return ToolResult(
+            success=True,
+            data=self._build_payload(request, discovery),
+            model_text=json.dumps({"recommended_tools": names}, ensure_ascii=False, separators=(",", ":")),
+        )
 
     def _build_request(self, parameters: Dict[str, Any]) -> _DiscoveryRequest:
         query = str(parameters.get("query") or "").strip()
@@ -159,9 +166,11 @@ class FindRelevantToolsTool(Tool):
             item_type="skill",
         )
 
-        recommendations = self._rank_recommendations(
-            [*tool_recommendations, *skill_recommendations]
-        )[: request.limit]
+        # Advisory lookup can suspend while the registry or permissions change.
+        requestable = registry.requestable_names(context)
+        recommendations = self._rank_recommendations([
+            item for item in (*tool_recommendations, *skill_recommendations) if item["name"] in requestable
+        ])[: request.limit]
         return _DiscoveryResult(
             indexed_recommendations=indexed_recommendations,
             recommendations=recommendations,
