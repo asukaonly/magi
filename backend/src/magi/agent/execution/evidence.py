@@ -121,9 +121,12 @@ class EffectCounts:
         """Validate the public, content-free subset of a persisted receipt."""
         if not isinstance(payload, dict):
             return None
-        counts = {key: payload.get(key) for key in ("applied", "failed_no_effect", "uncertain")}
-        if not all(type(value) is int and value >= 0 for value in counts.values()):
-            return None
+        counts: dict[str, int] = {}
+        for key in ("applied", "failed_no_effect", "uncertain"):
+            value = payload.get(key)
+            if type(value) is not int or value < 0:
+                return None
+            counts[key] = value
         return cls(**counts)
 
     @classmethod
