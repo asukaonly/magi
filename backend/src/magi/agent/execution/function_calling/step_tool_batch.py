@@ -9,7 +9,7 @@ from typing import Any, Coroutine
 from ....core.logger import get_logger
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
-from ..tool_progress import can_revisit_read
+from ..tool_progress import can_revisit_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
 from .step_models import (
     FunctionCallingStepOutcome,
@@ -253,7 +253,13 @@ class FunctionCallingToolBatchExecutor:
         cancel_token: CancelToken,
     ) -> ToolExecutionRecord:
         raw_arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
-        fingerprint = self._driver._tool_call_fingerprint(tool_call.name, raw_arguments)
+        # Bind to this decision's provider name and schema before resolving aliases.
+        offered = next(
+            (tool["function"] for tool in state.tools if tool["function"]["name"] == tool_call.name), None,
+        )
+        fingerprint = tool_attempt_fingerprint(
+            tool_call.name, raw_arguments, offered.get("parameters", {}) if offered is not None else {},
+        )
         if tool_call.name in state.suppressed_tool_names:
             return ToolExecutionRecord(
                 tool_call=tool_call,
@@ -266,9 +272,7 @@ class FunctionCallingToolBatchExecutor:
                     error_code="TOOL_SUPPRESSED",
                 ),
             )
-        # Compare the provider name as sent, before resolving aliases. The
-        # registry may contain many more tools than this driver's surface.
-        if not any(tool["function"]["name"] == tool_call.name for tool in state.tools):
+        if offered is None:
             return ToolExecutionRecord(
                 tool_call=tool_call,
                 fingerprint=fingerprint,

@@ -11,8 +11,6 @@ from magi.core.tool_scope import runs_project_code
 from magi.utils.runtime import get_default_chat_workspace_path
 from magi.utils.workspace_access import SCOPED_TOOLS, WorkspaceViolation, workspace_error
 
-from ..context_fingerprint import stable_hash
-
 
 class FunctionCallingGuardrailsMixin:
     """Keep file scans scoped and bound child-agent breadth."""
@@ -32,12 +30,6 @@ class FunctionCallingGuardrailsMixin:
         "uv.lock",
         "bun.lockb",
     ]
-
-    @staticmethod
-    def _tool_call_fingerprint(tool_name: str, arguments: dict[str, Any]) -> str:
-        """Return a stable identity for blocking unchanged failed retries."""
-        fingerprint: str = stable_hash([tool_name, arguments])
-        return fingerprint
 
     def _apply_execution_guardrails(
         self,

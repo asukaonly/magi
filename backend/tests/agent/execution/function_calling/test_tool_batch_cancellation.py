@@ -46,10 +46,6 @@ async def test_cancellation_stops_in_flight_tool_and_waits_for_cleanup() -> None
 
     class _Driver:
         @staticmethod
-        def _tool_call_fingerprint(name, arguments):  # type: ignore[no-untyped-def]
-            return f"{name}:{arguments}"
-
-        @staticmethod
         async def _execute_tool_call(**kwargs):  # type: ignore[no-untyped-def]
             _ = kwargs
             started.set()
@@ -90,10 +86,6 @@ async def test_completed_result_wins_when_cancellation_is_also_ready_and_leaves_
     completed = asyncio.Event()
 
     class Driver:
-        @staticmethod
-        def _tool_call_fingerprint(name, arguments):
-            return f"{name}:{arguments}"
-
         @staticmethod
         async def _execute_tool_call(**kwargs):
             completed.set()
