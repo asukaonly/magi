@@ -36,6 +36,7 @@ from ..control.permission.contracts import (
 from ..agent.execution.tool_metadata import resolve_tool_capability_metadata
 from magi.chat.provider import require_chat_surface_write_service
 from ..core.tool_context import ToolExecutionContext
+from magi.core.tool_scope import binds_approval_to_tool
 from ..tools.capabilities import build_tool_capabilities
 from ..tools.registry import ToolRegistry
 from .resolver import UserInvocableResolver, get_default_resolver
@@ -153,7 +154,7 @@ class CommandRunner:
             invocation_message_id=invocation_message_id,
         )
 
-        target = self._registry.get_tool(tool_name) if tool_name.startswith("mcp__") else None
+        target = self._registry.get_tool(tool_name) if binds_approval_to_tool(tool_name) else None
         gateway_decision = await self._gate(
             tool_name=tool_name,
             arguments=arguments,

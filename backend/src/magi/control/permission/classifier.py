@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi.core.tool_scope import is_external_send
+
 from .classifier_models import ClassificationResult, RiskSignal
-from .classifier_rules import EXTERNAL_SEND_SUBSTRINGS, RULES, classify_external_send
+from .classifier_rules import RULES, classify_external_send
 from .contracts import RiskLevel
 
 __all__ = ["RiskClassifier", "RiskSignal", "ClassificationResult"]
@@ -39,8 +41,7 @@ class RiskClassifier:
             return rule(dict(arguments), workspace=workspace)
         if declared_risk is not None and tool_risk_authoritative:
             return _declared_risk_result(declared_risk, authoritative=True)
-        lowered = tool_name.lower()
-        if any(marker in lowered for marker in EXTERNAL_SEND_SUBSTRINGS):
+        if is_external_send(tool_name):
             return classify_external_send(dict(arguments))
         if declared_risk is not None:
             return _declared_risk_result(declared_risk, authoritative=False)

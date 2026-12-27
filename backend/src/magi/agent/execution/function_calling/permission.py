@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional, Protocol, cast
 
 from magi.control.permission import PermissionOutcome, ToolOrigin
 from magi.core.tool_context import ToolExecutionContext
+from magi.core.tool_scope import binds_approval_to_tool
 from magi.skills.allowed_tools_rules import ToolRule, any_rule_matches
 
 from ....tools.schema import ToolErrorCode
@@ -85,7 +86,7 @@ class FunctionCallingPermissionMixin:
             execution_preset=execution_preset,
             start_time=start_time,
         )
-        target = host.tool_registry.get_tool(tool_name) if tool_name.startswith("mcp__") else None
+        target = host.tool_registry.get_tool(tool_name) if binds_approval_to_tool(tool_name) else None
         tool_info = host.tool_registry.get_tool_info(tool_name) or {}
         tool_metadata = tool_info.get("metadata") or {}
 

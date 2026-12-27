@@ -1,4 +1,4 @@
-"""Host-owned ceilings for unattended runs without an isolated process sandbox."""
+"""Host-owned tool scope and approval boundaries shared across entry points."""
 
 from __future__ import annotations
 
@@ -11,6 +11,29 @@ _READS = frozenset({
 })
 _WORKSPACE_EDITS = frozenset({"file_write", "file_edit", "file_rollback"})
 _PERSONAL_READS = frozenset({"memory_query", "read_chat_attachment"})
+
+
+EXTERNAL_SEND_NAMES = frozenset({
+    "send_message", "send_email", "telegram_send", "email_send", "post_message",
+    "publish_message", "notify_user", "notification_send", "sms_send", "send_sms", "send_notification",
+})
+
+
+def is_external_send(name: str) -> bool:
+    """Require a fresh decision for recognized sends, including namespaced tools."""
+    lowered = name.casefold()
+    return any(marker in lowered for marker in EXTERNAL_SEND_NAMES)
+
+
+def binds_approval_to_tool(name: str) -> bool:
+    """The active implementation is part of an external call's identity."""
+    return name.startswith("mcp__") or is_external_send(name)
+
+
+def has_delivery_identity(arguments: Mapping[str, Any], session_id: str | None) -> bool:
+    """A durable send and its receipt need the same concrete routing identity."""
+    fields = (session_id, arguments.get("channel_id"), arguments.get("recipient"), arguments.get("delivery_id"))
+    return all(isinstance(value, str) and bool(value) and value.strip() == value for value in fields)
 
 
 def run_allows_tool(preset: str, name: str, *, memory: bool = True) -> bool:

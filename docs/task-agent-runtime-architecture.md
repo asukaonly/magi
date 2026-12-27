@@ -1033,7 +1033,13 @@ tools' read actions, rather than maintaining a second tool-name read allowlist.
 Existing denials take precedence over pre-approvals. Destructive actions
 require a fresh user decision regardless of ordinary prompt mode, remembered
 allow rules, binding preferences or skill rules. Positive decisions cannot be
-persisted for this risk class. The host binds a shell approval to one exact
+persisted for this risk class. A recognized message send, including a
+namespaced send, also requires a fresh decision. The destination is shown
+alongside the complete final arguments. A past interaction, a recalled
+address, a skill or a remembered allow rule never supplies approval. The
+registry checks the active registration, one-time argument snapshot and
+applicable audience and source grants after parameter validation. The remote
+adapter owns consumption of its own approval. The host binds a shell approval to one exact
 command, dialect and directory. Model parameters cannot grant approval.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
@@ -1224,7 +1230,13 @@ instant have separate checks. Saving a task and synchronizing its reminder
 produce distinct facts. A send must bind the recipient to a channel receipt
 with the same session, channel and delivery ID and a remote message ID.
 Missing or mismatched proof after a reported send leaves the durable effect
-uncertain. A different transport ID cannot authorize replay of that same send.
+uncertain. A host delivery without a concrete recipient, channel, session
+and delivery ID cannot be dispatched. Within one task or turn, another tool
+call ID or delivery ID cannot replay a pending, uncertain or confirmed send.
+Reusing a delivery ID for changed arguments is also refused. Known failures
+before dispatch can be retried. A different message with its own ID, or a
+new task, requires a separate approval. This coalescing applies to the
+registered delivery contract, not to arbitrary commands or remote tools.
 
 For direct file reads and saves, personal-task changes, reminders and sends,
 the host holds the reply until it has checked each requested action separately.

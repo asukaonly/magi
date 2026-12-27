@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
-from magi.control.permission.classifier_rules import EXTERNAL_SEND_NAMES
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi.utils.path_utils import resolve_path_from_workspace
 
 Action = Literal["file", "save", "task", "reminder", "send"]
@@ -198,7 +198,7 @@ def _send(
     channel, key = _text(args.get("channel_id")), _text(args.get("delivery_id"))
     payload = _object(data.get("receipt"))
     valid = False
-    if success and session and recipient and channel and key and data.get("recipient") == recipient and payload:
+    if success and session and has_delivery_identity(args, session) and data.get("recipient") == recipient and payload:
         receipt = DeliveryReceipt.from_dict(dict(payload))
         valid = (
             receipt.confirms(channel_id=channel, delivery_id=key, session_id=session)

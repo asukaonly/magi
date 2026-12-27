@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.core.deadline import Deadline
-from magi.core.tool_scope import run_allows_tool
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from .registry_stats import ToolExecutionStats
 from .schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
@@ -325,6 +325,35 @@ class ToolRegistryExecutionMixin:
             return None
         return _invalid_parameters_result(error_msg)
 
+    async def _check_delivery(
+        self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> ToolResult | None:
+        """Reject a stale source, destination, implementation or payload before dispatch."""
+        name = invocation.canonical_name
+        if context.before_dispatch is not None:
+            try:
+                await context.before_dispatch()
+            except (PermissionError, RuntimeError):
+                return _failure_result(
+                    error="The source or audience could not be revalidated before dispatch.",
+                    error_code=ToolErrorCode.POLICY_BLOCKED,
+                )
+        if invocation.tool is not self.get_tool(name):
+            return _failure_result(error="The approved tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
+        # The remote adapter consumes its own approval at the server boundary.
+        if name.startswith("mcp__"):
+            return None
+        if not context.consume_confirmation(name, parameters, target=invocation.tool):
+            return _failure_result(
+                error="External delivery requires approval of the exact target and arguments.",
+                error_code=ToolErrorCode.POLICY_BLOCKED,
+            )
+        if name in EXTERNAL_SEND_NAMES and not has_delivery_identity(parameters, context.caller_session_id):
+            return _invalid_parameters_result(
+                "Delivery requires a session, channel_id, recipient and delivery_id for a receipt."
+            )
+        return None
+
     async def _run_invocation(
         self,
         invocation: _ToolInvocation,
@@ -336,6 +365,11 @@ class ToolRegistryExecutionMixin:
             invalid = await self._validate_invocation_parameters(invocation, parameters)
             if invalid is not None:
                 return invalid
+            name = invocation.canonical_name
+            if binds_approval_to_tool(name):
+                blocked = await self._check_delivery(invocation, parameters, context)
+                if blocked is not None:
+                    return blocked
             deadline.remaining()
             result = await invocation.tool.execute(parameters, context)
             deadline.remaining()

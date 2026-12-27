@@ -437,3 +437,53 @@ async def test_discovery_honors_blanket_denials_without_requesting_approval() ->
         assert not prompter.calls
     finally:
         await rules.close()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["send_message", "send_email", "vendor_send_message", "telegram_send"])
+async def test_delivery_approval_cannot_be_inherited_from_an_earlier_turn(name):
+    prompter = _StubPrompter(UserPromptResponse(allow=True, scope=PermissionScope.SESSION))
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=prompter)
+    await rules.add(PermissionRule(
+        rule_id="old", tool_name=name, scope=PermissionScope.SESSION, matcher={}, allow=True,
+    ), session_id="owner")
+    for recipient in ("new@example.test", "new@example.test", "other@example.test"):
+        arguments = {"recipient": recipient, "channel_id": "mail", "delivery_id": "once", "text": "private note"}
+        decision = await gateway.gate(
+            tool_name=name, arguments=arguments, session_id="owner", agent_id="chat",
+            skill_preapproved=True,
+        )
+        assert decision.source == "user" and decision.allowed and decision.recorded_rule is None
+        request = prompter.calls[-1]
+        assert request.allow_once_only and request.to_dict()["allow_once_only"]
+        assert request.arguments == arguments and request.arguments is not arguments
+        assert recipient in request.preview and "mail" in request.preview
+        assert "private note" not in request.preview
+    assert len(prompter.calls) == 3
+    assert len(rules.list_rules(session_id="owner")) == 1
+
+
+@pytest.mark.asyncio
+async def test_changed_delivery_arguments_while_prompt_is_open_invalidate_approval():
+    arguments = {"recipient": "A", "channel_id": "mail", "delivery_id": "once", "text": "private note",
+                 "files": [{"version": 1}]}
+
+    class Prompt:
+        async def __call__(self, request, *, timeout_seconds):
+            arguments["files"][0]["version"] = 2
+            return UserPromptResponse(allow=True)
+
+    gateway, _ = await _make_gateway(prompter=Prompt())
+    decision = await gateway.gate(tool_name="send_message", arguments=arguments, session_id="owner", agent_id="chat")
+    assert not decision.allowed and decision.source == "arguments_changed"
+
+
+@pytest.mark.asyncio
+async def test_delivery_respects_existing_denials_and_requires_an_interactive_decision():
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=None)
+    kwargs = dict(tool_name="send_message", arguments={"recipient": "A"}, agent_id="chat",
+                  session_id="owner", skill_preapproved=True)
+    assert not (await gateway.gate(**kwargs)).allowed
+    await rules.add(PermissionRule(
+        rule_id="no_send", tool_name="send_message", scope=PermissionScope.SESSION, matcher={}, allow=False,
+    ), session_id="owner")
+    assert (await gateway.gate(**kwargs)).source == "rule:no_send"

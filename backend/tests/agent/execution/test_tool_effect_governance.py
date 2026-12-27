@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -395,3 +396,31 @@ async def test_delivery_is_bound_to_authorized_recipient_before_adapter_mutates_
     result = await service.invoke(ToolCall("send_message", args), ctx)
     assert result.success and ctx.effect_receipt.state is ToolEffectState.SUCCEEDED
     assert [(r.target, r.confirmed) for r in ctx.effect_receipt.actions] == [("after", True)]
+
+@pytest.mark.asyncio
+async def test_single_delivery_blocks_replays_without_conflating_revisions_or_tasks(ledger):
+    from magi_plugin_sdk.delivery import DeliveryReceipt
+
+    registry = _Registry(policy="idempotent", results=[])
+
+    async def deliver(name, args, context):
+        receipt = DeliveryReceipt("work", "remote", 100, "session-1", args["delivery_id"])
+        return ToolResult(success=True, data={"recipient": args["recipient"], "receipt": receipt.to_dict()})
+
+    registry.execute.side_effect = deliver
+    service = ToolInvocationService(registry, effect_ledger=ledger)
+
+    async def send(call_id, delivery_id, text, *, task="one"):
+        ctx = _context()
+        ctx.execution_context.env_vars["trace_tool_call_id"] = call_id
+        ctx.task_context = replace(ctx.task_context, task_id=task)
+        return await service.invoke(ToolCall("send_message", {
+            "channel_id": "work", "recipient": "A", "text": text, "delivery_id": delivery_id,
+        }), ctx)
+
+    assert (await send("call1", "d1", "first")).success
+    assert (await send("call2", "d2", "first")).error_code == "TOOL_EFFECT_ALREADY_COMPLETED"
+    assert (await send("call3", "d1", "changed")).error_code == "TOOL_EFFECT_ALREADY_COMPLETED"
+    assert (await send("call4", "d3", "changed")).success
+    assert (await send("call1", "d1", "first", task="another")).success
+    assert registry.execute.await_count == 3
