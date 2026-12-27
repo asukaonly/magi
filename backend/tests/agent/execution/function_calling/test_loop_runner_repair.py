@@ -181,8 +181,8 @@ async def test_repair_exhaustion_is_recorded_before_blocking() -> None:
     assert outcome is not None
     assert outcome.status == "blocked"
     assert outcome.failure_reason == "repair_exhausted"
-    assert "done" in outcome.content
-    assert "completion not verified" in outcome.content
+    assert "done" not in outcome.content
+    assert "required checks" in outcome.content
     assert [event.event_type for event in state.journal.events] == [
         AgentRunEventType.COMPLETION_REQUESTED,
         AgentRunEventType.COMPLETION_REJECTED,
@@ -191,7 +191,7 @@ async def test_repair_exhaustion_is_recorded_before_blocking() -> None:
 
 
 @pytest.mark.asyncio
-async def test_budget_finalization_preserves_partial_failure_explanation() -> None:
+async def test_budget_finalization_reports_the_validation_gap_without_the_rejected_proposal() -> None:
     from magi.agent.execution.function_calling.types import ExecutionOutcome
 
     state = FunctionCallingStepState(
@@ -210,8 +210,9 @@ async def test_budget_finalization_preserves_partial_failure_explanation() -> No
     )
     assert result.status == "failed"
     assert result.failure_reason == "repair_budget_unavailable"
-    assert "checker is unavailable" in result.content
-    assert "completion not verified" in result.content
+    assert "Saved" not in result.content
+    assert "checker is unavailable" not in result.content
+    assert "required checks" in result.content
 
 
 @pytest.mark.asyncio

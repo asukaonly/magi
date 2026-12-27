@@ -1303,10 +1303,11 @@ authorize another read, execute an action or bypass the model's tool policy.
 Every rejected proposal produces a stable completion reason. A repairable
 rejection emits a repair observation for the next model step. If the repair or
 task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
-with the real blocked/unverified state; it does not disappear as a generic
-finalization failure. Any partial explanation is retained with an explicit
-unverified-completion marker. A pending foreground command instead yields a
-localized pending notice without the proposed answer, internal job IDs or
+with a localized message describing the unresolved check or plan. A label on a
+rejected proposal cannot make it safe to deliver. Only independently confirmed
+targets can be reported as partial work. The host never copies the rejected
+prose, even if it also contains a plausible explanation. A pending command
+yields a pending notice without the proposed answer, internal job IDs or
 repair instructions. Finalization checks the same gate, but cannot start a
 repair, advance its counter or inject an instruction for an unfunded step.
 

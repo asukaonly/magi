@@ -487,3 +487,18 @@ def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncert
     assert "已核实" in outcome.content and "还没核实 发送消息 小王" in outcome.content
     assert "private" not in outcome.content
     assert ("避免重复操作" in outcome.content) == uncertain
+
+
+@pytest.mark.parametrize("reason", ["required_plan_incomplete", "todo_evidence_missing", "plan_cancelled", "plan_blocked"])
+def test_rejected_proposal_only_preserves_confirmed_targets(reason: str) -> None:
+    from magi.agent.execution.contracts import CompletionDecision, CompletionOutcome
+    from magi.agent.execution.function_calling.responses import blocked_outcome_message
+
+    question = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。"
+    evidence = [_receipt(item=ITEM)]
+    decision = CompletionDecision(outcome=CompletionOutcome.BLOCKED, reason_code=reason)
+    text = blocked_outcome_message(decision, "任务全部完成", user_input=question, evidence=evidence)
+
+    assert "任务全部完成" not in text
+    assert "已核实 设置提醒" in text
+    assert "必做步骤" in text

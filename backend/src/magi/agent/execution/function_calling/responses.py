@@ -95,14 +95,23 @@ def blocked_outcome_message(
         return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
     if gap:
         return unconfirmed_message(user_input, key=gap)
-    language = get_current_language(default="") or catalog_reply_locale(user_input)
     if decision.reason_code == "plan_governance_unavailable":
-        return t("chat.action.plan_unavailable", language=language)
+        return unconfirmed_message(user_input, key="plan_unavailable")
     if decision.reason_code == "shell_job_pending":
-        return t("chat.action.command_pending", language=language)
-    if not content.strip():
-        return t("chat.action.unconfirmed", language=language)
-    return t("chat.action.unverified_result", language=language, content=content)
+        return unconfirmed_message(user_input, key="command_pending")
+    if decision.reason_code in {"plan_cancelled", "plan_blocked", "required_plan_incomplete", "todo_evidence_missing"}:
+        key = "plan_incomplete"
+    elif decision.reason_code in {
+        "validation_required", "validation_failed", "validation_inconclusive", "repair_exhausted",
+    }:
+        key = "validation_incomplete"
+    else:
+        key = "unconfirmed"
+    reason = unconfirmed_message(user_input, key=key)
+    coverage = action_coverage(user_input, evidence)
+    if coverage.verified:
+        return f"{coverage.partial_message(user_input)}\n{reason}"
+    return reason
 
 
 class FunctionCallingResponseMixin:
