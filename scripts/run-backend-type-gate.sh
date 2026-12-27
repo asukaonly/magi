@@ -95,6 +95,7 @@ TYPE_GATE_FILES=(
   magi/core/deadline.py
   magi/llm/window_budget.py
   magi/chat/cleanup_plan.py
+  magi/chat/terminal_outcomes.py
   magi/chat/service.py
   magi/chat/read_ports.py
   magi/bootstrap/operation_freshness.py
