@@ -23,6 +23,13 @@ from .watch_store import watch_from_row
 logger = get_logger(__name__)
 
 
+WatchDispatchCheck = Callable[[], Awaitable[None]]
+
+
+class _WatchInvalidated(Exception):
+    """The watch or its evidence changed while waiting for model capacity."""
+
+
 class WatchMemoryBoundary(Protocol):
     def memory_operation_epoch(self) -> int: ...
     def memory_operation_guard(self) -> AsyncContextManager[None]: ...
@@ -50,7 +57,7 @@ class AttentionWatchService:
         self,
         tasks: PersonalTaskService,
         evidence: WatchEvidencePort,
-        generate: Callable[[str, bool], Awaitable[str]],
+        generate: Callable[[str, bool, WatchDispatchCheck], Awaitable[str]],
         authorize: Callable[[str, str, str, str], Awaitable[bool]] | None = None,
     ) -> None:
         self.tasks = tasks
@@ -182,6 +189,11 @@ class AttentionWatchService:
                 return False
             return True
 
+        async def before_dispatch() -> None:
+            async with self.tasks.lock, memory.memory_operation_guard():
+                if not await still_current():
+                    raise _WatchInvalidated
+
         prompt = json.dumps(
             {
                 "condition": watch.condition,
@@ -198,7 +210,7 @@ class AttentionWatchService:
         )
         try:
             decision = WatchDecision.model_validate_json(
-                await asyncio.wait_for(self.generate(prompt, False), 90)
+                await asyncio.wait_for(self.generate(prompt, False, before_dispatch), 90)
             )
             by_id = {event["event_id"]: event for event in events}
             if any(
@@ -221,6 +233,7 @@ class AttentionWatchService:
                                 ensure_ascii=False,
                             ),
                             True,
+                            before_dispatch,
                         ),
                         60,
                     )
@@ -239,7 +252,7 @@ class AttentionWatchService:
                     governance=revision,
                     check_status="matched" if decision.matched else "no_match",
                 )
-        except TaskNotFoundError:
+        except (TaskNotFoundError, _WatchInvalidated):
             return
         except Exception:
             await self.tasks.store.finish_watch_check(

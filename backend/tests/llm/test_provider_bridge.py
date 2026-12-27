@@ -17,7 +17,7 @@ from magi.config.models import (
 )
 from magi.llm.base import LLMAdapter
 from magi.llm.anthropic import AnthropicAdapter
-from magi.llm.concurrency_limiter import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority, effective_model_priority, model_priority_scope
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderToolCall
 from magi.llm.provider_bridge import _with_trace_previews
@@ -398,7 +398,8 @@ async def test_glm_chat_with_tools_disables_thinking_for_openai_compatible_path(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["chat_response", "chat_with_tools"])
 @pytest.mark.parametrize("priority", [None, LLMRequestPriority.LOW])
-async def test_public_entries_forward_request_options_through_shared_limiter(entry, priority):
+@pytest.mark.parametrize("origin", list(LLMRequestPriority))
+async def test_public_entries_forward_request_options_through_shared_limiter(entry, priority, origin):
     response = SimpleNamespace(
         choices=[
             SimpleNamespace(
@@ -436,12 +437,14 @@ async def test_public_entries_forward_request_options_through_shared_limiter(ent
     )
     if priority is not None:
         options["priority"] = priority
-    result = await getattr(bridge, entry)(
-        system_prompt="sys",
-        messages=[{"role": "user", "content": "hi"}],
-        timeout_seconds=180.0,
-        **options
-    )
+    with model_priority_scope(origin), model_priority_scope(LLMRequestPriority.HIGH):
+        result = await getattr(bridge, entry)(
+            system_prompt="sys",
+            messages=[{"role": "user", "content": "hi"}],
+            timeout_seconds=180.0,
+            **options
+        )
+    assert effective_model_priority() is LLMRequestPriority.HIGH
     assert result.content == '{"summary":"ok"}'
     assert client.kwargs["timeout"] == 180.0
     assert client.kwargs["messages"] == [
@@ -456,7 +459,7 @@ async def test_public_entries_forward_request_options_through_shared_limiter(ent
         {
             "key": "openai::openai::api::api.openai.com::gpt-5.2::chat",
             "limit": 4,
-            "priority": LLMRequestPriority.HIGH if priority is None else priority,
+            "priority": origin if priority is None else priority,
         }
     ]
 
@@ -473,14 +476,15 @@ async def test_chat_response_stream_uses_shared_concurrency_limiter() -> None:
     limiter = RecordingConcurrencyLimiter()
     bridge = LLMProviderBridge(llm, concurrency_limiter=limiter)
 
-    events = [
-        event
-        async for event in bridge.chat_response_stream(
-            system_prompt="sys",
-            messages=[{"role": "user", "content": "hi"}],
-            priority=LLMRequestPriority.LOW,
-        )
-    ]
+    with model_priority_scope(LLMRequestPriority.LOW):
+        events = [
+            event
+            async for event in bridge.chat_response_stream(
+                system_prompt="sys",
+                messages=[{"role": "user", "content": "hi"}],
+                priority=LLMRequestPriority.HIGH,
+            )
+        ]
 
     assert [event.kind for event in events] == ["text_delta", "done"]
     assert events[0].text == "chat-ok"

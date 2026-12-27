@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.llm.concurrency_limiter import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
 from _shared.self_report_review import supported_review_response
 
 

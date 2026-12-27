@@ -4,7 +4,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
-from magi.llm import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
 from magi.personality.bootstrap_service import BootstrapDialogueService
 from magi.personality.bootstrap_service import BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS
 from magi.personality.growth_memory import GrowthMemoryEngine, Milestone, MilestoneType

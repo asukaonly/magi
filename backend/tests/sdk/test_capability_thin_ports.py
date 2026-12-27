@@ -65,12 +65,12 @@ async def test_background_port_forwards_task_reason_and_outcome(capabilities, mo
     )
     monkeypatch.setattr(provider, "resolve_background_task_manager", lambda: manager)
     assert (
-        await capabilities.background.suspend_waiting_user("task-canary", reason="approval_pending")
+        await capabilities.background.suspend_waiting_user("task-canary", request_id="ask-1", reason="approval_pending")
         is result
     )
-    assert await capabilities.background.resume_from_wait("task-canary") is result
-    manager.suspend_waiting_user.assert_awaited_once_with("task-canary", reason="approval_pending")
-    manager.resume_from_wait.assert_awaited_once_with("task-canary")
+    assert await capabilities.background.resume_from_wait("task-canary", request_id="ask-1") is result
+    manager.suspend_waiting_user.assert_awaited_once_with("task-canary", request_id="ask-1", reason="approval_pending")
+    manager.resume_from_wait.assert_awaited_once_with("task-canary", request_id="ask-1")
 
 
 @pytest.mark.asyncio

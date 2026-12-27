@@ -16,11 +16,13 @@ from typing import Any, Iterable
 import aiosqlite
 
 from ...core.sqlite import secure_compact_sqlite
+from .budget import BatchLeaseBudget, reserve_lease_capacity
 from .contracts import (
     BatchItem,
     BatchItemStatus,
     BatchJob,
     BatchJobStatus,
+    BatchRunIdentity,
     ItemOutcome,
     ReconcileReport,
     TERMINAL_ITEM_STATUSES,
@@ -48,6 +50,8 @@ def _row_to_job(row: aiosqlite.Row) -> BatchJob:
         batch_size=row["batch_size"],
         concurrency=row["concurrency"],
         max_attempts=row["max_attempts"],
+        max_llm_calls=row["max_llm_calls"],
+        llm_calls=row["llm_calls"],
         created_at_ms=row["created_at_ms"],
         updated_at_ms=row["updated_at_ms"],
     )
@@ -241,6 +245,10 @@ class BatchStore:
 
     # --- lease (CAS claim) ------------------------------------------------
 
+    def lease_budget(self, identity: BatchRunIdentity) -> BatchLeaseBudget:
+        """Bind an execution budget to the same database as its claimed items."""
+        return BatchLeaseBudget(self._connect, identity)
+
     async def lease_next_batch(
         self,
         job_id: str,
@@ -272,6 +280,14 @@ class BatchStore:
             ):
                 await db.rollback()
                 return []
+            if await (await db.execute(
+                "SELECT 1 FROM batch_lease_budget WHERE lease_owner = ?", (lease_owner,)
+            )).fetchone():
+                await db.rollback()
+                return []
+            if not await reserve_lease_capacity(db, job_id, lease_owner, now):
+                await db.commit()
+                return []
             await db.execute(
                 """
                 UPDATE batch_item
@@ -280,7 +296,7 @@ class BatchStore:
                 WHERE (job_id, item_id) IN (
                     SELECT job_id, item_id FROM batch_item
                     WHERE job_id = ? AND status = 'pending' AND lease_owner IS NULL
-                    ORDER BY item_id LIMIT ?
+                    ORDER BY attempts, item_id LIMIT ?
                 )
                 """,
                 (lease_owner, now, job_id, limit),
@@ -294,6 +310,9 @@ class BatchStore:
                 (job_id, lease_owner),
             )
             rows = await cur.fetchall()
+            if not rows:
+                await db.rollback()
+                return []
             await db.commit()
             return [_row_to_item(r) for r in rows]
 
@@ -495,7 +514,7 @@ class BatchStore:
 
     async def settle_lease(
         self, job_id: str, lease_owner: str, *, cancelled: bool = False,
-        orphaned: bool = False, now_ms: int | None = None,
+        orphaned: bool = False, deferred: bool = False, now_ms: int | None = None,
     ) -> bool:
         """Release one ownership claim exactly once, preserving already reported results."""
         now = now_ms if now_ms is not None else _now_ms()
@@ -508,7 +527,22 @@ class BatchStore:
                 await db.rollback()
                 return False
             stopped = cancelled or job[0] == BatchJobStatus.PAUSED.value
-            if stopped:
+            if deferred and not cancelled:
+                # A late duplicate callback cannot pause a resumed job.
+                await db.execute(
+                    """
+                    UPDATE batch_job SET status = 'paused', updated_at_ms = ?
+                    WHERE job_id = ? AND status = 'running' AND EXISTS (
+                        SELECT 1 FROM batch_item WHERE job_id = ? AND lease_owner = ?
+                    )
+                    """, (now, job_id, job_id, lease_owner),
+                )
+                await db.execute(
+                    "UPDATE batch_item SET status = 'pending' "
+                    "WHERE job_id = ? AND lease_owner = ? AND status = 'running'",
+                    (job_id, lease_owner),
+                )
+            elif stopped:
                 await db.execute(
                     """
                     UPDATE batch_item SET status = 'needs_review', review_reason = 'run_cancelled'
@@ -534,6 +568,11 @@ class BatchStore:
                 WHERE job_id = ? AND lease_owner = ?
                 """, (now, job_id, lease_owner),
             )
+            if cur.rowcount:
+                await db.execute(
+                    "DELETE FROM batch_lease_budget WHERE job_id = ? AND lease_owner = ?",
+                    (job_id, lease_owner),
+                )
             await db.commit()
             return cur.rowcount > 0
 
@@ -604,6 +643,7 @@ class BatchStore:
                 job_row = await (
                     await db.execute("SELECT COUNT(*) FROM batch_job")
                 ).fetchone()
+                await db.execute("DELETE FROM batch_lease_budget")
                 await db.execute("DELETE FROM batch_item")
                 await db.execute("DELETE FROM batch_job")
                 await db.commit()

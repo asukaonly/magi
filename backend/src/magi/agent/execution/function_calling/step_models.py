@@ -7,6 +7,8 @@ from typing import Any
 
 from ..action_claims import requires_claim_review
 from ..tool_metadata import ToolEffectClass
+from ..task_budget import task_step_limit
+from ..tool_progress import ToolProgress
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
 from ..model_attempt import ModelDecision
@@ -28,6 +30,7 @@ class FunctionCallingStepState:
     required_tool_names: set[str] = field(default_factory=set)
     pending_tool_names: set[str] = field(default_factory=set)
     iteration: int = 0
+    step_limit: int = field(default_factory=task_step_limit)
     owner_id: str = ""
     execution_preset: str = "chat"
     execution_agent_id: str = "chat_agent"
@@ -43,7 +46,7 @@ class FunctionCallingStepState:
     message_payload: dict[str, Any] = field(default_factory=dict)
     allow_attachment_grounding: bool = False
     tool_expansion_count: int = 0
-    consecutive_failed_tool_iterations: int = 0
+    tool_progress: ToolProgress = field(default_factory=ToolProgress)
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)

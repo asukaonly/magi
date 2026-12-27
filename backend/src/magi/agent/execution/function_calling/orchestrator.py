@@ -38,6 +38,8 @@ from magi.control.run_control import (
 from ..context_compactor import ContextCompactor
 from ..checkpoint import AgentRunCheckpoint
 from ..task_budget import (
+    DEFAULT_TASK_MAX_LLM_CALLS,
+    UNATTENDED_TASK_MAX_LLM_CALLS,
     task_execution_budget_scope,
 )
 from .fallback import FunctionCallingFallbackMixin
@@ -86,8 +88,6 @@ class FunctionCallingOrchestrator:
     Supports continuous tool calling with multi-turn conversations.
     """
 
-    # Allow another decision after each of the first two failed iterations.
-    _FAILED_ITERATION_REPLAN_LIMIT = 2
     _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
     _NON_REPLAN_ERROR_CODES = {
         "AUTH_REQUIRED",
@@ -108,13 +108,6 @@ class FunctionCallingOrchestrator:
         "TOOL_EFFECT_IDENTITY_REQUIRED",
         "TOOL_EFFECT_LEDGER_UNAVAILABLE",
         "TOOL_EFFECT_UNCERTAIN",
-    }
-    _TRANSIENT_BLOCKER_ERROR_CODES = {
-        "CANCELLED",
-        "LLM_RATE_LIMIT",
-        "RATE_LIMITED",
-        "TIMEOUT",
-        "WORKER_TIMEOUT",
     }
     _SUPPRESS_TOOL_AFTER_ERROR_CODES = {
         "NO_PROVIDERS_CONFIGURED",
@@ -375,7 +368,8 @@ class FunctionCallingOrchestrator:
             input_queue=request.control.input_queue if request.control else None,
         ))
         try:
-            async with task_execution_budget_scope():
+            root_limit = DEFAULT_TASK_MAX_LLM_CALLS if request.is_root_chat else UNATTENDED_TASK_MAX_LLM_CALLS
+            async with task_execution_budget_scope(max_llm_calls=root_limit):
                 effective = request.control or null_run_control()
                 if not request.is_root_chat and effective.detach_signal is not None:
                     effective = replace(effective, detach_signal=None)
@@ -684,7 +678,8 @@ class FunctionCallingOrchestrator:
             chat_attachments=[dict(item) for item in state.chat_attachments],
             message_payload=dict(state.message_payload),
             tool_expansion_count=state.tool_expansion_count,
-            consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
+            step_limit=state.step_limit,
+            tool_progress=state.tool_progress.snapshot(),
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
             suppressed_tool_names=set(state.suppressed_tool_names),

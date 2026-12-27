@@ -226,6 +226,7 @@ def test_run_skill_as_background_enqueues_task(client):
     assert len(enqueued) == 1
     spec = enqueued[0]
     assert spec.session_id == "s1"
+    assert spec.max_iterations is None
     assert spec.workspace_path == "/tmp/work"
     assert spec.trigger_source == BackgroundTaskTriggerSource.MANUAL
     assert spec.pending_message_id == body["pending_message_id"]

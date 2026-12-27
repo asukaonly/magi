@@ -971,9 +971,12 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | Environment | Revision | Boundary introduced |
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
+| `chat` | `v24_task_continuation` | one atomic continuation claim on the original shared budget, transferred with the chat |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
 | `background_tasks` | `v6` | fence pre-upgrade work without a verifiable live grant. Preserve history and budgets, discard and scrub unbound completion snapshots, cancel protected pending rows on recovery and require a new request instead of retry |
+| `background_tasks` | `v7` | fence checkpoints lacking a matching chat budget, scrub unbound private replay and delivery data, keep history and counters |
 | `batch` | `v3` | retire handler aliases and item lease clocks, fence unfinished pre-upgrade work |
+| `batch` | `v4` | meter the whole job across leases. Pause prior unmetered attempts and require review for in-flight items |
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
@@ -996,6 +999,38 @@ Chat-derived background continuations retain this root identity. Standalone
 background tasks store the equivalent counters on their `background_tasks` row,
 keyed by the stable task id, so another attempt or process restart rehydrates the
 same allowance.
+
+The root key includes its storage owner. Enqueued children preserve either
+the accepted chat turn or the independent background task, including after
+restart. Chat origin, parent run and trace identifiers do not grant a new
+budget. An inherited allowance must exist in the selected store. A missing
+background parent cannot turn a queued child into a new standalone root.
+
+SQLite chat revision `v24_task_continuation` and MySQL chat revision
+`mysql_chat_v3` (storage-mysql 1.4.0) add a single-use continuation claim to
+that budget. Repository transfers include it. A checkpoint can claim only
+its accepted user, session and root. A known replacement run or closed scope
+rejects the claim. The turn must be queued or running. If foreground delivery
+already completed, its visible final acknowledgement must identify this
+root's exact continuation task. Other outcomes cannot authorize a late start.
+An absent budget cannot be created by a checkpoint.
+The claim is independent of money and call counts. It survives restarts,
+a lost acknowledgement, task deletion and concurrent admissions on another
+device. Deleting the chat root deletes the budget and prevents resumption.
+
+A batch manifest owns a separate allowance in `batch_job`. It is frozen
+at the first lease according to the original pending count and batch size.
+In one write transaction, `batch_lease_budget` reserves only capacity still
+available across concurrent leases. Each model call updates both counters.
+Settling the lease returns unused capacity, never charged calls. Exhaustion
+leaves the outstanding items in review. See the
+[task runtime](task-agent-runtime-architecture.md) for dispatch and recovery.
+
+A child group reserves its launch count before queue admission. An admission
+failure can return that capacity only before the queue starts its durable
+commit. A missing commit acknowledgement or failed notification leaves the
+charge intact. An unused model reservation is claimed before issuing its refund,
+so unwinding a cancelled branch cannot retry an ambiguous subtraction.
 
 Chat model context is intentionally separate from the visible transcript:
 

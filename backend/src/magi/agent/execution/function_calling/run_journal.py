@@ -16,8 +16,9 @@ from ..context_fingerprint import (
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..contracts import RunContextManifest
+from ..evidence import EffectCounts
 from ..journal import AgentRunJournal
-from ..task_budget import task_budget_snapshot
+from ..task_budget import TaskCallUsage, current_task_budget, task_budget_snapshot
 from .run_input import AgentRunRequest
 from .step_models import FunctionCallingStepState
 from .types import ExecutionOutcome
@@ -80,6 +81,7 @@ class FunctionCallingRunJournal:
             "parent_run_id": run_input.parent_run_id,
             "instruction_version": state.instruction_version,
             "step_limit": run_input.max_iterations,
+            "effective_step_limit": state.step_limit,
         }
         if run_input.checkpoint is not None:
             await journal.resume()
@@ -189,7 +191,11 @@ class FunctionCallingRunJournal:
             outcome.stop_reason = outcome.status
         else:
             outcome.stop_reason = state.stop_reason or outcome.failure_reason or outcome.status
-        if any(item.uncertain for item in state.tool_evidence):
+        outcome.effects = EffectCounts.collect(state.tool_evidence)
+        budget = current_task_budget()
+        if budget is not None:
+            outcome.call_usage = TaskCallUsage(charged=budget.llm_calls, limit=budget.max_llm_calls)
+        if outcome.effects.uncertain or outcome.failure_reason == "uncertain_effect":
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:
             outcome.delivery_status = "pending"
@@ -197,31 +203,32 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
         elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
             outcome.delivery_status = "completed"
-        elif any(item.success for item in state.tool_evidence) or outcome.content.strip():
+        elif outcome.delivery_status != "none" and (
+            any(item.success for item in state.tool_evidence) or (outcome.status == "completed" and outcome.content.strip())
+        ):
             outcome.delivery_status = "partial"
         else:
             outcome.delivery_status = "none"
+        events = state.journal.events if state.journal else ()
+        attempts = [event.payload for event in events if event.event_type is AgentRunEventType.MODEL_ATTEMPT]
         summary = {
             **task_budget_snapshot(),
             "branch_id": state.run_id,
             "branch_released": released,
-            "branch_attempts": sum(
-                event.event_type is AgentRunEventType.MODEL_ATTEMPT
-                for event in state.journal.events
-            ) if state.journal else 0,
+            "branch_attempts": len(attempts),
+            "branch_retries": sum(row["attempt"] > 1 for row in attempts),
+            "branch_summaries": sum(row["call_reason"] == "context_compaction" for row in attempts),
+            "branch_tool_batches": sum(event.event_type is AgentRunEventType.TOOL_PROGRESS for event in events),
+            "branch_tool_results": sum(event.event_type is AgentRunEventType.TOOL_RESULT for event in events),
             "instruction_version": state.instruction_version,
-            "stop_reason": outcome.stop_reason,
-            "delivery_status": outcome.delivery_status,
-            "resumable": outcome.resumable,
+            **outcome.receipt(),
         }
         reasoning_state = state.reasoning_state
         logger.info(
             "agent_run.terminal",
             **summary,
             run_id=state.run_id,
-            status=outcome.status,
             failure_reason=outcome.failure_reason,
-            iterations=outcome.iterations,
             repair_iterations=state.repair_iterations,
             evidence_count=len(state.tool_evidence),
             successful_evidence_count=sum(1 for item in state.tool_evidence if item.success),
@@ -251,7 +258,6 @@ class FunctionCallingRunJournal:
             step_index=state.iteration,
             payload={
                 **summary,
-                "status": outcome.status,
                 "failure_reason": outcome.failure_reason,
                 "evidence": [item.to_ref().to_dict() for item in state.tool_evidence],
                 "reasoning_state": (

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
+from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
+
 
 def parse_json_object(raw_value: Any) -> dict[str, Any]:
     if not raw_value:
@@ -99,7 +101,7 @@ def normalize_status(status: str) -> str:
         return "completed"
     if lowered in {"failed", "error", "errored", "timeout", "timed_out"}:
         return "failed"
-    if lowered in {"blocked", "cancelled", "interrupted", "merged"}:
+    if lowered in TERMINAL_CHAT_STATUSES:
         return lowered
     if lowered in {"pending"}:
         return "pending"
@@ -112,7 +114,7 @@ def derive_children_status(children: list[Any]) -> str:
     statuses = {child.status for child in children}
     if "running" in statuses or "pending" in statuses:
         return "running"
-    for status in ("failed", "blocked", "cancelled", "interrupted", "merged"):
+    for status in ("uncertain", "failed", "blocked", "partial", "cancelled", "interrupted", "merged"):
         if status in statuses:
             return status
     if "completed" in statuses:
@@ -121,14 +123,7 @@ def derive_children_status(children: list[Any]) -> str:
 
 
 def is_terminal_status(status: str) -> bool:
-    return status in {
-        "blocked",
-        "cancelled",
-        "completed",
-        "failed",
-        "interrupted",
-        "merged",
-    }
+    return status in TERMINAL_CHAT_STATUSES
 
 
 def optional_text(value: Any) -> Optional[str]:

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, cast
 
 from magi.control.cancel import SessionRunCancelToken
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskExecutionBudgetStore,
     fresh_task_execution_budget_context,
@@ -23,7 +24,7 @@ from magi.chat.contracts import (
 )
 from magi.chat.stickers import ChatStickerLibrary
 from magi.chat.rhythm_completion import complete_visible_rhythm_segments
-from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
+from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
@@ -726,7 +727,7 @@ class ChatTaskAgent(
         store = self._durable_task_budget_store()
         if root_turn_id and store is not None:
             async with task_execution_budget_scope(
-                root_turn_id=root_turn_id,
+                root=TaskBudgetRoot("chat", root_turn_id),
                 store=store,
             ):
                 yield

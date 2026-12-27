@@ -12,7 +12,8 @@ import pytest
 
 from magi.llm.background_budget import BackgroundBudgetDecision, BackgroundBudgetExceededError
 
-from magi.llm import LLMRequestPriority, LLMScenario
+from magi.core.model_priority import LLMRequestPriority
+from magi.llm import LLMScenario
 from magi.memory.l2.llm_json_client import (
     L2InvalidJsonResponseError,
     L2LLMBudgetExceededError,

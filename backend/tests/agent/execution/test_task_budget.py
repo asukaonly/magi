@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
@@ -78,6 +79,24 @@ async def test_nested_scope_releases_only_its_own_prepaid_calls() -> None:
     assert budget.llm_calls == 1
 
 
+@pytest.mark.parametrize("requested", [0, -1, False, 3.2, "4"])
+def test_explicit_step_limits_are_strictly_positive(requested):
+    with pytest.raises(ValueError, match="iteration"):
+        AgentRunRequest(
+            turn=UserTurnInput(text="probe"), user_id="user", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+            selected_tools=[], max_iterations=requested,
+        )
+
+
+def test_the_run_request_has_no_independent_default_step_quota():
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="probe"), user_id="user", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        selected_tools=[],
+    )
+    assert request.max_iterations is None
+    assert DEFAULT_TASK_MAX_LLM_CALLS == 60
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_iterations", [1, 50])
 async def test_orchestrator_root_budget_is_independent_from_local_iteration_limit(
@@ -91,6 +110,7 @@ async def test_orchestrator_root_budget_is_independent_from_local_iteration_limi
             await reserve_task_llm_calls(2)
             return ExecutionOutcome(
                 status="completed",
+                delivery_status="completed",
                 content=str(budget.max_llm_calls),
             )
 
@@ -264,7 +284,7 @@ async def test_ambiguous_durable_refund_is_not_retried() -> None:
 
     store = _AmbiguousReleaseStore()
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
     ):
@@ -653,6 +673,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
             await reserve_task_llm_calls()
             return ExecutionOutcome(
                 status="completed",
+                delivery_status="completed",
                 content=json.dumps(
                     {
                         "result_status": "success",
@@ -716,3 +737,13 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
 
     assert result.success is True
     assert budget.llm_calls == 3
+
+@pytest.mark.asyncio
+async def test_matching_trace_text_does_not_allow_switching_budget_owner():
+    store = AsyncMock()
+    store.ensure_task_execution_budget.return_value = (2, 0, 1, 0)
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "same"), store=store):
+        with pytest.raises(RuntimeError, match="two budget roots"):
+            async with task_execution_budget_scope(root=TaskBudgetRoot("background", "same"), store=store):
+                pytest.fail("Nested ownership changed")
+    store.ensure_task_execution_budget.assert_awaited_once()

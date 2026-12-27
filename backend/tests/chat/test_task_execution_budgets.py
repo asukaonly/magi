@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskBudgetExceeded,
     consume_task_llm_calls,
@@ -13,6 +14,7 @@ from magi.agent.execution.task_budget import (
     reserve_task_worker_launches,
     task_execution_budget_scope,
 )
+from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.core.sqlite import sqlite_connection_async
@@ -44,7 +46,7 @@ async def test_budget_survives_store_restart_and_preserves_original_limits(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
         max_worker_launches=1,
@@ -54,7 +56,7 @@ async def test_budget_survives_store_restart_and_preserves_original_limits(
 
     restarted = ChatStore(db_path=db_path)
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=restarted,
         max_llm_calls=99,
         max_worker_launches=99,
@@ -79,7 +81,7 @@ async def test_concurrent_admissions_cannot_oversell_durable_budget(
 
     async def reserve_once() -> bool:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_llm_calls=3,
         ):
@@ -110,7 +112,7 @@ async def test_concurrent_worker_admissions_cannot_oversell_durable_budget(
 
     async def reserve_once() -> bool:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_worker_launches=3,
         ):
@@ -129,7 +131,7 @@ async def test_concurrent_worker_admissions_cannot_oversell_durable_budget(
         max_llm_calls=30,
         max_worker_launches=3,
     )
-    assert state == (30, 0, 3, 3)
+    assert state == (60, 0, 3, 3)
 
 
 @pytest.mark.asyncio
@@ -142,7 +144,7 @@ async def test_independent_store_instances_serialize_reserve_and_refund(
 
     async def reserve_then_refund(store: ChatStore) -> None:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_llm_calls=12,
         ):
@@ -168,7 +170,7 @@ async def test_unused_prepaid_capacity_is_released_durably(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
     ) as budget:
@@ -204,7 +206,7 @@ async def test_chat_result_payload_rehydrates_budget_without_active_run(
         max_llm_calls=30,
         max_worker_launches=8,
     )
-    assert state == (30, 1, 8, 0)
+    assert state == (60, 1, 8, 0)
 
 
 @pytest.mark.asyncio
@@ -234,7 +236,7 @@ async def test_result_payload_root_wins_over_unrelated_active_run(
         max_llm_calls=30,
         max_worker_launches=8,
     )
-    assert result_state == (30, 1, 8, 0)
+    assert result_state == (60, 1, 8, 0)
     assert current_state == (30, 0, 8, 0)
 
 
@@ -281,7 +283,7 @@ async def test_deleting_root_while_prepaid_scope_unwinds_is_safe(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
     ):
         await prepay_task_llm_calls()
@@ -296,7 +298,7 @@ async def test_budget_rejects_unknown_root_turn(chat_db_path: Path) -> None:
 
     with pytest.raises(ValueError, match="root turn does not exist"):
         async with task_execution_budget_scope(
-            root_turn_id="missing-turn",
+            root=TaskBudgetRoot("chat", "missing-turn"),
             store=store,
         ):
             pass
@@ -306,12 +308,71 @@ async def test_budget_rejects_unknown_root_turn(chat_db_path: Path) -> None:
 async def test_rollback_only_restores_reserved_worker_capacity(chat_db_path):
     store = ChatStore(db_path=str(chat_db_path))
     await _create_root_turn(store)
-    async with task_execution_budget_scope(root_turn_id="turn-root", store=store) as budget:
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=store) as budget:
         await consume_task_llm_calls()
         await budget.reserve_worker_launches(3)
         await budget.release_worker_launches(2)
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
         with pytest.raises(ValueError):
             await budget.release_worker_launches(2)
-    async with task_execution_budget_scope(root_turn_id="turn-root", store=ChatStore(db_path=str(chat_db_path))) as budget:
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=ChatStore(db_path=str(chat_db_path))) as budget:
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
+
+@pytest.mark.asyncio
+async def test_chat_cannot_upgrade_an_admitted_budget_after_restart(chat_db_path: Path) -> None:
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    await store.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=30, max_worker_launches=2)
+    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
+    chat_agent._chat_store = ChatStore(db_path=str(chat_db_path))
+    context = SimpleNamespace(active_run=None, latest_payload=SimpleNamespace(root_turn_id="turn-root"))
+    async with chat_agent.execution_scope(context):
+        await consume_task_llm_calls(30)
+        with pytest.raises(TaskBudgetExceeded):
+            await consume_task_llm_calls()
+
+@pytest.mark.asyncio
+async def test_single_resume_claim_needs_an_existing_root_and_survives_reopen(chat_db_path: Path) -> None:
+    async def claim(**override: str) -> bool:
+        origin = dict(root_turn_id="turn-root", user_id="user-budget", session_id="session-budget", run_id="run-1")
+        return await ChatStore(db_path=str(chat_db_path)).claim_task_continuation(**(origin | override))
+
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    assert not await claim()
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=store, max_llm_calls=4) as root:
+        await root.reserve_llm_calls(3)
+        await root.reserve_worker_launches()
+    assert not await claim(user_id="other")
+    assert not await claim(session_id="other")
+    assert sum(await asyncio.gather(*(claim() for _ in range(6)))) == 1
+    assert not await claim(run_id="run-renamed")
+    assert await store.ensure_task_execution_budget(
+        root_turn_id="turn-root", max_llm_calls=60, max_worker_launches=8,
+    ) == (4, 3, 8, 1)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", [
+        "run_id = 'other'", "superseded_by_turn_id = 'new'",
+        *(f"status = '{status}'" for status in (
+            "cancelled", "completed", "partial", "uncertain", "blocked", "interrupted", "merged", "failed",
+        )),
+    ],
+)
+async def test_no_continuation_after_replacement_or_cancellation(chat_db_path: Path, change: str) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    await store.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=5, max_worker_launches=2)
+    with closing(sqlite3.connect(chat_db_path)) as db, db:
+        db.execute(f"UPDATE chat_turns SET {change} WHERE turn_id='turn-root'")
+    assert not await store.claim_task_continuation(
+        root_turn_id="turn-root", user_id="user-budget", session_id="session-budget", run_id="run-1",
+    )
+
+@pytest.mark.asyncio
+async def test_completed_continuation_requires_the_matching_receipt(chat_db_path: Path) -> None:
+    await verify_completed_continuation(ChatStore(db_path=str(chat_db_path)))

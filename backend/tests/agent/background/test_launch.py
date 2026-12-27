@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 from types import SimpleNamespace
@@ -112,6 +113,18 @@ def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> A
     )
 
 
+@pytest.mark.parametrize("original, requested, expected", [(120, None, 120), (9, None, 9), (9, 50, 9), (9, 6, 6)])
+def test_handoff_preserves_or_tightens_the_accepted_step_limit(original, requested, expected):
+    request = _make_request()
+    checkpoint = _make_checkpoint()
+    checkpoint.step_limit = original
+    spec = build_spec_from_request(
+        request, trigger=request.context.active_run.trigger, checkpoint=checkpoint, max_iterations=requested,
+    )
+    assert spec.max_iterations == expected
+    assert AgentRunCheckpoint.from_dict(spec.agent_run_checkpoint).step_limit == original
+
+
 @pytest.fixture
 async def manager(runtime_paths_with_schema) -> BackgroundTaskManager:
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
@@ -159,7 +172,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.workspace_path == expected_workspace
     assert spec.trigger == request.context.active_run.trigger
     assert spec.trigger_source is BackgroundTaskTriggerSource.USER
-    assert spec.task_budget_root_turn_id == "turn-xyz"
+    assert spec.budget_root == TaskBudgetRoot("chat", "turn-xyz")
     assert spec.run_id == "run-detached"
     assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz").to_dict()
 
@@ -292,10 +305,10 @@ class _BudgetConsumingOrchestrator:
 
     async def run(self, _run_input: Any) -> ExecutionOutcome:
         budget = current_task_budget()
-        self.roots.append(budget.root_turn_id if budget is not None else None)
+        self.roots.append(budget.root.key if budget and budget.root else None)
         await consume_task_llm_calls()
         return ExecutionOutcome(
-            status="completed",
+            status="completed", delivery_status="completed",
             content="done",
             tool_failures=[],
             iterations=1,
@@ -305,7 +318,7 @@ class _BudgetConsumingOrchestrator:
 @pytest.mark.asyncio
 async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
     outcome = ExecutionOutcome(
-        status="completed",
+        status="completed", delivery_status="completed",
         content="final answer",
         tool_failures=[],
         iterations=3,
@@ -392,7 +405,8 @@ async def test_run_fn_rejects_blocked_agent_outcome() -> None:
     assert result.status is BackgroundTaskStatus.FAILED
     assert result.error == "uncertain_effect"
     assert result.summary == "Completion was blocked."
-    assert result.result_payload == {"status": "blocked", "iterations": 0}
+    assert result.result_payload == orchestrator._outcome.receipt()
+    assert "error_text" not in result.result_payload
 
 
 @pytest.mark.asyncio
@@ -496,7 +510,7 @@ async def test_chat_background_run_continues_root_turn_budget(
             title="T",
             goal="g",
             trigger_source=BackgroundTaskTriggerSource.MANUAL,
-            task_budget_root_turn_id="turn-root",
+            budget_root=TaskBudgetRoot("chat", "turn-root"),
         )
     )
     await background_store.create_task(task)
@@ -514,14 +528,20 @@ async def test_chat_background_run_continues_root_turn_budget(
 
 
 @pytest.mark.asyncio
-async def test_run_fn_resumes_from_agent_checkpoint() -> None:
+async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -> None:
+    chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await chat_store.create_user_turn(
+        session_id="s1", user_id="u1", turn_id="turn-1", message_text="detach", created_at_ms=100,
+    )
+    await chat_store.ensure_task_execution_budget(root_turn_id="turn-1", max_llm_calls=42, max_worker_launches=2)
     outcome = ExecutionOutcome(
-        status="completed", content="resumed answer", tool_failures=[], iterations=2
+        status="completed", delivery_status="completed", content="resumed answer", tool_failures=[], iterations=2
     )
     orchestrator = _RecordingOrchestrator(outcome)
     run_fn = build_background_run_fn(
         function_calling_orchestrator=orchestrator,
         run_plan_store=ControlSessionStore(),
+        chat_task_budget_store=chat_store,
     )
 
     snapshot_messages = [
@@ -550,6 +570,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
         run_id="run-1",
         selected_tools=["web-search"],
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        budget_root=TaskBudgetRoot("chat", "turn-1"),
         agent_run_checkpoint=checkpoint.to_dict(),
     )
     from magi.agent.background.contracts import BackgroundTask
@@ -562,6 +583,12 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     assert call.checkpoint is not None
     assert call.checkpoint.messages == snapshot_messages
     assert call.run_id == "run-1"
+    with pytest.raises(PermissionError, match="already consumed"):
+        await run_fn(BackgroundTask.new(spec), null_cancel_token())
+    assert len(orchestrator.calls) == 1
+    assert await chat_store.ensure_task_execution_budget(
+        root_turn_id="turn-1", max_llm_calls=30, max_worker_launches=8,
+    ) == (42, 0, 2, 0)
 
 
 @pytest.mark.parametrize("has_checkpoint", [False, True])
@@ -575,6 +602,7 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
         goal="g",
         run_id="run-detached",
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        budget_root=TaskBudgetRoot("chat", "t") if has_checkpoint else None,
         agent_run_checkpoint=checkpoint,
     )
     payload = spec.to_dict()
@@ -652,3 +680,98 @@ async def test_foreground_stop_before_detach_commit_rolls_back_the_insert(manage
     assert len(inserted) == 1
     assert await manager.store.list_tasks() == []
     assert manager.active_count() == 0
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("delivery", "status"), [
+    ("partial", "partial"), ("completed", "succeeded"), ("uncertain", "failed"),
+    ("unknown", "failed"), ("none", "failed"),
+])
+async def test_loop_termination_does_not_imply_business_success(delivery, status):
+    from magi.agent.background.contracts import BackgroundTask
+
+    outcome = ExecutionOutcome(
+        status="completed", delivery_status=delivery, content="observations",
+        iterations=29, stop_reason="task_budget" if delivery == "partial" else "completed",
+    )
+    run_fn = build_background_run_fn(
+        function_calling_orchestrator=_RecordingOrchestrator(outcome), run_plan_store=ControlSessionStore(),
+    )
+    task = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="t", title="T", goal="g",
+    ))
+    result = await run_fn(task, null_cancel_token())
+    assert result.status.value == status
+    assert result.result_payload["delivery_status"] == delivery
+    assert result.result_payload["stop_reason"] == outcome.stop_reason
+    assert result.result_payload["iterations"] == 29
+    assert outcome.succeeded == (delivery == "completed")
+
+@pytest.mark.asyncio
+async def test_duplicate_handoff_cannot_enqueue_two_attempts_or_retry_the_snapshot(manager):
+    service = BackgroundLaunchService(manager)
+    request = _make_request()
+    checkpoint = _make_checkpoint()
+    trigger = request.context.active_run.trigger
+
+    async def admit():
+        return await service.enqueue_from_request(
+            request, trigger=trigger, checkpoint=checkpoint, cancel_token=null_cancel_token(),
+        )
+
+    results = await asyncio.gather(admit(), admit(), return_exceptions=True)
+    (denied,) = [item for item in results if isinstance(item, Exception)]
+    assert isinstance(denied, ValueError) and "already admitted" in str(denied)
+    (task,) = [item for item in results if not isinstance(item, Exception)]
+    assert (await manager.get_task(task.task_id)).spec.run_id == checkpoint.run_id
+    task.status = BackgroundTaskStatus.FAILED
+    assert not manager.can_retry(task)
+    task.status = BackgroundTaskStatus.CANCELLED
+    assert not manager.can_retry(task)
+
+
+def test_checkpoint_cannot_detach_under_a_new_budget():
+    request = _make_request()
+    spec = build_spec_from_request(
+        request, trigger=request.context.active_run.trigger, checkpoint=_make_checkpoint(),
+    )
+    for root in (None, "", "other-turn"):
+        with pytest.raises(ValueError, match="original turn|owner and identity"):
+            BackgroundTaskSpec.from_dict({**spec.to_dict(), "task_budget_root_turn_id": root})
+
+@pytest.mark.asyncio
+async def test_detached_children_from_independent_connections_compete_for_the_last_call(runtime_paths_with_schema):
+    from magi.agent.background.contracts import BackgroundTask
+    from magi.agent.execution.task_budget import TaskBudgetExceeded
+
+    path = str(runtime_paths_with_schema.background_tasks_db_path)
+    store = BackgroundTaskStore(db_path=path)
+    parent = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="", title="Root", goal="Bounded work",
+    ))
+    await store.create_task(parent)
+    await store.ensure_task_execution_budget(root_turn_id=parent.task_id, max_llm_calls=1, max_worker_launches=2)
+
+    async def child():
+        task = BackgroundTask.new(BackgroundTaskSpec(
+            user_id="u", session_id="s", origin_turn_id="", title="Branch", goal="Read",
+            budget_root=TaskBudgetRoot("background", parent.task_id), parent_run_id=parent.spec.run_id,
+        ))
+        await store.create_task(task)
+        other = BackgroundTaskStore(db_path=path)
+        dispatch = build_background_run_fn(
+            function_calling_orchestrator=_BudgetConsumingOrchestrator(),
+            background_task_budget_store=other, run_plan_store=ControlSessionStore(),
+        )
+        return await dispatch(await other.get_task(task.task_id), null_cancel_token())
+
+    results = await asyncio.gather(child(), child(), return_exceptions=True)
+    assert sum(isinstance(result, TaskBudgetExceeded) for result in results) == 1
+    assert sum(isinstance(result, BackgroundTaskRunResult) for result in results) == 1
+    assert await store.ensure_task_execution_budget(
+        root_turn_id=parent.task_id, max_llm_calls=60, max_worker_launches=8,
+    ) == (1, 1, 2, 0)
+
+
+def test_durable_task_cannot_charge_two_repositories():
+    with pytest.raises(ValueError, match="two budgets"):
+        TaskBudgetRoot.from_references(turn_id="origin", task_id="parent")

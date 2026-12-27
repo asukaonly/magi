@@ -181,3 +181,111 @@ async def test_cancel_wins_race_before_attempt_start_without_running_work(
     assert finished.status is BackgroundTaskStatus.CANCELLED
     assert run_calls == 0
     assert await store.count_pending_completion_intents() == 1
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["durable", "token", "both"])
+async def test_cancellation_preserves_effect_receipts_but_never_late_content(runtime_paths_with_schema, stop):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    task = BackgroundTask.new(_spec())
+    await store.create_task(task)
+    token = EventCancelToken()
+
+    async def run_fn(running, _token):
+        if stop != "token":
+            await store.persist_cancellation_request(task_id=running.task_id, reason="stop", updated_at=100.0)
+        if stop != "durable":
+            token.cancel("stop")
+        return BackgroundTaskRunResult(
+            summary="Private late answer",
+            result_payload={
+                "effects": {"applied": 1, "failed_no_effect": 0, "uncertain": 2, "content": "private"},
+                "call_usage": {"charged": 17, "limit": 30, "root_id": "private"},
+                "snapshot": {"text": "private"}, "content": "private",
+            },
+        )
+
+    executor = BackgroundTaskExecutor(
+        default_timeout_seconds=60, store=store, run_fn=run_fn, clock=lambda: 101.0,
+    )
+    await executor.execute(task, token)
+    current = await store.get_task(task.task_id)
+    assert current.status is BackgroundTaskStatus.CANCELLED
+    assert current.needs_reconciliation
+    assert current.result_payload == {
+        "effects": {"applied": 1, "failed_no_effect": 0, "uncertain": 2},
+        "call_usage": {"charged": 17, "limit": 30},
+    }
+    from magi.agent.background.presentation import BackgroundTaskView
+
+    receipt = BackgroundTaskView.from_task(current, can_retry=False).execution
+    assert receipt.iterations is None
+    assert receipt.effects.uncertain == 2 and receipt.call_usage.charged == 17
+    assert current.summary is None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "expected"), [
+    ("user", "medium"), ("manual", "medium"), ("schedule", "low"), ("rule", "low"),
+])
+async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_schema, source, expected):
+    from dataclasses import replace
+
+    from magi.agent.background.contracts import BackgroundTaskTriggerSource
+    from magi.agent.execution.task_budget import task_budget_snapshot, task_execution_budget_scope
+    from magi.core.deadline import current_deadline
+    from magi.core.model_priority import effective_model_priority
+    from magi.llm.background_budget import attribute_model_work
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    spec = replace(_spec(), trigger_source=BackgroundTaskTriggerSource(source))
+    task = BackgroundTask.new(spec)
+    await store.create_task(task)
+    seen = {}
+
+    async def run_fn(running, _token):
+        async with task_execution_budget_scope():
+            seen.update(task_budget_snapshot())
+            seen["attribution"] = attribute_model_work({"request_kind": "function_calling:chat_tools"})
+        return BackgroundTaskRunResult()
+
+    executor = BackgroundTaskExecutor(default_timeout_seconds=45, store=store, run_fn=run_fn)
+    result = await executor.execute(task, EventCancelToken())
+    assert result.status is BackgroundTaskStatus.SUCCEEDED
+    assert seen["model_priority"] == expected
+    prefix = {"schedule": "background:scheduled:", "rule": "background:unattended:"}.get(source, "")
+    assert seen["attribution"]["request_kind"] == prefix + "function_calling:chat_tools"
+    assert attribute_model_work(None) is None
+    assert seen["deadline_source"] == "background_attempt"
+    assert 0 < seen["remaining_ms"] <= 45_000
+    assert current_deadline() is None and effective_model_priority().name == "HIGH"
+
+@pytest.mark.parametrize(("internal", "external"), [
+    ("task_budget_finalization", "call_limit"),
+    ("task_budget_exhausted", "call_limit"),
+    ("max_iterations_reached", "step_limit"),
+    ("loop_safety_limit", "safety_limit"),
+    ("no_tool_progress", "no_progress"),
+    ("internal details", None),
+    (["untrusted"], None),
+])
+def test_public_receipt_accepts_only_observed_counts_and_known_stops(internal, external):
+    from magi.agent.background.presentation import BackgroundExecutionCounts
+
+    receipt = BackgroundExecutionCounts.from_result({
+        "iterations": 8, "stop_reason": internal, "call_usage": {"charged": 32, "limit": 30},
+        "effects": {"applied": 0, "failed_no_effect": -1, "uncertain": True},
+    })
+    assert receipt.stop_reason == external and receipt.call_usage is None and receipt.effects is None
+
+
+@pytest.mark.parametrize(("internal", "external"), [
+    ("daily_background_token_budget_exceeded", "daily_limit"),
+    ("background_usage_unknown", "usage_unknown"),
+])
+def test_usage_block_is_projected_without_masking_action_uncertainty(internal, external):
+    from magi.agent.background.presentation import task_problem
+
+    task = BackgroundTask.new(_spec())
+    task.status, task.error = BackgroundTaskStatus.FAILED, internal
+    assert task_problem(task) == external
+    task.result_payload = {"effects": {"applied": 0, "failed_no_effect": 0, "uncertain": 1}}
+    assert task_problem(task) == "uncertain"

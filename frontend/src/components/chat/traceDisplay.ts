@@ -7,6 +7,8 @@ export const formatTraceStatus = (status: string, t: TFunction<'app'>): string =
   if (status === 'completed') return t('chat.trace.statusCompleted');
   if (status === 'failed') return t('chat.trace.statusError');
   if (status === 'blocked') return t('chat.trace.statusBlocked');
+  if (status === 'partial') return t('chat.trace.statusPartial');
+  if (status === 'uncertain') return t('chat.trace.statusUncertain');
   if (status === 'suspended') return t('chat.trace.statusSuspended');
   if (status === 'cancelled') return t('chat.trace.statusCancelled');
   if (status === 'interrupted') return t('chat.trace.statusInterrupted');

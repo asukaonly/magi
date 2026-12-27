@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 
-from magi.llm.concurrency_limiter import LLMConcurrencyLimiter, LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
+from magi.llm.concurrency_limiter import LLMConcurrencyLimiter
 
 
 def test_build_limit_key_normalizes_base_url_host_and_request_family() -> None:

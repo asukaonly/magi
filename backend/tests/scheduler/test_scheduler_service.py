@@ -1082,3 +1082,65 @@ async def test_capability_lost_between_handler_and_dispatch_rearms_only_when_rea
         assert service._scheduler.get_job(job.schedule_id).next_run_time is not None
     finally:
         await service.stop()
+
+
+def test_scheduler_rejects_nonpositive_attempt_timeout(tmp_path):
+    with pytest.raises(ValueError, match="timeout must be positive"):
+        SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path, agent_timeout_seconds=0)
+
+
+@pytest.mark.asyncio
+async def test_scheduler_model_capacity_tracks_manual_and_automatic_work(tmp_path):
+    from magi.core.model_priority import LLMRequestPriority, effective_model_priority
+
+    observed = []
+
+    async def handler(context):
+        observed.append((context.manual, effective_model_priority()))
+        return ScheduledExecutionResult(success=True)
+
+    service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
+    service.register_handler(ScheduledTargetType.ATTENTION_WATCH, handler)
+    await service.start(paused=True)
+    try:
+        await service.schedule_interval(
+            schedule_id="w", target_type=ScheduledTargetType.ATTENTION_WATCH,
+            target_key="w", seconds=900, target_payload={},
+        )
+        await service.execute_schedule("w")
+        await service.trigger_now("w")
+        assert observed == [(False, LLMRequestPriority.LOW), (True, LLMRequestPriority.MEDIUM)]
+        assert effective_model_priority() == LLMRequestPriority.HIGH
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_only_recurring_agent_ticks_expire_and_restart_rebinds_the_window(tmp_path):
+    path = tmp_path / "scheduler.db"
+    service = SchedulerService(db_path=path, runtime_dir=tmp_path, agent_timeout_seconds=800)
+    await service.start(paused=True)
+    try:
+        for key, trigger, payload in (
+            ("once", TriggerDefinition(TriggerType.ONCE, {"run_at": time.time() + 100}), {}),
+            ("frequent", TriggerDefinition(TriggerType.INTERVAL, {"seconds": 40}), {}),
+            ("bounded", TriggerDefinition(TriggerType.INTERVAL, {"seconds": 900}), {"timeout_seconds": 90}),
+            ("daily", TriggerDefinition(TriggerType.CRON, {"hour": 8}), {}),
+        ):
+            await service.schedule(ScheduleDefinition(
+                schedule_id=key, target_type=ScheduledTargetType.USER_AGENT_TASK, target_key=key,
+                trigger=trigger, target_payload={"prompt": "Check the feed", **payload},
+            ))
+        assert service._scheduler.get_job("daily").misfire_grace_time == 800
+    finally:
+        await service.stop()
+
+    service = SchedulerService(db_path=path, runtime_dir=tmp_path, agent_timeout_seconds=600)
+    await service.start(paused=True)
+    try:
+        for key, expected in (("once", None), ("frequent", 40), ("bounded", 90), ("daily", 600)):
+            job = service._scheduler.get_job(key)
+            assert job.misfire_grace_time == expected
+            assert job.coalesce and job.max_instances == 1
+    finally:
+        await service.stop()

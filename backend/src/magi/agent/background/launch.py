@@ -8,20 +8,28 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, AsyncIterator
+from typing import TYPE_CHECKING, Any, AsyncIterator, Callable
 
+from magi_plugin_sdk.storage_ports.chat import ChatBudgetRepository
+
+from magi.llm.background_budget import attribute_model_work, require_model_capacity
 from magi.control.cancel import CancelToken
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
+from ..budget_root import TaskBudgetRoot
 from ..turn_input import UserTurnInput
 from ..execution.child_preset import ChildRunPreset
-from ..execution.child_result import validate_child_result
+from ..execution.child_result import child_delivery
 from ..execution.checkpoint import AgentRunCheckpoint
 from ..execution.function_calling.run_input import AgentRunRequest
 from ..execution.reasoning import ReasoningPolicy
 from ...skills.allowed_tools_rules import parse_allowed_tools, rules_to_strings
 from ..execution.run_plan_port import BoundRunPlanReader
-from ..execution.task_budget import TaskExecutionBudgetStore, task_execution_budget_scope
+from ..execution.task_budget import (
+    UNATTENDED_TASK_MAX_LLM_CALLS,
+    TaskExecutionBudgetStore,
+    task_execution_budget_scope,
+)
 from .contracts import (
     BackgroundTask,
     BackgroundTaskSpec,
@@ -59,7 +67,7 @@ def build_spec_from_request(
     trigger: "RunTrigger",
     checkpoint: AgentRunCheckpoint,
     timeout_seconds: int | None = None,
-    max_iterations: int = 50,
+    max_iterations: int | None = None,
 ) -> BackgroundTaskSpec:
     """Construct a :class:`BackgroundTaskSpec` from a chat
     :class:`PreparedAgentRunRequest`.
@@ -101,8 +109,8 @@ def build_spec_from_request(
         trigger_source=BackgroundTaskTriggerSource.from_trigger(trigger),
         trigger=trigger,
         timeout_seconds=timeout_seconds,
-        max_iterations=max_iterations,
-        task_budget_root_turn_id=turn_id,
+        max_iterations=checkpoint.step_limit if max_iterations is None else min(max_iterations, checkpoint.step_limit),
+        budget_root=TaskBudgetRoot("chat", turn_id),
         agent_run_checkpoint=checkpoint.to_dict(),
         before_dispatch=check,
         origin_owner_ref=(
@@ -132,7 +140,7 @@ class BackgroundLaunchService:
         checkpoint: AgentRunCheckpoint,
         cancel_token: CancelToken,
         timeout_seconds: int | None = None,
-        max_iterations: int = 50,
+        max_iterations: int | None = None,
     ) -> BackgroundTask:
         spec = build_spec_from_request(
             request,
@@ -147,8 +155,9 @@ class BackgroundLaunchService:
 def build_background_run_fn(
     *,
     function_calling_orchestrator: Any,
-    chat_task_budget_store: TaskExecutionBudgetStore | None = None,
+    chat_task_budget_store: ChatBudgetRepository | None = None,
     background_task_budget_store: TaskExecutionBudgetStore | None = None,
+    batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None = None,
     run_plan_store: Any,
     execution_agent_id_prefix: str = "background",
     intent_label: str = "background",
@@ -177,10 +186,18 @@ def build_background_run_fn(
             if spec.agent_run_checkpoint is not None
             else None
         )
+        if checkpoint is not None:
+            checkpoint.verify_origin(
+                spec.user_id, spec.session_id, spec.origin_turn_id,
+                authorized=spec.before_dispatch is not None,
+            )
+        if spec.unattended_origin:
+            await require_model_capacity(attribute_model_work(None))
         async with _background_task_budget_scope(
             task=task,
             chat_store=chat_task_budget_store,
             background_store=background_task_budget_store,
+            batch_budget_provider=batch_budget_provider,
         ):
             outcome = await function_calling_orchestrator.run(
                 AgentRunRequest.headless(
@@ -230,22 +247,25 @@ def build_background_run_fn(
                 )
             )
         summary = (outcome.content or "").strip()
+        receipt = outcome.receipt()
         if outcome.status in {"cancelled", "retracted"}:
+            task.retain_interrupted_counts(receipt)
             raise asyncio.CancelledError
-        if outcome.status != "completed":
+        is_child = spec.execution_preset.startswith("child_")
+        if not (outcome.succeeded or outcome.partially_delivered):
             return BackgroundTaskRunResult(
                 status=BackgroundTaskStatus.FAILED,
-                error=outcome.failure_reason or outcome.status,
-                summary=summary or None,
-                result_payload={"status": outcome.status, "iterations": outcome.iterations},
+                error=outcome.rejection_reason,
+                summary=None if is_child else summary or None,
+                result_payload=receipt,
             )
-        if spec.execution_preset and spec.execution_preset.startswith("child_"):
+        if is_child:
             preset = ChildRunPreset(spec.execution_preset.removeprefix("child_"))
             try:
-                child = validate_child_result(preset, summary)
+                child = child_delivery(preset, outcome)
             except ValueError:
                 return BackgroundTaskRunResult(
-                    status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT",
+                    status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT", result_payload=receipt,
                 )
             return BackgroundTaskRunResult(
                 status={
@@ -255,9 +275,10 @@ def build_background_run_fn(
                 }[child.result_status],
                 error=child.failure_reason if child.result_status == "failed" else None,
                 summary=child.summary,
-                result_payload=child.to_dict(),
+                result_payload={**child.to_dict(), **receipt},
             )
         return BackgroundTaskRunResult(
+            status=BackgroundTaskStatus.SUCCEEDED if outcome.succeeded else BackgroundTaskStatus.PARTIAL,
             summary=summary,
             result_payload=outcome.to_dict(),
         )
@@ -275,22 +296,33 @@ def _background_run_control(cancel_token: CancelToken):
 async def _background_task_budget_scope(
     *,
     task: BackgroundTask,
-    chat_store: TaskExecutionBudgetStore | None,
+    chat_store: ChatBudgetRepository | None,
     background_store: TaskExecutionBudgetStore | None,
+    batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None,
 ) -> AsyncIterator[None]:
-    root_turn_id = str(task.spec.task_budget_root_turn_id or "").strip()
-    if root_turn_id:
+    root = task.spec.budget_root
+    store: TaskExecutionBudgetStore | None
+    if task.spec.execution_preset == "batch":
+        if root is not None or batch_budget_provider is None:
+            raise PermissionError("Batch execution requires its own manifest budget")
+        root = TaskBudgetRoot("background", task.task_id)
+        store = batch_budget_provider(task)
+    elif root is not None and root.kind == "chat":
         if chat_store is None:
             raise RuntimeError("Chat task budget store is unavailable for background continuation")
-        async with task_execution_budget_scope(root_turn_id=root_turn_id, store=chat_store):
-            yield
-        return
-    if background_store is None:
-        async with task_execution_budget_scope():
-            yield
-        return
+        if task.spec.agent_run_checkpoint is not None and not await chat_store.claim_task_continuation(
+            root_turn_id=root.key, session_id=task.spec.session_id,
+            user_id=task.spec.user_id, run_id=task.spec.run_id,
+        ):
+            raise PermissionError("Chat continuation is unavailable or already consumed")
+        store = chat_store
+    else:
+        store = background_store
+        if root is not None and store is None:
+            raise RuntimeError("Parent background task budget store is unavailable")
+        if root is None and store is not None:
+            root = TaskBudgetRoot("background", task.task_id)
     async with task_execution_budget_scope(
-        root_turn_id=task.task_id,
-        store=background_store,
+        root=root, store=store, max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
     ):
         yield

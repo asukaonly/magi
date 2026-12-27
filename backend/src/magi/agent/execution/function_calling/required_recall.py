@@ -27,8 +27,8 @@ from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .step_tool_batch import FunctionCallingToolBatchExecutor
 from .types import ToolCall, ToolCallResult
 
-# An early transient failure gets one more attempt within the same wall clock
-# deadline. A task that consumed the entire budget must not start another read.
+# The entire authorized lookup shares one deadline. Only the retained read
+# owner can repeat an early timeout without repeating a source request.
 _LOOKUP_BUDGET_SECONDS = 8.0
 _TRANSIENT = {"TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE"}
 _DENIED = {"ACCESS_DENIED", "AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
@@ -57,14 +57,28 @@ def _timeout(result: ToolCallResult) -> bool:
     )
 
 
-def _failure(result: ToolCallResult) -> str:
+def _lookup_problem(result: ToolCallResult) -> str | None:
+    recall = _recall(result)
+    coverage = recall.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("reason") == "memory_changed":
+        return "changed"
     if _timeout(result):
-        return _message("timeout")
+        return "timeout"
     if result.error_code in _DENIED:
-        return _message("denied")
+        return "denied"
     if result.error_code in _UNAVAILABLE:
-        return _message("unavailable")
-    return _message("failed")
+        return "unavailable"
+    if result.error_code in _TRANSIENT or result.error_code == "EXECUTION_ERROR":
+        return "failed"
+    if recall.get("status") in {"failed", "error", "invalidated"}:
+        return "failed"
+    return None
+
+
+def _blocked_lookup(iteration: int, problem: str) -> FunctionCallingStepOutcome:
+    return FunctionCallingStepOutcome(
+        status="blocked", iteration=iteration, content=_message(problem), failure_reason=f"lookup_{problem}",
+    )
 
 
 async def _replace_stream(text: str) -> None:
@@ -100,7 +114,7 @@ async def failed_lookup_step(
         return step
     if state.tool_evidence[-1].tool_name != "memory_query":
         return step
-    failure = ""
+    failure = None
     supported = False
     for item in state.tool_evidence:
         if item.tool_name in {"find-relevant-tools", "current_time", "environment_query"}:
@@ -114,10 +128,11 @@ async def failed_lookup_step(
         )
         recall = _recall(result)
         coverage = recall.get("coverage")
-        if isinstance(coverage, dict) and coverage.get("reason") == "memory_changed":
-            failure, supported = _message("changed"), False
-        elif _timeout(result) or item.error_code in _DENIED | _UNAVAILABLE | _TRANSIENT | {"EXECUTION_ERROR"}:
-            failure = _failure(result)
+        problem = _lookup_problem(result)
+        if problem == "changed":
+            failure, supported = problem, False
+        elif problem:
+            failure = problem
         elif recall.get("findings") or recall.get("structured_results"):
             supported = True
         elif isinstance(coverage, dict) and coverage.get("can_claim_total") is True:
@@ -125,8 +140,9 @@ async def failed_lookup_step(
     if supported or not failure:
         return step
     state.message_payload.clear()
-    await _replace_stream(failure)
-    return FunctionCallingStepOutcome(status="completed", iteration=step.iteration, content=failure)
+    blocked = _blocked_lookup(step.iteration, failure)
+    await _replace_stream(blocked.content)
+    return blocked
 
 
 def _quote(finding: dict[str, Any]) -> str:
@@ -188,21 +204,13 @@ def _present_fact(
 
 def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState, *, query: str) -> str:
     recall = _recall(result)
-    if not recall:
-        return _failure(result)
     coverage = recall.get("coverage")
     coverage = coverage if isinstance(coverage, dict) else {}
     reason = coverage.get("reason")
     archive = coverage.get("archive_coverage")
     incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale", "skipped"}
-    if _timeout(result):
-        return _message("timeout")
-    if reason == "memory_changed":
-        return _message("changed")
     if recall.get("status") in {"conflicted", "ambiguous"}:
         return _message("ambiguous")
-    if recall.get("status") in {"failed", "error", "invalidated"}:
-        return _message("failed")
     findings = recall.get("findings")
     if not isinstance(findings, list):
         return _message("failed")
@@ -336,46 +344,45 @@ async def execute_required_recall(
         and request.session_id == request.turn.session_id
         and ("memory_query" in state.selected_tool_names or unsupported)
     ):
-        return complete(_message("unavailable"))
+        return _blocked_lookup(state.iteration, "unavailable")
     metadata = resolve_tool_capability_metadata(host.tool_registry, "memory_query")
     if metadata.effect_class != ToolEffectClass.READ_ONLY:
-        return complete(_message("unavailable"))
+        return _blocked_lookup(state.iteration, "unavailable")
 
     deadline = time.monotonic() + _LOOKUP_BUDGET_SECONDS
-    for attempt in range(2):
-        if await control.abort_token.is_cancelled():
-            return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
-        call = ToolCall(uuid4().hex, "memory_query", {"query": query, "retrieval_policy": "memory_only"})
-        if state.journal:
-            await state.journal.append(
-                AgentRunEventType.TOOL_CALL_REQUESTED,
-                step_index=state.iteration,
-                payload={"origin": "explicit_lookup", "tool_calls": [
-                    {"id": call.id, "name": call.name, "arguments": {"retrieval_policy": "memory_only"}},
-                ]},
-            )
-        started = time.monotonic()
-        if started >= deadline:
-            return complete(_message("timeout"))
-        result = await _attempt(host, state, request, control, call, deadline - started)
-        finished = time.monotonic()
-        if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
-            return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
-        if finished >= deadline:
-            result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
-        evidence = ToolExecutionEvidence(
-            tool_name=call.name, tool_call_id=call.id, success=result.success,
-            effect_class=metadata.effect_class.value, replay_policy=metadata.replay_policy.value,
-            error_code=result.error_code, result={"status": _recall(result).get("status")},
+    if await control.abort_token.is_cancelled():
+        return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
+    call = ToolCall(uuid4().hex, "memory_query", {"query": query, "retrieval_policy": "memory_only"})
+    if state.journal:
+        await state.journal.append(
+            AgentRunEventType.TOOL_CALL_REQUESTED,
+            step_index=state.iteration,
+            payload={"origin": "explicit_lookup", "tool_calls": [
+                {"id": call.id, "name": call.name, "arguments": {"retrieval_policy": "memory_only"}},
+            ]},
         )
-        state.tool_evidence.append(evidence)
-        if state.journal:
-            await state.journal.append(
-                AgentRunEventType.TOOL_RESULT, step_index=state.iteration,
-                payload={**evidence.to_ref().to_dict(), "origin": "explicit_lookup",
-                         "elapsed_ms": round((finished - started) * 1000), "attempt": attempt + 1},
-            )
-        transient = result.error_code in _TRANSIENT or _timeout(result)
-        if not transient or _recall(result).get("findings") or finished >= deadline:
-            break
+    started = time.monotonic()
+    if started >= deadline:
+        return _blocked_lookup(state.iteration, "timeout")
+    result = await _attempt(host, state, request, control, call, deadline - started)
+    finished = time.monotonic()
+    if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
+        return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
+    if finished >= deadline:
+        result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
+    evidence = ToolExecutionEvidence(
+        tool_name=call.name, tool_call_id=call.id, success=result.success,
+        effect_class=metadata.effect_class.value, replay_policy=metadata.replay_policy.value,
+        error_code=result.error_code, result={"status": _recall(result).get("status")},
+    )
+    state.tool_evidence.append(evidence)
+    if state.journal:
+        await state.journal.append(
+            AgentRunEventType.TOOL_RESULT, step_index=state.iteration,
+            payload={**evidence.to_ref().to_dict(), "origin": "explicit_lookup",
+                     "elapsed_ms": round((finished - started) * 1000)},
+        )
+    problem = _lookup_problem(result)
+    if problem or not _recall(result):
+        return _blocked_lookup(state.iteration, problem or "failed")
     return complete(_present(host, result, state, query=query))

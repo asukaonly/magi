@@ -11,9 +11,66 @@ from ...asset_refs import normalize_asset_ref_payload
 from ..action_claims import unconfirmed_message
 from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
-from ..evidence import ToolExecutionEvidence
+from ..evidence import EffectCounts, ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
-from .types import ToolCallResult
+from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
+from .types import ExecutionOutcome, ToolCallResult
+
+
+def terminal_step_outcome(
+    state: FunctionCallingStepState, step: FunctionCallingStepOutcome,
+) -> ExecutionOutcome:
+    """Expose response payloads only for an accepted final answer."""
+    failures = list(state.tool_failures)
+    if step.status == "completed":
+        usage = state.latest_context_usage
+        return ExecutionOutcome(
+            status="completed", content=step.content, iterations=step.iteration,
+            tool_failures=failures, attachments=list(state.chat_attachments),
+            message_payload=dict(state.message_payload or {}),
+            context_usage=dict(usage) if isinstance(usage, dict) else None,
+        )
+    if step.status == "blocked":
+        return ExecutionOutcome(
+            status="blocked", delivery_status="none", content=step.content,
+            failure_reason=step.failure_reason, iterations=step.iteration, tool_failures=failures,
+        )
+    if step.status == "cancelled":
+        return ExecutionOutcome(
+            status="cancelled", content="", iterations=step.iteration, tool_failures=failures,
+        )
+    return ExecutionOutcome(
+        status="failed", content="", failure_reason=step.failure_reason, error_text=step.error_text,
+        iterations=step.iteration, tool_failures=failures,
+    )
+
+
+def exhausted_task_outcome(
+    *, user_input: str, evidence: list[ToolExecutionEvidence], iteration: int,
+    failures: list[dict[str, Any]],
+) -> ExecutionOutcome:
+    """Preserve settled work without sending a prompt or copying a tool payload."""
+    language = get_current_language(default="") or catalog_reply_locale(user_input)
+    effects = EffectCounts.collect(evidence)
+    coverage = action_coverage(user_input, evidence)
+    reads = sum(item.success and item.effect_class == "read_only" for item in evidence)
+    lines: list[str] = []
+    if coverage.verified:
+        lines.append(coverage.partial_message(user_input))
+    elif effects.applied or reads:
+        lines.append(t("chat.delivery.execution_receipt", language=language, reads=reads, effects=effects.applied))
+    if effects.uncertain:
+        lines.append(t("chat.delivery.execution_uncertain", language=language))
+    partial = bool(lines) and not effects.uncertain
+    if lines:
+        lines.insert(0, t("chat.delivery.execution_budget_exhausted", language=language))
+    return ExecutionOutcome(
+        status="completed" if partial else "failed",
+        content="\n".join(lines), iterations=iteration, tool_failures=list(failures),
+        failure_reason=None if partial else "TASK_BUDGET_EXCEEDED",
+        delivery_status="uncertain" if effects.uncertain else "partial" if partial else "none",
+        effects=effects,
+    )
 
 
 def blocked_outcome_message(
@@ -40,7 +97,6 @@ def blocked_outcome_message(
 class FunctionCallingResponseMixin:
     """Build final-answer prompts and aggregate tool result presentation data."""
 
-    _FAILED_ITERATION_REPLAN_LIMIT: int
     _NON_REPLAN_ERROR_CODES: set[str]
     _TERMINAL_TOOL_ERROR_CODES: set[str]
     postprocessor: FunctionCallingPostprocessor
@@ -50,7 +106,7 @@ class FunctionCallingResponseMixin:
         return (
             "Tool recovery rules:\n"
             "- Inspect the tool error before deciding the next step; keep decisions concrete and evidence-led.\n"
-            "- A read-only tool that times out or is rate-limited may be retried once; do not repeat a failed write, "
+            "- Retry a temporary read failure only while recovery is plausible. Do not repeat a failed write, "
             "retryable=false, terminal=true, PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED call unchanged.\n"
             "- Narrow parameters/scope or switch to an alternative tool (e.g. scoped glob + file_read if grep is too broad); "
             "if a local scan is blocked outside the workspace without an explicit path, ask the user or use web-search."
@@ -145,11 +201,8 @@ class FunctionCallingResponseMixin:
         self,
         tool_results: list[ToolCallResult],
         *,
-        consecutive_failed_tool_iterations: int,
         available_tools: list[dict[str, Any]] | None = None,
     ) -> bool:
-        if consecutive_failed_tool_iterations > self._FAILED_ITERATION_REPLAN_LIMIT:
-            return False
         error_codes = {
             str(result.error_code or "").strip()
             for result in tool_results

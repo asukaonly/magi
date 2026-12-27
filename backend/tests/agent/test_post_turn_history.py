@@ -158,8 +158,8 @@ def test_aliases_require_an_earlier_visible_target_and_bounded_json():
 
 
 async def test_withdrawal_while_waiting_for_model_budget_blocks_dispatch(memory, monkeypatch):
+    from magi.llm import background_budget
     from magi.llm.provider_bridge import LLMProviderBridge
-    from magi.llm.provider_bridge import requests
 
     old = await _project(memory, 0)
     await _project(memory, 1)
@@ -179,7 +179,7 @@ async def test_withdrawal_while_waiting_for_model_budget_blocks_dispatch(memory,
         return SimpleNamespace(allowed=True)
 
     guard = SimpleNamespace(check=AsyncMock(side_effect=check))
-    monkeypatch.setattr(requests, "get_background_llm_budget_guard", lambda: guard)
+    monkeypatch.setattr(background_budget, "get_background_llm_budget_guard", lambda: guard)
     batch = (AcceptedL0AttentionTurn("owner", "session", "outcome:accepted", "question 1", "reply 1", 0),)
     assert await analyzer.analyze_interaction_batch(batch, current_attention=[], history=history) is None
     guard.check.assert_awaited_once()

@@ -7,8 +7,12 @@ export interface components {
         BackgroundExecutionCounts: {
             /** Attachments */
             attachments: number;
+            call_usage: components["schemas"]["TaskCallUsage"] | null;
+            effects: components["schemas"]["EffectCounts"] | null;
             /** Iterations */
             iterations: number | null;
+            /** Stop Reason */
+            stop_reason: ("call_limit" | "step_limit" | "safety_limit" | "no_progress") | null;
             /** Tool Failures */
             tool_failures: number;
         };
@@ -17,7 +21,7 @@ export interface components {
             /** Goal */
             goal: string;
             /** Max Iterations */
-            max_iterations: number;
+            max_iterations: number | null;
             /** Origin Turn Id */
             origin_turn_id: string;
             /** Priority */
@@ -86,7 +90,7 @@ export interface components {
             /** Created At */
             created_at: number;
             /** Error */
-            error: ("timeout" | "backend_restart" | "uncertain" | "failed") | null;
+            error: ("timeout" | "backend_restart" | "uncertain" | "failed" | "daily_limit" | "usage_unknown") | null;
             execution: components["schemas"]["BackgroundExecutionCounts"] | null;
             /** Finished At */
             finished_at: number | null;
@@ -339,6 +343,27 @@ export interface components {
             files_changed: number;
         };
         /**
+         * EffectCounts
+         * @description Ledger observations, distinct from both task fulfillment and read success.
+         */
+        EffectCounts: {
+            /**
+             * Applied
+             * @default 0
+             */
+            applied: number;
+            /**
+             * Failed No Effect
+             * @default 0
+             */
+            failed_no_effect: number;
+            /**
+             * Uncertain
+             * @default 0
+             */
+            uncertain: number;
+        };
+        /**
          * HistoryPageResponse
          * @description One chronological transcript page from a revision-bound snapshot.
          */
@@ -396,6 +421,16 @@ export interface components {
             sessions: components["schemas"]["ChatSessionSummary"][];
             /** User Id */
             user_id: string;
+        };
+        /**
+         * TaskCallUsage
+         * @description Last observed shared charges, including reservations by concurrent branches.
+         */
+        TaskCallUsage: {
+            /** Charged */
+            charged: number;
+            /** Limit */
+            limit: number;
         };
     };
     responses: never;

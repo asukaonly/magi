@@ -9,6 +9,7 @@ from ....core.logger import get_logger
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import stable_hash
+from ..tool_progress import BatchProgress
 from ..evidence import ToolExecutionEvidence
 from ..tool_effects import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
@@ -48,6 +49,22 @@ class FunctionCallingToolBatchJournal:
 
     def __init__(self, driver: Any) -> None:
         self._driver = driver
+
+    @staticmethod
+    async def record_progress(state: FunctionCallingStepState, *, iteration: int, progress: BatchProgress) -> None:
+        if state.journal is not None:
+            await state.journal.append(
+                AgentRunEventType.TOOL_PROGRESS,
+                step_index=iteration,
+                payload={
+                    "instruction_version": state.instruction_version,
+                    "observations": progress.observations,
+                    "novel": progress.novel,
+                    "unchanged": progress.unchanged,
+                    "waiting": progress.waiting,
+                    "response": progress.response,
+                },
+            )
 
     async def record_request(
         self,
@@ -136,6 +153,7 @@ class FunctionCallingToolBatchJournal:
         evidence = ToolExecutionEvidence(
             tool_name=record.tool_call.name,
             success=(result.effect_state is ToolEffectState.SUCCEEDED) if stopped else result.success,
+            effect_state=result.effect_state,
             effect_class=metadata.effect_class.value,
             replay_policy=metadata.replay_policy.value,
             error_code=(

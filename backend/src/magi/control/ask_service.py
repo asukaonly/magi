@@ -14,6 +14,7 @@ from .common import InteractionClosedError
 from .common import events as control_events
 from . import provider as control_provider
 from .session_store import ControlSessionClearedError
+from ..core.async_cleanup import finish_cleanup
 from ..core.deadline import remaining_seconds
 from ..core.logger import get_logger
 
@@ -47,7 +48,7 @@ class ControlAskOutcome:
     timed_out: bool
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True)
 class _AskState:
     sid: str
     is_background: bool
@@ -58,6 +59,7 @@ class _AskState:
     session_generation: int
     broker_generation: int
     deadline: float | None
+    parked: bool = False
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,21 @@ class ControlAskService:
                 "A choice-only question requires at least one non-empty option"
             )
         state = self._ask_state(request)
+        try:
+            outcome = await self._ask_until_deadline(request, state)
+        finally:
+            # A timely answer remains valid while waiting for execution capacity.
+            # The enclosing attempt deadline and grant still govern readmission.
+            if state.parked:
+                resumed = await state.manager.resume_from_wait(state.bg_task_id, request_id=state.request_id)
+                if not resumed:
+                    raise asyncio.CancelledError
+        if state.is_background and outcome.answered:
+            async with self._store.user_content_operation(expected_generation=state.session_generation):
+                await self._publish_background_resumed(request=request, request_id=state.request_id)
+        return outcome
+
+    async def _ask_until_deadline(self, request: ControlAskRequest, state: _AskState) -> ControlAskOutcome:
         wait_tasks = self._start_wait_tasks(request, state)
 
         try:
@@ -129,7 +146,6 @@ class ControlAskService:
                 with suppress(ControlSessionClearedError):
                     await close(
                         request=request, ask=ask, is_background=state.is_background,
-                        bg_task_id=state.bg_task_id, manager=state.manager,
                     )
             if isinstance(exc, ControlSessionClearedError):
                 raise InteractionClosedError(state.request_id, kind="ask", reason="user_content_cleared") from exc
@@ -166,8 +182,7 @@ class ControlAskService:
                 request=request,
                 ask=ask,
                 is_background=state.is_background,
-                bg_task_id=state.bg_task_id,
-                manager=state.manager,
+                state=state,
                 timeout_value=state.timeout_value,
             )
         wait_result = await self._wait_for_answer_or_cancel(
@@ -197,7 +212,7 @@ class ControlAskService:
             bg_task_id=bg_task_id,
             manager=request.background_port if bg_task_id is not None else None,
             timeout_value=timeout_value,
-            deadline=time.time()+timeout_value if timeout_value is not None else None,
+            deadline=time.time() + timeout_value if timeout_value is not None else None,
             request_id=uuid.uuid4().hex,
             session_generation=self._store.user_content_generation(),
             broker_generation=self._broker.user_content_generation(),
@@ -274,8 +289,6 @@ class ControlAskService:
                 request=request,
                 ask=ask,
                 is_background=state.is_background,
-                bg_task_id=state.bg_task_id,
-                manager=state.manager,
             )
             return _AskWaitResult(cancelled=True)
 
@@ -322,25 +335,20 @@ class ControlAskService:
                 answer=answer_text,
                 resolution="user",
             )
-            if closed_ask is not None:
-                await self._publish_answered(
-                    request=request,
-                    ask=closed_ask,
-                    answer_text=answer_text,
-                    is_background=state.is_background,
-                )
-        await self._resume_background(bg_task_id=state.bg_task_id, manager=state.manager)
+            if closed_ask is None:
+                return _cancelled_outcome()
+            await self._publish_answered(
+                request=request,
+                ask=closed_ask,
+                answer_text=answer_text,
+                is_background=state.is_background,
+            )
         logger.info(
             "ask_user_question.answered",
             session_id=state.sid,
             request_id=ask.request_id,
             length=len(answer_text),
         )
-        if state.is_background:
-            await self._publish_background_resumed(
-                request=request,
-                request_id=ask.request_id,
-            )
         return ControlAskOutcome(
             answered=True,
             answer=answer_text,
@@ -393,8 +401,7 @@ class ControlAskService:
         request: ControlAskRequest,
         ask: Any,
         is_background: bool,
-        bg_task_id: str | None,
-        manager: Any,
+        state: _AskState,
         timeout_value: float | None,
     ) -> None:
         try:
@@ -413,16 +420,10 @@ class ControlAskService:
             session_id=request.session_id,
             request_id=ask.request_id,
             background=is_background,
-            bg_task_id=bg_task_id,
+            bg_task_id=state.bg_task_id,
         )
-        if bg_task_id is not None and manager is not None:
-            try:
-                await manager.suspend_waiting_user(bg_task_id, reason="awaiting_user_answer")
-            except Exception:  # pragma: no cover - defensive
-                logger.debug(
-                    "ask_user_question.manager_suspend_failed",
-                    exc_info=True,
-                )
+        if state.bg_task_id is not None and state.manager is not None:
+            await finish_cleanup(self._park_attempt(state))
         try:
             await control_events.publish_control_event(
                 "control.ask.requested",
@@ -461,8 +462,6 @@ class ControlAskService:
         request: ControlAskRequest,
         ask: Any,
         is_background: bool,
-        bg_task_id: str | None,
-        manager: Any,
     ) -> None:
         async with self._store.user_content_operation(
             expected_generation=ask.clear_generation
@@ -488,7 +487,6 @@ class ControlAskService:
                         "ask_user_question.persist_cancelled_failed",
                         exc_info=True,
                     )
-        await self._resume_background(bg_task_id=bg_task_id, manager=manager)
         logger.info(
             "ask_user_question.cancelled",
             session_id=request.session_id,
@@ -502,8 +500,6 @@ class ControlAskService:
         request: ControlAskRequest,
         ask: Any,
         is_background: bool,
-        bg_task_id: str | None,
-        manager: Any,
     ) -> None:
         async with self._store.user_content_operation(
             expected_generation=ask.clear_generation
@@ -529,19 +525,14 @@ class ControlAskService:
                         "ask_user_question.persist_timeout_failed",
                         exc_info=True,
                     )
-        await self._resume_background(bg_task_id=bg_task_id, manager=manager)
 
     @staticmethod
-    async def _resume_background(*, bg_task_id: str | None, manager: Any) -> None:
-        if bg_task_id is None or manager is None:
-            return
-        try:
-            await manager.resume_from_wait(bg_task_id)
-        except Exception:  # pragma: no cover - defensive
-            logger.debug(
-                "ask_user_question.manager_resume_failed",
-                exc_info=True,
-            )
+    async def _park_attempt(state: _AskState) -> None:
+        state.parked = await state.manager.suspend_waiting_user(
+            state.bg_task_id, request_id=state.request_id, reason="awaiting_user_answer",
+        )
+        if not state.parked:
+            raise asyncio.CancelledError
 
     @staticmethod
     async def _cancel_wait_tasks(wait_tasks: _AskWaitTasks) -> None:

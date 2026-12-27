@@ -27,6 +27,8 @@ import structlog
 
 from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.deadline import Deadline
+from magi.llm.background_budget import unattended_model_scope
+from magi.core.model_priority import model_priority_scope
 from ..execution.failures import execution_failure_code
 from .contracts import (
     BackgroundTask,
@@ -122,7 +124,8 @@ class BackgroundTaskExecutor:
             seconds = task.spec.timeout_seconds
             if seconds is None:
                 seconds = self._default_timeout_seconds
-            result = await Deadline.after(seconds, source="background_attempt").run(run)
+            with model_priority_scope(task.spec.model_priority), unattended_model_scope(task.spec.unattended_origin):
+                result = await Deadline.after(seconds, source="background_attempt").run(run)
         except asyncio.CancelledError:
             await self._transition_to_cancelled(
                 task, reason=cancel_token.reason or "cancelled"
@@ -154,6 +157,7 @@ class BackgroundTaskExecutor:
             # concurrently (e.g. checked between the last probe and
             # return). Treat the attempt as cancelled so the UI reflects
             # user intent.
+            task.retain_interrupted_counts(result.result_payload)
             await self._transition_to_cancelled(
                 task, reason=cancel_token.reason or "cancelled"
             )

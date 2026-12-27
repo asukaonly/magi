@@ -467,7 +467,7 @@ async def test_call_temporal_model_parses_json_from_llm_target(monkeypatch: pyte
 async def test_period_and_timeout_override_reach_both_model_requests(
     monkeypatch, category, default_timeout, disable_thinking, override
 ):
-    from magi.llm import LLMRequestPriority
+    from magi.core.model_priority import LLMRequestPriority
 
     service = TemporalSummaryLLMService(
         hour_llm_enabled=(category == "hour"),

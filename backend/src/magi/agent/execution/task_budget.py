@@ -6,10 +6,17 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Iterator, Protocol
+from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
-DEFAULT_TASK_MAX_LLM_CALLS = 30
+from magi.core.deadline import current_deadline
+from magi.core.model_priority import effective_model_priority
+
+from ..budget_root import TaskBudgetRoot
+
+
+DEFAULT_TASK_MAX_LLM_CALLS = 60
+UNATTENDED_TASK_MAX_LLM_CALLS = 30
 DEFAULT_TASK_MAX_WORKER_LAUNCHES = 8
 
 
@@ -64,6 +71,23 @@ class TaskExecutionBudgetStore(Protocol):
     ) -> tuple[int, int, int, int] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class TaskCallUsage:
+    """Last observed shared charges, including reservations by concurrent branches."""
+
+    charged: int
+    limit: int
+
+    @classmethod
+    def from_payload(cls, payload: object) -> TaskCallUsage | None:
+        if not isinstance(payload, dict):
+            return None
+        charged, limit = payload.get("charged"), payload.get("limit")
+        if type(charged) is not int or type(limit) is not int or not 0 <= charged <= limit or limit < 1:
+            return None
+        return cls(charged, limit)
+
+
 @dataclass(slots=True)
 class TaskExecutionBudget:
     """Counters shared by every branch and admission of one root task."""
@@ -72,18 +96,18 @@ class TaskExecutionBudget:
     max_worker_launches: int = DEFAULT_TASK_MAX_WORKER_LAUNCHES
     llm_calls: int = 0
     worker_launches: int = 0
-    root_turn_id: str | None = None
+    root: TaskBudgetRoot | None = None
     store: TaskExecutionBudgetStore | None = field(default=None, repr=False)
     trace_id: str = field(default_factory=lambda: uuid4().hex, init=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     async def initialize(self) -> None:
         """Create or reload the durable projection when persistence is bound."""
-        if self.store is None or self.root_turn_id is None:
+        if self.store is None or self.root is None:
             return
         async with self._lock:
             state = await self.store.ensure_task_execution_budget(
-                root_turn_id=self.root_turn_id,
+                root_turn_id=self.root.key,
                 max_llm_calls=self.max_llm_calls,
                 max_worker_launches=self.max_worker_launches,
             )
@@ -117,9 +141,9 @@ class TaskExecutionBudget:
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         async with self._lock:
-            if self.store is not None and self.root_turn_id is not None:
+            if self.store is not None and self.root is not None:
                 state = await self.store.release_task_execution_budget(
-                    root_turn_id=self.root_turn_id, resource=resource, count=count,
+                    root_turn_id=self.root.key, resource=resource, count=count,
                 )
                 if state is not None:
                     self._apply_state(state)
@@ -140,9 +164,9 @@ class TaskExecutionBudget:
         if count < 1:
             raise ValueError("Task budget reservations must be positive")
         async with self._lock:
-            if self.store is not None and self.root_turn_id is not None:
+            if self.store is not None and self.root is not None:
                 reservation = await self.store.reserve_task_execution_budget(
-                    root_turn_id=self.root_turn_id,
+                    root_turn_id=self.root.key,
                     resource=resource,
                     count=count,
                     max_llm_calls=self.max_llm_calls,
@@ -204,29 +228,39 @@ def current_task_budget() -> TaskExecutionBudget | None:
     return _CURRENT_TASK_BUDGET.get()
 
 
+def task_step_limit(requested: int | None = None) -> int:
+    """Fence a broken loop even if it stops charging the root for decisions.
+
+    Allow one additional control-only transition per possible model call.
+    A smaller explicit branch limit is cumulative across admissions.
+    """
+    budget = current_task_budget()
+    safety_limit = 2 * (budget.max_llm_calls if budget else DEFAULT_TASK_MAX_LLM_CALLS)
+    if requested is None:
+        return safety_limit
+    if type(requested) is not int or requested < 1:
+        raise ValueError("The iteration limit must be a positive integer")
+    return min(requested, safety_limit)
+
+
 @asynccontextmanager
 async def task_execution_budget_scope(
     *,
     max_llm_calls: int = DEFAULT_TASK_MAX_LLM_CALLS,
     max_worker_launches: int = DEFAULT_TASK_MAX_WORKER_LAUNCHES,
-    root_turn_id: str | None = None,
+    root: TaskBudgetRoot | None = None,
     store: TaskExecutionBudgetStore | None = None,
 ) -> AsyncIterator[TaskExecutionBudget]:
     """Create or rehydrate a root budget and add an isolated reservation frame."""
-    normalized_root_turn_id = str(root_turn_id or "").strip() or None
-    if (normalized_root_turn_id is None) != (store is None):
-        raise ValueError("Persistent task budgets require both root_turn_id and store")
+    if (root is None) != (store is None):
+        raise ValueError("Persistent task budgets require both a root and its store")
     existing = current_task_budget()
-    if (
-        existing is not None
-        and normalized_root_turn_id is not None
-        and existing.root_turn_id != normalized_root_turn_id
-    ):
-        raise RuntimeError("Cannot bind two root turns to one execution context")
+    if existing is not None and root is not None and existing.root != root:
+        raise RuntimeError("Cannot bind two budget roots to one execution context")
     budget = existing or TaskExecutionBudget(
         max_llm_calls=max_llm_calls,
         max_worker_launches=max_worker_launches,
-        root_turn_id=normalized_root_turn_id,
+        root=root,
         store=store,
     )
     if existing is None:
@@ -339,8 +373,12 @@ def task_budget_snapshot() -> dict[str, int | str]:
         return {}
     frames = _TASK_LLM_RESERVATION_FRAMES.get()
     index = _find_owned_frame(frames, asyncio.current_task())
+    deadline = current_deadline()
     return {
-        "root_id": budget.root_turn_id or budget.trace_id,
+        "model_priority": effective_model_priority().name.lower(),
+        **({"deadline_source": deadline.source, "remaining_ms": deadline.remaining_ms()} if deadline else {}),
+        "root_kind": budget.root.kind if budget.root else "local",
+        "root_id": budget.root.key if budget.root else budget.trace_id,
         "root_call_limit": budget.max_llm_calls,
         "root_charged": budget.llm_calls,
         "branch_reserved": frames[index].prepaid_calls if index is not None else 0,
@@ -413,6 +451,25 @@ async def _release_prepaid_frame(
     return 0
 
 
+@asynccontextmanager
+async def worker_launch_reservation(count: int) -> AsyncIterator[Callable[[], None]]:
+    """Reserve a group and refund only until its durable commit starts."""
+    budget = current_task_budget()
+    if budget is not None:
+        await budget.reserve_worker_launches(count)
+    committing = False
+
+    def begin_commit() -> None:
+        nonlocal committing
+        committing = True
+
+    try:
+        yield begin_commit
+    finally:
+        if budget is not None and not committing:
+            await budget.release_worker_launches(count)
+
+
 async def reserve_task_worker_launches(count: int = 1) -> None:
     """Reserve worker starts atomically when a task budget is active."""
     budget = current_task_budget()
@@ -422,6 +479,7 @@ async def reserve_task_worker_launches(count: int = 1) -> None:
 
 __all__ = [
     "DEFAULT_TASK_MAX_LLM_CALLS",
+    "UNATTENDED_TASK_MAX_LLM_CALLS",
     "DEFAULT_TASK_MAX_WORKER_LAUNCHES",
     "TaskBudgetExceeded",
     "TaskExecutionBudget",
@@ -434,5 +492,7 @@ __all__ = [
     "reserve_task_llm_calls",
     "reserve_task_worker_launches",
     "task_budget_snapshot",
+    "task_step_limit",
     "task_execution_budget_scope",
+    "worker_launch_reservation",
 ]

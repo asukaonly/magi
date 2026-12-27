@@ -12,6 +12,8 @@ from typing import TypeVar
 
 _T = TypeVar("_T")
 
+DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS = 1800
+
 
 @dataclass(frozen=True, slots=True)
 class Deadline:
@@ -35,6 +37,10 @@ class Deadline:
         if seconds <= 0:
             raise asyncio.TimeoutError(f"{self.source} deadline expired")
         return seconds
+
+    def remaining_ms(self) -> int:
+        """Return a nonnegative diagnostic even during expiry cleanup."""
+        return max(0, int((self.expires_at - time.monotonic()) * 1000))
 
     async def run(self, operation: Callable[[], Awaitable[_T]]) -> _T:
         """Prevent late work, including a nominal success after cancellation was suppressed."""

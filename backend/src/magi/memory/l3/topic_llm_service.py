@@ -9,7 +9,8 @@ import time
 from typing import Any
 
 from ...i18n import llm_language_label
-from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioLLMPool
+from ...core.model_priority import LLMRequestPriority
+from ...llm import LLMProviderBridge, LLMScenario, ScenarioLLMPool
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..model_egress import MemoryModelEgress
 from .model_recipient import SummaryModelRecipient

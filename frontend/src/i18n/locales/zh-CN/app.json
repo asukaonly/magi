@@ -281,6 +281,10 @@
       "finalOutput": "最终输出",
       "executionResult": "执行情况",
       "iterations": "执行轮次",
+      "callUsage": "已用模型调用额度",
+      "applied": "已生效操作",
+      "noEffect": "确认未生效",
+      "uncertain": "待核对操作",
       "toolFailures": "工具失败次数",
       "attachments": "附件数",
       "progress": "进度",
@@ -288,7 +292,15 @@
       "cancelReason": "取消原因",
       "events": "事件日志"
     },
+    "stops": {
+      "call_limit": "已用完本任务的模型调用额度。",
+      "step_limit": "已达到为这项任务指定的步数。",
+      "safety_limit": "执行循环触发安全上限，已停止。",
+      "no_progress": "重复调用没有获得新信息，已停止。"
+    },
     "problems": {
+      "daily_limit": "已达到今日后台模型用量上限。",
+      "usage_unknown": "暂时无法确认今日后台模型用量，已暂停自动调用。",
       "timeout": "任务超时。请先核对已执行的操作，再决定是否重试。",
       "backend_restart": "服务在保存任务结果前重启了。",
       "uncertain": "操作结果尚未确认。请先在目标位置核对，避免重复执行。",
@@ -1582,6 +1594,10 @@
         "completedBody": "计划已经执行完成，最终回复会显示在对话里。",
         "failedTitle": "执行失败",
         "failedBody": "本次执行因为部分步骤失败而提前结束。",
+        "partialTitle": "部分完成",
+        "partialBody": "部分工作已完成，其余项目尚待处理。",
+        "uncertainTitle": "结果待核对",
+        "uncertainBody": "暂时无法确认操作是否生效。",
         "blockedTitle": "执行受阻",
         "blockedBody": "本次执行受当前运行约束影响，无法继续。",
         "interruptedTitle": "执行已中断",
@@ -1591,6 +1607,8 @@
         "footerCancelled": "这次已取消的运行不会再生成新的最终回复。",
         "footerCompleted": "本次执行结果已经写入对话，也可以在调用链路里查看完整过程。",
         "footerFailed": "可以打开调用链路查看失败步骤和对应的错误详情。",
+        "footerPartial": "继续前请先核对已完成的部分。",
+        "footerUncertain": "请先核对实际结果，避免重复操作。",
         "footerBlocked": "可以打开调用链路查看阻止本次执行继续的原因。",
         "footerInterrupted": "这次已中断的运行不会再单独生成最终回复。",
         "footerMerged": "后续结果会由接收本轮内容的当前执行返回。"
@@ -1612,6 +1630,8 @@
           "completed": "{{completed}}/{{total}} 步已完成。",
           "failedStep": "执行在第 {{current}}/{{total}} 步附近中断。",
           "failedFallback": "执行在 {{completed}} 个完成步骤和 {{failed}} 个失败步骤后中断。",
+          "partial": "已完成 {{completed}}/{{total}} 步，其余步骤尚未完成。",
+          "uncertain": "已完成 {{completed}}/{{total}} 步，仍有操作需要核对。",
           "blocked": "执行在完成 {{completed}}/{{total}} 步后受阻。",
           "interrupted": "执行在完成 {{completed}}/{{total}} 步后中断。",
           "merged": "本轮在完成 {{completed}}/{{total}} 步后并入当前执行。"
@@ -1647,7 +1667,9 @@
       "statusRunning": "running",
       "statusCompleted": "completed",
       "statusError": "error",
-      "statusBlocked": "blocked",
+      "statusPartial": "部分完成",
+      "statusUncertain": "结果待核对",
+      "statusBlocked": "受阻",
       "statusSuspended": "suspended",
       "statusCancelled": "cancelled",
       "statusInterrupted": "interrupted",
@@ -2973,7 +2995,7 @@
         },
         "background_llm_daily_token_budget": {
           "label": "后台 AI 每日 Token 预算上限",
-          "description": "可选限制后台记忆提炼、周期摘要与反思任务每日消耗的 Token 总量（0 表示不限制）。超额后后台任务会延后到次日继续，永不阻断前台正常对话。"
+          "description": "适用于记忆加工、留意、定时和无人值守任务。达到当日额度或用量无法确认时，暂停新的后台模型调用，批处理需手动恢复。不影响聊天和你主动转到后台的任务。设为 0 关闭限制。"
         },
         "enable_l3_vectorization": {
           "label": "启用语义搜索",

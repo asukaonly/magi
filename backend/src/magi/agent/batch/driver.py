@@ -18,6 +18,7 @@ from typing import Any
 
 from magi_plugin_sdk.run_trigger import RunTrigger
 
+from ...llm.background_budget import BACKGROUND_BUDGET_STOPS
 from ..background import (
     BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskSpec, BackgroundTaskTriggerSource,
 )
@@ -168,6 +169,7 @@ class BatchDriver:
                 elif task.status in BackgroundTaskStatus.terminal():
                     await store.settle_lease(
                         job.job_id, owner, cancelled=task.status is BackgroundTaskStatus.CANCELLED,
+                        deferred=task.status is BackgroundTaskStatus.FAILED and task.error in BACKGROUND_BUDGET_STOPS,
                     )
             if job.status is BatchJobStatus.PAUSED or not self._manager.accepting_work:
                 await self.pause(job.job_id)
@@ -209,6 +211,7 @@ class BatchDriver:
             return
         settled = await store.settle_lease(
             job.job_id, identity.lease_owner, cancelled=task.status is BackgroundTaskStatus.CANCELLED,
+            deferred=task.status is BackgroundTaskStatus.FAILED and task.error in BACKGROUND_BUDGET_STOPS,
         )
         if settled and self._manager.accepting_work:
             await self.kickoff(job.job_id)

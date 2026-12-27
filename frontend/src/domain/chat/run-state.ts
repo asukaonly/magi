@@ -1,5 +1,7 @@
 export const TERMINAL_RUN_STATE_VALUES = [
   'blocked',
+  'partial',
+  'uncertain',
   'cancelled',
   'completed',
   'failed',
@@ -42,6 +44,6 @@ export const isPendingRunState = (state: unknown): boolean => (
 export const isUnsuccessfulAssistantOutcome = (message: ChatTimelineMessage): boolean => {
   if (message.role !== 'assistant' || message.messageKind !== 'assistant_final' || message.streaming) return false;
   const state = normalizeRunState(message.runState?.state) || normalizeRunState(message.traceSummary?.status);
-  return state === 'failed' || state === 'blocked' || state === 'cancelled';
+  return state === 'failed' || state === 'blocked' || state === 'partial' || state === 'uncertain' || state === 'cancelled';
 };
 import type { ChatTimelineMessage } from './state';

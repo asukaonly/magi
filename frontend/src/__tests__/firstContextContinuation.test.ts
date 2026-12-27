@@ -42,7 +42,7 @@ describe("completed reply ownership", () => {
   const reply = { ...assistantReply(2), turnId: "turn" };
 
   it("skips failed, unfinished and unrelated assistant replies", () => {
-    for (const state of ["running", "failed", "cancelled", "blocked", "interrupted"]) {
+    for (const state of ["running", "failed", "cancelled", "blocked", "partial", "uncertain", "interrupted"]) {
       expect(latestAnsweredUserMessage([user, { ...reply, runState: { state } }], false)).toBeNull();
     }
     expect(latestAnsweredUserMessage([user, assistantReply(2)], false)).toBeNull();

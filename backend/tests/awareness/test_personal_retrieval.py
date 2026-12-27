@@ -1,4 +1,5 @@
 """Exercise the unified path with real source registration and acceptance storage."""
+import asyncio
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,6 +12,7 @@ from magi.awareness.source_store import SourceStore
 from magi.awareness.retrieval.service import PersonalRetrievalService
 from magi.awareness.retrieval.policy import assess_coverage
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.plugins.sources import SourceRegistry
 
 
@@ -1004,3 +1006,68 @@ async def test_unrequested_external_source_cannot_be_discovered_or_queried(tmp_p
         response = await service.retrieve(request)
         assert response["recall"]["insufficient_evidence"]
         service.memory.query.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("early_timeouts", [0, 1, 3, 8])
+async def test_retained_retries_are_scoped_to_one_governed_lookup(tmp_path, monkeypatch, early_timeouts):
+    service, registry, connections = setup_service(tmp_path, local_payload())
+    source = make_source(registry, connections)
+    service.memory.query.side_effect = [TimeoutError()] * early_timeouts + [local_payload()]
+    monkeypatch.setattr("magi.awareness.retrieval.service._EARLY_TIMEOUT_DELAYS", (0, 0, 0))
+    use = UseContext.capture(
+        owner_id="owner", sender_ref="owner", persona_id=None, purpose="lookup",
+        visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+    )
+    with bind_use(use):
+        data = await service.retrieve(
+            RetrievalQuery(user_id="owner", query="travel"), retrieval_policy="memory_only",
+        )
+    assert service.memory.query.await_count == min(early_timeouts + 1, 4)
+    requests = [call.args[0] for call in service.memory.query.await_args_list]
+    assert all(request is requests[0] and request.user_id == "owner" for request in requests)
+    assert all(request.fallback_deadline == requests[0].fallback_deadline for request in requests)
+    assert (data["recall"]["coverage"].get("reason") == "local_retrieval_timeout") == (early_timeouts > 3)
+    source.query_source.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["withdrawn", "revoked", "cancelled", "late", "permanent"])
+async def test_early_timeout_recovery_honors_changes_and_deadline(tmp_path, cause):
+    service, _, _ = setup_service(tmp_path, local_payload())
+    stop = asyncio.Event()
+    allowed = True
+
+    async def authorize():
+        return allowed
+
+    async def fail(request):
+        nonlocal allowed
+        if cause == "withdrawn":
+            service.governance.unchanged.return_value = False
+        if cause == "revoked":
+            allowed = False
+        if cause == "cancelled":
+            stop.set()
+        if cause == "permanent":
+            raise PermissionError("Access denied")
+        raise TimeoutError
+
+    service.memory.query.side_effect = fail
+    use = UseContext.capture(
+        owner_id="owner", sender_ref="owner", persona_id=None, purpose="chat",
+        visibility_scope=OWNER_PRIVATE, verify_delivery=authorize,
+    )
+    query = RetrievalQuery(
+        user_id="owner", query="travel", fallback_deadline=time.monotonic() if cause == "late" else None,
+    )
+    with bind_use(use):
+        operation = service.retrieve(query, retrieval_policy="memory_only", cancellation=stop)
+        if cause in {"withdrawn", "late"}:
+            result = await operation
+            expected = "memory_changed" if cause == "withdrawn" else "local_retrieval_timeout"
+            assert result["recall"]["coverage"]["reason"] == expected
+        else:
+            exception = {"revoked": RuntimeError, "cancelled": asyncio.CancelledError, "permanent": PermissionError}[cause]
+            with pytest.raises(exception):
+                await operation
+    service.memory.query.assert_awaited_once()

@@ -264,6 +264,9 @@ device records older than the capture cursor are not checked retrospectively.
 There are at most ten active watches. The existing memory-summarizer model handles condition
 checks and a second review for positive results; usage is billed through the
 existing provider and usage reporting.
+Before each model request leaves the capacity queue, the service checks
+the current watch, expiry, access rules and cited source versions. Pausing,
+removing or changing a watch invalidates a queued check and its review.
 
 A match appears with its evidence and a discussion action. An application-center
 notification links to it, and the watch finishes until the user resumes it.

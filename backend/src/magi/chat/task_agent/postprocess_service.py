@@ -19,7 +19,7 @@ from magi.chat import ChatRepository
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi.chat.rhythm_completion import complete_visible_rhythm_segments
-from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
+from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.events.events import EventTypes
 from magi.events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from magi.runtime_trace import (
@@ -27,7 +27,6 @@ from magi.runtime_trace import (
 )
 from magi.agent.task_agents.common import (
     ExecutionResult,
-    AgentRunExecutionResult,
     IncomingFactKind,
 )
 from magi.agent.task_agents.handlers.contracts import ChatParseOutcome, ChatRuntimeContext
@@ -41,7 +40,7 @@ from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace import ChatPostprocessTraceMixin
 from .postprocess.utils import resolve_started_at_ms
-from .postprocess.terminal import TerminalReply, failure_notice, terminal_reply
+from .postprocess.terminal import TerminalReply, failure_notice, response_state, terminal_reply
 from .session_run_decisions import TurnSupersession
 
 if TYPE_CHECKING:
@@ -455,10 +454,7 @@ class ChatPostProcessService:
         if context.incoming_fact_kind is not IncomingFactKind.USER_MESSAGE:
             return ChatParseOutcome(False, False, False, False)
         ux_plan = result.ux_plan if isinstance(result.ux_plan, dict) else {}
-        execution_status = (
-            result.execution_outcome.get("status")
-            if isinstance(result, AgentRunExecutionResult) else "completed"
-        )
+        execution_status = response_state(result)
         stopped = execution_status in {"cancelled", "retracted"}
         if stopped or await self._session_run_status(context) in {"cancelling", "cancelled"}:
             await self._finalize_session_run(context, stopped=stopped)
@@ -490,7 +486,7 @@ class ChatPostProcessService:
                     raise ValueError("Silent or reaction-only replies cannot discard prepared attachments.")
                 result.response_text = ""
                 result.streamed = False
-        if result.skip_emit:
+        if result.skip_emit and execution_status == "completed":
             await self._complete_turn_without_visible_response(
                 context=context,
                 result=result,

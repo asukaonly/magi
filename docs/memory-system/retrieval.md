@@ -746,6 +746,16 @@ during ordinary recall. Reading the original remains a separate operation.
 
 ### Incomplete searches
 
+Owner chat and explicit lookups share one retry owner for the retained read.
+An early local timeout can reissue the same query at most three times, after
+100, 200 and 400 ms. The read deadline and the earlier fallback cutoff never
+move. Each retry must still pass cancellation, memory generation and live
+audience checks. Failed-attempt dependencies are discarded. No source
+request, empty result, permission failure or whole tool invocation is replayed.
+The explicit lookup also retains its eight-second outer deadline. An exhausted
+lookup reports the search problem and cannot support a fabricated answer or a
+successful assistant memory.
+
 Local timeouts, changes in memory authority, and partial, stale, skipped or failed
 archive scans carry distinct coverage reasons. An empty incomplete scan cannot
 establish absence. The recall UI owns the continuation supplied in the search

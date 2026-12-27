@@ -5,7 +5,9 @@ import pytest
 
 from magi_plugin_sdk.run_trigger import RunTrigger
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
+from magi.core.model_priority import LLMRequestPriority
 
 
 @pytest.mark.parametrize("with_trigger", [False, True])
@@ -38,6 +40,32 @@ def test_background_spec_roundtrips_typed_and_coarse_trigger_fields(with_trigger
     assert restored.trigger == trigger
     assert restored.trigger_source is source
     assert restored.to_dict() == spec.to_dict()
+    assert "priority" not in spec.to_dict()
+    assert restored.model_priority is (LLMRequestPriority.LOW if with_trigger else LLMRequestPriority.MEDIUM)
+
+
+@pytest.mark.parametrize(
+    "preset,priority,expected",
+    [
+        ("background", "foreground", LLMRequestPriority.MEDIUM),
+        ("background", "background", LLMRequestPriority.LOW),
+        ("batch", "foreground", LLMRequestPriority.LOW),
+        ("scheduled", "foreground", LLMRequestPriority.LOW),
+    ],
+)
+def test_trigger_cannot_promote_unattended_work_or_restore_interactive_priority(preset, priority, expected):
+    spec = BackgroundTaskSpec(
+        user_id="u1",
+        session_id="s1",
+        origin_turn_id="t1",
+        title="x",
+        goal="g",
+        trigger_source=BackgroundTaskTriggerSource.USER,
+        trigger=RunTrigger(trigger_type="user_message", source_channel=None, requester="u1", priority=priority),
+        execution_preset=preset,
+        budget_root=TaskBudgetRoot("chat", "t1"),
+    )
+    assert spec.model_priority is expected
 
 
 @pytest.mark.parametrize(

@@ -9,17 +9,30 @@ from __future__ import annotations
 
 from magi.core.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
+from magi.agent.budget_root import TaskBudgetRoot
+from magi.agent.execution.evidence import EffectCounts
+from magi.agent.execution.task_budget import TaskCallUsage
+from magi.core.model_priority import LLMRequestPriority
 
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from time import time
 from typing import Any
 from uuid import uuid4
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+from magi_plugin_sdk.storage_models.chat_terminal import chat_continuation_task_id
 from pydantic.json_schema import SkipJsonSchema
+
+
+class ScheduledTaskActive(RuntimeError):
+    """A previous tick of this schedule owns a nonterminal execution."""
+
+    def __init__(self, task_id: str) -> None:
+        super().__init__("A scheduled task is already active")
+        self.task_id = task_id
 
 
 class BackgroundTaskStatus(str, Enum):
@@ -134,10 +147,9 @@ class BackgroundTaskSpec:
     # trigger_source enum (additive). PR-3 will fold trigger_source into this so
     # chat / scheduler / batch all describe their run the same way.
     trigger: RunTrigger | None = None
-    priority: int = 0
-    max_iterations: int = 50
+    max_iterations: int | None = None
     timeout_seconds: int | None = None
-    task_budget_root_turn_id: str | None = None
+    budget_root: TaskBudgetRoot | None = None
     """Root chat turn whose durable execution budget this task continues.
 
     Detached and chat-dispatched tasks set this value. Standalone scheduled,
@@ -161,7 +173,7 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
-        if type(self.max_iterations) is not int or self.max_iterations <= 0:
+        if self.max_iterations is not None and (type(self.max_iterations) is not int or self.max_iterations <= 0):
             raise ValueError("Background iteration limit must be a positive integer")
         if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
             raise ValueError("Background timeout must be a positive integer")
@@ -172,9 +184,32 @@ class BackgroundTaskSpec:
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:
             return
+        if self.budget_root != TaskBudgetRoot("chat", self.origin_turn_id):
+            raise ValueError("Background checkpoint must match the original turn")
         checkpoint_run_id = str(checkpoint.get("run_id") or "").strip()
         if not checkpoint_run_id or checkpoint_run_id != self.run_id:
             raise ValueError("Background checkpoint must match the spec run_id")
+
+    @property
+    def unattended_origin(self) -> str | None:
+        """Only explicit foreground handoffs retain an interactive origin."""
+        if self.execution_preset in {"scheduled", "batch"}:
+            return self.execution_preset
+        if self.trigger_source is BackgroundTaskTriggerSource.SCHEDULE:
+            return "scheduled"
+        if self.trigger is not None and self.trigger.priority != "foreground":
+            return "unattended"
+        if (
+            (self.budget_root is not None and self.budget_root.kind == "chat")
+            or self.trigger_source in {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
+        ):
+            return None
+        return "unattended"
+
+    @property
+    def model_priority(self) -> LLMRequestPriority:
+        """Classify live work from its origin without persisting a second priority."""
+        return LLMRequestPriority.LOW if self.unattended_origin else LLMRequestPriority.MEDIUM
 
     async def verify_access(self) -> None:
         """Never resume protected model input using a serialized grant."""
@@ -209,12 +244,12 @@ class BackgroundTaskSpec:
             "workspace_path": self.workspace_path,
             "trigger_source": self.trigger_source.value,
             "trigger": self.trigger.to_dict() if self.trigger else None,
-            "priority": int(self.priority),
-            "max_iterations": int(self.max_iterations),
+            "max_iterations": self.max_iterations,
             "timeout_seconds": (
                 int(self.timeout_seconds) if self.timeout_seconds is not None else None
             ),
-            "task_budget_root_turn_id": self.task_budget_root_turn_id,
+            "task_budget_root_turn_id": self.budget_root.key if self.budget_root and self.budget_root.kind == "chat" else None,
+            "task_budget_root_task_id": self.budget_root.key if self.budget_root and self.budget_root.kind == "background" else None,
             "agent_run_checkpoint": (
                 deepcopy(self.agent_run_checkpoint)
                 if self.agent_run_checkpoint is not None
@@ -262,14 +297,11 @@ class BackgroundTaskSpec:
             trigger=(
                 RunTrigger.from_dict(data["trigger"]) if data.get("trigger") is not None else None
             ),
-            priority=int(data.get("priority") or 0),
             serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=data["max_iterations"],
             timeout_seconds=data.get("timeout_seconds"),
-            task_budget_root_turn_id=(
-                str(data["task_budget_root_turn_id"])
-                if data.get("task_budget_root_turn_id") is not None
-                else None
+            budget_root=TaskBudgetRoot.from_references(
+                turn_id=data.get("task_budget_root_turn_id"), task_id=data.get("task_budget_root_task_id"),
             ),
             agent_run_checkpoint=(
                 deepcopy(data["agent_run_checkpoint"])
@@ -310,7 +342,25 @@ class BackgroundTask:
 
     @property
     def needs_reconciliation(self) -> bool:
-        return self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+        if self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}:
+            return True
+        if self.result_payload.get("delivery_status") == "uncertain":
+            return True
+        effects = self.result_payload.get("effects")
+        return isinstance(effects, dict) and bool(
+            effects.get("uncertain")
+            or (effects.get("applied") and self.status in {BackgroundTaskStatus.CANCELLED, BackgroundTaskStatus.FAILED})
+        )
+
+    def retain_interrupted_counts(self, result: dict[str, Any]) -> None:
+        """Discard late content while retaining validated effect and usage counts."""
+        self.result_payload = {}
+        effects = EffectCounts.from_payload(result.get("effects"))
+        if effects and effects != EffectCounts():
+            self.result_payload["effects"] = asdict(effects)
+        usage = TaskCallUsage.from_payload(result.get("call_usage"))
+        if usage:
+            self.result_payload["call_usage"] = asdict(usage)
 
     @staticmethod
     def allocate_id() -> str:
@@ -320,6 +370,11 @@ class BackgroundTask:
     @classmethod
     def new(cls, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> "BackgroundTask":
         """Build a fresh task in ``pending`` state."""
+        if spec.agent_run_checkpoint is not None:
+            identity = chat_continuation_task_id(spec.origin_turn_id)
+            if task_id is not None and task_id != identity:
+                raise ValueError("A chat continuation cannot replace its task identity")
+            task_id = identity
         now = time()
         return cls(
             task_id=task_id or cls.allocate_id(),

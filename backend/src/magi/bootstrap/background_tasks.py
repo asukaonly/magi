@@ -9,6 +9,7 @@ plumbing here means the lifecycle module stays a thin assembly site.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Callable
 
 from magi.config.models import BackgroundTasksSettings, LLMScenario
@@ -20,8 +21,12 @@ from ..agent.background import (
     BackgroundTaskStore,
     build_background_run_fn,
 )
+from ..agent.background.contracts import BackgroundTask
+from ..agent.batch.contracts import BatchRunIdentity
+from ..agent.batch.store import default_batch_store
+from ..agent.execution.task_budget import TaskExecutionBudgetStore
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
-from ..agent.scheduled_agent_task import verify_scheduled_scope
+from ..agent.scheduled_agent_task import ScheduleReader, verify_scheduled_scope
 from ..tools import tool_registry
 
 
@@ -39,6 +44,13 @@ class BackgroundTaskWiring:
     retention_schedule: BackgroundTaskRetentionScheduleContrib
 
 
+def _batch_budget(task: BackgroundTask) -> TaskExecutionBudgetStore:
+    identity = BatchRunIdentity.from_trigger(task.spec.trigger)
+    if identity is None or identity.lease_owner != task.task_id:
+        raise PermissionError("Missing batch budget authority")
+    return default_batch_store().lease_budget(identity)
+
+
 def build_background_task_wiring(
     *,
     store_db_path: str,
@@ -48,6 +60,7 @@ def build_background_task_wiring(
     runtime_trace_store: Any,
     chat_task_budget_store: Any,
     run_plan_store: Any,
+    read_schedule: ScheduleReader,
     settings: BackgroundTasksSettings,
     permission_gateway_provider: Callable[[], Any] | None = None,
 ) -> BackgroundTaskWiring:
@@ -72,6 +85,7 @@ def build_background_task_wiring(
         function_calling_orchestrator=orchestrator,
         chat_task_budget_store=chat_task_budget_store,
         background_task_budget_store=store,
+        batch_budget_provider=_batch_budget,
         run_plan_store=run_plan_store,
     )
     manager = BackgroundTaskManager(
@@ -79,7 +93,7 @@ def build_background_task_wiring(
         run_fn=run_fn,
         settings=settings,
     )
-    manager.register_trigger_guard("scheduled", verify_scheduled_scope)
+    manager.register_trigger_guard("scheduled", partial(verify_scheduled_scope, read_schedule=read_schedule))
     launch_service = BackgroundLaunchService(manager=manager)
     retention_schedule = BackgroundTaskRetentionScheduleContrib(
         store=store,

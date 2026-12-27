@@ -124,11 +124,11 @@ class _RecordingManager:
     def __init__(self, trace: _Trace) -> None:
         self._trace = trace
 
-    async def suspend_waiting_user(self, task_id: str, *, reason: str = "awaiting_user_answer") -> bool:
+    async def suspend_waiting_user(self, task_id: str, *, request_id: str, reason: str = "awaiting_user_answer") -> bool:
         self._trace.record("manager.suspend", task_id=task_id, reason=reason)
         return True
 
-    async def resume_from_wait(self, task_id: str) -> bool:
+    async def resume_from_wait(self, task_id: str, *, request_id: str) -> bool:
         self._trace.record("manager.resume", task_id=task_id)
         return True
 

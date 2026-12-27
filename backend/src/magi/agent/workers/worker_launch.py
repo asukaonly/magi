@@ -161,6 +161,7 @@ class WorkerLaunchMixin:
             description=spec.description,
             selected_tools=selected_tools,
         )
+        budget = current_task_budget()
         return BackgroundTaskSpec(
             user_id=spec.user_id,
             session_id=spec.session_id,
@@ -180,7 +181,7 @@ class WorkerLaunchMixin:
             workspace_path=spec.execution_workspace,
             trigger_source=BackgroundTaskTriggerSource.RULE,
             max_iterations=spec.max_iterations,
-            task_budget_root_turn_id=spec.turn_id,
+            budget_root=budget.root if budget is not None else None,
             context_sources=(
                 {
                     "provider": "child_run",
@@ -207,22 +208,10 @@ class WorkerLaunchMixin:
             )
         prepared = [self._background_spec(spec) for spec in specs]
 
-        async def admit() -> list[BackgroundTask]:
-            budget = current_task_budget()
-            if budget is not None:
-                await budget.reserve_worker_launches(len(prepared))
-            try:
-                admitted: list[BackgroundTask] = await manager.enqueue_group(
-                    prepared, parallel=parallel, cancel_token=context.cancellation,
-                )
-                return admitted
-            except BaseException:
-                if budget is not None:
-                    await budget.release_worker_launches(len(prepared))
-                raise
-
         try:
-            tasks = await finish_cleanup(admit())
+            tasks: list[BackgroundTask] = await finish_cleanup(
+                manager.enqueue_group(prepared, parallel=parallel, cancel_token=context.cancellation)
+            )
         except BackgroundTaskAdmissionBlockedError as exc:
             return ToolResult(
                 success=False, error=str(exc), error_code=ToolErrorCode.POLICY_BLOCKED.value,

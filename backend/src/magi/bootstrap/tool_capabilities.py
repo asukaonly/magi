@@ -98,15 +98,15 @@ class _HostDelegationArtifactPort:
 
 
 class _HostBackgroundPort:
-    async def suspend_waiting_user(self, task_id: str, *, reason: str = "awaiting_user_answer") -> bool:
+    async def suspend_waiting_user(self, task_id: str, *, request_id: str, reason: str = "awaiting_user_answer") -> bool:
         from magi.agent.background.provider import resolve_background_task_manager
         return await resolve_background_task_manager().suspend_waiting_user(
-            task_id, reason=reason
+            task_id, request_id=request_id, reason=reason
         )
 
-    async def resume_from_wait(self, task_id: str) -> bool:
+    async def resume_from_wait(self, task_id: str, *, request_id: str) -> bool:
         from magi.agent.background.provider import resolve_background_task_manager
-        return await resolve_background_task_manager().resume_from_wait(task_id)
+        return await resolve_background_task_manager().resume_from_wait(task_id, request_id=request_id)
 
 
 class _HostTaskQueryPort:

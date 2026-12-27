@@ -221,3 +221,31 @@ async def test_disabled_manager_rejects_child_group_and_returns_reserved_launche
         run.assert_not_awaited()
     finally:
         await manager.stop()
+
+@pytest.mark.asyncio
+async def test_lost_group_commit_ack_never_refunds_admitted_children(runtime_paths_with_schema, monkeypatch):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+
+    async def run(task, token):
+        pytest.fail("Publishing the group did not finish")
+
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings())
+    await manager.start()
+    persist = store.create_pending_group
+
+    async def lose_ack(*args, **kwargs):
+        await persist(*args, **kwargs)
+        raise ConnectionError("Lost commit reply")
+
+    monkeypatch.setattr(store, "create_pending_group", lose_ack)
+    try:
+        async with task_execution_budget_scope(max_worker_launches=2) as budget:
+            with pytest.raises(ConnectionError, match="Lost commit reply"):
+                await _pair(manager)
+            assert await store.count_tasks() == 2
+            assert budget.worker_launches == 2
+            rejected = await _pair(manager)
+            assert not rejected.success and rejected.error_code == "POLICY_BLOCKED"
+            assert await store.count_tasks() == 2
+    finally:
+        await manager.stop()

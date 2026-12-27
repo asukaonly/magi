@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from magi.agent.response_rhythm import strip_segmentation_sentinel
 from magi.agent.task_agents.common import AgentRunExecutionResult, ExecutionResult
+from magi.core.chat_read_models import assistant_delivery_state
 from magi.i18n import catalog_reply_locale, get_current_language, t
 
 _NOTICE_KEYS = {
@@ -43,17 +44,37 @@ class TerminalReply:
     text: str
 
 
+def response_state(result: ExecutionResult) -> str:
+    if not isinstance(result, AgentRunExecutionResult):
+        return "completed"
+    outcome = result.execution_outcome
+    return assistant_delivery_state(
+        str(outcome.get("status") or ""), outcome.get("delivery_status"), outcome.get("failure_reason"),
+    )
+
+
 def terminal_reply(result: ExecutionResult, *, user_input: str) -> TerminalReply:
     """Project an admitted reply after cancellation and successful handoff have been handled."""
     raw = result.response_text.strip()
     text = strip_segmentation_sentinel(raw)
-    if not isinstance(result, AgentRunExecutionResult):
+    status = response_state(result)
+    if status == "completed" or not isinstance(result, AgentRunExecutionResult):
         return TerminalReply("completed", None, raw, text)
     outcome = result.execution_outcome
-    status = outcome.get("status")
-    if status == "completed":
-        return TerminalReply("completed", None, raw, text)
-    blocked = status in {"blocked", "partial", "suspended"}
+    if status in {"uncertain", "partial"}:
+        code = outcome.get("failure_reason") or outcome.get("stop_reason") or status
+        if outcome.get("stop_reason") == "task_budget_exhausted" and text:
+            return TerminalReply(status, code, raw, text)
+        if status == "uncertain" and text and outcome.get("status") in {"blocked", "failed"}:
+            return TerminalReply(status, code, raw, text)
+        key = "execution_uncertain" if status == "uncertain" else (
+            "execution_stalled" if code == "no_tool_progress" else "execution_partial"
+        )
+        language = get_current_language(default="") or catalog_reply_locale(user_input)
+        notice = t(f"chat.delivery.{key}", language=language)
+        visible = f"{notice}\n\n{text}" if text and status == "partial" else notice
+        return TerminalReply(status, code, visible, visible)
+    blocked = status in {"blocked", "suspended"}
     if status == "detached":
         # Successful handoff returns a separate launch acknowledgement.
         code = "handoff_failed"

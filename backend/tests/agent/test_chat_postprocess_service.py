@@ -1790,7 +1790,7 @@ async def test_record_tool_interaction_preserves_trace_identity() -> None:
                 "stage": "iteration_all_tools_failed",
                 "iteration": 2,
                 "replan_allowed": True,
-                "consecutive_failed_iterations": 1,
+                "unchanged_batches": 1,
                 "tool_names": ["web-search", "file_read"],
                 "user_id": "local_user",
                 "session_id": "session-1",
@@ -2379,7 +2379,10 @@ async def test_handle_commits_final_chat_message_before_notification(
         ("blocked", "authorization_changed", "blocked", "授权"),
         ("suspended", "attachments_unsupported", "blocked", "图片"),
         ("detached", None, "failed", "后台"),
-        ("partial", None, "blocked", "核实"),
+        ("completed", "no_tool_progress", "partial", "没有获得新信息"),
+        ("completed", "task_budget_finalization", "partial", "只完成了部分"),
+        ("completed", "task_budget_exhausted", "partial", "额度已用完"),
+        ("blocked", "uncertain_effect", "uncertain", "操作是否生效"),
         ("unexpected", None, "failed", "没能处理完成"),
     ],
 )
@@ -2422,11 +2425,18 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
         ux_plan=base_result.ux_plan,
         execution_outcome={
             "status": run_status,
-            "failure_reason": reason,
+            "delivery_status": terminal if terminal in {"partial", "uncertain"} else "none",
+            "failure_reason": None if terminal == "partial" else reason,
+            "stop_reason": reason,
             "error_text": "upstream-private-input",
         },
     )
 
+    if terminal == "partial":
+        result.response_text = "已核实第一项"
+        if reason == "task_budget_exhausted":
+            result.response_text = "本次模型调用额度已用完。已核实第一项"
+        result.skip_emit = True
     from magi.i18n import language_context
 
     with language_context("zh-CN"):
@@ -2442,11 +2452,15 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
     assert outcome.emitted is True
     assert turn is not None
     assert turn.status == terminal
-    expected_error = reason or {"detached": "handoff_failed", "partial": "partial"}.get(run_status, "EXECUTION_ERROR")
+    expected_error = reason or {"detached": "handoff_failed"}.get(run_status, "EXECUTION_ERROR")
     assert turn.error_text == expected_error
     assert delivery is not None
     assert delivery.delivery_state == "terminal"
     assert fragment in messages[-1].content_text
+    if terminal == "partial":
+        assert "已核实第一项" in messages[-1].content_text
+        if reason == "task_budget_exhausted":
+            assert messages[-1].content_text == result.response_text
     assert "upstream-private-input" not in messages[-1].content_text
     assert expected_error not in messages[-1].content_text
     assert await chat_store.get_assistant_memory_projection(messages[-1].message_id) is None
@@ -2753,7 +2767,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
 
     service._notify_memory_session_end = AsyncMock()
     result = AgentRunExecutionResult(
-        execution_outcome={"status": stop_status or "completed"},
+        execution_outcome={"status": stop_status or "completed", "delivery_status": "completed"},
         mode=None,
         response_text=response_text,
         skip_emit=skip_emit,

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import time
 
+from magi_plugin_sdk.storage_models.chat_terminal import chat_continuation_task_id
+
 from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.ownership import require_open_scope
 from magi_chat_storage.relational import AsyncChatConnection, ChatRow
 from magi_chat_storage.statements import statement
 
@@ -19,6 +23,54 @@ class TaskExecutionBudgets:
 
     def __init__(self, connections: ChatWriteConnections) -> None:
         self._connections = connections
+
+    async def claim_task_continuation(
+        self, *, root_turn_id: str, user_id: str, session_id: str, run_id: str,
+    ) -> bool:
+        """Consume the right to resume an existing root before any detached dispatch."""
+        if not all(part.strip() for part in (root_turn_id, user_id, session_id, run_id)):
+            raise ValueError("A continuation requires the accepted chat origin")
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            try:
+                await require_open_scope(db, session_id)
+                result = await db.execute(
+                    """
+                    UPDATE chat_task_execution_budgets
+                    SET continuation_claimed = 1
+                    WHERE root_turn_id = ? AND continuation_claimed = 0 AND EXISTS (
+                        SELECT 1 FROM chat_turns
+                        WHERE turn_id = ? AND user_id = ? AND session_id = ?
+                          AND (run_id IS NULL OR run_id = ?)
+                          AND superseded_by_turn_id IS NULL
+                          AND (
+                              status IN ('queued', 'running') OR (
+                                  status = 'completed' AND EXISTS (
+                                      SELECT 1 FROM chat_messages AS receipt
+                                      WHERE receipt.turn_id = chat_turns.turn_id
+                                        AND receipt.session_id = chat_turns.session_id
+                                        AND receipt.user_id = chat_turns.user_id
+                                        AND receipt.role = 'assistant'
+                                        AND receipt.is_visible = 1 AND receipt.is_final = 1
+                                        AND receipt.replaced_by_message_id IS NULL
+                                        AND JSON_EXTRACT(receipt.payload_json, '$.background_task_id')
+                                            = JSON_EXTRACT(?, '$.task_id')
+                                  )
+                              )
+                          )
+                    )
+                    """,
+                    (
+                        root_turn_id, root_turn_id, user_id, session_id, run_id,
+                        json.dumps({"task_id": chat_continuation_task_id(root_turn_id)}),
+                    ),
+                )
+                claimed = result.rowcount == 1
+                await db.commit()
+            except BaseException:
+                await db.rollback()
+                raise
+        return claimed
 
     async def ensure_task_execution_budget(
         self,

@@ -10,13 +10,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from magi.core.deadline import current_deadline
+from magi.core.model_priority import LLMRequestPriority, effective_model_priority
+from ..background_budget import BackgroundBudgetExceededError, attribute_model_work
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
 from ..request_budget import ModelWaitExpired, current_model_budget
 from ..concurrency_limiter import (
     ForegroundReservation,
     LLMConcurrencyLimiter,
-    LLMRequestPriority,
     get_llm_concurrency_limiter,
 )
 from ..streaming_events import LLMStreamEvent
@@ -164,6 +165,7 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
     ) -> AsyncIterator[LLMStreamEvent]:
         started_at = time.time()
+        event_context = attribute_model_work(event_context)
         stream = self._operations.chat_response_stream(
             system_prompt=system_prompt,
             messages=messages,
@@ -350,7 +352,7 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
     ) -> Optional[Dict[str, Any]]:
         return self._operations._with_cache_observation(
-            event_context,
+            attribute_model_work(event_context),
             system_prompt=system_prompt,
             tools=tools,
             messages=messages,
@@ -365,7 +367,7 @@ class LLMProviderBridge:
         cache_system: bool,
     ) -> Optional[Dict[str, Any]]:
         return self._operations._with_cache_observation(
-            event_context,
+            attribute_model_work(event_context),
             system_prompt=system_prompt,
             tools=[],
             messages=messages,
@@ -387,7 +389,7 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
-        budget = current_model_budget() if LLMRequestPriority.coerce(priority) == LLMRequestPriority.HIGH else None
+        budget = current_model_budget() if effective_model_priority(priority) == LLMRequestPriority.HIGH else None
 
         async def schedule(operation: Callable[[], Awaitable[ProviderResponse]]) -> ProviderResponse:
             return await self._operations._run_with_concurrency_limit(
@@ -453,7 +455,7 @@ class LLMProviderBridge:
         *,
         operation: str,
     ) -> None:
-        if isinstance(exc, ModelDispatchRejected):
+        if isinstance(exc, (ModelDispatchRejected, BackgroundBudgetExceededError)):
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
         latency_ms = int((time.time() - started_at) * 1000)

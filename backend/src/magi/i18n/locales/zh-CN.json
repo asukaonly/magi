@@ -16,6 +16,7 @@
       "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",
       "unverified_result": "还有内容未能核实。以下是目前的部分结果。\n\n{content}",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
+      "verified": "已核实 {verified}。",
       "kind_file": "读文件",
       "kind_save": "保存文件",
       "kind_task": "更新任务",
@@ -72,6 +73,9 @@
     },
     "delivery": {
       "execution_failed": "这条消息没能处理完成。若涉及实际操作，请先核对结果。",
+      "execution_partial": "这次只完成了部分工作。",
+      "execution_stalled": "重复查询没有获得新信息，已停止继续尝试。",
+      "execution_uncertain": "暂时无法确认操作是否生效，请先核对结果，避免重复操作。",
       "execution_blocked": "我还没能核实完成情况，请先检查已有结果。",
       "rate_limit": "模型服务触发了限流。请稍后再试。",
       "auth_failed": "模型服务认证失败，请检查密钥配置。",
@@ -84,6 +88,8 @@
       "authorization_changed": "授权发生了变化，我已停止处理。请先检查当前权限。",
       "instruction_changed": "收到的指令已更新，之前的答复未提交。",
       "handoff_failed": "未能确认任务已转入后台。请先检查后台任务列表。",
+      "execution_receipt": "已成功读取 {reads} 次，已确认生效的操作有 {effects} 次。其余结果仍需核实。",
+      "execution_budget_exhausted": "本次模型调用额度已用完，无法继续核对。",
       "execution_limit_reached": "这个任务已达到执行上限，为避免无边界循环，系统已停止继续执行。请缩小任务范围，或新建一个任务继续。",
       "recovery_failed": "这条消息在上次中断后没能继续处理。请重新发送一次。"
     },

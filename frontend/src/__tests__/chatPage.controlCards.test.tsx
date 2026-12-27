@@ -35,7 +35,11 @@ defineChatPageSuite('ChatPage control cards', () => {
     expect(screen.queryByText('tasks.status.succeeded')).not.toBeInTheDocument();
   });
 
-  it.each(['history', 'realtime'])('renders %s execution failure as one status card, not a reply', async (source) => {
+  it.each([
+    ['history', 'failed'], ['realtime', 'failed'],
+    ['history', 'partial'], ['realtime', 'partial'],
+    ['history', 'uncertain'], ['realtime', 'uncertain'],
+  ])('renders %s %s as one status card with only user-facing receipts', async (source, state) => {
     const store = useConversationStore.getState();
     store.hydrateSessions([{
       session_id: 'session-1', title: 'Test', last_message_preview: '', last_user_message_preview: '',
@@ -45,15 +49,17 @@ defineChatPageSuite('ChatPage control cards', () => {
       id: 'pending-error', role: 'assistant', kind: 'status', turnId: 'turn-error',
       content: 'Preparing', timestamp: 1, runState: { state: 'running' },
     });
-    const summary = normalizeTraceSummary({ turn_id: 'turn-error', status: 'failed', trace_available: false });
+    const summary = normalizeTraceSummary({ turn_id: 'turn-error', status: state, trace_available: false });
+    const content = state === 'failed' ? 'Execution failed: EXECUTION_ERROR' : 'Checked the first item. Verify the second.';
     store.upsertMessage('session-1', {
       id: 'final-error', messageId: 'final-error', role: 'assistant', kind: 'assistant',
-      messageKind: 'assistant_final', turnId: 'turn-error', content: 'Execution failed: EXECUTION_ERROR',
+      messageKind: 'assistant_final', turnId: 'turn-error', content,
       timestamp: 2, traceSummary: source === 'realtime' ? summary : null,
-      runState: source === 'history' ? { state: 'failed', can_cancel: false, can_detach: false } : null,
+      runState: source === 'history' ? { state, can_cancel: false, can_detach: false } : null,
     });
     render(<ChatPage />);
-    expect(await screen.findByText('chat.trace.execution.failedTitle')).toBeInTheDocument();
+    expect(await screen.findByText('chat.trace.execution.' + state + 'Title')).toBeInTheDocument();
+    if (state !== 'failed') await waitFor(() => expect(screen.getByText(content)).toBeVisible());
     expect(screen.getAllByTestId('chat-trace-status-card-turn-error')).toHaveLength(1);
     expect(screen.queryByText('Execution failed: EXECUTION_ERROR')).not.toBeInTheDocument();
     expect(screen.queryByText('chat.trace.execution.runningTitle')).not.toBeInTheDocument();

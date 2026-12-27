@@ -23,6 +23,7 @@ from ..completion_gate import CompletionGate
 from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
+from magi.utils.model_context_messages import build_working_context_message
 from magi.utils.model_message_protocol import repair_model_message_protocol
 
 from ..contracts import (
@@ -31,10 +32,10 @@ from ..contracts import (
 )
 from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
-from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls
+from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
-from .responses import blocked_outcome_message
+from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -123,10 +124,16 @@ class FunctionCallingLoopRunner:
                     failure_reason="lookup_completion_blocked",
                 )
             return resolved
-        while state.iteration < run_input.max_iterations:
+        for _ in range(state.iteration, state.step_limit):
             boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
                 return boundary_outcome
+            progress = state.tool_progress
+            if progress.revision == state.instruction_version:
+                if progress.response == "finalize":
+                    return await self._finalize(state, run_input, control, "no_tool_progress")
+                if progress.response in ("redirect", "poll"):
+                    self._redirect_stalled_decision(state)
             await refresh_contextual_tools(self._host, state=state, run_input=run_input)
             capability_outcome = await self._model_capability_flow.prepare(
                 state=state,
@@ -152,14 +159,7 @@ class FunctionCallingLoopRunner:
             try:
                 await prepay_task_llm_calls(2)
             except TaskBudgetExceeded:
-                outcome = await self._run_fallback_final_response(
-                    state=state,
-                    run_input=run_input,
-                    thinking_depth=self._resolve_effective_reasoning_depth(state),
-                    control=control,
-                    final_response_reason="task_budget_finalization",
-                )
-                return await self._gate_fallback_outcome(state, run_input, outcome)
+                return await self._finalize(state, run_input, control, "task_budget_finalization")
             requested_depth = state.reasoning_state.requested_depth
             effective_depth = self._resolve_effective_reasoning_depth(state)
             logger.info(
@@ -186,14 +186,7 @@ class FunctionCallingLoopRunner:
                 await emit_stream_event(
                     LLMStreamEvent(kind="text_reset", step_label="task_budget_finalization")
                 )
-                outcome = await self._run_fallback_final_response(
-                    state=state,
-                    run_input=run_input,
-                    thinking_depth=self._resolve_effective_reasoning_depth(state),
-                    control=control,
-                    final_response_reason="task_budget_finalization",
-                )
-                return await self._gate_fallback_outcome(state, run_input, outcome)
+                return await self._finalize(state, run_input, control, "task_budget_finalization")
             loop_outcome = await self._handle_step_outcome(
                 state=state,
                 step_outcome=step_outcome,
@@ -202,12 +195,42 @@ class FunctionCallingLoopRunner:
             if loop_outcome is not None:
                 return loop_outcome
 
+        reason = "loop_safety_limit" if state.step_limit == task_step_limit() else "max_iterations_reached"
+        return await self._finalize(state, run_input, control, reason)
+
+    @staticmethod
+    def _redirect_stalled_decision(state: FunctionCallingStepState) -> None:
+        # Dynamic layers are rebuilt on resume. Materialize the pending redirect
+        # after control has been drained and before measuring the next prompt.
+        message = build_working_context_message(
+            f"The tool is still pending after {state.tool_progress.unchanged} unchanged checks. "
+            "Use a native wait or notification if available. Keep polling only if the user or tool set "
+            "an explicit finite count or deadline that is still open. If there is no such bound, stop "
+            "polling now, report the pending state and say what remains unverified."
+            if state.tool_progress.response == "poll" else
+            "Recent calls returned the same observations for previously checked targets. "
+            "Do not repeat them without a new condition. Try a different source, use an available "
+            "bounded wait for pending work, or return what is confirmed and identify any unresolved part."
+        )
+        if message is not None and (not state.messages or state.messages[-1] != message):
+            state.messages.append(message)
+
+    async def _finalize(
+        self, state: FunctionCallingStepState, run_input: AgentRunRequest, control: RunControl, reason: str,
+    ) -> ExecutionOutcome:
         outcome = await self._run_fallback_final_response(
             state=state,
             run_input=run_input,
             thinking_depth=self._resolve_effective_reasoning_depth(state),
             control=control,
+            final_response_reason=reason,
         )
+        if outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
+            state.stop_reason = "task_budget_exhausted"
+            return exhausted_task_outcome(
+                user_input=state.owner_input, evidence=state.tool_evidence, iteration=state.iteration,
+                failures=state.tool_failures,
+            )
         return await self._gate_fallback_outcome(state, run_input, outcome)
 
     def _build_initial_state(self, run_input: AgentRunRequest) -> FunctionCallingStepState:
@@ -251,6 +274,7 @@ class FunctionCallingLoopRunner:
         state.review_feedback = run_input.execution_preset == "chat" and requires_feedback_review(run_input.reply_context)
         state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
+        state.step_limit = task_step_limit(run_input.max_iterations)
         state.owner_id = run_input.user_id
         state.execution_preset = run_input.execution_preset
         state.execution_agent_id = run_input.execution_agent_id
@@ -277,7 +301,7 @@ class FunctionCallingLoopRunner:
             state.chat_attachments = [dict(item) for item in checkpoint.chat_attachments]
             state.message_payload = dict(checkpoint.message_payload)
             state.tool_expansion_count = checkpoint.tool_expansion_count
-            state.consecutive_failed_tool_iterations = checkpoint.consecutive_failed_tool_iterations
+            state.tool_progress = checkpoint.tool_progress.snapshot()
             state.all_tools_failed = checkpoint.all_tools_failed
             state.failed_tool_call_fingerprints = set(checkpoint.failed_tool_call_fingerprints)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
@@ -450,9 +474,7 @@ class FunctionCallingLoopRunner:
                 step_outcome=step_outcome,
                 run_input=run_input,
             )
-        if step_outcome.status == "cancelled":
-            return _build_cancelled_outcome(state, step_outcome)
-        return _build_failed_outcome(state, step_outcome)
+        return terminal_step_outcome(state, step_outcome)
 
     async def _evaluate_proposed_final(
         self,
@@ -511,7 +533,7 @@ class FunctionCallingLoopRunner:
         if decision.outcome is CompletionOutcome.COMPLETE:
             if state.review_feedback:
                 step_outcome.content = without_feedback_promises(step_outcome.content)
-            return _build_completed_outcome(state, step_outcome)
+            return terminal_step_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(
                 kind="text_reset",
@@ -697,7 +719,7 @@ class FunctionCallingLoopRunner:
         run_input: AgentRunRequest,
         thinking_depth: ThinkingDepth,
         control: RunControl,
-        final_response_reason: str = "max_iterations_reached",
+        final_response_reason: str,
     ) -> ExecutionOutcome:
         if not control.input_queue.is_empty():
             pending = await self._poll_control_boundary(state, control, run_input)
@@ -705,6 +727,12 @@ class FunctionCallingLoopRunner:
                 return pending
         await pre_poll_run_control(control)
         state.stop_reason = final_response_reason
+        try:
+            await prepay_task_llm_calls(1)
+        except TaskBudgetExceeded:
+            return ExecutionOutcome(
+                status="failed", content="", failure_reason="TASK_BUDGET_EXCEEDED", iterations=state.iteration,
+            )
         context_failure = await self._host._prepare_context_for_model(
             state,
             include_tools=False,
@@ -733,51 +761,6 @@ class FunctionCallingLoopRunner:
                     control=control,
                 ),
             )
-
-
-def _build_completed_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="completed",
-        content=step_outcome.content,
-        tool_failures=list(state.tool_failures),
-        attachments=list(state.chat_attachments),
-        message_payload=dict(state.message_payload or {}),
-        context_usage=(
-            dict(state.latest_context_usage)
-            if isinstance(state.latest_context_usage, dict)
-            else None
-        ),
-        iterations=step_outcome.iteration,
-    )
-
-
-def _build_cancelled_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="cancelled",
-        content="",
-        tool_failures=list(state.tool_failures),
-        iterations=step_outcome.iteration,
-    )
-
-
-def _build_failed_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="failed",
-        content="",
-        failure_reason=step_outcome.failure_reason,
-        error_text=step_outcome.error_text,
-        tool_failures=list(state.tool_failures),
-        iterations=step_outcome.iteration,
-    )
 
 
 __all__ = ["FunctionCallingLoopRunner"]

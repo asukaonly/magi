@@ -19,6 +19,7 @@ from magi.tools.schema import ToolExecutionContext
 class ChildLoop:
     def __init__(self):
         self.release = asyncio.Event()
+        self.delivery_status = "completed"
 
     async def run(self, request):
         await self.release.wait()
@@ -30,7 +31,10 @@ class ChildLoop:
         )
         if status == "failed":
             body["failure_reason"] = "NO_SOURCE"
-        return ExecutionOutcome(status="completed", content=json.dumps(body))
+        return ExecutionOutcome(
+            status="completed", content=json.dumps(body), delivery_status=self.delivery_status,
+            stop_reason="no_tool_progress" if self.delivery_status == "partial" else "completed",
+        )
 
 
 def context(**changes):
@@ -82,7 +86,8 @@ async def test_terminal_status_includes_business_result(children, reported, stor
     assert task.status.is_terminal and task.status.value == stored
     assert task.error == error
     if reported == "invalid":
-        assert not task.result_payload
+        assert task.result_payload["status"] == "completed"
+        assert "records" not in task.result_payload
     else:
         assert task.result_payload["records"] == [{"part": "first"}]
         assert task.summary == f"report {reported}"
@@ -169,7 +174,7 @@ async def test_user_input_interrupts_wait_and_cancellation_wins_at_commit(childr
     tool, manager, loop = children
     key = await launch(tool, "success")
     for _ in range(100):
-        if await manager.suspend_waiting_user(key):
+        if await manager.suspend_waiting_user(key, request_id="ask-1"):
             break
         await asyncio.sleep(0.01)
     else:
@@ -180,7 +185,7 @@ async def test_user_input_interrupts_wait_and_cancellation_wins_at_commit(childr
     data = observation(result)["data"]
     assert not result.success and data["status"] == "suspended_waiting_user"
     assert data["requires_user_input"] and not data["needs_await"]
-    assert await manager.resume_from_wait(key)
+    assert await manager.resume_from_wait(key, request_id="ask-1")
     terminal = manager.store.persist_terminal_transition
 
     async def cancel_before_commit(task, event):
@@ -211,10 +216,32 @@ async def test_stale_wait_cannot_replace_cancellation(children, monkeypatch):
         if (await manager.get_task(key)).status.value == "running":
             break
         await asyncio.sleep(0.01)
-    assert not await manager.suspend_waiting_user(key)
+    assert not await manager.suspend_waiting_user(key, request_id="ask-1")
     loop.release.set()
     task = await manager.await_terminal(key, timeout_seconds=5)
     assert task.status.value == "cancelled"
     assert [event.to_status.value for event in await manager.store.list_events(key)] == [
         "pending", "running", "cancelling", "cancelled",
     ]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("host", "expected"), [
+    ("partial", "partial"), ("none", "failed"), ("unknown", "failed"), ("uncertain", "failed"),
+])
+async def test_reported_child_success_cannot_promote_incomplete_delivery(children, host, expected):
+    tool, manager, loop = children
+    loop.delivery_status = host
+    task_id = await launch(tool, "success")
+    loop.release.set()
+    task = await manager.await_terminal(task_id, timeout_seconds=5)
+    assert task.status.value == expected
+    assert task.result_payload["delivery_status"] == host
+    if host == "partial":
+        assert task.result_payload["result_status"] == "partial"
+        assert task.result_payload["records"] == [{"part": "first"}]
+        assert task.result_payload["stop_reason"] == "no_tool_progress"
+    else:
+        assert not task.summary
+        assert "records" not in task.result_payload
+    if host == "uncertain":
+        assert task.needs_reconciliation and not manager.can_retry(task)

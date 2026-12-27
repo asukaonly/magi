@@ -51,7 +51,7 @@ def watches(personal_service):
         "citations": [{"event_id": "e1", "quote": "Version 2 is now released."}],
     }
     generate = AsyncMock(
-        side_effect=lambda _prompt, review: json.dumps({"supported": True} if review else matched)
+        side_effect=lambda _prompt, review, _check: json.dumps({"supported": True} if review else matched)
     )
     service = AttentionWatchService(personal_service, evidence, generate)
     bind_attention_watch_service(service)
@@ -126,7 +126,7 @@ async def test_inflight_check_cannot_publish_after_its_scope_changes(watches, ac
     h = watches
     watch = await create(h)
 
-    async def generate(_prompt, review):
+    async def generate(_prompt, review, _check):
         if review:
             return '{"supported":true}'
         if action in {"pause", "stop", "delete"}:
@@ -214,7 +214,7 @@ async def test_no_material_and_durable_daily_budget_bound_model_usage(watches):
     await h.service.tick("local_user")
     h.generate.assert_not_awaited()
     h.evidence.watch_changes.return_value = (h.events, time.time(), "e1")
-    h.generate.side_effect = lambda _prompt, _review: '{"matched":false}'
+    h.generate.side_effect = lambda _prompt, _review, _check: '{"matched":false}'
     for _ in range(3):
         async with sqlite_connection_async(h.tasks.store.db_path) as db:
             await db.execute(
@@ -237,7 +237,7 @@ async def test_unknown_sources_false_quotes_and_review_rejection_never_match(wat
     assert (await h.service.get("local_user", watch.id)).check_status == "failed"
     assert (await h.service.get("local_user", watch.id)).result is None
     h.matched["citations"][0]["quote"] = h.events[0]["content"]
-    h.generate.side_effect = lambda _prompt, review: json.dumps(
+    h.generate.side_effect = lambda _prompt, review, _check: json.dumps(
         {"supported": False} if review else h.matched
     )
     async with sqlite_connection_async(h.tasks.store.db_path) as db:
@@ -343,3 +343,38 @@ async def test_notification_reconciliation_is_idempotent_and_retracts_invalid_re
     watches.events.clear()
     await module._run(None)
     assert not module._notifications.list_by_kind(user_id="local_user", kind="attention_watch")
+
+@pytest.mark.parametrize("stage", [False, True])
+@pytest.mark.parametrize("change", ["pause", "expiry", "evidence", "governance"])
+async def test_queue_wait_cannot_outlive_a_watch_or_its_sources(watches, stage, change, monkeypatch):
+    from magi.bootstrap import attention_watches as module
+
+    h = watches
+    watch = await create(h)
+    dispatched = []
+
+    async def chat(*, before_dispatch, **kwargs):
+        review = kwargs["event_context"]["agent_id"].endswith("watch_review")
+        if review == stage:
+            if change == "pause":
+                await h.service.mutate(
+                    "local_user", WatchMutation(request_id="p", action="pause", watch_id=watch.id, expected_version=1)
+                )
+            elif change == "expiry":
+                async with sqlite_connection_async(h.tasks.store.db_path) as db:
+                    await db.execute("UPDATE attention_watches SET fields_json=json_set(fields_json,'$.expires_at',1)")
+                    await db.commit()
+            elif change == "governance":
+                h.evidence.governance_revision.return_value = "changed"
+            else:
+                h.events.clear()
+        await before_dispatch()
+        dispatched.append(review)
+        return json.dumps({"supported": True} if review else h.matched)
+
+    monkeypatch.setattr(module, "get_scenario_llm_pool", lambda: SimpleNamespace(get=lambda _: object()))
+    monkeypatch.setattr(module, "LLMProviderBridge", lambda _: SimpleNamespace(chat=chat))
+    h.service.generate = module.evaluate_watch_condition
+    await h.service.tick("local_user")
+    assert dispatched == ([False] if stage else [])
+    assert all(item.result is None for item in (await h.service.page("local_user")).items)

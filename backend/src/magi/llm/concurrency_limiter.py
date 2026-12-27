@@ -6,11 +6,11 @@ import asyncio
 from contextlib import asynccontextmanager
 from contextvars import Context
 from dataclasses import dataclass, field
-from enum import IntEnum
 from typing import AsyncIterator, Awaitable, Callable, TypeVar
 from urllib.parse import urlparse
 
 from ..core.logger import get_logger
+from ..core.model_priority import LLMRequestPriority
 
 T = TypeVar("T")
 logger = get_logger(__name__)
@@ -22,30 +22,6 @@ _MAX_RESERVATION_SECONDS = 5.0
 _MAX_ANTICIPATION_SECONDS = 10.0
 _BACKGROUND_RECHECK_SECONDS = 0.2
 _BACKGROUND_PROBE_IDLE_SECONDS = 5 * _BACKGROUND_RECHECK_SECONDS
-
-
-class LLMRequestPriority(IntEnum):
-    """Priority class for model-capacity scheduling."""
-
-    HIGH = 0
-    MEDIUM = 1
-    LOW = 2
-
-    @classmethod
-    def coerce(cls, value: "LLMRequestPriority | str | int | None") -> "LLMRequestPriority":
-        if value is None:
-            return cls.HIGH
-        if isinstance(value, cls):
-            return value
-        if isinstance(value, str):
-            normalized = value.strip().lower()
-            if normalized in {"high", "foreground", "interactive"}:
-                return cls.HIGH
-            if normalized in {"medium", "normal", "manual"}:
-                return cls.MEDIUM
-            if normalized in {"low", "background", "maintenance"}:
-                return cls.LOW
-        return cls(int(value))
 
 
 @dataclass(slots=True)

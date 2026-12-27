@@ -220,6 +220,7 @@ async def test_worker_run_marks_stream_events_as_worker_source(
             )
             return ExecutionOutcome(
                 status="completed",
+                delivery_status="completed",
                 content=(
                     '{"result_status":"success","summary":"done",'
                     '"findings":[],"evidence":[],"records":[],"gaps":[],"next_steps":[],'

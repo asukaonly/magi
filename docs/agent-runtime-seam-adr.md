@@ -93,6 +93,15 @@ The main model owns semantic decisions inside the loop. Runtime code owns:
 
 This is the governing rule: **the model decides meaning; code enforces policy.**
 
+The bounded loop uses one shared root call allowance. Controlled runs with
+sequential evidence dependencies exhausted the reserved final call before a
+second fixed step cap could help. Foreground execution therefore omits a
+default step quota. Explicit tighter limits, a root-derived emergency fence
+for non-charging steps, observation-based recovery, and all authority and
+effect gates remain in force. Acceptance covers long dependent reads,
+parallel reads, unchanged cycles, uncharged steps and restart without
+increasing capacity.
+
 ### 5. Child runs
 
 Delegation is a bounded child run through `ChildRunCoordinator`, using the same

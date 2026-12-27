@@ -882,6 +882,24 @@ permission waits, effect identities, repair bounds, context compaction, and
 cancellation checks. The model owns semantic decomposition and the choice of
 next action within the exposed capabilities.
 
+New interactive roots have 60 logical model calls. A standalone unattended
+root starts with 30. Roots allow up to eight child launches where the preset
+permits delegation. Batch handlers cannot delegate. A persisted root keeps
+its original limits across retries, handoff and restart. A parent and its
+children share those limits. A decision reserves one further call for a
+no-tools response. Forced synthesis produces `task_budget_finalization`.
+With no calls left, `task_budget_exhausted` uses local evidence only.
+A branch cannot increase the shared allowance.
+
+Chat, schedules, batches and forked skills have no independent default step
+quota. An explicit limit, including a worker role’s step limit, can only
+tighten the run and remains cumulative on resume. The engine separately
+bounds its own loop entries at twice the admitted root call limit. This allows
+one control-only transition per possible call and stops even an executor that
+fails to increment its step index. The journal distinguishes this emergency
+stop (`loop_safety_limit`) from an explicit `max_iterations_reached` and
+records requested and effective limits. Reaching either bound ends tool use.
+
 The loop runner owns sequencing only. `FunctionCallingModelCapabilityFlow`
 owns model-shape validation and attachment grounding;
 `FunctionCallingRunJournal` owns privacy-safe manifest/context/terminal event
@@ -967,14 +985,14 @@ inside a web page. The chat Model Context Log owns the exact observation for rep
 
 An `INVALID_PARAMETERS` result rejects that invocation, not the tool for the
 whole run. Corrected arguments remain eligible even when several calls in one
-model response fail validation before the model can see the errors. Identical
-failed calls are blocked while their preconditions remain unchanged. A successful
-mutation clears failed-call digests so the model can recheck repaired
-state. A target failure never disables an entire tool based on repeated error
-text. Changing the file, assignment or other input permits a new check. Run
-checkpoints track deterministic invocation digests for exact failed retries. Permission denials and ambiguous effect replay remain
-governed by their owning boundaries; consecutive failed model iterations and the
-run budget bound further repair attempts.
+model response fail validation before the model can see the errors. A failed
+batch does not consume a separate repair quota. Each new candidate eliminated
+by a replayable read can advance the task. Invalid argument churn, a request
+ID change, and revisiting the same target/result pair do not count. The same
+rules apply across a checkpoint. The host retains invocation digests for
+terminal failures, writes and uncertain effects. An unrelated successful
+mutation cannot reopen them. Permissions and the effect ledger still decide
+every dispatch.
 Provider challenges and missing provider configuration suppress the affected
 tool, while other available tools may continue the task. Search timeouts and
 rate limits retain their transient classification through provider aggregation
@@ -1057,12 +1075,27 @@ their declared effect and replay restrictions.
 A registry invocation dispatches once. Tool schemas have no implicit retry
 settings. Providers can fall back within the tool's deadline. A subsequent
 agent request requires a new effect and budget decision.
-Exact failed-call suppression exempts transient failures only when the executed
-operation is explicitly read-only and safely replayable. Terminal/non-retryable
-results, writes, unknown effects, and invalid arguments retain suppression until
-a successful mutation changes the execution state. The
-failed-iteration and task budgets still bound read retries; execution guidance
-uses the same distinction.
+Only a declared read-only operation with read-only replay policy can revisit
+a missing target or transient failure at unchanged arguments. An explicit
+terminal or non-retryable result still blocks it. Count complete tool batches
+without new observations. After two static repeats or five unchanged batches
+with a temporary failure or ineligible polling batch, give the next decision one chance
+to change approach. New evidence, the next page, a changed state or a new
+user instruction restarts this comparison. If the next batch is unchanged,
+finish through the ordinary no-tools completion check with stop reason
+`no_tool_progress`. The control boundary runs first, including on handoff.
+A new instruction can supersede the pending stop. Resource, cancellation and
+authority checks still apply throughout.
+
+If a batch contains an in-flight operation, it can change independently of the
+model. All calls must be successful, explicitly replayable reads. This allows
+another required check (such as current authorization) to accompany each poll.
+Every nine unchanged batches the host asks the model to use a
+native wait or notification, or continue only within an explicit finite
+polling plan. This reminder does not grant a new allowance. An explicit
+terminal or non-retryable result, any failed call or the absence of a live
+pending state disqualifies the batch. The root budget and deadline still stop a model that
+ignores the advisory.
 
 Native shell execution requires the user's opt-in in the host dialect's tool
 settings. The live registry checks enablement for discovery, direct selection
@@ -1241,9 +1274,13 @@ localized pending notice without the proposed answer, internal job IDs or
 repair instructions. Finalization checks the same gate, but cannot start a
 repair, advance its counter or inject an instruction for an unfunded step.
 
-An accepted response and a failed attempt are different chat records. Only a
-completed run or a separate successful launch acknowledgement can be stored
-as a successful answer. When a suspended run reaches chat without a handoff,
+A run can finish the loop without fulfilling its task. The terminal receipt
+records loop status, stop reason, delivery, resumability and counts of ledger
+outcomes separately. A completed delivery requires both a completed loop and
+fulfilled work. The ledger tracks applied effects, known no-effect failures and
+unresolved attempts independently of successful reads. Only a completed
+delivery or a separate successful launch acknowledgement can be stored as a
+successful answer. When a suspended run reaches chat without a handoff,
 it is blocked. An unconfirmed detach is a failed handoff. Neither enters
 assistant memory. In-flight cancellation and retraction are silent. Execution
 exceptions use stable failure categories in the trace and model context. Chat
@@ -1613,6 +1650,13 @@ is a distinct terminal state in storage, notifications and the task view.
 Preserve structured findings and gaps on partial or reported failure. Only a
 successful business result can satisfy the parent as a completed child.
 
+The same rule applies in both child execution paths. A model's success claim
+cannot promote a partial host delivery. Unknown or uncertain host delivery
+cannot supply a successful child result. Interrupted background attempts drop
+late content but retain observed effect counts. Runs with unresolved effects
+or applied changes followed by failure or cancellation need reconciliation
+before any retry. A fresh attempt cannot blindly repeat them.
+
 All child actions require the same user, session and parent run. A handle is
 an identifier, never a grant. The parent can request cancellation through the
 background manager. A later run can query task summaries via the scoped task
@@ -1685,9 +1729,19 @@ own turn anchor instead of accumulating below later turns. Realtime updates with
 different message IDs still replace the single `assistant_interim` slot for that
 turn. Frontend turn completion and execution presentation import one canonical
 terminal-state vocabulary (`blocked`, `cancelled`, `completed`, `failed`,
-`interrupted`, and `merged`). Every terminal state suppresses stale cancel and
+`partial`, `uncertain`, `interrupted`, and `merged`). Every terminal state suppresses stale cancel and
 detach controls, stops the activity indicator, and renders its own terminal
 meaning instead of falling back to a running presentation.
+The status card retains the visible receipt for partial work or an
+unconfirmed effect. Both states close the delivery attempt and prevent
+implicit resubmission. They never enqueue assistant memory or post-turn
+processing. Subsequent model context records the runtime status and reason.
+
+A lookup-only turn without usable evidence after a timeout, lost grant or
+changed memory ends with a host-owned blocked receipt. It cannot request a
+speculative final answer. The retained retrieval owner can [repeat an early
+read timeout](memory-system/retrieval.md#incomplete-searches) within the
+original time bound. The loop never replays the whole lookup.
 
 Detach transfers eligible foreground work into the background runtime through a
 typed control/tool path. The background task receives the trigger, remaining
@@ -1739,6 +1793,29 @@ unknown, while an explicit zero remains a measurement. Token totals cover report
 unused releases, instruction version, stop reason, resumability and delivery
 independently. A resource-limited answer may end the loop with partial
 delivery. An execution result does not prove external delivery.
+
+When no call remains for finalization, the host reports
+`task_budget_exhausted` without contacting a provider. Only settled receipts
+can name a verified user goal. Otherwise the host can report successful
+read and effect counts without exposing tool payloads. Uncertain effects
+still require reconciliation. Without any verified work the task fails.
+A local partial receipt cannot be learned as a successful assistant reply.
+
+For repeated reads, the comparison excludes the top-level transport fields
+`request_id`, `trace_id`, `tool_call_id` and `latency_ms` in the result and its JSON
+text. Nested record identities, page tokens, versions and substantive text
+are still evidence. The original tool response remains unchanged.
+
+Each finished tool batch emits one TOOL_PROGRESS event. The step owns the
+observation history. It counts distinct target and result pairs, including
+object revisions and pagination changes, and records repeated batches and
+waiting states separately. Call IDs and free-form error descriptions do not
+establish novelty. A new instruction or successful state change restarts the
+comparison. Only digests travel in the private progress checkpoint. A new
+observation is a reason to investigate further, never proof of completion.
+Terminal branch totals cover this admission, including retries, compaction
+attempts, tool results and complete batches. Resumed admissions share the
+same run ID and cumulative step index.
 
 The run journal keeps call IDs, run-scoped digests, counts and evidence
 references. It omits tool arguments, model text, tool observations, steer
@@ -1961,9 +2038,9 @@ already-durable complete assistant surface may still be accepted, but a newly
 created retry/error surface closes the turn as `failed` and promotes only a
 runtime outcome. Corrupt-delivery quarantine also promotes a failed runtime
 outcome rather than replaying either the retry copy or the original user text
-as assistant history. Backend chat reconciliation imports its unsuccessful
-terminal vocabulary from this canonical outcome boundary instead of maintaining
-local status subsets.
+as assistant history. The SDK storage contract owns the terminal vocabulary
+and model-context mapping. Chat and trace readers share the host-specific
+receipt projection in `core/chat_read_models.py`.
 
 Terminal promotion canonicalizes the provider-neutral
 transcript at this ownership boundary: an assistant tool-call message survives
@@ -2092,6 +2169,23 @@ lineage is reserved for work launched by a parent through the `agent` tool.
 Child environment prompts follow the same clock rule: they carry local date and
 timezone, while exact wall-clock time comes from the resident `current_time`
 tool.
+A detached chat has a deterministic local task identity per root. At the
+start of execution the host checks current authorization and the snapshot
+origin, then consumes a single-use claim in the chat budget transaction.
+Only one device can run that checkpoint. Waiting for an answer retains this
+attempt. A cancelled or failed checkpoint cannot be retried from the task
+list, including when a commit or dispatch acknowledgement was lost. The
+terminal receipt remains available for human review. Ordinary child branches
+share their parent's counters without consuming this handoff claim.
+
+The executor derives model priority on admission from the persisted source,
+preset and trigger. User-initiated background work runs at medium priority.
+Scheduled, batch and non-interactive origins run at low priority. The provider
+bridge honors this ceiling across nested and streaming calls. The scheduler
+and executor bind the shared priority context in `core/model_priority.py`.
+Only the provider layer acquires model capacity. Budget snapshots
+include the effective priority and, for a timed attempt, the source and
+remaining milliseconds of the current monotonic deadline.
 Each attempt takes an explicit positive `timeout_seconds` from its target, or
 inherits `agent.background_tasks.default_task_timeout_seconds` (1,800 seconds
 by default). The executor starts one monotonic deadline at the durable running
@@ -2104,6 +2198,14 @@ User questions accept waits of 1–3,600 seconds, bounded by the remaining
 operation time. The control service supervises opening, publishing and waiting.
 Stopping during any of these stages removes both waiters and closes only the
 matching pending question.
+
+A background attempt parks only after its exact question and durable wait
+transition have been recorded. This releases its execution slot. Returning
+from the broker must acquire a slot again, validate live access, then move
+the same attempt from waiting to running. An answer that arrived in time
+does not expire while queuing for readmission. The original attempt deadline
+still includes this wait. Cancellation, a changed question or attempt, and
+lost authority prevent further work. Terminal listeners run outside the slot.
 
 Background completion is stored before delivery fan-out so startup can resume
 pending completion intents without rerunning the model task.
@@ -2140,6 +2242,43 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+The authenticated task details show the last observed shared model charge
+and limit, validated effect counts and a public stop category. The charge is
+a logical allowance snapshot after branch refunds. It may include sibling
+reservations and is distinct from billed usage. Cancellation retains these
+counts without retaining the late answer. Raw stop text, request identifiers
+and tool payloads do not cross this projection. Uncertain effects take
+precedence over quota and timeout messages.
+
+The background executor attaches the work origin to model calls. The
+provider bridge uses the same attributed request kind for the optional
+daily token check and the usage event. A daily block is distinct from
+task exhaustion and unavailable usage is distinct from zero. Neither
+condition issues provider I/O. Batch settlement pauses the job and returns
+unreported items to pending without consuming their retry allowance.
+
+The scheduler restores deadlines before it starts dispatch. Automatic
+handlers run with low model priority and manual handlers with medium priority.
+This includes model work inside maintenance and explicit watch handlers.
+Missed ticks coalesce to one. A recurring user agent request is stale after
+its execution timeout (the configured background default when omitted), or
+one interval if sooner. This prevents a late periodic check from starting
+fresh work on wake. One-off requests, reminders and incremental maintenance
+retain their catch-up semantics.
+
+Recurring runs retain the schedule revision and cadence. Admission and
+dispatch compare the stored request against the enabled instruction read
+from the scheduler. Removing, editing or pausing it revokes queued work.
+One-off schedules are consumed after enqueue and keep their admitted scope.
+Neither type can be restarted from the generic background retry action.
+
+For a scheduled agent run the background store also coalesces ticks while
+a previous task for that owner, session and schedule is pending, running,
+waiting for input or cancelling. The check and admission share the same
+write transaction. The scheduler reports the existing task ID and a
+coalesced flag. A terminal attempt releases the slot. Independent schedules
+and ordinary chat turns cannot block one another through this rule.
+
 Batch work has one explicit per-item prompt. The optional tools list selects
 approved reads, with an empty list allowing only item reporting. The driver
 does not invoke skills. Each launch uses the background deadline and the
@@ -2150,6 +2289,18 @@ host allocates a background task ID before claiming items and uses that same ID
 as the lease owner. The manager rehydrates its pending queue, reconciles claims,
 then starts its dispatcher. A pending owner keeps its slot until its durable task is settled. Missing owners can be reclaimed. A terminal owner can
 settle only its own lease once. Inspection is read-only.
+
+The manifest freezes its model-call allowance on first admission. Each
+original batch of pending items contributes one unattended run allowance,
+including a final incomplete batch. Retries share that total. Claiming items
+reserves at most one run's share, and each model decision updates the lease
+and job counters in one transaction. The terminal callback releases only
+unspent capacity. A restarted or orphaned task cannot reset the job count.
+Untouched items take priority over retries. When there is no remaining
+capacity or active lease, pending items enter review with reason
+`job_budget_exhausted`. Status returns used and maximum model calls. The v4
+migration pauses running jobs with unmetered attempts for explicit resume
+and moves unconfirmed in-flight items to review.
 
 The driver validates owner, session, origin turn and current lease before
 dispatch. Only the matching host task can submit item outcomes. A stale or mixed
@@ -2283,6 +2434,7 @@ metrics.
 - `backend/src/magi/chat/task_agent/persona_boundary.py`
 - `backend/src/magi/agent/execution/function_calling/run_input.py`
 - `backend/src/magi/agent/execution/function_calling/loop_runner.py`
+- `backend/src/magi/agent/execution/function_calling/responses.py` (terminal step projection and local exhaustion receipts)
 - `backend/src/magi/agent/execution/function_calling/model_capability_flow.py`
 - `backend/src/magi/agent/execution/function_calling/run_journal.py`
 - `backend/src/magi/agent/execution/function_calling/step_tool_batch.py`

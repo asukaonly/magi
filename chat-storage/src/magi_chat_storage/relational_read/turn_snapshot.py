@@ -3,14 +3,12 @@
 from typing import Any
 
 from magi_plugin_sdk.storage_models.chat_client import TurnSnapshot
+from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 from magi_plugin_sdk.storage_models.identities import identity_key
 from magi_plugin_sdk.storage_models.chat_rhythm import MAX_RHYTHM_SEGMENT_COUNT, complete_rhythm_payloads
 from magi_chat_storage.relational_read.pagination import read_revision
 
-TERMINAL_STATES = frozenset({
-    "completed", "failed", "cancelled", "blocked", "interrupted", "merged",
-    "discarded", "superseded",
-})
+TERMINAL_STATES = TERMINAL_CHAT_STATUSES | {"discarded", "superseded"}
 
 
 def turn_snapshot(host: Any, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:

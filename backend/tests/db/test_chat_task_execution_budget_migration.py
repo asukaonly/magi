@@ -53,6 +53,13 @@ def test_v13_adds_root_turn_execution_budgets_without_changing_chat_data(
         )
         connection.commit()
 
+    command.upgrade(config, "v23_message_search")
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "INSERT INTO chat_task_execution_budgets(root_turn_id, max_llm_calls, llm_calls_used, "
+            "max_worker_launches, worker_launches_used, created_at_ms) VALUES ('turn-a', 30, 28, 8, 7, 3)"
+        )
+
     command.upgrade(config, "head")
 
     with sqlite3.connect(db_path) as connection:
@@ -60,12 +67,19 @@ def test_v13_adds_root_turn_execution_budgets_without_changing_chat_data(
             CHAT_MIGRATION_HEAD,
         )
         assert connection.execute(
+            "SELECT continuation_claimed, max_llm_calls, llm_calls_used, worker_launches_used "
+            "FROM chat_task_execution_budgets WHERE root_turn_id = 'turn-a'"
+        ).fetchone() == (0, 30, 28, 7)
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE chat_task_execution_budgets SET continuation_claimed = 2")
+        assert connection.execute(
             "SELECT title FROM chat_sessions WHERE session_id = 'session-a'"
         ).fetchone() == ("Existing chat",)
         table_info = connection.execute("PRAGMA table_info(chat_task_execution_budgets)").fetchall()
         columns = {row[1] for row in table_info}
         assert columns == {
             "root_turn_id",
+            "continuation_claimed",
             "max_llm_calls",
             "llm_calls_used",
             "max_worker_launches",

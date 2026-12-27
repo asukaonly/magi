@@ -302,14 +302,16 @@ async def test_runtime_error_stops_without_exposing_error_or_guessing(runtime):
 
 
 @pytest.mark.asyncio
-async def test_retry_only_after_an_early_timeout_and_with_same_limits(runtime):
+async def test_lookup_never_replays_an_entire_retrieval_after_local_recovery(runtime):
     runtime[1].side_effect = [
         recall(findings=[], coverage={"reason": "local_retrieval_timeout"}), recall(),
     ]
     result = await run(runtime)
-    assert "青鹭" in result.content
-    assert runtime[1].await_count == 2
-    assert all(call.kwargs["retrieval_policy"] == "memory_only" for call in runtime[1].await_args_list)
+    assert "超时" in result.content
+    runtime[1].assert_awaited_once()
+    assert result.status == "blocked" and result.failure_reason == "lookup_timeout"
+    assert result.delivery_status == "none"
+    assert runtime[1].await_args.kwargs["retrieval_policy"] == "memory_only"
 
 
 @pytest.mark.asyncio
@@ -317,7 +319,7 @@ async def test_backend_timeout_is_a_bounded_transient_failure(runtime):
     runtime[1].side_effect = TimeoutError("source://sensitive-path")
     result = await run(runtime)
     assert "超时" in result.content and "sensitive-path" not in str(result.to_dict())
-    assert runtime[1].await_count == 2
+    runtime[1].assert_awaited_once()
 
 
 @pytest.mark.asyncio

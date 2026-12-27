@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ..core.tool_scope import scheduled_reads
 from ..identity import CANONICAL_LOCAL_USER
@@ -12,6 +14,8 @@ from ..scheduler.management import AgentTaskTarget, ScheduleActorContext
 
 from ..scheduler.contracts import (
     ScheduleConflictError,
+    ScheduleDefinition,
+    TriggerType,
     ScheduleTargetUnavailableError,
     ScheduledExecutionContext,
     ScheduledExecutionResult,
@@ -21,11 +25,14 @@ from ..scheduler.service import SchedulerService
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 from .background import BackgroundTaskAdmissionBlockedError
-from .background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from .background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource, ScheduledTaskActive
 
 
-async def verify_scheduled_scope(task: BackgroundTask) -> None:
-    """A restored workspace must still resolve to the host-selected directory."""
+ScheduleReader = Callable[[str], Awaitable[ScheduleDefinition | None]]
+
+
+async def verify_scheduled_scope(task: BackgroundTask, *, read_schedule: ScheduleReader) -> None:
+    """Revalidate the live recurring instruction and its host-selected directory."""
     spec = task.spec
     trigger = spec.trigger
     if (
@@ -35,6 +42,15 @@ async def verify_scheduled_scope(task: BackgroundTask) -> None:
         or (not spec.session_id and spec.user_id != CANONICAL_LOCAL_USER)
     ):
         raise PermissionError("Invalid scheduled execution scope")
+    # A one-shot schedule is consumed in the enqueue transaction's settlement.
+    # Recurring work still belongs to the current, enabled schedule revision.
+    if trigger.payload.get("cadence") != TriggerType.ONCE.value:
+        current = await read_schedule(spec.origin_turn_id)
+        if (
+            current is None or not current.enabled or current.target_type is not ScheduledTargetType.USER_AGENT_TASK
+            or _spec_for_schedule(current, spec.run_id) != spec
+        ):
+            raise PermissionError("The scheduled instruction has changed or expired")
     if spec.workspace_path:
         root = Path(spec.workspace_path)
         if not await asyncio.to_thread(lambda: root.is_dir() and str(root.resolve()) == str(root)):
@@ -43,7 +59,10 @@ async def verify_scheduled_scope(task: BackgroundTask) -> None:
 
 def build_background_spec_from_schedule(context: ScheduledExecutionContext) -> BackgroundTaskSpec:
     """Build a read-only scheduled run from a trusted origin and a typed payload."""
-    schedule = context.schedule
+    return _spec_for_schedule(context.schedule, uuid4().hex)
+
+
+def _spec_for_schedule(schedule: ScheduleDefinition, run_id: str) -> BackgroundTaskSpec:
     if schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK or not schedule.enabled:
         raise ValueError("An active agent schedule is required")
     origin = ScheduleActorContext.origin(schedule)
@@ -52,9 +71,10 @@ def build_background_spec_from_schedule(context: ScheduledExecutionContext) -> B
     user_id = origin.user_id if origin else CANONICAL_LOCAL_USER
     title = target.title or schedule.metadata.get("display_name")
     return BackgroundTaskSpec(
+        run_id=run_id,
         user_id=user_id,
         session_id=origin.session_id if origin else "",
-        origin_turn_id=context.schedule.schedule_id,
+        origin_turn_id=schedule.schedule_id,
         title=title.strip() if isinstance(title, str) and title.strip() else prompt.splitlines()[0][:80],
         goal=prompt,
         selected_tools=scheduled_reads(target.selected_tools),
@@ -67,8 +87,8 @@ def build_background_spec_from_schedule(context: ScheduledExecutionContext) -> B
             source_channel="scheduler",
             requester=user_id,
             priority="background",
-            correlation=[context.schedule.schedule_id],
-            payload={},
+            correlation=[schedule.schedule_id],
+            payload={"cadence": schedule.trigger.trigger_type.value, "revision": schedule.revision},
         ),
         max_iterations=target.max_iterations,
         timeout_seconds=target.timeout_seconds,
@@ -104,6 +124,11 @@ class UserAgentTaskScheduleContributor:
 
         try:
             task = await scheduler.run_user_agent_effect(context, enqueue)
+        except ScheduledTaskActive as active:
+            return ScheduledExecutionResult(
+                success=True, message="background_task_active",
+                stats={"background_task_id": active.task_id, "coalesced": True},
+            )
         except ScheduleConflictError:
             return ScheduledExecutionResult(success=False, message="schedule_changed")
         except BackgroundTaskAdmissionBlockedError as exc:

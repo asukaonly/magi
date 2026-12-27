@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Callable
 
 import aiosqlite
 
 from ...core.logger import get_logger
 from magi.control.cancel import CancelToken
 from ...core.sqlite import secure_compact_sqlite, sqlite_connection_async
-from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus
+from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus, ScheduledTaskActive
 
 logger = get_logger(__name__)
 
@@ -25,12 +26,14 @@ class BackgroundTaskRowStoreMixin:
         """Insert a brand-new task row. Fails loudly if ``task_id`` exists."""
         await self.initialize()
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
+            await db.execute("BEGIN IMMEDIATE")
             await self._insert_task_row(db, task)
             await db.commit()
         return task
 
     async def create_pending_group(
         self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        on_committing: Callable[[], None] | None,
     ) -> None:
         """Publish every task and its first transition in one SQLite transaction."""
         await self.initialize()
@@ -46,6 +49,9 @@ class BackgroundTaskRowStoreMixin:
                     ))
                 if cancel_token and await cancel_token.is_cancelled():
                     raise asyncio.CancelledError
+                # From this point a lost reply cannot prove that the transaction rolled back.
+                if on_committing is not None:
+                    on_committing()
                 await db.commit()
             except BaseException:
                 await db.rollback()
@@ -68,6 +74,21 @@ class BackgroundTaskRowStoreMixin:
 
     @staticmethod
     async def _insert_task_row(db: aiosqlite.Connection, task: BackgroundTask) -> None:
+        if task.spec.execution_preset == "scheduled" and not task.status.is_terminal:
+            active = tuple(status.value for status in BackgroundTaskStatus if not status.is_terminal)
+            placeholders = ", ".join("?" for _ in active)
+            cursor = await db.execute(
+                f"""
+                SELECT task_id FROM background_tasks
+                WHERE user_id = ? AND session_id = ? AND origin_turn_id = ?
+                  AND status IN ({placeholders})
+                  AND json_extract(spec_json, '$.execution_preset') = 'scheduled'
+                LIMIT 1
+                """,
+                (task.spec.user_id, task.spec.session_id, task.spec.origin_turn_id, *active),
+            )
+            if row := await cursor.fetchone():
+                raise ScheduledTaskActive(row[0])
         await db.execute(
             """
             INSERT INTO background_tasks (

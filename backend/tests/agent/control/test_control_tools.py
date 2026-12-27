@@ -195,12 +195,12 @@ async def test_ask_user_question_suspends_and_resumes_background_task() -> None:
             self.calls: list[tuple[str, str]] = []
 
         async def suspend_waiting_user(
-            self, task_id: str, *, reason: str = "awaiting_user_answer"
+            self, task_id: str, *, request_id: str, reason: str = "awaiting_user_answer"
         ) -> bool:
             self.calls.append(("suspend", task_id))
             return True
 
-        async def resume_from_wait(self, task_id: str) -> bool:
+        async def resume_from_wait(self, task_id: str, *, request_id: str) -> bool:
             self.calls.append(("resume", task_id))
             return True
 
@@ -255,12 +255,12 @@ async def test_ask_user_question_resumes_background_on_timeout() -> None:
             self.calls: list[tuple[str, str]] = []
 
         async def suspend_waiting_user(
-            self, task_id: str, *, reason: str = "awaiting_user_answer"
+            self, task_id: str, *, request_id: str, reason: str = "awaiting_user_answer"
         ) -> bool:
             self.calls.append(("suspend", task_id))
             return True
 
-        async def resume_from_wait(self, task_id: str) -> bool:
+        async def resume_from_wait(self, task_id: str, *, request_id: str) -> bool:
             self.calls.append(("resume", task_id))
             return True
 

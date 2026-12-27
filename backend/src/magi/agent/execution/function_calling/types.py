@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from ..evidence import EffectCounts
+from ..task_budget import TaskCallUsage
 
 if TYPE_CHECKING:
     from ..action_binding import ActionReceipt
@@ -38,6 +41,9 @@ class ToolCallResult:
     action_receipts: tuple[ActionReceipt, ...] = ()
 
 
+DeliveryStatus = Literal["unknown", "completed", "partial", "uncertain", "none", "pending"]
+
+
 @dataclass
 class ExecutionOutcome:
     """Structured result for function-calling execution."""
@@ -53,7 +59,9 @@ class ExecutionOutcome:
     iterations: int = 0
     snapshot: "AgentRunCheckpoint | None" = None
     stop_reason: str | None = None
-    delivery_status: str = "unknown"
+    delivery_status: DeliveryStatus = "unknown"
+    effects: EffectCounts = field(default_factory=EffectCounts)
+    call_usage: TaskCallUsage | None = None
     streaming_held: bool = False
 
     @property
@@ -62,18 +70,37 @@ class ExecutionOutcome:
 
     @property
     def succeeded(self) -> bool:
-        return self.status == "completed"
+        return self.status == "completed" and self.delivery_status == "completed" and not self.effects.uncertain
+
+    @property
+    def partially_delivered(self) -> bool:
+        return self.status == "completed" and self.delivery_status == "partial" and not self.effects.uncertain
+
+    @property
+    def rejection_reason(self) -> str:
+        if self.effects.uncertain or self.delivery_status == "uncertain":
+            return "uncertain_effect"
+        return self.failure_reason or (self.status if self.status != "completed" else "incomplete_delivery")
 
     @property
     def detached(self) -> bool:
         return self.status == "detached"
 
-    def to_dict(self) -> dict[str, Any]:
+    def receipt(self) -> dict[str, Any]:
+        """Return terminal metadata without answers, inputs, checkpoints or tool payloads."""
         return {
             "status": self.status,
             "stop_reason": self.stop_reason,
             "delivery_status": self.delivery_status,
             "resumable": self.resumable,
+            "iterations": self.iterations,
+            "effects": asdict(self.effects),
+            "call_usage": asdict(self.call_usage) if self.call_usage is not None else None,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **self.receipt(),
             "content": self.content,
             "failure_reason": self.failure_reason,
             "error_text": self.error_text,
@@ -85,6 +112,5 @@ class ExecutionOutcome:
                 if isinstance(self.context_usage, dict)
                 else None
             ),
-            "iterations": self.iterations,
             "snapshot": self.snapshot.to_dict() if self.snapshot is not None else None,
         }

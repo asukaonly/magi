@@ -1,9 +1,13 @@
+import asyncio
 import sqlite3
 
 import pytest
 
 from _shared.sqlite_privacy import assert_sqlite_fragment_absent
 from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, ItemOutcome
+from magi.agent.batch.contracts import BatchRunIdentity
+from magi.agent.budget_root import TaskBudgetRoot
+from magi.agent.execution.task_budget import TaskBudgetExceeded, TaskExecutionBudget
 from magi.agent.batch.store import BatchStore
 from magi.db.runner import get_migration_target, run_upgrade_head
 from magi.utils.runtime import RuntimePaths
@@ -103,7 +107,7 @@ async def test_lease_marks_running_and_returns_items(store):
 
 @pytest.mark.asyncio
 async def test_lease_does_not_double_claim(store):
-    job = await _make_job(store)
+    job = await _make_job(store, batch_size=2)
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(3)])
 
     a = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
@@ -208,7 +212,7 @@ async def test_reclaim_owner_running_requeues_unreported(store):
 async def test_reclaim_owner_running_scoped_to_owner(store):
     # Two concurrent runs each hold one in-flight item. Reclaiming run A must
     # NOT touch run B's still-live item.
-    job = await _make_job(store)
+    job = await _make_job(store, batch_size=1)
     await store.add_items(job.job_id, [{"path": "/a"}, {"path": "/b"}])
     await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", now_ms=1)
     b = await store.lease_next_batch(job.job_id, limit=1, lease_owner="B", now_ms=1)
@@ -332,7 +336,7 @@ async def test_reclaim_missing_owner_without_charging_attempt(store):
     ],
 )
 async def test_reconcile_mixed_done_and_each_state(store, status, complete):
-    job = await _make_job(store)
+    job = await _make_job(store, batch_size=1)
     await store.add_items(job.job_id, [{"index": i} for i in range(2)])
     done = (
         await store.lease_next_batch(
@@ -357,3 +361,128 @@ async def test_reconcile_mixed_done_and_each_state(store, status, complete):
     assert report.complete is complete
     assert report.total == 2
     assert report.conflicts == []
+
+def _lease_budget(store, job, task_id):
+    return TaskExecutionBudget(
+        root=TaskBudgetRoot("background", task_id),
+        store=store.lease_budget(BatchRunIdentity(job.job_id, task_id)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_lease_retries_and_database_reopens_preserve_job_usage(store):
+    job = await _make_job(store, batch_size=2)
+    await store.add_items(job.job_id, [{"n": 1}, {"n": 2}])
+    first, second = await store.lease_next_batch(job.job_id, limit=2, lease_owner="original")
+    original = _lease_budget(store, job, "original")
+    await original.initialize()
+    assert (original.max_llm_calls, original.max_worker_launches) == (30, 0)
+    await original.reserve_llm_calls(28)
+    await original.release_llm_calls()
+    with pytest.raises(TaskBudgetExceeded):
+        await original.reserve_worker_launches()
+    await store.update_items(
+        job.job_id, [ItemOutcome(item_id=first.item_id, status=BatchItemStatus.DONE)], lease_owner="original",
+    )
+    assert await store.settle_lease(job.job_id, "original")
+    assert not await store.settle_lease(job.job_id, "original")
+    with pytest.raises(PermissionError):
+        await original.release_llm_calls()
+
+    restarted = BatchStore(db_path=store._db_path)
+    retry, = await restarted.lease_next_batch(job.job_id, limit=2, lease_owner="retry")
+    assert retry.item_id == second.item_id
+    current = _lease_budget(restarted, job, "retry")
+    await current.initialize()
+    assert (current.max_llm_calls, current.llm_calls) == (3, 0)
+    await current.reserve_llm_calls(3)
+    with pytest.raises(TaskBudgetExceeded):
+        await current.reserve_llm_calls()
+    assert await restarted.settle_lease(job.job_id, "retry")
+    assert not await restarted.lease_next_batch(job.job_id, limit=2, lease_owner="extra")
+    current_job = await store.get_job(job.job_id)
+    assert current_job.max_llm_calls == current_job.llm_calls == 30
+    assert await store.status_counts(job.job_id) == {"done": 1, "needs_review": 1}
+    assert (await store.get_item(job.job_id, second.item_id)).review_reason == "job_budget_exhausted"
+    await restarted.finish_if_drained(job.job_id)
+    assert (await restarted.get_job(job.job_id)).status is BatchJobStatus.RECONCILING
+
+
+@pytest.mark.asyncio
+async def test_competing_leases_cannot_multiply_or_refund_each_others_share(store):
+    job = await _make_job(store, batch_size=2)
+    await store.add_items(job.job_id, [{"n": 1}, {"n": 2}, {"n": 3}])
+    async def claim(owner):
+        return await store.lease_next_batch(job.job_id, limit=1, lease_owner=owner)
+    claims = await asyncio.gather(*(claim(f"owner-{i}") for i in range(4)))
+    owners = [rows[0].lease_owner for rows in claims if rows]
+    assert len(owners) == 2
+    a, b = (_lease_budget(store, job, owner) for owner in owners)
+    await asyncio.gather(a.reserve_llm_calls(29), b.reserve_llm_calls(30))
+    rivals = [_lease_budget(store, job, owners[0]) for _ in range(4)]
+    outcomes = await asyncio.gather(*(c.reserve_llm_calls() for c in rivals), return_exceptions=True)
+    assert outcomes.count(None) == 1
+    assert sum(isinstance(exc, TaskBudgetExceeded) for exc in outcomes) == 3
+    assert not await claim("while_active")
+    assert await store.status_counts(job.job_id) == {"running": 2, "pending": 1}
+    await a.release_llm_calls()
+    assert await store.settle_lease(job.job_id, owners[0])
+    assert await claim("only_one_left")
+    final = _lease_budget(store, job, "only_one_left")
+    await final.initialize()
+    assert final.max_llm_calls == 1
+    assert (await store.get_job(job.job_id)).llm_calls == 59
+    await final.reserve_llm_calls()
+    assert (await store.get_job(job.job_id)).llm_calls == 60
+    with pytest.raises(ValueError):
+        await final.release_llm_calls(2)
+    await store.clear_all()
+    with pytest.raises(PermissionError):
+        await final.release_llm_calls()
+
+
+@pytest.mark.asyncio
+async def test_batch_capacity_respects_pause_and_orphan_recovery(store):
+    job = await _make_job(store)
+    await store.add_items(job.job_id, [{"n": 1}])
+    assert await store.lease_next_batch(job.job_id, limit=15, lease_owner="missing")
+    assert await store.settle_lease(job.job_id, "missing", orphaned=True)
+    assert await store.lease_next_batch(job.job_id, limit=15, lease_owner="new")
+    budget = _lease_budget(store, job, "new")
+    await budget.initialize()
+    assert budget.max_llm_calls == 30 and budget.llm_calls == 0
+    await budget.reserve_llm_calls(2)
+    await store.set_paused(job.job_id, paused=True)
+    with pytest.raises(PermissionError):
+        await budget.reserve_llm_calls()
+    await budget.release_llm_calls()
+    assert (await store.get_job(job.job_id)).llm_calls == 1
+    assert await store.settle_lease(job.job_id, "new")
+    assert await store.status_counts(job.job_id) == {"needs_review": 1}
+
+@pytest.mark.asyncio
+async def test_migration_never_replays_an_unmetered_lease(tmp_path):
+    from magi.db.runner import run_upgrade_database
+
+    path = tmp_path / "batch.db"
+    run_upgrade_database("batch", path, revision="v3")
+    with sqlite3.connect(path) as db:
+        db.execute("""
+            INSERT INTO batch_job(job_id, title, owner, status, created_at_ms, updated_at_ms)
+            VALUES ('job', 'test', 'user', 'running', 1, 1)
+        """)
+        db.execute("""
+            INSERT INTO batch_item(job_id, item_id, input, status, lease_owner, updated_at_ms)
+            VALUES ('job', 'a', '{}', 'running', 'old', 1), ('job', 'b', '{}', 'done', 'old', 1),
+                   ('job', 'c', '{}', 'pending', NULL, 1)
+        """)
+    run_upgrade_database("batch", path)
+    migrated = BatchStore(db_path=str(path))
+    assert (await migrated.get_job("job")).status is BatchJobStatus.PAUSED
+    assert (await migrated.get_item("job", "a")).review_reason == "unmetered_attempt"
+    assert await migrated.status_counts("job") == {"done": 1, "needs_review": 1, "pending": 1}
+    assert not await migrated.lease_owners("job")
+    assert not await migrated.lease_next_batch("job", limit=15, lease_owner="new")
+    await migrated.set_paused("job", paused=False)
+    item, = await migrated.lease_next_batch("job", limit=15, lease_owner="new")
+    assert item.item_id == "c"

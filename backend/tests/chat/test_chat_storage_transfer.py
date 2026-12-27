@@ -44,6 +44,9 @@ async def seed_chat(store):
     item = ModelContextItem.from_prompt_message({"role": "user", "content": "打开客厅灯"}, source="test")
     await store.append_model_context(session_id="s1", items=(item,), expected_revision=0)
     await store.ensure_task_execution_budget(root_turn_id="t1", max_llm_calls=5, max_worker_launches=3)
+    assert await store.claim_task_continuation(
+        root_turn_id="t1", user_id="u1", session_id="s1", run_id="run-1",
+    )
     await store.reserve_task_execution_budget(root_turn_id="t1", resource="llm_calls", count=2,
         max_llm_calls=5, max_worker_launches=3)
     message = ChatMessageRecord("reply-t1", "s1", "t1", "u1", "assistant", "assistant_final",
@@ -87,6 +90,7 @@ async def test_round_trip_preserves_outboxes_context_and_budget(transfer_environ
     assert snapshot_digest(migrated) == snapshot_digest(original)
     assert {row.state for row in migrated.outbound_deliveries} == {"uncertain", "pending"}
     assert migrated.task_execution_budgets[0].llm_calls_used == 2
+    assert migrated.task_execution_budgets[0].continuation_claimed == 1
     assert await remote.load_model_context(session_id="s1") == await local.load_model_context(session_id="s1")
     await create_turn(remote, turn="new-native-turn")
     with pytest.raises(ValueError, match="explicit replacement"):

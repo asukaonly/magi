@@ -1270,16 +1270,16 @@ async def test_suspend_and_resume_waiting_user(runtime_paths_with_schema) -> Non
         await _wait_until(_status_reaches(store, task.task_id, BackgroundTaskStatus.RUNNING))
 
         assert (
-            await manager.suspend_waiting_user(task.task_id, reason="awaiting_user_answer") is True
+            await manager.suspend_waiting_user(task.task_id, request_id="ask-1", reason="awaiting_user_answer") is True
         )
         fetched = await store.get_task(task.task_id)
         assert fetched is not None
         assert fetched.status == BackgroundTaskStatus.SUSPENDED_WAITING_USER
 
         # Suspending twice is a no-op (only RUNNING → SUSPENDED allowed).
-        assert await manager.suspend_waiting_user(task.task_id) is False
+        assert await manager.suspend_waiting_user(task.task_id, request_id="ask-1") is False
 
-        assert await manager.resume_from_wait(task.task_id) is True
+        assert await manager.resume_from_wait(task.task_id, request_id="ask-1") is True
         fetched = await store.get_task(task.task_id)
         assert fetched is not None
         assert fetched.status == BackgroundTaskStatus.RUNNING
@@ -1310,8 +1310,8 @@ async def test_missing_operations_and_invalid_resume_leave_existing_tasks_unchan
     await manager.start()
     try:
         assert await manager.cancel("bg_missing") is False
-        assert await manager.resume_from_wait("bg_missing") is False
-        assert await manager.suspend_waiting_user("bg_missing") is False
+        assert await manager.resume_from_wait("bg_missing", request_id="ask-1") is False
+        assert await manager.suspend_waiting_user("bg_missing", request_id="ask-1") is False
         for status in [
             BackgroundTaskStatus.PENDING,
             BackgroundTaskStatus.RUNNING,
@@ -1321,7 +1321,7 @@ async def test_missing_operations_and_invalid_resume_leave_existing_tasks_unchan
             task.status = status
             await store.create_task(task)
             before = await store.get_task(task.task_id)
-            assert await manager.resume_from_wait(task.task_id) is False
+            assert await manager.resume_from_wait(task.task_id, request_id="ask-1") is False
             assert await store.get_task(task.task_id) == before
             assert await store.list_events(task.task_id) == []
         run_fn.assert_not_awaited()
@@ -1415,7 +1415,7 @@ async def test_disabled_start_settles_pending_and_rejects_all_admission_without_
             await manager.enqueue_group([_make_spec(), _make_spec()], parallel=False, cancel_token=None)
         with pytest.raises(BackgroundTaskAdmissionBlockedError):
             await manager.retry(pending.task_id)
-        assert not await manager.resume_from_wait(pending.task_id)
+        assert not await manager.resume_from_wait(pending.task_id, request_id="ask-1")
         assert len(await store.list_tasks()) == 1
         events = await store.list_events(pending.task_id)
         assert len(events) == 1 and events[0].message == "background_disabled"

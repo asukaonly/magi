@@ -69,6 +69,17 @@ class ScheduleDefinition:
     job_id: Optional[str] = None
     revision: float = 0.0
 
+    def misfire_grace_seconds(self, agent_timeout: int) -> int | None:
+        """Drop stale recurring agent requests while retaining one-off and sync catch-up."""
+        if self.target_type != ScheduledTargetType.USER_AGENT_TASK or self.trigger.trigger_type == TriggerType.ONCE:
+            return None
+        timeout = self.target_payload.get("timeout_seconds")
+        grace = timeout if type(timeout) is int and timeout > 0 else agent_timeout
+        if self.trigger.trigger_type == TriggerType.INTERVAL:
+            interval = float(self.trigger.config.get("seconds", 60.0))
+            return min(grace, max(1, int(interval)))
+        return grace
+
     def same_configuration_as(self, other: ScheduleDefinition) -> bool:
         """Compare persisted content independently from edit revision and implicit job IDs."""
         return (

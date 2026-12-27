@@ -266,7 +266,7 @@ async def test_terminal_uses_persisted_trigger_despite_goal_markers(store):
     assert first_identity.lease_owner != sibling_identity.lease_owner
 
     terminal = SimpleNamespace(
-        spec=restored, task_id=first_identity.lease_owner, status=BackgroundTaskStatus.FAILED,
+        spec=restored, task_id=first_identity.lease_owner, status=BackgroundTaskStatus.FAILED, error="timeout",
     )
     await driver.on_terminal(terminal)
     await driver.on_terminal(terminal)
@@ -294,3 +294,72 @@ async def test_batch_workspace_remains_bound_to_persisted_seed(store, tmp_path):
     root.symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(PermissionError, match="workspace"):
         await driver.verify_lease(task)
+
+@pytest.mark.asyncio
+async def test_handler_and_retry_debit_the_original_manifest(store, monkeypatch):
+    from magi.agent.background import BackgroundTask
+    from magi.agent.background.launch import build_background_run_fn
+    from magi.agent.execution.function_calling import ExecutionOutcome
+    from magi.agent.execution.task_budget import consume_task_llm_calls, current_task_budget
+    from magi.bootstrap import background_tasks as bootstrap
+    from magi.control.cancel import null_cancel_token
+    from magi.control.session_store import ControlSessionStore
+
+    monkeypatch.setattr(bootstrap, "default_batch_store", lambda: store)
+    grants = []
+
+    async def run(request):
+        grants.append(current_task_budget().max_llm_calls)
+        await consume_task_llm_calls()
+        return ExecutionOutcome(
+            status="completed", delivery_status="completed", content="No reported updates", iterations=1,
+        )
+
+    run_fn = build_background_run_fn(
+        function_calling_orchestrator=SimpleNamespace(run=run), run_plan_store=ControlSessionStore(),
+        batch_budget_provider=bootstrap._batch_budget,
+    )
+    tasks = []
+
+    async def enqueue(spec, *, task_id):
+        tasks.append(BackgroundTask.new(spec, task_id=task_id))
+
+    driver = _driver(SimpleNamespace(accepting_work=True, max_concurrent=3, enqueue=enqueue), store)
+    job = await _job(store, 1, max_attempts=2)
+    await driver.kickoff(job.job_id)
+    for _ in range(2):
+        task = tasks.pop()
+        await driver.verify_lease(task)
+        await run_fn(task, null_cancel_token())
+        task.status = BackgroundTaskStatus.FAILED
+        await driver.on_terminal(task)
+    assert grants == [30, 29]
+    assert not tasks
+    manifest = await store.get_job(job.job_id)
+    assert manifest.status is BatchJobStatus.FAILED
+    assert (manifest.max_llm_calls, manifest.llm_calls) == (30, 2)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["daily_background_token_budget_exceeded", "background_usage_unknown"])
+async def test_daily_budget_pauses_the_job_without_spending_item_attempts(store, reason):
+    from magi.agent.background import BackgroundTask
+
+    tasks = []
+
+    async def enqueue(spec, *, task_id):
+        tasks.append(BackgroundTask.new(spec, task_id=task_id))
+
+    driver = _driver(SimpleNamespace(max_concurrent=2, accepting_work=True, enqueue=enqueue), store)
+    job = await _job(store, 1)
+    await driver.kickoff(job.job_id)
+    task = tasks.pop()
+    task.status = BackgroundTaskStatus.FAILED
+    task.error = reason
+    await driver.on_terminal(task)
+    assert not tasks
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.PAUSED
+    item, = await store.list_by_status(job.job_id, BatchItemStatus.PENDING)
+    assert item.attempts == 0 and not item.lease_owner
+    await store.set_paused(job.job_id, paused=False)
+    await driver.on_terminal(task)
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.RUNNING

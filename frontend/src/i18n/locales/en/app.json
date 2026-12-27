@@ -281,6 +281,10 @@
       "finalOutput": "Final Output",
       "executionResult": "Execution details",
       "iterations": "Iterations",
+      "callUsage": "Model allowance used",
+      "applied": "Applied actions",
+      "noEffect": "Confirmed no effect",
+      "uncertain": "Actions to verify",
       "toolFailures": "Tool failures",
       "attachments": "Attachments",
       "progress": "Progress",
@@ -288,7 +292,15 @@
       "cancelReason": "Cancel reason",
       "events": "Event log"
     },
+    "stops": {
+      "call_limit": "This task used its model call allowance.",
+      "step_limit": "The task reached its requested step limit.",
+      "safety_limit": "The execution loop stopped at its safety limit.",
+      "no_progress": "Repeated tool calls returned no new information."
+    },
     "problems": {
+      "daily_limit": "The daily background token limit was reached.",
+      "usage_unknown": "Background model calls paused because today’s usage could not be verified.",
       "timeout": "The task timed out. Check its effects before trying again.",
       "backend_restart": "The service restarted before the result was saved.",
       "uncertain": "The result is uncertain. Check the destination before repeating the action.",
@@ -1583,6 +1595,10 @@
         "completedBody": "The plan finished and the final answer will appear in the conversation.",
         "failedTitle": "Run failed",
         "failedBody": "This run stopped because part of the execution failed.",
+        "partialTitle": "Partially completed",
+        "partialBody": "Some work is still unfinished.",
+        "uncertainTitle": "Outcome unconfirmed",
+        "uncertainBody": "The action may have taken effect.",
         "blockedTitle": "Run blocked",
         "blockedBody": "This run could not continue under the current runtime constraints.",
         "interruptedTitle": "Run interrupted",
@@ -1592,6 +1608,8 @@
         "footerCancelled": "No new final reply will be generated for this cancelled run.",
         "footerCompleted": "The finished output is available in the conversation and full trace.",
         "footerFailed": "Open the call trace to inspect the failed step and captured error details.",
+        "footerPartial": "Review the results before continuing.",
+        "footerUncertain": "Check the result before repeating the action.",
         "footerBlocked": "Open the call trace to see what prevented this run from continuing.",
         "footerInterrupted": "No separate final reply will be generated for this interrupted turn.",
         "footerMerged": "Continue with the active run that received this turn."
@@ -1613,6 +1631,8 @@
           "completed": "{{completed}}/{{total}} steps completed.",
           "failedStep": "Execution stopped around step {{current}}/{{total}}.",
           "failedFallback": "Execution stopped after {{completed}} completed steps and {{failed}} failed steps.",
+          "partial": "Completed {{completed}} of {{total}} steps. Other steps remain unfinished.",
+          "uncertain": "Completed {{completed}} of {{total}} steps. Some actions still need confirmation.",
           "blocked": "Blocked after {{completed}}/{{total}} completed steps.",
           "interrupted": "Interrupted after {{completed}}/{{total}} completed steps.",
           "merged": "Merged into the active run after {{completed}}/{{total}} completed steps."
@@ -1648,6 +1668,8 @@
       "statusRunning": "running",
       "statusCompleted": "completed",
       "statusError": "error",
+      "statusPartial": "Partially completed",
+      "statusUncertain": "Outcome unconfirmed",
       "statusBlocked": "blocked",
       "statusSuspended": "suspended",
       "statusCancelled": "cancelled",
@@ -2974,7 +2996,7 @@
         },
         "background_llm_daily_token_budget": {
           "label": "Daily background AI token budget",
-          "description": "Optional daily token cap for background memory extraction, summaries, and reflections (0 = unlimited). Excess background jobs resume tomorrow and never block your foreground chat."
+          "description": "Covers memory processing, watches, schedules and unattended tasks. At the daily limit or when usage is unknown, new background model calls pause. Batch jobs need manual resume. Chat and tasks you move to the background are unaffected. Set 0 to disable."
         },
         "enable_l3_vectorization": {
           "label": "Enable semantic search",

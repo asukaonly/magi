@@ -468,3 +468,22 @@ def test_extraction_limit_cannot_count_as_a_full_attachment_read():
         version="rev", offset=0, total_chars=2, text="你好", source_truncated=True, is_complete=True,
     )
     assert action_coverage("请读取整个文件 A.txt 的全文", [receipt]).missing
+
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncertain):
+    from dataclasses import replace
+    from magi.agent.execution.function_calling.responses import exhausted_task_outcome
+    from magi.agent.execution.tool_effects import ToolEffectState
+
+    query = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。再帮我发条消息给小王。"
+    records = [replace(_receipt(item=ITEM, private="private diagnostic"), effect_state=ToolEffectState.SUCCEEDED)]
+    if uncertain:
+        records.append(replace(_receipt("send_message", ok=False), effect_state=ToolEffectState.UNCERTAIN))
+    outcome = exhausted_task_outcome(user_input=query, evidence=records, iteration=3, failures=[])
+    assert outcome.effects.applied == 1
+    assert outcome.effects.uncertain == int(uncertain)
+    assert outcome.delivery_status == ("uncertain" if uncertain else "partial")
+    assert not outcome.succeeded and "额度已用完" in outcome.content
+    assert "已核实" in outcome.content and "还没核实 发送消息 小王" in outcome.content
+    assert "private" not in outcome.content
+    assert ("避免重复操作" in outcome.content) == uncertain

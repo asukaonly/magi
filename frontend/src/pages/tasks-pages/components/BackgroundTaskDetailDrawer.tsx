@@ -221,11 +221,38 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   {t('tasks.fields.executionResult')}
                 </h3>
+                {task.execution.stop_reason ? (
+                  <p className="mt-2 text-sm">{t('tasks.stops.' + task.execution.stop_reason)}</p>
+                ) : null}
                 <dl className="mt-3 flex flex-wrap gap-6 text-sm">
+                  {task.execution.call_usage ? (
+                    <div>
+                      <dt className="text-muted-foreground">{t('tasks.fields.callUsage')}</dt>
+                      <dd>{task.execution.call_usage.charged} / {task.execution.call_usage.limit}</dd>
+                    </div>
+                  ) : null}
                   {task.execution.iterations !== null ? (
                     <div>
                       <dt className="text-muted-foreground">{t('tasks.fields.iterations')}</dt>
                       <dd>{task.execution.iterations}</dd>
+                    </div>
+                  ) : null}
+                  {task.execution.effects?.applied ? (
+                    <div>
+                      <dt className="text-muted-foreground">{t('tasks.fields.applied')}</dt>
+                      <dd>{task.execution.effects.applied}</dd>
+                    </div>
+                  ) : null}
+                  {task.execution.effects?.failed_no_effect ? (
+                    <div>
+                      <dt className="text-muted-foreground">{t('tasks.fields.noEffect')}</dt>
+                      <dd>{task.execution.effects.failed_no_effect}</dd>
+                    </div>
+                  ) : null}
+                  {task.execution.effects?.uncertain ? (
+                    <div className="font-medium text-destructive">
+                      <dt>{t('tasks.fields.uncertain')}</dt>
+                      <dd>{task.execution.effects.uncertain}</dd>
                     </div>
                   ) : null}
                   <div>

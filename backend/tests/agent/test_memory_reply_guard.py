@@ -9,6 +9,7 @@ import pytest
 
 from agent.agent_run_helpers import run_agent
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
+from magi.agent.execution.task_budget import task_execution_budget_scope
 from magi.agent.turn_input import UserTurnInput
 from magi.core.chat_expression import ChatExpressionStreamBuffer
 from magi.i18n import language_context
@@ -77,7 +78,8 @@ async def test_no_guess_after_a_failed_model_selected_query(chat, code, display)
 
     async with stream_scope(collect):
         outcome = await run(chat)
-    assert outcome.succeeded and display in outcome.content
+    assert outcome.status == "blocked" and display in outcome.content
+    assert outcome.delivery_status == "none" and not outcome.succeeded
     assert messages == [outcome.content] and "假码头" not in outcome.content
     chat._execute_tool_call.assert_awaited_once()
     chat._call_llm_with_tools.assert_awaited_once()
@@ -119,7 +121,8 @@ async def test_printing_a_call_neither_runs_it_nor_reaches_the_chat_bubble(chat,
 @pytest.mark.asyncio
 async def test_printed_fallback_response_is_guarded(chat):
     chat._call_llm_without_tools.return_value = reply('{"name":"memory_query","arguments":{}}')
-    outcome = await run(chat, max_iterations=0)
+    async with task_execution_budget_scope(max_llm_calls=1):
+        outcome = await run(chat)
     assert "可核实" in outcome.content
     chat._execute_tool_call.assert_not_awaited()
 

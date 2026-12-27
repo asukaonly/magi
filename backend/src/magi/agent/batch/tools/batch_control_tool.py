@@ -66,6 +66,7 @@ class BatchControlTool(Tool):
         items = await store.review_page(job.job_id, after=parameters.get("after") or "", limit=21)
         return ToolResult(success=True, data={
             "job_id": job.job_id, "status": current.status.value, "counts": await store.status_counts(job.job_id),
+            "model_calls": current.llm_calls, "model_call_limit": current.max_llm_calls,
             "active_runs": len(await store.lease_owners(job.job_id)),
             "review_items": [
                 {"item_id": item.item_id, "review_version": item.updated_at_ms,

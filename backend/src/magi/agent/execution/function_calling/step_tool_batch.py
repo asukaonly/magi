@@ -10,8 +10,7 @@ from ....core.logger import get_logger
 from ....utils.model_context_messages import build_working_context_message
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
-from ..tool_effects import ToolEffectReplayPolicy
-from ..tool_metadata import ToolEffectClass
+from ..tool_progress import can_revisit_read
 from magi.runtime_trace.run_events import AgentRunEventType
 from .step_models import (
     FunctionCallingStepOutcome,
@@ -62,6 +61,11 @@ class FunctionCallingToolBatchExecutor:
         if terminal_outcome is not None:
             return terminal_outcome
 
+        progress = state.tool_progress.observe(
+            ((record.fingerprint, record.result) for record in records),
+            revision=state.instruction_version,
+        )
+        await self._journal.record_progress(state, iteration=iteration, progress=progress)
         tool_results = [record.result for record in records]
         await self._apply_tool_batch_side_effects(
             state=state,
@@ -72,7 +76,8 @@ class FunctionCallingToolBatchExecutor:
         assistant_message = response.get("assistant_message")
         draft = assistant_message.get("content") if isinstance(assistant_message, dict) else None
         if isinstance(draft, str) and draft.strip():
-            guidance = build_working_context_message(
+            await self._append_guidance(
+                state, iteration,
                 "Presentation boundary: the assistant text emitted with the preceding tool calls "
                 "may appear as a temporary progress note and be collapsed when you finish. "
                 "Include the actual requested draft, important findings, completed actions, and results "
@@ -81,15 +86,6 @@ class FunctionCallingToolBatchExecutor:
                 "If you saved only an announcement or summary instead of the requested draft, "
                 "save the usable draft before replying."
             )
-            if guidance is not None:
-                state.messages.append(guidance)
-                if state.model_context_port is not None:
-                    await state.model_context_port.commit(
-                        messages=state.messages,
-                        turn_id=state.model_context_turn_id,
-                        run_id=state.run_id,
-                        step_index=iteration,
-                    )
         return await self._finish_tool_batch(
             state=state,
             tool_results=tool_results,
@@ -106,13 +102,14 @@ class FunctionCallingToolBatchExecutor:
     ) -> None:
         if state.tool_recovery_guidance_emitted:
             return
-        builder = getattr(self._driver, "_build_tool_recovery_guidance", None)
-        if not callable(builder):
-            return
-        guidance = build_working_context_message(builder())
+        state.tool_recovery_guidance_emitted = True
+        await self._append_guidance(state, iteration, self._driver._build_tool_recovery_guidance())
+
+    @staticmethod
+    async def _append_guidance(state: FunctionCallingStepState, iteration: int, text: str) -> None:
+        guidance = build_working_context_message(text)
         if guidance is None:
             return
-        state.tool_recovery_guidance_emitted = True
         state.messages.append(guidance)
         if state.model_context_port is not None:
             await state.model_context_port.commit(
@@ -163,7 +160,6 @@ class FunctionCallingToolBatchExecutor:
         iteration: int,
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
-        state.consecutive_failed_tool_iterations = 0
         await self._driver._complete_iteration_trace(
             turn_id=ctx.turn_id,
             iteration=iteration,
@@ -451,10 +447,6 @@ class FunctionCallingToolBatchExecutor:
             )
         if not result.success:
             self._record_tool_failure(state, record)
-        elif result.effect_metadata is not None and result.effect_metadata.effect_class is not ToolEffectClass.READ_ONLY:
-            # A successful mutation can repair the preconditions of earlier failures.
-            # Authorization and the effect ledger still govern every new invocation.
-            state.failed_tool_call_fingerprints.clear()
         await self._journal.record_execution(
             state=state,
             record=record,
@@ -612,10 +604,8 @@ class FunctionCallingToolBatchExecutor:
         iteration: int,
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
-        state.consecutive_failed_tool_iterations += 1
         replan_allowed = self._driver._should_allow_replan_after_failed_iteration(
             tool_results,
-            consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             available_tools=state.tools,
         )
         await self._emit_all_tools_failed_event(
@@ -657,7 +647,7 @@ class FunctionCallingToolBatchExecutor:
                 "stage": "iteration_all_tools_failed",
                 "iteration": iteration,
                 "replan_allowed": replan_allowed,
-                "consecutive_failed_iterations": state.consecutive_failed_tool_iterations,
+                "unchanged_batches": state.tool_progress.unchanged,
                 "details": [build_tool_failure_summary(result) for result in tool_results],
                 "user_id": ctx.user_id,
                 "session_id": ctx.session_id,
@@ -735,19 +725,8 @@ class FunctionCallingToolBatchExecutor:
             # arguments after discovery. No execution has failed here.
             state.tool_failures.append(build_tool_failure_summary(record.result))
             return
-        metadata = record.result.effect_metadata
         error_code = str(record.result.error_code or "").strip().upper()
-        details = record.result.data if isinstance(record.result.data, dict) else {}
-        retryable_read = (
-            error_code in self._driver._TRANSIENT_BLOCKER_ERROR_CODES
-            and error_code != "CANCELLED"
-            and metadata is not None
-            and metadata.effect_class is ToolEffectClass.READ_ONLY
-            and metadata.replay_policy is ToolEffectReplayPolicy.READ_ONLY
-            and details.get("retryable") is not False
-            and details.get("terminal") is not True
-        )
-        if not retryable_read:
+        if not can_revisit_read(record.result):
             state.failed_tool_call_fingerprints.add(record.fingerprint)
         state.tool_failures.append(build_tool_failure_summary(record.result))
         if error_code in self._driver._SUPPRESS_TOOL_AFTER_ERROR_CODES:

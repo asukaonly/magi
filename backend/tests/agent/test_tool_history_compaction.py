@@ -9,6 +9,7 @@ import pytest
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
+from magi.agent.execution.task_budget import task_execution_budget_scope
 from magi.agent.turn_input import UserTurnInput
 from magi.chat.contracts import ChatSessionRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository
@@ -263,12 +264,13 @@ async def test_answer_candidates_stay_out_of_working_history_and_progress(fallba
 
     host._call_llm_with_tools = propose
     host._call_llm_without_tools = propose
-    result = await host.run(AgentRunRequest(
-        turn=UserTurnInput(text="Read notes.md" if requested else "Say hello"),
-        selected_tools=["file_read"], user_id="owner", session_id="s", turn_id="t1",
-        system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, max_iterations=0 if fallback else 2,
-        model_context_port=SimpleNamespace(commit=commit),
-    ))
+    async with task_execution_budget_scope(max_llm_calls=1 if fallback else 3):
+        result = await host.run(AgentRunRequest(
+            turn=UserTurnInput(text="Read notes.md" if requested else "Say hello"),
+            selected_tools=["file_read"], user_id="owner", session_id="s", turn_id="t1",
+            system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+            model_context_port=SimpleNamespace(commit=commit),
+        ))
     assert result.status == ("blocked" if requested else "completed")
     assert (draft in result.content) is not requested
     assert commits and "candidate-741" not in str(commits)

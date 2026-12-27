@@ -20,6 +20,7 @@ from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
 from .responses import google_tool_signature, is_blank_chat_part
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
+from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
 
 
@@ -89,6 +90,7 @@ class ProviderBridgeToolStreamingMixin:
     ) -> ToolStreamResult:
         """Stream an LLM call with tools."""
         host = cast(_ToolStreamingHostProtocol, self)
+        await require_model_capacity(event_context)
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).stream_tool_response(

@@ -26,7 +26,8 @@ from .cache_policy import (
     vendor_supports_cache_marker,
 )
 from ...utils.model_context_messages import dynamic_context_start_index
-from ..concurrency_limiter import LLMConcurrencyLimiter, LLMRequestPriority
+from ...core.model_priority import LLMRequestPriority, effective_model_priority
+from ..concurrency_limiter import LLMConcurrencyLimiter
 from ..reasoning_dialect import (
     ANTHROPIC_THINKING_BUDGETS,
     ReasoningDialect,
@@ -525,7 +526,7 @@ class ProviderBridgeOptionsMixin:
             await self._concurrency_limiter.run_with_limit(
                 key,
                 operation,
-                priority=priority,
+                priority=effective_model_priority(priority),
                 **self._chat_limiter_options(key),
             ),
         )
@@ -539,6 +540,6 @@ class ProviderBridgeOptionsMixin:
     ) -> AsyncIterator[None]:
         key = self._build_concurrency_key(request_family)
         async with self._concurrency_limiter.limit(
-            key, priority=priority, **self._chat_limiter_options(key)
+            key, priority=effective_model_priority(priority), **self._chat_limiter_options(key)
         ):
             yield

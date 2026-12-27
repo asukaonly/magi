@@ -93,6 +93,7 @@ TYPE_GATE_FILES=(
   magi/i18n/__init__.py
   magi/context/summary_generation.py
   magi/core/deadline.py
+  magi/core/model_priority.py
   magi/llm/window_budget.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py
@@ -291,7 +292,7 @@ BOUNDARY_TARGETS=(
   magi/chat/task_agent/runtime_contracts.py magi/chat/task_agent/runtime_dependencies.py
   magi/chat/task_agent/session_run_decisions.py magi/chat/task_agent/session_turn_queue.py
   magi/chat/task_agent/streaming.py magi/chat/task_agent/turn_admission_service.py
-  magi/chat/terminal_outcomes.py magi/chat/text_attachment_parser.py
+  magi/chat/text_attachment_parser.py
   magi/chat/workspace_identity.py magi/chat/workspace_preferences.py
   # chat_preview
   magi/chat_preview

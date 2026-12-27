@@ -8,7 +8,6 @@ from .openai import OpenAIAdapter
 from .anthropic import AnthropicAdapter
 from .concurrency_limiter import (
     LLMConcurrencyLimiter,
-    LLMRequestPriority,
     get_llm_concurrency_limiter,
 )
 from .provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall, ProviderUsage
@@ -23,7 +22,6 @@ __all__ = [
     "OpenAIAdapter",
     "AnthropicAdapter",
     "LLMConcurrencyLimiter",
-    "LLMRequestPriority",
     "ModelContextProfile",
     "get_llm_concurrency_limiter",
     "LLMProviderBridge",

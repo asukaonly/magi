@@ -15,7 +15,7 @@ from magi_plugin_sdk.storage_models.chat import (
     ChatAssistantMemoryProjection,
     ChatMessageRecord,
 )
-from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
+from magi_plugin_sdk.storage_models.chat_terminal import ASSISTANT_OUTCOME_STATUSES, model_context_terminal_outcome
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
 from magi_chat_storage.assistant_memory_outbox import AssistantMemoryOutbox
@@ -198,7 +198,7 @@ class AssistantOutcomes:
         if post_turn_source not in {"conversation", "bootstrap"}:
             raise ValueError("Unsupported assistant outcome interaction source")
         normalized_terminal_status = str(terminal_status or "").strip().lower()
-        if normalized_terminal_status not in {"completed", "failed", "blocked"}:
+        if normalized_terminal_status not in ASSISTANT_OUTCOME_STATUSES:
             raise ValueError(f"Unsupported assistant outcome status: {terminal_status}")
         normalized_terminal_error = str(terminal_error or "").strip() or None
         if any(
