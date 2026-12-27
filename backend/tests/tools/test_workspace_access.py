@@ -11,9 +11,9 @@ from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.glob_tool import GlobTool
 from magi.tools.builtin.grep_tool import GrepTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.tools.schema import ToolErrorCode, ToolExecutionContext
 from magi.utils.runtime import get_default_chat_workspace_path
-from magi.utils.workspace_access import workspace_error
+from magi.utils.workspace_access import WorkspaceViolation, workspace_error
 
 
 @pytest.mark.parametrize("preset", ["chat", "child_read_only", "child_workspace_write", "skill", "background"])
@@ -40,9 +40,40 @@ def test_model_arguments_do_not_grant_access(tmp_path, preset, monkeypatch):
         ("prepare_chat_attachments", {"file_paths": [str(workspace / "ok"), str(outside / "private")]}),
         ("bash", {"cwd": ".."}),
     ]:
-        cleaned, error = host._apply_execution_guardrails(preset, name, args, str(workspace))
-        assert cleaned == {} and error is not None, (name, error)
-        assert "private-target" not in error
+        error = host._apply_execution_guardrails(preset, name, args, str(workspace))
+        assert isinstance(error, WorkspaceViolation), (name, error)
+        assert "private-target" not in error.message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "code"),
+    [
+        (" notes ", ToolErrorCode.INVALID_PATH),
+        ("../report", ToolErrorCode.INVALID_PATH),
+        (".env", ToolErrorCode.ACCESS_DENIED),
+        (".git/config", ToolErrorCode.ACCESS_DENIED),
+    ],
+)
+async def test_workspace_rejection_is_consistent_at_both_dispatch_boundaries(tmp_path, path, code):
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    host = FunctionCallingOrchestrator(tool_registry=registry)
+    denied = host._apply_execution_guardrails("chat", "file_read", {"path": path}, str(tmp_path))
+    assert isinstance(denied, WorkspaceViolation)
+    assert denied.code is code
+    result = await registry.execute("file_read", {"path": path}, ToolExecutionContext(agent_id="u", workspace=str(tmp_path)))
+    assert not result.success
+    assert result.error_code == code.value
+    assert result.error == denied.message
+    assert path not in denied.message
+
+
+def test_rejected_scan_and_missing_workspace_have_different_recovery_paths(tmp_path):
+    invalid = workspace_error("glob", {"pattern": "../*"}, str(tmp_path))
+    missing = workspace_error("glob", {"pattern": "*.md"}, None)
+    assert invalid and invalid.code is ToolErrorCode.INVALID_PARAMETERS
+    assert missing and missing.code is ToolErrorCode.POLICY_BLOCKED
 
 
 def test_managed_workspace_is_distinct_from_application_data(tmp_path, monkeypatch):
@@ -67,7 +98,7 @@ async def test_registry_checks_targets_after_permission_wait(tmp_path):
     tool = registry.get_tool("file_read")
     tool.execute = AsyncMock()
     result = await registry.execute("file_read", args, ToolExecutionContext(agent_id="u", workspace=str(root)))
-    assert not result.success and result.error_code == "POLICY_BLOCKED"
+    assert not result.success and result.error_code == "ACCESS_DENIED"
     tool.execute.assert_not_awaited()
 
 

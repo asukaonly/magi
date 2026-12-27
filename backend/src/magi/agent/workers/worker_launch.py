@@ -24,6 +24,7 @@ from ..execution.child_preset import (
 )
 from .worker_launch_options import LaunchGroup, LaunchWorker, WorkerAssignment
 from .worker_prompting import WorkerPromptLayers
+from .worker_status import foreground_delivery
 from .worker_state import (
     WorkerRunState,
     optional_string,
@@ -870,9 +871,10 @@ def _build_batch_result(
         "children": [host._serialize_run_state(state) for state in run_states],
     }
     all_success = all(state.status == "completed" for state in run_states)
-    return ToolResult(
+    result = ToolResult(
         success=all_success,
         data=data,
         error=None if all_success else "Some children did not complete",
         error_code=None if all_success else ToolErrorCode.EXECUTION_ERROR.value,
     )
+    return foreground_delivery(result, run_states)

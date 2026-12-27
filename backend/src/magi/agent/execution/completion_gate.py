@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .action_receipts import receipt_gap
 from .completion_policy import CompletionPolicy
 from .plan_evidence import PlanEvidence
-from .contracts import CompletionDecision, CompletionOutcome
+from .contracts import CompletionDecision, CompletionOutcome, EvidenceRef
 from .evidence import (
     ToolExecutionEvidence,
     failed_validation_evidence,
+    has_inline_file_validation,
     has_inline_validation,
     inconclusive_validation_evidence,
     successful_validation_evidence,
@@ -38,6 +41,22 @@ class CompletionGate:
         run_plan: RunPlan | None = None,
         user_input: str = "",
         final_response: str = "",
+        allow_repair: bool = True,
+    ) -> CompletionDecision:
+        decision = self._evaluate_evidence(
+            evidence=evidence, run_plan=run_plan, user_input=user_input, final_response=final_response,
+        )
+        if decision.repairable and (not allow_repair or repair_iterations >= policy.max_repair_iterations):
+            return replace(decision, outcome=CompletionOutcome.REPAIR_EXHAUSTED, reasoning_helpful=False)
+        return decision
+
+    @staticmethod
+    def _evaluate_evidence(
+        *,
+        evidence: list[ToolExecutionEvidence],
+        run_plan: RunPlan | None,
+        user_input: str,
+        final_response: str,
     ) -> CompletionDecision:
         text_refs = tuple(
             text_evidence_ref(reference, text)
@@ -47,7 +66,7 @@ class CompletionGate:
             ) if text.strip()
         )
         refs = (*tuple(item.to_ref() for item in evidence), *text_refs)
-        if policy.require_effect_terminal_state and any(item.uncertain for item in evidence):
+        if any(item.uncertain for item in evidence):
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
                 reason_code="uncertain_effect",
@@ -72,9 +91,8 @@ class CompletionGate:
 
         pending_jobs = _pending_shell_jobs(evidence)
         if pending_jobs:
-            exhausted = repair_iterations >= policy.max_repair_iterations
             return CompletionDecision(
-                outcome=CompletionOutcome.BLOCKED if exhausted else CompletionOutcome.CONTINUE,
+                outcome=CompletionOutcome.CONTINUE,
                 reason_code="shell_job_pending",
                 observations=(
                     "A foreground command is still running. Use shell_job to wait for its result, "
@@ -82,7 +100,6 @@ class CompletionGate:
                     + ", ".join(sorted(pending_jobs)),
                 ),
                 evidence_refs=refs,
-                repairable=not exhausted,
             )
 
         failed_effect_jobs = {
@@ -90,7 +107,7 @@ class CompletionGate:
             if _mutating_effect(item, evidence)
             and any(_failed_shell_job(other) for other in _later_shell_observations(item, evidence))
         }
-        if policy.require_effect_terminal_state and failed_effect_jobs:
+        if failed_effect_jobs:
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
                 reason_code="uncertain_effect",
@@ -105,8 +122,6 @@ class CompletionGate:
         plan_decision = _evaluate_required_plan(
             run_plan,
             evidence=evidence,
-            repair_iterations=repair_iterations,
-            max_repair_iterations=policy.max_repair_iterations,
             refs=refs,
             text_refs={item.evidence_id for item in text_refs},
         )
@@ -116,13 +131,8 @@ class CompletionGate:
         guarded_effects = [
             item for item in evidence
             if _mutating_effect(item, evidence)
-            and not _confirmed_shell_effect(item, evidence) and (
-                (item.effect_class == "local_write" and policy.require_local_write_validation)
-                or (
-                    item.effect_class == "unknown"
-                    and policy.require_unknown_effect_validation
-                )
-            )
+            and item.effect_class in {"local_write", "unknown"}
+            and not _confirmed_shell_effect(item, evidence)
         ]
         if any(item.effect_class == "unknown" for item in guarded_effects):
             return CompletionDecision(
@@ -136,26 +146,10 @@ class CompletionGate:
         # A command exit needs no invented file check, but an actual failed check
         # after a mutation remains actionable evidence.
         validation_scopes = _validation_scopes(evidence)
-        failed_validation = failed_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
-        successful_validation = successful_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
-        inconclusive_validation = inconclusive_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
+        failed_validation = failed_validation_evidence(evidence)
+        successful_validation = successful_validation_evidence(evidence)
+        inconclusive_validation = inconclusive_validation_evidence(evidence)
         if unresolved_validations(failed_validation, evidence, successful_validation, required_paths=validation_scopes):
-            if repair_iterations >= policy.max_repair_iterations:
-                return CompletionDecision(
-                    outcome=CompletionOutcome.BLOCKED,
-                    reason_code="repair_exhausted",
-                    observations=("Validation still fails after the repair budget was exhausted.",),
-                    evidence_refs=refs,
-                )
             return CompletionDecision(
                 outcome=CompletionOutcome.CONTINUE,
                 reason_code="validation_failed",
@@ -163,19 +157,9 @@ class CompletionGate:
                     "Validation failed. Inspect the validation evidence, repair the change, and validate again.",
                 ),
                 evidence_refs=refs,
-                repairable=True,
                 reasoning_helpful=True,
             )
         if unresolved_validations(inconclusive_validation, evidence, successful_validation, required_paths=validation_scopes):
-            if repair_iterations >= policy.max_repair_iterations:
-                return CompletionDecision(
-                    outcome=CompletionOutcome.BLOCKED,
-                    reason_code="repair_exhausted",
-                    observations=(
-                        "Validation remained inconclusive after the repair budget was exhausted.",
-                    ),
-                    evidence_refs=refs,
-                )
             return CompletionDecision(
                 outcome=CompletionOutcome.CONTINUE,
                 reason_code="validation_inconclusive",
@@ -183,8 +167,6 @@ class CompletionGate:
                     "Validation checked no targets, skipped a target, timed out, or lacked content identity. Verify every affected target with a supported check.",
                 ),
                 evidence_refs=refs,
-                repairable=True,
-                reasoning_helpful=False,
             )
 
         last_guarded_effect_index = max(
@@ -197,15 +179,6 @@ class CompletionGate:
             successful_validation,
         )
         if last_guarded_effect_index >= 0 and not validation_is_current:
-            if repair_iterations >= policy.max_repair_iterations:
-                return CompletionDecision(
-                    outcome=CompletionOutcome.BLOCKED,
-                    reason_code="repair_exhausted",
-                    observations=(
-                        "The run changed local state but never produced validation evidence.",
-                    ),
-                    evidence_refs=refs,
-                )
             return CompletionDecision(
                 outcome=CompletionOutcome.CONTINUE,
                 reason_code="validation_required",
@@ -213,8 +186,6 @@ class CompletionGate:
                     "The run changed state or used an unknown-effect capability. Run an appropriate verification step after the latest effect before presenting a final answer.",
                 ),
                 evidence_refs=refs,
-                repairable=True,
-                reasoning_helpful=False,
             )
 
         return CompletionDecision(
@@ -420,7 +391,7 @@ def _effects_have_current_validation(
                     and index > last_command
                     and (
                         index > effect_index
-                        or (index == effect_index and evidence[index].tool_name == "file_rollback")
+                        or (index == effect_index and has_inline_file_validation(evidence[index]))
                     )
                 )
                 or (
@@ -439,9 +410,7 @@ def _evaluate_required_plan(
     plan: RunPlan | None,
     *,
     evidence: list[ToolExecutionEvidence],
-    repair_iterations: int,
-    max_repair_iterations: int,
-    refs,
+    refs: tuple[EvidenceRef, ...],
     text_refs: set[str],
 ) -> CompletionDecision | None:
     if plan is None or not plan.required:
@@ -458,13 +427,6 @@ def _evaluate_required_plan(
         item for item in plan.items if item.required and item.status is not TodoStatus.COMPLETED
     ]
     if incomplete:
-        if repair_iterations >= max_repair_iterations:
-            return CompletionDecision(
-                outcome=CompletionOutcome.BLOCKED,
-                reason_code="required_plan_incomplete",
-                observations=("Required plan items remain incomplete.",),
-                evidence_refs=refs,
-            )
         return CompletionDecision(
             outcome=CompletionOutcome.CONTINUE,
             reason_code="required_plan_incomplete",
@@ -472,7 +434,6 @@ def _evaluate_required_plan(
                 "Complete or explicitly block every required plan item before finishing.",
             ),
             evidence_refs=refs,
-            repairable=True,
         )
 
     verify_item = PlanEvidence(tuple(evidence), frozenset(text_refs))
@@ -484,13 +445,6 @@ def _evaluate_required_plan(
         and not verify_item(item.content, item.evidence_refs)
     ]
     if ungrounded:
-        if repair_iterations >= max_repair_iterations:
-            return CompletionDecision(
-                outcome=CompletionOutcome.BLOCKED,
-                reason_code="todo_evidence_missing",
-                observations=("Required completed todos lack matching run evidence.",),
-                evidence_refs=refs,
-            )
         return CompletionDecision(
             outcome=CompletionOutcome.CONTINUE,
             reason_code="todo_evidence_missing",
@@ -498,6 +452,5 @@ def _evaluate_required_plan(
                 "Attach a tool evidence_ref, user_input, or final_response from this run to every completed required todo.",
             ),
             evidence_refs=refs,
-            repairable=True,
         )
     return None

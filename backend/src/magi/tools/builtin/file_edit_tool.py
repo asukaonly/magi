@@ -150,19 +150,11 @@ def _file_edit_examples() -> list[dict[str, Any]]:
 
 def _file_edit_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["编辑文件", "替换文本", "局部修改", "字符串替换"],
         "task_intents": ["apply_change"],
         "domains": ["codebase", "config"],
         "operations": ["edit"],
         "query_shapes": ["targeted_patch", "exact_replacement"],
-        "followed_by": ["file_read"],
-        "avoid_task_intents": [
-            "explore_codebase",
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "requires_known_target": True,
-        "cost": "medium",
         "tool_hint": (
             "Use after reading the target slice and confirming the exact "
             "replacement; best for surgical in-place edits."

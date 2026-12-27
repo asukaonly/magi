@@ -20,11 +20,9 @@ from magi.core.logger import get_logger
 from magi.memory.use_context import requires_live_memory
 from magi.utils.message_images import with_image_references
 from magi.utils.model_context_messages import (
-    is_launch_context_message,
-    is_runtime_world_state_message,
-    is_working_context_message,
     runtime_message_provenance,
     set_runtime_message_provenance,
+    strip_runtime_context_metadata,
     strip_runtime_message_provenance,
 )
 from magi.utils.tool_result_metadata import strip_tool_result_metadata, tool_result_metadata
@@ -141,7 +139,8 @@ def _item_from_runtime_message(
     context_item_id: str,
 ) -> ModelContextItem:
     normalized_message = _normalize_message_for_storage(message)
-    kind, source, scope = _classify_runtime_message(normalized_message)
+    kind = infer_model_context_item_kind(normalized_message)
+    source, scope = _CONTEXT_ORIGINS[kind]
     provenance = runtime_message_provenance(message)
     metadata: dict[str, Any] = {"context_item_id": context_item_id}
     if kind not in {ModelContextItemKind.USER_MESSAGE, ModelContextItemKind.RUNTIME_WORLD_STATE} and requires_live_memory():
@@ -179,7 +178,7 @@ def _align_runtime_items(
     }
     current_by_key: dict[str, list[ModelContextItem]] = defaultdict(list)
     for item in current:
-        current_by_key[_message_key(item.message)].append(item)
+        current_by_key[_message_key(item.message, item.kind)].append(item)
     normalized = [_normalize_message_for_storage(message) for message in messages]
     desired_key_counts = Counter(_message_key(message) for message in normalized)
     aligned: list[ModelContextItem] = []
@@ -199,7 +198,7 @@ def _align_runtime_items(
         result_metadata = tool_result.to_dict() if tool_result is not None else None
         if (
             reused is not None
-            and _message_key(reused.message) == key
+            and _message_key(reused.message, reused.kind) == key
             and reused.metadata.get("tool_result") == result_metadata
         ):
             set_runtime_message_provenance(
@@ -228,9 +227,9 @@ def _align_runtime_items(
     return tuple(aligned)
 
 
-def _message_key(message: Mapping[str, Any]) -> str:
+def _message_key(message: Mapping[str, Any], kind: ModelContextItemKind | None = None) -> str:
     return json.dumps(
-        dict(message),
+        [(kind or infer_model_context_item_kind(message)).value, strip_runtime_context_metadata(message)],
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -238,83 +237,18 @@ def _message_key(message: Mapping[str, Any]) -> str:
     )
 
 
-def _classify_runtime_message(
-    message: dict[str, Any],
-) -> tuple[ModelContextItemKind, str, ModelContextScope]:
-    if is_runtime_world_state_message(message):
-        return (
-            ModelContextItemKind.RUNTIME_WORLD_STATE,
-            "runtime_world_state",
-            ModelContextScope.SESSION,
-        )
-    if is_working_context_message(message):
-        return (
-            ModelContextItemKind.WORKING_CONTEXT,
-            "context_assembly",
-            ModelContextScope.RUN,
-        )
-    if is_launch_context_message(message):
-        return (
-            ModelContextItemKind.LAUNCH_CONTEXT,
-            "launch_context",
-            ModelContextScope.RUN,
-        )
-    role = str(message.get("role") or "").strip()
-    text = _message_text(message)
-    if role == "user" and text.startswith("[Runtime attachment observation]"):
-        return (
-            ModelContextItemKind.RUNTIME_OBSERVATION,
-            "attachment_grounding",
-            ModelContextScope.RUN,
-        )
-    if role == "user" and text.startswith("[Runtime "):
-        return (
-            ModelContextItemKind.RUNTIME_CONTROL,
-            "runtime_control",
-            ModelContextScope.RUN,
-        )
-    if text.startswith("[context compacted]") or text.startswith("[context truncated]"):
-        return (
-            ModelContextItemKind.COMPACTION_SUMMARY,
-            "context_compactor",
-            ModelContextScope.SESSION,
-        )
-    if role == "assistant" and text.startswith("Previous tool activity summary:\n"):
-        return (
-            ModelContextItemKind.COMPACTION_SUMMARY,
-            "tool_history_compactor",
-            ModelContextScope.RUN,
-        )
-    inferred = infer_model_context_item_kind(message)
-    source = {
-        ModelContextItemKind.USER_MESSAGE: "user",
-        ModelContextItemKind.ASSISTANT_MESSAGE: "model",
-        ModelContextItemKind.ASSISTANT_TOOL_CALL: "model",
-        ModelContextItemKind.TOOL_RESULT: "tool",
-    }.get(inferred, "runtime")
-    scope = (
-        ModelContextScope.RUN
-        if inferred in {
-            ModelContextItemKind.ASSISTANT_TOOL_CALL,
-            ModelContextItemKind.TOOL_RESULT,
-        }
-        else ModelContextScope.SESSION
-    )
-    return inferred, source, scope
-
-
-def _message_text(message: dict[str, Any]) -> str:
-    content = message.get("content")
-    if isinstance(content, str):
-        return content.strip()
-    if not isinstance(content, list):
-        return ""
-    parts = [
-        str(block.get("text") or "").strip()
-        for block in content
-        if isinstance(block, dict) and block.get("type") == "text"
-    ]
-    return "\n".join(part for part in parts if part)
+_CONTEXT_ORIGINS = {
+    ModelContextItemKind.RUNTIME_WORLD_STATE: ("runtime_world_state", ModelContextScope.SESSION),
+    ModelContextItemKind.WORKING_CONTEXT: ("context_assembly", ModelContextScope.RUN),
+    ModelContextItemKind.LAUNCH_CONTEXT: ("launch_context", ModelContextScope.RUN),
+    ModelContextItemKind.RUNTIME_OBSERVATION: ("attachment_grounding", ModelContextScope.RUN),
+    ModelContextItemKind.RUNTIME_CONTROL: ("runtime_control", ModelContextScope.RUN),
+    ModelContextItemKind.COMPACTION_SUMMARY: ("context_compactor", ModelContextScope.SESSION),
+    ModelContextItemKind.USER_MESSAGE: ("user", ModelContextScope.SESSION),
+    ModelContextItemKind.ASSISTANT_MESSAGE: ("model", ModelContextScope.SESSION),
+    ModelContextItemKind.ASSISTANT_TOOL_CALL: ("model", ModelContextScope.RUN),
+    ModelContextItemKind.TOOL_RESULT: ("tool", ModelContextScope.RUN),
+}
 
 
 def _normalize_message_for_storage(message: dict[str, Any]) -> dict[str, Any]:

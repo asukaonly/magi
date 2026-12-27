@@ -233,14 +233,29 @@ def test_shell_policy_failure_stays_structured_and_timeout_is_explicit() -> None
 
 def test_file_read_keeps_full_small_reads_and_explicit_range_truncation() -> None:
     text = "line\n" * 500 + "last line"
-    data = {"path": "/workspace/file.txt", "content": text, "is_complete": True}
+    data = {"path": "/workspace/file.txt", "content": text, "is_complete": True, "total_size": len(text)}
     assert text in observation("file_read", data)["content"]
     shortened = observation("file_read", data, max_chars=512)["content"]
     assert len(shortened) <= 512
     assert "[Content truncated.]" in shortened
+    assert "Complete file" not in shortened
     assert "offset/limit" in shortened
     partial = observation("file_read", {**data, "is_complete": False})["content"]
     assert "partial file" in partial
+
+
+@pytest.mark.parametrize("text", ["", "V92", "中文😀", "Complete file (2 bytes)."])
+def test_file_header_distinguishes_the_whole_file_from_an_eof_page(text):
+    size = len(text.encode())
+    data = {"path": "/work/a.txt", "content": text, "is_complete": True, "total_size": size}
+    header = observation("file_read", data)["content"].splitlines()[1]
+    assert header == f"Complete file ({size} bytes)."
+    suffix = {**data, "offset": 4, "total_size": size + 4}
+    assert observation("file_read", suffix)["content"].splitlines()[1] == f"Bytes 4..{size + 4} (end exclusive)."
+    for incomplete in ({**data, "is_complete": False}, {**data, "total_size": size + 1}):
+        note = observation("file_read", incomplete)["content"].splitlines()[1]
+        assert f"Continue with offset={size}." in note
+        assert "Complete file" not in note
 
 
 @pytest.mark.parametrize("name", ["glob", "file_list"])

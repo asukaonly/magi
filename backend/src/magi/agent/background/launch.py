@@ -251,21 +251,17 @@ def build_background_run_fn(
         if outcome.status in {"cancelled", "retracted"}:
             task.retain_interrupted_counts(receipt)
             raise asyncio.CancelledError
-        is_child = spec.execution_preset.startswith("child_")
-        if not (outcome.succeeded or outcome.partially_delivered):
-            return BackgroundTaskRunResult(
-                status=BackgroundTaskStatus.FAILED,
-                error=outcome.rejection_reason,
-                summary=None if is_child else summary or None,
-                result_payload=receipt,
-            )
-        if is_child:
+        if spec.execution_preset.startswith("child_"):
             preset = ChildRunPreset(spec.execution_preset.removeprefix("child_"))
             try:
                 child = child_delivery(preset, outcome)
             except ValueError:
                 return BackgroundTaskRunResult(
                     status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT", result_payload=receipt,
+                )
+            if child is None:
+                return BackgroundTaskRunResult(
+                    status=BackgroundTaskStatus.FAILED, error=outcome.rejection_reason, result_payload=receipt,
                 )
             return BackgroundTaskRunResult(
                 status={
@@ -276,6 +272,11 @@ def build_background_run_fn(
                 error=child.failure_reason if child.result_status == "failed" else None,
                 summary=child.summary,
                 result_payload={**child.to_dict(), **receipt},
+            )
+        if not (outcome.succeeded or outcome.partially_delivered):
+            return BackgroundTaskRunResult(
+                status=BackgroundTaskStatus.FAILED, error=outcome.rejection_reason,
+                summary=summary or None, result_payload=receipt,
             )
         return BackgroundTaskRunResult(
             status=BackgroundTaskStatus.SUCCEEDED if outcome.succeeded else BackgroundTaskStatus.PARTIAL,

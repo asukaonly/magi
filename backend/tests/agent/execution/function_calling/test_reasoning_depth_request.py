@@ -17,6 +17,11 @@ from magi.control.tools import RequestReasoningDepthTool
 from magi.tools.schema import ToolExecutionContext
 
 
+def _executor() -> FunctionCallingToolBatchExecutor:
+    bridge = SimpleNamespace(resolve_effective_reasoning_depth=lambda depth: depth)
+    return FunctionCallingToolBatchExecutor(SimpleNamespace(provider_bridge=bridge))
+
+
 def _record(reason: str) -> ToolExecutionRecord:
     return ToolExecutionRecord(
         tool_call=ToolCall(
@@ -66,7 +71,7 @@ async def test_runtime_approves_model_request_within_policy_and_records_event() 
     )
     record = _record("conflicting_evidence")
 
-    await FunctionCallingToolBatchExecutor(SimpleNamespace())._apply_reasoning_depth_request(
+    await _executor()._apply_reasoning_depth_request(
         state=state,
         record=record,
         iteration=2,
@@ -94,7 +99,7 @@ async def test_auto_reaches_max_after_two_approved_requests() -> None:
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
     )
-    executor = FunctionCallingToolBatchExecutor(SimpleNamespace())
+    executor = _executor()
     first = _record("task_complexity")
     second = _record("conflicting_evidence")
     third = _record("stalled_reasoning")
@@ -119,7 +124,7 @@ async def test_runtime_denies_model_request_at_user_mode_limit() -> None:
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
     )
-    executor = FunctionCallingToolBatchExecutor(SimpleNamespace())
+    executor = _executor()
     first = _record("task_complexity")
     second = _record("stalled_reasoning")
 

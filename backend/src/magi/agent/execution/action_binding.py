@@ -108,7 +108,7 @@ def _file(
         valid = valid and _positive(count) and (count == 1 or args.get("replace_all") is True)
     content = args.get("content") if name == "file_write" else args.get("new_string")
     text_digest = hashlib.sha256(content.encode()).hexdigest() if isinstance(content, str) else ""
-    return ActionReceipt("save", target, name, valid, content_digest=text_digest)
+    return ActionReceipt("save", target, name, valid, version=digest if valid else "", content_digest=text_digest)
 
 
 def _task(

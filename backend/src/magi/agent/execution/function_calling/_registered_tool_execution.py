@@ -13,6 +13,7 @@ from typing import Any
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..child_result import ForegroundDelivery
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 
@@ -62,48 +63,34 @@ class _RegisteredToolExecutor:
         result = self._to_tool_call_result(request, arguments, invocation_result)
         result.effect_state = receipt.state
         result.action_receipts = receipt.actions
+        if request.tool_name == "agent" and result.success and isinstance(invocation_result, ForegroundDelivery):
+            result.delegated_reads = invocation_result.observed_reads
         return result
 
     def _apply_worker_guardrails(
         self, request: _RegisteredToolExecutionRequest
     ) -> dict[str, Any] | ToolCallResult:
-        arguments, guardrail_error = self._host._apply_execution_guardrails(
+        guarded = self._host._apply_execution_guardrails(
             execution_preset=request.execution_preset,
             tool_name=request.tool_name,
             arguments=request.arguments,
             execution_workspace=request.execution_workspace,
         )
-        if not guardrail_error:
-            return arguments
+        if isinstance(guarded, dict):
+            return guarded
 
-        guardrail_error_code = self._host._classify_guardrail_error_code(
-            tool_name=request.tool_name,
-            error_text=guardrail_error,
+        logger.warning(
+            "[FunctionCalling] Guardrail rejected tool=%s preset=%s code=%s",
+            request.tool_name,
+            request.execution_preset,
+            guarded.code.value,
         )
-        if full_content_logging_enabled():
-            logger.warning(
-                "[FunctionCalling] Blocked by guardrail: %s | execution_preset=%s | "
-                "workspace=%s | args=%s | reason=%s",
-                request.tool_name,
-                request.execution_preset,
-                request.workspace_root,
-                arguments,
-                guardrail_error,
-            )
-        else:
-            logger.warning(
-                "[FunctionCalling] Blocked by guardrail: %s | "
-                "argument_names=%s | reason_chars=%d",
-                request.tool_name,
-                sorted(arguments),
-                len(str(guardrail_error or "")),
-            )
         return ToolCallResult(
             tool_call_id=request.tool_call.id,
             tool_name=request.tool_name,
             success=False,
-            error=guardrail_error,
-            error_code=guardrail_error_code,
+            error=guarded.message,
+            error_code=guarded.code.value,
             execution_time=time.time() - request.start_time,
         )
 

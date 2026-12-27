@@ -20,7 +20,9 @@ def file_content_digest(path: Path) -> str | None:
         return None
 
 
-def file_validation_target(path: str | Path) -> dict[str, str | None]:
-    """Identify the actual file and content version produced by a mutation."""
-    absolute = Path(path).resolve()
-    return {"path": str(absolute), "content_sha256": file_content_digest(absolute)}
+def is_plain_document(path: Path) -> bool:
+    """These artifacts require byte integrity only. Other formats need their own verifier."""
+    return (
+        path.name.upper() in {"README", "LICENSE", "NOTICE", "CHANGELOG"}
+        or path.suffix.lower() in {".md", ".markdown", ".txt", ".rst"}
+    )

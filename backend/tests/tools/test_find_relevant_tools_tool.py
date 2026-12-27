@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 
@@ -142,6 +144,9 @@ class TestFindRelevantToolsTool:
         assert search.call_args.kwargs["query"] == "calendar slots"
         assert result.success
         assert result.data["recommended_tools"] == ["calendar-availability", "web-search"]
+        assert json.loads(result.model_text) == {
+            "recommended_tools": ["skill_calendar-availability", "web-search"],
+        }
 
     @pytest.mark.asyncio
     async def test_advisory_both_reranks_available_candidates_and_excludes_open_breakers(self):
@@ -207,6 +212,8 @@ class TestFindRelevantToolsTool:
         winner = result.data["recommendations"][0]
         assert winner["score"] > 0.82
         assert winner["l4_advisory"]["total_attempts"] == 9
+        assert json.loads(result.model_text) == {"recommended_tools": ["weather", "web-fetch"]}
+        assert "strong historical success" not in winner.get("reason", "")
 
     @pytest.mark.asyncio
     async def test_requestable_tool_needs_no_finder_grant_and_policy_is_live(self, monkeypatch) -> None:
@@ -316,6 +323,7 @@ class TestFindRelevantToolsTool:
 
         assert first.data["recommended_tools"] == ["weather"]
         assert second.data["recommended_tools"] == []
+        assert json.loads(second.model_text) == {"recommended_tools": []}
         assert call_count == 2
 
     @pytest.mark.asyncio
@@ -390,3 +398,48 @@ class TestFindRelevantToolsTool:
 
         assert result.success is True
         assert result.data["discovery_metrics"]["recommended_count"] == 4
+
+@pytest.mark.asyncio
+async def test_finder_exposes_only_current_provider_names(tmp_path):
+    from magi.agent.execution.function_calling.tools import build_tools_parameter
+    from magi.skills.schema import SkillMetadata
+    from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(FindRelevantToolsTool)
+    name = "lookup." + "project" * 10
+    registry.register_skill_index({
+        name: SkillMetadata(name=name, description="Inspect a project", directory=tmp_path),
+    })
+    finder = registry.get_tool("find-relevant-tools")
+    result = await finder.execute({"query": name}, _make_context_with_memory_query())
+
+    assert result.data["recommended_tools"] == [name]
+    schema, = build_tools_parameter(registry, [name])
+    public_name = schema["function"]["name"]
+    assert public_name != name
+    assert json.loads(result.model_text) == {"recommended_tools": [public_name]}
+
+@pytest.mark.asyncio
+async def test_finder_drops_a_tool_revoked_during_advisory_lookup(monkeypatch):
+    from types import SimpleNamespace
+    from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
+    from magi.tools.builtin.weather_tool import WeatherTool
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(FindRelevantToolsTool)
+    registry.register(WeatherTool)
+
+    async def revoke(*, tool_names):
+        assert tool_names == ["weather"]
+        monkeypatch.setattr(registry.get_tool("weather").get_schema(), "allowed_roles", ["admin"])
+        return []
+
+    finder = registry.get_tool("find-relevant-tools")
+    context = _make_context_with_memory_query(SimpleNamespace(get_tool_advisory=revoke))
+    result = await finder.execute({"query": "weather"}, context)
+
+    assert result.success and result.data["recommended_tools"] == []
+    assert json.loads(result.model_text) == {"recommended_tools": []}

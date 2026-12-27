@@ -205,9 +205,6 @@ def _memory_query_metadata() -> Dict[str, Any]:
         "domains": ["memory"],
         "operations": ["recall", "verify"],
         "query_shapes": ["prior_session", "user_preference", "historical_fact"],
-        "followed_by": [],
-        "avoid_task_intents": ["explore_codebase", "research_external"],
-        "cost": "medium",
         "tool_hint": "Use for personal information, conversations, preferences, mail and connected sources. Set source_scope only when the user names a source; auto verifies relevant sources when retained evidence is insufficient or current state is needed.",
     }
 

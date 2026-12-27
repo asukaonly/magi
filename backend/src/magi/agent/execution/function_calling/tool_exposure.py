@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from functools import partial
 from sqlite3 import Error as SQLiteError
 from typing import Any
@@ -120,14 +119,7 @@ def _can_adjust_reasoning(host: Any, state: FunctionCallingStepState) -> bool:
     resolve_depth = getattr(bridge, "resolve_effective_reasoning_depth", None)
     if policy is None or reasoning is None or not callable(resolve_depth):
         return False
-    current = resolve_depth(reasoning.requested_depth)
-    proposed = replace(reasoning)
-    # Some providers collapse adjacent depths. Keep the control if the remaining
-    # budget can reach any distinct effective setting without mutating live state.
-    while proposed.escalate(policy, reason="exposure_check"):
-        if resolve_depth(proposed.requested_depth) != current:
-            return True
-    return False
+    return reasoning.next_target(policy, resolve_depth) is not None
 
 
 async def _has_active_tasks(run_input: AgentRunRequest) -> bool:

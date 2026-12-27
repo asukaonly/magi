@@ -18,6 +18,7 @@ from ..streaming_events import LLMStreamEvent, emit_stream_event
 from ...core.model_priority import LLMRequestPriority
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
 from .tool_streaming import ProviderBridgeToolStreamingMixin
+from .tool_protocol import UnexpectedToolCallError
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
 from .models import ProviderUsage
@@ -47,6 +48,7 @@ class _ChatStreamState:
     started_at: float
     stop_reason: str | None = None
     message_stopped: bool = False
+    unexpected_tool_call: bool = False
     usage_data: Any = None
     usage: ProviderUsage | None = None
     response_preview_parts: list[str] = field(default_factory=list)
@@ -95,12 +97,16 @@ class ProviderBridgeChatStreamingMixin:
                     event_context=event_context,
                     options={"json_mode": json_mode, "thinking_depth": depth.value},
                 ):
+                    if event_payload.kind in {"tool_call_start", "tool_call_args", "tool_call_end"}:
+                        state.unexpected_tool_call = True
                     if event_payload.kind == "done":
+                        continue
+                    if event_payload.kind == "usage":
+                        state.usage = ProviderUsage.from_stream(event_payload.usage)
+                    if state.unexpected_tool_call:
                         continue
                     if event_payload.kind == "text_delta":
                         state.response_preview_parts.append(event_payload.text or "")
-                    if event_payload.kind == "usage":
-                        state.usage = ProviderUsage.from_stream(event_payload.usage)
                     await emit_stream_event(event_payload)
                     yield event_payload
             elif host.is_anthropic():
@@ -131,6 +137,8 @@ class ProviderBridgeChatStreamingMixin:
                 ):
                     yield event_payload
 
+            if state.unexpected_tool_call or state.stop_reason == "tool_use":
+                raise UnexpectedToolCallError(state.usage)
             await self._finish_chat_response_stream(
                 host,
                 messages=messages,
@@ -187,6 +195,7 @@ class ProviderBridgeChatStreamingMixin:
         if not state.message_stopped or state.stop_reason is None:
             raise IncompleteStreamError("Anthropic stream ended before completion")
         if state.stop_reason == "refusal":
+            state.unexpected_tool_call = False
             notice = refusal_notice(bool(state.response_preview_parts))
             state.response_preview_parts.append(notice)
             event = LLMStreamEvent(kind="text_delta", text=notice)
@@ -233,8 +242,14 @@ class ProviderBridgeChatStreamingMixin:
         if event_type == "content_block_start":
             block = getattr(event, "content_block", None)
             block_type = getattr(block, "type", None) if block is not None else None
+            if block_type == "tool_use":
+                state.unexpected_tool_call = True
             return None, block_type == "thinking"
         if event_type == "content_block_delta":
+            if getattr(event.delta, "type", None) == "input_json_delta":
+                state.unexpected_tool_call = True
+            if state.unexpected_tool_call:
+                return None, False
             return (
                 _anthropic_delta_to_payload(event.delta, state, in_thinking),
                 in_thinking,
@@ -369,8 +384,16 @@ class ProviderBridgeChatStreamingMixin:
             if hasattr(chunk, "usage") and chunk.usage is not None:
                 state.usage_data = chunk.usage
             return []
-        delta = chunk.choices[0].delta
-        if delta is None:
+        choice = chunk.choices[0]
+        delta = choice.delta
+        if (
+            getattr(choice, "finish_reason", None) in {"tool_calls", "function_call"}
+            or getattr(delta, "tool_calls", None) or getattr(delta, "function_call", None)
+        ):
+            state.unexpected_tool_call = True
+        if state.unexpected_tool_call or delta is None:
+            if getattr(chunk, "usage", None) is not None:
+                state.usage_data = chunk.usage
             return []
 
         events = _openai_reasoning_payloads(delta)

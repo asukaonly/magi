@@ -66,30 +66,33 @@ def test_tool_schema_maps_each_parameter_and_array_item_type_exactly():
     ]
 
 
-@pytest.mark.parametrize("tool_name", ["glob", "bash"])
-@pytest.mark.parametrize("include_metadata", [False, True])
-def test_provider_description_includes_supplied_guidance_for_any_tool(tool_name, include_metadata):
-    metadata = {
-        "tool_hint": "Choose narrow targets.",
-        "task_intents": ["inspect_runtime", "debug"],
-        "domains": ["codebase"],
-        "operations": ["probe"],
-        "query_shapes": ["path_or_command"],
-        "followed_by": ["file_read"],
-        "avoid_task_intents": ["research_external"],
+@pytest.mark.parametrize("schema", [None, {"type": "object", "properties": {}}])
+@pytest.mark.parametrize(
+    "description,hint,expected",
+    [
+        ("Inspect", None, "Inspect"),
+        ("Inspect ", " Choose narrow targets.", "Inspect\n\nChoose narrow targets."),
+        ("", "Choose narrow targets.", "Choose narrow targets."),
+    ],
+)
+def test_tool_schema_keeps_authored_usage_and_excludes_discovery_metadata(schema, description, hint, expected):
+    tool_info = {
+        "description": description,
+        "input_schema": schema,
+        "parameters": [],
+        "metadata": {
+            "tool_hint": hint,
+            "task_intents": ["inspect_runtime", "debug"],
+            "domains": ["codebase"],
+            "operations": ["probe"],
+            "query_shapes": ["path_or_command"],
+            "search_terms": ["debugging"],
+        },
     }
-    tool_info = {"description": "Base description", "parameters": []}
-    if include_metadata:
-        tool_info["metadata"] = metadata
-    orchestrator = _make_orchestrator_with_tools({tool_name: tool_info})
-    payload = orchestrator._build_tools_parameter([tool_name])
-    assert len(payload) == 1
-    assert payload[0]["function"]["name"] == tool_name
-    description = payload[0]["function"]["description"]
-    if include_metadata:
-        assert description.startswith("Base description")
-        for value in metadata.values():
-            for text in ([value] if isinstance(value, str) else value):
-                assert text in description
-    else:
-        assert description == "Base description"
+    orchestrator = _make_orchestrator_with_tools({"inspect": tool_info})
+    definition, = orchestrator._build_tools_parameter(["inspect"])
+    assert definition["function"]["description"] == expected
+    del tool_info["metadata"]
+    without_metadata, = orchestrator._build_tools_parameter(["inspect"])
+    assert without_metadata["function"]["description"] == description.strip()
+    assert definition["function"]["parameters"] == without_metadata["function"]["parameters"]

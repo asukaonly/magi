@@ -10,7 +10,8 @@ from magi.agent.execution.function_calling import FunctionCallingOrchestrator, T
 from magi.llm.base import LLMAdapter
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.skills.schema import SkillResult
-from magi.tools.schema import ToolResult
+from magi.tools.schema import ToolErrorCode, ToolResult
+from magi.utils.workspace_access import WorkspaceViolation
 
 
 class _DummyLLMAdapter(LLMAdapter):
@@ -151,11 +152,10 @@ async def test_function_calling_orchestrator_uses_injected_active_model() -> Non
     ],
 )
 def test_child_glob_rules_bound_default_and_recursive_scans(arguments, pattern):
-    guarded, error = _executor()._apply_execution_guardrails(
+    guarded = _executor()._apply_execution_guardrails(
         execution_preset="child_read_only", tool_name="glob", arguments=arguments,
         execution_workspace="~/code/magi",
     )
-    assert error is None
     assert guarded["pattern"] == pattern
     assert guarded["recursive"] is False
     assert guarded["max_results"] == 200
@@ -164,13 +164,12 @@ def test_child_glob_rules_bound_default_and_recursive_scans(arguments, pattern):
 
 def test_child_guardrail_clamps_max_results_for_grep() -> None:
     executor = _executor()
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="child_read_only",
         tool_name="grep",
         arguments={"pattern": "TODO", "glob": "backend/**/*.py", "max_results": 5000},
     )
 
-    assert error is None
     assert guarded_args["max_results"] == 200
     assert guarded_args["recursive"] is True
     assert "dist" in guarded_args["exclude"]
@@ -194,10 +193,9 @@ async def test_child_scans_keep_explicit_lockfile_targets(
         arguments.update(pattern="dependency", glob=pattern)
     if exclusions is not None:
         arguments["exclude"] = exclusions
-    guarded, error = _executor()._apply_execution_guardrails(
+    guarded = _executor()._apply_execution_guardrails(
         "child_read_only", tool_name, arguments, str(tmp_path)
     )
-    assert error is None
     tool = GlobTool() if tool_name == "glob" else GrepTool()
     result = await tool.execute(
         guarded, ToolExecutionContext(agent_id="child", workspace=str(tmp_path))
@@ -212,24 +210,22 @@ def test_child_scan_defaults_and_explicit_exclusions_remain_distinct() -> None:
         arguments = {"pattern": "**/*.json"}
         if extra is not None:
             arguments["exclude"] = extra
-        guarded, error = executor._apply_execution_guardrails(
+        guarded = executor._apply_execution_guardrails(
             "child_read_only", "glob", arguments
         )
-        assert error is None
         assert ("package-lock.json" in guarded["exclude"]) is expected
         assert guarded["max_results"] == 200
 
 
 def test_workspace_write_child_guardrail_rewrites_root_recursive_glob() -> None:
     executor = _executor()
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="child_workspace_write",
         tool_name="glob",
         execution_workspace="/tmp/repo",
         arguments={"pattern": "**/*", "path": "/tmp/repo", "recursive": True, "max_results": 5000},
     )
 
-    assert error is None
     assert guarded_args["pattern"] == "*"
     assert guarded_args["recursive"] is False
     assert guarded_args["max_results"] == 200
@@ -238,18 +234,16 @@ def test_workspace_write_child_guardrail_rewrites_root_recursive_glob() -> None:
 
 def test_workspace_write_child_guardrail_blocks_root_wide_grep() -> None:
     executor = _executor()
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="child_workspace_write",
         tool_name="grep",
         arguments={"pattern": "TODO", "glob": "**/*", "path": "~/repo"},
         execution_workspace=os.path.expanduser("~/repo"),
     )
 
-    assert guarded_args == {}
-    assert error == (
-        "Workspace Write child guardrail: root-wide grep is blocked. "
-        "Use a scoped glob like frontend/**/*.ts or backend/**/*.py."
-    )
+    assert isinstance(guarded_args, WorkspaceViolation)
+    assert guarded_args.code is ToolErrorCode.INVALID_PARAMETERS
+    assert "root-wide grep" in guarded_args.message
 
 
 def test_workspace_root_path_uses_managed_workspace_when_missing(
@@ -284,15 +278,15 @@ def test_chat_guardrail_blocks_scan_outside_active_workspace(tmp_path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
 
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="chat",
         tool_name="glob",
         arguments={"pattern": "**/*.py", "path": str(outside)},
         execution_workspace=str(workspace),
     )
 
-    assert guarded_args == {}
-    assert "Workspace guardrail" in error
+    assert isinstance(guarded_args, WorkspaceViolation)
+    assert guarded_args.code is ToolErrorCode.ACCESS_DENIED
 
 
 def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
@@ -301,14 +295,13 @@ def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
     nested = workspace / "backend"
     nested.mkdir(parents=True)
 
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="chat",
         tool_name="grep",
         arguments={"pattern": "todo", "path": str(nested), "glob": "*.py"},
         execution_workspace=str(workspace),
     )
 
-    assert error is None
     assert guarded_args == {
         "pattern": "todo",
         "path": str(nested),
@@ -323,7 +316,7 @@ def test_chat_guardrail_rejects_model_supplied_scope_override(tmp_path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
 
-    guarded_args, error = executor._apply_execution_guardrails(
+    guarded_args = executor._apply_execution_guardrails(
         execution_preset="chat",
         tool_name="glob",
         arguments={
@@ -334,12 +327,12 @@ def test_chat_guardrail_rejects_model_supplied_scope_override(tmp_path) -> None:
         execution_workspace=str(workspace),
     )
 
-    assert guarded_args == {}
-    assert "Workspace guardrail" in error
+    assert isinstance(guarded_args, WorkspaceViolation)
+    assert guarded_args.code is ToolErrorCode.ACCESS_DENIED
 
 
 @pytest.mark.asyncio
-async def test_execute_tool_call_marks_ambiguous_scope_for_workspace_escape(tmp_path) -> None:
+async def test_execute_tool_call_reports_denied_workspace_escape(tmp_path) -> None:
     from unittest.mock import AsyncMock
 
     registry = _DummyToolRegistry()
@@ -366,7 +359,7 @@ async def test_execute_tool_call_marks_ambiguous_scope_for_workspace_escape(tmp_
     )
 
     assert result.success is False
-    assert result.error_code == "AMBIGUOUS_SCOPE"
+    assert result.error_code == "ACCESS_DENIED"
 
     execute.assert_not_awaited()
 

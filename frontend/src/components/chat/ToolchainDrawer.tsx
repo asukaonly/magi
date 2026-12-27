@@ -258,15 +258,12 @@ const TokenList = ({ label, items }: { label: string; items: string[] }) => {
 const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
   const { t, i18n } = useTranslation('app');
   const meta = asRecord(node.metadata);
-  const taskHint = asRecord(meta.task_hint);
-  const routerTools = asStringArray(meta.router_tools);
   const selectedTools = asStringArray(meta.selected_tools);
   const input = inputPreview(node) || t('chat.trace.previewUnavailable');
   const output = outputPreview(node) || t('chat.trace.previewUnavailable');
   const metadataDefaultOpen = node.status === 'failed' || node.status === 'running';
   const hasModelInfo = hasValue(meta.model) || hasValue(meta.provider);
   const hasTokenInfo = Boolean(meta.input_tokens || meta.output_tokens || meta.reasoning_tokens);
-  const hasRouteReason = hasValue(meta.route_reason);
   const isSkillNode = node.kind === 'skill' || node.kind === 'skill_call';
   const skillAllowedTools = isSkillNode ? asStringArray(meta.allowed_tools) : [];
 
@@ -291,10 +288,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
             value={formatCacheTokens(Number(meta.cache_read_tokens || 0), Number(meta.cache_write_tokens || 0))}
           />
         )}
-        {hasValue(meta.intent_label) && <DetailField label={t('chat.trace.intentLabel')} value={String(meta.intent_label)} />}
         {hasValue(meta.execution_mode) && <DetailField label={t('chat.trace.executionMode')} value={String(meta.execution_mode)} />}
-        {hasValue(taskHint.task_intent) && <DetailField label={t('chat.trace.taskIntent')} value={String(taskHint.task_intent)} />}
-        {hasValue(taskHint.domain) && <DetailField label={t('chat.trace.taskDomain')} value={String(taskHint.domain)} />}
         {isSkillNode && hasValue(meta.skill_name) && (
           <DetailField label={t('chat.trace.skillName')} value={String(meta.skill_name)} />
         )}
@@ -311,11 +305,9 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
         <PreviewBlock label={t('chat.trace.output')}>{output}</PreviewBlock>
       </div>
 
-      {(hasRouteReason || routerTools.length || selectedTools.length || skillAllowedTools.length || node.error) && (
+      {(selectedTools.length || skillAllowedTools.length || node.error) && (
         <div className="mt-4 grid gap-4 xl:grid-cols-2">
-          {hasRouteReason && <PreviewBlock label={t('chat.trace.routeReason')}>{String(meta.route_reason)}</PreviewBlock>}
           {node.error && <PreviewBlock label={t('chat.trace.error')}>{node.error}</PreviewBlock>}
-          <TokenList label={t('chat.trace.routerTools')} items={routerTools} />
           <TokenList label={t('chat.trace.selectedTools')} items={selectedTools} />
           <TokenList label={t('chat.trace.skillAllowedTools')} items={skillAllowedTools} />
         </div>

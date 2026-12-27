@@ -73,8 +73,6 @@ class FileDiffTool(Tool):
                 "task_intents": ["inspect_change"],
                 "domains": ["codebase", "config"],
                 "operations": ["inspect"],
-                "requires_known_target": False,
-                "cost": "low",
                 "tool_hint": (
                     "Use after a file_edit or file_write to confirm exactly what "
                     "changed, or before a file_rollback to preview what would be "

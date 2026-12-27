@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 from magi_plugin_sdk.storage_models.model_message_protocol import declared_tool_calls, protocol_complete_message_indexes
-from magi_plugin_sdk.storage_models.model_context_messages import set_runtime_message_provenance
+from magi_plugin_sdk.storage_models.model_context_messages import (
+    _RUNTIME_CONTEXT_KIND_KEY,
+    is_launch_context_message,
+    is_runtime_world_state_message,
+    is_working_context_message,
+    set_runtime_message_provenance,
+)
 from magi_plugin_sdk.storage_models.tool_result_metadata import TOOL_RESULT_METADATA_KEY, ToolResultMetadata
 
 
@@ -23,6 +29,22 @@ class ModelContextItemKind(str, Enum):
     RUNTIME_CONTROL = "runtime_control"
     RUNTIME_OBSERVATION = "runtime_observation"
     COMPACTION_SUMMARY = "compaction_summary"
+
+
+_RUNTIME_KINDS = {
+    kind.value: kind for kind in (
+        ModelContextItemKind.RUNTIME_CONTROL,
+        ModelContextItemKind.RUNTIME_OBSERVATION,
+        ModelContextItemKind.COMPACTION_SUMMARY,
+    )
+}
+
+
+def build_runtime_message(kind: ModelContextItemKind, content: str) -> dict[str, Any]:
+    """Tag a host-authored transcript entry independently of the text sent to a model."""
+    if kind.value not in _RUNTIME_KINDS:
+        raise ValueError("Expected a runtime control, observation or compaction summary")
+    return {"role": "user", _RUNTIME_CONTEXT_KIND_KEY: kind.value, "content": content}
 
 
 class ModelContextScope(str, Enum):
@@ -68,6 +90,8 @@ class ModelContextItem:
         """Return an internal message carrying stable context identity."""
 
         message = self.to_prompt_message()
+        if self.kind.value in _RUNTIME_KINDS:
+            message[_RUNTIME_CONTEXT_KIND_KEY] = self.kind.value
         tool_result = ToolResultMetadata.from_dict(self.metadata.get("tool_result"))
         if tool_result is not None:
             message[TOOL_RESULT_METADATA_KEY] = tool_result.to_dict()
@@ -260,4 +284,10 @@ def infer_model_context_item_kind(message: Mapping[str, Any]) -> ModelContextIte
         if declared_tool_calls(message):
             return ModelContextItemKind.ASSISTANT_TOOL_CALL
         return ModelContextItemKind.ASSISTANT_MESSAGE
-    return ModelContextItemKind.USER_MESSAGE
+    if is_runtime_world_state_message(message):
+        return ModelContextItemKind.RUNTIME_WORLD_STATE
+    if is_working_context_message(message):
+        return ModelContextItemKind.WORKING_CONTEXT
+    if is_launch_context_message(message):
+        return ModelContextItemKind.LAUNCH_CONTEXT
+    return _RUNTIME_KINDS.get(str(message.get(_RUNTIME_CONTEXT_KIND_KEY)), ModelContextItemKind.USER_MESSAGE)

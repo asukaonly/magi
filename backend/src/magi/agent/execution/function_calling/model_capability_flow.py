@@ -11,7 +11,7 @@ from ....core.logger import get_logger
 from ....llm.streaming_events import stream_scope
 from ....tools.system_tools import resolve_runtime_fact_tools
 from ....utils.message_images import IMAGE_BLOCK_TYPES
-from ....utils.model_context_messages import build_working_context_message
+from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message, build_working_context_message
 from magi.control.run_control import RunControl
 from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..context_fingerprint import stable_hash
@@ -196,17 +196,12 @@ class FunctionCallingModelCapabilityFlow:
 
         observation = _normalize_attachment_observation(response.get("content"))
         state.messages = _strip_image_blocks(state.messages)
-        state.messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "[Runtime attachment observation]\n"
-                    f"{json.dumps(observation, ensure_ascii=False, sort_keys=True)}\n"
-                    "Use this sourced observation in place of the raw images for subsequent "
-                    "tool steps."
-                ),
-            }
-        )
+        state.messages.append(build_runtime_message(
+            ModelContextItemKind.RUNTIME_OBSERVATION,
+            "[Runtime attachment observation]\n"
+            f"{json.dumps(observation, ensure_ascii=False, sort_keys=True)}\n"
+            "Use this sourced observation in place of the raw images for subsequent tool steps.",
+        ))
         if state.journal is not None:
             await state.journal.append(
                 AgentRunEventType.ATTACHMENT_OBSERVED,

@@ -245,3 +245,20 @@ async def test_reported_child_success_cannot_promote_incomplete_delivery(childre
         assert "records" not in task.result_payload
     if host == "uncertain":
         assert task.needs_reconciliation and not manager.can_retry(task)
+
+@pytest.mark.asyncio
+async def test_background_gap_without_delivery_survives_await_as_a_failure(children):
+    tool, manager, loop = children
+    loop.delivery_status = "none"
+    key = await launch(tool, "partial")
+    loop.release.set()
+    task = await manager.await_terminal(key, timeout_seconds=5)
+    assert task.status.value == "failed"
+    assert task.result_payload["delivery_status"] == "none"
+    assert task.result_payload["result_status"] == "failed"
+    assert task.result_payload["records"] == []
+    assert task.summary == "missing"
+    result = await tool.execute({"action": "await", "worker_id": key}, context())
+    assert not result.success
+    report = result.data["result"]
+    assert report["gaps"] == ["missing"] and report["next_steps"] == ["verify"]

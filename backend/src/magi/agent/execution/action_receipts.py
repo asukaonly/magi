@@ -143,6 +143,15 @@ def _current(
     return [*latest.values(), *(_read_coverage(pages) for pages in reads.values() if pages)]
 
 
+def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
+    """Collect only current, fully displayed file revisions observed by this executor."""
+    return tuple(
+        receipt for receipt, source in _current(evidence, None)
+        if source.tool_name == "file_read" and receipt.operation == "file_read"
+        and receipt.version and receipt.offset == 0 and receipt.complete
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ActionCoverage:
     verified: tuple[ActionGoal, ...]

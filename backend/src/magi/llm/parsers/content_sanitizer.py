@@ -14,24 +14,20 @@ def sanitize_llm_text(text: str) -> str:
     sanitized = re.sub(r"<tool_call>.*?</tool_call>", "", sanitized, flags=re.DOTALL)
     sanitized = re.sub(r"<invoke>.*?</invoke>", "", sanitized, flags=re.DOTALL)
 
-    cleaned_lines = []
-    for line in sanitized.splitlines():
-        stripped = line.strip()
-        remove_line = False
-        if stripped.startswith("{") and stripped.endswith("}"):
-            try:
-                maybe_call = json.loads(stripped)
-                remove_line = (
-                    isinstance(maybe_call, dict)
-                    and isinstance(maybe_call.get("name"), str)
-                    and isinstance(maybe_call.get("arguments"), dict)
-                    and set(maybe_call.keys()).issubset({"name", "arguments"})
-                )
-            except Exception:
-                remove_line = False
-        if not remove_line:
-            cleaned_lines.append(line)
+    return "".join(line for line in sanitized.splitlines(keepends=True) if not _printed_call(line)).strip()
 
-    normalized = "\n".join(cleaned_lines)
-    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
-    return normalized.strip()
+
+def _printed_call(line: str) -> bool:
+    stripped = line.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return False
+    try:
+        value = json.loads(stripped)
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"name", "arguments"}
+        and isinstance(value["name"], str)
+        and isinstance(value["arguments"], dict)
+    )

@@ -372,6 +372,7 @@ def _grep_examples() -> list[dict[str, Any]]:
 
 def _grep_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["查找内容", "文本搜索", "代码搜索", "正则表达式", "匹配行"],
         "task_intents": [
             "explore_codebase",
             "trace_implementation",
@@ -380,13 +381,6 @@ def _grep_metadata() -> dict[str, Any]:
         "domains": ["codebase"],
         "operations": ["narrow", "verify"],
         "query_shapes": ["symbol_or_literal", "regex"],
-        "followed_by": ["file_read"],
-        "avoid_task_intents": [
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "cost": "cheap",
         "tool_hint": "Use after narrowing scope to find symbols, strings, routes, flags, or config keys before confirming them in file_read.",
     }
 

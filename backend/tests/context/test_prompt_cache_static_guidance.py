@@ -6,7 +6,6 @@ import hashlib
 
 import pytest
 
-from magi.agent.execution.function_calling.responses import FunctionCallingResponseMixin
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
@@ -217,14 +216,3 @@ def test_actual_incident_alone_changes_recall_guidance_in_the_working_context() 
     assert "memory_query" not in renderer.render_prompt_layers(chinese, include_tool_catalog=False).working_context
     chinese.tool_catalog.selected_tools.clear()
     assert "memory_query" not in renderer.render_prompt_layers(chinese).working_context
-
-
-def test_final_response_guidance_detects_memory_query_guidance_in_system_prompt() -> None:
-    class _Mixin(FunctionCallingResponseMixin):
-        pass
-
-    guidance = _Mixin()._build_final_response_guidance(
-        [{"role": "user", "content": "What did I read yesterday?"}],
-        system_prompt=f"# System\n\n{MEMORY_QUERY_GUIDANCE_BLOCK}\n\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-    )
-    assert "Treat memory_query results as the source of truth" in guidance

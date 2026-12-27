@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ...utils.model_context_messages import ModelContextItemKind, infer_model_context_item_kind
+
 
 SYSTEM_PROMPT = """\
 You create faithful, detail-preserving continuation summaries for an AI assistant.
@@ -17,16 +19,6 @@ Rules:
 - Preserve tool outcomes, errors, fixes, current status, and unresolved work.
 - Keep chronology only where order changes the meaning; do not repeat the same fact in multiple sections.
 - Treat the recent raw messages kept outside this summary as authoritative.
-"""
-
-USER_TEMPLATE = """\
-Summarise the conversation history below.  Preserve every file path, \
-code snippet, function signature, and technical detail that would be \
-needed to continue the work without re-reading the original messages.
-
-<conversation>
-{conversation_text}
-</conversation>
 """
 
 
@@ -89,6 +81,11 @@ def render_summary_transcript(messages: list[dict[str, Any]]) -> str:
         role = msg.get("role", "unknown")
         content = msg.get("content", "")
 
+        if role == "user":
+            kind = infer_model_context_item_kind(msg)
+            if kind != ModelContextItemKind.USER_MESSAGE:
+                role = kind.value
+
         if role == "tool":
             tool_id = msg.get("tool_call_id", "?")
             parts.append(f"[tool result {tool_id}]: {_render_content_for_summary(content)}")
@@ -109,9 +106,11 @@ def render_summary_transcript(messages: list[dict[str, Any]]) -> str:
 
     return "\n\n".join(parts)
 
+
 def build_cumulative_summary_prompt(previous_summary: str, source_chunk: str) -> str:
+    """Wrap each complete chunk after splitting, keeping task instructions out of the data."""
     if not previous_summary:
-        return source_chunk
+        return f"<conversation>\n{source_chunk}\n</conversation>"
     return (
         "Merge the previous partial summary with the next conversation chunk. "
         "Return one cumulative structured summary without repeating facts.\n\n"

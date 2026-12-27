@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -91,16 +92,37 @@ class ReasoningState:
             effective_depth=policy.initial_depth,
         )
 
-    def escalate(self, policy: ReasoningPolicy, *, reason: str) -> bool:
-        if self.escalation_count >= policy.max_escalations:
+    def next_target(
+        self, policy: ReasoningPolicy, resolve: Callable[[ThinkingDepth], ThinkingDepth],
+    ) -> ThinkingDepth | None:
+        """Offer one policy step only if a deeper setting is reachable.
+
+        Adjacent targets may map to the same setting. Look ahead without
+        granting later steps or consuming their independent approvals.
+        """
+        current = resolve(self.requested_depth)
+        candidate = self.requested_depth
+        first = None
+        for _ in range(self.escalation_count, policy.max_escalations):
+            if _rank(candidate) >= _rank(policy.maximum_depth):
+                break
+            index = min(_rank(candidate) + policy.escalation_step, _rank(policy.maximum_depth))
+            candidate = _DEPTHS[index]
+            first = first or candidate
+            effective = resolve(candidate)
+            if effective != current:
+                return first if _rank(effective) > _rank(current) else None
+        return None
+
+    def escalate(
+        self, policy: ReasoningPolicy, *, reason: str, resolve: Callable[[ThinkingDepth], ThinkingDepth],
+    ) -> bool:
+        """Apply one approved target and record the effective provider setting."""
+        target = self.next_target(policy, resolve)
+        if target is None:
             return False
-        next_depth = _advance_depth(self.requested_depth, policy.escalation_step)
-        if _rank(next_depth) > _rank(policy.maximum_depth):
-            next_depth = policy.maximum_depth
-        if next_depth is self.requested_depth:
-            return False
-        self.requested_depth = next_depth
-        self.effective_depth = next_depth
+        self.requested_depth = target
+        self.effective_depth = resolve(target)
         self.escalation_count += 1
         self.last_reason = reason
         return True
@@ -134,10 +156,6 @@ _DEPTHS = (
 
 def _rank(depth: ThinkingDepth) -> int:
     return _DEPTHS.index(depth)
-
-
-def _advance_depth(depth: ThinkingDepth, step: int) -> ThinkingDepth:
-    return _DEPTHS[min(_rank(depth) + step, len(_DEPTHS) - 1)]
 
 
 __all__ = ["ReasoningPolicy", "ReasoningPreference", "ReasoningState"]

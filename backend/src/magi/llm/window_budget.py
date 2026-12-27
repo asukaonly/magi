@@ -161,6 +161,12 @@ def measure_context_window_usage(
     )
 
 
+def estimate_message_tokens(messages: list[dict[str, Any]]) -> int:
+    """Measure a group of messages without charging the outer request envelope."""
+    sanitized, images = _sanitize_inline_images(messages)
+    return estimate_context_tokens(sanitized) + images * DEFAULT_IMAGE_INPUT_TOKEN_RESERVE
+
+
 def measure_provider_prompt_usage(
     budget: ContextWindowBudget,
     messages: list[dict[str, Any]],
@@ -233,6 +239,7 @@ __all__ = [
     "FALLBACK_CONTEXT_WINDOW",
     "build_context_window_budget",
     "estimate_context_tokens",
+    "estimate_message_tokens",
     "estimate_text_tokens",
     "measure_context_window_usage",
     "measure_provider_prompt_usage",

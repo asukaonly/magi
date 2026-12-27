@@ -77,6 +77,7 @@ class FileInfoTool(Tool):
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "metadata", "structured"],
+            metadata={"search_terms": ["文件属性", "文件大小", "元数据", "修改时间", "访问权限"]},
         )
 
     async def execute(

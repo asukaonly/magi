@@ -5,6 +5,16 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
+from .models import ProviderUsage
+
+
+class UnexpectedToolCallError(ValueError):
+    """The provider attempted an action on an answer-only request."""
+
+    def __init__(self, usage: ProviderUsage | None) -> None:
+        super().__init__("Provider returned a tool call with no tools available")
+        self.usage = usage
+
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)

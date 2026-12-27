@@ -159,20 +159,11 @@ def _file_write_examples() -> list[dict[str, Any]]:
 
 def _file_write_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["新建文件", "创建文档", "写入内容", "追加文本", "保存文件"],
         "task_intents": ["apply_change", "create_artifact"],
         "domains": ["codebase", "docs"],
         "operations": ["edit", "create"],
         "query_shapes": ["new_file", "full_rewrite"],
-        "followed_by": [],
-        "avoid_task_intents": [
-            "explore_codebase",
-            "trace_implementation",
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "requires_known_target": True,
-        "cost": "medium",
         "tool_hint": (
             "Use to create a new file or rewrite full contents once the "
             "destination path and content are already settled; prefer file_edit "

@@ -128,7 +128,10 @@ async def test_native_blocks_survive_storage_compaction_and_parallel_results(str
         ]
         assert repair_model_message_protocol(group) == 0
         assert repair_model_message_protocol(group[:-1]) == 2
-        history = [{"role": role, "content": str(i)} for i in range(24) for role in ("user", "assistant")]
+        history = [
+            {"role": role, "content": f"Earlier exchange {i}. " * 200}
+            for i in range(6) for role in ("user", "assistant")
+        ]
         compacted = await ContextCompactor(context_window=8192).compact([*history, *previous, *group])
         assert compacted.compacted and compacted.messages[-3:] == group
         assert repair_model_message_protocol(compacted.messages) == 0

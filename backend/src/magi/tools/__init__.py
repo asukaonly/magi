@@ -16,7 +16,6 @@ from .schema import (
     ToolErrorCode,
 )
 from .registry import ToolRegistry, tool_registry
-from .tool_hint_resolver import ToolHintResolver
 
 # Import built-in tools
 from .builtin.bash_tool import BashTool
@@ -64,7 +63,6 @@ __all__ = [
     # Registry
     "ToolRegistry",
     "tool_registry",
-    "ToolHintResolver",
 
     # Auxiliary Model (replaces old ToolSelector)
 

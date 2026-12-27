@@ -448,51 +448,6 @@ class Tool(ABC):
             error_code="UNSUPPORTED",
         )
 
-    @classmethod
-    def from_claude_format(cls, tool_def: Dict[str, Any]) -> ToolSchema:
-        """Create a tool schema from Claude Tool Use API format."""
-        parameters = []
-
-        input_schema = tool_def.get("input_schema", {})
-        props = input_schema.get("properties", {})
-        required_list = input_schema.get("required", [])
-
-        for param_name, param_def in props.items():
-            param_type = ParameterType.STRING
-            if "type" in param_def:
-                try:
-                    param_type = ParameterType(param_def["type"])
-                except ValueError:
-                    param_type = ParameterType.STRING
-
-            parameters.append(
-                ToolParameter(
-                    name=param_name,
-                    type=param_type,
-                    description=param_def.get("description", ""),
-                    required=param_name in required_list,
-                    default=param_def.get("default"),
-                    enum=param_def.get("enum"),
-                    min_value=param_def.get("min"),
-                    max_value=param_def.get("max"),
-                    array_item_type=(
-                        ParameterType(param_def["items"]["type"])
-                        if param_type == ParameterType.ARRAY
-                        and isinstance(param_def.get("items"), dict)
-                        and param_def["items"].get("type")
-                        in ParameterType._value2member_map_
-                        else None
-                    ),
-                )
-            )
-
-        return ToolSchema(
-            name=tool_def.get("name", "unknown"),
-            description=tool_def.get("description", ""),
-            category="external",
-            parameters=parameters,
-        )
-
 
 class ProviderPolicyError(RuntimeError):
     """A provider rejected an operation under an enforced policy."""

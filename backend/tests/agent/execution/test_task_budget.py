@@ -8,12 +8,15 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
     FunctionCallingOrchestrator,
 )
+from magi.agent.execution.function_calling.responses import build_final_response_messages
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.function_calling.types import ExecutionOutcome
 from magi.agent.execution.task_budget import (
@@ -333,7 +336,7 @@ async def test_llm_resolution_failure_does_not_consume_budget() -> None:
 
 @pytest.mark.asyncio
 async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
-    class _ToolRegistry:
+    class _ToolRegistry(StubToolNames):
         @staticmethod
         def is_skill(name: str) -> bool:
             _ = name
@@ -344,7 +347,7 @@ async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
             return {
                 "name": name,
                 "description": "Demo tool",
-                "parameters": [],
+                "input_schema": {"type": "object", "properties": {}, "required": []},
             }
 
     adapter = SimpleNamespace(model_name="fake-model", provider_name="fake-provider")
@@ -384,7 +387,9 @@ async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
     assert final_request["json_mode"] is True
     messages = final_request["messages"]
     assert isinstance(messages, list)
-    assert "Do not call tools or output any tool markup" in messages[-1]["content"]
+    assert "tools" not in final_request
+    assert messages[-1:] == build_final_response_messages([])
+    assert any(m.get("content") == "Use a tool if needed." for m in messages[:-1])
     assert budget.llm_calls == 1
 
 
@@ -401,7 +406,11 @@ async def test_generation_retry_preserves_finalization_budget(monkeypatch, retry
 
     registry = SimpleNamespace(
         is_skill=lambda name: False,
-        get_tool_info=lambda name: {"name": name, "description": "Demo tool", "parameters": []},
+        exported_tool_name=StubToolNames.exported_tool_name,
+        get_tool_info=lambda name: {
+            "name": name, "description": "Demo tool",
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        },
     )
     orchestrator = FunctionCallingOrchestrator(
         llm_adapter=SimpleNamespace(model_name="fake", provider_name="fake"),
@@ -635,7 +644,7 @@ async def test_context_compactor_preserves_main_call_headroom(monkeypatch) -> No
     )
     messages = [
         {"role": "user", "content": "older question"},
-        {"role": "assistant", "content": "older answer"},
+        {"role": "assistant", "content": "older answer " * 600},
         {"role": "user", "content": "latest question"},
     ]
 

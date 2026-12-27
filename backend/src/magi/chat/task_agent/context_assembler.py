@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 from magi.chat import ChatRepository
 from magi.chat.model_context import ModelContextEvent
 from magi.core.logger import get_logger
+from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
 
 from .persona_boundary import (
     PersonaBoundarySummarizer,
@@ -273,15 +274,13 @@ class ChatContextAssembler:
         summary: str,
         persona_id: str,
     ) -> list[dict[str, Any]]:
-        compacted: list[dict[str, Any]] = [
-            {
-                "role": "user",
-                "content": (
-                    "[context compacted] Earlier task context from the user only. "
-                    "This does not establish shared history, permission or an earlier reply.\n"
-                    f"[persona_boundary:{persona_id}]\n\n{summary.strip()}"
-                ),
-            }
+        compacted = [
+            build_runtime_message(
+                ModelContextItemKind.COMPACTION_SUMMARY,
+                "[context compacted] Earlier task context from the user only. "
+                "This does not establish shared history, permission or an earlier reply.\n"
+                f"[persona_boundary:{persona_id}]\n\n{summary.strip()}",
+            )
         ]
         for item in retained_history:
             to_runtime_message = getattr(item, "to_runtime_message", None)

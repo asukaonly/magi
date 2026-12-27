@@ -16,6 +16,7 @@ from magi.chat.model_context import (
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.contracts import ChatSessionRecord
 from magi.chat.contracts import ChatMessageRecord
+from magi.utils.model_context_messages import build_runtime_message
 
 
 def _item(
@@ -648,7 +649,7 @@ async def test_private_read_lasts_only_for_the_live_context(private_read_store, 
         use.evidence.include(Mock(), Mock(), [], {}, derived=True)
         await sync(1)
         if compact:
-            messages[3:] = [{"role": "user", "content": "[context compacted] hidden-derivative"}]
+            messages[3:] = [build_runtime_message(ModelContextItemKind.COMPACTION_SUMMARY, "hidden-derivative")]
         messages.extend(pair("preview", "hidden-preview"))
         await sync(2)
 

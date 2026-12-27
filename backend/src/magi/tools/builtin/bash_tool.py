@@ -283,13 +283,6 @@ def _bash_metadata() -> dict[str, Any]:
         "domains": ["runtime", "system"],
         "operations": ["probe", "inspect"],
         "query_shapes": ["shell_command", "one_off_check"],
-        "followed_by": ["file_read", "file_edit"],
-        "avoid_task_intents": [
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "cost": "medium",
         "tool_hint": "Use for narrow executable checks, environment inspection, or reproducing a suspected behavior once the target is already known.",
     }
 

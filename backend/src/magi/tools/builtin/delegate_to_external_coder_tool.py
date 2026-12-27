@@ -130,8 +130,6 @@ def _delegate_metadata() -> dict[str, Any]:
         "task_intents": ["implement_feature", "apply_change"],
         "domains": ["codebase"],
         "operations": ["edit"],
-        "requires_known_target": False,
-        "cost": "high",
         "tool_hint": (
             "Use when a change touches multiple files, needs iterative "
             "verify cycles, or when two failed in-line attempts already "

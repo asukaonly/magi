@@ -14,6 +14,7 @@ from magi.llm.anthropic import AnthropicAdapter
 from magi.llm.error_classifier import classify_exception
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 from magi.llm.stream_errors import IncompleteStreamError
 from magi.llm.streaming_events import stream_scope
 
@@ -203,6 +204,58 @@ async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatc
         assert paths == [path]
     finally:
         await adapter._client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_answer_only_request_rejects_native_action_and_retains_usage(provider, streaming):
+    if provider == "anthropic":
+        block = {"type": "tool_use", "id": "call-1", "name": "save", "input": {"note": "private"}}
+        payload = ([
+            {"type": "message_start", "message": {
+                "type": "message", "id": "msg", "role": "assistant", "model": "test", "content": [],
+                "stop_reason": None, "usage": {"input_tokens": 3, "output_tokens": 1},
+            }},
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
+        ] if streaming else {
+            "id": "msg", "model": "test", "role": "assistant", "type": "message", "content": [block],
+            "stop_reason": "tool_use", "usage": {"input_tokens": 3, "output_tokens": 7},
+        })
+    else:
+        call = {"id": "call-1", "type": "function", "function": {"name": "save", "arguments": '{"note":"private"}'}}
+        usage = {"prompt_tokens": 3, "completion_tokens": 7, "total_tokens": 10}
+        payload = ([
+            _openai_chunk({"content": "Operation supposedly completed."}),
+            _openai_chunk({"tool_calls": [{"index": 0, **call}]}),
+            _openai_chunk({}, "tool_calls"),
+            {**_openai_chunk({}), "choices": [], "usage": usage},
+        ] if streaming else {
+            "id": "cmpl", "object": "chat.completion", "created": 1, "model": "test", "usage": usage,
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": "Operation supposedly completed.", "tool_calls": [call],
+            }}],
+        })
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    async with _client(provider, payload) as client, stream_scope(record):
+        bridge = _bridge(client, provider)
+        with pytest.raises(UnexpectedToolCallError) as caught:
+            await _invoke(bridge, streaming=streaming)
+    assert "private" not in str(caught.value)
+    assert caught.value.usage.completion_tokens == 7
+    assert not any(event.kind in {"done", "tool_call_start", "tool_call_end"} for event in emitted)
+    if streaming:
+        assert emitted[-1].kind == "text_reset"
+    usage_event = bridge._operations._emit_usage_event.await_args.kwargs
+    assert not usage_event["success"]
+    assert usage_event["usage"].completion_tokens == 7
 
 
 @pytest.mark.asyncio

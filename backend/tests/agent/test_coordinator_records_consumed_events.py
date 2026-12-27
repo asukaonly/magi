@@ -107,7 +107,7 @@ def _build_request(ctx: ChatRuntimeContext) -> PreparedAgentRunRequest:
         mode=None,
         context=ctx,
         admission=admission,
-        capabilities=CapabilitySelection(tools=[], reasoning="", task_hint={}),
+        capabilities=CapabilitySelection(tools=[], reasoning=""),
     )
 
 

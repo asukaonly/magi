@@ -29,6 +29,7 @@ import yaml
 from magi.core.deadline import Deadline
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
+from ..file_validation import is_plain_document
 from .bash_tool import _decode_process_output_with_encoding
 
 
@@ -321,15 +322,11 @@ _DISPATCH: dict[str, VerifierFn] = {
     ".yml": _verify_document,
     ".csv": _verify_document,
     ".tsv": _verify_document,
-    ".md": _verify_document,
-    ".markdown": _verify_document,
-    ".txt": _verify_document,
-    ".rst": _verify_document,
 }
 
 
 def get_verifier_for(path: Path) -> VerifierFn | None:
-    if path.name.upper() in {"README", "LICENSE", "NOTICE", "CHANGELOG"}:
+    if is_plain_document(path):
         return _verify_document
     return _DISPATCH.get(path.suffix.lower())
 

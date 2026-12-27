@@ -42,6 +42,21 @@ _NOT_DISPATCH = re.compile(
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _QUOTED_COPY = re.compile(r'["“「`][^"”」`\n]*["”」`]')
+_NEGATED_REQUEST = re.compile(
+    r"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I,
+)
+_CLAUSE_BREAK = re.compile(
+    r"[\n。；;!?！？]|(?<!\.)\.\s+"
+    rf"|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then |{_NEGATED_REQUEST.pattern}))"
+    rf"|\b(?:and|but|then)\s+(?={_NEGATED_REQUEST.pattern})", re.I,
+)
+_READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
+_DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
+_FILE_REFERENT = re.compile(r"文件|附件|桌面|本地|\b(?:files?|attachments?)\b", re.I)
+_READ_LIMIT = re.compile(
+    r"^(?:你?(?:只|仅)(?:能|允许)|(?:you\s+)?(?:(?:may|can)\s+only|(?:are\s+)?only\s+allowed\s+to)\b)",
+    re.I,
+)
 _REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
         r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
@@ -51,10 +66,6 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
         r"(?:发给|发(?:一?[条个封])?(?:邮件|消息|微信|短信)|发送)"
         r"|\bsend\b.{0,48}\b(?:email|message|text|mail)\b"
         r"|^(?:please |then |and )*send (?:it|this|that)\b", re.I,
-    ),
-    "file": re.compile(
-        r"(?:读取|打开|查看|查一下|看一下|读一下).{0,100}(?:文件|附件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
-        r"|\b(?:read|open|inspect)\b.{0,60}(?:\b(?:files?|attachments?)\b|\.[a-z0-9]{1,8}\b)", re.I,
     ),
     "save": re.compile(
         r"(?:保存|写入|写到|另存|存为|修改|编辑|追加|新建).{0,100}(?:文件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
@@ -202,15 +213,35 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
+def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
+    for kind, pattern in _REQUESTS.items():
+        if match := pattern.search(clause):
+            yield match.start(), kind
+
+    # Ignore quoted verbs, but preserve literal filenames when binding the object.
+    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), clause)
+    if verb := _READ.search(masked):
+        if _FILE_REFERENT.search(masked, verb.end()) or explicit_targets("file", clause[verb.end():]):
+            yield verb.start(), "file"
+    elif direct := _DIRECT_READ.match(masked):
+        # A single syllable is a request only with a direct file object.
+        obj = clause[direct.end():].lstrip()
+        if _FILE_REFERENT.match(obj) or _PATH.match(obj):
+            yield direct.start("verb"), "file"
+
+
 def _action_clauses(text: str) -> Iterator[str]:
     """Preserve commands outside the message, including a later explicit send."""
+    # Split outside quoted payloads while binding targets to the original text.
+    masked = _QUOTED_COPY.sub(lambda m: "\ufffc" * len(m[0]), text)
     if not _MESSAGE_DRAFT.search(text):
         if not _draft(text):
-            yield from re.split(r"[\n。；;!?！？]|(?<!\.)\.\s+|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then ))", text)
+            start = 0
+            for separator in _CLAUSE_BREAK.finditer(masked):
+                yield text[start:separator.start()]
+                start = separator.end()
+            yield text[start:]
         return
-    # Keep offsets into the original request so a quoted payload on a real
-    # send still has to match the receipt, even when it contains punctuation.
-    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), text)
     for match in re.finditer(r"(?:[^，,。；;!?！？\n.]|\.(?!\s|$))+", masked):
         start = match.start()
         if _MESSAGE_DRAFT.search(match[0]):
@@ -223,9 +254,7 @@ def _action_clauses(text: str) -> Iterator[str]:
             if dispatch is None:
                 continue
             start += dispatch.end()
-        elif _NOT_DISPATCH.search(match[0].strip()) or not any(
-            pattern.search(match[0].strip()) for pattern in _REQUESTS.values()
-        ):
+        elif _NOT_DISPATCH.search(match[0].strip()) or not any(_action_positions(match[0].strip())):
             continue
         yield text[start:match.end()]
 
@@ -235,12 +264,9 @@ def _line_actions(text: str) -> tuple[ActionGoal, ...]:
     goals: list[ActionGoal] = []
     for part in _action_clauses(text):
         clause = part.strip()
-        if not clause or _draft(clause) or re.match(r"^(?:不要|别|不用|无需|do not |don['’]t )", clause, re.I):
+        if not clause or _draft(clause) or _NEGATED_REQUEST.match(clause):
             continue
-        verbs = sorted(
-            (match.start(), kind) for kind, pattern in _REQUESTS.items()
-            if (match := pattern.search(clause))
-        )
+        verbs = sorted(_action_positions(clause))
         for i, (start, kind) in enumerate(verbs):
             end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
             part = clause[start if i else 0:end]
@@ -273,7 +299,34 @@ def requested_actions(text: str) -> tuple[ActionGoal, ...]:
             else:
                 goals = [g for g in goals if g.kind not in replaced]
         goals.extend(incoming)
-    return tuple(dict.fromkeys(goals))
+    return _read_requirements(tuple(dict.fromkeys(goals)))
+
+
+def _read_requirements(goals: tuple[ActionGoal, ...]) -> tuple[ActionGoal, ...]:
+    """Collect constraints on one observed file before allocating receipts."""
+    limits = {
+        goal for goal in goals if goal.kind == "file" and not goal.target and _READ_LIMIT.match(goal.clause)
+    }
+    if not any(g.kind == "file" and g not in limits for g in goals):
+        return goals
+    scope = [g.clause for g in goals if g in limits]
+    clauses: dict[str, list[str]] = {}
+    for goal in goals:
+        if goal.kind == "file" and goal.target:
+            clauses.setdefault(goal.target, []).append(goal.clause)
+
+    result: list[ActionGoal] = []
+    for goal in goals:
+        if goal in limits:
+            continue
+        if goal.kind == "file":
+            # Separate unnamed objects still need independent evidence.
+            parts = clauses.pop(goal.target, []) if goal.target else [goal.clause]
+            if not parts:
+                continue
+            goal = replace(goal, clause="\n".join([*parts, *scope]))
+        result.append(goal)
+    return tuple(result)
 
 
 def requires_claim_review(text: str) -> bool:
