@@ -36,6 +36,10 @@ from .streaming import (
 from ...config.models import ThinkingDepth
 
 
+class ModelDispatchRejected(RuntimeError):
+    """A dispatch guard withdrew permission before any provider request was made."""
+
+
 def _coerce_thinking_depth(
     thinking_depth: ThinkingDepth | None,
     disable_thinking: bool | None,
@@ -434,6 +438,9 @@ class LLMProviderBridge:
         *,
         operation: str,
     ) -> None:
+        if isinstance(exc, ModelDispatchRejected):
+            # A rejected payload must not enter provider diagnostics or usage previews.
+            return
         latency_ms = int((time.time() - started_at) * 1000)
         usage = None
         if isinstance(exc, OutputLimitReached):
