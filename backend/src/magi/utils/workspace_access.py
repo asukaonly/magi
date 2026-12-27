@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
+from magi_plugin_sdk.tools import ToolErrorCode
 
 from .path_utils import expand_input_path, resolve_path_from_workspace
 from .runtime import DEFAULT_CHAT_WORKSPACE_DIRNAME
@@ -87,28 +89,48 @@ def valid_scan_pattern(pattern: str) -> bool:
     return not (value.startswith("/") or ".." in value.split("/") or ":" in value)
 
 
-def workspace_error(name: str, arguments: dict[str, Any], workspace: str | None) -> str | None:
+@dataclass(frozen=True, slots=True)
+class WorkspaceViolation:
+    """A rejection with a stable category and a safe explanation for the caller."""
+
+    code: ToolErrorCode
+    message: str
+
+
+def workspace_error(name: str, arguments: dict[str, Any], workspace: str | None) -> WorkspaceViolation | None:
     """Check all targets against the actual workspace without disclosing resolved secrets."""
     if name not in SCOPED_TOOLS:
         return None
     if name in {"glob", "grep"} and not valid_scan_pattern(
         str(arguments.get("glob" if name == "grep" else "pattern", ""))
     ):
-        return "Workspace guardrail: scan patterns must stay within the selected directory."
+        return WorkspaceViolation(
+            ToolErrorCode.INVALID_PARAMETERS, "Workspace guardrail: scan patterns must stay within the selected directory.",
+        )
     if not workspace:
-        return "Workspace guardrail: select a workspace before accessing local files."
+        return WorkspaceViolation(
+            ToolErrorCode.POLICY_BLOCKED, "Workspace guardrail: select a workspace before accessing local files.",
+        )
     for raw in _targets(name, arguments):
         if (
             not isinstance(raw, str) or not raw or raw.strip() != raw or "\x00" in raw
             or ".." in Path(raw).parts
         ):
-            return "Workspace guardrail: expected a local path."
+            return WorkspaceViolation(
+                ToolErrorCode.INVALID_PATH, "Workspace guardrail: expected a local path.",
+            )
         if name == "prepare_chat_attachments" and not os.path.isabs(raw):
-            return "Workspace guardrail: attachment paths must be absolute."
+            return WorkspaceViolation(
+                ToolErrorCode.INVALID_PATH, "Workspace guardrail: attachment paths must be absolute.",
+            )
         if os.path.expandvars(raw) != raw or is_outside_workspace(raw, workspace):
-            return "Workspace guardrail: select a workspace containing the requested path."
+            return WorkspaceViolation(
+                ToolErrorCode.ACCESS_DENIED, "Workspace guardrail: select a workspace containing the requested path.",
+            )
         if is_sensitive_user_path(raw, workspace):
-            return "Workspace guardrail: protected data cannot be accessed through file tools."
+            return WorkspaceViolation(
+                ToolErrorCode.ACCESS_DENIED, "Workspace guardrail: protected data cannot be accessed through file tools.",
+            )
     return None
 
 

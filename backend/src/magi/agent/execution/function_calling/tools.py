@@ -142,10 +142,7 @@ def build_tool_description(tool_info: dict[str, Any]) -> str:
     """Build provider-facing tool guidance from registry metadata."""
     description = str(tool_info.get("description", "") or "").strip()
     metadata = tool_info.get("metadata") if isinstance(tool_info.get("metadata"), dict) else {}
-    tool_name = str(tool_info.get("name") or "").strip()
     if not metadata:
-        if tool_name in {"glob", "grep"} and description:
-            return f"{description}\n\nTool guidance: {_workspace_scan_guidance()}"
         return description
 
     guidance_parts: list[str] = []
@@ -154,7 +151,6 @@ def build_tool_description(tool_info: dict[str, Any]) -> str:
         guidance_parts.append("Best when the target is already known.")
     if metadata.get("blocks_on_user"):
         guidance_parts.append("Blocks on user input.")
-    _append_tool_specific_guidance(guidance_parts, tool_name)
 
     if not guidance_parts:
         return description
@@ -191,29 +187,3 @@ def _append_list_guidance(
     items = [str(item).strip() for item in values if str(item).strip()]
     if items:
         guidance_parts.append(f"{label}: {', '.join(items)}.")
-
-
-def _append_tool_specific_guidance(guidance_parts: list[str], tool_name: str) -> None:
-    if tool_name in {"glob", "grep"}:
-        guidance_parts.append(_workspace_scan_guidance())
-    elif tool_name == "web-search":
-        guidance_parts.append(
-            "Prefer this before external local discovery when the target may be outside "
-            "the current workspace and the user did not provide a path."
-        )
-    elif tool_name == "ask_user_question":
-        guidance_parts.append(
-            "Write the question and any options in the conversation language."
-        )
-        guidance_parts.append(
-            "Use this when the target location is ambiguous and leaving the current workspace "
-            "would otherwise require guessing."
-        )
-
-
-def _workspace_scan_guidance() -> str:
-    return (
-        "Keep scans inside the active workspace by default. If the target may be elsewhere "
-        "but no explicit path was provided, ask the user for a path or use web-search before "
-        "scanning outside the workspace."
-    )

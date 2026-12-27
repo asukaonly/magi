@@ -67,43 +67,27 @@ class _RegisteredToolExecutor:
     def _apply_worker_guardrails(
         self, request: _RegisteredToolExecutionRequest
     ) -> dict[str, Any] | ToolCallResult:
-        arguments, guardrail_error = self._host._apply_execution_guardrails(
+        guarded = self._host._apply_execution_guardrails(
             execution_preset=request.execution_preset,
             tool_name=request.tool_name,
             arguments=request.arguments,
             execution_workspace=request.execution_workspace,
         )
-        if not guardrail_error:
-            return arguments
+        if isinstance(guarded, dict):
+            return guarded
 
-        guardrail_error_code = self._host._classify_guardrail_error_code(
-            tool_name=request.tool_name,
-            error_text=guardrail_error,
+        logger.warning(
+            "[FunctionCalling] Guardrail rejected tool=%s preset=%s code=%s",
+            request.tool_name,
+            request.execution_preset,
+            guarded.code.value,
         )
-        if full_content_logging_enabled():
-            logger.warning(
-                "[FunctionCalling] Blocked by guardrail: %s | execution_preset=%s | "
-                "workspace=%s | args=%s | reason=%s",
-                request.tool_name,
-                request.execution_preset,
-                request.workspace_root,
-                arguments,
-                guardrail_error,
-            )
-        else:
-            logger.warning(
-                "[FunctionCalling] Blocked by guardrail: %s | "
-                "argument_names=%s | reason_chars=%d",
-                request.tool_name,
-                sorted(arguments),
-                len(str(guardrail_error or "")),
-            )
         return ToolCallResult(
             tool_call_id=request.tool_call.id,
             tool_name=request.tool_name,
             success=False,
-            error=guardrail_error,
-            error_code=guardrail_error_code,
+            error=guarded.message,
+            error_code=guarded.code.value,
             execution_time=time.time() - request.start_time,
         )
 

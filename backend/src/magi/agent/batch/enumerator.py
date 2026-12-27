@@ -16,7 +16,7 @@ def scoped_seed(seed: dict[str, Any], workspace: str) -> dict[str, Any]:
         raise ValueError("A filesystem seed and root are required")
     error = workspace_error("batch_create", {"seed_spec": seed}, workspace)
     if error:
-        raise ValueError(error)
+        raise ValueError(error.message)
     root = Path(resolve_path_from_workspace(seed["root"], workspace=workspace)).resolve()
     if not root.is_dir():
         raise ValueError("The seed root must be an existing directory")

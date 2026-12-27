@@ -108,8 +108,7 @@ class FunctionCallingResponseMixin:
             "- Inspect the tool error before deciding the next step; keep decisions concrete and evidence-led.\n"
             "- Retry a temporary read failure only while recovery is plausible. Do not repeat a failed write, "
             "retryable=false, terminal=true, PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED call unchanged.\n"
-            "- Narrow parameters/scope or switch to an alternative tool (e.g. scoped glob + file_read if grep is too broad); "
-            "if a local scan is blocked outside the workspace without an explicit path, ask the user or use web-search."
+            "- Keep the original scope when correcting a request."
         ).strip()
 
     def _build_final_response_guidance(
@@ -412,9 +411,9 @@ class FunctionCallingResponseMixin:
         all_tools_failed: bool,
     ) -> str:
         if tool_failures and all(
-            item.get("error_code") == "AMBIGUOUS_SCOPE" for item in tool_failures
+            item.get("error_code") == "ACCESS_DENIED" for item in tool_failures
         ):
-            return "AMBIGUOUS_SCOPE"
+            return "ACCESS_DENIED"
         if tool_failures and all(
             item.get("error_code") == "INVALID_PARAMETERS" for item in tool_failures
         ):

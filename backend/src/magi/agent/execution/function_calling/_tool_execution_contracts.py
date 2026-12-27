@@ -12,6 +12,7 @@ from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
 from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
+from magi.utils.workspace_access import WorkspaceViolation
 
 
 class _ToolRegistryProtocol(Protocol):
@@ -42,9 +43,7 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
         tool_name: str,
         arguments: dict[str, Any],
         execution_workspace: str | None,
-    ) -> tuple[dict[str, Any], str | None]: ...
-
-    def _classify_guardrail_error_code(self, *, tool_name: str, error_text: str) -> str: ...
+    ) -> dict[str, Any] | WorkspaceViolation: ...
 
     def _resolve_permission_gateway(self) -> Any: ...
 

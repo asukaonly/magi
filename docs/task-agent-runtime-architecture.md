@@ -1044,6 +1044,14 @@ cannot bypass hard safety or plan-mode restrictions. Tests that need permissive
 execution must inject an explicit test gateway rather than relying on a runtime
 fallback.
 
+Local path validation owns the public failure category and a path-free
+explanation. The final call guard, direct registry and batch enumeration use
+the same decision. Invalid paths and patterns can be corrected. Access denied
+applies to the requested target, so an allowed alternative in the same
+workspace can still be tried. A missing workspace blocks local use. Neither
+the schema renderer nor the failure projection infers permission to search
+the web from a local rejection.
+
 Plan mode evaluates the final operation's declared effect, including mixed-action
 tools' read actions, rather than maintaining a second tool-name read allowlist.
 Existing denials take precedence over pre-approvals. Destructive actions

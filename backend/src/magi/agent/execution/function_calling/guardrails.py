@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from magi.core.tool_scope import runs_project_code
-
 import os
 from typing import Any
 
+from magi_plugin_sdk.tools import ToolErrorCode
+
+from magi.core.tool_scope import runs_project_code
+from magi.utils.runtime import get_default_chat_workspace_path
+from magi.utils.workspace_access import SCOPED_TOOLS, WorkspaceViolation, workspace_error
+
 from ..context_fingerprint import stable_hash
-from ....utils.runtime import get_default_chat_workspace_path
-from ....utils.workspace_access import SCOPED_TOOLS, workspace_error
 
 
 class FunctionCallingGuardrailsMixin:
@@ -43,25 +45,29 @@ class FunctionCallingGuardrailsMixin:
         tool_name: str,
         arguments: dict[str, Any],
         execution_workspace: str | None = None,
-    ) -> tuple[dict[str, Any], str | None]:
+    ) -> dict[str, Any] | WorkspaceViolation:
         """Apply workspace scope and bounded child-scan rules."""
         if execution_preset != "chat" and runs_project_code(tool_name, arguments):
-            return {}, "Project compiler execution requires an interactive run."
+            return WorkspaceViolation(
+                ToolErrorCode.POLICY_BLOCKED, "Project compiler execution requires an interactive run.",
+            )
         safe_args = dict(arguments)
         if tool_name in SCOPED_TOOLS:
             workspace_root = self._resolve_execution_workspace(execution_workspace)
             denied = workspace_error(tool_name, safe_args, workspace_root)
             if denied:
-                return {}, denied
+                return denied
 
         if not execution_preset.startswith("child_"):
-            return safe_args, None
+            return safe_args
 
         scan_label = execution_preset.removeprefix("child_").replace("_", " ").title()
         if tool_name == "glob":
             pattern = str(safe_args.get("pattern", "")).strip()
             if not pattern:
-                return {}, f"{scan_label} child guardrail: glob pattern is required."
+                return WorkspaceViolation(
+                    ToolErrorCode.INVALID_PARAMETERS, f"{scan_label} child guardrail: glob pattern is required.",
+                )
             if pattern in {"*", "**/*", "**"}:
                 safe_args["pattern"] = "*"
                 safe_args["recursive"] = False
@@ -78,7 +84,7 @@ class FunctionCallingGuardrailsMixin:
             safe_args["exclude"] = self._merge_exclude_patterns(
                 safe_args.get("exclude"), target_pattern=pattern, scan_path=safe_args.get("path")
             )
-            return safe_args, None
+            return safe_args
 
         if tool_name == "grep":
             file_glob = str(safe_args.get("glob", "*")).strip()
@@ -86,9 +92,10 @@ class FunctionCallingGuardrailsMixin:
             if file_glob in {"*", "**/*", "**"} and self._is_workspace_root_path(
                 path_value, execution_workspace
             ):
-                return {}, (
+                return WorkspaceViolation(
+                    ToolErrorCode.INVALID_PARAMETERS,
                     f"{scan_label} child guardrail: root-wide grep is blocked. "
-                    "Use a scoped glob like frontend/**/*.ts or backend/**/*.py."
+                    "Specify a subdirectory or a narrower file pattern.",
                 )
             if "recursive" not in safe_args:
                 safe_args["recursive"] = "**" in file_glob
@@ -99,9 +106,9 @@ class FunctionCallingGuardrailsMixin:
             safe_args["exclude"] = self._merge_exclude_patterns(
                 safe_args.get("exclude"), target_pattern=file_glob, scan_path=path_value
             )
-            return safe_args, None
+            return safe_args
 
-        return safe_args, None
+        return safe_args
 
     def _is_workspace_root_path(self, path_value: Any, execution_workspace: str | None) -> bool:
         """Return True when the requested path resolves to the active workspace root."""
@@ -130,15 +137,6 @@ class FunctionCallingGuardrailsMixin:
             str(execution_workspace or "").strip() or get_default_chat_workspace_path()
         )
         return os.path.realpath(os.path.expandvars(os.path.expanduser(raw_workspace)))
-
-    @staticmethod
-    def _classify_guardrail_error_code(*, tool_name: str, error_text: str) -> str:
-        if tool_name in SCOPED_TOOLS and error_text.startswith("Workspace guardrail:"):
-            return "AMBIGUOUS_SCOPE"
-
-        from ....tools.schema import ToolErrorCode
-
-        return str(ToolErrorCode.INVALID_PARAMETERS.value)
 
     @staticmethod
     def _bounded_max_results(value: Any, cap: int) -> int:

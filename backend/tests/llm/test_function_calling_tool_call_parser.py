@@ -822,7 +822,7 @@ def test_build_tool_message_payload_sanitizes_assistant_payload_and_chat_attachm
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error_code", ["INVALID_PARAMETERS", "AMBIGUOUS_SCOPE"])
+@pytest.mark.parametrize("error_code", ["INVALID_PARAMETERS", "ACCESS_DENIED"])
 async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_code) -> None:
     registry = _SequencedToolRegistry(
         results={
@@ -924,9 +924,8 @@ async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_c
     )
     payload = json.loads(observation["content"])
     assert payload["error_code"] == error_code
-    assert ("recovery_guidance" in payload) is (error_code == "AMBIGUOUS_SCOPE")
-    if error_code == "AMBIGUOUS_SCOPE":
-        assert "Ask the user for an explicit path or use web-search" in payload["recovery_guidance"]
+    assert "recovery_guidance" not in payload
+    assert "web-search" not in observation["content"]
 
 
 @pytest.mark.asyncio
@@ -937,7 +936,7 @@ async def test_exhausted_scope_failure_reaches_the_run_outcome():
         {
             "web_search": [
                 ToolResult(
-                    success=False, error="workspace boundary blocked", error_code="AMBIGUOUS_SCOPE"
+                    success=False, error="workspace boundary blocked", error_code="ACCESS_DENIED"
                 )
             ]
         }
@@ -970,9 +969,9 @@ async def test_exhausted_scope_failure_reaches_the_run_outcome():
         max_iterations=1,
     )
     assert result.status == "failed"
-    assert result.failure_reason == "AMBIGUOUS_SCOPE"
+    assert result.failure_reason == "ACCESS_DENIED"
     assert registry.calls == [("web_search", {})]
-    assert [failure["error_code"] for failure in result.tool_failures] == ["AMBIGUOUS_SCOPE"]
+    assert [failure["error_code"] for failure in result.tool_failures] == ["ACCESS_DENIED"]
 
 
 @pytest.mark.asyncio

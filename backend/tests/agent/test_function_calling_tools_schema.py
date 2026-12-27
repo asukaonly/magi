@@ -66,7 +66,7 @@ def test_tool_schema_maps_each_parameter_and_array_item_type_exactly():
     ]
 
 
-@pytest.mark.parametrize("tool_name", ["glob", "bash"])
+@pytest.mark.parametrize("tool_name", ["glob", "grep", "ask_user_question", "web-search", "bash"])
 @pytest.mark.parametrize("include_metadata", [False, True])
 def test_provider_description_includes_supplied_guidance_for_any_tool(tool_name, include_metadata):
     metadata = {
@@ -78,7 +78,7 @@ def test_provider_description_includes_supplied_guidance_for_any_tool(tool_name,
         "followed_by": ["file_read"],
         "avoid_task_intents": ["research_external"],
     }
-    tool_info = {"description": "Base description", "parameters": []}
+    tool_info = {"name": tool_name, "description": "Base description", "parameters": []}
     if include_metadata:
         tool_info["metadata"] = metadata
     orchestrator = _make_orchestrator_with_tools({tool_name: tool_info})
@@ -86,6 +86,8 @@ def test_provider_description_includes_supplied_guidance_for_any_tool(tool_name,
     assert len(payload) == 1
     assert payload[0]["function"]["name"] == tool_name
     description = payload[0]["function"]["description"]
+    assert "web-search" not in description
+    assert "external local discovery" not in description
     if include_metadata:
         assert description.startswith("Base description")
         for value in metadata.values():
