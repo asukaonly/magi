@@ -46,6 +46,7 @@ export async function verifyPersonaReference({
     sourceDraft.reference.sourceKind === "original" ||
     sourceDraft.reference.sourceKind === "private_person_reference" ||
     sourceDraft.researchPreference === "disabled" ||
+    sourceDraft.verificationChoice === "selected" ||
     sourceDraft.identityVerified
   ) {
     return sourceDraft;
@@ -53,9 +54,20 @@ export async function verifyPersonaReference({
   const verifyingDraft: PersonaCreationDraft = {
     ...sourceDraft,
     phase: "verifying",
+    verificationSources: [],
+    verificationWarning: undefined,
+    verificationFingerprint: undefined,
   };
   publishDraft(verifyingDraft);
   setCompatibilityRetry(null);
+
+  const pause = (message: string) => {
+    publishDraft({
+      ...verifyingDraft, phase: "reviewing", generationRequestId: undefined,
+    });
+    setError(message);
+    return null;
+  };
 
   try {
     const response = await personasApi.verifyReferenceIdentity({
@@ -100,6 +112,7 @@ export async function verifyPersonaReference({
         ...(canonical ? [canonical] : []),
         ...verification.alternatives,
       ];
+      if (!identities.length) return pause(messages.needsReview);
       const candidates = identities.map((identity, index) => ({
         candidate_id: `verified-candidate-${index + 1}`,
         source_kind: identity.source_kind,
@@ -110,11 +123,10 @@ export async function verifyPersonaReference({
         confidence: verification.confidence,
       }));
       publishDraft({
-        ...sourceDraft,
+        ...verifyingDraft,
         phase: "reviewing",
-        reference: candidates.length > 1
-          ? { ...reference, name: "", workTitle: "", version: "", context: "" }
-          : reference,
+        generationRequestId: undefined,
+        verificationChoice: "offered",
         referenceConfirmed: false,
         resolution: {
           status: candidates.length > 1 ? "ambiguous" : "resolved",
@@ -126,13 +138,19 @@ export async function verifyPersonaReference({
             sourceDraft.constraintsText,
           ),
         },
-        identityVerified: verification.status === "verified",
-        verificationFingerprint:
-          verification.reference_fingerprint || undefined,
+        identityVerified: false,
         verificationSources: verification.sources,
         verificationWarning: verification.warning || undefined,
       });
-      setError(verification.warning || messages.needsReview);
+      setError(messages.needsReview);
+      return null;
+    }
+    if (verification.status === "unverified") {
+      publishDraft({
+        ...verifyingDraft, phase: "reviewing", generationRequestId: undefined,
+        verificationSources: verification.sources, verificationWarning: verification.warning || undefined,
+      });
+      setError(sourceDraft.fidelityLevel === "faithful" ? messages.faithfulRequired : messages.unavailable);
       return null;
     }
     const verifiedDraft: PersonaCreationDraft = {
@@ -163,26 +181,7 @@ export async function verifyPersonaReference({
       });
       return null;
     }
-    if (error instanceof ZodError) {
-      publishDraft({ ...sourceDraft, phase: "reviewing", generationRequestId: undefined });
-      setError(messages.invalidResponse);
-      return null;
-    }
-    const warning = messages.unavailable;
-    const fallbackDraft: PersonaCreationDraft = {
-      ...sourceDraft,
-      phase:
-        sourceDraft.fidelityLevel === "faithful"
-          ? "failed"
-          : "reviewing",
-      identityVerified: false,
-      verificationWarning: warning,
-    };
-    publishDraft(fallbackDraft);
-    if (sourceDraft.fidelityLevel === "faithful") {
-      setError(messages.faithfulRequired);
-      return null;
-    }
-    return fallbackDraft;
+    if (error instanceof ZodError) return pause(messages.invalidResponse);
+    return pause(sourceDraft.fidelityLevel === "faithful" ? messages.faithfulRequired : messages.unavailable);
   }
 }

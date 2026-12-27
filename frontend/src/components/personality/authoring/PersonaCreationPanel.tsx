@@ -51,6 +51,8 @@ export function PersonaCreationPanel({
   const referenceValid =
     !creationNeedsConfirmation ||
     (creationDraft !== null && canConfirmReference(creationDraft));
+  const researching = creationNeedsConfirmation && creationDraft?.researchPreference !== "disabled" &&
+    (creationDraft?.reference.sourceKind === "public_person_reference" || creationDraft?.reference.sourceKind === "fictional_reference");
   const buttonLabel =
     creationDraft?.phase === "resolving"
       ? t("personaPreview.reference.resolving")
@@ -59,7 +61,9 @@ export function PersonaCreationPanel({
         : creationDraft?.phase === "generating"
           ? t("personaPreview.generating")
           : creationNeedsConfirmation
-            ? t("personaPreview.reference.confirmAndGenerate")
+            ? researching
+              ? t(error ? "personaPreview.reference.retryResearch" : "personaPreview.reference.confirmAndResearch")
+              : t("personaPreview.reference.confirmAndGenerate")
             : t("personaPreview.generate");
 
   return (
@@ -137,6 +141,7 @@ export function PersonaCreationPanel({
                 )}
                 disabled={generating || !showDescriptionEditor}
                 tabIndex={showDescriptionEditor ? undefined : -1}
+                maxLength={2000}
                 rows={2}
                 className={cn(
                   "resize-none rounded-lg px-4 py-3 text-base leading-7 disabled:opacity-70",
@@ -144,6 +149,22 @@ export function PersonaCreationPanel({
                   !showDescriptionSummary && "mt-4",
                 )}
               />
+              {!showDescriptionSummary && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs leading-5 text-muted-foreground">
+                    {t("personaPreview.reference.providerHint")}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={generating || !creationDraft?.description.trim()}
+                    data-testid="persona-reference-manual"
+                    className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                    onClick={() => controller.chooseManualSource("unknown")}
+                  >
+                    {t("personaPreview.reference.manualSource")}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </motion.div>
@@ -174,6 +195,7 @@ export function PersonaCreationPanel({
                 fidelityLevel={creationDraft.fidelityLevel}
                 constraintsText={creationDraft.constraintsText}
                 researchPreference={creationDraft.researchPreference}
+                descriptionOnly={creationDraft.descriptionOnly === true}
                 referenceUrlsText={creationDraft.referenceUrlsText}
                 referenceUrlsValid={referenceUrlsAreValid(
                   creationDraft.referenceUrlsText,
@@ -185,6 +207,9 @@ export function PersonaCreationPanel({
                 onResearchPreferenceChange={updateResearchPreference}
                 onReferenceUrlsTextChange={updateReferenceUrlsText}
               />
+              {creationDraft.verificationWarning && (
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">{creationDraft.verificationWarning}</p>
+              )}
               {creationDraft.verificationSources.length > 0 ? (
                 <details
                   data-testid="persona-reference-verification-sources"
@@ -337,6 +362,29 @@ export function PersonaCreationPanel({
             {error}
           </p>
         ) : null}
+        {creationNeedsConfirmation && creationDraft && creationDraft.reference.sourceKind !== "original" && (
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-primary">
+            {creationDraft.reference.sourceKind !== "private_person_reference" &&
+              creationDraft.referenceConfirmed && creationDraft.reference.name.trim() && (
+              <button
+                type="button"
+                data-testid="persona-reference-use-description"
+                className="py-1 hover:underline"
+                onClick={() => updateResearchPreference("disabled", !creationDraft.descriptionOnly)}
+              >
+                {t(creationDraft.descriptionOnly ? "personaPreview.reference.allowPrior" : "personaPreview.reference.useDescription")}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="persona-reference-original"
+              className="py-1 hover:underline"
+              onClick={() => controller.chooseManualSource("original")}
+            >
+              {t("personaPreview.reference.useOriginal")}
+            </button>
+          </div>
+        )}
       </motion.div>
 
       <div className="flex flex-wrap items-center justify-end gap-2">

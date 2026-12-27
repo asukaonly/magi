@@ -667,7 +667,7 @@ describe('PersonaPreviewChat', () => {
     });
   });
 
-  it('allows immediate generation when a single candidate is pre-filled', async () => {
+  it('requires a choice for even one uncertain candidate and keeps research off', async () => {
     vi.mocked(personasApi.resolveGenerationIntent).mockResolvedValueOnce({
       success: true,
       message: 'ok',
@@ -704,8 +704,10 @@ describe('PersonaPreviewChat', () => {
     await userEvent.type(screen.getByTestId('persona-custom-description'), 'eva里的明日香');
     await userEvent.click(screen.getByTestId('persona-custom-generate'));
 
-    // 单候选默认值无需再点一次出场方式,确认按钮直接可用。
     expect(await screen.findByTestId('persona-reference-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    await userEvent.click(screen.getByTestId('persona-reference-candidate-candidate-1'));
+    expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByTestId('persona-custom-generate')).toBeEnabled();
 
     await userEvent.click(screen.getByTestId('persona-custom-generate'));

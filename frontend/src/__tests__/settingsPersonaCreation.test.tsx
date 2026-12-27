@@ -285,3 +285,109 @@ it('offers a reset for a renamed preset and flags remaining mentions without rew
   expect(save()).toBeDisabled();
   vi.restoreAllMocks();
 });
+
+describe('reference identity, research consent and recovery', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+  const first = { source_kind: 'public_person_reference' as const, name: 'Lin', context: 'Artist @lin-a' };
+  const second = { ...first, context: 'Chef @lin-b' };
+  async function openReference() {
+    const calls = setupApis();
+    calls.resolve.mockResolvedValue({
+      success: true, message: 'ok',
+      data: {
+        status: 'resolved', candidates: [{ ...first, confidence: 0.8, candidate_id: 'one' }],
+        requires_confirmation: true, confidence: 0.8, explicit_constraints: [],
+      },
+    });
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    describeDraft('Someone like Lin');
+    await screen.findByTestId('persona-reference-editor');
+    return { ...calls, submit: screen.getByTestId('persona-custom-generate') };
+  }
+
+  it('resolves same-name alternatives once and drops the earlier source and verification fingerprint', async () => {
+    const { verify, generate, submit } = await openReference();
+    verify.mockResolvedValue({
+      success: true, message: 'ok',
+      data: {
+        status: 'ambiguous', canonical_identity: first, alternatives: [second], confidence: 0.5,
+        requires_confirmation: true, sources: [], reference_fingerprint: 'old-identity',
+      },
+    });
+    expect(verify).not.toHaveBeenCalled();
+    expect(screen.getByTestId('persona-reference-context')).toBeEnabled();
+    expect(screen.getByTestId('persona-reference-version')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
+    fireEvent.change(screen.getByTestId('persona-reference-urls'), { target: { value: 'https://example.org/a' } });
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('persona-reference-candidate-verified-candidate-1')).toHaveTextContent(first.context);
+    const alternate = screen.getByTestId('persona-reference-candidate-verified-candidate-2');
+    expect(alternate).toHaveTextContent(second.context);
+    expect(submit).toBeDisabled();
+    fireEvent.click(alternate);
+    fireEvent.click(submit);
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(verify).toHaveBeenCalledOnce();
+    expect(verify.mock.calls[0][0].reference_urls).toEqual(['https://example.org/a']);
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      reference: second,
+      research: { identity_ambiguous: false, identity_verified: false, reference_urls: [], verification_fingerprint: null },
+    });
+  });
+
+  it('requires a separate creative choice after failure and preserves the reference without stale links', async () => {
+    const { generate, submit, verify } = await openReference();
+    fireEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
+    fireEvent.change(screen.getByTestId('persona-reference-urls'), { target: { value: 'https://example.org/a' } });
+    fireEvent.click(submit);
+    expect(await screen.findByRole('alert')).toHaveTextContent('personaPreview.reference.verificationUnavailable');
+    expect(generate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
+    expect(generate).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(verify).toHaveBeenCalledOnce();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      description_only: true, reference: first, fidelity_level: 'traits',
+      research: { preference: 'disabled', force_refresh: false, identity_verified: false, reference_urls: [], verification_fingerprint: null },
+    });
+    fireEvent.click(await screen.findByTestId('persona-reference-edit'));
+    expect(screen.getByTestId('persona-reference-use-description')).toHaveTextContent('personaPreview.reference.allowPrior');
+  });
+
+  it('keeps manual creation offline and bypasses automatic detection', async () => {
+    const { generate, resolve, verify } = setupApis();
+    render(<PersonalityModern embedded authoringLocale="zh" />);
+    await openCreation();
+    fireEvent.change(screen.getByTestId('persona-custom-description'), { target: { value: 'nickname' } });
+    fireEvent.click(screen.getByTestId('persona-reference-manual'));
+    expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.change(screen.getByTestId('persona-reference-name'), { target: { value: 'Actual' } });
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(resolve).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      description_only: false, reference: { name: 'Actual' }, research: { preference: 'disabled' },
+    });
+  });
+
+  it('drops stale precheck after a terminal identity error and uses a fresh request', async () => {
+    const { generate, submit, verify } = await openReference();
+    verify.mockResolvedValue({
+      success: true, message: 'ok',
+      data: { status: 'verified', canonical_identity: first, alternatives: [], confidence: 1,
+        requires_confirmation: false, sources: [], reference_fingerprint: 'fingerprint' },
+    });
+    generate.mockRejectedValueOnce(Object.assign(new Error('identity'), { code: 'PERSONA_REFERENCE_IDENTITY_CHANGED', terminal: true }));
+    fireEvent.click(submit);
+    expect(await screen.findByRole('alert')).toHaveTextContent('personaPreview.reference.identityChanged');
+    fireEvent.click(submit);
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[0][0].request_id).not.toBe(generate.mock.calls[1][0].request_id);
+  });
+});

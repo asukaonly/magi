@@ -63,11 +63,13 @@ export const creationDraftSchema = z.object({
     context: z.string(),
   }),
   referenceConfirmed: z.boolean(),
+  descriptionOnly: z.boolean().optional(),
   fidelityLevel: personaFidelitySchema,
   researchPreference: researchPreferenceSchema,
   referenceUrlsText: z.string(),
   referenceModified: z.boolean(),
   identityVerified: z.boolean(),
+  verificationChoice: z.enum(["offered", "selected"]).optional(),
   verificationFingerprint: z.string().optional(),
   verificationSources: z.array(personaReferenceSourceSchema),
   verificationWarning: z.string().optional(),
@@ -160,7 +162,7 @@ export function referenceUrlsAreValid(value: string): boolean {
   return urls.every((value) => {
     try {
       const url = new URL(value);
-      return url.protocol === "http:" || url.protocol === "https:";
+      return /^https?:\/\//.test(value) && !url.username && !url.password && value.length <= 2000;
     } catch {
       return false;
     }
@@ -170,7 +172,8 @@ export function referenceUrlsAreValid(value: string): boolean {
 export function canConfirmReference(draft: PersonaCreationDraft): boolean {
   if (!draft.referenceConfirmed) return false;
   if (draft.reference.sourceKind === "original") return true;
-  if (!draft.reference.name.trim()) return false;
+  const { name, workTitle, version, context } = draft.reference;
+  if (!name.trim() || name.length > 160 || workTitle.length > 240 || version.length > 240 || context.length > 1000) return false;
   if (draft.reference.sourceKind === "private_person_reference") {
     return draft.fidelityLevel === "traits";
   }
@@ -212,6 +215,8 @@ export function buildGenerationIntent(
       context: draft.reference.context.trim() || null,
       user_confirmed: true,
     },
+    description_only: draft.descriptionOnly === true && draft.researchPreference === "disabled" &&
+      draft.reference.sourceKind !== "private_person_reference",
     fidelity_level: draft.fidelityLevel,
     expression_level: expressionLevelForFidelity(draft.fidelityLevel),
     research: {
@@ -229,7 +234,7 @@ export function buildGenerationIntent(
           ? []
           : splitReferenceUrls(draft.referenceUrlsText),
       identity_confidence: draft.resolution?.confidence ?? 0,
-      identity_ambiguous: draft.resolution?.status === "ambiguous",
+      identity_ambiguous: !draft.referenceConfirmed && draft.resolution?.status === "ambiguous",
       identity_verified: draft.identityVerified,
       reference_modified: draft.referenceModified,
       verification_fingerprint: draft.verificationFingerprint || null,
@@ -255,7 +260,8 @@ export function applyIntentResolution(
   resolution: PersonaIntentResolution,
 ): PersonaCreationDraft {
   const needsChoice =
-    resolution.status === "ambiguous" || resolution.candidates.length > 1;
+    resolution.status === "ambiguous" || resolution.candidates.length > 1 ||
+    (resolution.status === "unknown" && resolution.candidates.length > 0);
   const selected = needsChoice ? undefined : resolution.candidates[0];
   const reference =
     resolution.status === "original"
@@ -281,11 +287,13 @@ export function applyIntentResolution(
     resolution,
     reference,
     referenceConfirmed: !needsChoice,
+    descriptionOnly: false,
+    verificationChoice: undefined,
     fidelityLevel: defaultFidelityLevel(reference.sourceKind),
     researchPreference:
       reference.sourceKind === "original" ||
       reference.sourceKind === "private_person_reference" ||
-      (resolution.status === "unknown" && !selected)
+      resolution.status === "unknown"
         ? "disabled"
         : sourceDraft.researchPreference,
     referenceUrlsText: "",
@@ -358,6 +366,7 @@ export function createReferenceEditDraft(
       explicit_constraints: intent?.explicit_constraints || [],
     },
     reference: editableReference,
+    descriptionOnly: intent?.description_only,
     referenceConfirmed: true,
     fidelityLevel:
       intent?.fidelity_level ||
@@ -397,6 +406,14 @@ export function updateCreationDescription(
     ...draft,
     phase: "editing",
     description,
+    descriptionOnly: false,
+    identityVerified: false,
+    referenceUrlsText: "",
+    verificationChoice: undefined,
+    verificationSources: [],
+    verificationFingerprint: undefined,
+    verificationWarning: undefined,
+    forceResearchRefresh: false,
     resolution: undefined,
     referenceConfirmed: false,
     generationInput: undefined,

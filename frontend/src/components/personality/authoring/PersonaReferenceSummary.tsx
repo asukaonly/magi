@@ -7,7 +7,14 @@ export function PersonaReferenceSummary({ draft, onEdit }: {
   onEdit: (refresh: boolean) => void;
 }) {
   const { t } = useTranslation("onboarding");
-  if (!draft.intent?.reference) return null;
+  if (!draft.intent?.reference) {
+    return (
+      <button type="button" data-testid="persona-reference-manual" onClick={() => onEdit(false)}
+        className="self-start text-xs font-medium text-primary hover:underline">
+        {t("personaPreview.reference.manualSource")}
+      </button>
+    );
+  }
   return (
     <div className="space-y-2">
       <div

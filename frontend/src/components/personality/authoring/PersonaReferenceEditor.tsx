@@ -34,6 +34,7 @@ interface PersonaReferenceEditorProps {
   fidelityLevel: PersonaFidelityLevel;
   constraintsText: string;
   researchPreference: PersonaResearchPreference;
+  descriptionOnly: boolean;
   referenceUrlsText: string;
   referenceUrlsValid: boolean;
   disabled: boolean;
@@ -113,6 +114,7 @@ export function PersonaReferenceEditor({
   fidelityLevel,
   constraintsText,
   researchPreference,
+  descriptionOnly,
   referenceUrlsText,
   referenceUrlsValid,
   disabled,
@@ -137,7 +139,8 @@ export function PersonaReferenceEditor({
       value.sourceKind === candidate.source_kind &&
       value.name === candidate.name &&
       value.workTitle === (candidate.work_title || '') &&
-      (!candidate.version || value.version === candidate.version),
+      (!candidate.version || value.version === candidate.version) &&
+      (!candidate.context || value.context === candidate.context),
   );
   const showCandidates = resolution.candidates.length > 1 ||
     (resolution.candidates.length === 1 && !confirmed);
@@ -157,7 +160,7 @@ export function PersonaReferenceEditor({
   return (
     <div
       data-testid="persona-reference-editor"
-      className="mt-6 space-y-7"
+      className="mt-5 space-y-5"
     >
       <div className="max-w-2xl">
         <h4 className="text-base font-semibold tracking-[-0.01em] text-foreground">
@@ -224,8 +227,14 @@ export function PersonaReferenceEditor({
                     )}
                   />
                 </span>
-                <span className="relative min-w-0 truncate font-semibold">
-                  {candidateLabel(candidate)}
+                <span className="relative min-w-0 break-words">
+                  <span className="font-semibold">{candidateLabel(candidate)}</span>
+                  <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                    {t(candidate.source_kind === 'fictional_reference' ? 'personaPreview.reference.sourceKinds.fictional'
+                      : candidate.source_kind === 'public_person_reference' ? 'personaPreview.reference.sourceKinds.publicPerson'
+                      : 'personaPreview.reference.sourceKinds.privatePerson')}
+                    {candidate.context && <span className="block">{candidate.context}</span>}
+                  </span>
                 </span>
               </button>
             );
@@ -294,7 +303,6 @@ export function PersonaReferenceEditor({
                   sourceKind === 'fictional_reference' &&
                   value.sourceKind === 'fictional_reference';
                 onChange({
-                  ...value,
                   sourceKind,
                   name: sourceKind === 'original' || value.sourceKind === 'private_person_reference' ? '' : value.name,
                   context: '',
@@ -332,6 +340,7 @@ export function PersonaReferenceEditor({
               {t('personaPreview.reference.name')}
               <Input
                 data-testid="persona-reference-name"
+                maxLength={160}
                 value={value.name}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, name: event.target.value })}
@@ -345,6 +354,7 @@ export function PersonaReferenceEditor({
               {t('personaPreview.reference.workTitle')}
               <Input
                 data-testid="persona-reference-work"
+                maxLength={240}
                 value={value.workTitle}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, workTitle: event.target.value })}
@@ -353,11 +363,43 @@ export function PersonaReferenceEditor({
             </label>
           )}
 
+          {(value.sourceKind === 'fictional_reference' || value.sourceKind === 'public_person_reference') && (
+            <>
+              <label className="text-xs font-medium text-muted-foreground">
+                {t('personaPreview.reference.version')}
+                <Input
+                  data-testid="persona-reference-version"
+                  value={value.version}
+                  maxLength={240}
+                  disabled={disabled}
+                  onChange={(event) => onChange({ ...value, version: event.target.value })}
+                  placeholder={t(value.sourceKind === 'public_person_reference'
+                    ? 'personaPreview.reference.periodPlaceholder' : 'personaPreview.reference.versionPlaceholder')}
+                  className={cn('mt-1.5', MUTED_FIELD_CLASS)}
+                />
+              </label>
+              <label className="text-xs font-medium text-muted-foreground sm:col-span-2">
+                {t('personaPreview.reference.context')}
+                <Textarea
+                  data-testid="persona-reference-context"
+                  value={value.context}
+                  maxLength={1000}
+                  disabled={disabled}
+                  rows={2}
+                  onChange={(event) => onChange({ ...value, context: event.target.value })}
+                  placeholder={t('personaPreview.reference.contextPlaceholder')}
+                  className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
+                />
+              </label>
+            </>
+          )}
+
           {value.sourceKind === 'private_person_reference' && (
             <label className="block text-xs font-medium text-muted-foreground sm:col-span-2">
               {t('personaPreview.reference.privateDetails')}
               <Textarea
                 data-testid="persona-reference-context"
+                maxLength={1000}
                 value={value.context}
                 disabled={disabled}
                 rows={2}
@@ -368,6 +410,9 @@ export function PersonaReferenceEditor({
             </label>
           )}
         </div>
+        {value.sourceKind === 'private_person_reference' && (
+          <p className="text-xs leading-5 text-muted-foreground">{t('personaPreview.reference.privateHint')}</p>
+        )}
       </motion.section>
 
       {value.sourceKind !== 'original' && options.length > 0 && (
@@ -444,7 +489,8 @@ export function PersonaReferenceEditor({
                 {t('personaPreview.reference.webResearch')}
               </span>
               <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                {t('personaPreview.reference.webResearchHint')}
+                {t(descriptionOnly ? 'personaPreview.reference.descriptionOnlyHint'
+                  : researchPreference === 'disabled' ? 'personaPreview.reference.disabledHint' : 'personaPreview.reference.webResearchHint')}
               </span>
             </span>
             <Switch
@@ -491,41 +537,6 @@ export function PersonaReferenceEditor({
         >
           <div className="min-h-0 overflow-hidden">
             <div className="grid gap-3 pt-3 sm:grid-cols-2">
-              {value.sourceKind === 'fictional_reference' && (
-                <label className="text-xs font-medium text-muted-foreground">
-                  {t('personaPreview.reference.version')}
-                  <Input
-                    data-testid="persona-reference-version"
-                    value={value.version}
-                    disabled={disabled || !advancedOpen}
-                    onChange={(event) => onChange({ ...value, version: event.target.value })}
-                    placeholder={t('personaPreview.reference.versionPlaceholder')}
-                    className={cn('mt-1.5', MUTED_FIELD_CLASS)}
-                  />
-                </label>
-              )}
-
-              {value.sourceKind !== 'original' &&
-                value.sourceKind !== 'private_person_reference' && (
-                  <label
-                    className={cn(
-                      'block text-xs font-medium text-muted-foreground',
-                      value.sourceKind !== 'fictional_reference' && 'sm:col-span-2',
-                    )}
-                  >
-                    {t('personaPreview.reference.context')}
-                    <Textarea
-                      data-testid="persona-reference-context"
-                      value={value.context}
-                      disabled={disabled || !advancedOpen}
-                      rows={2}
-                      onChange={(event) => onChange({ ...value, context: event.target.value })}
-                      placeholder={t('personaPreview.reference.contextPlaceholder')}
-                      className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
-                    />
-                  </label>
-                )}
-
               {value.sourceKind !== 'original' &&
                 value.sourceKind !== 'private_person_reference' && (
                   <div className="sm:col-span-2">

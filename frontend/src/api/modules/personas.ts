@@ -203,6 +203,7 @@ const verificationResponse = z.object({
 export const personaGenerationIntentSchema = z.object({
   source_kind: z.union([z.literal('original'), personaReferenceKindSchema]),
   reference: confirmedReference.nullish(),
+  description_only: z.boolean().optional(),
   fidelity_level: personaFidelitySchema,
   expression_level: z.enum(['low', 'balanced', 'high_contextual']),
   research: z.object({

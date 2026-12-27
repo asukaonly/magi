@@ -21,6 +21,7 @@ interface PersonaGenerationMessages {
   unavailable: string;
   incomplete: string;
   unknownFailure: string;
+  referenceFailures?: ReadonlyMap<string, string>;
 }
 
 function generationFailureMetadata(error: unknown): {
@@ -156,11 +157,22 @@ export async function runPersonaGenerationJob({
         ? undefined
         : failure.jobId || workingDraft.generationJobId,
     };
-    if (errorCode(error) === "PERSONA_JOB_UNAVAILABLE") {
+    const code = errorCode(error);
+    const referenceFailure = code && messages.referenceFailures?.get(code);
+    if (referenceFailure) {
+      setError(referenceFailure);
+      publishDraft({
+        ...failedDraft, generationInput: undefined, generationRequestId: undefined, generationJobId: undefined,
+        identityVerified: false, verificationChoice: undefined, verificationFingerprint: undefined,
+        verificationSources: [], verificationWarning: undefined,
+      });
+      return;
+    }
+    if (code === "PERSONA_JOB_UNAVAILABLE") {
       setError(messages.unavailable);
-    } else if (errorCode(error) === "PERSONA_INCOMPLETE_DRAFT") {
+    } else if (code === "PERSONA_INCOMPLETE_DRAFT") {
       setError(messages.incomplete);
-    } else if (errorCode(error) === FAKE_IP_COMPATIBILITY_REQUIRED) {
+    } else if (code === FAKE_IP_COMPATIBILITY_REQUIRED) {
       setError(messages.compatibilityRequired);
       setCompatibilityRetry({
         kind: "generation",

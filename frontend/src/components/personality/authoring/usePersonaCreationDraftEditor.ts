@@ -4,6 +4,7 @@ import type {
   PersonaResearchPreference,
 } from "@/api/modules/personas";
 import {
+  applyIntentResolution,
   defaultFidelityLevel,
   type EditablePersonaReference,
   createEmptyCreationDraft,
@@ -46,9 +47,11 @@ export function usePersonaCreationDraftEditor({
   const editCustomReference = useCallback(
     (customDraft: EditablePersonaDraft, forceResearchRefresh = false) => {
       supersedeOperation();
-      publishDraft(
-        createReferenceEditDraft(customDraft, forceResearchRefresh),
-      );
+      const draft = createReferenceEditDraft(customDraft, forceResearchRefresh);
+      publishDraft(customDraft.intent?.reference ? draft : applyIntentResolution(draft, {
+        status: "unknown", candidates: [], selected_candidate_id: null, requires_confirmation: true,
+        explicit_constraints: customDraft.intent?.explicit_constraints ?? [], confidence: 0,
+      }));
       resetFeedback(false);
       onEditRequested?.();
     },
@@ -97,13 +100,44 @@ export function usePersonaCreationDraftEditor({
     ],
   );
 
+  const chooseManualSource = useCallback(
+    (status: "original" | "unknown") => {
+      const current = creationDraftRef.current;
+      if (!current?.description.trim()) return;
+      updateDraft(applyIntentResolution(current, {
+        status,
+        candidates: [],
+        selected_candidate_id: null,
+        requires_confirmation: status !== "original",
+        explicit_constraints: [],
+        confidence: 0,
+      }));
+      resetFeedback(status === "original");
+    },
+    [creationDraftRef, resetFeedback, updateDraft],
+  );
+
   const updateReference = useCallback(
     (reference: EditablePersonaReference) => {
       const current = creationDraftRef.current;
       if (!current) return;
+      const previous = current.reference;
+      const sameIdentity = (["sourceKind", "name", "workTitle", "version", "context"] as const)
+        .every((key) => previous[key].trim() === reference[key].trim());
+      // Only an explicit choice of an offered identity resolves the precheck.
+      const picked = current.verificationChoice && current.resolution?.candidates.some(
+        (entry) => entry.candidate_id === reference.candidateId &&
+          entry.source_kind === reference.sourceKind && entry.name === reference.name &&
+          (entry.work_title || "") === reference.workTitle && (entry.version || "") === reference.version &&
+          (entry.context || "") === reference.context,
+      );
+      const unsearchable = reference.sourceKind === "original" || reference.sourceKind === "private_person_reference";
       updateDraft({
         ...current,
         reference,
+        verificationChoice: picked ? "selected" : undefined,
+        descriptionOnly: !unsearchable && sameIdentity && current.descriptionOnly,
+        forceResearchRefresh: sameIdentity && current.forceResearchRefresh,
         referenceConfirmed: true,
         referenceModified: true,
         identityVerified: false,
@@ -114,16 +148,8 @@ export function usePersonaCreationDraftEditor({
           reference.sourceKind === current.reference.sourceKind
             ? current.fidelityLevel
             : defaultFidelityLevel(reference.sourceKind),
-        researchPreference:
-          reference.sourceKind === "original" ||
-          reference.sourceKind === "private_person_reference"
-            ? "disabled"
-            : current.researchPreference,
-        referenceUrlsText:
-          reference.sourceKind === "original" ||
-          reference.sourceKind === "private_person_reference"
-            ? ""
-            : current.referenceUrlsText,
+        researchPreference: unsearchable ? "disabled" : current.researchPreference,
+        referenceUrlsText: unsearchable || !sameIdentity ? "" : current.referenceUrlsText,
       });
     },
     [creationDraftRef, updateDraft],
@@ -151,12 +177,16 @@ export function usePersonaCreationDraftEditor({
   );
 
   const updateResearchPreference = useCallback(
-    (researchPreference: PersonaResearchPreference) => {
+    (researchPreference: PersonaResearchPreference, descriptionOnly = false) => {
       const current = creationDraftRef.current;
       if (!current) return;
       updateDraft({
         ...current,
         researchPreference,
+        descriptionOnly,
+        fidelityLevel: descriptionOnly ? "traits" : current.fidelityLevel,
+        referenceUrlsText: researchPreference === "disabled" ? "" : current.referenceUrlsText,
+        verificationChoice: undefined,
         forceResearchRefresh: false,
         identityVerified: false,
         verificationFingerprint: undefined,
@@ -174,6 +204,7 @@ export function usePersonaCreationDraftEditor({
       updateDraft({
         ...current,
         referenceUrlsText,
+        verificationChoice: undefined,
         identityVerified: false,
         verificationFingerprint: undefined,
         verificationSources: [],
@@ -189,6 +220,7 @@ export function usePersonaCreationDraftEditor({
     startNewCreation,
     cancelCreation,
     editDescription,
+    chooseManualSource,
     updateReference,
     updateFidelityLevel,
     updateConstraintsText,

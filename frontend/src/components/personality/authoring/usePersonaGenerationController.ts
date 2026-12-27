@@ -193,6 +193,12 @@ export function usePersonaGenerationController({
             "settings.fakeIpCompatibilityPromptDesc",
             { ns: "app" },
           ),
+          referenceFailures: new Map([
+            ["PERSONA_REFERENCE_IDENTITY_CHANGED", t("personaPreview.reference.identityChanged")],
+            ["PERSONA_REFERENCE_INSUFFICIENT", t("personaPreview.reference.insufficient")],
+            ["PERSONA_REFERENCE_NO_EVIDENCE", t("personaPreview.reference.noEvidence")],
+            ["PERSONA_REFERENCE_CHECK_FAILED", t("personaPreview.reference.checkFailed")],
+          ]),
           timedOut: t("personaPreview.generationTimedOut"),
           unavailable: t("personaPreview.generationUnavailable"),
           incomplete: t("personaPreview.incompleteDraft"),
@@ -287,6 +293,7 @@ export function usePersonaGenerationController({
           );
           return;
         }
+        dispatch({ type: "setError", error: null });
         const retryDraft: PersonaCreationDraft = {
           ...sourceDraft,
           authoringLocale,
@@ -482,6 +489,7 @@ export function usePersonaGenerationController({
     startNewCreation: editor.startNewCreation,
     cancelCreation: editor.cancelCreation,
     editDescription: editor.editDescription,
+    chooseManualSource: editor.chooseManualSource,
     updateReference: editor.updateReference,
     updateFidelityLevel: editor.updateFidelityLevel,
     updateConstraintsText: editor.updateConstraintsText,
