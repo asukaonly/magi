@@ -36,7 +36,6 @@ _DISCOVERY_SYNONYMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("历史", ("history", "memory", "prior")),
 )
 _TOKEN_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]+", re.IGNORECASE)
-_NAME_SPLIT_RE = re.compile(r"[_\-.:/]+")
 _METADATA_SEARCH_KEYS = (
     "task_intents",
     "domains",
@@ -71,7 +70,7 @@ class ToolDiscoveryCandidate:
 
     @property
     def search_text(self) -> str:
-        """Build the searchable document used by BM25 and future vector indexes."""
+        """Describe the capability once, excluding its separately scored name and vocabulary."""
         metadata_parts: list[str] = []
         for key in _METADATA_SEARCH_KEYS:
             value = self.metadata.get(key)
@@ -89,25 +88,30 @@ class ToolDiscoveryCandidate:
                 ]
             )
         example_parts = [_compact_search_value(example) for example in self.examples[:3]]
-        name_words = _NAME_SPLIT_RE.sub(" ", self.name)
         return " ".join(
             [
-                self.name,
-                name_words,
-                self.name,
                 self.kind,
                 self.source,
                 self.description,
                 self.category,
                 self.argument_hint,
-                self.argument_hint,
-                " ".join(self.tags),
                 " ".join(self.tags),
                 " ".join(parameter_parts),
                 " ".join(metadata_parts),
                 " ".join(example_parts),
             ]
         )
+
+    def recommendation(self, score: float) -> dict[str, Any]:
+        """Expose only the selected candidate and its score to the registry."""
+        return {
+            "name": self.name,
+            "type": self.kind,
+            "source": self.source,
+            "reason": self.description or f"{self.kind.title()} metadata matched the requested capability.",
+            "score": round(score, 3),
+            "category": self.category or self.kind,
+        }
 
 
 class ToolDiscoveryIndex:
@@ -181,141 +185,43 @@ class ToolDiscoveryIndex:
         excluded_names: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         query_text = str(query or "").strip()
-        query_lower = query_text.lower()
-        query_token_list = tokenize_discovery_text(query_text)
-        query_tokens = set(query_token_list)
+        if not query_text or limit <= 0:
+            return []
         excluded = excluded_names or set()
         eligible = [
             candidate for candidate in self._candidates
             if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
         ]
-        # Exact names still have to pass the same live visibility filter.
-        corpus = [candidate for candidate in eligible if candidate.name == query_text] or eligible
-        documents = [
-            tokenize_discovery_text(candidate.search_text, include_english_aliases=False) for candidate in corpus
-        ]
-        terms = [candidate.search_terms for candidate in corpus]
-        # Localizing one tool must not dilute unrelated descriptions or add
-        # synthetic English matches to the catalog.
-        stats = _build_bm25_stats(documents)
-        term_stats = _build_bm25_stats(terms)
-        literal_query = _literal_tokens(query_text)
-        scored: list[tuple[float, int, ToolDiscoveryCandidate]] = []
+        # Exact resolution follows the same visibility rules even for single-character names.
+        exact = [candidate for candidate in eligible if candidate.name == query_text]
+        if exact:
+            return [candidate.recommendation(1.0) for candidate in exact[:limit]]
 
-        for index, candidate in enumerate(corpus):
-            score = self._score_candidate(
-                candidate=candidate,
-                query_lower=query_lower,
-                query_tokens=query_tokens,
-                query_token_list=query_token_list,
-                document_tokens=documents[index],
-                bm25_stats=stats,
+        literal = _literal_tokens(query_text)
+        expanded = tokenize_discovery_text(query_text)
+        names = [_literal_tokens(candidate.name) for candidate in eligible]
+        terms = [candidate.search_terms for candidate in eligible]
+        documents = [
+            tokenize_discovery_text(candidate.search_text, include_english_aliases=False)
+            for candidate in eligible
+        ]
+        name_stats = _build_bm25_stats(names)
+        term_stats = _build_bm25_stats(terms)
+        document_stats = _build_bm25_stats(documents)
+
+        scored: list[tuple[float, ToolDiscoveryCandidate]] = []
+        for i, candidate in enumerate(eligible):
+            score = (
+                _bm25_score(literal, names[i], name_stats)
+                + _bm25_score(literal, terms[i], term_stats)
+                + _bm25_score(expanded, documents[i], document_stats)
             )
-            score += _bm25_score(literal_query, terms[index], term_stats)
             if score <= 0:
                 continue
-            scored.append((score, index, candidate))
+            scored.append((score, candidate))
 
-        scored.sort(key=lambda row: (-row[0], row[1]))
-        return [
-            {
-                "name": candidate.name,
-                "type": candidate.kind,
-                "source": candidate.source,
-                "reason": candidate.description
-                or f"{candidate.kind.title()} metadata matched the requested capability.",
-                "score": round(score, 3),
-                "category": candidate.category or candidate.kind,
-            }
-            for score, _, candidate in scored[:limit]
-        ]
-
-    def _score_candidate(
-        self,
-        *,
-        candidate: ToolDiscoveryCandidate,
-        query_lower: str,
-        query_tokens: set[str],
-        query_token_list: list[str],
-        document_tokens: list[str],
-        bm25_stats: "_BM25Stats",
-    ) -> float:
-        haystack_lower = _expand_discovery_text(
-            candidate.search_text,
-            include_english_aliases=False,
-        ).lower()
-        haystack_tokens = set(document_tokens)
-        name_tokens = set(tokenize_discovery_text(candidate.name, include_english_aliases=False))
-        score = _bm25_score(query_token_list, document_tokens, bm25_stats)
-
-        if candidate.name.lower() in query_lower:
-            score += 1.2
-        if name_tokens and name_tokens.issubset(query_tokens):
-            score += 0.9
-
-        overlap = query_tokens & haystack_tokens
-        score += min(len(overlap), 8) * 0.08
-
-        category = candidate.category.strip().lower()
-        if category and category in query_tokens:
-            score += 0.35
-
-        for tag in candidate.tags:
-            tag_tokens = set(tokenize_discovery_text(tag, include_english_aliases=False))
-            if tag_tokens and tag_tokens & query_tokens:
-                score += 0.14
-
-        for token in query_tokens:
-            if len(token) > 2 and token in haystack_lower:
-                score += 0.04
-
-        if candidate.kind == "skill":
-            score += self._skill_specific_score(candidate, query_tokens)
-        else:
-            score += self._tool_specific_score(candidate, query_tokens)
-        return score
-
-    @staticmethod
-    def _skill_specific_score(
-        candidate: ToolDiscoveryCandidate,
-        query_tokens: set[str],
-    ) -> float:
-        score = 0.0
-        if candidate.argument_hint:
-            hint_tokens = set(
-                tokenize_discovery_text(
-                    candidate.argument_hint,
-                    include_english_aliases=False,
-                )
-            )
-            score += min(len(query_tokens & hint_tokens), 3) * 0.06
-        return score
-
-    @staticmethod
-    def _tool_specific_score(
-        candidate: ToolDiscoveryCandidate,
-        query_tokens: set[str],
-    ) -> float:
-        score = 0.0
-        for key, weight in (
-            ("task_intents", 0.14),
-            ("domains", 0.12),
-            ("operations", 0.1),
-        ):
-            values = candidate.metadata.get(key)
-            if not isinstance(values, list):
-                continue
-            value_tokens = set(
-                token
-                for value in values
-                for token in tokenize_discovery_text(
-                    str(value),
-                    include_english_aliases=False,
-                )
-            )
-            if value_tokens & query_tokens:
-                score += weight
-        return score
+        scored.sort(key=lambda row: row[0], reverse=True)
+        return [candidate.recommendation(score) for score, candidate in scored[:limit]]
 
 
 @dataclass(frozen=True, slots=True)

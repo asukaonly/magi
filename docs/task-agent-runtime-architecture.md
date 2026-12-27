@@ -820,17 +820,20 @@ argument defaults. Only an explicit, scoped user instruction can do so.
 The model sees the tool's description, optional author-supplied usage hint
 and the SDK's complete input schema. The registry alone binds provider
 function names, including aliases for skills and connected tools. Registry
-labels for intents, domains, operations and
-query shapes inform discovery only. They imply no ordering, prerequisites
+labels for intents, domains, operations and query shapes inform discovery
+only. They imply no ordering, prerequisites
 or additional tools. Side effects, authorization and required verification
 come from the host's capability and execution contracts.
-Search scores descriptions and literal, tool-owned vocabulary in separate
-BM25 fields. Adding a translation does not affect unrelated description
-lengths or expand into English synonyms. The same scoring applies to memory,
-media, plugins and other tools. The index accepts optional `metadata.search_terms` without
-putting those terms into provider schemas. It tokenizes contiguous Han text
-with overlapping character pairs on both sides. Exact eligible identifiers
-resolve to their own entry, avoiding unrelated sibling operations.
+Exact eligible identifiers resolve before ranking, including names too
+short for lexical search. Otherwise the index scores the identifier,
+the capability description and tool-owned vocabulary in separate BM25
+fields. Each field has its own length and term statistics. A change to an
+argument description cannot dilute the identifier's contribution. Only
+the description field uses expanded query synonyms. Identifiers and
+optional `metadata.search_terms` use literal words, including overlapping
+pairs in contiguous Han text. Search terms stay out of provider schemas.
+Tools, skills and plugins use the same field scores. Tags, argument hints
+and labels contribute to the description once, with no extra bonuses.
 The registry filters candidates before scoring using the live run scope,
 model visibility, role, feature flags and blanket denials. The host supplies
 loaded and suppressed names. Neither a prior success rate nor the privileges

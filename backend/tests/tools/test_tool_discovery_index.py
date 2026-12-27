@@ -11,7 +11,7 @@ from magi.tools.schema import (
     ToolSchema,
 )
 from magi.tools.builtin.weather_tool import WeatherTool
-from magi.tools.discovery_index import ToolDiscoveryIndex
+from magi.tools.discovery_index import ToolDiscoveryCandidate, ToolDiscoveryIndex
 from magi.tools.registry import ToolRegistry
 
 
@@ -318,10 +318,9 @@ def test_unsegmented_search_uses_local_terms_without_changing_provider_schemas(t
     assert "search_terms" not in str(definitions)
     assert "目录浏览" not in str(definitions)
 
+
 def test_local_search_terms_do_not_change_unrelated_scores_or_visibility():
     from dataclasses import replace
-
-    from magi.tools.discovery_index import ToolDiscoveryCandidate
 
     first = ToolDiscoveryCandidate("archive", "tool", "plugin", "Inspect saved records")
     second = replace(first, name="library")
@@ -363,12 +362,47 @@ def test_chinese_file_capabilities_are_discoverable_without_tool_schema_hints():
         for term in registry.get_tool_info(name)["metadata"]["search_terms"]
     )
 
-def test_generic_file_and_search_nouns_do_not_add_action_or_web_intent():
-    from magi.tools.discovery_index import ToolDiscoveryCandidate
 
+def test_generic_file_and_search_nouns_do_not_add_action_or_web_intent():
     index = ToolDiscoveryIndex([
         ToolDiscoveryCandidate("save", "tool", "plugin", "write"),
         ToolDiscoveryCandidate("load", "tool", "plugin", "read"),
         ToolDiscoveryCandidate("request", "tool", "plugin", "web"),
     ])
     assert not index.search(query="文件搜索", limit=3)
+
+def test_name_scores_are_independent_of_tool_description_length() -> None:
+    from dataclasses import replace
+
+    lookup = ToolDiscoveryCandidate("tax_lookup", "tool", "plugin", "Compute a rate.")
+    skill = ToolDiscoveryCandidate("tax_policy", "skill", "skill", "Collect regulations.")
+
+    def scores(candidate: ToolDiscoveryCandidate) -> list[tuple[str, float]]:
+        hits = ToolDiscoveryIndex([candidate, skill]).search(query="lookup tax", limit=2)
+        return [(hit["name"], hit["score"]) for hit in hits]
+
+    initial = scores(lookup)
+    assert [name for name, _ in initial] == ["tax_lookup", "tax_policy"]
+    assert scores(replace(lookup, description="More detail about the operation. " * 30)) == initial
+
+
+def test_only_literal_identifier_words_contribute_to_name_scores() -> None:
+    index = ToolDiscoveryIndex([
+        ToolDiscoveryCandidate("cat", "tool", "plugin", "Show a document"),
+        ToolDiscoveryCandidate("weather", "tool", "plugin", "Other capabilities"),
+        ToolDiscoveryCandidate("forecast_lookup", "tool", "plugin", "Predict the weather"),
+    ])
+    assert not index.search(query="educate", limit=2)
+    assert [r["name"] for r in index.search(query="天气", limit=3)] == ["forecast_lookup"]
+    assert [r["name"] for r in index.search(query="weather", limit=3)] == ["weather"]
+
+
+def test_short_exact_names_still_require_live_visibility() -> None:
+    index = ToolDiscoveryIndex([
+        ToolDiscoveryCandidate("x", "tool", "plugin", "Compute a rate."),
+        ToolDiscoveryCandidate("xx", "skill", "skill", "Collect regulations."),
+    ])
+    assert [r["name"] for r in index.search(query="x", limit=2)] == ["x"]
+    assert not index.search(query="x", limit=2, include_names={"xx"})
+    assert not index.search(query="x", limit=2, excluded_names={"x"})
+    assert not index.search(query="x", limit=0)
