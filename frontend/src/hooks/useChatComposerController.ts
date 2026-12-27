@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import type { EndpointRef } from '@/api/modules/channelEndpoints';
+import { scopedDraftSignature } from '@/domain/chat/record-selection';
+import { useChatTurnOptions } from './useChatTurnOptions';
 import {
   buildRecallFeedbackDraftText,
   type RecallFeedbackDraft,
@@ -76,7 +77,9 @@ export function useChatComposerController({
   const feedbackDraft = stagedFeedback?.kind === 'reply_feedback' && (pendingAsk || firstContextQuestion)
     ? null : stagedFeedback;
   const [replyTarget, setReplyTarget] = useState<ChatTimelineReplyPreview | null>(null);
-  const [deliveryTargets, setDeliveryTargets] = useState<EndpointRef[] | null>(null);
+  const { deliveryTargets, selectedRecords, setDeliveryTargets, setRecordSelection,
+    consumeSelection, clearTurnOptions } = useChatTurnOptions(normalDraft.owner);
+  const recordSelection = pendingAsk || feedbackDraft || firstContextQuestion ? null : selectedRecords;
   const [pendingResponseTurnsBySession, setPendingResponseTurnsBySession] = useState<Record<string, string>>({});
   const [submittedResponseTurnsBySession, setSubmittedResponseTurnsBySession] = useState<Record<string, string>>({});
   const pendingResponseTurnsRef = useRef<Record<string, string>>({});
@@ -96,9 +99,9 @@ export function useChatComposerController({
 
   const clearSessionTransientState = useCallback(() => {
     setReplyTarget(null);
-    setDeliveryTargets(null);
+    clearTurnOptions();
     setStagedFeedback(null);
-  }, []);
+  }, [clearTurnOptions]);
 
   const {
     attachmentMenuOpen,
@@ -138,7 +141,7 @@ export function useChatComposerController({
       'recall_feedback', inputValue, feedbackDraft.kind, feedbackDraft.targetMessageId,
       feedbackDraft.findingRef || null, currentWorkspacePath || null,
     ]);
-  const composerDraftSignature = feedbackSignature ?? JSON.stringify(
+  const baseDraftSignature = feedbackSignature ?? JSON.stringify(
     pendingAsk
       ? ['pending_ask', inputValue, pendingAsk.requestId, currentWorkspacePath || null]
       : [
@@ -151,8 +154,9 @@ export function useChatComposerController({
         currentWorkspacePath || null,
       ],
   );
+  const composerDraftSignature = scopedDraftSignature(recordSelection, baseDraftSignature);
   const composerClearSignature = pendingAsk || feedbackDraft ? composerDraftSignature : JSON.stringify([
-    'message', inputValue, deliveryTargets,
+    'message', inputValue, deliveryTargets, recordSelection,
     draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
     replyTarget?.messageId || null, currentWorkspacePath || null,
   ]);
@@ -252,6 +256,10 @@ export function useChatComposerController({
       }
       return;
     }
+    if (kind === 'normal' && recordSelection && expectedIdentity === composerDraftIdentity) {
+      // A submitted permission expires even if the user has typed more text.
+      consumeSelection(recordSelection);
+    }
     if (
       composerDraftIdentityRef.current !== expectedIdentity
     ) {
@@ -268,8 +276,9 @@ export function useChatComposerController({
     clearNormalDraft();
     clearDraftAttachments();
     setReplyTarget(null);
-    setDeliveryTargets(null);
-  }, [clearDraftAttachments, clearNormalDraft, composerDraftIdentity, feedbackDraft]);
+    clearTurnOptions();
+  }, [clearDraftAttachments, clearNormalDraft, clearTurnOptions, composerDraftIdentity,
+    consumeSelection, feedbackDraft, recordSelection]);
 
   const startFeedback = useCallback((draft: ChatFeedbackDraft) => {
     if (pendingAsk || stagedFeedback?.kind === 'reply_feedback'
@@ -423,6 +432,7 @@ export function useChatComposerController({
   } = useChatSendMessage({
     currentSessionId,
     deliveryTargets,
+    recordSelection,
     currentWorkspacePath,
     inputValue,
     draftAttachments,
@@ -527,6 +537,8 @@ export function useChatComposerController({
     reasoningPreference,
     deliveryTargets,
     setDeliveryTargets,
+    recordSelection,
+    setRecordSelection,
     sendingMessage,
     setAttachmentMenuOpen,
     setInputValue,

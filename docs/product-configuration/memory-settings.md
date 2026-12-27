@@ -204,8 +204,13 @@ The current settings surface should support at least:
 
 ### External records in conversation
 
-For one private message, an owner may specify saved sources, include or
-exclude chat and limit the dates. That search reads stored originals only.
+In the chat composer, open **Records for this message**. Choose saved sources,
+include or exclude chat and optionally limit the dates. Each date includes
+that entire calendar day in the viewer's timezone. Choose **Use once** to
+apply the selection or **Use defaults** to withdraw it before sending.
+Extra reply destinations must be removed first. The selection is transient,
+expires on acceptance or a session change, and is never a session default.
+The search reads stored originals only.
 Disabled, removed or changed connections cannot be replaced with a different
 account. A selection does not change the policy for subsequent conversation
 or authorize external delivery. A retry must keep the submitted scope.

@@ -1771,6 +1771,23 @@
       "completed": "Worker {{workerId}} 已完成（{{subagentType}}）",
       "failed": "Worker {{workerId}} 执行失败（{{subagentType}}）：{{error}}"
     },
+    "records": {
+      "title": "本次查阅的记录",
+      "description": "只查已存记录，日期可选。仅在本会话回复。",
+      "sources": "记录来源",
+      "chat": "聊天记录",
+      "loading": "正在加载来源…",
+      "retry": "来源加载失败，重试",
+      "unavailable": "连接已变更或不可用，请取消勾选",
+      "from": "开始日期",
+      "through": "结束日期（含）",
+      "noSource": "至少选择一个来源",
+      "invalidRange": "请检查起止日期",
+      "reset": "恢复默认",
+      "apply": "仅本次使用",
+      "selected": "已选 {{count}} 项 · 仅本会话",
+      "privateOnly": "请先移除额外的回复接收位置"
+    },
     "delivery": {
       "controlLabel": "选择回复接收位置",
       "default": "默认接收设置",

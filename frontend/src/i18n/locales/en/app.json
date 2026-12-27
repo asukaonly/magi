@@ -1772,6 +1772,23 @@
       "completed": "Worker {{workerId}} completed ({{subagentType}})",
       "failed": "Worker {{workerId}} failed ({{subagentType}}): {{error}}"
     },
+    "records": {
+      "title": "Records for this message",
+      "description": "Search saved records only. Dates are optional. The reply stays in this chat.",
+      "sources": "Record sources",
+      "chat": "Chat history",
+      "loading": "Loading sources…",
+      "retry": "Could not load sources. Retry",
+      "unavailable": "Connection changed or unavailable. Uncheck to continue.",
+      "from": "From",
+      "through": "Through",
+      "noSource": "Choose at least one source",
+      "invalidRange": "Check the start and end dates",
+      "reset": "Use defaults",
+      "apply": "Use once",
+      "selected": "{{count}} selected · This chat",
+      "privateOnly": "Remove extra reply destinations to select records"
+    },
     "delivery": {
       "controlLabel": "Choose reply destinations",
       "default": "Default destinations",
