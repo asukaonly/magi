@@ -213,6 +213,8 @@ COPY_REQUEST = "好了，给我一句能发给客户的话吧，别把锅甩给�
 
 @pytest.mark.parametrize("request_text,proposal", [
     (COPY_REQUEST, "本周五赶不上，最快下周三交付。"),
+    ("给我一句能直接发给客户的话。", "本周五赶不上，最快下周三交付。"),
+    ("帮我起草一封可以直接发给小王的邮件。", "周五方便吗？"),
     ("行，给我写一句能发给客户的话。", "可以改到周三吗？"),
     ("给我一段可以直接发给老板的微信。", "我今晚把版本交给你。"),
     ("帮我拟一封发给小王的邮件", "可以这样写：“你好，已发送附件。”"),
@@ -245,6 +247,11 @@ def test_unverified_delivery_claim_requires_proof_even_for_a_draft(request_text,
 @pytest.mark.parametrize("request_text,target", [
     ("好了，给我发给小王。", "小王"),
     ("帮我写条消息并发给小王。", "小王"),
+    ("帮我起草一封邮件直接发给小王。", "小王"),
+    ("请帮我起草并发条消息给小王。", "小王"),
+    ("帮我起草一封邮件并给小王发条消息。", "小王"),
+    ("先写个通知直接给小王发消息。", "小王"),
+    ("给我一句能直接发给客户的话并发给小王。", "小王"),
     ("先写一封邮件，然后发给小王。", "小王"),
     ("写个通知，发给小王。", "小王"),
     ("拟一封邮件并发送给小王。", "小王"),
@@ -254,6 +261,8 @@ def test_unverified_delivery_claim_requires_proof_even_for_a_draft(request_text,
 ])
 def test_real_send_is_checked_independently_of_drafting(request_text, target):
     assert [(g.kind, g.target) for g in requested_actions(request_text)] == [("send", target)]
+    assert receipt_gap(request_text, "搞定了。", []) == "unconfirmed"
+    assert receipt_gap(request_text, "已发送。", [_send("小李")]) == "unconfirmed"
     assert receipt_gap(request_text, "Sent.", []) == "unconfirmed"
     assert receipt_gap(request_text, "Sent.", [_send("Alice")]) == "unconfirmed"
     assert receipt_gap(request_text, "Sent.", [_send(target)]) is None

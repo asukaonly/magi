@@ -30,9 +30,11 @@ _MESSAGE_DRAFT = re.compile(
     r"[^,.;!?\n]{0,80}?\b(?:send|message|text|e-?mail|reply)\b)", re.I,
 )
 _DISPATCH = re.compile(
-    r"(?:再|并且?|然后|后|[好完]后?)\s*(?:帮我|请|直接|替我|再){0,3}(?=发给|发送)"
+    r"(?:(?:再|并且?|然后|后|[好完]后?)\s*(?:帮我|请|直接|替我|再){0,3}|直接|帮我|替我)"
+    r"(?=发给|发送|(?:给[\w·-]{1,36})?发(?:一?[条个封])?(?:邮件|消息|微信|短信))"
     r"|\b(?:and|then)\s+(?=send\b)", re.I,
 )
+_COPY_MODIFIER = re.compile(r"(?:能|可|可以|适合|方便|让我|供我|由我|我自己)\s*$")
 _NOT_DISPATCH = re.compile(
     r"^(?:再|然后)?(?:由我|我(?:自己|来)?|留给我)(?:再|自己|来|直接)*(?:发给|发送)"
     r"|^(?:先|暂时)?(?:不要|别|不用|无需)(?:真的|直接)?发"
@@ -212,7 +214,12 @@ def _action_clauses(text: str) -> Iterator[str]:
     for match in re.finditer(r"(?:[^，,。；;!?！？\n.]|\.(?!\s|$))+", masked):
         start = match.start()
         if _MESSAGE_DRAFT.search(match[0]):
-            dispatch = _DISPATCH.search(match[0])
+            # “Can send directly” describes the copy. Look past that modifier
+            # for an independent delivery command in the same clause.
+            dispatch = next((
+                m for m in _DISPATCH.finditer(match[0])
+                if not _COPY_MODIFIER.search(match[0][:m.start()])
+            ), None)
             if dispatch is None:
                 continue
             start += dispatch.end()
