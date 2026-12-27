@@ -32,6 +32,9 @@ class SchedulerModule(LifecycleModule):
             db_path=runtime_paths.scheduler_db_path,
             runtime_dir=runtime_paths.base_dir,
             target_ready=self._target_ready,
+            agent_timeout_seconds=require_initialized(
+                self._context.core.config, "configuration"
+            ).agent.background_tasks.default_task_timeout_seconds,
         )
 
         await scheduler_service.start(paused=True)

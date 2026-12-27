@@ -18,9 +18,11 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import create_engine, event
 
+from ..config.models import BackgroundTasksSettings
 from ..core.async_cleanup import finish_cleanup
 from ..core.container import get_container
 from ..core.logger import get_logger
+from ..llm.concurrency_limiter import LLMRequestPriority, model_priority_scope
 from .contracts import (
     ScheduleDefinition,
     ScheduleConflictError,
@@ -95,7 +97,9 @@ class SchedulerService:
         runtime_dir: str | Path,
         repository: ScheduleRepository | None = None,
         target_ready: Callable[[ScheduledTargetType], bool] | None = None,
+        agent_timeout_seconds: int | None = None,
     ) -> None:
+        self._agent_timeout = agent_timeout_seconds or BackgroundTasksSettings().default_task_timeout_seconds
         self._target_ready = target_ready or (lambda _target: True)
         self._db_path = Path(db_path).expanduser()
         self._runtime_dir = Path(runtime_dir).expanduser()
@@ -154,10 +158,11 @@ class SchedulerService:
     async def _start_engine(self, *, paused: bool) -> None:
         self._executor = RuntimeLoopExecutor(asyncio.get_running_loop())
         await self._scheduler_call(self._scheduler.add_executor, self._executor, "default")
-        await self._scheduler_call(self._scheduler.start, paused=paused)
+        await self._scheduler_call(self._scheduler.start, paused=True)
         self._running = True
-        self._active = not paused
         await self._restore_persisted_jobs()
+        if not paused:
+            await self.activate()
 
     async def activate(self) -> None:
         """Allow persisted jobs to run under their target readiness gates."""
@@ -750,7 +755,9 @@ class SchedulerService:
             )
             deferred = False
             try:
-                result = await handler(context)
+                priority = LLMRequestPriority.MEDIUM if manual else LLMRequestPriority.LOW
+                with model_priority_scope(priority):
+                    result = await handler(context)
             except ScheduleTargetUnavailableError:
                 deferred = True
                 result = ScheduledExecutionResult(False, "capability_unavailable")
@@ -959,8 +966,7 @@ class SchedulerService:
     ) -> None:
         # Keep the existing cadence when contributors register again. Replacing
         # under the job store's lock prevents a concurrent tick from advancing
-        # the deadline between our read and write. Coalesced unlimited misfires
-        # run an overdue interval once when the desktop comes back online.
+        # the deadline between our read and write.
         with self._scheduler._jobstores_lock:
             add_kwargs: dict[str, object] = {}
             existing = self._scheduler.get_job(job_id)
@@ -982,7 +988,7 @@ class SchedulerService:
                 replace_existing=True,
                 max_instances=1,
                 coalesce=True,
-                misfire_grace_time=None,
+                misfire_grace_time=schedule.misfire_grace_seconds(self._agent_timeout),
                 **add_kwargs,
             )
             if key and target_ready:

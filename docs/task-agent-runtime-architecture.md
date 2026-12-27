@@ -2223,6 +2223,15 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+The scheduler restores deadlines before it starts dispatch. Automatic
+handlers run with low model priority and manual handlers with medium priority.
+This includes model work inside maintenance and explicit watch handlers.
+Missed ticks coalesce to one. A recurring user agent request is stale after
+its execution timeout (the configured background default when omitted), or
+one interval if sooner. This prevents a late periodic check from starting
+fresh work on wake. One-off requests, reminders and incremental maintenance
+retain their catch-up semantics.
+
 For a scheduled agent run the background store also coalesces ticks while
 a previous task for that owner, session and schedule is pending, running,
 waiting for input or cancelling. The check and admission share the same
