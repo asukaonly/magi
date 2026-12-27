@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from ..core.sqlite import SqliteProfile, secure_compact_sqlite, sqlite_connection_async
 from .models import TaskConflictError, TaskNotFoundError
-from .watch_models import AttentionWatch, WatchMutation, WatchMutationResult
+from .watch_models import AttentionWatch, WatchFields, WatchMutation, WatchMutationResult
 
 _PROFILE = SqliteProfile(synchronous="FULL")
 
@@ -24,6 +24,7 @@ def watch_from_row(row: dict) -> AttentionWatch:
                 "created_at",
                 "updated_at",
                 "last_checked_at",
+                "has_backlog",
                 "check_status",
             )
         },
@@ -39,6 +40,19 @@ class PersonalWatchStoreMixin:
             cursor = await db.execute(
                 "SELECT * FROM attention_watches WHERE user_id=? ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
                 (user_id, limit, offset),
+            )
+            return [dict(row) for row in await cursor.fetchall()]
+
+    async def review_watch_rows(self, user_id: str, *, limit: int) -> list[dict]:
+        """Select recent prepared changes. The caller must reopen their originals."""
+        async with sqlite_connection_async(self.db_path) as db:
+            cursor = await db.execute(
+                """SELECT w.* FROM attention_watches w
+                   LEFT JOIN personal_items p ON p.id=json_extract(w.fields_json,'$.item_id') AND p.user_id=w.user_id
+                   WHERE w.user_id=? AND w.status='matched' AND w.result_json IS NOT NULL
+                     AND COALESCE(json_extract(w.fields_json,'$.expires_at')>?,1)
+                     AND (json_extract(w.fields_json,'$.item_id') IS NULL OR p.status NOT IN ('completed','cancelled'))
+                   ORDER BY w.last_checked_at DESC,w.id LIMIT ?""", (user_id, time.time(), limit),
             )
             return [dict(row) for row in await cursor.fetchall()]
 
@@ -60,7 +74,9 @@ class PersonalWatchStoreMixin:
             )
             return [dict(row) for row in await cursor.fetchall()]
 
-    async def mutate_watch(self, user_id: str, command: WatchMutation) -> WatchMutationResult:
+    async def mutate_watch(
+        self, user_id: str, command: WatchMutation, *, start_after: int | None, source_bindings: dict[str, str],
+    ) -> WatchMutationResult:
         digest = hashlib.sha256(command.model_dump_json().encode()).hexdigest()
         now = time.time()
         async with sqlite_connection_async(self.db_path, profile=_PROFILE) as db:
@@ -98,7 +114,16 @@ class PersonalWatchStoreMixin:
             if command.action == "delete":
                 await db.execute("DELETE FROM attention_watches WHERE id=?", (identity,))
             else:
-                fields = command.fields or watch_from_row(dict(row))
+                if command.fields is not None:
+                    fields = command.fields
+                    fields_json = fields.model_dump_json()
+                    bindings_json = json.dumps(source_bindings)
+                else:
+                    if row is None:
+                        raise ValueError("A new watch requires complete fields")
+                    fields_json = row["fields_json"]
+                    fields = WatchFields.model_validate_json(fields_json)
+                    bindings_json = row["source_bindings_json"]
                 status = {
                     "create": "active",
                     "update": "active",
@@ -107,6 +132,8 @@ class PersonalWatchStoreMixin:
                     "stop": "stopped",
                 }[command.action]
                 if status == "active":
+                    if start_after is None:
+                        raise ValueError("A new watch window requires an ingestion position")
                     if fields.expires_at and fields.expires_at <= now:
                         raise ValueError("Choose a future expiry before resuming this watch")
                     if fields.item_id:
@@ -124,26 +151,25 @@ class PersonalWatchStoreMixin:
                             (user_id, identity),
                         )
                     ).fetchone()
+                    if count is None:
+                        raise RuntimeError("Could not check the active watch limit")
                     if count[0] >= 10:
                         raise ValueError(
                             "Pause another watch before adding more than ten active watches"
                         )
                 if command.action == "create":
                     await db.execute(
-                        "INSERT INTO attention_watches (id,user_id,fields_json,version,status,created_at,updated_at,cursor_time) VALUES (?,?,?,1,?,?,?,?)",
-                        (identity, user_id, fields.model_dump_json(), status, now, now, now),
+                        "INSERT INTO attention_watches (id,user_id,fields_json,version,status,created_at,updated_at,scan_after,source_bindings_json) VALUES (?,?,?,1,?,?,?,?,?)",
+                        (identity, user_id, fields_json, status, now, now, start_after, bindings_json),
                     )
                 elif command.action in {"update", "resume"}:
-                    fields_json = (
-                        command.fields.model_dump_json() if command.fields else row["fields_json"]
-                    )
                     await db.execute(
-                        "UPDATE attention_watches SET fields_json=?,version=version+1,status=?,updated_at=?,cursor_time=?,cursor_id='',result_json=NULL,evidence_json='{}',check_status='waiting',last_checked_at=NULL WHERE id=?",
-                        (fields_json, status, now, now, identity),
+                        "UPDATE attention_watches SET fields_json=?,version=version+1,status=?,updated_at=?,scan_after=?,source_bindings_json=?,last_attempt_at=NULL,has_backlog=0,result_json=NULL,evidence_json='{}',check_status='waiting',last_checked_at=NULL WHERE id=?",
+                        (fields_json, status, now, start_after, bindings_json, identity),
                     )
                 else:
                     await db.execute(
-                        "UPDATE attention_watches SET version=version+1,status=?,updated_at=? WHERE id=?",
+                        "UPDATE attention_watches SET version=version+1,status=?,updated_at=?,has_backlog=0,check_status='waiting',result_json=NULL,evidence_json='{}' WHERE id=?",
                         (status, now, identity),
                     )
             await db.execute(
@@ -158,7 +184,8 @@ class PersonalWatchStoreMixin:
             await secure_compact_sqlite(self.db_path)
         return WatchMutationResult(watch=watch_from_row(dict(row)) if row else None)
 
-    async def reserve_watch_check(self, row: dict) -> bool:
+    async def reserve_watch_check(self, row: dict) -> float | None:
+        """Charge one check and claim the exact saved position in one transaction."""
         now = time.time()
         async with sqlite_connection_async(self.db_path, profile=_PROFILE) as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -168,51 +195,58 @@ class PersonalWatchStoreMixin:
                     (row["id"], row["user_id"], now - 86400),
                 )
             ).fetchone()
-            if counts[0] >= 20 or (counts[1] or 0) >= 2:
-                return False
+            if counts is None:
+                raise RuntimeError("Could not check the watch review budget")
+            admitted = counts[0] < 20 and (counts[1] or 0) < 2
             cursor = await db.execute(
-                "UPDATE attention_watches SET last_checked_at=?,check_status='checking' WHERE id=? AND version=? AND status='active' AND (last_checked_at IS NULL OR last_checked_at<?)",
-                (now, row["id"], row["version"], now - 3600),
+                """UPDATE attention_watches SET last_attempt_at=?, check_status=?, has_backlog=1
+                   WHERE id=? AND user_id=? AND version=? AND status='active' AND scan_after=?
+                   AND last_attempt_at IS ? AND (last_attempt_at IS NULL OR last_attempt_at<=?)""",
+                (now, "checking" if admitted else "deferred", row["id"], row["user_id"],
+                 row["version"], row["scan_after"], row["last_attempt_at"], now - 3600),
             )
             if not cursor.rowcount:
-                return False
-            await db.execute(
-                "DELETE FROM attention_watch_attempts WHERE created_at<?", (now - 86400,)
-            )
-            await db.execute(
-                "INSERT INTO attention_watch_attempts(user_id,watch_id,created_at) VALUES (?,?,?)",
-                (row["user_id"], row["id"], now),
-            )
+                return None
+            if admitted:
+                await db.execute("DELETE FROM attention_watch_attempts WHERE created_at<=?", (now - 86400,))
+                await db.execute(
+                    "INSERT INTO attention_watch_attempts(user_id,watch_id,created_at) VALUES (?,?,?)",
+                    (row["user_id"], row["id"], now),
+                )
             await db.commit()
-            return True
+            return now if admitted else None
 
     async def finish_watch_check(
-        self,
-        row: dict,
-        *,
-        cursor_time: float,
-        cursor_id: str,
-        result: str | None,
-        evidence: dict[str, str],
-        governance: str,
-        check_status: str,
+        self, row: dict, *, after: int, has_backlog: bool,
+        result: str | None, evidence: dict[str, str], governance: str,
     ) -> None:
+        """Only completed checks may advance coverage or publish a prepared result."""
+        now = time.time()
         async with sqlite_connection_async(self.db_path, profile=_PROFILE) as db:
             await db.execute(
-                "UPDATE attention_watches SET cursor_time=?,cursor_id=?,result_json=?,evidence_json=?,governance_revision=?,check_status=?,last_checked_at=?,status=CASE WHEN ? IS NOT NULL THEN 'matched' ELSE status END WHERE id=? AND user_id=? AND version=? AND status='active'",
-                (
-                    cursor_time,
-                    cursor_id,
-                    result,
-                    json.dumps(evidence),
-                    governance,
-                    check_status,
-                    time.time(),
-                    result,
-                    row["id"],
-                    row["user_id"],
-                    row["version"],
-                ),
+                """UPDATE attention_watches
+                   SET scan_after=?, has_backlog=?, result_json=?, evidence_json=?, governance_revision=?,
+                       check_status=?, last_checked_at=?, last_attempt_at=?,
+                       status=CASE WHEN ? THEN 'matched' ELSE status END
+                   WHERE id=? AND user_id=? AND version=? AND status='active'
+                     AND scan_after=? AND last_attempt_at IS ?
+                     AND COALESCE(json_extract(fields_json,'$.expires_at')>?,1)""",
+                (after, int(has_backlog and result is None), result, json.dumps(evidence), governance,
+                 "matched" if result else "waiting" if has_backlog else "no_match", now, now, int(result is not None),
+                 row["id"], row["user_id"], row["version"], row["scan_after"], row["last_attempt_at"], now),
+            )
+            await db.commit()
+
+    async def interrupt_watch_check(self, row: dict, status: str) -> None:
+        """Leave the observation position and last successful check unchanged."""
+        async with sqlite_connection_async(self.db_path, profile=_PROFILE) as db:
+            await db.execute(
+                """UPDATE attention_watches SET check_status=?, last_attempt_at=?,
+                       has_backlog=CASE WHEN ? THEN 1 ELSE has_backlog END
+                   WHERE id=? AND user_id=? AND version=? AND status='active'
+                     AND scan_after=? AND last_attempt_at IS ?""",
+                (status, time.time(), int(status == "needs_review"), row["id"], row["user_id"], row["version"],
+                 row["scan_after"], row["last_attempt_at"]),
             )
             await db.commit()
 
@@ -236,10 +270,19 @@ class PersonalWatchStoreMixin:
         if cursor.rowcount:
             await secure_compact_sqlite(self.db_path)
 
+    async def watch_parent_open(self, user_id: str, item_id: str) -> bool:
+        """A delayed notification must still have an open parent task."""
+        async with sqlite_connection_async(self.db_path) as db:
+            async with db.execute(
+                "SELECT 1 FROM personal_items WHERE user_id=? AND id=? AND status NOT IN ('completed','cancelled')",
+                (user_id, item_id),
+            ) as cursor:
+                return await cursor.fetchone() is not None
+
     async def expire_watches(self, user_id: str) -> None:
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute(
-                "UPDATE attention_watches SET status=CASE WHEN json_extract(fields_json,'$.expires_at')<=? THEN 'expired' ELSE 'stopped' END,version=version+1 WHERE user_id=? AND status IN ('active','paused') AND (json_extract(fields_json,'$.expires_at')<=? OR (json_extract(fields_json,'$.item_id') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM personal_items WHERE id=json_extract(fields_json,'$.item_id') AND user_id=attention_watches.user_id AND status NOT IN ('completed','cancelled'))))",
+                "UPDATE attention_watches SET status=CASE WHEN json_extract(fields_json,'$.expires_at')<=? THEN 'expired' ELSE 'stopped' END,version=version+1,has_backlog=0,check_status='waiting' WHERE user_id=? AND status IN ('active','paused') AND (json_extract(fields_json,'$.expires_at')<=? OR (json_extract(fields_json,'$.item_id') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM personal_items WHERE id=json_extract(fields_json,'$.item_id') AND user_id=attention_watches.user_id AND status NOT IN ('completed','cancelled'))))",
                 (time.time(), user_id, time.time()),
             )
             await db.commit()

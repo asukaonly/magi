@@ -7,6 +7,7 @@ import json
 import sqlite3
 from unittest.mock import AsyncMock
 
+import aiosqlite
 import pytest
 
 from magi.config.storage_models import StructuredStorageSettings
@@ -165,11 +166,13 @@ async def test_archive_releases_only_transferred_rows_from_a_mixed_batch(tmp_pat
         source = "source:" + "a" * 64
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("UPDATE fact_events SET source_item_id=? WHERE event_id=?", (source, ids[1]))
-        with closing(sqlite3.connect(memory.memory_db_path)) as db, db:
-            db.execute(
+        # The projection worker can hold a write transaction on this event loop.
+        async with aiosqlite.connect(memory.memory_db_path) as shared:
+            await shared.execute(
                 "INSERT INTO memory_source_event_tombstones(event_id, reason, created_at) VALUES (?, 'withdrawn', 1)",
                 (source,),
             )
+            await shared.commit()
         original = memory.l1.list_compressible_event_page
 
         async def change_after_selection(**kwargs):

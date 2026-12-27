@@ -28,3 +28,18 @@ describe('personal task response boundaries', () => {
     expect((await personalTasksApi.mutate({...command, action: 'delete'})).replayed).toBe(true);
   });
 });
+
+it('validates bounded review groups and rejects raw material or invalid navigation targets', async () => {
+  const get = vi.spyOn(api, 'get');
+  const item = {id: 'w1', title: 'Version', version: 1};
+  const valid = {my_turn: [], waiting: [], changes: [{...item, summary: 'Released'}], more: ['watches']};
+  const {signal} = new AbortController();
+  get.mockResolvedValue({success: true, message: '', data: valid});
+  await expect(personalTasksApi.review(signal)).resolves.toEqual(valid);
+  expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/review\/summary$/), {signal});
+  for (const change of [{changes: [item]}, {my_turn: [item, item, item, item]}, {waiting: [{...item, id: ''}]},
+    {more: ['unknown']}, {changes: [{...item, summary: 'Released', quote: 'Raw evidence'}]}]) {
+    get.mockResolvedValue({success: true, message: '', data: {...valid, ...change}});
+    await expect(personalTasksApi.review(signal)).rejects.toThrow();
+  }
+});

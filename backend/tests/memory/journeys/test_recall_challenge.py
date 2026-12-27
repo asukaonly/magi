@@ -22,6 +22,7 @@ from magi.awareness.source_store import SourceStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.config.local_embedding_registry import get_local_embedding_registry
 from magi.core.container import get_container
+from magi.memory.answer_support import FactLimit
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.onnx_variants import resolve_variant_name
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
@@ -116,12 +117,16 @@ def test_support_is_attributed_to_the_original_that_passed() -> None:
         {"ranks": {"h": {}}, "support": {"h": "contextual"}, "sufficient": False, "reason": "missing_field"},
         {"ranks": {}, "support": {"i": "direct"}, "sufficient": True},
         {"ranks": {}, "support": {}, "sufficient": False, "reason": None},
+        {"ranks": {"j": {}}, "support": {"j": "contextual"}, "sufficient": False,
+         "answerability": "unreviewed", "fact_limit": FactLimit.UNREVIEWED, "reason": None},
+        {"ranks": {}, "support": {}, "sufficient": False, "fact_limit": FactLimit.ATTRIBUTE, "reason": "timeout"},
     ])
     assert counts == {
-        "target_levels": {"direct": 2, "conditional": 1, "contextual": 1, "insufficient": 0,
+        "target_levels": {"direct": 2, "conditional": 1, "contextual": 2, "insufficient": 0,
                           "unassessed": 0, "missing": 2},
         "non_target_levels": {"direct": 2, "unassessed": 1},
-        "rejection_reasons": {"missing_field": 1, "unspecified": 1},
+        "unreviewed_pages": 1, "fact_limits": {FactLimit.ATTRIBUTE.value: 1, FactLimit.UNREVIEWED.value: 1},
+        "coverage_reasons": {"missing_field": 1, "timeout": 1},
         "sufficient_no_target_visible": 1, "sufficient_only_non_target_direct": 1,
         "sufficient_all_targets_direct": 1, "controls_sufficient": 1,
     }
@@ -184,7 +189,9 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                     assert_source(finding, source, key, ref, text)
                     found.append(key)
                 assert len(found) <= _LIMIT
-                assert recall["answerability"] in {"sufficient", "partial", "insufficient"}
+                assert recall["answerability"] in {"sufficient", "partial", "insufficient", "unreviewed"}
+                if recall["answerability"] == "unreviewed":
+                    assert found and recall["fact_limit"] == FactLimit.UNREVIEWED
                 ranks = {
                     key: {**probe.ranks(ids[key]), "tool": found.index(key) + 1 if key in found else None}
                     for key in gold
@@ -193,6 +200,7 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                     "id": qid, "group": group, "language": "en" if question[0].isascii() else "zh",
                     "ranks": ranks, "counts": probe.counts(), "found": found,
                     "support": {key: probe.support(ids[key]) for key in found},
+                    "answerability": recall["answerability"], "fact_limit": recall.get("fact_limit"),
                     "reason": recall.get("coverage", {}).get("reason"),
                     "sufficient": recall["answerability"] == "sufficient", "elapsed_ms": round(elapsed, 2),
                 })

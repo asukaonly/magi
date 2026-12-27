@@ -93,6 +93,16 @@ An undated occurrence is blocked when any time barrier exists. A correction
 allows a historical reading only for that reference, never a current use of
 the same evidence. Live plugin results still receive individual checks.
 
+A lookup also binds the returned evidence to the active use context. Nested
+and parallel reads contribute to the same in-memory dependency set. Subsequent
+provider calls, tool dispatch after validation, and final release check the
+original time, version and event identities again. A live source must still
+be enabled and bound to the same connection, including a successful empty
+search. This check never re-queries the provider. Derived results without
+complete page-level lineage depend on the wider withdrawal and correction
+revision, so an unrelated change may require a fresh lookup for such a page.
+Authorization applies at dispatch and cannot retract a request already sent.
+
 Chat deletion enters this workflow through the Python runtime even in the
 desktop build. A session delete first proves that the active session belongs to
 the requesting user; an unknown session or wrong owner creates no barrier. A

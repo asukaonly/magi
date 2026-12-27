@@ -15,7 +15,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@/components/memory/evidence/MemoryEvidenceButton', () => ({ MemoryEvidenceButton: () => <button>Evidence</button> }));
 const watch: AttentionWatch = { id: 'w1', title: 'Version release', condition: 'Tell me when version 2 ships', sources: ['chat'],
   expires_at: null, item_id: null, version: 1, status: 'active', created_at: 1, updated_at: 1,
-  last_checked_at: null, check_status: 'waiting', result: null };
+  last_checked_at: null, has_backlog: false, check_status: 'waiting', result: null };
 beforeEach(() => vi.restoreAllMocks());
 function show(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -77,7 +77,7 @@ it('withdraws the result badge and discussion action when supporting evidence ch
   await screen.findByText('attentionWatches.statuses.withdrawn');
   expect(screen.queryByText('attentionWatches.statuses.matched')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'attentionWatches.discuss' })).not.toBeInTheDocument();
-  expect(screen.getByText('attentionWatches.checks.invalidated')).toBeInTheDocument();
+  expect(screen.getByText('attentionWatches.checks.withdrawn')).toBeInTheDocument();
 });
 
 it('lets the user replace a source that no longer has authorized material', async () => {
@@ -241,4 +241,14 @@ it('locks a pending save, preserves failed edits and clears them on content rese
   expect(input).not.toBeInTheDocument();
   expect(screen.queryByText(watch.title)).not.toBeInTheDocument();
   await screen.findByText('attentionWatches.empty');
+});
+
+it.each([
+  ['no_match', 'backlog'], ['checking', 'checking'], ['deferred', 'deferred'],
+  ['source_unavailable', 'source_unavailable'], ['needs_review', 'needs_review'], ['invalidated', 'invalidated'],
+] as const)('shows incomplete watch coverage for %s', async (state, notice) => {
+  const item = { ...watch, has_backlog: true, check_status: state };
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [item], sources: ['chat'], next_offset: null });
+  show();
+  expect(await screen.findByText(`attentionWatches.checks.${notice}`)).toBeInTheDocument();
 });

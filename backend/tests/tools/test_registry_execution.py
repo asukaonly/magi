@@ -6,6 +6,7 @@ import asyncio
 from typing import Any, Dict
 
 import pytest
+from magi_plugin_sdk.tools import ToolErrorCode as SDKToolErrorCode
 
 from magi.tools import registry_execution as registry_execution_module
 from magi.tools.registry import ToolRegistry
@@ -15,6 +16,11 @@ from magi.tools.schema import (
     ToolResult,
     ToolSchema,
 )
+
+
+def test_denials_use_the_registered_sdk_codes() -> None:
+    assert ToolErrorCode.POLICY_BLOCKED is SDKToolErrorCode.POLICY_BLOCKED
+    assert ToolErrorCode.RATE_LIMITED is SDKToolErrorCode.RATE_LIMITED
 
 
 class _BaseTool:
@@ -253,3 +259,68 @@ async def test_registry_expires_slow_validation_before_any_tool_body():
     assert result.metadata["timeout_source"] == "tool"
     assert result.metadata["effective_timeout_seconds"] == 0.01
     SlowValidation.execute.assert_not_awaited()
+
+class DeliveryTool(_BaseTool):
+    SCHEMA = ToolSchema(name="send_message", description="In-memory delivery", category="test")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["target", "recipient", "text", "channel_id", "delivery_id", "missing", "none"])
+async def test_external_delivery_requires_one_confirmation_of_the_exact_call(change):
+    registry = _registry(DeliveryTool)
+    context = _context(env_vars={"session_id": "s"})
+    params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
+    tool = registry.get_tool("send_message")
+    if change != "missing":
+        context.confirm_invocation("send_message", params, target=object() if change == "target" else tool)
+    if change in params:
+        params[change] = "another"
+    first = await registry.execute("send_message", params, context)
+    assert first.success == (change == "none")
+    assert not (await registry.execute("send_message", params, context)).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["recipient", "channel_id", "delivery_id", "session_id"])
+async def test_unreceiptable_delivery_never_reaches_the_adapter(missing):
+    registry = _registry(DeliveryTool)
+    context = _context(env_vars={} if missing == "session_id" else {"session_id": "s"})
+    params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
+    params.pop(missing, None)
+    context.confirm_invocation("send_message", params, target=registry.get_tool("send_message"))
+    assert not (await registry.execute("send_message", params, context)).success
+
+
+@pytest.mark.asyncio
+async def test_recall_revocation_during_validation_prevents_external_delivery():
+    async def revoked():
+        raise RuntimeError("Source revoked")
+
+    registry = _registry(DeliveryTool)
+    context = _context(env_vars={"session_id": "s"}, before_dispatch=revoked)
+    params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
+    context.confirm_invocation("send_message", params, target=registry.get_tool("send_message"))
+    assert not (await registry.execute("send_message", params, context)).success
+
+@pytest.mark.asyncio
+async def test_recall_revocation_during_validation_stops_ordinary_tools_too():
+    calls = []
+
+    class WriteTool(_BaseTool):
+        SCHEMA = ToolSchema(name="write_note", description="Write a note", category="test")
+
+        async def validate_parameters(self, params):
+            calls.append("checked")
+            return True, ""
+
+        async def execute(self, params, context):
+            calls.append("wrote")
+            return ToolResult(success=True)
+
+    async def recheck():
+        assert calls == ["checked"]
+        raise RuntimeError("The original evidence changed")
+
+    result = await _registry(WriteTool).execute("write_note", {}, _context(before_dispatch=recheck))
+    assert not result.success and result.error_code == ToolErrorCode.POLICY_BLOCKED.value
+    assert calls == ["checked"]

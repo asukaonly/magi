@@ -73,7 +73,13 @@ Memory observations are optional explicit durable evidence from the user's own w
 - profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence.
   Only preference_profile, routine_profile and state_profile. Omit identity, sensitive
   facts and communication instructions (including names and reply style).
-- task_preference arguments: task_category, preference, polarity, evidence_text, confidence
+- task_preference records a clear default for a recurring task or the explicit withdrawal of such a default.
+  Skip temporary exceptions, reported speech, examples, prior successes, permissions and requests not to remember.
+  Use these arguments: task_scope (short task name), dimension (only the name of the aspect explicitly
+  named by the user, such as language or template, or "" if no aspect is named), operation ("set" for both
+  positive and negative instructions, "withdraw" for explicit removal), evidence_text (entire user message),
+  confidence. Copy task_scope, dimension and evidence_text verbatim in the user's original language.
+  Never invent or translate an aspect. A change of value does not change the aspect. Omit the attribute value.
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
   evidence_text, confidence
@@ -307,7 +313,7 @@ def parse_interaction_batch(
             observations.append(
                 InteractionObservation(
                     kind=kind,
-                    arguments=_compact_observation_args(arguments),
+                    arguments=_compact_observation_args(arguments, task_rule=kind == "task_preference"),
                 )
             )
         observations = select_turn_observations(

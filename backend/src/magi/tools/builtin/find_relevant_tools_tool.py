@@ -153,7 +153,6 @@ class FindRelevantToolsTool(Tool):
         raw_tool_count = len(tool_recommendations)
         tool_recommendations = await self._rerank_tool_recommendations(
             recommendations=tool_recommendations,
-            query=request.query,
             context=context,
         )
         skill_recommendations = self._recommendations_by_type(
@@ -208,7 +207,6 @@ class FindRelevantToolsTool(Tool):
         self,
         *,
         recommendations: list[dict[str, Any]],
-        query: str,
         context: ToolExecutionContext,
     ) -> list[dict[str, Any]]:
         if not recommendations:
@@ -226,9 +224,7 @@ class FindRelevantToolsTool(Tool):
             return recommendations
 
         try:
-            advisory_rows = await memory.get_tool_advisory(
-                tool_names=tool_names, task_context=query
-            )
+            advisory_rows = await memory.get_tool_advisory(tool_names=tool_names)
         except Exception as exc:
             logger.debug("Failed to fetch L4 tool advisory for discovery: %s", exc)
             return recommendations

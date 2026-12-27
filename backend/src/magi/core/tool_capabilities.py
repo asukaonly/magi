@@ -5,6 +5,7 @@ the bounded value contracts in magi_plugin_sdk.capabilities instead.
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, runtime_checkable
 
@@ -96,7 +97,7 @@ class MemoryQueryPort(Protocol):
         canonical_names: Any = None,
     ) -> Any: ...
     def make_conversation_turn(self, **kwargs: Any) -> Any: ...
-    async def get_tool_advisory(self, *, tool_names: list[str], task_context: str) -> list[dict[str, Any]]:
+    async def get_tool_advisory(self, *, tool_names: list[str]) -> list[dict[str, Any]]:
         """Return advisory data without exposing a writable memory store."""
         ...
 
@@ -239,6 +240,16 @@ class InteractionPort(Protocol):
     ) -> "AskOutcome": ...
 
 
+@dataclass(frozen=True, slots=True)
+class PrivateToolCaller:
+    """A live, owner-only grant. Keep the registration callback inside the host."""
+
+    user_id: str
+    may_read_watch_evidence: bool
+    offered_sources: dict[str, str]
+    protect: Callable[[Callable[[], Awaitable[None]]], None]
+
+
 @dataclass(slots=True)
 class ToolCapabilities:
     """Bundle of host capability ports injected into tool execution.
@@ -253,6 +264,7 @@ class ToolCapabilities:
     background: Optional[BackgroundPort] = None
     chat: Optional[ChatPort] = None
     memory_query: Optional[MemoryQueryPort] = None
+    private_caller: Callable[[str], PrivateToolCaller] | None = None
     personal_retrieval: Optional[PersonalRetrievalPort] = None
     image_gen: Optional[ImageGenPort] = None
     interaction: Optional[InteractionPort] = None

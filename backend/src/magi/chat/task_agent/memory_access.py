@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from hashlib import sha256
@@ -11,11 +12,13 @@ from typing import TYPE_CHECKING
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.core.memory_lookup_policy import restricts_to_chat
+from magi.core.record_selection import RecordAccess, SourceResolver
 from magi.delivery.routing import build_delivery_plan
 from magi.memory.use_context import ChatReceipt, OWNER_PRIVATE, UseContext, bind_use
 
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .record_lookup import asks_personal_fact, explicit_record_query
+from .record_lookup import asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
 
 
 if TYPE_CHECKING:
@@ -39,7 +42,7 @@ async def run_memory_scope(
 
 async def turn_memory_use(
     context: ChatRuntimeContext, dispatcher: ChatDeliveryDispatchPort | None,
-    *, chat_receipt: ChatReceipt | None = None,
+    *, chat_receipt: ChatReceipt | None = None, resolve_source: SourceResolver | None = None,
 ) -> UseContext:
     """Resolve inherited destinations once. Unverified recipients get no private recall."""
     owner = context.user_id
@@ -91,6 +94,18 @@ async def turn_memory_use(
         return denied
 
     source = payload.source if payload else None
+    message = payload.content if payload else None
+    if payload and refuses_read(payload):
+        return denied
+    selection = payload.record_selection if payload else None
+    chat_only = restricts_to_chat(message or "") or bool(payload and not selection and requires_prior_statement(payload))
+    if selection and (
+        not payload or external or payload.source != "api" or plan != native or not payload.turn_id
+        or payload.content != context.latest_user_message
+    ):
+        return denied
+    resolver = None if chat_only else resolve_source
+    records = await asyncio.to_thread(RecordAccess.resolve, selection, resolver) if selection else None
     turn_id = payload.turn_id if payload else None
     destinations = tuple(payload.delivery_targets or ()) if payload else ()
 
@@ -115,8 +130,10 @@ async def turn_memory_use(
             and getattr(context.active_run, "trigger", None) == trigger
             and (not payload or (context.latest_payload is payload and payload.user_id == owner
                                  and payload.session_id == plan.session_id and payload.ingress == ingress
-                                 and payload.source == source and payload.turn_id == turn_id
+                                 and payload.source == source and payload.turn_id == turn_id and payload.content == message
                                  and tuple(payload.delivery_targets or ()) == destinations))
+            and (not payload or payload.record_selection == selection)
+            and (not records or await asyncio.to_thread(RecordAccess.resolve, records.selection, resolver) == records)
             and await resolve_bindings() == bindings
         )
 
@@ -130,7 +147,8 @@ async def turn_memory_use(
         owner_id=owner, sender_ref=owner, persona_id=persona, purpose="chat",
         visibility_scope=OWNER_PRIVATE, audience=audience,
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
-            explicit_record_query(payload) or asks_personal_fact(payload)
+            records or explicit_record_query(payload) or asks_personal_fact(payload)
         )),
+        chat_only=chat_only, records=records,
         verify_delivery=verify, chat_receipt=chat_receipt,
     )

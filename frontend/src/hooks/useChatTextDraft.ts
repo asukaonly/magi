@@ -61,7 +61,7 @@ export function useChatTextDraft(sessionId: string | null) {
   }, [owner]);
   const setText = useCallback((text: string) => update(text), [update]);
   const clear = useCallback(() => update('', true), [update]);
-  return { text: state.text, revision: state.revision, editRevision: state.editRevision,
+  return { owner, text: state.text, revision: state.revision, editRevision: state.editRevision,
     saveState: state.saveState,
     clearFailed: state.saveState !== 'saved' && state.text === '' && state.editRevision > 0,
     setText, clear };

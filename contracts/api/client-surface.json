@@ -1232,6 +1232,11 @@
       "surface": "product"
     },
     {
+      "method": "GET",
+      "path": "/api/personal-tasks/review/summary",
+      "surface": "product"
+    },
+    {
       "method": "POST",
       "path": "/api/personal-tasks/watch-mutations",
       "surface": "product"

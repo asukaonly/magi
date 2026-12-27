@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from ...config.memory_models import MemoryL4Settings
 from ...config.models import EmbeddingBackend
 from ...core.sqlite import sqlite_connection_async
 
@@ -82,6 +83,13 @@ class L4ProceduralLifecycleMixin:
         except Exception as exc:
             logger.debug("Failed to resolve current memory config: %s", exc)
             return None
+
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        """An unavailable configured policy never grants permission to learn."""
+        if self._memory_config_getter is None:
+            return MemoryL4Settings()
+        config = self._current_memory_config()
+        return config.l4 if config is not None else None
 
     def _vectors_enabled(self) -> bool:
         if self._embedding_service is None:

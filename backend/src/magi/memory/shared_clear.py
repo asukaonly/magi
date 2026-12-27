@@ -40,6 +40,7 @@ _L4_USER_TABLES = (
     "l4_execution_traces",
     "l4_skills_fts",
     "procedural_skills",
+    "l4_task_defaults",
 )
 
 _SHARED_AUXILIARY_USER_TABLES = (

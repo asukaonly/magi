@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from .tool_context_common import coalesce_text, truncate_text
@@ -233,9 +232,8 @@ def compact_procedures(items: Any, *, max_items: int, max_text_chars: int) -> li
     for item in items[:max_items]:
         if not isinstance(item, dict):
             continue
-        strategy_hint = extract_procedure_hint(item.get("optimized_prompt"))
         preview, truncated = truncate_text(
-            strategy_hint or item.get("description") or item.get("summary"),
+            item.get("description") or item.get("summary"),
             max_text_chars=max_text_chars,
         )
         entry: dict[str, Any] = {
@@ -254,26 +252,6 @@ def compact_procedures(items: Any, *, max_items: int, max_text_chars: int) -> li
     return compact
 
 
-def extract_procedure_hint(optimized_prompt: Any) -> str | None:
-    """Try to pull a strategy hint from the optimized_prompt field."""
-    if not optimized_prompt:
-        return None
-    text = str(optimized_prompt).strip()
-    try:
-        data = json.loads(text)
-        if isinstance(data, dict):
-            approach = str(data.get("recommended_approach") or "").strip()
-            if approach:
-                return approach
-            cases = data.get("best_use_cases") or []
-            if cases:
-                return str(cases[0]).strip()
-            return None
-    except (json.JSONDecodeError, TypeError):
-        pass
-    return None
-
-
 __all__ = [
     "compact_assertions",
     "compact_entity_cards",
@@ -285,5 +263,4 @@ __all__ = [
     "compact_relationships",
     "compact_timeline_summary",
     "compact_workbench_items",
-    "extract_procedure_hint",
 ]

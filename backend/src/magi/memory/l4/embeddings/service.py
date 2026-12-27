@@ -6,7 +6,7 @@ from magi.memory.embedding.sqlite_visibility import sqlite_entity_visibility
 
 import asyncio
 import logging
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List
 
 import aiosqlite
 
@@ -20,7 +20,7 @@ from ...embedding.embedding_service import MemoryEmbeddingService
 from ...embedding.ports import VectorIndex
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import ranked_semantic_skills
-from ..source_event_governance import active_skill_predicate
+from ..source_event_governance import workflow_predicate
 from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import (
     EMBEDDING_STATUS_READY,
@@ -44,7 +44,7 @@ class L4SkillEmbeddingMixin:
 
     db_path: str
     _embedding_service: MemoryEmbeddingService | None
-    _embedding_queue: asyncio.Queue[dict[str, Any] | None] | None
+    _embedding_queue: asyncio.Queue[str | None] | None
     _embedding_worker: asyncio.Task[None] | None
     _embedding_active_count: int
     _vector_index: VectorIndex | None
@@ -66,7 +66,7 @@ class L4SkillEmbeddingMixin:
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM procedural_skills AS skills "
-                f"WHERE skills.embedding_status='pending' AND {active_skill_predicate('skills')}",
+                f"WHERE skills.embedding_status='pending' AND {workflow_predicate()}",
             )
             row = await cursor.fetchone()
         return int(row[0])
@@ -102,11 +102,10 @@ class L4SkillEmbeddingMixin:
                     db.row_factory = aiosqlite.Row
                     async with db.execute(
                         f"""
-                        SELECT rowid AS rebuild_rowid, skill_id, skill_name,
-                            skill_category, optimized_prompt
+                        SELECT rowid AS rebuild_rowid, skill_id
                         FROM procedural_skills AS skills
                         WHERE rowid > ? AND rowid <= ?
-                          AND {active_skill_predicate("skills")}
+                          AND {workflow_predicate("skills")}
                         ORDER BY rowid ASC
                         LIMIT ?
                         """,
@@ -117,12 +116,7 @@ class L4SkillEmbeddingMixin:
                     break
                 last_rowid = int(rows[-1]["rebuild_rowid"])
                 for row in rows:
-                    await self._maybe_upsert_skill_embedding(
-                        skill_id=str(row["skill_id"]),
-                        skill_name=str(row["skill_name"]),
-                        skill_category=str(row["skill_category"]),
-                        optimized_prompt=row["optimized_prompt"],
-                    )
+                    await self._maybe_upsert_skill_embedding(skill_id=str(row["skill_id"]))
                 processed += len(rows)
                 if progress_callback is not None:
                     await progress_callback(processed)
@@ -132,7 +126,7 @@ class L4SkillEmbeddingMixin:
                     FROM {SKILL_CHUNKS_TABLE} AS chunks
                     JOIN procedural_skills AS skills
                       ON skills.skill_id = chunks.skill_id
-                    WHERE {active_skill_predicate("skills")}
+                    WHERE {workflow_predicate("skills")}
                 """),
                 mutation_guard_factory=self.embedding_mutation_guard,
             )
@@ -162,16 +156,10 @@ class L4SkillEmbeddingMixin:
         self,
         *,
         skill_id: str,
-        skill_name: str,
-        skill_category: str,
-        optimized_prompt: Optional[str],
     ) -> None:
         if not self._vectors_enabled():
             return
-        snapshot = await self._skill_embedding_snapshot(
-            skill_id=skill_id,
-            display_skill_name=skill_name,
-        )
+        snapshot = await self._skill_embedding_snapshot(skill_id=skill_id)
         if snapshot is None:
             return
         pipeline = build_embedding_pipeline(
@@ -181,9 +169,8 @@ class L4SkillEmbeddingMixin:
         if pipeline is None:
             return
         text = build_skill_embedding_text(
-            skill_name=str(snapshot["display_skill_name"]),
+            skill_name=str(snapshot["skill_name"]),
             skill_category=str(snapshot["skill_category"]),
-            optimized_prompt=snapshot.get("optimized_prompt"),
         )
         prepared_results = await pipeline.prepare_items(
             [
@@ -195,7 +182,7 @@ class L4SkillEmbeddingMixin:
                     ),
                     metadata={
                         "skill_id": skill_id,
-                        "skill_name": str(snapshot["display_skill_name"]),
+                        "skill_name": str(snapshot["skill_name"]),
                         "skill_category": str(snapshot["skill_category"]),
                     },
                     payload=snapshot,
@@ -240,9 +227,9 @@ class L4SkillEmbeddingMixin:
                 UPDATE procedural_skills
                 SET embedding_status = 'skipped', embedding_profile_id = NULL,
                     embedding_chunk_count = 0, last_embedded_at = NULL
-                WHERE skill_id = ? AND strategy_revision = ? AND updated_at = ?
+                WHERE skill_id = ? AND updated_at = ?
                 """,
-                (skill_id, snapshot["strategy_revision"], snapshot["updated_at"]),
+                (skill_id, snapshot["updated_at"]),
             )
             if changed.rowcount != 1:
                 await db.rollback()
@@ -261,17 +248,16 @@ class L4SkillEmbeddingMixin:
         self,
         *,
         skill_id: str,
-        display_skill_name: str,
     ) -> dict[str, Any] | None:
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
                 SELECT skills.skill_id, skills.skill_name, skills.skill_category, skills.total_attempts,
-                       skills.optimized_prompt, skills.updated_at, skills.strategy_revision
+                       skills.updated_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate("skills")}
                 """,
                 (skill_id,),
             ) as cursor:
@@ -285,12 +271,9 @@ class L4SkillEmbeddingMixin:
         return {
             "source_event_ids": links if len(links) >= int(row["total_attempts"]) else (),
             "skill_id": str(row["skill_id"]),
-            "stored_skill_name": str(row["skill_name"]),
-            "display_skill_name": str(display_skill_name),
+            "skill_name": str(row["skill_name"]),
             "skill_category": str(row["skill_category"]),
-            "optimized_prompt": row["optimized_prompt"],
             "updated_at": float(row["updated_at"]),
-            "strategy_revision": int(row["strategy_revision"]),
         }
 
     async def _skill_embedding_snapshot_is_current(
@@ -302,10 +285,10 @@ class L4SkillEmbeddingMixin:
             async with db.execute(
                 f"""
                 SELECT skills.skill_name, skills.skill_category,
-                       skills.optimized_prompt, skills.updated_at, skills.strategy_revision
+                       skills.updated_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate("skills")}
                 """,
                 (str(snapshot["skill_id"]),),
             ) as cursor:
@@ -328,10 +311,10 @@ class L4SkillEmbeddingMixin:
                 async with db.execute(
                     f"""
                     SELECT skills.skill_name, skills.skill_category,
-                           skills.optimized_prompt, skills.updated_at, skills.strategy_revision
+                           skills.updated_at
                     FROM procedural_skills AS skills
                     WHERE skills.skill_id = ?
-                      AND {active_skill_predicate("skills")}
+                      AND {workflow_predicate("skills")}
                     """,
                     (result.parent_id,),
                 ) as cursor:
@@ -423,7 +406,7 @@ class L4SkillEmbeddingMixin:
                 SELECT skills.*
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(skill_ids),
             ) as cursor:
@@ -439,28 +422,13 @@ class L4SkillEmbeddingMixin:
         self,
         *,
         skill_id: str,
-        skill_name: str,
-        skill_category: str,
-        optimized_prompt: Optional[str],
     ) -> None:
         if not self._vectors_enabled():
             return
         if self._embedding_queue is not None and self._async_embeddings_enabled():
-            await self._embedding_queue.put(
-                {
-                    "skill_id": skill_id,
-                    "skill_name": skill_name,
-                    "skill_category": skill_category,
-                    "optimized_prompt": optimized_prompt,
-                }
-            )
+            await self._embedding_queue.put(skill_id)
             return
-        await self._maybe_upsert_skill_embedding(
-            skill_id=skill_id,
-            skill_name=skill_name,
-            skill_category=skill_category,
-            optimized_prompt=optimized_prompt,
-        )
+        await self._maybe_upsert_skill_embedding(skill_id=skill_id)
 
     async def _run_embedding_worker(self) -> None:
         if self._embedding_queue is None:
@@ -472,12 +440,7 @@ class L4SkillEmbeddingMixin:
                 break
             self._embedding_active_count += 1
             try:
-                await self._maybe_upsert_skill_embedding(
-                    skill_id=str(item["skill_id"]),
-                    skill_name=str(item["skill_name"]),
-                    skill_category=str(item["skill_category"]),
-                    optimized_prompt=item.get("optimized_prompt"),
-                )
+                await self._maybe_upsert_skill_embedding(skill_id=item)
             finally:
                 self._embedding_active_count = max(0, self._embedding_active_count - 1)
                 self._embedding_queue.task_done()
@@ -493,8 +456,7 @@ def _skill_embedding_parent_is_current(
     if current is None:
         return False
     return (
-        str(current["skill_name"]) == str(snapshot["stored_skill_name"])
+        str(current["skill_name"]) == snapshot["skill_name"]
+        and float(current["updated_at"]) == snapshot["updated_at"]
         and str(current["skill_category"]) == str(snapshot["skill_category"])
-        and current["optimized_prompt"] == snapshot.get("optimized_prompt")
-        and int(current["strategy_revision"]) == int(snapshot["strategy_revision"])
     )

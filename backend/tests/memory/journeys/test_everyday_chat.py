@@ -32,6 +32,7 @@ from magi.i18n import get_effective_language, language_context
 from magi.personality.loader import PersonalityConfig
 from magi.memory.event_translation import translate
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+from magi.memory.tool_context_historical import compact_historical_recall
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolExecutionContext
@@ -177,6 +178,12 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
             f["memory_ref"] in expected and expected[f["memory_ref"]] in f["statement"]
             for f in retry.data["recall"]["findings"]
         )
+    if session == "same-nickname":
+        assert recall["status"] == "ambiguous" and recall["insufficient_evidence"]
+        assert recall["coverage"]["reason"] == "ambiguous_person_reference"
+        page = compact_historical_recall(recall, max_items=5, max_text_chars=512)
+        assert "clarify" in page and "identity_uncertain" in page
+        assert all(term not in page for term in names)
     if session == "withdrawn-after-restart":
         assert recall["insufficient_evidence"]
     if adapter and os.environ.get("MAGI_EVERYDAY_ANSWER_MODE") == "agent":

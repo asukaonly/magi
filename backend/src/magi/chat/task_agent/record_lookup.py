@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from magi.agent.task_agents.common import UserMessagePayload
+from magi.core.memory_lookup_policy import declines_record_lookup, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 # Match the command at the start only. The rest of the user's question, including
@@ -44,6 +45,26 @@ _OTHER_TASK = re.compile(
 )
 _COMMAND_EDIT = re.compile(r"改成|\bdraft\b", re.I)
 _TRIM = " \t,:：，。.!！?？"
+
+
+def has_turn_record_scope(payload: UserMessagePayload) -> bool:
+    """An owner-selected source set or chat-only instruction belongs to one root."""
+    return payload.record_selection is not None or restricts_to_chat(payload.content) or requires_prior_statement(payload)
+
+
+def refuses_read(payload: UserMessagePayload) -> bool:
+    """Apply the same owner refusal before resolving a connection and selecting tools."""
+    return declines_record_lookup(payload.content, selected=payload.record_selection is not None)
+
+
+def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> bool:
+    """Only plain text can join a run. A refusal must still reach the active read."""
+    if any((
+        payload.attachments, payload.reply_to_message_id, payload.reply_feedback_scope, payload.recall_feedback,
+        payload.first_context, payload.skill_invocation, payload.reasoning_preference, has_turn_record_scope(payload),
+    )):
+        return False
+    return not scoped_run or declines_record_lookup(payload.content)
 
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:
@@ -89,13 +110,14 @@ _PERSONAL = re.compile(
     r"records?|schedule|booking|appointment|commit|change|playlist|history|journal)\b"
     r"|\b(?:was|were) (?:my|our)\b", re.I,
 )
+_PRIVATE_CREDENTIAL = re.compile(r"密码|验证码|密钥|口令|\b(?:password|passcode|secret)\b", re.I)
 _EXCLUDE = re.compile(
     r"""[「『“‘"]|^'|[。！？!?].+|\.\s+\w|如果|假设|假如|应该|合适|适合|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
     r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|注意什么|有何|"
     r"帮我(?:做|订|约|安排)|这句话|语法|词义|解释|推荐(?:几|一|个|些|一下|给我)|只(?:查|看|问|要|用)?待办|"
-    r"帮我改|请改|密码|验证码|密钥|口令|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
+    r"帮我改|请改|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
     r"\b(?:if|imagine|suppose|hypothetical|should|would|usually|generally|advice|recommend|"
-    r"why|explain|example|grammar|meaning|password|passcode|secret|crisis|emergency|"
+    r"why|explain|example|grammar|meaning|crisis|emergency|"
     r"remind me|you just|who said|please (?:book|schedule|send)|how (?:do|can|could|should) i|only use|"
     r"only (?:my )?(?:to-dos?|tasks?)|(?:to-dos?|tasks?) only)\b", re.I,
 )
@@ -121,7 +143,7 @@ def _standalone_question(payload: UserMessagePayload, text: str) -> bool:
         and payload.run_disposition == "message"
         and len(text) <= 320
         and not _OTHER_TASK.search(text)
-        and not _EXCLUDE.search(text)
+        and not _EXCLUDE.search(text) and not _PRIVATE_CREDENTIAL.search(text)
     )
 
 
@@ -131,6 +153,26 @@ def asks_personal_fact(payload: UserMessagePayload) -> bool:
     return _standalone_question(payload, text) and bool(
         (_DETAIL.search(text) and _PERSONAL.search(text))
         or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
+    )
+
+
+# A requested input from an earlier exchange can be needed for a task even
+# when the message contains no question. This never grants external access.
+_PRIOR_STATEMENT = re.compile(
+    r"^(?:请你?|麻烦你?)?(?:按(?:照)?|根据|基于|用|参考)我(?:上次|之前|以前|先前|那次)"
+    r"(?:跟你|向你|给你)?(?:说|写|发|提供|提到|告诉你)(?:过)?的"
+    r"|^(?:please )?(?:use|using|based on|with|according to) (?:what|the [^.!?\n]{1,60}) "
+    r"I (?:told you|gave you|sent you|wrote|said|shared) (?:earlier|last time|before|previously)\b",
+    re.I,
+)
+
+
+def requires_prior_statement(payload: UserMessagePayload) -> bool:
+    """Read an explicit dependency on the speaker's prior words within native chat."""
+    text = payload.content.strip()
+    return bool(
+        _standalone_owner(payload) and payload.run_disposition == "message"
+        and _PRIOR_STATEMENT.match(text) and not _PRIVATE_CREDENTIAL.search(text)
     )
 
 

@@ -152,6 +152,11 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     reported_incident: bool = False
     allow_memory_lookup: bool = True
 
+    @property
+    def requires_memory_evidence(self) -> bool:
+        """Whether an explicit lookup or a personal fact must ground the response."""
+        return self.required_memory_query is not None or self.verify_personal_fact
+
 
 @dataclass(slots=True)
 class ChatExecutionRequest(ExecutionRequest):

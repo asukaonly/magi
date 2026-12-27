@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from magi.core.record_selection import SourceResolver
 from magi.core.logger import get_logger
 from magi.llm.streaming_events import LLMStreamEvent
 from magi.skills.allowed_tools_rules import parse_allowed_tools
@@ -61,6 +62,7 @@ class ChatExecutionCoordinator:
         delivery_dispatcher: ChatDeliveryDispatchPort | None = None,
         conversation_log: Any | None = None,
         chat_receipt: ChatReceipt | None = None,
+        resolve_source: SourceResolver | None = None,
         attachment_resolver: AttachmentResolverPort | None = None,
     ) -> None:
         self._fact_classifier = fact_classifier
@@ -76,12 +78,15 @@ class ChatExecutionCoordinator:
         # of visible messages so later retracts can propagate to dependents.
         self._conversation_log = conversation_log
         self._chat_receipt = chat_receipt
+        self._resolve_source = resolve_source
         self._turn_admission_service = ChatTurnAdmissionService()
         self._capability_resolver = CapabilityResolver(tool_registry)
 
     async def memory_use(self, context: ChatRuntimeContext) -> UseContext:
         """Resolve the host-owned authority for the complete model-facing run."""
-        return await turn_memory_use(context, self._delivery_dispatcher, chat_receipt=self._chat_receipt)
+        return await turn_memory_use(
+            context, self._delivery_dispatcher, chat_receipt=self._chat_receipt, resolve_source=self._resolve_source,
+        )
 
     async def admit_context(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
         admission = self._turn_admission_service.resolve(context)

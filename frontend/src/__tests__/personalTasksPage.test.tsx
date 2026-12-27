@@ -8,10 +8,10 @@ import { PersonalTasksPage } from '@/pages/tasks-pages/PersonalTasksPage';
 import { PersonalTaskEditor } from '@/pages/tasks-pages/components/PersonalTaskEditor';
 import { personalItem, personalDetail } from './fixtures/personalTasks';
 
-const mocks = vi.hoisted(() => ({list: vi.fn(), get: vi.fn(), mutate: vi.fn(), create: vi.fn(), session: vi.fn(), send: vi.fn(), navigate: vi.fn(), error: vi.fn(), warning: vi.fn(), t: (key: string, values?: {title?: string}) =>
+const mocks = vi.hoisted(() => ({list: vi.fn(), review: vi.fn(), get: vi.fn(), mutate: vi.fn(), create: vi.fn(), session: vi.fn(), send: vi.fn(), navigate: vi.fn(), error: vi.fn(), warning: vi.fn(), t: (key: string, values?: {title?: string}) =>
   (key === 'personalTasks.completeItem' || key === 'personalTasks.reopenItem') ? key + ' ' + values?.title : key}));
 vi.mock('react-i18next', () => ({useTranslation: () => ({t: mocks.t, i18n: {language: 'en'}})}));
-vi.mock('@/api/modules/personalTasks', async (original) => ({...await original<object>(), personalTasksApi: {list: mocks.list, get: mocks.get, mutate: mocks.mutate}}));
+vi.mock('@/api/modules/personalTasks', async (original) => ({...await original<object>(), personalTasksApi: {list: mocks.list, review: mocks.review, get: mocks.get, mutate: mocks.mutate}}));
 vi.mock('@/api/modules/messages', () => ({messagesApi: {createNewSession: mocks.create, getSession: mocks.session, sendMessage: mocks.send}}));
 vi.mock('@/hooks/useAppNavigate', () => ({useAppNavigate: () => mocks.navigate}));
 vi.mock('@/runtime/config', async (original) => ({...await original<object>(), getRuntimeGeneration: () => 1}));
@@ -24,6 +24,7 @@ const page = (items = [personalItem()]) => ({items, total: items.length, next_of
 const renderPage = (selected = true) => render(<MemoryRouter initialEntries={[selected ? '/tasks/personal?item=item-one' : '/tasks/personal']}><PersonalTasksPage /></MemoryRouter>);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.review.mockResolvedValue({my_turn: [], waiting: [], changes: [], more: []});
   mocks.list.mockImplementation(async ({view}: {view: string}) => view === 'projects' ? page([]) : page());
   mocks.get.mockResolvedValue(personalDetail());
   mocks.mutate.mockResolvedValue({item: personalItem({version: 2}), deleted_ids: [], replayed: false, reminders_pending: false});
@@ -434,4 +435,40 @@ it('supports keyboard task type changes and preserves fields while switching bac
   await user.keyboard('{Escape}');
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(mocks.mutate).not.toHaveBeenCalled();
+});
+
+it('loads the review only on demand and opens original items and confirmed watches', async () => {
+  const user = userEvent.setup();
+  mocks.review.mockResolvedValue({
+    my_turn: [{id: 'item-one', version: 1, title: 'Reserve table'}],
+    waiting: [{id: 'item-two', version: 2, title: 'Waiting for reply'}],
+    changes: [{id: 'release/3', version: 3, title: 'Launch', summary: 'Version 3 is available'}],
+    more: ['next'],
+  });
+  renderPage(false);
+  expect(mocks.review).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('button', {name: 'personalTasks.views.review'}));
+  expect(await screen.findByText('Waiting for reply')).toBeVisible();
+  await user.click(screen.getByRole('button', {name: /Version 3 is available/}));
+  expect(mocks.navigate).toHaveBeenCalledWith('/tasks/watches?watch=release%2F3');
+  await user.click(screen.getByRole('button', {name: 'Reserve table'}));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('item-one', expect.any(AbortSignal)));
+});
+
+it('clears stale reviews after a view change and separates loading errors from no confirmed results', async () => {
+  const user = userEvent.setup();
+  let complete!: (value: unknown) => void;
+  mocks.review.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }))
+    .mockRejectedValueOnce(new Error('unavailable'));
+  renderPage(false);
+  await user.click(await screen.findByRole('button', {name: 'personalTasks.views.review'}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.views.next'}));
+  expect(mocks.review.mock.calls[0][0].aborted).toBe(true);
+  await act(async () => complete({my_turn: [], waiting: [], changes: [{id: 'old', title: 'Removed'}], more: []}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.views.review'}));
+  expect(await screen.findByText('personalTasks.brief.failed')).toBeVisible();
+  expect(screen.queryByText('personalTasks.brief.unconfirmed')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', {name: 'common.retry'}));
+  expect(await screen.findByText('personalTasks.brief.unconfirmed')).toBeVisible();
+  expect(screen.queryByText('Removed')).not.toBeInTheDocument();
 });

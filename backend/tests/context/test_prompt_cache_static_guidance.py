@@ -140,6 +140,33 @@ async def test_consecutive_turns_have_identical_cached_head_and_reduced_working_
     assert reduction_ratio >= 0.55
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_required_evidence_selects_a_written_reply_even_with_a_sticker_catalog(explicit: bool) -> None:
+    agent = ChatTaskAgent(agent_id="u-cache", llm_adapter=_StubAdapter())
+    tools = ["memory_query", "chat_stickers"]
+    question = "What was my booking code?"
+    admission = TurnAdmissionDecision(
+        run_kind="unified_agent_run", execution_mode=None, tools=tools,
+        required_memory_query=question if explicit else None, verify_personal_fact=not explicit,
+    )
+    catalog = [{"sticker_id": "st_123456789abcdef012345678", "name": "Thanks"}]
+    request = await agent.build_execution_request(
+        _make_context(question, sticker_catalog=catalog),
+        admission,
+        CapabilitySelection(tools=tools, reasoning="read records"),
+    )
+
+    assert "## Written Reply" in request.system_prompt
+    assert "[[SILENT]]" not in request.system_prompt
+    assert "[[REACT:" not in request.system_prompt
+    assert "[[STICKER:" not in request.system_prompt
+    assert "## Picture sticker catalog" not in request.working_context
+    assert catalog[0]["sticker_id"] not in request.working_context
+    assert MEMORY_QUERY_GUIDANCE_BLOCK in request.system_prompt
+    assert request.selected_tools == tools
+
+
 def test_actual_incident_alone_changes_recall_guidance_in_the_working_context() -> None:
     def _ctx(register: str, *, name: str = "Seven") -> PromptAssemblyContext:
         return PromptAssemblyContext(

@@ -1,5 +1,6 @@
 """Chat tools for requests to keep an eye on explicitly selected sources."""
 
+from functools import partial
 import hashlib
 from typing import Any
 
@@ -7,7 +8,7 @@ from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.tool_context import ToolExecutionContext
-from .watch_models import WatchMutation
+from .watch_models import AttentionWatch, WatchMutation
 from .watch_service import get_attention_watch_service
 
 
@@ -17,10 +18,6 @@ class WatchQuery(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-class AuthorizedWatchMutation(WatchMutation):
-    authorization_quote: str = Field(min_length=1, max_length=2000)
-
-
 class AttentionWatchQueryTool(Tool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
@@ -28,7 +25,7 @@ class AttentionWatchQueryTool(Tool):
             category="system",
             effect_replay_policy="read_only",
             timeout=15,
-            description="Read explicit attention watches, their current results and available saved-memory source IDs. Query before creating or changing a watch. Follow next_offset for further pages.",
+            description="Read explicit attention watches, their current results and available saved-memory source IDs. Check has_backlog, check_status and last_checked_at before claiming coverage. Query before changes. Follow next_offset for further pages.",
             parameters=[
                 ToolParameter(
                     name="watch_id",
@@ -50,16 +47,20 @@ class AttentionWatchQueryTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            user_id = context.env_vars.get("user_id", "").strip()
-            if not user_id:
-                raise ValueError("Attention queries require an active user")
+            caller = context.require_private_caller(self.get_schema().name)
+            if not caller.may_read_watch_evidence:
+                raise ValueError("Watch results are outside the selected record scope")
+            user_id = caller.user_id
             query = WatchQuery.model_validate(parameters)
             service = get_attention_watch_service()
             result = (
                 await service.get(user_id, query.watch_id)
                 if query.watch_id
-                else await service.page(user_id, query.offset)
+                else await service.page(user_id, query.offset, offered_sources=caller.offered_sources)
             )
+            for watch in [result] if isinstance(result, AttentionWatch) else result.items:
+                if watch.result:
+                    caller.protect(partial(service.verify_result, user_id, watch.id, watch.version))
             return ToolResult(success=True, data=result.model_dump(mode="json"))
         except (ValueError, RuntimeError, LookupError) as exc:
             return ToolResult(
@@ -78,8 +79,8 @@ class AttentionWatchUpdateTool(Tool):
             description=(
                 "Create/change an attention watch ONLY when the current user explicitly asks you to keep an eye on something, "
                 "or to edit/pause/resume/stop/delete a watch. Never create one from your suggestion, an inferred interest or imported text. "
-                "Supply the exact current user request as authorization_quote. Query available source IDs first; do not invent sources. "
-                "Only newly captured material from these authorized sources is checked, up to 24 records per evaluation. Older delayed device uploads are outside this version's scope. No website monitoring or external research. "
+                "Each change requires one-time user approval. List source IDs with attention_watch_query in this turn before create or update. "
+                "Only new material captured during this window is checked, including late sync, up to 24 eligible records per evaluation. No website monitoring or external research. "
                 "At most ten active watches, two model checks per watch per day, hourly at most while the service runs. "
                 "A match prepares evidence-backed results and one in-app notification, then ends this watch. Resume starts watching new material again. "
                 "Explain these limits and the chosen condition/sources after success. Relative expiries require current_time; do not invent a deadline. "
@@ -91,12 +92,6 @@ class AttentionWatchUpdateTool(Tool):
                     type=ParameterType.STRING,
                     required=True,
                     description="Stable logical operation key within this turn.",
-                ),
-                ToolParameter(
-                    name="authorization_quote",
-                    type=ParameterType.STRING,
-                    required=True,
-                    description="Exact excerpt of the current user request authorizing this change.",
                 ),
                 ToolParameter(
                     name="action",
@@ -131,27 +126,23 @@ class AttentionWatchUpdateTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            authorized = AuthorizedWatchMutation.model_validate(parameters)
-            user_id, session_id, turn_id = (
-                context.env_vars.get(key, "").strip()
-                for key in ("user_id", "session_id", "turn_id")
-            )
-            if not all((user_id, session_id, turn_id)):
+            caller = context.require_private_caller(self.get_schema().name)
+            if not caller.may_read_watch_evidence:
+                raise ValueError("Watch changes are outside the selected record scope")
+            turn_id = context.env_vars.get("turn_id", "").strip()
+            if not context.caller_session_id or not turn_id:
                 raise ValueError("Attention changes require the current user conversation")
-            service = get_attention_watch_service()
-            if service.authorize is None or not await service.authorize(
-                user_id, session_id, turn_id, authorized.authorization_quote
-            ):
-                raise ValueError("Authorization must quote the current user's visible request")
-            command = WatchMutation.model_validate(
-                authorized.model_dump(exclude={"authorization_quote"})
-            )
+            command = WatchMutation.model_validate(parameters)
             command.request_id = (
                 "turn:" + hashlib.sha256(f"{turn_id}:{command.request_id}".encode()).hexdigest()
             )
-            result = await service.mutate(user_id, command)
+            result = await get_attention_watch_service().mutate(
+                caller.user_id, command, offered_sources=dict(caller.offered_sources),
+            )
             return ToolResult(
-                success=True, data={**result.model_dump(mode="json"), "path": "/tasks/watches"}
+                success=True, data={
+                    **result.model_dump(mode="json", exclude={"watch": {"result"}}), "path": "/tasks/watches",
+                }
             )
         except (ValueError, RuntimeError, LookupError) as exc:
             return ToolResult(

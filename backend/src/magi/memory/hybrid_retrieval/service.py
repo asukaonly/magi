@@ -27,7 +27,7 @@ from .mode_registry import MODE_REGISTRY, VALID_MODES
 from .recall_shape import RecallShape
 from .router import normalize_query_mode
 from ..evidence.recall import requests_conversation
-from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope
+from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope, within_selection
 from .models import (
     IntentDeciderInput,
     RetrievalConfig,
@@ -215,6 +215,16 @@ class HybridRetrievalService(
                     and missing_reply_anchor(request.query)):
                 return RetrievalPayload(trace={"missing_conversation_anchor": True})
         scope = current_retained_scope()
+        if use and use.records:
+            selected = within_selection(request, use.records.selection)
+            if selected is None or (not use.records.selection.include_chat and not use.allows_external):
+                return RetrievalPayload(trace={"outside_record_selection": True})
+            request = selected
+            prior = scope
+            scope = RetainedSourceScope(
+                ("selection", use.cache_partition, *(prior.key if prior else ())),
+                lambda row: use.allows_event(row) and (prior is None or prior.allows(row)),
+            )
         if use and (not use.allows_external or requests_prior_reply(request.query)):
             if request.source_filters and "chat" not in request.source_filters:
                 return RetrievalPayload()
@@ -543,8 +553,23 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
+        from ..evidence.recall import AMBIGUOUS_PERSON_REFERENCE
+        from ..person_references import ambiguous_person_introductions
         from .statement_governance import govern_reported_claims
 
+        mode = payload.trace.get("query_mode") or request.query_mode
+        if recall_shape.operation in {"search", "latest_observation"}:
+            introductions = await ambiguous_person_introductions(self._memory, request, mode)
+            if introductions:
+                # Keep the search intersection, never widen it to the full catalog or linked context.
+                page = RetrievalPayload(
+                    l1_events=[event for event in payload.l1_events if event.get("event_id") in introductions],
+                    trace={"query_mode": mode, AMBIGUOUS_PERSON_REFERENCE: True},
+                )
+                page = self._apply_llm_egress_privacy(request=request, payload=page)
+                self._result_fusion.fit_window(page, request.query)
+                page.trace["person_introduction_event_ids"] = [event["event_id"] for event in page.l1_events]
+                return page
         await govern_reported_claims(self._memory, payload, request)
         if not payload.trace.get("planned_for_day"):
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))

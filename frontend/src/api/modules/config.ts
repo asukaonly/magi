@@ -698,8 +698,6 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
     l4: {
       enabled: true,
       vectors_enabled: true,
-      skill_extraction_enabled: true,
-      strategy_extraction_threshold: 5,
       inactive_skill_retention_days: 30,
       inactive_skill_min_attempts: 5,
     },

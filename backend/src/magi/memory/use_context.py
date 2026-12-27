@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from ..config import get_config
 from ..config.memory_models import ExternalMemoryUse
+from ..core.record_selection import RecordAccess
+from .source_read_governance import ReadDependencies
 from ..events.events import EventTypes
 
 Participation = Literal["current_persona", "archive_only"]
@@ -25,6 +27,7 @@ def _revision(agent: Any) -> str:
     values = (
         agent.memory.privacy_filter.model_dump(mode="json"),
         agent.memory.external_memory_use,
+        agent.memory.l4.enabled,
         sorted(agent.memory.owner_channel_refs),
         agent.personality.enable_state_memory,
     )
@@ -47,25 +50,31 @@ class UseContext:
     _agent: Any = field(repr=False, compare=False)
     _verify_delivery: Callable[[], Awaitable[bool]] | None = field(repr=False, compare=False)
     chat_receipt: ChatReceipt | None = field(default=None, repr=False, compare=False)
+    chat_only: bool = False
+    records: RecordAccess | None = None
+    offered_sources: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
+    evidence: ReadDependencies = field(default_factory=ReadDependencies, repr=False, compare=False)
 
     @classmethod
     def capture(
         cls, *, owner_id: str, sender_ref: str, persona_id: str | None, purpose: Purpose,
         visibility_scope: str, audience: str = "local", explicit_lookup: bool = False,
         verify_delivery: Callable[[], Awaitable[bool]] | None = None,
-        chat_receipt: ChatReceipt | None = None,
+        chat_receipt: ChatReceipt | None = None, chat_only: bool = False,
+        records: RecordAccess | None = None,
     ) -> UseContext:
         """Capture after the host has resolved the actual sender and the delivery plan."""
         agent = get_config().agent
         return cls(
             owner_id, sender_ref, persona_id, purpose, visibility_scope, _revision(agent), audience,
-            explicit_lookup, agent.memory.external_memory_use, agent, verify_delivery, chat_receipt,
+            explicit_lookup, agent.memory.external_memory_use, agent, verify_delivery, chat_receipt, chat_only, records,
         )
 
     @property
     def cache_partition(self) -> str:
         parts = (self.owner_id, self.sender_ref, self.persona_id, self.purpose, self.visibility_scope,
-                 self.audience, self.explicit_lookup, self.chat_receipt is not None, self.policy_revision)
+                 self.audience, self.explicit_lookup, self.chat_only, self.chat_receipt is not None,
+                 self.policy_revision, self.records.partition if self.records else None)
         return sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
     def permits_private(self, user_id: str | None, persona_id: str | None = None) -> bool:
@@ -88,22 +97,39 @@ class UseContext:
         return bool(self.current() and self._agent.personality.enable_state_memory)
 
     @property
+    def procedures_enabled(self) -> bool:
+        return bool(self.current() and self._agent.memory.l4.enabled)
+
+    @property
     def allows_external(self) -> bool:
         """Explicit authority belongs only to the lookup, never to the rest of that turn."""
+        if self.chat_only:
+            return False
+        if self.records:
+            return self.purpose == "lookup" and bool(self.records.targets)
         return self.purpose == "lookup" or (
             self.purpose in {"chat", "portrait"} and self.external_memory_use == "chat_association"
         )
 
     def allows_event(self, event: Mapping[str, Any]) -> bool:
-        return (
-            self.permits_private(event.get("user_id")) and private_original(event, self.owner_id)
-            and (self.allows_external or native_chat(event))
-        )
+        if not self.permits_private(event.get("user_id")) or not private_original(event, self.owner_id):
+            return False
+        chat = native_chat(event)
+        if not chat and not self.allows_external:
+            return False
+        if self.records is None:
+            return True
+        from .privacy_filter import parse_event_metadata
+
+        metadata = parse_event_metadata(event.get("metadata_json") or event.get("metadata"))
+        return self.records.allows(chat=chat, metadata=metadata, timestamp=event.get("timestamp"))
 
     async def recheck(self) -> None:
         """Re-verify the audience after asynchronous work and before any provider call."""
-        if (not self.current() or (self._verify_delivery and not await self._verify_delivery())
-                or not self.current()):
+        if not self.current():
+            raise RuntimeError("Memory authorization changed before dispatch")
+        await self.evidence.recheck()
+        if (self._verify_delivery and not await self._verify_delivery()) or not self.current():
             raise RuntimeError("Memory authorization changed before dispatch")
 
 
@@ -143,6 +169,12 @@ def current_use() -> UseContext | None:
     return _current.get()
 
 
+def requires_live_memory() -> bool:
+    """Identify new working material that depends on a non-replayable read."""
+    use = current_use()
+    return bool(use and use.evidence.bound)
+
+
 @contextmanager
 def bind_use(use: UseContext) -> Iterator[UseContext]:
     """Do not let a nested operation change the actor or widen its audience."""
@@ -152,6 +184,8 @@ def bind_use(use: UseContext) -> Iterator[UseContext]:
                    or parent.external_memory_use != use.external_memory_use
                    or parent.purpose != use.purpose or parent.explicit_lookup != use.explicit_lookup
                    or parent._verify_delivery is not use._verify_delivery or not use.current()
+                   or parent.evidence is not use.evidence
+                   or parent.records != use.records or parent.chat_only != use.chat_only
                    or parent.chat_receipt is not use.chat_receipt
                    or (parent.persona_id and parent.persona_id != use.persona_id) or not parent.current()):
         raise PermissionError("Nested memory authority cannot change the active scope")

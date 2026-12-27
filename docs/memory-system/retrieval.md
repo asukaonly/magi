@@ -44,6 +44,46 @@ A model query, provider name, event ID or plugin callback cannot grant access.
 Plugin callbacks inherit the initiating tool's context in the host process.
 Outside an authenticated turn the memory tool ports refuse queries.
 
+An owner instruction to use only native conversation records narrows either
+policy for the turn. It applies to association, the profile, and each lookup.
+Nested calls and cache entries preserve this ceiling. An inferred account or
+provider cannot displace a native chat match or trigger discovery. A query
+outside the permitted scope is rejected before source access.
+
+A private API message can carry a typed `record_selection` for one turn.
+It selects native chat and/or named saved sources on exact connection revisions,
+optionally within a half-open Unix-seconds interval. The host resolves those
+identities before search and revalidates them at release. A missing binding
+contributes no results. A changed binding invalidates a pending release.
+The original must satisfy owner, source, interval and privacy checks before
+ranking, including direct reads, archive expansion, counted evidence and
+continuations. A model can narrow the interval, never widen it. A selected
+read does not query a live source. A refusal to search or a narrower
+chat-only instruction still applies. This bounds new recall, not the user's
+current message, attachments or already visible conversation.
+
+The selection travels in the authenticated command and retry identity,
+never in arbitrary caller metadata. Composite instructions continue after
+the first read. Their reply stays in the current chat without inheriting
+additional destinations. Selections cannot be merged into another running
+turn, used as feedback, or applied to skill and onboarding submissions.
+A run with a turn-specific scope cannot consume the next ordinary message
+as a continuation. Its trigger carries only an isolation flag. A direct
+refusal or cancellation can still interrupt the active read. Admission and
+in-flight control share the same refusal policy. The user can withdraw an
+ongoing search without restating its source. A refusal naming private records
+overrides a selection before connection resolution. After a read, withdrawal
+cancels the pending result before the next generation. It cannot retract a
+request a provider has already received.
+
+The personal retrieval result and diagnostic trace distinguish the permitted
+universe and effective read policy from completed checks and the number of
+retained and live findings on this page. Source reports identify actual
+connection and contribution checks, including coverage reused from sync.
+Eligibility is not a completed read. A timeout or denial is not an empty
+search. Only records delivered within the model's evidence window are
+available as references. Page counts never imply completeness.
+
 Under `query_only`, automatic searches restrict the source and original before
 ranking. They skip live source discovery, coverage and provider fallback.
 Imported messages remain external even with a chat surface. A scoped profile
@@ -765,6 +805,24 @@ without establishing a complete count.
 
 ### Evidence sufficient for a direct answer
 
+Search status describes the records found. Coverage describes what was
+searched. Only a requested live check has a freshness verdict. A source
+response can be fresh even when it says nothing about the requested detail.
+The top-level `fact_limit` describes the independent limit on a direct
+assertion. It cannot replace a coverage failure or trigger a live lookup
+solely because a local semantic review is absent.
+
+For an open historical question without a bound review, word overlap is a
+retrieval signal. It cannot certify or reject the answer. A released original
+can reach the model with `answerability=unreviewed`. The host cannot assert
+a direct answer from that state. The answering model checks the visible
+subject, relationship, time and corrections in the normal turn. It can use a
+supported detail for the requested task. Missing or conflicting details must
+remain unresolved. Clipped or omitted originals never carry this invitation
+to act. A prior instruction is evidence of what was said and grants no new
+permission. Explicit identity restrictions, reviewed refusals, latest values,
+counts, coverage and source checks keep their own requirements.
+
 A candidate may be useful context while its subject or requested attribute is
 unconfirmed. For supported questions (including object location and music
 credits), check the subject and detail together in the released evidence.
@@ -776,6 +834,18 @@ but cannot confirm a current answer.
 Unambiguous direct support comes first. Recheck after merging live versions
 and paging, and withhold direct-answer hints and totals on an unsupported
 page. These checks are conservative heuristics, not general entailment.
+
+An amount, color, email address or identifier can appear in the right
+record but describe a different subject. Exclude these literals from
+subject matching while preserving the label attached to a code. When an
+original passes the local subject and field checks on format and wording
+alone, rank it behind bound answers and ahead of incidental mentions.
+Release it as `unreviewed` so the reader can check the relation. This
+downgrades apparent direct matches and never promotes weak or missing
+evidence to an answer.
+Named subject bindings, governed assertions and separately reviewed
+details keep their own checks. A recipient and the final arguments still
+require independent authorization.
 
 A single candidate for a factual question or a latest observation also gets a
 relevance check when a permitted filter is available. Small keyword searches
@@ -792,12 +862,21 @@ the listwise relevance filter. A relevance verdict alone cannot prove a fact.
 
 The verifier selects a literal value and a relation for each requested
 detail, in order, and reports whether the question is completely covered.
-The host binds each value to a unique sentence in the selected original,
-including any negation. It keeps only references, offsets, classifications
+The host binds each value to one occurrence in a unique sentence in the
+selected original, including any negation. A selected currency amount must
+carry the original unit, an identifier and email address must match in full,
+and a date or time must be present in the selected value itself. A valid
+literal does not prove whose property it is or authorize using an address.
+It keeps only references, offsets, classifications
 and counts in the verification trace. No generated answer enters storage.
 A missing, invented, ambiguously located or clipped quotation cannot support
 an answer. An unavailable verifier leaves ordinary local evidence checks in
-place. Review cannot discard other candidates or grant access to records.
+place. The recall renderer owns evidence and limitations only. It does
+not replace the current task with a short factual reply. A complete page
+can support the next requested operation after the model checks subject,
+time, corrections and value. An uncertain, conflicting or omitted detail
+must be resolved first. Earlier instructions never grant execution authority,
+and a fact or a proposed argument is not a tool receipt. Review cannot discard other candidates or grant access to records.
 
 Semantic matching can establish paraphrases without a majority of common
 words. It remains fallible. The host checks explicit subjects, corrections,
@@ -812,6 +891,17 @@ sentence so the model can reproduce names, units and quantities without
 conversion. It is derived from checked offsets, must still be present in
 the final quotation, and adds no evidence or coverage. A conflicting,
 conditional or multiply selected sentence cannot supply this shortcut.
+Two direct originals with different wording can corroborate the same exact
+literal for a single property. Agreement cannot turn an incomplete review
+into a complete answer or override an identity, version or scope restriction.
+When a single question has incompatible direct values for a recognized
+property, or the reviewer identifies competing answers, the page binds the
+conflict to the surviving originals. It emits `conflicting_fact_values` only
+when there are distinct literals, one per original, with no other missing
+detail or independent question. A reviewer label by itself is insufficient.
+The same assessment supplies the task limit and the model guidance. A
+reviewer that misses a competitor can still be wrong. The host cannot
+guarantee disambiguation for an identity absent from the entity index.
 
 - `answer` uses complete direct evidence within its scope.
 - `qualify` states supported details and identifies the missing fact or condition.
@@ -848,6 +938,10 @@ Order by occurrence, never by import. Tied newest observations, competing
 locations, missing dates and dates based only on a file modification remain
 unresolved. Rolled windows accept digits and simple number words from one
 to ten. Quoted and negated latest instructions do not select that operation.
+
+A record ID identifies an original. Only an asset kind or media path
+can also identify an attachment. An untyped text record must not reappear
+as an independent file in the evidence manifest.
 
 Search and original-detail reads show the same bounded source details for
 a matching retained event and activity snapshot. Apply the projection before

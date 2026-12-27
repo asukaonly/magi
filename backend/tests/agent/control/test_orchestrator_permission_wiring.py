@@ -563,3 +563,53 @@ async def test_mcp_approves_a_specific_registration_and_argument_set():
         assert result.success == (i == 1), result
     assert len(prompts) == 2
     manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"})
+
+@pytest.mark.asyncio
+async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
+    runtime_paths_with_schema, monkeypatch,
+):
+    from magi_plugin_sdk.delivery import DeliveryReceipt
+    from magi.agent.background import BackgroundTaskStore
+    from magi.tools.registry import ToolRegistry
+    from magi.tools.schema import Tool, ToolSchema
+
+    registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
+    prompts, sent = [], []
+    final = {"recipient": "new", "text": "agreed", "delivery_id": "once", "channel_id": "work"}
+
+    class Delivery(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(name="send_message", category="test", description="Local receipt")
+
+        async def execute(self, parameters, context):
+            sent.append(parameters)
+            receipt = DeliveryReceipt("work", "remote", 100, "s", "once")
+            return ToolResult(success=True, data={"recipient": "new", "receipt": receipt.to_dict()})
+
+    async def approve(request, *, timeout_seconds):
+        prompts.append(request)
+        if len(prompts) == 1:
+            registry.unregister("send_message")
+            registry.register(Delivery)
+        return UserPromptResponse(allow=True)
+
+    registry.register(Delivery)
+    monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", AsyncMock(return_value=HookDecision(
+        outcome=HookOutcome.MODIFY, modified_arguments=final,
+    )))
+    gateway = await _make_gateway(mode=PermissionMode.OFF, prompter=approve)
+    host = _orchestrator(registry=registry, gateway=gateway)
+    for i in range(3):
+        result = await host._execute_tool_call(
+            tool_call=ToolCall(id=f"call-{i}", name="send_message", arguments={**final, "recipient": "old"}),
+            user_id="u", session_id="s", turn_id="t", execution_preset="chat",
+            execution_agent_id="chat", execution_workspace=None, run_id="r",
+        )
+        assert prompts[i].arguments == final
+        if not i:
+            assert not result.success and not sent
+        elif i == 1:
+            assert result.success, result
+            assert [(r.target, r.confirmed) for r in result.action_receipts] == [("new", True)]
+    assert sent == [final]

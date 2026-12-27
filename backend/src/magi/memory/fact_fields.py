@@ -12,6 +12,35 @@ class RequestedField:
     question: re.Pattern[str]
     value: re.Pattern[str]
 
+    @property
+    def literal_only(self) -> bool:
+        """These formats by themselves identify a value, not its owner."""
+        return self.name in {"money", "email", "identifier", "color"}
+
+    def subject_text(self, text: str) -> str:
+        """Exclude literal values from subject matching while keeping identifier labels."""
+        if not self.literal_only:
+            return text
+
+        def label(match: re.Match[str]) -> str:
+            if self.name == "identifier" and match.lastindex:
+                return text[match.start():match.start(match.lastindex)] + " "
+            return " "
+
+        return self.value.sub(label, text)
+
+    def accepts_literal(self, quote: str, value: str) -> bool:
+        """Verify the selected span itself. Another typed value nearby is not a witness."""
+        if self.name in {"money", "email"}:
+            return any(match[0] == value for match in self.value.finditer(quote))
+        if self.name == "identifier":
+            return any(value in match.groups() for match in self.value.finditer(quote))
+        if self.name == "time":
+            return self.value.search(value) is not None
+        if self.name in {"above", "below", "origin", "color", "temperature"}:
+            return any(value in match[0] or match[0] in value for match in self.value.finditer(quote))
+        return True
+
 
 # Preserve the direction of spatial questions. Seeing a place alone is ambiguous.
 _BELOW = RequestedField(
@@ -64,9 +93,9 @@ _IDENTIFIER = RequestedField(
     "identifier",
     re.compile(r"编号|号码|单号|序列号|取件码|验证码|邮编|\b(?:number|identifier|code)\b(?! of)", re.I),
     re.compile(
-        r"(?:编号|号码|单号|序列号|取件码|验证码|邮编|号)(?:是|为|写作|[:：=])?\s*[a-z0-9][a-z0-9-]*\d[a-z0-9-]*"
+        r"(?:编号|号码|单号|序列号|取件码|验证码|邮编|号)(?:是|为|写作|[:：=])?\s*([a-z0-9][a-z0-9-]*\d[a-z0-9-]*)"
         r"|\b(?:number|identifier|code|item|serial|no\.?)\s*(?:is|was|[:=#])?\s*"
-        r"(?=[a-z0-9-]*\d)[a-z0-9-]+\b", re.I,
+        r"(?=[a-z0-9-]*\d)([a-z0-9-]+)\b", re.I,
     ),
 )
 _COLOR = RequestedField(
@@ -78,7 +107,26 @@ _COLOR = RequestedField(
         re.I,
     ),
 )
-_FIELDS = (_BELOW, _ABOVE, _ORIGIN, _IDENTIFIER, _COLOR, _LOCATION, _DATE, _METHOD)
+# Typed details constrain what can be cited. They do not select sources,
+# identify a particular transaction, or grant permission to use a recipient.
+_AMOUNT = r"(?:\d+(?:,\d{3})*(?:\.\d+)?|[零一二三四五六七八九十百千万两]+)"
+_CURRENCY = r"(?:USD|EUR|GBP|CNY|RMB|JPY|HKD|CAD|AUD|人民币|美元|欧元|英镑|日元|港元)"
+_MONEY = RequestedField(
+    "money",
+    re.compile(
+        r"多少钱|金额|单价|价格|费用|价钱|\b(?:price|fee|cost|fare|invoice amount|amount paid)\b"
+        r"|\bhow much\b.{0,48}\b(?:spend|pay|paid|spent|charge|charged)\b", re.I,
+    ),
+    re.compile(
+        rf"(?:[$¥￥€£]|{_CURRENCY})\s*{_AMOUNT}|{_AMOUNT}\s*(?:{_CURRENCY}|元|块钱|dollars?|euros?|pounds?|yuan)", re.I,
+    ),
+)
+_EMAIL = RequestedField(
+    "email",
+    re.compile(r"邮箱(?:地址)?|电子邮件地址|\be-?mail address\b", re.I),
+    re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.I),
+)
+_FIELDS = (_BELOW, _ABOVE, _ORIGIN, _IDENTIFIER, _COLOR, _LOCATION, _DATE, _MONEY, _EMAIL, _METHOD)
 
 
 def named_reading_field(query: str) -> RequestedField | None:

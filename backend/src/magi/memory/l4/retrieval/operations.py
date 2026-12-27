@@ -9,12 +9,13 @@ from typing import Any, Dict, List, Tuple
 
 import aiosqlite
 
+from ....config.memory_models import MemoryL4Settings
 from ....core.sqlite import sqlite_connection_async
 from ...sql_search import build_like_search_clause
 from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
 from ...embedding.embedding_service import MemoryEmbeddingService
 from ..advisory.tools import build_tool_advisory, is_tool_advisory_notable
-from ..source_event_governance import active_skill_predicate
+from ..source_event_governance import workflow_predicate
 from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import EXECUTION_TRACES_TABLE, SKILL_CHUNKS_TABLE
 from ..storage.serialization import row_to_execution_trace_dict, row_to_skill_dict
@@ -38,6 +39,9 @@ class L4ProceduralRetrievalMixin:
     _embedding_service: MemoryEmbeddingService | None
     _vector_index: Any | None
 
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        raise NotImplementedError
+
     async def initialize(self) -> None:
         raise NotImplementedError
 
@@ -57,7 +61,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.*
                 FROM procedural_skills AS skills
                 WHERE skills.skill_name = ? AND skills.skill_category = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 (skill_name, skill_category),
             ) as cursor:
@@ -70,7 +74,7 @@ class L4ProceduralRetrievalMixin:
         sql = f"""
             SELECT COUNT(*)
             FROM procedural_skills AS skills
-            WHERE {active_skill_predicate("skills")}
+            WHERE {workflow_predicate()}
         """
         args: list[Any] = []
         search_sql, search_args = build_like_search_clause(
@@ -80,9 +84,6 @@ class L4ProceduralRetrievalMixin:
                 "skills.skill_category",
                 "skills.skill_type",
                 "skills.circuit_breaker_state",
-                "skills.optimized_prompt",
-                "skills.optimized_params",
-                "skills.context_affinity",
                 "skills.source_event_ids",
             ],
             query,
@@ -106,7 +107,7 @@ class L4ProceduralRetrievalMixin:
         sql = f"""
             SELECT skills.*
             FROM procedural_skills AS skills
-            WHERE {active_skill_predicate("skills")}
+            WHERE {workflow_predicate()}
         """
         args: list[Any] = []
         search_sql, search_args = build_like_search_clause(
@@ -116,9 +117,6 @@ class L4ProceduralRetrievalMixin:
                 "skills.skill_category",
                 "skills.skill_type",
                 "skills.circuit_breaker_state",
-                "skills.optimized_prompt",
-                "skills.optimized_params",
-                "skills.context_affinity",
                 "skills.source_event_ids",
             ],
             query,
@@ -136,10 +134,10 @@ class L4ProceduralRetrievalMixin:
     async def get_tool_advisory(
         self,
         tool_names: List[str],
-        task_context: str | None = None,
     ) -> List[Dict[str, Any]]:
         """Return lightweight advisory for each requested tool."""
-        if not tool_names:
+        settings = self._learning_settings()
+        if not tool_names or settings is None or not settings.enabled:
             return []
         await self.initialize()
         placeholders = ", ".join("?" for _ in tool_names)
@@ -149,12 +147,11 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_name, skills.circuit_breaker_state,
                        skills.success_rate, skills.total_attempts,
-                       skills.optimized_prompt, skills.context_affinity,
                        skills.failure_count, skills.last_failure_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
                   AND skills.skill_name IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(tool_names),
             ) as cursor:
@@ -167,16 +164,18 @@ class L4ProceduralRetrievalMixin:
             row = known.get(name)
             if row is None:
                 continue
-            result.append(build_tool_advisory(row=row, tool_name=name, task_context=task_context))
+            result.append(build_tool_advisory(row=row, tool_name=name))
 
         return result
 
     async def get_notable_advisories(
         self,
-        task_context: str | None = None,
         limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """Return advisories for tools with actionable status."""
+        settings = self._learning_settings()
+        if settings is None or not settings.enabled:
+            return []
         await self.initialize()
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
@@ -184,14 +183,12 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_name, skills.circuit_breaker_state,
                        skills.success_rate, skills.total_attempts,
-                       skills.optimized_prompt, skills.context_affinity,
                        skills.failure_count, skills.last_failure_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                   AND (
                       skills.circuit_breaker_state != 'closed'
-                      OR (skills.optimized_prompt IS NOT NULL AND skills.optimized_prompt != '' AND skills.optimized_prompt != '{{}}')
                       OR (skills.success_rate < 0.7 AND skills.total_attempts >= 3)
                   )
                 ORDER BY skills.updated_at DESC
@@ -206,7 +203,6 @@ class L4ProceduralRetrievalMixin:
             advisory = build_tool_advisory(
                 row=row,
                 tool_name=str(row["skill_name"]),
-                task_context=task_context,
             )
             if not is_tool_advisory_notable(advisory):
                 continue
@@ -229,8 +225,8 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.*
                 FROM procedural_skills AS skills
-                WHERE (skills.skill_name LIKE ? OR COALESCE(skills.optimized_prompt, '') LIKE ?)
-                  AND {active_skill_predicate("skills")}
+                WHERE (skills.skill_name LIKE ? OR skills.skill_category LIKE ?)
+                  AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
                 """,
@@ -249,6 +245,7 @@ class L4ProceduralRetrievalMixin:
                     row = await cursor.fetchone()
                     count = int(row[0]) if row else 0
                 await db.execute("DELETE FROM procedural_skills")
+                await db.execute("DELETE FROM l4_task_defaults")
                 await db.execute(f"DELETE FROM {SKILL_CHUNKS_TABLE}")
                 await db.execute(f"DELETE FROM {EXECUTION_TRACES_TABLE}")
                 await db.execute("DELETE FROM l4_skills_fts")
@@ -283,7 +280,7 @@ class L4ProceduralRetrievalMixin:
                     JOIN procedural_skills AS skills
                       ON skills.skill_id = l4_skills_fts.skill_id
                     WHERE l4_skills_fts MATCH ?
-                      AND {active_skill_predicate("skills")}
+                      AND {workflow_predicate()}
                     ORDER BY score
                     LIMIT ?
                     """,
@@ -308,8 +305,8 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_id
                 FROM procedural_skills AS skills
-                WHERE (skills.skill_name LIKE ? ESCAPE '\\' OR COALESCE(skills.optimized_prompt, '') LIKE ? ESCAPE '\\')
-                  AND {active_skill_predicate("skills")}
+                WHERE (skills.skill_name LIKE ? ESCAPE '\\' OR skills.skill_category LIKE ? ESCAPE '\\')
+                  AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
                 """,
@@ -337,7 +334,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.*{lineage}
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(skill_ids),
             ) as cursor:
@@ -357,10 +354,10 @@ class L4ProceduralRetrievalMixin:
         async with sqlite_connection_async(self.db_path) as db:
             async with db.execute(f"""
                 SELECT skills.skill_id, skills.skill_name,
-                       skills.skill_category, skills.optimized_prompt
+                       skills.skill_category
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id NOT IN (SELECT skill_id FROM l4_skills_fts)
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """) as cursor:
                 batch: list[tuple[str, str]] = []
                 async for row in cursor:
@@ -402,7 +399,7 @@ class L4ProceduralRetrievalMixin:
                 JOIN procedural_skills AS skills
                   ON skills.skill_id = traces.skill_id
                 WHERE traces.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 ORDER BY traces.created_at DESC
                 LIMIT ?
                 """,

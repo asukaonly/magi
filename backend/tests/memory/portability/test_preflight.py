@@ -1022,6 +1022,17 @@ def _seed_stale_search_indexes(paths: RuntimePaths) -> None:
         )
         connection.execute(
             """
+            INSERT INTO procedural_skills(
+                skill_id, skill_name, skill_category, skill_type, optimized_prompt,
+                source_event_ids, embedding_status, created_at, updated_at
+            ) VALUES (
+                'rule-1', 'rulescope', 'task_preference', 'preference', 'privateword',
+                '["event-1"]', 'disabled', 1, 1
+            )
+            """
+        )
+        connection.execute(
+            """
             INSERT INTO l4_skill_chunks(
                 chunk_id, skill_id, chunk_index, chunk_text, char_start,
                 char_end, token_estimate, created_at, updated_at
@@ -1227,6 +1238,12 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
         assert connection.execute(
             "SELECT skill_id FROM l4_skills_fts WHERE l4_skills_fts MATCH 'skilltruth'"
         ).fetchall() == [("skill-1",)]
+        assert not connection.execute(
+            "SELECT skill_id FROM l4_skills_fts WHERE skill_id = 'rule-1'"
+        ).fetchall()
+        assert connection.execute(
+            "SELECT embedding_status FROM procedural_skills WHERE skill_id = 'rule-1'"
+        ).fetchone() == ("disabled",)
         assert connection.execute(
             """
             SELECT

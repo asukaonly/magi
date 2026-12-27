@@ -12,8 +12,7 @@ import pytest
 from magi.agent import message_utils
 from magi.agent.execution.function_calling.model_capability_flow import _messages_contain_images
 from magi.agent.task_agents.common import CapabilitySelection
-from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
-from magi.agent.task_agents.handlers.contracts import ChatReplyContext
+from magi.agent.task_agents.handlers.contracts import ChatReplyContext, PreparedAgentRunRequest, TurnAdmissionDecision
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.attachment_storage import LocalChatAttachmentStorage
 from magi.chat.task_agent import chat_task_agent
@@ -71,7 +70,8 @@ async def test_image_permission_reaches_both_provider_formats(monkeypatch, permi
         ]}],
     )
     request = PreparedAgentRunRequest(
-        mode=None, context=context, admission=SimpleNamespace(capability_resolution=None),
+        mode=None, context=context,
+        admission=TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None),
         capabilities=CapabilitySelection(), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
     )
     await handler._build_prompt_package(request, [])

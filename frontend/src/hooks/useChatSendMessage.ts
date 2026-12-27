@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { messagesApi } from '@/api';
 import type { ChatAttachment } from '@/api';
+import type { RecordSelection } from '@/domain/chat/record-selection';
 import type { EndpointRef } from '@/api/modules/channelEndpoints';
 import { DEFAULT_USER_ID } from '@/constants';
 import { APP_EVENTS } from '@/constants/events';
@@ -59,6 +60,7 @@ export type PendingAskAnswerPayload = RetryableAskAnswer;
 
 export type UseChatSendMessageOptions = {
   deliveryTargets?: EndpointRef[] | null;
+  recordSelection?: RecordSelection | null;
   currentSessionId: string | null;
   currentWorkspacePath: string | null | undefined;
   inputValue: string;
@@ -116,6 +118,7 @@ const trimRetryableSends = (
 
 export function useChatSendMessage({
   deliveryTargets = null,
+  recordSelection = null,
   currentSessionId,
   currentWorkspacePath,
   inputValue,
@@ -562,6 +565,10 @@ export function useChatSendMessage({
     const trimmedMessage = inputValue.trim();
     const parsedReasoningMessage = parseReasoningMessage(inputValue);
     const trimmedTurnMessage = parsedReasoningMessage.message.trim();
+    if (recordSelection && (deliveryTargets?.length || pendingAsk || firstContextQuestion || feedbackDraft)) {
+      toast.warning(translate('chat.records.privateOnly'));
+      return;
+    }
     if (!currentSessionId) {
       toast.error(translate('chat.sessionRequired'));
       return;
@@ -688,7 +695,7 @@ export function useChatSendMessage({
       toast.warning(translate('chat.emptyInput'));
       return;
     }
-    if (!feedbackDraft && !pendingAsk && !trimmedTurnMessage && draftAttachments.length === 0) {
+    if (!feedbackDraft && !pendingAsk && !trimmedTurnMessage && (recordSelection || draftAttachments.length === 0)) {
       toast.warning(translate('chat.emptyInput'));
       return;
     }
@@ -801,7 +808,8 @@ export function useChatSendMessage({
           session_id: originSessionId,
           message: messageContent,
           attachments: uploadedAttachments,
-          ...(deliveryTargets !== null && !firstContextQuestion ? {
+          ...(recordSelection ? { record_selection: recordSelection, delivery_targets: [] }
+            : deliveryTargets !== null && !firstContextQuestion ? {
             delivery_targets: deliveryTargets,
           } : {}),
           reply_to_message_id: replyTarget?.messageId,
@@ -863,6 +871,7 @@ export function useChatSendMessage({
     currentSessionId,
     currentWorkspacePath,
     deliveryTargets,
+    recordSelection,
     draftAttachments,
     firstContextQuestion,
     inputValue,

@@ -660,9 +660,10 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         preference_id = await memory.l4.record_task_preference(
             user_id="user:u1",
             persona_id="seven",
+            task_scope="coding", dimension="format",
             task_category="coding",
             preference="private handling preference",
-            evidence_text="private source",
+            accepted_at=1.0,
             confidence=0.9,
             turn_id="turn-private-source",
         )
@@ -700,6 +701,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         assert (
             await memory.l4.get_task_preferences(
                 user_id="user:u1",
+                persona_id="seven", context_text="coding",
                 task_category="coding",
             )
             == []

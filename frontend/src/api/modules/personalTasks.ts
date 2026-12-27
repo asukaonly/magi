@@ -43,7 +43,20 @@ export interface PersonalTaskMutation {
   cascade?: boolean;
 }
 
+const reviewItemSchema = z.object({
+  id: z.string().min(1), title: z.string().min(1), version: z.number().int().positive(),
+}).strict();
+const reviewSchema = z.object({
+  my_turn: z.array(reviewItemSchema).max(3),
+  waiting: z.array(reviewItemSchema).max(3),
+  changes: z.array(reviewItemSchema.extend({summary: z.string().min(1)})).max(3),
+  more: z.array(z.enum(['next', 'waiting', 'watches'])),
+}).strict();
+export type PersonalReview = z.infer<typeof reviewSchema>;
+
 export const personalTasksApi = {
+  review: async (signal: AbortSignal): Promise<PersonalReview> =>
+    reviewSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`${PERSONAL_TASKS_PATH}/review/summary`, {signal}))),
   list: async (params: {view?: string; search?: string; parent_id?: string; offset?: number; limit?: number}, signal?: AbortSignal): Promise<PersonalItemPage> =>
     pageSchema.parse(unwrapGatewayPayload(await api.get<unknown>(PERSONAL_TASKS_PATH, {params, signal}))),
   get: async (id: string, signal?: AbortSignal, historyOffset = 0): Promise<PersonalItemDetail> => {

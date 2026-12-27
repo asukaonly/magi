@@ -1772,6 +1772,23 @@
       "completed": "Worker {{workerId}} completed ({{subagentType}})",
       "failed": "Worker {{workerId}} failed ({{subagentType}}): {{error}}"
     },
+    "records": {
+      "title": "Records for this message",
+      "description": "Search saved records only. Dates are optional. The reply stays in this chat.",
+      "sources": "Record sources",
+      "chat": "Chat history",
+      "loading": "Loading sources…",
+      "retry": "Could not load sources. Retry",
+      "unavailable": "Connection changed or unavailable. Uncheck to continue.",
+      "from": "From",
+      "through": "Through",
+      "noSource": "Choose at least one source",
+      "invalidRange": "Check the start and end dates",
+      "reset": "Use defaults",
+      "apply": "Use once",
+      "selected": "{{count}} selected · This chat",
+      "privateOnly": "Remove extra reply destinations to select records"
+    },
     "delivery": {
       "controlLabel": "Choose reply destinations",
       "default": "Default destinations",
@@ -2896,7 +2913,7 @@
         },
         "enable_l4": {
           "label": "Enable experience learning",
-          "description": "Learn reusable strategies from successes and failures to make AI increasingly helpful."
+          "description": "Keep task defaults you explicitly save and track tool success rates and failures."
         },
         "l0_checkpoint_interval_seconds": {
           "label": "Auto-save interval (seconds)"
@@ -2924,14 +2941,6 @@
         "l3_retention_days": {
           "label": "Review summary retention (days)",
           "description": "Ordinary review summaries older than this are eligible for cleanup; user-confirmed, pending, or experience-related summaries are kept."
-        },
-        "l4_skill_extraction_enabled": {
-          "label": "Learn strategies from execution history",
-          "description": "When off, Magi still records attempts and keeps learned strategies. When you turn it back on, the next attempt can use retained history."
-        },
-        "l4_strategy_extraction_threshold": {
-          "label": "Attempts before the first summary",
-          "description": "Choose 1–50. Frequent use can increase the interval. Repeated failures can trigger an earlier summary."
         },
         "l4_inactive_skill_retention_days": {
           "label": "Low-activity skill retention (days)",
@@ -7296,7 +7305,18 @@
     "search": "Search titles and context",
     "searchPlaceholder": "Search tasks",
     "inboxHint": "These items are not commitments yet. Choose to work on a source suggestion, defer it, or delete it.",
-    "reviewHint": "Is this still worth doing? What are you waiting for? Is there a clear next step? Open an item to work through it with Magi.",
+    "brief": {
+      "title": "Progress review",
+      "mine": "My next steps",
+      "waiting": "Waiting for others",
+      "changed": "What changed",
+      "empty": "No items",
+      "unconfirmed": "No verified changes yet",
+      "more": "View all",
+      "moreLabel": "View all in {{group}}",
+      "failed": "Could not load the progress review.",
+      "open": "Open items"
+    },
     "loading": "Loading items…",
     "loadFailed": "Could not load the latest items. Please refresh.",
     "empty": "No items here yet. Add one, or tell Magi what you intend to do in chat.",
@@ -7375,7 +7395,7 @@
     "openConversation": "Open conversation",
     "sourceUnavailable": "The original conversation is unavailable",
     "review": "Review with Magi",
-    "reviewPrompt": "Review my personal tasks, focusing on the inbox, overdue items, and projects without a next action. Suggest a few concrete decisions and wait for me before changing anything.",
+    "reviewPrompt": "Check what I can act on, what is waiting for a response and any verified watch changes. Then review my inbox, overdue items and projects without a next action. Suggest a few concrete decisions and wait for me before changing anything.",
     "moreHistory": "More history",
     "contextUpdated": "Updated",
     "cleared": "Cleared",
@@ -7406,7 +7426,7 @@
     "editorHint": "Enter what to watch, when to notify you, and select at least one source.",
     "titleExample": "For example, a project launch",
     "conditionExample": "Tell me when the release is announced. Skip previews.",
-    "budget": "Up to 10 active watches. Each is checked at most hourly while the service runs, with at most 2 model evaluations per day. Uses your configured model allowance. Does not search websites or run while the service sleeps. Each evaluation checks up to 24 newly captured records; high-volume sources can accumulate a backlog. Delayed device records captured before material already checked are not rechecked.",
+    "budget": "Up to 10 active watches. Each runs at most hourly while the service is awake, with up to two model evaluations per rolling day and 24 records per evaluation. Late arrivals captured during this watch are included. Editing or resuming starts a new window. Uses your model allowance and never searches websites.",
     "fields": {
       "title": "What to watch",
       "condition": "When to tell me",
@@ -7432,7 +7452,13 @@
     },
     "checks": {
       "failed": "The last evaluation did not finish. It will retry when the allowance permits.",
-      "invalidated": "Supporting material changed and the previous result was withdrawn. Edit the condition to watch again."
+      "checking": "Checking new records.",
+      "backlog": "More records are waiting. The last check covers only part of the available material.",
+      "deferred": "The model allowance is used up. Checks will continue when it renews.",
+      "needs_review": "The records are too long to check in full. Progress is saved. Review the originals or edit the watch scope.",
+      "source_unavailable": "A selected source is unavailable. Progress is saved. Check the connection or edit the watch.",
+      "invalidated": "Records changed during the check. They will be checked again.",
+      "withdrawn": "Supporting material changed and the previous result was withdrawn. Edit the condition to watch again."
     },
     "discuss": "Discuss this",
     "discussPrompt": "Let’s discuss the result for “{{title}}”:\n{{result}}",

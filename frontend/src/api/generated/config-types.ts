@@ -1194,18 +1194,6 @@ export interface components {
              */
             inactive_skill_retention_days: number;
             /**
-             * Skill Extraction Enabled
-             * @description Allow a model to extract strategies from recorded attempts.
-             * @default true
-             */
-            skill_extraction_enabled: boolean;
-            /**
-             * Strategy Extraction Threshold
-             * @description Base number of pending traces for adaptive strategy extraction.
-             * @default 5
-             */
-            strategy_extraction_threshold: number;
-            /**
              * Vectors Enabled
              * @default true
              */

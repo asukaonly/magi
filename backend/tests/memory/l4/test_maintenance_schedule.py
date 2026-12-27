@@ -47,7 +47,6 @@ async def _seed_skill(
     breaker_opened_at=None,
     last_used_at=None,
     total_attempts=1,
-    pending_trace_count=0,
     deleted_at=None,
 ):
     async with sqlite_connection_async(db_path) as db:
@@ -58,9 +57,9 @@ async def _seed_skill(
                 created_at, updated_at, last_used_at,
                 circuit_breaker_state, circuit_breaker_opened_at,
                 total_attempts, success_count, failure_count,
-                pending_trace_count, deleted_at, source_event_ids
+                deleted_at, source_event_ids
             ) VALUES (?, ?, 'tool', 'external_tool', 1.0, 1.0, ?,
-                      ?, ?, ?, 0, 0, ?, ?, '[]')
+                      ?, ?, ?, 0, 0, ?, '[]')
             """,
             (
                 skill_id,
@@ -69,7 +68,6 @@ async def _seed_skill(
                 breaker_state,
                 breaker_opened_at,
                 total_attempts,
-                pending_trace_count,
                 deleted_at,
             ),
         )
@@ -143,7 +141,7 @@ async def test_default_breaker_timeout_changes_only_due_persisted_skills(tmp_db,
 
 
 @pytest.mark.asyncio
-async def test_maintenance_uses_idle_deadline_and_reports_only_active_trace_warnings(
+async def test_maintenance_uses_idle_deadline_only_for_active_skills(
     tmp_db, monkeypatch
 ):
     from types import SimpleNamespace
@@ -152,10 +150,10 @@ async def test_maintenance_uses_idle_deadline_and_reports_only_active_trace_warn
     monkeypatch.setattr(
         "magi.memory.l4.maintenance_schedule.time", SimpleNamespace(time=lambda: now)
     )
-    for name, idle_seconds, pending in [
-        ("past-deadline", 1801, 9),
-        ("at-deadline", 1800, 10),
-        ("recently-used", 1799, 11),
+    for name, idle_seconds in [
+        ("past-deadline", 1801),
+        ("at-deadline", 1800),
+        ("recently-used", 1799),
     ]:
         await _seed_skill(
             tmp_db,
@@ -164,7 +162,6 @@ async def test_maintenance_uses_idle_deadline_and_reports_only_active_trace_warn
             breaker_state="half_open",
             breaker_opened_at=now - 4000,
             last_used_at=now - idle_seconds,
-            pending_trace_count=pending,
         )
     await _seed_skill(
         tmp_db,
@@ -173,7 +170,6 @@ async def test_maintenance_uses_idle_deadline_and_reports_only_active_trace_warn
         breaker_state="half_open",
         breaker_opened_at=now - 4000,
         last_used_at=now - 4000,
-        pending_trace_count=30,
         deleted_at=now - 100,
     )
     unified = MagicMock()
@@ -188,7 +184,6 @@ async def test_maintenance_uses_idle_deadline_and_reports_only_active_trace_warn
         "breakers_decayed_to_halfopen": 0,
         "breakers_closed_from_halfopen": 2,
         "skills_soft_deleted": 0,
-        "pending_warnings": 1,
     }
     with sqlite3.connect(tmp_db) as db:
         rows = {
@@ -265,24 +260,3 @@ async def test_maintenance_registration_owns_exact_handler_schedule_and_interval
             target_key="memory_l4_maintenance",
         )
         scheduler.schedule_interval.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_maintenance_skips_disabled_extraction_and_respects_adaptive_threshold(tmp_db):
-    await _seed_skill(tmp_db, "pending", "pending", total_attempts=20, pending_trace_count=12)
-    unified = MagicMock()
-    unified.l4 = MagicMock(db_path=tmp_db)
-    with patch("magi.memory.l4.maintenance_schedule.get_config") as config, patch(
-        "magi.memory.l4.maintenance_schedule.get_unified_memory", return_value=unified,
-    ):
-        cfg = _apply_cfg(config)
-        result = await handle_l4_maintenance(_ctx())
-        assert result.stats["pending_warnings"] == 0
-        cfg.strategy_extraction_threshold = 1
-        result = await handle_l4_maintenance(_ctx())
-        assert result.stats["pending_warnings"] == 1
-        cfg.skill_extraction_enabled = False
-        result = await handle_l4_maintenance(_ctx())
-        assert result.stats["pending_warnings"] == 0
-        cfg.enabled = False
-        assert (await handle_l4_maintenance(_ctx())).message == "l4_maintenance_disabled_skip"

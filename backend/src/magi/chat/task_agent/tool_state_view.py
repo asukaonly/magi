@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi.memory.use_context import requires_live_memory
+
 
 # Fields harvested out of ``result_data`` for the LLM to reuse as
 # handles in the next turn (e.g. "I just stored attachment_id=foo,
@@ -44,6 +46,8 @@ class ChatToolStateView:
     def record(self, history_key: str, record: dict[str, Any]) -> None:
         """Append one tool interaction; trim to the rolling window."""
         records = self._records.setdefault(history_key, [])
+        if requires_live_memory():
+            record = {key: record[key] for key in ("tool_name", "status", "turn_id", "execution_time_ms") if key in record}
         records.append(record)
         if len(records) > _MAX_RECORDS_PER_SESSION:
             self._records[history_key] = records[-_MAX_RECORDS_PER_SESSION:]

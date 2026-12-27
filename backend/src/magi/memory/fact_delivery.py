@@ -21,7 +21,7 @@ _LIMITS = {
 }
 
 _ACTIONS = {
-    "answer": "Answer only the details established by direct records. Preserve their time and scope.",
+    "answer": "Use only the details established by direct records. Preserve their time and scope.",
     "qualify": "State what the records actually say, then the specific uncertainty. Keep any conditions explicit.",
     "clarify": "Explain the ambiguity and ask one question that distinguishes the possibilities. Do not pick one.",
     "abstain": "Say what could not be confirmed from these records. Do not guess or claim it never happened.",

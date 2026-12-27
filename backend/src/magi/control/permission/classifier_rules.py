@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from magi.core.tool_scope import runs_project_code
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, runs_project_code
 from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path
 
 from .classifier_models import ClassificationResult, RiskSignal
@@ -121,11 +121,34 @@ def _classify_send_message(
     signals = [
         RiskSignal(key="external_side_effect", description="sends a message externally")
     ]
-    channel = arguments.get("channel") or arguments.get("target") or ""
+    # The interactive request carries the complete arguments. Surface the
+    # actual destination without copying message content into a second field.
+    destination = ", ".join(
+        f"{name}={arguments[name]!r}"
+        for name in ("recipient", "to", "channel_id", "channel", "target", "thread_id")
+        if arguments.get(name)
+    )
     return ClassificationResult(
         level=RiskLevel.HIGH,
         signals=signals,
-        preview=str(channel)[:200] if channel else None,
+        preview=(destination or None) if len(destination) <= 200 else destination[:199] + "…",
+    )
+
+
+def _classify_watch_change(
+    arguments: dict[str, Any], *, workspace: str | None = None
+) -> ClassificationResult:
+    """Surface the requested operation and source names without repeating private conditions."""
+    action = arguments.get("action")
+    fields = arguments.get("fields")
+    sources = fields.get("sources") if isinstance(fields, dict) else None
+    summary = f"action={action!r}, watch_id={arguments.get('watch_id')!r}"
+    if sources:
+        summary += f", sources={sources!r}"
+    return ClassificationResult(
+        level=RiskLevel.HIGH,
+        signals=[RiskSignal(key="watch_change", description="changes a standing attention request")],
+        preview=summary,
     )
 
 
@@ -193,12 +216,6 @@ def _classify_verify(
     )
 
 
-EXTERNAL_SEND_NAMES = frozenset({
-    "send_message", "send_email", "telegram_send", "email_send", "post_message",
-    "publish_message", "notify_user", "notification_send", "sms_send", "send_sms", "send_notification",
-})
-
-
 RULES: dict[str, Callable[..., ClassificationResult]] = {
     "bash": _classify_shell,
     "powershell": _classify_powershell,
@@ -221,24 +238,14 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "web-search": _classify_web_search,
     "web_search": _classify_web_search,
     "search_web": _classify_web_search,
+    "attention_watch_update": _classify_watch_change,
     **dict.fromkeys(EXTERNAL_SEND_NAMES, _classify_send_message),
     "image-generation": _classify_image_generation,
     "image_generation": _classify_image_generation,
 }
 
-EXTERNAL_SEND_SUBSTRINGS: tuple[str, ...] = (
-    "send_message",
-    "send_email",
-    "send_sms",
-    "send_notification",
-    "post_message",
-    "publish_message",
-    "notify_user",
-)
-
-
 def classify_external_send(arguments: dict[str, Any]) -> ClassificationResult:
     return _classify_send_message(arguments)
 
 
-__all__ = ["EXTERNAL_SEND_NAMES", "EXTERNAL_SEND_SUBSTRINGS", "RULES", "classify_external_send"]
+__all__ = ["RULES", "classify_external_send"]

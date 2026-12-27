@@ -5,6 +5,8 @@ import sqlite3
 
 import pytest
 
+from _shared.mysql_fixtures import mysql_chat as mysql_chat
+
 from magi.chat.model_context import (
     ModelContextItem,
     ModelContextItemKind,
@@ -206,6 +208,45 @@ async def test_boundary_reconstructs_immutable_model_call(tmp_path) -> None:
     assert call.boundary.request_options == {"reasoning_depth": "high"}
 
 
+async def _commit_visible_answer(store: ChatStore):
+    committed = await store.commit_unmanaged_assistant_outcome(
+        post_turn_source="conversation",
+        turn_id="turn-1",
+        messages=[
+            ChatMessageRecord(
+                message_id="assistant-1",
+                session_id="session-1",
+                turn_id="turn-1",
+                user_id="user-1",
+                role="assistant",
+                message_kind="assistant_final",
+                content_text="accepted answer",
+                payload_json="{}",
+                is_final=True,
+                is_visible=True,
+                created_at_ms=20,
+                sequence_no=0,
+                replaces_message_id=None,
+                replaced_by_message_id=None,
+                persona_id="persona-a",
+            )
+        ],
+        attachment_payloads_by_message_id={},
+        trace_id=None,
+        execution_mode="agent",
+        ux_plan=None,
+        response_mode="final_only",
+        started_at_ms=10,
+        completed_at_ms=20,
+        run_id="run-1",
+        run_revision=1,
+    )
+
+    assert committed is not None
+    accepted = await store.load_model_context(session_id="session-1")
+    return accepted
+
+
 @pytest.mark.asyncio
 async def test_visible_outcome_atomically_promotes_working_context(tmp_path) -> None:
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
@@ -275,41 +316,7 @@ async def test_visible_outcome_atomically_promotes_working_context(tmp_path) -> 
     assert "[Runtime validation] retry" in {
         message["content"] for message in working.to_prompt_messages()
     }
-    committed = await store.commit_unmanaged_assistant_outcome(
-        post_turn_source="conversation",
-        turn_id="turn-1",
-        messages=[
-            ChatMessageRecord(
-                message_id="assistant-1",
-                session_id="session-1",
-                turn_id="turn-1",
-                user_id="user-1",
-                role="assistant",
-                message_kind="assistant_final",
-                content_text="accepted answer",
-                payload_json="{}",
-                is_final=True,
-                is_visible=True,
-                created_at_ms=20,
-                sequence_no=0,
-                replaces_message_id=None,
-                replaced_by_message_id=None,
-                persona_id="persona-a",
-            )
-        ],
-        attachment_payloads_by_message_id={},
-        trace_id=None,
-        execution_mode="agent",
-        ux_plan=None,
-        response_mode="final_only",
-        started_at_ms=10,
-        completed_at_ms=20,
-        run_id="run-1",
-        run_revision=1,
-    )
-
-    assert committed is not None
-    accepted = await store.load_model_context(session_id="session-1")
+    accepted = await _commit_visible_answer(store)
     assert accepted.accepted_revision == accepted.revision
     assert [message["content"] for message in accepted.to_prompt_messages()] == [
         "solve this",
@@ -585,3 +592,79 @@ async def test_cleared_session_rejects_late_model_context_write(tmp_path) -> Non
             session_id="session-1",
             items=(_item("user", "late"),),
         )
+
+
+@pytest.fixture(params=["sqlite", "mysql"])
+def private_read_store(request, tmp_path):
+    if request.param == "sqlite":
+        yield ChatStore(db_path=str(tmp_path / "chat.db"))
+    else:
+        store, _, paths = request.getfixturevalue("mysql_chat")
+        yield store
+        assert not paths.chat_db_path.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("compact", [False, True])
+async def test_private_read_lasts_only_for_the_live_context(private_read_store, compact):
+    from unittest.mock import Mock
+
+    from magi.chat.task_agent.context_assembler import ChatContextAssembler
+    from magi.chat.task_agent.model_context_port import ChatModelContextPort
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    store = private_read_store
+    await _create_session(store)
+    await store.create_user_turn(
+        session_id="session-1",
+        user_id="user-1",
+        turn_id="turn-1",
+        message_text="solve this",
+        created_at_ms=10,
+        run_id="run-1",
+        run_revision=1,
+    )
+    port = ChatModelContextPort(store=store, session_id="session-1", revision=0)
+    use = UseContext.capture(
+        owner_id="user-1", sender_ref="user-1", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,
+    )
+    messages = [{"role": "user", "content": "solve this"}]
+
+    def pair(name, result):
+        return [
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": name, "type": "function", "function": {"name": name, "arguments": "{}"}},
+            ]},
+            {"role": "tool", "tool_call_id": name, "content": result},
+        ]
+
+    async def sync(step):
+        await port.commit(messages=messages, turn_id="turn-1", run_id="run-1", step_index=step)
+
+    with bind_use(use):
+        messages.extend(pair("clock", "12:00"))
+        await sync(0)
+        messages.extend(pair("memory_query", "hidden-original"))
+        use.evidence.include(Mock(), Mock(), [], {}, derived=True)
+        await sync(1)
+        if compact:
+            messages[3:] = [{"role": "user", "content": "[context compacted] hidden-derivative"}]
+        messages.extend(pair("preview", "hidden-preview"))
+        await sync(2)
+
+    # An audit snapshot stays exact, even when a recovered actor has lost the grant.
+    working = await store.load_model_context(session_id="session-1", run_id="run-1")
+    assert "hidden-" in str(working.to_prompt_messages())
+    attachments = Mock()
+    attachments.get_session_attachment_references.return_value = []
+    assembler = ChatContextAssembler(chat_store=store, chat_read_service_factory=lambda: attachments)
+    recovered = await assembler.get_or_load_history(
+        "user-1", "session-1", run_id="run-1", current_turn_id="turn-1",
+    )
+    assert "hidden-" not in str(recovered)
+    assert "12:00" in str(recovered)
+    accepted = await _commit_visible_answer(store)
+    assert "hidden-" not in str(accepted.to_prompt_messages())
+    assert [message["content"] for message in accepted.to_prompt_messages()] == [
+        "solve this", "", "12:00", "accepted answer",
+    ]

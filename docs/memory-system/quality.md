@@ -110,13 +110,11 @@ violating name/category uniqueness. Replaying an already linked old event leaves
 it inactive. This lookup still enforces source tombstones and projection blocks;
 user-forgotten evidence cannot revive a retired skill.
 
-L4 strategy publication atomically updates the strategy revision and full-text
-index, then schedules vector refresh. Vector publication checks the captured
-revision and content; pending vectors are excluded from semantic retrieval.
-Strategy extraction consumes only the sampled, unprocessed trace IDs under an
-expected revision. Executions arriving during extraction remain pending, and a
-slower extraction cannot overwrite a newer strategy. The first execution counts
-as pending; trace pruning reconciles the retained pending backlog.
+An operation's name and category are its searchable identity. Only a current
+eligible snapshot can publish vector chunks. The discovery advisory is limited
+to measured reliability. Neither trace excerpts nor a model interpretation
+of repeated attempts can install future instructions. See
+[procedural memory](procedures.md) for explicit user defaults and withdrawal.
 
 Pending review loading is independent per section. A failed request displays a
 section-specific retry and cannot masquerade as an empty inbox or discard other

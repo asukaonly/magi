@@ -16,7 +16,6 @@ from .lifecycle import L4ProceduralLifecycleMixin
 from .recording import L4ProceduralRecordingMixin
 from .retrieval.operations import L4ProceduralRetrievalMixin
 from .source_event_governance import L4SourceEventGovernanceMixin
-from .strategy_extraction import L4StrategyExtractor
 from .task_preferences import L4TaskPreferenceMixin
 
 
@@ -37,7 +36,6 @@ class L4ProceduralMemoryStore(
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory | None = None,
         memory_config_getter: Callable[[], Any] | None = None,
-        scenario_llm_pool: Any | None = None,
         vector_enabled: bool = True,
         async_embeddings: bool = True,
         breaker_failure_threshold: int = 3,
@@ -49,9 +47,6 @@ class L4ProceduralMemoryStore(
         )
         self._embedding_service = embedding_service
         self._memory_config_getter = memory_config_getter
-        self._strategy_extractor: L4StrategyExtractor | None = (
-            L4StrategyExtractor(scenario_llm_pool) if scenario_llm_pool is not None else None
-        )
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
         self._default_async_embeddings = bool(async_embeddings)
         self._vector_index: VectorIndex | None = (
@@ -59,7 +54,7 @@ class L4ProceduralMemoryStore(
             if embedding_service is not None or vector_enabled
             else None
         )
-        self._embedding_queue: asyncio.Queue[dict[str, Any] | None] | None = (
+        self._embedding_queue: asyncio.Queue[str | None] | None = (
             asyncio.Queue() if embedding_service is not None else None
         )
         self._embedding_worker: asyncio.Task[None] | None = None

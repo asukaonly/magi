@@ -142,6 +142,14 @@ function AttentionWatchesView({ scope }: { scope: string }) {
   </TasksPageFrame>;
 }
 
+function activeNotice(watch: AttentionWatch) {
+  const status = watch.check_status;
+  if (status === 'invalidated' || status === 'failed' || status === 'deferred' || status === 'source_unavailable' || status === 'needs_review') {
+    return status;
+  }
+  return status === 'checking' ? 'checking' : watch.has_backlog ? 'backlog' : null;
+}
+
 function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onChanged }: {
   watch: AttentionWatch; selected: boolean; pending: boolean;
   onAction: (watch: AttentionWatch, action: WatchMutation['action']) => Promise<void>;
@@ -153,6 +161,9 @@ function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onCha
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const navigate = useAppNavigate();
   const formatTime = (value: number) => new Date(value * 1000).toLocaleString(i18n.language);
+  const notice = watch.status === 'matched' && watch.check_status === 'invalidated'
+    ? 'withdrawn'
+    : watch.status === 'active' ? activeNotice(watch) : null;
   const status = watch.status === 'matched' && watch.check_status === 'invalidated' ? 'withdrawn' : watch.status;
   return <article className={`space-y-3 rounded-xl border p-4 ${selected ? 'border-primary' : 'border-border/60'}`}>
     <div className="flex justify-between gap-3"><h2 className="font-medium">{watch.title}</h2><span className="text-xs text-muted-foreground">{t(`attentionWatches.statuses.${status}`)}</span></div>
@@ -160,7 +171,7 @@ function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onCha
     <p className="text-xs text-muted-foreground">{watch.sources.map((source) => getMemorySourceLabel(t, source)).join(' · ')}</p>
     <p className="text-xs text-muted-foreground">{watch.last_checked_at ? t('attentionWatches.lastChecked', { time: formatTime(watch.last_checked_at) }) : t('attentionWatches.notChecked')}
       {watch.expires_at ? ` · ${t('attentionWatches.expires', { time: formatTime(watch.expires_at) })}` : ''}</p>
-    {watch.check_status === 'failed' || watch.check_status === 'invalidated' ? <p role="status" className="text-sm text-muted-foreground">{t(`attentionWatches.checks.${watch.check_status}`)}</p> : null}
+    {notice ? <p role="status" className="text-sm text-muted-foreground">{t(`attentionWatches.checks.${notice}`)}</p> : null}
     {watch.result ? <div className="space-y-2 rounded-lg bg-muted/50 p-3">
       <p className="whitespace-pre-wrap text-sm leading-6">{watch.result.summary}</p>
       {watch.result.next_step ? <p className="text-sm">{watch.result.next_step}</p> : null}

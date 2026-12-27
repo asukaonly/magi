@@ -100,6 +100,7 @@ class HistoricalRecallPayload:
     entity_refs: List[Dict[str, Any]] = field(default_factory=list)
     asset_refs: List[Dict[str, Any]] = field(default_factory=list)
     insufficient_evidence: bool = False
+    fact_limit: str | None = None
     answering_hints: Dict[str, Any] = field(default_factory=dict)
     provenance: Dict[str, Any] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)

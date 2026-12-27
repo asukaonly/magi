@@ -83,7 +83,7 @@ def _candidate_text_for_item(*, layer: str, item: Dict[str, Any], max_chars: int
         parts = [
             f"skill_name: {item.get('skill_name') or ''}",
             f"skill_category: {item.get('skill_category') or ''}",
-            best_chunk_text or str(item.get("optimized_prompt") or item.get("content") or ""),
+            best_chunk_text or str(item.get("content") or ""),
         ]
     else:
         parts = [best_chunk_text or str(item.get("content") or "")]

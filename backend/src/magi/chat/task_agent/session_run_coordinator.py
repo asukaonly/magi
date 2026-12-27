@@ -17,6 +17,7 @@ from .delivery_dispatch import ChatDeliveryDispatchPort
 from .session_run_decisions import SessionFactDecision
 from .session_run_lifecycle import SessionRunLifecycleMixin
 from .session_turn_queue import SessionRunTurnQueueMixin
+from .record_lookup import has_turn_record_scope
 from .run_store import SessionRunStore
 from .run_input_queue import RunInputQueue
 from .session_run_decisions import TurnSupersession
@@ -391,6 +392,7 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 turn_id=turn_id,
                 ingress=payload.ingress,
                 delivery_targets=payload.delivery_targets,
+                isolated_record_scope=has_turn_record_scope(payload),
             ),
         )
         return SessionFactDecision(

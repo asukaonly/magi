@@ -1,10 +1,10 @@
-"""Event recording and strategy-learning operations for L4 procedural memory."""
+"""Record observed execution statistics for L4 procedural memory."""
 
 from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import aiosqlite
 
@@ -12,10 +12,7 @@ from ...config.memory_models import MemoryL4Settings
 from ...core.sqlite import sqlite_connection_async
 from ..event_contracts import MemoryEvent
 from ..source_event_governance import govern_source_events_by_time_range
-from .learning.extraction import extraction_due
 from .learning.updates import (
-    NewSkillRecordState,
-    UpdatedSkillRecordState,
     build_new_skill_record_state,
     build_updated_skill_record_state,
 )
@@ -30,15 +27,6 @@ from .storage.records import (
     update_skill_record,
 )
 from .storage.serialization import extract_skill_identity
-from .learning.strategy import ExtractedStrategy
-from .strategy_extraction import L4StrategyExtractor
-from .strategy_operations import (
-    enrich_with_recovery,
-    get_duration_baseline,
-    maybe_extract_strategy,
-    persist_strategy,
-    stratified_traces,
-)
 from .traces.store import insert_execution_trace
 from .table_names import SKILL_EVENT_LINKS_TABLE
 
@@ -49,35 +37,22 @@ class L4ProceduralRecordingMixin:
     db_path: str
     breaker_failure_threshold: int
     breaker_recovery_successes: int
-    _memory_config_getter: Any | None
-    _strategy_extractor: L4StrategyExtractor | None
+
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        raise NotImplementedError
 
     async def initialize(self) -> None:
         raise NotImplementedError
 
-    async def _schedule_skill_embedding(
-        self,
-        *,
-        skill_id: str,
-        skill_name: str,
-        skill_category: str,
-        optimized_prompt: Optional[str],
-    ) -> None:
+    async def _schedule_skill_embedding(self, *, skill_id: str) -> None:
         raise NotImplementedError
-
-    def _learning_settings(self) -> MemoryL4Settings | None:
-        """An unavailable configured policy never grants permission to learn."""
-        if self._memory_config_getter is None:
-            return MemoryL4Settings()
-        config = self._current_memory_config()
-        return config.l4 if config is not None else None
 
     async def record_memory_event(self, event: MemoryEvent) -> Optional[str]:
         """Update procedural memory based on a normalized event."""
         settings = self._learning_settings()
         if settings is None or not settings.enabled:
             return None
-        identity = self._extract_skill_identity(event)
+        identity = extract_skill_identity(event)
         if identity is None:
             return None
 
@@ -206,17 +181,10 @@ class L4ProceduralRecordingMixin:
             skill_id=skill_id,
             skill_name=skill_name,
             skill_category=skill_category,
-            optimized_prompt=None,
             replace_existing=False,
         )
         await db.commit()
-        await self._schedule_skill_embedding(
-            skill_id=skill_id, skill_name=skill_name,
-            skill_category=skill_category, optimized_prompt=None,
-        )
-        await self._consider_strategy(
-            skill_id=skill_id, skill_name=skill_name, skill_category=skill_category, record_state=record_state,
-        )
+        await self._schedule_skill_embedding(skill_id=skill_id)
         return skill_id
 
     async def _record_existing_skill_event(
@@ -241,7 +209,6 @@ class L4ProceduralRecordingMixin:
         skill_id = str(existing["skill_id"])
         skill_name: str = identity["skill_name"]
         skill_category: str = identity["skill_category"]
-        effective_prompt = existing["optimized_prompt"]
         await update_skill_record(
             db,
             skill_id=skill_id,
@@ -268,97 +235,8 @@ class L4ProceduralRecordingMixin:
             skill_id=skill_id,
             skill_name=skill_name,
             skill_category=skill_category,
-            optimized_prompt=effective_prompt,
             replace_existing=True,
         )
         await db.commit()
-        await self._schedule_skill_embedding(
-            skill_id=skill_id, skill_name=skill_name,
-            skill_category=skill_category, optimized_prompt=effective_prompt,
-        )
-        await self._consider_strategy(
-            skill_id=skill_id,
-            skill_name=skill_name,
-            skill_category=skill_category,
-            record_state=record_state,
-        )
+        await self._schedule_skill_embedding(skill_id=skill_id)
         return skill_id
-
-    async def _consider_strategy(
-        self, *, skill_id: str, skill_name: str, skill_category: str,
-        record_state: NewSkillRecordState | UpdatedSkillRecordState,
-    ) -> None:
-        def permitted() -> bool:
-            return extraction_due(
-                self._learning_settings(), attempts=record_state.total_attempts,
-                pending=record_state.pending_trace_count, breaker_opened=record_state.breaker_just_opened,
-            )
-
-        if not self._strategy_extractor or not permitted():
-            return
-        published = await maybe_extract_strategy(
-            db_path=self.db_path, strategy_extractor=self._strategy_extractor, permitted=permitted,
-            skill_id=skill_id, skill_name=skill_name, skill_category=skill_category,
-            total_attempts=record_state.total_attempts, success_rate=record_state.success_rate,
-        )
-        if published:
-            await self._schedule_skill_embedding(
-                skill_id=skill_id, skill_name=skill_name, skill_category=skill_category, optimized_prompt=None,
-            )
-
-    async def _stratified_traces(
-        self,
-        skill_id: str,
-        *,
-        limit: int = 20,
-    ) -> List[Dict[str, Any]]:
-        """Return a diverse sample of traces for strategy extraction."""
-        await self.initialize()
-        return await stratified_traces(db_path=self.db_path, skill_id=skill_id, limit=limit)
-
-    def _extract_skill_identity(
-        self,
-        event: MemoryEvent,
-    ) -> Optional[Dict[str, Any]]:
-        return extract_skill_identity(event)
-
-    async def _get_duration_baseline(self, skill_id: str) -> Dict[str, float]:
-        """Return avg and p95 execution times for a skill."""
-        return await get_duration_baseline(db_path=self.db_path, skill_id=skill_id)
-
-    async def _enrich_with_recovery(
-        self,
-        traces: List[Dict[str, Any]],
-        current_skill_id: str,
-    ) -> None:
-        """Annotate failure traces with same-turn successful recovery by other tools."""
-        await enrich_with_recovery(
-            db_path=self.db_path,
-            traces=traces,
-            current_skill_id=current_skill_id,
-        )
-
-    async def _persist_strategy(
-        self,
-        *,
-        skill_id: str,
-        strategy: ExtractedStrategy,
-    ) -> None:
-        """Write extracted strategy to the procedural_skills row and reset pending count."""
-        def permitted() -> bool:
-            settings = self._learning_settings()
-            return bool(settings and settings.enabled and settings.skill_extraction_enabled)
-
-        published = await persist_strategy(
-            db_path=self.db_path, skill_id=skill_id, strategy=strategy, permitted=permitted,
-        )
-        if published:
-            snapshot = await self._skill_embedding_snapshot(skill_id=skill_id, display_skill_name="")
-            if snapshot is not None:
-                await self._schedule_skill_embedding(
-                    skill_id=skill_id, skill_name=snapshot["stored_skill_name"],
-                    skill_category=snapshot["skill_category"], optimized_prompt=snapshot["optimized_prompt"],
-                )
-
-
-__all__ = ["L4ProceduralRecordingMixin"]

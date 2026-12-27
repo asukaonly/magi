@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .answer_support import FactSupport, fact_parts, is_fact_question, original_sentences, requested_fact
+from .answer_support import FactLimit, FactSupport, fact_parts, is_fact_question, original_sentences, requested_fact
 from .evidence.recall import requests_conversation
 
 if TYPE_CHECKING:
@@ -77,6 +78,8 @@ def bind_details(
         if end - start > 480:
             continue
         offset = text.index(value, start, end)
+        if text.find(value, offset + 1, end) >= 0:
+            continue
         key_span = (key, offset, offset + len(value))
         if key_span in seen:
             continue
@@ -112,17 +115,30 @@ def _visible_fact(
     support, limit = _RELATIONS[detail["relation"]]
     if _OUTCOME.search(question) and ("calendar" in str(event.get("source") or "").lower() or _PLAN.search(quote)):
         support, limit = _RELATIONS["plan"]
-    elif support == "direct" and requirement:
+    elif detail["relation"] in ("direct", "ambiguous") and requirement:
         issue = requirement.check_detail(quote, text[a:b])
         if issue:
             support, limit = _RELATIONS[issue]
     return {"memory_ref": ref, "quote": quote, "support": support, "limitation": limit}
 
 
-def page_guidance(
+@dataclass(frozen=True, slots=True)
+class FactAssessment:
+    """One bound page supplies both the execution limit and the answer guidance."""
+
+    strategy: str
+    facts: list[dict[str, str]]
+    missing: list[str]
+    limit: FactLimit | None
+
+    def hints(self) -> dict[str, Any]:
+        return {"strategy": self.strategy, "facts": self.facts, "missing": self.missing}
+
+
+def assess_fact_page(
     query: str, trace: dict[str, Any], findings: list[dict[str, Any]], *,
     events: list[dict[str, Any]], order: bool = False,
-) -> dict[str, Any] | None:
+) -> FactAssessment | None:
     """Rebind after filtering and pagination. A partial answer retains independent facts."""
     review = trace.get("fact_verification") or {}
     if "details" not in review or any(item.get("kind") == "source_record" for item in findings):
@@ -148,7 +164,10 @@ def page_guidance(
     # Preserve both originals for clarification without privileging rank.
     if not multiple and requirements[0] and (requirements[0].field or requirements[0].attribute):
         direct = [fact for fact in facts if fact["support"] == "direct"]
-        if len({fact["quote"] for fact in direct}) > 1:
+        literals = {
+            value for fact in direct for value in selected[(fact["memory_ref"], fact["quote"])]
+        }
+        if len(literals) > 1 and len({fact["quote"] for fact in direct}) > 1:
             for fact in direct:
                 fact.update(support="contextual", limitation="conflicting_records")
     facts = [fact for i, fact in enumerate(facts) if fact not in facts[:i]]
@@ -167,12 +186,23 @@ def page_guidance(
                 item["_rank"] = i
     gaps = list(dict.fromkeys(fact["limitation"] for fact in facts if fact["limitation"]))
     if not facts:
-        return {"strategy": "abstain", "facts": [], "missing": ["no_reliable_evidence"]}
+        return FactAssessment("abstain", [], ["no_reliable_evidence"], FactLimit.ATTRIBUTE)
     if (supported < len(review["details"]) or (multiple and supported < len(parts))
             or (not review.get("complete") and not gaps)):
         gaps.append("other_requested_detail")
+    # An ambiguity label alone is not a reason to interrupt a task. Require
+    # opposing literals on distinct originals for a single unresolved detail.
+    if (
+        not multiple and gaps == ["conflicting_records"] and len(facts) == len(set(refs)) > 1
+        and all(len(values) == 1 for values in selected.values())
+        and len({value for values in selected.values() for value in values}) > 1
+    ):
+        for fact in facts:
+            fact.update(support="contextual", limitation="conflicting_records")
+            fact.pop("value", None)
+        return FactAssessment("clarify", facts, gaps, FactLimit.CONFLICT)
     if "conflicting_records" in gaps or ("identity_uncertain" in gaps and len(set(refs)) > 1):
         strategy = "clarify"
     else:
         strategy = "qualify" if gaps else "answer"
-    return {"strategy": strategy, "facts": facts, "missing": gaps}
+    return FactAssessment(strategy, facts, gaps, FactLimit.CONDITIONAL if gaps else None)

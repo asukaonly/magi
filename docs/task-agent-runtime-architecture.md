@@ -668,6 +668,14 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   one clarification, while unsupported answers remain unconfirmed. Explicit
   original reads and scoped counts keep their own presentation rules.
   Feedback on a previous answer keeps its bounded scope.
+- when the owner explicitly asks to use their earlier words as input for
+  another task, the first read can also verify that dependency. Without a
+  separately selected source, this operation is confined to native chat.
+  It continues the original task and cannot authorize a subsequent action.
+  A refusal takes effect before resolving source connections. A conditional
+  hold on a downstream call when a value is unconfirmed does not, by itself,
+  revoke an explicitly selected read. An explicit prohibition on lookup,
+  record access or tool use still takes precedence.
 - a short, standalone question with a personal historical anchor and a requested
   detail can set `verify_personal_fact`. This flag only requires a first
   evidence read. A question about plans the user already made can have a
@@ -797,6 +805,9 @@ measures provider messages and reserves generation space for chat, task executio
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
 L4 advisory reranking happen only inside that explicit discovery step.
+When permitted, the advisory exposes availability, breaker state, attempt
+count and success rate. Tool results cannot supply future instructions or
+argument defaults. Only an explicit, scoped user instruction can do so.
 Search indexes local descriptions and optional `metadata.search_terms` without
 putting those terms into provider schemas. It tokenizes contiguous Han text
 with overlapping character pairs on both sides. Exact eligible identifiers
@@ -1033,7 +1044,13 @@ tools' read actions, rather than maintaining a second tool-name read allowlist.
 Existing denials take precedence over pre-approvals. Destructive actions
 require a fresh user decision regardless of ordinary prompt mode, remembered
 allow rules, binding preferences or skill rules. Positive decisions cannot be
-persisted for this risk class. The host binds a shell approval to one exact
+persisted for this risk class. A recognized message send, including a
+namespaced send, also requires a fresh decision. The destination is shown
+alongside the complete final arguments. A past interaction, a recalled
+address, a skill or a remembered allow rule never supplies approval. The
+registry checks the active registration, one-time argument snapshot and
+applicable audience and source grants after parameter validation. The remote
+adapter owns consumption of its own approval. The host binds a shell approval to one exact
 command, dialect and directory. Model parameters cannot grant approval.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
@@ -1224,7 +1241,13 @@ instant have separate checks. Saving a task and synchronizing its reminder
 produce distinct facts. A send must bind the recipient to a channel receipt
 with the same session, channel and delivery ID and a remote message ID.
 Missing or mismatched proof after a reported send leaves the durable effect
-uncertain. A different transport ID cannot authorize replay of that same send.
+uncertain. A host delivery without a concrete recipient, channel, session
+and delivery ID cannot be dispatched. Within one task or turn, another tool
+call ID or delivery ID cannot replay a pending, uncertain or confirmed send.
+Reusing a delivery ID for changed arguments is also refused. Known failures
+before dispatch can be retried. A different message with its own ID, or a
+new task, requires a separate approval. This coalescing applies to the
+registered delivery contract, not to arbitrary commands or remote tools.
 
 For direct file reads and saves, personal-task changes, reminders and sends,
 the host holds the reply until it has checked each requested action separately.
@@ -1494,6 +1517,15 @@ than recording a state only in prose. User/session/turn provenance comes from
 the host tool context. Relative dates use the existing client environment and
 `current_time` capability.
 
+The personal task Review view and `personal_task_query(view="brief")` share
+`read_personal_review`. The private `GET /api/personal-tasks/review/summary`
+route serves the same on-demand view. Offer up to three current actions from
+`next`, three explicitly waiting items and the latest verified watch changes
+from up to three candidates. Exclude expired notices and closed parents.
+Return links by ID and version, never raw bodies or quotations. `more`
+identifies where to look next, without asserting full coverage or inferring
+a named debtor. Recheck evidence on release. Review never mutates tasks.
+
 The message API accepts a typed `personal_task_id` after checking ownership and
 existence. Chat carries this ID in its turn envelope, asks the existing Agent to
 read current detail, and continues through ordinary tools. A finished run or
@@ -1516,26 +1548,73 @@ minutes late are not bulk-delivered after recovery; the page shows undelivered
 past reminders. Notification refresh failure never turns a committed item
 mutation into a reported failed write.
 
+Personal task and watch tools require an owner-private chat with private
+lookups allowed. Enforce the same ceiling during catalog selection, expansion
+and invocation. The authenticated principal and session take precedence over
+ambient field values.
+
 Explicit attention watches use the same personal-task store and mutation lock.
 `attention_watch_query` exposes current definitions, available saved-source IDs
-and prepared results. `attention_watch_update` requires an exact excerpt from the
-current user's visible message, host-owned user/session/turn identity, an explicit
-watch request, and optimistic versions. It does not infer standing requests from
-interests, assistant suggestions or imported material. Source IDs must belong to
-the user's authorized saved material. Ordinary task reminders remain independent.
+and prepared results. `attention_watch_update` requires a private owner turn,
+an explicit request and an optimistic version for existing watches. The permission
+gateway requires a fresh decision for each proposed operation, including when
+a broad permission or skill rule would otherwise allow it. The registry consumes
+that decision once for the same caller, session, turn, workspace, active tool
+and arguments. A model quotation
+cannot authorize future monitoring. A source listing pins the first observed
+connection versions in the host's turn-local grant. Creation and editing must
+use that turn's listed sources without changing the account or revision while
+waiting for approval. A chat-only or individually scoped archive query cannot
+mutate a watch. The memory reader resolves only the selected names on checks. For a connected source, a unique live registration,
+current query permission, the original connection revision and the provenance
+of every submitted record must agree. Recheck on admission, dispatch, exposure
+and notification. Neither resuming nor replaying a command rebinds an account.
+Ordinary task reminders remain independent.
+
+The host grants personal task and watch tools only inside a current private
+chat for the same principal. Mark their tool material as non-replayable for
+the current turn. A watch result is a new governed read. It cannot widen a
+chat-only or explicitly selected archive scope. Query results register the
+matched ID and version for the turn's release check before further model,
+action or delivery decisions. Reopen each result and its originals at that
+boundary. Mutation receipts never include a prepared result.
 
 `runtime_attention_watches` registers the existing scheduler's `attention_watch`
 target every 15 minutes. It defers while foreground task agents are busy; each
-active watch is inspected at most hourly. It scans newly captured records in
-stable `(created_at,event_id)` order, at most 24 per evaluation, and uses the
-memory owner's governed reads. Previous history is not evaluated retroactively.
-The cursor follows source capture time: delayed device records captured before
-the cursor are outside this first version's scope. Supporting out-of-order
-delivery requires a separate durable ingestion sequence. Pending batches continue
-from the cursor. Model evaluation is limited to twice per watch
+active watch is inspected at most hourly. A new window records the active L1
+repository's high-water sequence. The observation start independently filters
+capture times. A scan reads in ingestion order through a fixed high-water
+position, scoped to the owner and selected sources. It reopens eligible
+originals under current privacy and correction rules. A pass scans up to eight
+pages of 32 entries locally. Each model check packs complete originals and
+their event and capture times, up to 24 records and 60,000 content characters
+in total, subject to the selected model's window including review. The first
+unread record remains pending. If even one original and the pending evidence
+do not fit, `needs_review` preserves progress without making a model call. Events that arrive late during the same authorized
+window can still be considered. Editing or resuming does not scan a gap that
+the user chose to leave unobserved.
+
+The durable attempt and completed-check times are distinct. A claimed attempt
+must still own the same version, position and claim time to finish. Failed,
+invalidated, unavailable and budget-deferred checks cannot advance coverage.
+Only completed checks update `last_checked_at`. Tools and UI must distinguish
+`has_backlog` and `check_status` from a finding of no match.
+Model evaluation is limited to twice per watch
 and 20 times per user in a rolling day, with at most ten active watches. A
-matching decision receives a second evidence review; exact citations and current
-source hashes are mandatory. No tools or external research run in this path.
+proposed match remains private while there is unexamined material, including
+records that arrive during inference. Only the proposed citations' identities
+and digests carry across pages. Reopen their governed originals alongside the
+next batch, without reusing generated claims. Before publication an independent
+review must confirm both the condition and support for the proposal. Apply
+the whole condition across the authorized batch. The summary describes
+only the change directly supported by its quotes. Exact
+excerpts and current source hashes are mandatory. No tools or external research run in this path.
+
+Discretionary watch notices follow the shared 22:00–08:00 local quiet window.
+A result can be read immediately on the task page. The next eligible scheduler
+pass checks the result, linked task and deadline again before creating a new
+notice. A changed source, a stopped watch, a closed task or a missed deadline
+cannot cause a delayed notice. Explicit reminders keep their own schedule.
 
 A successful match stores one prepared result and ends the watch. Notification
 reconciliation creates one application-center entry per watch/version and removes
@@ -1638,6 +1717,17 @@ appropriate when the parent can continue useful independent work before using
 - bounded iteration/await timeouts;
 - cancellation propagation and structured result validation.
 
+Child execution status and instruction coverage are independent. The parent
+records its instruction version with each child identity in private execution
+evidence, including grouped and background launches. Polling, a repeated
+receipt or resuming under a new run revision cannot change that assignment.
+A new owner input adds a working-context notice identifying children that
+did not see it. The parent already holds the original messages. Do not copy
+them to the child, status text or trace. Later observations report assigned
+and current versions and require review when they differ or the original
+assignment is unknown. Review affected work before reuse, preserving actual
+effects and unrelated results. No automatic relaunch or implied cancellation.
+
 A registry-wide user content clear reaches the coordinator through the
 registered agent tool. The clear drains live workers and discards both
 pending and published runs, including retained prompts and results, before
@@ -1738,7 +1828,11 @@ implicit resubmission. They never enqueue assistant memory or post-turn
 processing. Subsequent model context records the runtime status and reason.
 
 A lookup-only turn without usable evidence after a timeout, lost grant or
-changed memory ends with a host-owned blocked receipt. It cannot request a
+changed memory ends with a host-owned blocked receipt. A registered person
+collision or a [bound conflict between distinct values](memory-system/retrieval.md#evidence-sufficient-for-a-direct-answer)
+also stops the lookup with a clarification before the model can act on one
+of the candidates. A merely unreviewed result or a missing independent
+detail does not trigger this stop. A blocked lookup cannot request a
 speculative final answer. The retained retrieval owner can [repeat an early
 read timeout](memory-system/retrieval.md#incomplete-searches) within the
 original time bound. The loop never replays the whole lookup.
@@ -2021,6 +2115,16 @@ appends the exact visible assistant outcome for a successfully completed turn.
 Only the latest host-owned snapshot is retained; memory recall, persona steer,
 attachment extraction, parent launch snapshots, and other run-local material
 are not.
+
+Once a personal read contributes private evidence, newly produced internal
+items depend on that live use context. This includes later tool arguments,
+observations and compactions. The chat adapter marks their lifetime in item
+metadata, never in user or model text. Both recovery and promotion drop them
+and any incomplete protocol groups. Earlier ordinary tools, original user
+messages and the separately committed visible answer retain their existing
+semantics. The recent tool cache can carry status after a read, without result
+text, errors or handles. Exact call snapshots remain available for governed
+audit. A restored execution must repeat any required private lookup.
 
 Agent-run terminal status is preserved across the chat turn, delivery control,
 and canonical trace, including exceptions caught by the outer chat executor
@@ -2758,6 +2862,13 @@ freshness alongside findings. Function-calling context uses
 explicitly untrusted and partial coverage forbids unsupported absence/count/current
 state claims. The local memory query capability remains separate for automatic
 context and plugin host services; invoking either does not trigger source I/O.
+
+The host retains the lookup's revocable source dependencies in the authenticated
+use context. It never serializes an allow decision into the prompt. After a
+personal lookup the loop buffers the answer until its final authorization
+check. A model-selected tool also rechecks the context after parameter
+validation, including when approval or validation suspended the invocation.
+See [source withdrawal](memory-system/source-deletion.md).
 
 For both explicit lookups and model-selected calls, the dispatcher can supply
 up to four prior user or assistant messages for conversational references.

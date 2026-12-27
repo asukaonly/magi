@@ -6,7 +6,6 @@ import time
 import pytest
 
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-from magi.memory.l4.learning.strategy import ExtractedStrategy
 from magi.memory.event_contracts import (
     IngestTarget,
     MemoryDomain,
@@ -87,26 +86,18 @@ class TestL4FTS5WriteSync:
         assert await store.bm25_search("untrustedbodycanary") == []
 
     @pytest.mark.asyncio
-    async def test_updated_skill_replaces_old_search_terms(self, store):
+    async def test_updated_skill_indexes_only_one_copy_of_identity(self, store):
         import aiosqlite
 
         first = _make_action_event(action_type="file.read")
         first.content = "untrustedbodycanary"
         skill_id = await store.record_memory_event(first)
         assert await store.bm25_search("untrustedbodycanary") == []
-        await store._persist_strategy(
-            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach="obsoletecanary", confidence=0.7),
-        )
         second = _make_action_event(action_type="file.read")
         second.content = "untrustedbodycanary"
         assert await store.record_memory_event(second) == skill_id
         assert await store.bm25_search("untrustedbodycanary") == []
-        assert [row[0] for row in await store.bm25_search("obsoletecanary")] == [skill_id]
-        await store._persist_strategy(
-            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach="currentcanary", confidence=0.9),
-        )
-        assert [row[0] for row in await store.bm25_search("currentcanary")] == [skill_id]
-        assert await store.bm25_search("obsoletecanary") == []
+        assert [row[0] for row in await store.bm25_search("file")] == [skill_id]
         async with aiosqlite.connect(store.db_path) as db:
             assert await (await db.execute("SELECT skill_id FROM l4_skills_fts")).fetchall() == [
                 (skill_id,)
@@ -177,10 +168,10 @@ class TestL4BackfillFTS:
                     total_attempts, success_count, failure_count, success_rate,
                     avg_execution_time_ms, min_execution_time_ms, max_execution_time_ms, p95_execution_time_ms,
                     circuit_breaker_state, circuit_breaker_opened_at, circuit_breaker_failure_count,
-                    circuit_breaker_success_count, optimized_prompt, optimized_params, optimization_score,
-                    context_affinity, source_event_ids, last_used_at, last_success_at, last_failure_at,
+                    circuit_breaker_success_count, optimized_prompt, optimized_params,
+                    source_event_ids, last_used_at, last_success_at, last_failure_at,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     skill_id,
                     "deploy.kubernetes",
@@ -199,8 +190,6 @@ class TestL4BackfillFTS:
                     None,
                     0,
                     0,
-                    None,
-                    "{}",
                     None,
                     "{}",
                     '["evt-1"]',

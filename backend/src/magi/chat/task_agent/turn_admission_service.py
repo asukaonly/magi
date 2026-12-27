@@ -11,10 +11,9 @@ from magi.agent.task_agents.handlers.contracts import (
 )
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.core.incident_policy import reports_incident
-from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import asks_own_reply, asks_personal_fact, explicit_record_query
+from .record_lookup import asks_own_reply, asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
 
 
 class ChatTurnAdmissionService:
@@ -34,19 +33,20 @@ class ChatTurnAdmissionService:
         incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
             isinstance(payload, UserMessagePayload)
-            and (payload.recall_feedback is not None or payload.reply_feedback_scope or declines_record_lookup(payload.content))
+            and (payload.recall_feedback is not None or payload.reply_feedback_scope or refuses_read(payload))
         )
         if (
             isinstance(payload, UserMessagePayload)
             and payload.reply_feedback_scope is None
-            and not any((payload.attachments, payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
+            and not any((payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
+            and (not payload.attachments or payload.record_selection is not None)
         ):
-            if explicit_memory_request(payload.content) is not None:
+            if not payload.attachments and explicit_memory_request(payload.content) is not None:
                 return _decision(
                     "explicit_memory", ExecutionMode.REMEMBER,
                     "The user requested a receipt for an explicit memory.",
                 )
-            if explicit_forget_topic(payload.content) is not None:
+            if not payload.attachments and explicit_forget_topic(payload.content) is not None:
                 return _decision(
                     "memory_withdrawal", ExecutionMode.FORGET,
                     "The user requested withdrawal of a named personal memory.",
@@ -57,10 +57,15 @@ class ChatTurnAdmissionService:
                 and payload.session_id == context.session_id
                 and payload.content == context.latest_user_message
             ):
-                required_memory_query = explicit_record_query(payload)
-                verify_personal_fact = required_memory_query is None and (
-                    asks_personal_fact(payload) or asks_own_reply(payload)
-                )
+                if payload.record_selection is not None:
+                    # A scope is a request to consult those records, not to
+                    # replace a composite task with a lookup-only response.
+                    verify_personal_fact = payload.source == "api" and bool(payload.turn_id)
+                else:
+                    required_memory_query = explicit_record_query(payload)
+                    verify_personal_fact = required_memory_query is None and (
+                        asks_personal_fact(payload) or asks_own_reply(payload) or requires_prior_statement(payload)
+                    )
         return _decision(
             "unified_agent_run",
             None,

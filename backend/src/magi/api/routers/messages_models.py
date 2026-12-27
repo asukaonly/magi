@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from ...core.record_selection import RecordSelection
 from ...events.reply_feedback import MAX_FEEDBACK_LENGTH, ReplyFeedbackScope
 from ...events.recall_feedback import RecallFeedbackKind
 from ...events.first_context import normalize_first_context
@@ -184,6 +185,9 @@ class UserMessageRequest(BaseModel):
     reply_feedback_scope: ReplyFeedbackScope | None = Field(
         None, description="Learning ceiling for feedback on one assistant bubble. Requires reply_to_message_id.",
     )
+    record_selection: RecordSelection | None = Field(
+        None, description="One private turn's selection of saved records. Never authorizes a live query.",
+    )
     recall_feedback: Optional[RecallFeedbackRequestModel] = Field(
         None,
         description="Optional one-turn recall correction request",
@@ -214,6 +218,11 @@ class UserMessageRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_first_context_interaction(self) -> "UserMessageRequest":
+        if self.record_selection is not None and (
+            not self.message.strip() or self.delivery_targets or self.skill_invocation
+            or self.recall_feedback or self.reply_feedback_scope or self.first_context
+        ):
+            raise ValueError("A record selection requires a private user message")
         if self.reply_feedback_scope is not None:
             if not (self.reply_to_message_id or "").strip() or not (self.session_id or "").strip():
                 raise ValueError("Reply feedback requires a session and a target message")

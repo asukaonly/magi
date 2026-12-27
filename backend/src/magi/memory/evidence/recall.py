@@ -7,6 +7,8 @@ from typing import Any
 
 from .classifier import _detect_user_intent, asserted_evidence_clauses
 
+AMBIGUOUS_PERSON_REFERENCE = "ambiguous_person_reference"
+
 _PAST_REPLY = re.compile(
     r"你(?:曾经|曾|当时|那次|那会儿|上次|之前|那时|后来|刚才|以前)?(?:是)?"
     r"(?:(?:怎么|怎样|如何)(?:回(?:复)?|答(?:复)?|回答)(?:我的?|的|了我)(?=$|[啊呢呀嘛吗？?。，,！!\s])"

@@ -175,11 +175,9 @@ Product expectations:
 The current settings surface should support at least:
 
 - enable or disable `L0` through `L4`
-- turn L4 strategy extraction on or off separately and choose its initial
-  sample size (1–50 attempts, default 5). Saving other settings preserves
-  the current choice. Changes apply at the next learning boundary. See
-  [procedural memory](../memory-system/procedures.md) for how recording,
-  breaker transitions and adaptive sampling interact.
+- the L4 switch controls observation and use of execution reliability and
+  [explicit task defaults](../memory-system/procedures.md). No separate
+  background model turns repeated attempts into reusable directions.
 - configure how many newly accepted complete turns trigger an L0 attention
   update; the default is 3, with an allowed range of 1 through 20
 - configure the conversational idle delay before pending accepted turns are
@@ -204,6 +202,17 @@ The current settings surface should support at least:
 
 ### External records in conversation
 
+In the chat composer, open **Records for this message**. Choose saved sources,
+include or exclude chat and optionally limit the dates. Each date includes
+that entire calendar day in the viewer's timezone. Choose **Use once** to
+apply the selection or **Use defaults** to withdraw it before sending.
+Extra reply destinations must be removed first. The selection is transient,
+expires on acceptance or a session change, and is never a session default.
+The search reads stored originals only.
+Disabled, removed or changed connections cannot be replaced with a different
+account. A selection does not change the policy for subsequent conversation
+or authorize external delivery. A retry must keep the submitted scope.
+
 Memory settings exposes `agent.memory.external_memory_use` for the local owner.
 The default `query_only` permits a lookup when the host recognizes a standalone
 request to search records or recall a personal detail. For an ambiguous question,
@@ -212,6 +221,11 @@ mode, ordinary conversation and its portrait sidebar can still use native
 chat evidence and settings entered by the owner. The `chat_association` option
 also permits related imported records, notes and connected activity in owner
 chats. This setting applies to all personas in the installation.
+
+An explicit instruction such as “Use only our chat history” or “只查聊天记录”
+narrows this turn to native Magi conversation records under either setting.
+It does not change the installation default. Imported chats remain external.
+A source mentioned or guessed by a tool cannot widen this restriction.
 
 Both settings respect the source, correction and provider privacy controls.
 Neither setting authorizes background persona reflection over external records.

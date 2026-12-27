@@ -1649,9 +1649,10 @@ async def test_real_failed_completion_delete_removes_l1_through_l4(
         preference_id = await memory.l4.record_task_preference(
             user_id="user:default",
             persona_id="seven",
+            task_scope="manual-entry-test", dimension="format",
             task_category="manual-entry-test",
             preference="private manual preference",
-            evidence_text="private manual source",
+            accepted_at=1.0,
             confidence=0.9,
             turn_id=event_id,
         )
@@ -1667,6 +1668,7 @@ async def test_real_failed_completion_delete_removes_l1_through_l4(
         assert (
             await memory.l4.get_task_preferences(
                 user_id="user:default",
+                persona_id="seven", context_text="manual-entry-test",
                 task_category="manual-entry-test",
             )
             == []

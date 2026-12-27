@@ -129,6 +129,20 @@ and episode hints read current categories from the catalog. An explicit model
 reference must exist; it cannot mint a catalog ID. Existing catalog identity
 and classification are preserved during ordinary extraction.
 
+In a private chat, exact or current fact lookup checks shared person names
+before candidate pruning. Only introductions supported by user-authored text
+inside the same session, source, date, owner and model-visibility restrictions
+can participate. If two identities share a name, every mention must be covered
+by a unique, more specific published name. A narrower tool rewrite cannot
+supply a missing qualifier. A search can still list matching, authorized
+introductions. Their identities remain unresolved. The answer and action
+context carries a clarification request with no candidate facts, linked
+context or assets. The lookup does not expand to live sources.
+Explicit enumeration and historical dialogue follow their own retrieval modes.
+This check does not infer identities from strings in unlinked records.
+Ordinary chat also rechecks any introductions included in working context
+before dispatch.
+
 Phase 1 recalls relevant catalog candidates with aliases and bounded original
 source context. A batch sends identical event text once and groups the mentions
 that use it. Each mention keeps its own key, candidates and candidate evidence.

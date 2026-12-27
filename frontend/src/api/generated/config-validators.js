@@ -9018,7 +9018,7 @@ return errors === 0;
 }
 validate115.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema53 = {"additionalProperties":false,"properties":{"enabled":{"default":true,"title":"Enabled","type":"boolean"},"inactive_skill_min_attempts":{"default":5,"minimum":1,"title":"Inactive Skill Min Attempts","type":"integer"},"inactive_skill_retention_days":{"default":30,"minimum":1,"title":"Inactive Skill Retention Days","type":"integer"},"skill_extraction_enabled":{"default":true,"description":"Allow a model to extract strategies from recorded attempts.","title":"Skill Extraction Enabled","type":"boolean"},"strategy_extraction_threshold":{"default":5,"description":"Base number of pending traces for adaptive strategy extraction.","maximum":50,"minimum":1,"title":"Strategy Extraction Threshold","type":"integer"},"vectors_enabled":{"default":true,"title":"Vectors Enabled","type":"boolean"}},"required":["skill_extraction_enabled","strategy_extraction_threshold","enabled","vectors_enabled","inactive_skill_retention_days","inactive_skill_min_attempts"],"title":"MemoryL4ConfigModel","type":"object"};
+const schema53 = {"additionalProperties":false,"properties":{"enabled":{"default":true,"title":"Enabled","type":"boolean"},"inactive_skill_min_attempts":{"default":5,"minimum":1,"title":"Inactive Skill Min Attempts","type":"integer"},"inactive_skill_retention_days":{"default":30,"minimum":1,"title":"Inactive Skill Retention Days","type":"integer"},"vectors_enabled":{"default":true,"title":"Vectors Enabled","type":"boolean"}},"required":["enabled","vectors_enabled","inactive_skill_retention_days","inactive_skill_min_attempts"],"title":"MemoryL4ConfigModel","type":"object"};
 
 function validate117(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -9033,14 +9033,14 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((data.skill_extraction_enabled === undefined) && (missing0 = "skill_extraction_enabled")) || ((data.strategy_extraction_threshold === undefined) && (missing0 = "strategy_extraction_threshold"))) || ((data.enabled === undefined) && (missing0 = "enabled"))) || ((data.vectors_enabled === undefined) && (missing0 = "vectors_enabled"))) || ((data.inactive_skill_retention_days === undefined) && (missing0 = "inactive_skill_retention_days"))) || ((data.inactive_skill_min_attempts === undefined) && (missing0 = "inactive_skill_min_attempts"))){
+if(((((data.enabled === undefined) && (missing0 = "enabled")) || ((data.vectors_enabled === undefined) && (missing0 = "vectors_enabled"))) || ((data.inactive_skill_retention_days === undefined) && (missing0 = "inactive_skill_retention_days"))) || ((data.inactive_skill_min_attempts === undefined) && (missing0 = "inactive_skill_min_attempts"))){
 validate117.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "enabled") || (key0 === "inactive_skill_min_attempts")) || (key0 === "inactive_skill_retention_days")) || (key0 === "skill_extraction_enabled")) || (key0 === "strategy_extraction_threshold")) || (key0 === "vectors_enabled"))){
+if(!((((key0 === "enabled") || (key0 === "inactive_skill_min_attempts")) || (key0 === "inactive_skill_retention_days")) || (key0 === "vectors_enabled"))){
 validate117.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -9101,57 +9101,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.skill_extraction_enabled !== undefined){
+if(data.vectors_enabled !== undefined){
 const _errs8 = errors;
-if(typeof data.skill_extraction_enabled !== "boolean"){
-validate117.errors = [{instancePath:instancePath+"/skill_extraction_enabled",schemaPath:"#/properties/skill_extraction_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.vectors_enabled !== "boolean"){
+validate117.errors = [{instancePath:instancePath+"/vectors_enabled",schemaPath:"#/properties/vectors_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
-}
-if(valid0){
-if(data.strategy_extraction_threshold !== undefined){
-let data4 = data.strategy_extraction_threshold;
-const _errs10 = errors;
-if(!((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4)))){
-validate117.errors = [{instancePath:instancePath+"/strategy_extraction_threshold",schemaPath:"#/properties/strategy_extraction_threshold/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
-return false;
-}
-if(errors === _errs10){
-if(typeof data4 == "number"){
-if(data4 > 50 || isNaN(data4)){
-validate117.errors = [{instancePath:instancePath+"/strategy_extraction_threshold",schemaPath:"#/properties/strategy_extraction_threshold/maximum",keyword:"maximum",params:{comparison: "<=", limit: 50},message:"must be <= 50"}];
-return false;
-}
-else {
-if(data4 < 1 || isNaN(data4)){
-validate117.errors = [{instancePath:instancePath+"/strategy_extraction_threshold",schemaPath:"#/properties/strategy_extraction_threshold/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
-return false;
-}
-}
-}
-}
-var valid0 = _errs10 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.vectors_enabled !== undefined){
-const _errs12 = errors;
-if(typeof data.vectors_enabled !== "boolean"){
-validate117.errors = [{instancePath:instancePath+"/vectors_enabled",schemaPath:"#/properties/vectors_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
-return false;
-}
-var valid0 = _errs12 === errors;
-}
-else {
-var valid0 = true;
-}
-}
 }
 }
 }

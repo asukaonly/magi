@@ -266,17 +266,33 @@ rules.
 
 ## Explicit attention watches
 
+Personal Tasks → Review shows your current actions, tasks marked waiting,
+and recent confirmed changes. Open an entry to inspect the task or watch
+and its supporting records. This on-demand sample leaves the full lists
+available. It does not infer a reply, change a task or trigger a notice.
+
 Tasks → Watching (`/tasks/watches`) holds explicit “keep an eye on this” requests.
 Users can create one in chat or the page, choose a condition and saved-source
-scope, optionally set an expiry, and edit/pause/resume/stop/delete it. Personal
-task detail can open a linked watch; closing or deleting that item stops the
+scope, optionally set an expiry, and edit/pause/resume/stop/delete it. In chat,
+each proposed watch change requires one-time confirmation of the operation and
+its arguments. If a source changes during confirmation, start a new turn and
+select it again. The Watching page remains directly editable. Personal task detail can open a linked watch; closing or deleting that item stops the
 watch. No assistant-inferred interest silently becomes a standing instruction.
 
-The page explains the operating limits: only material captured after creation or
-resume, no autonomous website search, at most one hourly inspection while the
-service runs, two model evaluations per watch per rolling day, and 24 captured
-records per evaluation. High-volume sources can accumulate a backlog. Delayed
-device records older than the capture cursor are not checked retrospectively.
+Each creation, edit or resume starts a new observation window. Only records
+captured during that window and admitted after it began qualify. A device
+may upload those observations out of order. A pause closes the window.
+A connected source must identify one enabled, queryable account with the
+same settings revision. A missing or ambiguous account stops progress.
+An explicit edit with the current source starts a new grant. This also
+applies after upgrading definitions saved with source labels alone.
+The service inspects at most hourly and spends at most two model checks per
+rolling day on each watch, with up to 24 eligible records per check. Watches
+never search the web. The last successful check time excludes attempts that
+failed or are still queued. The page shows pending coverage, budget deferral
+and loss of a saved source separately. A watch waits for the pending records
+before announcing a change. If the originals cannot fit in a check, the page
+asks for review and keeps the position. A backlog can outlast the deadline.
 There are at most ten active watches. The existing memory-summarizer model handles condition
 checks and a second review for positive results; usage is billed through the
 existing provider and usage reporting.
@@ -284,8 +300,10 @@ Before each model request leaves the capacity queue, the service checks
 the current watch, expiry, access rules and cited source versions. Pausing,
 removing or changing a watch invalidates a queued check and its review.
 
-A match appears with its evidence and a discussion action. An application-center
-notification links to it, and the watch finishes until the user resumes it.
+A match appears with its evidence and a discussion action. The watch finishes
+until the user resumes it. From 22:00 to 08:00 local time the result stays
+available on this page and the application-center notice waits. Only a still
+valid result within its deadline can trigger a new notice after quiet hours.
 This explicit delegation is independent of persona background-reflection and
 proactive-sharing switches. Disabling persona sharing does not cancel requested
 watches or reminders. Results invalidated by source deletion/correction are
