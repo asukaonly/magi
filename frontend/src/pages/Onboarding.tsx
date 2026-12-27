@@ -7,7 +7,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
 import OnboardingLoadError from '@/components/onboarding/OnboardingLoadError';
 import { PluginInstallPanel } from '@/components/plugins/PluginInstallPanel';
-import { DesktopTitleBar } from '@/components/layout/DesktopTitleBar';
+import { PreAppTitleBarHost } from '@/components/layout/PreAppWindowFrame';
 import { STORAGE_KEYS } from '@/constants/app';
 import { resolveInitialLanguage } from '@/utils/language';
 import { configApi, SystemConfig } from '../api/modules/config';
@@ -110,13 +110,14 @@ const OnboardingPage: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
-      <DesktopTitleBar />
-      <div
-        className="relative min-h-0 flex-1 overflow-hidden"
-        data-testid="onboarding-window-content"
-      >
-        {content}
-      </div>
+      <PreAppTitleBarHost>
+        <div
+          className="relative min-h-0 flex-1 overflow-hidden"
+          data-testid="onboarding-window-content"
+        >
+          {content}
+        </div>
+      </PreAppTitleBarHost>
     </div>
   );
 };
