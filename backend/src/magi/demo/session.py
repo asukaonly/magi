@@ -86,8 +86,14 @@ class Session:
         }
 
     async def experiences(self) -> Row:
+        saved = await self.albums.list()
+        # Use each visible member's local day, including chapters added during this visit.
+        for album in saved:
+            for chapter in album["chapters"]:
+                days = [self.records[key]["at"][:10] for key in chapter["refs"]]
+                chapter["start"], chapter["end"] = min(days), max(days)
         return {
-            "saved": await self.albums.list(),
+            "saved": saved,
             "suggestions": [
                 {k: v for k, v in item.items() if k != "exclude"}
                 for item in self.edition.experiences["suggestions"]

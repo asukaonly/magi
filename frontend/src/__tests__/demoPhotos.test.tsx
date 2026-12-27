@@ -11,7 +11,7 @@ import { demoResponses } from '@/runtime/demo/contracts';
 import first from '../../../demo-content/cheng/days/01.json';
 import second from '../../../demo-content/cheng/days/02.json';
 import third from '../../../demo-content/cheng/days/03.json';
-import experiences from '../../../demo-content/cheng/experiences.json';
+import { experiences } from './fixtures/demoExperiences';
 
 const collection = demoResponses.experiences.parse({ revision: 'a'.repeat(32), ...experiences });
 const originals = [...first, ...second, ...third].flatMap<{ id: string; source: string }>(day => day.records);

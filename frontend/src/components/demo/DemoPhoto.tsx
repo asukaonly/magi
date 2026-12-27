@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  ExperiencePhotoGroup, ExperiencePhotoViewer, experienceListCoverClass, experiencePhotoClass, experiencePreviewClass,
+  ExperiencePhotoGroup, ExperiencePhotoViewer, experienceHeaderCoverClass, experienceListCoverClass,
+  experiencePhotoClass, experiencePreviewClass,
 } from '@/components/timeline/experiences/reading';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
@@ -23,15 +25,31 @@ export function hasRecordPhoto(id: string) {
   return photos.has(id);
 }
 
-const covers = new Map([
-  ['journey', '1123-0844'], ['atlas', '1124-1652'], ['seat', '1026-1214'], ['tin', '1119-2048'],
+type Framing = number | 'side';
+const covers = new Map<string, { id: string; framing: Framing }>([
+  ['journey', { id: '1123-0844', framing: 50 }],
+  ['atlas', { id: '1124-1652', framing: 45 }],
+  ['seat', { id: '1026-1214', framing: 63 }],
+  ['tin', { id: '1119-2048', framing: 'side' }],
 ]);
 
-export function ExperienceCover({ item }: { item: DemoExperience }) {
+function useMemberCover(item: DemoExperience) {
+  const [failed, setFailed] = useState<string>();
   const cover = covers.get(item.id);
-  if (!cover || !item.chapters.some(chapter => chapter.refs.includes(cover))) return null;
-  const photo = photos.get(cover);
-  return photo && <img src={photo.src} alt="" loading="lazy" decoding="async" className={experienceListCoverClass} />;
+  if (!cover || cover.id === failed || !item.chapters.some(chapter => chapter.refs.includes(cover.id))) return;
+  const photo = photos.get(cover.id);
+  return photo && { ...photo, framing: cover.framing, onError: () => setFailed(photo.id) };
+}
+
+export function ExperienceCover({ item }: { item: DemoExperience }) {
+  const photo = useMemberCover(item);
+  return photo && <img src={photo.src} alt="" loading="lazy" decoding="async" onError={photo.onError}
+    className={experienceListCoverClass} />;
+}
+
+export function useReadingCover(item: DemoExperience, visit: PhotoVisit) {
+  const photo = useMemberCover(item);
+  return { side: photo?.framing === 'side', cover: photo && <Preview {...photo} visit={visit} /> };
 }
 
 type PhotoRecord = Extract<DemoRecord, { source: 'photo' }>;
@@ -58,19 +76,24 @@ function ChapterCaption({ id, visit }: { id: string; visit: PhotoVisit }) {
   return record?.source === 'photo' && <Caption record={record} />;
 }
 
-type PreviewProps = { id: string; src: string } & (
-  { record: PhotoRecord; grid?: boolean; visit?: never } | { record?: never; grid?: never; visit: PhotoVisit }
+type PreviewProps = { id: string; src: string; onError?: () => void } & (
+  { record: PhotoRecord; grid?: boolean; visit?: never; framing?: never }
+  | { record?: never; grid?: never; visit: PhotoVisit; framing?: Framing }
 );
 
-function Preview({ id, src, record, grid, visit }: PreviewProps) {
+function Preview({ id, src, record, grid, visit, framing, onError }: PreviewProps) {
   const { t } = useTranslation('demoReader');
   const alt = t(`photos.alt.${id}`);
+  const header = framing !== undefined;
   const trigger = (
-    <Button type="button" variant="ghost" data-demo-photo={id} aria-label={t('photos.preview', { alt })}
+    <Button type="button" variant="ghost" data-demo-photo={!header ? id : undefined} data-demo-cover={header ? id : undefined}
+      aria-label={t('photos.preview', { alt })}
       className={cn('h-auto cursor-zoom-in overflow-hidden p-0 hover:ring-2 hover:ring-ring/60',
-        grid ? 'aspect-4/3 w-full' : record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
+        header ? 'size-full rounded-[inherit]' : grid ? 'aspect-4/3 w-full' : record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
       <img src={src} loading="lazy" decoding="async" width={1100} height={825}
-        className={record ? 'aspect-4/3 w-full object-cover' : experiencePhotoClass} alt="" />
+        className={header ? experienceHeaderCoverClass : record ? 'aspect-4/3 w-full object-cover' : experiencePhotoClass}
+        style={framing === 'side' ? { objectFit: 'contain' } : header ? { objectPosition: `50% ${framing}%` } : undefined}
+        onError={onError} alt="" />
     </Button>
   );
   return (

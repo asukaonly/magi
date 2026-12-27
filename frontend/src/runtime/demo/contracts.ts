@@ -74,11 +74,12 @@ const memories = z.object({
   revision, origin: z.literal('curated'), items: z.array(memory),
   entities: z.array(entity), recaps: z.array(recap),
 });
-const chapter = passage.extend({ title: text });
+const chapter = passage.extend({ title: text, start: date, end: date, refs: refs.min(1) })
+  .refine(item => item.start <= item.end);
 const experience = z.object({
-  id, title: text, status: z.enum(['ongoing', 'completed']), chapters: z.array(chapter),
+  id, title: text, status: z.enum(['ongoing', 'completed']), chapters: z.array(chapter).min(1),
 });
-const suggestion = chapter.extend({ id, kind: z.enum(['new', 'append']), target: id.optional() });
+const suggestion = passage.extend({ id, title: text, kind: z.enum(['new', 'append']), target: id.optional() });
 const experiences = z.object({ revision, saved: z.array(experience), suggestions: z.array(suggestion) });
 
 // Project just the reader-facing fields of the real timeline viewport.

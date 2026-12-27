@@ -14,7 +14,7 @@ import type { MemorySection } from '@/components/demo/memoryNavigation';
 import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
-import experiences from '../../../demo-content/cheng/experiences.json';
+import { experiences } from './fixtures/demoExperiences';
 import recaps from '../../../demo-content/cheng/recaps.json';
 import records from '../../../demo-content/cheng/days/03.json';
 import turns from '../../../demo-content/cheng/turns.json';
@@ -430,9 +430,19 @@ it('opens originals and the Uji chapter route from the saved journey', async () 
   expect(view.container.querySelectorAll('img')).toHaveLength(4);
   expect(props.goExperience).toHaveBeenCalledWith('journey');
   view.rerender(show(<DemoExperiences {...props} experienceId="journey" />));
-  expect(screen.getByTestId('experience-cover-hero').querySelector('img')).toBeNull();
-  expect(view.container.querySelectorAll('img')).toHaveLength(4);
+  const header = screen.getByTestId('experience-cover-hero');
+  expect(header.querySelector('[data-cover-layout="banner"] [data-demo-cover="1123-0844"] img')).toBeVisible();
+  expect(header.querySelector('time')).toHaveTextContent('11月22日');
+  expect(header.querySelector('time')).toHaveTextContent('11月26日');
+  expect(within(header).getByText('已结束')).toBeVisible();
+  expect(view.container.querySelectorAll('img')).toHaveLength(5);
   const train = screen.getByRole('heading', { name: '去宇治的电车' }).closest('section')!;
+  const contents = screen.getByRole('navigation', { name: '阶段目录' });
+  expect(within(contents).getAllByRole('button')).toHaveLength(6);
+  fireEvent.click(within(contents).getByRole('button', { name: /去宇治的电车/ }));
+  expect(train).toHaveFocus();
+  expect(train.querySelector('time')).toHaveTextContent('11月24日');
+  expect(props.client.evidence).not.toHaveBeenCalled();
   expect(Array.from(train.querySelectorAll('[data-demo-photo]'), image => image.getAttribute('data-demo-photo')))
     .toEqual(['1124-1041', '1124-1126']);
   fireEvent.click(screen.getAllByText('看 4 条原始记录')[0]);
@@ -441,12 +451,38 @@ it('opens originals and the Uji chapter route from the saved journey', async () 
   expect(props.goDay).toHaveBeenCalledWith(day, '1124-1035');
 });
 
+it('opens only the cited member behind a cover and drops it if the bundled asset fails', async () => {
+  const { props, show } = visit();
+  const view = render(show(<DemoExperiences {...props} experienceId="seat" />));
+  const header = await screen.findByTestId('experience-cover-hero');
+  const cover = header.querySelector('img')!;
+  expect(cover).toHaveStyle({ objectPosition: '50% 63%' });
+  fireEvent.click(within(header).getByRole('button'));
+  const dialog = await screen.findByRole('dialog');
+  expect(props.client.evidence).toHaveBeenCalledWith(['1026-1214'], expect.any(AbortSignal));
+  fireEvent.click(within(dialog).getByRole('button', { name: '查看原始记录' }));
+  expect(props.openEvidence).toHaveBeenCalledWith(['1026-1214']);
+  fireEvent.error(cover);
+  expect(header.querySelector('[data-cover-layout]')).toBeNull();
+  view.rerender(show(<DemoExperiences {...props} experienceId="tin" />));
+  expect(view.container.querySelector('[data-cover-layout="side"] [data-demo-cover="1119-2048"]')).toBeVisible();
+});
+
+it('rejects missing and reversed chapter ranges before rendering', () => {
+  for (const start of [undefined, '2025-12-01']) {
+    const [album] = collection.saved;
+    const saved = [{ ...album, chapters: [{ ...album.chapters[0], start }] }];
+    expect(demoResponses.experiences.safeParse({ ...collection, saved }).success).toBe(false);
+  }
+});
+
 it('keeps the chapter text and all citations when a saved experience has no photos', async () => {
   const { props, show } = visit();
   const release = collection.saved.find(item => item.id === 'release')!;
   const { container } = render(show(<DemoExperiences {...props} experienceId={release.id} />));
   expect(await screen.findByRole('heading', { level: 1, name: release.title })).toBeVisible();
   expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelector('[data-cover-layout]')).toBeNull();
   for (const chapter of release.chapters) {
     expect(screen.getByText(chapter.text)).toBeVisible();
     const section = screen.getByRole('heading', { name: chapter.title }).closest('section')!;
@@ -489,7 +525,7 @@ it('reopens the confirmed map chapter with its two commits and a way back to the
   const view = render(show(<DemoExperiences {...props} experienceId="pin" />));
   fireEvent.click(await screen.findByText('续写这一章'));
   const updated = { ...state, revision: 'c'.repeat(32), decisions: { pin: 'accepted' } };
-  const chapter = { title: '保存和撤回', text: '', refs: ['1217-2156', '1218-2237'] };
+  const chapter = { title: '保存和撤回', text: '', refs: ['1217-2156', '1218-2237'], start: '2025-12-17', end: '2025-12-18' };
   const saved = collection.saved.map(item => item.id === 'atlas'
     ? { ...item, chapters: [...item.chapters, chapter] } : item);
   vi.mocked(props.client.experiences).mockResolvedValue({ saved, revision: updated.revision, suggestions: [] });

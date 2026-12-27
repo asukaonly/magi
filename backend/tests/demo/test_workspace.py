@@ -154,6 +154,13 @@ async def test_all_dialogues_and_mutually_exclusive_branches(tmp_path: Path) -> 
         assert seen == edition.dialogues.keys()
         albums = {r["id"]: r for r in (await client.get("experiences")).json()["saved"]}
         assert set(albums["atlas"]["chapters"][-1]["refs"]) == {"1217-2156", "1218-2237"}
+        for key, index, start, end in (
+            ("seat", 1, "2025-10-26", "2025-10-26"),
+            ("atlas", -1, "2025-12-17", "2025-12-18"),
+            ("tower", 0, "2025-11-24", "2025-12-10"),
+        ):
+            chapter = albums[key]["chapters"][index]
+            assert (chapter["start"], chapter["end"]) == (start, end)
         assert set(albums["tower"]["chapters"][0]["refs"]) == {
             "1124-1035",
             "1203-0817",

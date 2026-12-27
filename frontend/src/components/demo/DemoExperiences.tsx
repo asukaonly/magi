@@ -1,15 +1,18 @@
-import { evidenceKey, originalIds } from './readerQueries';
+import { useRef } from 'react';
+import { parseISO } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { PanelStatus } from '@/components/ui/panel-status';
+import { formatExperienceDates } from '@/components/timeline/experiences/dates';
 import {
-  ExperienceChapter, ExperienceHeader, ExperienceListItem, ExperienceReader,
+  ExperienceChapter, ExperienceContents, ExperienceHeader, ExperienceListItem, ExperienceReader,
 } from '@/components/timeline/experiences/reading';
 import type { DemoExperience, DemoExperiences as Collection, DemoSuggestion } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
-import { ChapterPhotos, ExperienceCover } from './DemoPhoto';
+import { ChapterPhotos, ExperienceCover, useReadingCover } from './DemoPhoto';
+import { evidenceKey, originalIds } from './readerQueries';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
@@ -101,15 +104,30 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
 }
 
 function Experience({ item, offer, visit }: { item: DemoExperience; offer?: DemoSuggestion; visit: ReaderProps }) {
-  const { t } = useTranslation('demoReader');
+  const { t, i18n } = useTranslation('demoReader');
   const { state, openEvidence, goFriday, goDay, goStory } = visit;
+  const positions = useRef<(HTMLElement | null)[]>([]);
+  const cover = useReadingCover(item, visit);
+  const days = item.chapters.flatMap(chapter => [chapter.start, chapter.end]).sort();
+  const dates = (start: string, end: string) => formatExperienceDates(parseISO(start), parseISO(end), i18n.language);
   const stories = state.stories.filter(story => story.experiences.includes(item.id) && story.id !== 'rest');
   return (
     <>
-      <ExperienceHeader title={item.title} meta={t(item.status)} />
+      <ExperienceHeader title={item.title} {...cover} meta={<>
+        <time>{dates(days[0], days[days.length - 1])}</time>
+        <span className="text-primary">{t(`app:timeline.curate.filters.${item.status}`)}</span>
+      </>} />
       <div className="mt-5 divide-y divide-border/60 border-t border-border/60">
+        <ExperienceContents sections={item.chapters.map(chapter => ({ title: chapter.title, count: chapter.refs.length }))}
+          onJump={index => {
+            const section = positions.current[index];
+            section?.focus({ preventScroll: true });
+            section?.scrollIntoView?.({ block: 'start' });
+          }}/>
         {item.chapters.map((chapter, index) => (
           <ExperienceChapter key={chapter.refs.join('/')} title={chapter.title !== item.title && chapter.title}
+            ref={element => { positions.current[index] = element; }} tabIndex={-1} aria-label={chapter.title}
+            className="outline-hidden" meta={<time>{dates(chapter.start, chapter.end)}</time>}
             number={index + 1} summary={chapter.text}
             photos={chapter.text && <ChapterPhotos ids={chapter.refs} visit={visit} />}>
             {!chapter.text && <ChapterRecords visit={visit} ids={chapter.refs} />}
