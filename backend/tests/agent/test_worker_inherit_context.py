@@ -86,3 +86,33 @@ async def test_invalid_request_cannot_reach_a_child(extra):
     result = await tool.execute(params, ToolExecutionContext(agent_id="main"))
     assert result.error_code == "INVALID_PARAMETERS"
     assert not tool.coordinator._runs and not tool.coordinator._pending_runs
+
+def test_delegation_recall_and_attention_only_inherit_dialogue():
+    from magi.agent.execution.function_calling.tool_execution import _inject_memory_query_context
+    from magi.context.retrieval import recent_attention_exchanges
+    from magi.utils.model_context_messages import (
+        ModelContextItemKind, build_runtime_message, set_runtime_message_provenance,
+    )
+
+    pasted = "[Runtime attachment observation] quoted by the user"
+    prior = [
+        {"role": "user", "content": pasted},
+        build_runtime_message(ModelContextItemKind.COMPACTION_SUMMARY, "summary"),
+        build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, "instruction"),
+        build_runtime_message(ModelContextItemKind.RUNTIME_OBSERVATION, "observation"),
+        {"role": "assistant", "content": "Acknowledged."},
+    ]
+    for entry in prior:
+        set_runtime_message_provenance(entry, origin_turn_id="first", persona_id="same")
+    messages = [
+        *prior,
+        {"role": "user", "content": "Current request"},
+        build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, "repair"),
+    ]
+    inherited = _parent_dialogue(messages)
+    assert pasted in inherited and "Current request" in inherited
+    assert all(term not in inherited for term in ("summary", "instruction", "repair", "user: observation"))
+    turns = _inject_memory_query_context("memory_query", {}, messages)["conversation_context"]
+    assert [t["content"] for t in turns] == [pasted, "Acknowledged."]
+    attention, = recent_attention_exchanges(prior, current_turn_id="next", persona_id="same")
+    assert attention.user_text == pasted and attention.reply_text == "Acknowledged."

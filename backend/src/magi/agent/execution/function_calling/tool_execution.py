@@ -20,7 +20,7 @@ from ._tool_execution_contracts import (
 )
 from .types import ToolCall, ToolCallResult
 from magi.skills.allowed_tools_rules import ToolRule
-from magi.utils.model_context_messages import is_runtime_owned_context_message
+from magi.utils.model_context_messages import is_dialogue_message
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +69,11 @@ def _inject_memory_query_context(
     found_current_turn = False
     enriched_turns: list[dict[str, Any]] = []
     for msg in reversed(recent_messages):
-        if not isinstance(msg, dict) or is_runtime_owned_context_message(msg):
+        if not isinstance(msg, dict) or not is_dialogue_message(msg):
             continue
         role = str(msg.get("role") or "").strip()
         if not found_current_turn:
             found_current_turn = role == "user"
-            continue
-        if role not in {"user", "assistant"} or (role == "assistant" and msg.get("tool_calls")):
             continue
         text = _coerce_message_text(msg.get("content"))
         if not text:
@@ -109,8 +107,7 @@ def _parent_dialogue(messages: list[dict[str, Any]] | None) -> str:
     remaining = 12_000
     for message in reversed(messages or ()):
         role = message.get("role")
-        if (role not in {"user", "assistant"} or message.get("tool_calls")
-                or is_runtime_owned_context_message(message)):
+        if not is_dialogue_message(message):
             continue
         content = message.get("content")
         if not isinstance(content, (str, list)):

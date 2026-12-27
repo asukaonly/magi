@@ -731,8 +731,9 @@ async def test_ephemeral_context_drop_survives_message_reindexing_after_compacti
     )
     assert any(is_launch_context_message(message) for message in state.messages)
 
+    from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
     state.messages[:] = [
-        {"role": "user", "content": "[context truncated] Older messages removed."},
+        build_runtime_message(ModelContextItemKind.COMPACTION_SUMMARY, "[context truncated] Older messages removed."),
         *state.messages,
     ]
 

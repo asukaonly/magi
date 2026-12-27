@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from magi.tools.system_tools import STATE_MANAGED_TOOLS
-from magi.utils.model_context_messages import build_working_context_message
+from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
 
 from ..capability_resolver import tool_dependencies
 from ..model_capabilities import ModelCapabilityProfile
@@ -80,12 +80,11 @@ def apply_tool_expansion_from_results(
         state.pending_tool_names.update(group)
 
     if rejected:
-        message = build_working_context_message(
-            "Tool discovery could not load " + ", ".join(rejected) +
+        state.messages.append(build_runtime_message(
+            ModelContextItemKind.RUNTIME_CONTROL,
+            "[Runtime discovery]\nTool discovery could not load " + ", ".join(rejected) +
             ". Only the currently supplied schemas can be called. Do not repeat the same search."
-        )
-        if message is not None:
-            state.messages.append(message)
+        ))
     if added:
         state.tool_expansion_count += 1
     return added

@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any, Mapping
+
+from magi_plugin_sdk.storage_models.chat_model_context import (
+    ModelContextItemKind,
+    build_runtime_message,
+    infer_model_context_item_kind,
+)
 from magi_plugin_sdk.storage_models.model_context_messages import (
     _RUNTIME_WORLD_STATE_TAG as _RUNTIME_WORLD_STATE_TAG,
     _WORKING_CONTEXT_TAG as _WORKING_CONTEXT_TAG,
@@ -26,7 +33,28 @@ from magi_plugin_sdk.storage_models.model_context_messages import (
     _message_text as _message_text,
 )
 
+
+def is_user_authored_message(message: Mapping[str, Any]) -> bool:
+    """A provider role alone cannot distinguish user input from host evidence."""
+    return message.get("role") == "user" and infer_model_context_item_kind(message) is ModelContextItemKind.USER_MESSAGE
+
+
+def is_dialogue_message(message: Mapping[str, Any]) -> bool:
+    """Limit dialogue handoff to user inputs and ordinary assistant replies."""
+    if message.get("role") == "assistant":
+        return (
+            not message.get("tool_calls")
+            and infer_model_context_item_kind(message) is ModelContextItemKind.ASSISTANT_MESSAGE
+        )
+    return is_user_authored_message(message)
+
+
 __all__ = [
+    "ModelContextItemKind",
+    "build_runtime_message",
+    "infer_model_context_item_kind",
+    "is_dialogue_message",
+    "is_user_authored_message",
     "build_launch_context_message",
     "build_runtime_world_state_message",
     "build_working_context_message",

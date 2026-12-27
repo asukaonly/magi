@@ -23,7 +23,11 @@ from ..completion_gate import CompletionGate
 from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
-from magi.utils.model_context_messages import build_working_context_message
+from magi.utils.model_context_messages import (
+    ModelContextItemKind,
+    build_runtime_message,
+    strip_runtime_message_provenance,
+)
 from magi.utils.model_message_protocol import repair_model_message_protocol
 
 from ..contracts import (
@@ -37,7 +41,6 @@ from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
 from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
-from .child_instructions import append_child_review
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -202,19 +205,19 @@ class FunctionCallingLoopRunner:
 
     @staticmethod
     def _redirect_stalled_decision(state: FunctionCallingStepState) -> None:
-        # Dynamic layers are rebuilt on resume. Materialize the pending redirect
-        # after control has been drained and before measuring the next prompt.
-        message = build_working_context_message(
-            f"The tool is still pending after {state.tool_progress.unchanged} unchanged checks. "
+        # Private checkpoints retain host controls alongside the decisions they govern.
+        message = build_runtime_message(
+            ModelContextItemKind.RUNTIME_CONTROL,
+            f"[Runtime progress]\nThe tool is still pending after {state.tool_progress.unchanged} unchanged checks. "
             "Use a native wait or notification if available. Keep polling only if the user or tool set "
             "an explicit finite count or deadline that is still open. If there is no such bound, stop "
             "polling now, report the pending state and say what remains unverified."
             if state.tool_progress.response == "poll" else
-            "Recent calls returned the same observations for previously checked targets. "
+            "[Runtime progress]\nRecent calls returned the same observations for previously checked targets. "
             "Do not repeat them without a new condition. Try a different source, use an available "
             "bounded wait for pending work, or return what is confirmed and identify any unresolved part."
         )
-        if message is not None and (not state.messages or state.messages[-1] != message):
+        if not state.messages or strip_runtime_message_provenance(state.messages[-1]) != message:
             state.messages.append(message)
 
     async def _finalize(
@@ -299,7 +302,6 @@ class FunctionCallingLoopRunner:
             state.iteration = checkpoint.iteration
             state.repair_iterations = checkpoint.repair_iterations
             state.tool_evidence = list(checkpoint.tool_evidence)
-            append_child_review(state.messages, state.tool_evidence, state.instruction_version)
             state.tool_failures = [dict(item) for item in checkpoint.tool_failures]
             state.chat_attachments = [dict(item) for item in checkpoint.chat_attachments]
             state.message_payload = dict(checkpoint.message_payload)
@@ -584,17 +586,12 @@ class FunctionCallingLoopRunner:
                         },
                     )
             observation = "\n".join(decision.observations)
-            state.active_instruction_count += 1
-            state.messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "[Runtime completion requirement]\n"
-                        f"Reason: {decision.reason_code}\n{observation}\n"
-                        "Continue the task. Do not present a final answer until this requirement is satisfied."
-                    ),
-                }
-            )
+            state.messages.append(build_runtime_message(
+                ModelContextItemKind.RUNTIME_CONTROL,
+                "[Runtime completion requirement]\n"
+                f"Reason: {decision.reason_code}\n{observation}\n"
+                "Continue the task. Do not present a final answer until this requirement is satisfied.",
+            ))
             if state.journal is not None:
                 await state.journal.append(
                     AgentRunEventType.REPAIR_STARTED,

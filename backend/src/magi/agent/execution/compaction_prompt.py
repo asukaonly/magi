@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ...utils.model_context_messages import ModelContextItemKind, infer_model_context_item_kind
+
 
 SYSTEM_PROMPT = """\
 You create faithful, detail-preserving continuation summaries for an AI assistant.
@@ -88,6 +90,11 @@ def render_summary_transcript(messages: list[dict[str, Any]]) -> str:
     for msg in messages:
         role = msg.get("role", "unknown")
         content = msg.get("content", "")
+
+        if role == "user":
+            kind = infer_model_context_item_kind(msg)
+            if kind != ModelContextItemKind.USER_MESSAGE:
+                role = kind.value
 
         if role == "tool":
             tool_id = msg.get("tool_call_id", "?")

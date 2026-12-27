@@ -23,6 +23,8 @@ from magi.agent.execution.function_calling import FunctionCallingOrchestrator
 from magi.llm.window_budget import build_context_window_budget
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.utils.model_context_messages import (
+    ModelContextItemKind,
+    build_runtime_message,
     build_launch_context_message,
     build_runtime_world_state_message,
     build_working_context_message,
@@ -1060,7 +1062,7 @@ async def test_active_user_corrections_survive_under_pressure_and_repeated_compa
         {"role": "user", "content": "No external delivery."},
     ]
     messages = [{"role": "user", "content": "Previous turn."}, {"role": "assistant", "content": "Earlier"}]
-    for index, entry in enumerate(active):
+    for entry in active:
         messages.append(entry)
         messages.extend(_make_round_messages(9)[1:])
     with patch.object(compactor, "_call_summariser", new_callable=AsyncMock, return_value="Old tools") as summarize:
@@ -1120,3 +1122,23 @@ async def test_summary_uses_real_bridge_with_authorization_and_budget(revoked):
         assert not compactor._consecutive_failures
     assert all(event.payload["call_reason"] == "context_compaction" for event in journal.events)
     assert "OLD_FACT" not in str(journal.events)
+
+@pytest.mark.asyncio
+async def test_attachment_and_runtime_control_never_replace_the_live_user_request():
+    compactor = ContextCompactor(context_window=8192)
+    active = {"role": "user", "content": "Inspect this image. Do not send anything."}
+    observation = build_runtime_message(ModelContextItemKind.RUNTIME_OBSERVATION, "Visible text")
+    requirement = build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, "Check again")
+    messages = [_make_round_messages(2)[0], active, observation, requirement, *_make_round_messages(10)[1:]]
+    compacted = await compactor.compact(messages)
+    assert compacted.compacted
+    again = await compactor.compact(compacted.messages + _make_round_messages(8)[1:])
+    for result in (compacted, again):
+        assert result.messages[1:4] == [active, observation, requirement]
+        assert result.messages.count(active) == 1
+        assert result.messages.count(requirement) == 1
+        assert result.messages.count(observation) == 1
+        transcript = render_summary_transcript(result.messages)
+        assert "compaction_summary: [context truncated]" in transcript
+        assert "runtime_observation: Visible text" in transcript
+        assert "runtime_control: Check again" in transcript

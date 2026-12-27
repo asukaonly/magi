@@ -2237,6 +2237,17 @@ deletion. Compaction keeps complete protocol groups and tool-call identifiers.
 The compaction prompt renderer includes visible text, tool calls and results.
 Native reasoning, signatures and opaque extension data stay out of summary
 requests. Inline images become markers, including inside native tool results.
+The producer marks runtime observations, repair and progress controls, and
+summaries by semantic kind. Provider role and rendered labels do not establish
+authorship. The kind survives working-surface replay and private checkpoints.
+Provider adapters strip the internal marker. Quoted labels in user, assistant
+or tool content never change the kind. Private control messages are not promoted
+to accepted dialogue. Compaction counts only actual user inputs when locating
+the active task and keeps its user corrections, controls and attachment
+observations together. Earlier summaries and observations retain their source
+when summarized again. They cannot enter parent dialogue, recall hints or
+attention exchanges as original user statements.
+
 The runtime compactor owns retention and summary budgets. It excludes runtime-owned context envelopes from summary input, retains only the
 latest Runtime World State, current Working Context, and active launch-only
 context as raw typed messages, and places them after the new compaction boundary.

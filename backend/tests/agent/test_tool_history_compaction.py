@@ -232,7 +232,8 @@ async def test_decline_and_steering_are_checkpointed_separately_from_repair_mess
     control = null_run_control()
     await control.input_queue.push(RunInputMessage(content="改为 B.txt。先别查我的记录。"))
     await runner._poll_control_boundary(state, control, request)
-    state.messages.append({"role": "user", "content": "[Runtime completion requirement]\nRead C.txt."})
+    from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
+    state.messages.append(build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, "Read C.txt."))
     snapshot = host._build_checkpoint(state, reason="suspend", note="")
     restored = AgentRunCheckpoint.from_dict(snapshot.to_dict())
     resumed = runner._build_initial_state(AgentRunRequest(

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import json
 from typing import Any
 
-from ....utils.model_context_messages import build_working_context_message
+from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message
 from ..evidence import ToolExecutionEvidence
 
 
@@ -74,7 +74,6 @@ def missed_child_instructions(evidence: Sequence[ToolExecutionEvidence], version
 def append_child_review(
     messages: list[dict[str, Any]], evidence: Sequence[ToolExecutionEvidence], version: int,
 ) -> None:
-    """Rebuild this run-local notice at an input boundary or on private resume."""
+    """Record the coverage gap once with its triggering user update."""
     if notice := missed_child_instructions(evidence, version):
-        if guidance := build_working_context_message(notice):
-            messages.append(guidance)
+        messages.append(build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, f"[Runtime child review]\n{notice}"))

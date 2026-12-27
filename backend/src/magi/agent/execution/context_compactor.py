@@ -37,6 +37,10 @@ from ...llm.model_context import (
 from ...llm.provider_bridge import LLMProviderBridge
 from ...llm.provider_bridge.models import ProviderResponse
 from ...utils.model_context_messages import (
+    ModelContextItemKind,
+    build_runtime_message,
+    infer_model_context_item_kind,
+    is_user_authored_message,
     is_launch_context_message,
     is_runtime_owned_context_message,
     is_runtime_world_state_message,
@@ -69,7 +73,6 @@ _RULE_KEEP_RECENT_MESSAGES = 10
 # Maximum consecutive compaction failures before the circuit breaker trips.
 _MAX_CONSECUTIVE_FAILURES = 3
 _CIRCUIT_RETRY_SECONDS = 60.0
-_CONTEXT_BOUNDARY_ROLE = "user"
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +129,7 @@ def _group_messages_by_user_turn(
     current: List[Dict[str, Any]] = []
 
     for message in messages:
-        if message.get("role") == "user" and current:
+        if is_user_authored_message(message) and current:
             groups.append(current)
             current = []
         current.append(message)
@@ -186,17 +189,28 @@ def _split_active_context(
     recent: list[dict[str, Any]],
     active_instruction_count: int,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Preserve the root request and each later user or repair input in order."""
+    """Keep real user instructions and active observations out of generated summaries."""
     tail = _without_runtime_owned_context(recent)
     tail_ids = {id(item) for item in tail}
     history = _without_runtime_owned_context(messages)
-    active = [item for item in history if item.get("role") == "user"][-max(1, active_instruction_count):]
-    pinned = [item for item in active if id(item) not in tail_ids]
-    retained = tail_ids.union(id(item) for item in pinned)
-    return (
-        [item for item in history if id(item) not in retained],
-        [*pinned, *_latest_runtime_owned_context(messages), *tail],
-    )
+    user_indexes = [i for i, item in enumerate(history) if is_user_authored_message(item)]
+    active = user_indexes[-max(1, active_instruction_count):]
+    start = active[0] if active else len(history)
+    pinned: list[dict[str, Any]] = []
+    older: list[dict[str, Any]] = []
+    for i, item in enumerate(history):
+        if id(item) in tail_ids:
+            continue
+        kind = infer_model_context_item_kind(item)
+        if i >= start and kind in {
+            ModelContextItemKind.USER_MESSAGE,
+            ModelContextItemKind.RUNTIME_OBSERVATION,
+            ModelContextItemKind.RUNTIME_CONTROL,
+        }:
+            pinned.append(item)
+        elif kind != ModelContextItemKind.RUNTIME_CONTROL:
+            older.append(item)
+    return older, [*pinned, *_latest_runtime_owned_context(messages), *tail]
 
 
 # ---------------------------------------------------------------------------
@@ -484,13 +498,11 @@ class ContextCompactor:
         summary_text = await self._call_summariser(user_prompt, decision=decision)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
-        boundary_message: Dict[str, Any] = {
-            "role": _CONTEXT_BOUNDARY_ROLE,
-            "content": (
-                "[context compacted] The earlier conversation has been summarised. "
-                "Details below reflect the key context from the prior exchange.\n\n" + summary_text
-            ),
-        }
+        boundary_message = build_runtime_message(
+            ModelContextItemKind.COMPACTION_SUMMARY,
+            "[context compacted] The earlier conversation has been summarised. "
+            "Details below reflect the key context from the prior exchange.\n\n" + summary_text,
+        )
         compacted_messages = [boundary_message] + recent_messages
 
         self._consecutive_failures = 0
@@ -623,13 +635,11 @@ class ContextCompactor:
         _, kept = _split_active_context(
             messages, self._select_recent_group_suffix(groups), active_instruction_count,
         )
-        boundary: Dict[str, Any] = {
-            "role": _CONTEXT_BOUNDARY_ROLE,
-            "content": (
-                "[context truncated] Older messages have been removed to stay "
-                "within the context window. The most recent exchanges follow."
-            ),
-        }
+        boundary = build_runtime_message(
+            ModelContextItemKind.COMPACTION_SUMMARY,
+            "[context truncated] Older messages have been removed to stay "
+            "within the context window. The most recent exchanges follow.",
+        )
         compacted = [boundary] + kept
         self._last_input_tokens = None
 

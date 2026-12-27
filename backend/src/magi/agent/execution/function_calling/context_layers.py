@@ -7,7 +7,7 @@ from typing import Any
 
 from magi.utils.model_context_messages import (
     is_launch_context_message,
-    is_runtime_owned_context_message,
+    is_user_authored_message,
     is_runtime_world_state_message,
     is_working_context_message,
     latest_runtime_world_state_content,
@@ -103,7 +103,7 @@ def _find_current_user_message_index(
     if normalized_turn_id:
         for index in range(len(messages) - 1, -1, -1):
             message = messages[index]
-            if not _is_user_authored_message(message):
+            if not is_user_authored_message(message):
                 continue
             provenance = runtime_message_provenance(message)
             if provenance.get("origin_turn_id") == normalized_turn_id:
@@ -112,25 +112,12 @@ def _find_current_user_message_index(
     if normalized_text:
         for index in range(len(messages) - 1, -1, -1):
             message = messages[index]
-            if _is_user_authored_message(message) and _message_text(message) == normalized_text:
+            if is_user_authored_message(message) and _message_text(message) == normalized_text:
                 return index
     for index in range(len(messages) - 1, -1, -1):
-        if _is_user_authored_message(messages[index]):
+        if is_user_authored_message(messages[index]):
             return index
     return None
-
-
-def _is_user_authored_message(message: dict[str, Any]) -> bool:
-    if str(message.get("role") or "").strip() != "user":
-        return False
-    if is_runtime_owned_context_message(message):
-        return False
-    text = _message_text(message)
-    return not (
-        text.startswith("[Runtime ")
-        or text.startswith("[context compacted]")
-        or text.startswith("[context truncated]")
-    )
 
 
 def _message_text(message: dict[str, Any]) -> str:
