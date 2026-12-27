@@ -18,7 +18,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from ..contracts import RunContextManifest
 from ..evidence import EffectCounts
 from ..journal import AgentRunJournal
-from ..task_budget import task_budget_snapshot
+from ..task_budget import TaskCallUsage, current_task_budget, task_budget_snapshot
 from .run_input import AgentRunRequest
 from .step_models import FunctionCallingStepState
 from .types import ExecutionOutcome
@@ -192,6 +192,9 @@ class FunctionCallingRunJournal:
         else:
             outcome.stop_reason = state.stop_reason or outcome.failure_reason or outcome.status
         outcome.effects = EffectCounts.collect(state.tool_evidence)
+        budget = current_task_budget()
+        if budget is not None:
+            outcome.call_usage = TaskCallUsage(charged=budget.llm_calls, limit=budget.max_llm_calls)
         if outcome.effects.uncertain or outcome.failure_reason == "uncertain_effect":
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:

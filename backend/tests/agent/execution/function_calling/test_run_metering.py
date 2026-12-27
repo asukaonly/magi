@@ -168,6 +168,7 @@ async def test_meter_reconstructs_budget_without_private_data(
     elif case == "distinct_errors":
         assert all(row["unchanged"] == 0 for row in progress)
     assert last["root_charged"] == budget.llm_calls == used + len(attempts)
+    assert outcome.receipt()["call_usage"] == {"charged": budget.llm_calls, "limit": cap}
     assert not last["branch_reserved"]
     assert len({row["request_id"] for row in attempts}) == len(attempts)
     assert [row["request_id"] for row in attempts] == [call["request_id"] for call in dispatches]

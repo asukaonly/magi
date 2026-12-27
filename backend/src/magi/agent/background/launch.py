@@ -249,7 +249,7 @@ def build_background_run_fn(
         summary = (outcome.content or "").strip()
         receipt = outcome.receipt()
         if outcome.status in {"cancelled", "retracted"}:
-            task.retain_interrupted_effects(receipt)
+            task.retain_interrupted_counts(receipt)
             raise asyncio.CancelledError
         is_child = spec.execution_preset.startswith("child_")
         if not (outcome.succeeded or outcome.partially_delivered):

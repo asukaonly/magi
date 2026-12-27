@@ -8,6 +8,26 @@
             "title": "Attachments",
             "type": "integer"
           },
+          "call_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskCallUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effects": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "iterations": {
             "anyOf": [
               {
@@ -19,6 +39,23 @@
             ],
             "title": "Iterations"
           },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "call_limit",
+                  "step_limit",
+                  "safety_limit",
+                  "no_progress"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
           "tool_failures": {
             "title": "Tool Failures",
             "type": "integer"
@@ -27,7 +64,10 @@
         "required": [
           "iterations",
           "tool_failures",
-          "attachments"
+          "attachments",
+          "call_usage",
+          "effects",
+          "stop_reason"
         ],
         "title": "BackgroundExecutionCounts",
         "type": "object"
@@ -234,7 +274,9 @@
                   "timeout",
                   "backend_restart",
                   "uncertain",
-                  "failed"
+                  "failed",
+                  "daily_limit",
+                  "usage_unknown"
                 ],
                 "type": "string"
               },
@@ -885,6 +927,33 @@
         "title": "DiffStats",
         "type": "object"
       },
+      "EffectCounts": {
+        "description": "Ledger observations, distinct from both task fulfillment and read success.",
+        "properties": {
+          "applied": {
+            "default": 0,
+            "title": "Applied",
+            "type": "integer"
+          },
+          "failed_no_effect": {
+            "default": 0,
+            "title": "Failed No Effect",
+            "type": "integer"
+          },
+          "uncertain": {
+            "default": 0,
+            "title": "Uncertain",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applied",
+          "failed_no_effect",
+          "uncertain"
+        ],
+        "title": "EffectCounts",
+        "type": "object"
+      },
       "HistoryPageResponse": {
         "description": "One chronological transcript page from a revision-bound snapshot.",
         "properties": {
@@ -1051,6 +1120,25 @@
           "next_before"
         ],
         "title": "SessionPageResponse",
+        "type": "object"
+      },
+      "TaskCallUsage": {
+        "description": "Last observed shared charges, including reservations by concurrent branches.",
+        "properties": {
+          "charged": {
+            "title": "Charged",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "charged",
+          "limit"
+        ],
+        "title": "TaskCallUsage",
         "type": "object"
       }
     }

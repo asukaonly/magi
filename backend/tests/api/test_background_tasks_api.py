@@ -325,6 +325,9 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
     task.error = "PRIVATE upstream details"
     task.result_payload = {
         "iterations": 4, "snapshot": "PRIVATE checkpoint", "error_text": "PRIVATE error",
+        "call_usage": {"charged": 30, "limit": 60, "id": "PRIVATE root"},
+        "effects": {"applied": 0, "failed_no_effect": 1, "uncertain": 0, "other": "PRIVATE action"},
+        "stop_reason": "PRIVATE diagnostics",
         "tool_failures": [{"arguments": "PRIVATE call"}], "attachments": [{"data": "PRIVATE bytes"}],
     }
 
@@ -343,7 +346,11 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
     assert listing == detail["task"]
     assert "PRIVATE" not in json.dumps(detail)
     assert not listing["can_retry"]
-    assert listing["execution"] == {"iterations": 4, "tool_failures": 1, "attachments": 1}
+    assert listing["execution"] == {
+        "iterations": 4, "tool_failures": 1, "attachments": 1,
+        "call_usage": {"charged": 30, "limit": 60}, "stop_reason": None,
+        "effects": {"applied": 0, "failed_no_effect": 1, "uncertain": 0},
+    }
     assert listing["error"] == "failed"
     assert "origin_owner_ref" not in listing["spec"] and "result_payload" not in listing
     assert "payload" not in detail["events"][0]

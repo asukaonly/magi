@@ -2238,6 +2238,14 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+The authenticated task details show the last observed shared model charge
+and limit, validated effect counts and a public stop category. The charge is
+a logical allowance snapshot after branch refunds. It may include sibling
+reservations and is distinct from billed usage. Cancellation retains these
+counts without retaining the late answer. Raw stop text, request identifiers
+and tool payloads do not cross this projection. Uncertain effects take
+precedence over quota and timeout messages.
+
 The background executor attaches the work origin to model calls. The
 provider bridge uses the same attributed request kind for the optional
 daily token check and the usage event. A daily block is distinct from

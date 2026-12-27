@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..evidence import EffectCounts
+from ..task_budget import TaskCallUsage
 
 if TYPE_CHECKING:
     from ..action_binding import ActionReceipt
@@ -60,6 +61,7 @@ class ExecutionOutcome:
     stop_reason: str | None = None
     delivery_status: DeliveryStatus = "unknown"
     effects: EffectCounts = field(default_factory=EffectCounts)
+    call_usage: TaskCallUsage | None = None
     streaming_held: bool = False
 
     @property
@@ -93,6 +95,7 @@ class ExecutionOutcome:
             "resumable": self.resumable,
             "iterations": self.iterations,
             "effects": asdict(self.effects),
+            "call_usage": asdict(self.call_usage) if self.call_usage is not None else None,
         }
 
     def to_dict(self) -> dict[str, Any]:

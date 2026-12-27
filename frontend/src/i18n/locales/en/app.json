@@ -281,6 +281,10 @@
       "finalOutput": "Final Output",
       "executionResult": "Execution details",
       "iterations": "Iterations",
+      "callUsage": "Model allowance used",
+      "applied": "Applied actions",
+      "noEffect": "Confirmed no effect",
+      "uncertain": "Actions to verify",
       "toolFailures": "Tool failures",
       "attachments": "Attachments",
       "progress": "Progress",
@@ -288,7 +292,15 @@
       "cancelReason": "Cancel reason",
       "events": "Event log"
     },
+    "stops": {
+      "call_limit": "This task used its model call allowance.",
+      "step_limit": "The task reached its requested step limit.",
+      "safety_limit": "The execution loop stopped at its safety limit.",
+      "no_progress": "Repeated tool calls returned no new information."
+    },
     "problems": {
+      "daily_limit": "The daily background token limit was reached.",
+      "usage_unknown": "Background model calls paused because today’s usage could not be verified.",
       "timeout": "The task timed out. Check its effects before trying again.",
       "backend_restart": "The service restarted before the result was saved.",
       "uncertain": "The result is uncertain. Check the destination before repeating the action.",

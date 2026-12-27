@@ -189,7 +189,7 @@ class BackgroundTaskCompletionStoreMixin:
                 task.cancel_reason = str(current["cancel_reason"] or "cancelled")
                 task.error = None
                 task.summary = None
-                task.retain_interrupted_effects(task.result_payload)
+                task.retain_interrupted_counts(task.result_payload)
                 task.updated_at = task.finished_at = time.time()
                 event = BackgroundTaskEvent.transition(
                     task_id=task.task_id, attempt_index=task.attempt_index,

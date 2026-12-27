@@ -117,6 +117,16 @@ class EffectCounts:
     uncertain: int = 0
 
     @classmethod
+    def from_payload(cls, payload: object) -> EffectCounts | None:
+        """Validate the public, content-free subset of a persisted receipt."""
+        if not isinstance(payload, dict):
+            return None
+        counts = {key: payload.get(key) for key in ("applied", "failed_no_effect", "uncertain")}
+        if not all(type(value) is int and value >= 0 for value in counts.values()):
+            return None
+        return cls(**counts)
+
+    @classmethod
     def collect(cls, evidence: list[ToolExecutionEvidence]) -> "EffectCounts":
         return cls(
             applied=sum(item.effect_state is ToolEffectState.SUCCEEDED and not item.uncertain for item in evidence),

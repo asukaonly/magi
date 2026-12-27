@@ -10,11 +10,13 @@ from __future__ import annotations
 from magi.core.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
 from magi.agent.budget_root import TaskBudgetRoot
+from magi.agent.execution.evidence import EffectCounts
+from magi.agent.execution.task_budget import TaskCallUsage
 from magi.llm.concurrency_limiter import LLMRequestPriority
 
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from time import time
 from typing import Any
@@ -349,15 +351,15 @@ class BackgroundTask:
             or (effects.get("applied") and self.status in {BackgroundTaskStatus.CANCELLED, BackgroundTaskStatus.FAILED})
         )
 
-    def retain_interrupted_effects(self, result: dict[str, Any]) -> None:
-        """Discard late content and keep only observed ledger counts on interruption."""
-        raw = result.get("effects")
+    def retain_interrupted_counts(self, result: dict[str, Any]) -> None:
+        """Discard late content while retaining validated effect and usage counts."""
         self.result_payload = {}
-        if not isinstance(raw, dict):
-            return
-        counts = {name: raw.get(name) for name in ("applied", "failed_no_effect", "uncertain")}
-        if all(type(value) is int and value >= 0 for value in counts.values()) and any(counts.values()):
-            self.result_payload = {"effects": counts}
+        effects = EffectCounts.from_payload(result.get("effects"))
+        if effects and effects != EffectCounts():
+            self.result_payload["effects"] = asdict(effects)
+        usage = TaskCallUsage.from_payload(result.get("call_usage"))
+        if usage:
+            self.result_payload["call_usage"] = asdict(usage)
 
     @staticmethod
     def allocate_id() -> str:

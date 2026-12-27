@@ -6,9 +6,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from ..execution.evidence import EffectCounts
+from ..execution.task_budget import TaskCallUsage
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus, BackgroundTaskTriggerSource
 
-TaskProblem = Literal["timeout", "backend_restart", "uncertain", "failed"]
+TaskProblem = Literal["timeout", "backend_restart", "uncertain", "failed", "daily_limit", "usage_unknown"]
+TaskStop = Literal["call_limit", "step_limit", "safety_limit", "no_progress"]
+_LIMIT_REASONS: dict[str, TaskStop] = {
+    "task_budget_finalization": "call_limit",
+    "task_budget_exhausted": "call_limit",
+    "TASK_BUDGET_EXCEEDED": "call_limit",
+    "max_iterations_reached": "step_limit",
+    "loop_safety_limit": "safety_limit",
+    "no_tool_progress": "no_progress",
+}
 TaskCancellation = Literal["authorization_expired", "background_disabled", "cancelled"]
 
 
@@ -23,12 +34,16 @@ def display_goal(task: BackgroundTask) -> str:
 def task_problem(task: BackgroundTask) -> TaskProblem | None:
     if task.status != BackgroundTaskStatus.FAILED:
         return None
+    if task.needs_reconciliation:
+        return "uncertain"
+    if task.error == "daily_background_token_budget_exceeded":
+        return "daily_limit"
+    if task.error == "background_usage_unknown":
+        return "usage_unknown"
     if task.error in {"timeout", "WORKER_TIMEOUT"}:
         return "timeout"
     if task.error == "backend_restart":
         return "backend_restart"
-    if task.needs_reconciliation:
-        return "uncertain"
     return "failed"
 
 
@@ -63,6 +78,9 @@ class BackgroundExecutionCounts(BaseModel):
     iterations: int | None
     tool_failures: int
     attachments: int
+    call_usage: TaskCallUsage | None
+    effects: EffectCounts | None
+    stop_reason: TaskStop | None
 
     @classmethod
     def from_result(cls, result: dict[str, Any]) -> BackgroundExecutionCounts | None:
@@ -73,9 +91,16 @@ class BackgroundExecutionCounts(BaseModel):
             iterations = None
         failed = len(failures) if isinstance(failures, list) else 0
         attached = len(attachments) if isinstance(attachments, list) else 0
-        if iterations is None and not failed and not attached:
+        usage = TaskCallUsage.from_payload(result.get("call_usage"))
+        effects = EffectCounts.from_payload(result.get("effects"))
+        raw_stop = result.get("stop_reason")
+        stop = _LIMIT_REASONS.get(raw_stop) if isinstance(raw_stop, str) else None
+        if iterations is None and not any((failed, attached, usage, effects, stop)):
             return None
-        return cls(iterations=iterations, tool_failures=failed, attachments=attached)
+        return cls(
+            iterations=iterations, tool_failures=failed, attachments=attached,
+            call_usage=usage, effects=effects, stop_reason=stop,
+        )
 
 
 class BackgroundTaskView(BaseModel):

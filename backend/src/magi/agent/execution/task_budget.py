@@ -71,6 +71,23 @@ class TaskExecutionBudgetStore(Protocol):
     ) -> tuple[int, int, int, int] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class TaskCallUsage:
+    """Last observed shared charges, including reservations by concurrent branches."""
+
+    charged: int
+    limit: int
+
+    @classmethod
+    def from_payload(cls, payload: object) -> TaskCallUsage | None:
+        if not isinstance(payload, dict):
+            return None
+        charged, limit = payload.get("charged"), payload.get("limit")
+        if type(charged) is not int or type(limit) is not int or not 0 <= charged <= limit or limit < 1:
+            return None
+        return cls(charged, limit)
+
+
 @dataclass(slots=True)
 class TaskExecutionBudget:
     """Counters shared by every branch and admission of one root task."""

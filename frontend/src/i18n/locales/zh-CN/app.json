@@ -281,6 +281,10 @@
       "finalOutput": "最终输出",
       "executionResult": "执行情况",
       "iterations": "执行轮次",
+      "callUsage": "已用模型调用额度",
+      "applied": "已生效操作",
+      "noEffect": "确认未生效",
+      "uncertain": "待核对操作",
       "toolFailures": "工具失败次数",
       "attachments": "附件数",
       "progress": "进度",
@@ -288,7 +292,15 @@
       "cancelReason": "取消原因",
       "events": "事件日志"
     },
+    "stops": {
+      "call_limit": "已用完本任务的模型调用额度。",
+      "step_limit": "已达到为这项任务指定的步数。",
+      "safety_limit": "执行循环触发安全上限，已停止。",
+      "no_progress": "重复调用没有获得新信息，已停止。"
+    },
     "problems": {
+      "daily_limit": "已达到今日后台模型用量上限。",
+      "usage_unknown": "暂时无法确认今日后台模型用量，已暂停自动调用。",
       "timeout": "任务超时。请先核对已执行的操作，再决定是否重试。",
       "backend_restart": "服务在保存任务结果前重启了。",
       "uncertain": "操作结果尚未确认。请先在目标位置核对，避免重复执行。",
