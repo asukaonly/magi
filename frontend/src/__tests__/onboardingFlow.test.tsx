@@ -388,6 +388,12 @@ describe("OnboardingFlow (linear 5-step)", () => {
       message: "ok",
       data: { ...DEFAULT_SYSTEM_CONFIG, revision: "b".repeat(64) },
     });
+    vi.spyOn(configApi, "prepareOnboarding").mockImplementation(async ({ revision }) => ({
+      success: true,
+      message: "ok",
+      data: { ...DEFAULT_SYSTEM_CONFIG, revision },
+    }));
+    vi.spyOn(personasApi, "getActive").mockResolvedValue({ success: true, persona_id: "uuid-ember" });
     vi.spyOn(configApi, "resolveLLMProviderCatalog").mockResolvedValue(
       stubCatalog() as any,
     );
@@ -911,9 +917,10 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(enterApp);
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
-    const payload = completeOnboarding.mock.calls[0][0] as any;
+    expect(completeOnboarding).toHaveBeenCalledWith({ revision: "b".repeat(64) });
+    const payload = vi.mocked(configApi.updateOnboardingDraft).mock.calls[0][0];
     expect(Object.keys(payload).sort()).toEqual(["communication_language", "language", "llm", "revision"]);
-    expect(payload.revision).toBe('b'.repeat(64));
+    expect(payload.revision).toBe('a'.repeat(64));
     expect(payload.language).toBe("zh");
     expect(payload.communication_language).toBe("auto");
     expect(payload.llm.providers.openai.enabled).toBe(true);
@@ -1317,6 +1324,70 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
   });
 
+  it("persists the final language and waits for that draft to activate before sending", async () => {
+    const user = userEvent.setup();
+    localStorageMock.getItem.mockReturnValue(null);
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await user.click(screen.getByRole("button", { name: "EN" }));
+    await enterFirstContextStep(user);
+    await user.click(screen.getByTestId("first-context-route-question"));
+    await user.type(screen.getByTestId("first-context-story-input"), "Lin");
+    await user.click(screen.getByRole("button", { name: "中文" }));
+    const revision = "c".repeat(64);
+    const receipt = { success: true, message: "ok", data: { ...DEFAULT_SYSTEM_CONFIG, revision } };
+    vi.mocked(configApi.updateOnboardingDraft).mockResolvedValueOnce(receipt);
+    let activate!: () => void;
+    const pending = new Promise<void>((resolve) => { activate = resolve; });
+    vi.mocked(configApi.prepareOnboarding).mockImplementationOnce(async () => {
+      await pending;
+      return receipt;
+    });
+    const complete = vi.spyOn(configApi, "completeOnboarding").mockResolvedValue(receipt);
+    await user.click(screen.getByTestId("first-context-story-submit"));
+    await waitFor(() => expect(configApi.prepareOnboarding).toHaveBeenCalledWith({ revision }));
+    expect(configApi.updateOnboardingDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      language: "zh", revision: "b".repeat(64),
+    }));
+    expect(personasApi.setActive).toHaveBeenCalledTimes(1);
+    expect(messagesApi.createNewSession).not.toHaveBeenCalled();
+    expect(messagesApi.sendMessage).not.toHaveBeenCalled();
+    activate();
+    await waitFor(() => expect(complete).toHaveBeenCalledWith({ revision }));
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(2);
+    expect(messagesApi.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["conflict", "persona", "inactive", "wrong-revision"])(
+    "keeps the draft before session creation if activation fails (%s)",
+    async (failure) => {
+      const user = userEvent.setup();
+      localStorageMock.getItem.mockReturnValue(null);
+      render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+      await enterFirstContextStep(user);
+      await user.click(screen.getByTestId("first-context-route-question"));
+      await user.type(screen.getByTestId("first-context-story-input"), "Lin");
+      if (failure === "persona") {
+        vi.mocked(personasApi.getActive).mockResolvedValueOnce({ success: true, persona_id: "other" });
+      } else if (failure === "wrong-revision") {
+        vi.mocked(configApi.prepareOnboarding).mockResolvedValueOnce({
+          success: true, message: "ok", data: { ...DEFAULT_SYSTEM_CONFIG, revision: "c".repeat(64) },
+        });
+      } else {
+        vi.mocked(configApi.prepareOnboarding).mockRejectedValueOnce({ status: failure === "conflict" ? 409 : 503 });
+      }
+      await user.click(screen.getByTestId("first-context-story-submit"));
+      if (failure === "conflict" || failure === "persona") {
+        expect(await screen.findByText("messages.centerConflict")).toBeVisible();
+        expect(screen.queryByText("firstContext.story.errors.runtimeNotReady")).not.toBeInTheDocument();
+      } else {
+        await screen.findByText("firstContext.story.errors.runtimeNotReady");
+      }
+      expect(screen.getByTestId("first-context-story-input")).toHaveValue("Lin");
+      expect(messagesApi.createNewSession).not.toHaveBeenCalled();
+      expect(messagesApi.sendMessage).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends a preferred name as one real message and enters that same chat", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
@@ -1335,6 +1406,10 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByTestId("first-context-story-submit"));
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/chat"));
+    expect(configApi.prepareOnboarding).toHaveBeenCalledWith({ revision: "b".repeat(64) });
+    expect(vi.mocked(configApi.prepareOnboarding).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(messagesApi.createNewSession).mock.invocationCallOrder[0],
+    );
     expect(messagesApi.createNewSession).toHaveBeenCalledWith(
       "local_user",
       expect.stringMatching(/^first_context_/),
@@ -1584,6 +1659,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/chat"));
     expect(completeOnboarding).toHaveBeenCalledTimes(2);
     expect(messagesApi.sendMessage).toHaveBeenCalledTimes(1);
+    expect(configApi.prepareOnboarding).toHaveBeenCalledTimes(1);
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the draft when the runtime is not ready", async () => {
@@ -1743,9 +1820,10 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByRole("button", { name: "actions.next" }));
     await user.click(await screen.findByRole("button", { name: "actions.skipContext" }));
     await user.click(await screen.findByRole("button", { name: "actions.enterApp" }));
-    await waitFor(() => expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(complete).toHaveBeenCalledWith({ revision: "b".repeat(64) }));
+    expect(configApi.updateOnboardingDraft).toHaveBeenLastCalledWith(expect.objectContaining({
       language: "zh", communication_language: "en",
-    })));
+    }));
     expect(personasApi.setActive).toHaveBeenCalledTimes(1);
   });
 
@@ -1814,9 +1892,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
-    expect(completeOnboarding).toHaveBeenCalledWith(
-      expect.objectContaining({ language: "en" }),
-    );
+    expect(completeOnboarding).toHaveBeenCalledWith({ revision: "b".repeat(64) });
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledWith(expect.objectContaining({ language: "en" }));
     expect(personasApi.seed).toHaveBeenCalledWith("en");
   });
 

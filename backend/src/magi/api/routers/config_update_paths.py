@@ -269,19 +269,13 @@ def build_full_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     return updates
 
 
-def build_onboarding_update_paths(
-    config: SystemConfigModel,
-    *,
-    complete: bool,
-) -> Dict[str, Any]:
+def build_onboarding_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     """Build the only configuration paths owned by onboarding."""
     apply_llm_registry_defaults(config, get_llm_provider_registry())
     _validate_llm_selections(config)
 
     updates = _llm_update_paths(config)
     updates["preferences.language"] = core_i18n.app_language_code(config.preferences.language)
-    if complete:
-        updates["preferences.onboarding_completed"] = True
     return updates
 
 

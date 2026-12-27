@@ -160,3 +160,35 @@ async def test_shutdown_fences_queued_initialization(monkeypatch):
     release.set()
     await asyncio.gather(first, second, stopping)
     assert calls == ["start", "stop"]
+
+
+@pytest.mark.asyncio
+async def test_first_chat_joins_pending_model_activation_and_fences_stale_drafts(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    target = SimpleNamespace(llm="chosen", network="network")
+    previous = SimpleNamespace(llm="old", network="network")
+    context = SimpleNamespace(
+        core=SimpleNamespace(config=previous),
+        llm=SimpleNamespace(llm_adapter=object(), scenario_llm_pool=object()),
+        runtime_commands=SimpleNamespace(full_clear_recovery_pending=False),
+    )
+    lock = asyncio.Lock()
+    monkeypatch.setattr(backend_module, "_runtime_lifecycle_lock", lock)
+    monkeypatch.setattr(backend_module, "get_config", lambda: target)
+    monkeypatch.setattr(backend_module, "_resolve_from_container", lambda _: context)
+    monkeypatch.setattr(backend_module, "get_runtime_startup_snapshot", lambda: SimpleNamespace(startup_state="ready"))
+    initialize = AsyncMock()
+    monkeypatch.setattr(backend_module, "_initialize_agent_runtime", initialize)
+    async with lock:
+        prepared = asyncio.create_task(backend_module.ensure_model_configuration_applied(target))
+        await asyncio.sleep(0)
+        assert not prepared.done()
+        context.core.config = target
+    assert await prepared
+    assert not await backend_module.ensure_model_configuration_applied(previous)
+    initialize.assert_not_awaited()
+    # A ready worker using an old model is insufficient, even after retry.
+    context.core.config = previous
+    assert not await backend_module.ensure_model_configuration_applied(target)
+    initialize.assert_awaited_once()

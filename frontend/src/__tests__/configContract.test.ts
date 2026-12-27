@@ -77,12 +77,23 @@ describe('production configuration contracts', () => {
     const config = parseConfigResponse(examples.config).data;
     if (!config) throw new Error('Production fixture is missing data');
     await expect(configApi.update(config)).rejects.toBeInstanceOf(ApiContractError);
-    await expect(configApi.completeOnboarding({ revision: 'a'.repeat(64), language: 'en', communication_language: 'auto', llm: config.llm })).rejects.toBeInstanceOf(ApiContractError);
+    await expect(configApi.prepareOnboarding({ revision: 'a'.repeat(64) })).rejects.toBeInstanceOf(ApiContractError);
+    await expect(configApi.completeOnboarding({ revision: 'a'.repeat(64) })).rejects.toBeInstanceOf(ApiContractError);
   });
 
   it('rejects incomplete onboarding responses', () => {
     expect(() => parseOnboardingStatusResponse({ success: true, message: 'OK', data: {} })).toThrow(ApiContractError);
     expect(() => parseOnboardingTemplateResponse({ success: true, message: 'OK', data: null })).toThrow(ApiContractError);
+  });
+
+  it('requires a completed receipt and sends only its revision', async () => {
+    const fixture = structuredClone(examples.config);
+    const post = vi.spyOn(api, 'post').mockResolvedValue(fixture);
+    const revision = 'a'.repeat(64);
+    await expect(configApi.completeOnboarding({ revision })).rejects.toBeInstanceOf(ApiContractError);
+    fixture.data.preferences.onboarding_completed = true;
+    await expect(configApi.completeOnboarding({ revision })).resolves.toMatchObject({ success: true });
+    expect(post).toHaveBeenLastCalledWith('/config/onboarding-complete', { revision });
   });
 });
 

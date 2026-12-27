@@ -290,21 +290,24 @@ class LanguagePreferenceUpdateRequest(BaseModel):
     language: Literal["zh", "en"] = Field(description="Preferred application language.")
 
 
-class OnboardingConfigUpdateRequest(BaseModel):
+class OnboardingRevisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: str | None = None
-    language: Literal["zh", "en"] = Field(description="Center default language.")
-    communication_language: CommunicationLanguage | None = Field(
-        default=None, description="Conversation preference. Omit to keep the current choice.",
-    )
-    llm: LLMConfigModel = Field(description="LLM configuration selected during onboarding.")
 
     @model_validator(mode="before")
     @classmethod
     def _register_secrets_before_validation(cls, value: Any) -> Any:
         refresh_known_log_secrets(value)
         return value
+
+
+class OnboardingConfigUpdateRequest(OnboardingRevisionRequest):
+    language: Literal["zh", "en"] = Field(description="Center default language.")
+    communication_language: CommunicationLanguage | None = Field(
+        default=None, description="Conversation preference. Omit to keep the current choice.",
+    )
+    llm: LLMConfigModel = Field(description="LLM configuration selected during onboarding.")
 
 
 class NetworkProxyConfigModel(BaseModel):

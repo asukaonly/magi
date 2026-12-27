@@ -217,9 +217,11 @@ def test_onboarding_language_round_trip_conflict_and_sparse_updates(client, monk
     assert receipt.json()["data"]["preferences"]["communication_language"] == "zh"
     payload["revision"] = receipt.json()["data"]["revision"]
     assert loader.save_config({"preferences.communication_language": "en"})
-    assert client.post("/config/onboarding-complete", json=payload).status_code == 409
+    assert client.post("/config/onboarding-complete", json={"revision": payload["revision"]}).status_code == 409
     payload["revision"] = client.get("/config/onboarding-template").json()["data"]["config"]["revision"]
-    completed = client.post("/config/onboarding-complete", json={**payload, "communication_language": "auto"})
+    receipt = client.put("/config/onboarding-draft", json={**payload, "communication_language": "auto"})
+    assert receipt.status_code == 200
+    completed = client.post("/config/onboarding-complete", json={"revision": receipt.json()["data"]["revision"]})
     assert completed.status_code == 200
     assert completed.json()["data"]["preferences"]["communication_language"] == "auto"
 
@@ -273,72 +275,8 @@ def test_onboarding_draft_only_saves_language_and_llm(
     assert "sk-saved-secret" not in response.text
 
 
-def test_onboarding_completion_preserves_unrelated_settings(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    config_path = tmp_path / "agent.yaml"
-    _write_onboarding_state(config_path, completed=False)
-    _patch_config_path(monkeypatch, config_path)
-    captured: dict[str, Any] = {}
-    payload = SystemConfigModel()
-    payload.preferences.language = "en"
-    payload.memory.retention_days = 777
-    payload.network.host = "should-not-be-saved.example"
-
-    monkeypatch.setattr(config_module, "_normalize_masked_secrets", lambda config: config)
-    monkeypatch.setattr(
-        config_module,
-        "save_config",
-        lambda updates: captured.update(updates) is None,
-    )
-    monkeypatch.setattr(config_module, "reload_config", lambda: object())
-    build_calls: list[bool] = []
-
-    def _build_saved_config(mask_secrets: bool = True) -> SystemConfigModel:
-        build_calls.append(mask_secrets)
-        return _config_with_provider_key(
-            "***" if mask_secrets else "sk-finished-secret",
-        )
-
-    monkeypatch.setattr(config_module, "_build_system_config", _build_saved_config)
-    _patch_successful_runtime_refresh(monkeypatch)
-
-    response = client.post(
-        "/config/onboarding-complete",
-        json={"revision": config_module._build_onboarding_snapshot().revision, "language": "en", "llm": payload.llm.model_dump(mode="json")},
-    )
-
-    assert response.status_code == 200
-    assert set(captured) == {
-        "llm.providers",
-        "llm.selections",
-        "llm.model_runtime_overrides",
-        "preferences.language",
-        "preferences.onboarding_completed",
-    }
-    assert captured["preferences.onboarding_completed"] is True
-    assert build_calls and not any(build_calls)
-    assert response.json()["data"]["llm"]["providers"]["openai"]["api_key"] == (
-        "***"
-    )
-    assert "sk-finished-secret" not in response.text
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "complete"),
-    [
-        ("put", "/config/onboarding-draft", False),
-        ("post", "/config/onboarding-complete", True),
-    ],
-)
 def test_onboarding_explicitly_cleared_key_is_not_restored(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    path: str,
-    complete: bool,
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     current = _config_with_provider_key("sk-old-secret")
     current.llm.providers["openai"].base_url = "https://old.example/v1"
@@ -366,8 +304,8 @@ def test_onboarding_explicitly_cleared_key_is_not_restored(
     monkeypatch.setattr(config_module, "_persist_config_update", _capture_persist)
 
     response = client.request(
-        method,
-        path,
+        "PUT",
+        "/config/onboarding-draft",
         json={
             "revision": config_module._build_onboarding_snapshot().revision,
             "language": "en",
@@ -386,12 +324,12 @@ def test_onboarding_explicitly_cleared_key_is_not_restored(
     for service_name in ("chat", "embedding", "image_generation", "tts"):
         assert getattr(proposed.llm.providers["openai"].services, service_name).api_key == ""
     assert provider_update.get("api_key") != "sk-old-secret"
-    assert ("preferences.onboarding_completed" in captured["updates"]) is complete
+    assert "preferences.onboarding_completed" not in captured["updates"]
 
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("POST", "/config/onboarding-complete"), ("PUT", "/config/onboarding-draft")],
+    [("POST", "/config/onboarding-complete"), ("POST", "/config/onboarding-prepare"), ("PUT", "/config/onboarding-draft")],
 )
 def test_completed_installation_rejects_onboarding_writes_before_persistence(
     client, monkeypatch, tmp_path, method, path
@@ -407,7 +345,7 @@ def test_completed_installation_rejects_onboarding_writes_before_persistence(
     response = client.request(
         method,
         path,
-        json={"language": "zh", "llm": SystemConfigModel().llm.model_dump(mode="json")},
+        json={"language": "zh", "llm": SystemConfigModel().llm.model_dump(mode="json")} if method == "PUT" else {},
     )
     assert response.status_code == 409
     save.assert_not_called()

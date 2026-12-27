@@ -4,6 +4,7 @@ import { withoutDevicePreferences, type DevicePreferences } from '@/runtime/devi
 import { api, unwrapGatewayPayload } from '../client';
 import type { components } from '../generated/config-types';
 import {
+  ApiContractError,
   parseConfigResponse,
   parseOnboardingStatusResponse,
   parseOnboardingTemplateResponse,
@@ -786,8 +787,15 @@ export const configApi = {
   getOnboardingTemplate: () => api.get<unknown>('/config/onboarding-template').then(parseOnboardingTemplateResponse),
   updateOnboardingDraft: (config: OnboardingConfigUpdate) =>
     api.put<unknown>('/config/onboarding-draft', config).then(parseConfigResponse),
-  completeOnboarding: (config: OnboardingConfigUpdate) =>
-    api.post<unknown>('/config/onboarding-complete', config).then(parseConfigResponse),
+  prepareOnboarding: ({ revision }: Pick<OnboardingConfigUpdate, 'revision'>) =>
+    api.post<unknown>('/config/onboarding-prepare', { revision }).then(parseConfigResponse),
+  completeOnboarding: async ({ revision }: Pick<OnboardingConfigUpdate, 'revision'>) => {
+    const receipt = parseConfigResponse(await api.post<unknown>('/config/onboarding-complete', { revision }));
+    if (!receipt.success || !receipt.data?.preferences.onboarding_completed) {
+      throw new ApiContractError('onboarding completion');
+    }
+    return receipt;
+  },
   testTelegramConnection: (payload: { bot_token: string; proxy?: string }) =>
     api.post<{ success: boolean; message: string; bot_username?: string; bot_id?: number }>(
       '/config/channels/telegram/test',

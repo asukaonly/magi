@@ -166,6 +166,8 @@ impl Api {
     pub fn save(&self, snapshot: &Value, completed: bool, finish: bool) -> Result<Value, String> {
         let body = if completed {
             snapshot.clone()
+        } else if finish {
+            json!({ "revision": snapshot["revision"] })
         } else {
             json!({
                 "revision": snapshot["revision"], "language": snapshot["preferences"]["language"], "llm": snapshot["llm"],
