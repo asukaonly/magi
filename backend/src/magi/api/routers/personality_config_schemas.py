@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -96,6 +97,8 @@ class PersonaIntentResolutionModel(BaseModel):
 
 
 class PersonaReferenceModel(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     source_kind: PersonaReferenceKind
     name: str = Field(min_length=1, max_length=160)
     work_title: Optional[str] = Field(default=None, max_length=240)
@@ -124,6 +127,18 @@ class PersonaResearchOptionsModel(BaseModel):
                 raise ValueError("reference_urls must use http or https")
             if len(url) > 2000:
                 raise ValueError("reference_urls cannot exceed 2000 characters")
+            parsed = urlsplit(url)
+            if (
+                not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or "\\" in parsed.netloc
+                or any(char.isspace() for char in url)
+            ):
+                raise ValueError("Reference links must identify a web page without credentials")
+            # Validate a supplied port before the URL reaches the fetcher.
+            if parsed.port == 0:
+                raise ValueError("Reference links require a valid port")
             if url not in normalized:
                 normalized.append(url)
         return normalized
@@ -137,6 +152,8 @@ class PersonaGenerationIntentModel(BaseModel):
         "private_person_reference",
     ]
     reference: Optional[PersonaReferenceModel] = None
+    reference_focus: str = Field(default="", max_length=500)
+    description_only: bool = Field(default=False, strict=True)
     fidelity_level: PersonaFidelityLevel
     expression_level: PersonaExpressionLevel
     research: PersonaResearchOptionsModel
@@ -144,8 +161,15 @@ class PersonaGenerationIntentModel(BaseModel):
 
     @model_validator(mode="after")
     def _validate_source_and_research(self) -> "PersonaGenerationIntentModel":
+        if self.description_only and (
+            self.source_kind not in {"public_person_reference", "fictional_reference"}
+            or self.research.preference != "disabled"
+            or self.research.identity_verified
+            or self.research.verification_fingerprint
+        ):
+            raise ValueError("Description-only adaptation cannot use a lookup or a verification receipt")
         if self.source_kind == "original":
-            if self.reference is not None:
+            if self.reference is not None or self.reference_focus.strip():
                 raise ValueError("original personas cannot include a reference")
             if (
                 self.research.preference != "disabled"
@@ -160,6 +184,8 @@ class PersonaGenerationIntentModel(BaseModel):
             raise ValueError("reference source_kind must match intent source_kind")
         if not self.reference.user_confirmed:
             raise ValueError("referenced personas require user confirmation")
+        if self.research.identity_ambiguous:
+            raise ValueError("Choose a single reference before generating a persona")
         if self.research.preference == "disabled":
             if self.fidelity_level == "faithful":
                 raise ValueError("Faithful reference generation requires public-source verification")

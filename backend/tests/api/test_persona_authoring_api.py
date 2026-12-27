@@ -75,6 +75,8 @@ async def test_job_retries_are_bound_to_the_confirmed_draft_and_permissions(
                 {"draft_id": "other"}, {"target_language": "Chinese"}, {"description": "Changed"},
                 {"current_config": {"name": "Someone else"}},
                 {"intent": {**intent, "research": {"preference": "auto"}}},
+                {"intent": {**intent, "reference_focus": "Observant when tired"}},
+                {"intent": {**intent, "description_only": True}},
             ):
                 conflict = await client.post("/generation-jobs", json={**payload, **change})
                 assert conflict.status_code == 409
@@ -83,3 +85,55 @@ async def test_job_retries_are_bound_to_the_confirmed_draft_and_permissions(
     finally:
         async with jobs.personality_generation_user_content_clear_boundary():
             pass
+
+
+@pytest.mark.asyncio
+async def test_description_only_focus_is_authoring_input_and_cannot_reenable_discovery(
+    authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = AsyncMock(return_value={"job_id": "new-draft"})
+    monkeypatch.setattr(personality_config, "ai_start_personality_generation_job", start)
+    reference = {"source_kind": "public_person_reference", "name": " Scout ", "user_confirmed": True}
+    intent = {
+        "source_kind": reference["source_kind"], "reference": reference,
+        "reference_focus": "How she notices a quiet friend", "description_only": True,
+        "fidelity_level": "natural", "expression_level": "low", "research": {"preference": "disabled"},
+    }
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
+        for invalid in (
+            {"reference_focus": "x" * 501}, {"fidelity_level": "faithful"},
+            {"reference": {**reference, "name": "  "}},
+            {"research": {"preference": "auto"}},
+            {"research": {"preference": "disabled", "identity_ambiguous": True}},
+            {"research": {"preference": "disabled", "verification_fingerprint": "stale"}},
+            {"research": {"preference": "disabled", "identity_verified": True}},
+            {"research": {"preference": "disabled", "reference_urls": ["https://example.org"]}},
+            {"description_only": "false"},
+        ):
+            response = await client.post("/generation-jobs", json={
+                "description": "Inspired by Scout", "intent": {**intent, **invalid},
+            })
+            assert response.status_code == 422
+        start.assert_not_awaited()
+        valid = await client.post("/generation-jobs", json={"description": "Inspired by Scout", "intent": intent})
+    assert valid.status_code == 200
+    submitted = start.await_args.kwargs["intent"]
+    assert submitted.reference.name == "Scout"
+    assert submitted.description_only and submitted.reference_focus == intent["reference_focus"]
+    assert submitted.expression_level == "low" and submitted.fidelity_level == "natural"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", ["https://", "https://a:b@example.org", "https://example.org:wrong", "http://bad host/"])
+async def test_invalid_reference_links_are_rejected_before_lookup(
+    authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch, url: str,
+) -> None:
+    verify = AsyncMock()
+    monkeypatch.setattr(personality_config, "ai_verify_persona_reference_identity", verify)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
+        response = await client.post("/generation-intents/verify", json={
+            "description": "Like Scout", "reference_urls": [url],
+            "reference": {"source_kind": "fictional_reference", "name": "Scout", "user_confirmed": True},
+        })
+    assert response.status_code == 422
+    verify.assert_not_awaited()
