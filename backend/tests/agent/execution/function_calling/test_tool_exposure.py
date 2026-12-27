@@ -1,5 +1,6 @@
 """Exercise contextual admission with real tool schemas and scoped runtime stores."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +20,7 @@ from magi.agent.execution.function_calling.step_models import FunctionCallingSte
 from magi.agent.execution.function_calling.tool_exposure import refresh_contextual_tools
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.agent.execution.model_capabilities import ModelCapabilityProfile
-from magi.agent.execution.reasoning import ReasoningState
+from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningPreference, ReasoningState
 from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
 from magi.agent.turn_input import UserTurnInput
 from magi.config.models import ThinkingDepth
@@ -137,6 +138,63 @@ async def test_reasoning_control_requires_reachable_provider_change(runtime):
         pass
     await refresh_contextual_tools(host, state=state, run_input=request)
     assert "request_reasoning_depth" not in state.selected_tool_names
+
+
+@pytest.mark.asyncio
+async def test_reasoning_decisions_reach_the_next_model_step(runtime, monkeypatch):
+    from magi.llm.provider_bridge import LLMProviderBridge
+
+    host, _, _ = runtime
+    orchestrator = FunctionCallingOrchestrator(
+        tool_registry=host.tool_registry,
+        llm_adapter=SimpleNamespace(model_name="fake-model", provider_name="fake-provider"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    monkeypatch.setattr(LLMProviderBridge, "resolve_effective_reasoning_depth", lambda self, depth: depth)
+    steps = []
+
+    async def model_call(**kwargs):
+        steps.append(kwargs)
+        if len(steps) > 1:
+            return {"content": "Ready."}
+        calls = [
+            ToolCall(id=f"depth-{i}", name="request_reasoning_depth", arguments={"reason": reason})
+            for i, reason in enumerate(("task_complexity", "conflicting_evidence"))
+        ]
+        return {
+            "assistant_message": {
+                "role": "assistant", "content": "",
+                "tool_calls": [
+                    {"id": c.id, "type": "function", "function": {
+                        "name": c.name, "arguments": json.dumps(c.arguments),
+                    }} for c in calls
+                ],
+            },
+            "tool_calls": calls,
+        }
+
+    monkeypatch.setattr(orchestrator, "_call_llm_with_tools", model_call)
+    outcome = await run_agent(
+        orchestrator,
+        turn=UserTurnInput(text="Continue with the analysis."),
+        system_prompt="Provide a concise analysis.",
+        selected_tools=["current_time"],
+        user_id="alice",
+        session_id="session-a",
+        reasoning_policy=ReasoningPolicy.from_preference(ReasoningPreference.FAST),
+    )
+
+    assert outcome.succeeded
+    assert [step["thinking_depth"] for step in steps] == [ThinkingDepth.NONE, ThinkingDepth.LOW]
+    tool_messages = [m for m in steps[1]["messages"] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_messages] == ["depth-0", "depth-1"]
+    observations = [json.loads(m["content"]) for m in tool_messages]
+    assert all(o["success"] for o in observations)
+    approved, denied = [o["data"] for o in observations]
+    assert approved["status"] == "approved"
+    assert denied["status"] == "denied"
+    assert denied["next_action"] == "continue_at_current_depth"
+    assert "request_reasoning_depth" not in {t["function"]["name"] for t in steps[1]["tools"]}
 
 
 @pytest.mark.asyncio

@@ -1364,12 +1364,11 @@ Permission, dependency, network, uncertain-effect, user-input, and exhausted-
 budget blockers are not reasoning problems and must not be converted into an
 escalation.
 
-Approval and denial are both successful runtime-control outcomes. A denial is
-recorded in tool evidence and structured logs, then execution continues at the
-current depth. It is not promoted to a task error or narrated in the final
-answer unless the user explicitly asks to inspect reasoning controls. The tool
-result carries an internal visibility marker and an explicit continuation action
-so the model cannot reasonably confuse a policy limit with task failure.
+Approval and denial are both successful runtime-control outcomes. The executor
+checks cancellation and resolves each request against the live policy before
+recording evidence or materializing the provider observation. Both surfaces
+receive the same decision. A denial continues at the current depth. Keep it
+internal unless the user asks to inspect reasoning controls.
 
 `ReasoningState` is checkpointed. Escalation cannot lower depth, exceed the run
 maximum, or reset its counter on retry. A validation-required rejection caused

@@ -162,9 +162,6 @@ class FunctionCallingToolBatchExecutor:
             )
             if terminal_outcome is not None:
                 return records, terminal_outcome
-            await self._apply_reasoning_depth_request(
-                state=state, record=record, iteration=iteration,
-            )
         return records, None
 
     @staticmethod
@@ -177,7 +174,6 @@ class FunctionCallingToolBatchExecutor:
         result = record.result
         if (
             record.tool_call.name != "request_reasoning_depth"
-            or not result.success
             or not isinstance(result.data, dict)
         ):
             return
@@ -400,7 +396,9 @@ class FunctionCallingToolBatchExecutor:
                 iteration_started_at_ms=iteration_started_at_ms,
                 error_text=result.error or "Run cancelled during tool execution",
             )
-        if not result.success:
+        if result.success:
+            await self._apply_reasoning_depth_request(state=state, record=record, iteration=iteration)
+        else:
             self._record_tool_failure(state, record)
         await self._journal.record_execution(
             state=state,
