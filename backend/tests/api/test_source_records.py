@@ -141,17 +141,28 @@ def test_music_uses_facets_and_only_an_evidence_bound_object_for_artwork():
     "https://www.example.com/trip", "https://example.com/trip", "http://example.com/",
     "https://user:password@example.com/", "https://example.com@other.net/", "https://example.com.evil.net/",
     "https://[invalid/", "https://example.com\\@other.net/", "javascript:alert(1)", "file:///tmp/picture",
+    "https://www.example.com/#/books/23", "https://example.com/docs/?q=7#section",
+    "https://example.com:8240/", "http://www.example.com:8240/admin/?q=abc",
+    "https://example.com/#access_token=secret", "https://example.com/" + "a" * 4096,
+    None, {"url": "https://example.com/"},
 ])
 def test_browser_only_offers_same_domain_https_navigation(url):
     metadata = {
+        "browser_navigation": {"url": url},
         "source_connection_id": "mobile", "source_facets": [
             {"name": "browser.title", "text": "Trip"}, {"name": "browser.domain", "text": "example.com"},
-            {"name": "browser.url", "text": url}, {"name": "browser.visit_count", "numeric": 2},
+            {"name": "browser.url", "text": "https://example.com/"}, {"name": "browser.visit_count", "numeric": 2},
         ],
     }
     record = source_record(_row(metadata)).presentation
     assert (record.kind, record.title, record.domain, record.visit_count) == ("browser", "Trip", "example.com", 2)
-    assert record.open_url == (url if url in {"https://www.example.com/trip", "https://example.com/trip"} else None)
+    accepted = (
+        "https://www.example.com/trip", "https://example.com/trip",
+        "https://www.example.com/#/books/23", "https://example.com/docs/?q=7#section",
+    )
+    assert record.open_url == (url if url in accepted else None)
+    del metadata["browser_navigation"]
+    assert source_record(_row(metadata)).presentation.open_url is None
 
 
 def test_missing_ambiguous_and_corrected_evidence_has_only_original_text():

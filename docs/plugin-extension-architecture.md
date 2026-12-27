@@ -835,7 +835,7 @@ thumbnail or executable action.
 | --- | --- | --- |
 | Photo | `photo.primary_location` or `photo.location_name`, `photo.count` | The revision's representative image |
 | Music | `music.track`, optional `music.artist` and `music.album` | Optional artwork from that same revision |
-| Browser | `browser.title`, `browser.domain`, `browser.visit_count`, `browser.url` | None |
+| Browser | `browser.title`, `browser.domain`, `browser.visit_count` | None |
 
 `GET /api/memory/l1/source-records` reads active originals through
 `PersonalHistory` for one source and optionally one exact connection. Its
@@ -843,8 +843,15 @@ continuation is bound to the device, filters and governance state. The page
 contains no raw provider metadata or unfiltered count. Each record keeps its
 original text and connection identity. Ambiguous, corrected or unsupported
 data falls back to text. A declared image with a valid evidence binding can
-also stand alone as a photo. A browser URL is offered only for user-initiated
-HTTPS navigation to the declared domain or its `www` host.
+also stand alone as a photo.
+
+The canonical `browser.url` facet serves grouping and retrieval only. To offer a
+user-initiated link, supply `domain_payload.browser_navigation.url` separately
+from the exact observed visit. This field is not a facet. The host checks HTTPS,
+the declared domain or its `www` host and a 4096-character limit. Omit credentials,
+explicit ports, fragment parameters and ambiguous targets. Preserve paths, trailing
+slashes, queries and fragment routes verbatim. An absent or rejected destination
+leaves the record readable without a link. Never reconstruct it from a group key.
 
 The image locator derives from the host-stamped revision described above.
 It grants no access by itself. Clients use the existing authenticated timeline

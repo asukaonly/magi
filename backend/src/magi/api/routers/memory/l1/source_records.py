@@ -55,19 +55,22 @@ class SourceRecordsPage(ClientModel):
 _HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
 
-def _open_url(value: str | None, domain: str | None) -> str | None:
-    """Permit explicit navigation only to the same named HTTPS origin as the facet."""
-    if not value or not domain or not value.startswith("https://") or not _HOST.fullmatch(domain):
+def _open_url(navigation: object, domain: str | None) -> str | None:
+    """Check the exact destination separately from the canonical grouping URL."""
+    value = navigation.get("url") if isinstance(navigation, dict) else None
+    if not isinstance(value, str) or len(value) > 4096 or not value.startswith("https://"):
+        return None
+    if not domain or not _HOST.fullmatch(domain):
         return None
     if domain.endswith((".local", ".localhost", ".internal")) or any(
         char.isspace() or not char.isprintable() or char == "\\" for char in value
     ):
         return None
     try:
-        authority = urlsplit(value).netloc.lower()
+        page = urlsplit(value)
     except ValueError:
         return None
-    if authority not in {domain, f"www.{domain}"}:
+    if page.netloc.lower() not in {domain, f"www.{domain}"} or "=" in page.fragment:
         return None
     return value
 
@@ -108,7 +111,7 @@ def _presentation(event: dict[str, Any]) -> SourcePresentation | None:
     elif domain or title:
         fields = {
             "kind": "browser", "title": title, "domain": domain, "visit_count": counts.get("browser.visit_count"),
-            "open_url": _open_url(labels.get("browser.url"), domain),
+            "open_url": _open_url(event["metadata_json"].get("browser_navigation"), domain),
         }
     elif image or location or "photo.count" in counts:
         fields = {
