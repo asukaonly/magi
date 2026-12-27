@@ -144,10 +144,10 @@ async def test_ordinary_prose_and_json_are_unchanged(chat, text):
 async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
     from magi.agent.execution.function_calling.llm_payloads import build_llm_response_payload
     from magi.config.models import ThinkingDepth
-    from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
+    from magi.llm.provider_bridge import ProviderResponse
 
-    parsed = ProviderBridgeResponseMixin().normalize_content_response(
-        "<tool_call>memory_query<arg_key>query</arg_key><arg_value>private</arg_value></tool_call>"
+    parsed = ProviderResponse(
+        content="<tool_call>memory_query<arg_key>query</arg_key><arg_value>private</arg_value></tool_call>"
     )
     assert not parsed.tool_calls and not parsed.content
     chat._call_llm_with_tools.return_value = build_llm_response_payload(

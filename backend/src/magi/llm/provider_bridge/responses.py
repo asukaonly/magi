@@ -16,8 +16,6 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from ...utils.diagnostic_logging import usage_only_request_kind
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
-from ...core.chat_expression import is_memory_call_text
-from ..parsers import sanitize_llm_text
 from .tool_protocol import assistant_content, message_groups, openai_assistant_message, require_tool_channel, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
@@ -328,9 +326,7 @@ class ProviderBridgeResponseMixin:
                 assistant_message={"role": "assistant", "content": assistant_blocks},
                 usage=usage,
             )
-        provider_response = self._build_content_response("".join(content_text_parts))
-        provider_response.usage = usage
-        return provider_response
+        return ProviderResponse(content="".join(content_text_parts), usage=usage)
 
     def _parse_openai_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse:
         choice = response.choices[0]
@@ -387,11 +383,11 @@ class ProviderBridgeResponseMixin:
                 usage=usage,
             )
 
-        provider_response = self._build_content_response(content)
-        provider_response.metadata.update(self._build_openai_metadata(choice, message, raw_tool_calls))
+        provider_response = ProviderResponse(
+            content=content, usage=usage, metadata=self._build_openai_metadata(choice, message, raw_tool_calls),
+        )
         if not content.strip() and getattr(choice, "finish_reason", None) == "stop" and is_blank_chat_part(response):
             provider_response.metadata["blank_chat_stop"] = True
-        provider_response.usage = usage
         return provider_response
 
     def _build_openai_metadata(
@@ -408,16 +404,6 @@ class ProviderBridgeResponseMixin:
             "tool_call_count": len(raw_tool_calls),
             "has_content": bool(getattr(message, "content", None)),
         }
-
-    def normalize_content_response(self, content: Any) -> ProviderResponse:
-        """Normalize prose without granting it any execution authority."""
-        return self._build_content_response(content)
-
-    def _build_content_response(self, content: Any) -> ProviderResponse:
-        raw = content if isinstance(content, str) else str(content or "")
-        if is_memory_call_text(raw):
-            return ProviderResponse(metadata={"printed_memory_lookup": True})
-        return ProviderResponse(content=sanitize_llm_text(raw))
 
     @staticmethod
     def _extract_openai_usage(response: Any) -> ProviderUsage | None:

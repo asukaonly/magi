@@ -29,7 +29,6 @@ class _PluginResponseProviderProtocol(Protocol):
 
 
 class _ToolStreamingHostProtocol(ProviderBridgeStreamingHostProtocol, Protocol):
-    def _build_content_response(self, content: Any) -> ProviderResponse: ...
 
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> Any: ...
 
@@ -418,8 +417,7 @@ class ProviderBridgeToolStreamingMixin:
                 usage=usage,
             )
         else:
-            provider_response = host._build_content_response(content_text)
-            provider_response.usage = usage
+            provider_response = ProviderResponse(content=content_text, usage=usage)
 
         await _emit_validated_calls(tool_calls)
         return ToolStreamResult(
@@ -719,10 +717,9 @@ class ProviderBridgeToolStreamingMixin:
                 usage=usage,
             )
         else:
-            provider_response = host._build_content_response(content_text)
+            provider_response = ProviderResponse(content=content_text, usage=usage)
             if state.blank_so_far and state.finish_reason == "stop":
                 provider_response.metadata.update(blank_chat_stop=True, finish_reason="stop")
-            provider_response.usage = usage
 
         await _emit_validated_calls(tool_calls)
         return ToolStreamResult(

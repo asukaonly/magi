@@ -6,6 +6,7 @@ from typing import Any
 from dataclasses import replace
 
 from magi.core.chat_expression import ChatExpressionStreamBuffer
+from magi.llm.parsers import ProtocolTextFilter
 from magi.llm.streaming_events import LLMStreamEvent
 
 
@@ -61,6 +62,7 @@ class ChatStreamingMixin:
         agent = self
         seq = 0
         expression_buffer = ChatExpressionStreamBuffer()
+        projection = ProtocolTextFilter()
 
         async def emit(event: LLMStreamEvent) -> None:
             nonlocal seq
@@ -76,16 +78,17 @@ class ChatStreamingMixin:
 
         async def sink(event: LLMStreamEvent) -> None:
             if event.kind == "text_delta":
-                text = expression_buffer.feed(event.text or "")
+                text = projection.feed(expression_buffer.feed(event.text or ""))
                 if not text:
                     return
                 event = replace(event, text=text)
             elif event.kind in {"text_flush", "done"}:
-                pending = expression_buffer.flush()
+                pending = projection.feed(expression_buffer.flush()) + projection.flush()
                 if pending:
                     await emit(LLMStreamEvent(kind="text_delta", text=pending, source=event.source))
             elif event.kind == "text_reset":
                 expression_buffer.flush()
+                projection.flush()
             await emit(event)
 
         return sink

@@ -53,6 +53,7 @@ from magi.chat_preview.relationship import (
 from magi.config import get_config
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
+from magi.llm.provider_bridge import ProviderResponse
 from magi.llm.streaming_events import stream_scope
 from magi.utils.diagnostic_logging import usage_only_diagnostics
 from magi.personality.authoring import require_persona_minimum
@@ -215,7 +216,8 @@ def build_default_chat_preview_router(
         ):
             chunks.append(chunk)
 
-        delivery = await _build_preview_delivery("".join(chunks))
+        response = ProviderResponse(content="".join(chunks))
+        delivery = await _build_preview_delivery(response.content)
         if relationship and receipt:
             await relationship.verify(prompt_package)
             answer = delivery.reaction_emoji or "\n".join(item.content for item in delivery.segments)

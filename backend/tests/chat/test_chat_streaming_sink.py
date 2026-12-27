@@ -134,3 +134,53 @@ async def test_stream_sink_consumes_controls_and_preserves_quoted_text():
     await sink(LLMStreamEvent(kind="done"))
     assert "".join(call["text"] for call in coordinator.calls) == "[[SILENT]] is a literal example"
     assert [call["seq"] for call in coordinator.calls] == list(range(len(coordinator.calls)))
+
+@pytest.mark.parametrize("size", [1, 3, 31, 2048])
+@pytest.mark.parametrize("control", [
+    "<tool_result>secret</tool_result>",
+    "<tool_result>one<invoke>secret</invoke>two</tool_result>",
+    "<antml:function_calls>secret</antml:function_calls>",
+    "<invoke>secret</invoke><tool_call>secret</tool_call>",
+    '{"name":"internal","arguments":{"query":"secret"}}',
+    '{"arguments":{"query":"secret"},"name":"memory_query"}',
+])
+async def test_private_protocol_never_previews_across_chunk_boundaries(size, control):
+    from magi.llm.provider_bridge import ProviderResponse
+
+    coordinator = _RecordingCoordinator()
+    sink = _Agent(coordinator)._build_stream_sink(user_id="u", session_id="s", turn_id="t")
+    raw = "a < b\r\n" + control + "\r\ntrace\n\n\n\nlast"
+    for i in range(0, len(raw), size):
+        await sink(LLMStreamEvent(kind="text_delta", text=raw[i:i + size]))
+    await sink(LLMStreamEvent(kind="done"))
+    preview = "".join(call["text"] for call in coordinator.calls)
+    assert "secret" not in preview and "secret" not in str(coordinator.calls)
+    assert preview.startswith("a < b\r\n") and preview.endswith("trace\n\n\n\nlast")
+    assert preview == ProviderResponse(content=raw).content
+
+
+async def _readable(coordinator, content):
+    sink = _Agent(coordinator)._build_stream_sink(user_id="u", session_id="s", turn_id="t")
+    await sink(LLMStreamEvent(kind="text_delta", text=content))
+    return sink
+
+
+@pytest.mark.asyncio
+async def test_truncated_private_blocks_and_resets_do_not_affect_future_output():
+    coordinator = _RecordingCoordinator()
+    sink = await _readable(coordinator, "Now <tool_res")
+    assert [call["text"] for call in coordinator.calls] == ["Now "]
+    for value, boundary in [("ult>secret", "text_reset"), ("retry <tool_call>private", "text_flush"),
+                            ("clean <div> < 2", "done")]:
+        await sink(LLMStreamEvent(kind="text_delta", text=value))
+        await sink(LLMStreamEvent(kind=boundary))
+    assert "".join(call["text"] for call in coordinator.calls) == "Now retry clean <div> < 2"
+
+
+@pytest.mark.asyncio
+async def test_non_call_lines_and_literal_unfinished_tag_are_preserved():
+    coordinator = _RecordingCoordinator()
+    raw = 'body\n  {"arguments":2,"name":"example"}\r\n{\nfield\n}\n<too'
+    sink = await _readable(coordinator, raw)
+    await sink(LLMStreamEvent(kind="done"))
+    assert "".join(call["text"] for call in coordinator.calls) == raw

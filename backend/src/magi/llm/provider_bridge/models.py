@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...core.chat_expression import is_memory_call_text
+from ..parsers import sanitize_llm_text
+
 
 @dataclass
 class ProviderToolCall:
@@ -80,7 +83,7 @@ class ProviderUsage:
 
 @dataclass
 class ProviderResponse:
-    """Normalized response returned by a provider."""
+    """Keep display text separate from the native assistant message used for replay."""
 
     content: str = ""
     tool_calls: list[ProviderToolCall] = field(default_factory=list)
@@ -91,6 +94,11 @@ class ProviderResponse:
     def __post_init__(self) -> None:
         if len({call.id for call in self.tool_calls}) != len(self.tool_calls):
             raise ValueError("Duplicate tool call ID in provider response")
+        if is_memory_call_text(self.content):
+            self.metadata = {**self.metadata, "printed_memory_lookup": True}
+            self.content = ""
+        else:
+            self.content = sanitize_llm_text(self.content)
 
 
 @dataclass

@@ -124,7 +124,7 @@ class PluginModelAdapter(LLMAdapter):
         return ProviderResponse(
             content=result.content,
             tool_calls=calls,
-            assistant_message=assistant,
+            assistant_message=assistant if calls else None,
             metadata={"finish_reason": result.finish_reason},
             usage=usage,
         )

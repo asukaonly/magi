@@ -2164,9 +2164,13 @@ Only native structured provider calls or explicitly governed host operations can
 enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
 complete object arguments before any call is announced as complete. Truncation
 and refusal take precedence over executing partial arguments. Printed XML and
-JSON calls have no execution authority. Content cleanup removes protocol blocks
-and single-line call envelopes even in examples. It preserves internal spacing
-and line breaks in the surrounding text. Suppressed printed memory lookups
+JSON calls have no execution authority. The normalized provider response owns
+display text separately from native assistant messages and tool arguments.
+Chat previews and completed responses use the same incremental projection.
+It drops protocol blocks and single-line call envelopes, even in examples,
+without collapsing nearby whitespace. Stream chunks cannot expose the start
+of a private block before its closing tag arrives. An unclosed block is
+discarded at the boundary and does not affect a retry. Suppressed printed memory lookups
 produce a non-executable signal with no arguments. Models without
 native tool capability receive no functions and cannot satisfy tool-required
 requests via examples or a prose fallback.

@@ -150,9 +150,6 @@ class LLMProviderBridge:
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
         return self._operations.resolve_effective_reasoning_depth(requested)
 
-    def normalize_content_response(self, content: Any) -> ProviderResponse:
-        return self._operations.normalize_content_response(content)
-
     async def chat_response_stream(
         self,
         system_prompt: str,

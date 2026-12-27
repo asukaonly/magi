@@ -68,8 +68,6 @@ class _ProviderBridgeRequestHostProtocol(Protocol):
 
     def _parse_openai_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse: ...
 
-    def _build_content_response(self, content: str) -> ProviderResponse: ...
-
 
 @dataclass(frozen=True)
 class _ChatResponseRequest:
@@ -296,7 +294,7 @@ class ProviderBridgeRequestMixin:
             request=chat_kwargs,
         )
         content = await host.llm.chat(**chat_kwargs)
-        provider_response = host._build_content_response(content)
+        provider_response = ProviderResponse(content=content)
         _log_provider_test_response(host, request.event_context, provider_response)
         return provider_response
 
