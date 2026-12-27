@@ -256,9 +256,10 @@ experiences and drafts open at `/timeline/experiences/:id` and
   it. An uploaded cover takes priority by default. Use Organize to upload or
   remove one. Choose chapter photos independently from that chapter's originals.
   The reader opens with a short landscape photo above the title and dates.
-  The photo comes from the selected upload or an accessible member. In automatic
-  mode it skips photos already visible in the first chapter. Without a distinct
-  photo, the reader starts with the title. Portraits, very wide photos and
+  The list and reader choose the same cover from an upload or an accessible
+  member. The first chapter skips an adjacent duplicate automatically, unless
+  the user specifically chose it. Without an accessible cover the reader starts
+  with the title. Portraits, very wide photos and
   small images appear uncropped alongside the title. For landscape photos,
   use Photo settings to choose one of five vertical crop positions or a side view. This is
   a device-local choice for that experience and image. It never grants access,

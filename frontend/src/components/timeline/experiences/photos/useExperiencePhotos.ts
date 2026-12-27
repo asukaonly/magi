@@ -130,17 +130,8 @@ export function useExperiencePhotos(owner?: PhotoOwner, mediaPending = false) {
       gallery: chosen.filter(visible), options: pool.filter(visible),
     };
   };
-  const cover = (item: ExperienceDetail) => {
-    const { custom, choice, inline } = selection(item, 'cover', item.cover_candidates);
-    let photo = inline.at(0);
-    const first = item.reading_sections[0];
-    if (photo && (!choice || choice === 'auto') && first) {
-      // Prefer a distinct member over repeating the photos immediately below the heading.
-      const opening = selection(item, slotFor(first.chapter_id), first.images).inline;
-      const distinct = item.cover_candidates?.filter(candidate =>
-        !opening.some(image => image.asset_ref === candidate.asset_ref));
-      photo = selection(item, 'cover', distinct).inline.at(0);
-    }
+  const cover = (item: Experience) => {
+    const { custom, inline: [photo] } = selection(item, 'cover', item.cover_candidates);
     const asset = custom ?? photo?.asset_ref;
     if (!asset) return undefined;
     const experience = item.experience_id;
@@ -157,7 +148,17 @@ export function useExperiencePhotos(owner?: PhotoOwner, mediaPending = false) {
     }));
     return { asset, photo, side, wide, position, objectPosition: objectPositions[position], measure, frame };
   };
-  return { sources, permissions, accounts, suspended, permit, selection, select, cover, forget, failed, fail, retry };
+  const chapter = (item: ExperienceDetail, group: ExperienceDetail['reading_sections'][number]) => {
+    const slot = slotFor(group.chapter_id);
+    const selected = selection(item, slot, group.images);
+    // Keep the same automatic cover on the shelf and in the reader. Only skip an
+    // adjacent repeat in the opening chapter, preserving an explicit chapter pick.
+    if (group !== item.reading_sections[0] || selected.choice || !selected.gallery.length) return selected;
+    const header = cover(item)?.asset;
+    if (!header || !selected.gallery.some(photo => photo.asset_ref === header)) return selected;
+    return selection(item, slot, group.images?.filter(photo => photo.asset_ref !== header));
+  };
+  return { sources, permissions, accounts, suspended, permit, selection, select, cover, chapter, forget, failed, fail, retry };
 }
 
 export type ExperiencePhotos = ReturnType<typeof useExperiencePhotos>;

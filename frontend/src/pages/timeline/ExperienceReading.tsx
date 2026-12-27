@@ -15,7 +15,7 @@ import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { ExperienceChapter, ExperienceContents } from '@/components/timeline/experiences/reading';
 import { ChapterPhotos } from '@/components/timeline/experiences/photos/ReaderPhoto';
-import { slotFor, type ExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
+import type { ExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
 import { cn } from '@/lib/utils';
 
 type Section = ExperienceDetail['reading_sections'][number];
@@ -79,7 +79,7 @@ function ChapterSection({anchor, group, title, index, summary, reader}: {
   const {t, i18n} = useTranslation('app');
   const {page, loading, failed, close, load} = useChapterWindow(reader.item, group, reader.active);
   const {count} = group;
-  const selection = reader.photos.selection(reader.item, slotFor(group.chapter_id), group.images);
+  const selection = reader.photos.chapter(reader.item, group);
   const illustrated = selection.inline.length > 0;
   const canFold = !!summary || illustrated;
   const [disclosed, setDisclosed] = useState(() => group.records.some(r => r.event_id === reader.linked));

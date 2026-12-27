@@ -6,6 +6,7 @@ import { experienceApi } from '@/api/modules/timelineExperiences';
 import { clearPrivateResourceAccessCache } from '@/api/modules/privateResources';
 import { APP_EVENTS } from '@/constants/events';
 import ExperienceDetailPage from '@/pages/timeline/ExperienceDetailPage';
+import ExperiencesPage from '@/pages/timeline/ExperiencesPage';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
 import i18n from '@/i18n';
 
@@ -71,11 +72,11 @@ it.each(['sources', 'plugins'])('requires explicit consent, discloses originals 
   expect(screen.getByText(other.content_preview)).toBeVisible();
   expect(issued()).toEqual([]);
   await toggle();
-  await waitFor(() => expect(issued()).toContain('thumbnail://640/'+photo.asset_ref));
+  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+photo.asset_ref));
   expect(issued()).not.toContain(photo.asset_ref);
   await userEvent.click(screen.getByRole('button',{name:/View original records/}));
   expect(screen.getByText(event.content_preview)).toBeVisible();
-  expect(header.querySelector('img')).toBeNull();
+  expect(header.querySelector('img')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button',{name:/Enlarge photo/}));
   const preview = await screen.findByRole('dialog');
   expect(within(preview).getByText('Kyoto')).toBeVisible();
@@ -130,7 +131,7 @@ it('uses an uploaded cover independently, shows a manual attachment, and preserv
   expect(header.querySelector('img')).toBeInTheDocument();
 });
 
-it('frames a distinct member above the title and clears the entire header image on revocation', async () => {
+it('frames the first member once above the title and clears the entire header image on revocation', async () => {
   const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
   transport.get.mockResolvedValue(response({...demo, source_event_ids:['photo1','photo2'], cover_candidates:[photo,second],
     reading_sections:[demo.reading_sections[0],{chapter_id:null,count:1,records:[second],images:[second]}]}));
@@ -138,8 +139,9 @@ it('frames a distinct member above the title and clears the entire header image 
   expect(header.querySelector('[data-cover-layout]')).toBeNull();
   await toggle();
   const image = header.querySelector('img')!;
-  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+second.asset_ref));
-  expect(issued()).not.toContain('thumbnail://1280/'+photo.asset_ref);
+  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+photo.asset_ref));
+  expect(issued()).not.toContain('thumbnail://640/'+photo.asset_ref);
+  expect(issued()).toContain('thumbnail://640/'+second.asset_ref);
   expect(issued()).not.toContain(second.asset_ref);
   expect(header.firstElementChild).toHaveAttribute('data-cover-layout','banner');
   await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
@@ -306,3 +308,24 @@ it('retries a previously denied visible photo once on resume without reviving fo
   await waitFor(() => expect(screen.queryByRole('button',{name:'Photo settings'})).toBeNull(), {timeout:3000});
   expect(issued()).toEqual([]);
 }, 10000);
+
+it('uses the same automatic cover on the shelf and in the reader, deduplicating the first chapter',async () => {
+  const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
+  const item = {...demo,source_event_ids:['photo1','photo2'],source_event_count:2,cover_candidates:[photo,second],
+    latest_evidence:event,chapter_titles:['First day'],chapters:[{...demo.chapters[0],event_ids:['photo1','photo2']}],
+    reading_sections:[{...demo.reading_sections[0],count:2,images:[photo,second],records:[event,second]}]};
+  transport.get.mockImplementation(async path => response(path==='/timeline/experiences/trip' ? item :
+    {items:path==='/timeline/experiences' ? [item] : [],next_cursor:null}));
+  const router = createMemoryRouter([
+    {path:'/timeline/experiences/:id',element:<ExperienceDetailPage/>},
+    {path:'/timeline/experiences',element:<ExperiencesPage/>},
+  ],{initialEntries:['/timeline/experiences/trip']});
+  render(<RouterProvider router={router}/>);
+  const hero = await screen.findByTestId('experience-cover-hero');
+  await toggle();
+  await waitFor(() => expect(hero.querySelector('img')).toHaveAttribute('src',expect.stringContaining('photo1.')));
+  expect(screen.getAllByRole('button',{name:/Enlarge photo/})).toHaveLength(2);
+  expect(issued()).not.toContain('thumbnail://640/'+photo.asset_ref);
+  await act(async () => router.navigate('/timeline/experiences'));
+  await waitFor(() => expect(document.querySelector('main a img')).toHaveAttribute('src',expect.stringContaining('photo1.')));
+});

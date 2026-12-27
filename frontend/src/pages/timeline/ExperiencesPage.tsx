@@ -195,10 +195,10 @@ function Experiences({filter, controls, find, resume}: {
   </div>;
   return <TimelineMediaSuspended.Provider value={photos.suspended}>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div ref={list} className="divide-y border-t">
     {page.items.map(item => {
-      const {custom, inline: [photo]} = photos.selection(item, 'cover', item.cover_candidates);
+      const cover = photos.cover(item);
       return <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
         title={titleOf(item, t('timeline.curate.untitled'))} pinned={item.user_pinned} note={item.user_note}
-        cover={custom ?? photo?.asset_ref} fail={photos.fail} start={item.time_start} end={item.time_end}
+        cover={cover?.asset} fail={photos.fail} start={item.time_start} end={item.time_end}
         chapters={item.chapter_titles} latest={item.latest_evidence} titleStatus={item.title_correction_status}
         meta={t(`timeline.curate.filters.${item.progress}`) + ' · ' + t('timeline.review.records', {count: item.source_event_count})}/>;
     })}
