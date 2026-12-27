@@ -22,16 +22,23 @@ export function PhotoButton({ item, photo, fail, cover }: {
   const { t, i18n } = useTranslation('app');
   const date = photoDate(photo, i18n.language);
   const label = t('timeline.readExperience.photos.enlarge', { date });
+  // Reserve the chapter thumbnail's footprint while its ticket is being rechecked.
+  // The reader must not jump when the original pixels are removed.
+  const [frame, setFrame] = useState<{ width: number; aspectRatio: string }>();
+  const measure: ImagePresentation['onLoad'] = ({ currentTarget }) => {
+    const { offsetWidth: width, offsetHeight: height } = currentTarget;
+    if (width && height) setFrame({ width, aspectRatio: width + ' / ' + height });
+  };
   return <PhotoViewer title={date} meta={photo.location} actions={
     <div className="flex items-center gap-4">
       <MemoryEvidenceButton label={t('timeline.find.original')} target={{title:date, eventIds:[photo.event_id]}}/>
       <OriginalDayLink item={item} record={photo}/>
     </div>
   } trigger={
-    <Button variant="ghost" aria-label={label}
+    <Button variant="ghost" aria-label={label} style={frame}
       className={cn('h-auto cursor-zoom-in rounded-lg p-0', cover && 'size-full rounded-[inherit]')}>
       <TimelineImage asset={photo.asset_ref} size={cover ? 1280 : 640} fail={fail}
-        className={experiencePhotoClass} {...cover}/>
+        className={experiencePhotoClass} onLoad={measure} {...cover}/>
     </Button>
   }>
     <TimelineImage asset={photo.asset_ref} className={photoPreviewClass} alt={label} fail={fail}/>

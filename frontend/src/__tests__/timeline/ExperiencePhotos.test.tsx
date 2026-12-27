@@ -35,6 +35,10 @@ const demo = {
     {chapter_id:null,count:1,records:[other]},
   ],
 };
+const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
+const withTwoPhotos = {...demo,source_event_ids:['photo1','photo2'],source_event_count:2,cover_candidates:[photo,second],
+  latest_evidence:event,chapter_titles:['First day'],chapters:[{...demo.chapters[0],event_ids:['photo1','photo2']}],
+  reading_sections:[{...demo.reading_sections[0],count:2,images:[photo,second],records:[event,second]}]};
 const response = (data: unknown) => ({success:true,message:'ok',data});
 const show = async () => {
   const router = createMemoryRouter([{path:'/timeline/experiences/:id',element:<ExperienceDetailPage/>}],
@@ -132,7 +136,6 @@ it('uses an uploaded cover independently, shows a manual attachment, and preserv
 });
 
 it('frames the first member once above the title and clears the entire header image on revocation', async () => {
-  const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
   transport.get.mockResolvedValue(response({...demo, source_event_ids:['photo1','photo2'], cover_candidates:[photo,second],
     reading_sections:[demo.reading_sections[0],{chapter_id:null,count:1,records:[second],images:[second]}]}));
   const header = await show();
@@ -270,8 +273,14 @@ it.each([{connection_revision:2},{plugin_id:'replacement'},{enabled:false},{acti
 );
 
 it('keeps the photo sheet and its keyboard focus through unrelated plugin updates', async () => {
+  const item = withTwoPhotos;
+  transport.get.mockResolvedValue(response(item));
   await show();
   await toggle();
+  const chapter = document.querySelector<HTMLImageElement>('main img[src*="photo2."]')!;
+  Object.defineProperties(chapter,{offsetWidth:{value:208}, offsetHeight:{value:156}});
+  fireEvent.load(chapter);
+  const slot = chapter.closest('button')!;
   await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
   const sheet = await screen.findByRole('dialog');
   const control = within(sheet).getByRole('switch');
@@ -282,8 +291,13 @@ it('keeps the photo sheet and its keyboard focus through unrelated plugin update
   await act(async () => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'plugins'}})));
   expect(sheet).toBeVisible();
   expect(sheet.querySelector('img[src]')).toBeNull();
+  expect(slot).toBeInTheDocument();
+  expect(slot.querySelector('img[src]')).toBeNull();
+  expect(slot.querySelector('img')).not.toBeVisible();
+  expect(slot.style.width).toBe('208px');
+  expect(slot.style.aspectRatio).toBe('208 / 156');
   expect(issued()).toEqual([]);
-  await act(async () => finish(response(demo)));
+  await act(async () => finish(response(item)));
   await waitFor(() => expect(sheet.querySelector('img[src]')).toBeInTheDocument());
   expect(control).toHaveFocus();
 });
@@ -310,10 +324,7 @@ it('retries a previously denied visible photo once on resume without reviving fo
 }, 10000);
 
 it('uses the same automatic cover on the shelf and in the reader, deduplicating the first chapter',async () => {
-  const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
-  const item = {...demo,source_event_ids:['photo1','photo2'],source_event_count:2,cover_candidates:[photo,second],
-    latest_evidence:event,chapter_titles:['First day'],chapters:[{...demo.chapters[0],event_ids:['photo1','photo2']}],
-    reading_sections:[{...demo.reading_sections[0],count:2,images:[photo,second],records:[event,second]}]};
+  const item = withTwoPhotos;
   transport.get.mockImplementation(async path => response(path==='/timeline/experiences/trip' ? item :
     {items:path==='/timeline/experiences' ? [item] : [],next_cursor:null}));
   const router = createMemoryRouter([
