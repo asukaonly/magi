@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -292,6 +292,46 @@ async def test_client_environment_is_turn_bound_and_excluded_from_memory_and_ret
     assert "client_environment" not in store.created_turns[0]["message_payload"]
     assert "client_environment" not in queue.commands[0].metadata
     assert "Asia/Shanghai" not in str(projector.user_messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "projection", "enqueue", "cancel"])
+async def test_turn_reserves_before_projection_only_until_runtime_handoff(monkeypatch, failure):
+    queue = _FakeRuntimeCommandQueue()
+    store = _FakeChatStore()
+    reserve = Mock()
+    ticket = reserve.return_value
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "reserve_foreground", reserve)
+
+    async def project(submission, persisted):
+        reserve.assert_called_once_with(service.LLMScenario.CORE, ttl_seconds=2.0)
+        assert store.created_turns and not queue.commands
+        ticket.release.assert_not_called()
+        if failure == "cancel":
+            raise asyncio.CancelledError()
+        if failure == "projection":
+            return False, ingress_delivery._chat_projection_failed_outcome(submission, persisted)
+        return True, None
+
+    monkeypatch.setattr(service, "_project_user_message", project)
+    if failure == "enqueue":
+        monkeypatch.setattr(queue, "enqueue_user_message", AsyncMock(side_effect=RuntimeError("offline")))
+    kwargs = dict(source="api", user_id="u1", session_id="session", client_turn_id="turn", message="hello")
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await service.dispatch_user_message(**kwargs)
+    else:
+        result = await service.dispatch_user_message(**kwargs)
+        assert result.success is (failure is None)
+    if failure:
+        ticket.release.assert_called_once_with()
+        assert not queue.commands
+    else:
+        assert (await service.dispatch_user_message(**kwargs)).success
+        assert len(queue.commands) == len(store.created_turns) == reserve.call_count == 1
+        ticket.release.assert_not_called()
 
 
 @dataclass(slots=True)

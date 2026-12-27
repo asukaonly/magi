@@ -81,4 +81,19 @@ describe('historyImportsApi contract', () => {
       },
     );
   });
+
+  it('passes a short-lived recall hint only for a guided confirmation', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ...examples.importJob, job_id: 'guided' } as never);
+    await historyImportsApi.confirm('guided', {
+      confirmPersonalWriting: true,
+      includedSourceIds: ['notes.md'],
+      anticipateRecall: true,
+    });
+    expect(post).toHaveBeenCalledWith('/memory/history-imports/guided/confirm', {
+      confirm_personal_writing: true,
+      included_source_ids: ['notes.md'],
+      self_participant_ids: [],
+      anticipate_recall: true,
+    });
+  });
 });

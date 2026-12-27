@@ -356,6 +356,7 @@ class UnifiedMemoryStore(
             l1_store=self.l1,
             entity_catalog=self.l2_entity_catalog,
             llm_service=self.l2_llm_service,
+            projection_delay=self.l2_llm_service.projection_delay,
             state_change_callback=self._handle_l2_state_change_outcomes,
             projection_handoff_callback=self.drain_l1_cognition_handoffs,
             batch_flush_interval_seconds=self._l2_batch_flush_interval_seconds,

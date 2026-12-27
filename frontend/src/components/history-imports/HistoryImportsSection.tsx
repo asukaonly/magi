@@ -44,6 +44,7 @@ export type HistoryImportsAvailability =
   | "error";
 
 interface HistoryImportsSectionProps {
+  anticipateRecall?: boolean;
   onAvailabilityChange?: (availability: HistoryImportsAvailability) => void;
   onEditorChange?: (job: HistoryImportJob | null) => void;
   onRemoved?: (jobId: string) => void;
@@ -73,6 +74,7 @@ function jobFallbackLabel(
 }
 
 export default function HistoryImportsSection({
+  anticipateRecall,
   onAvailabilityChange,
   onEditorChange,
   onRemoved,
@@ -274,6 +276,7 @@ export default function HistoryImportsSection({
         {creating ? (
           <div className="mt-4 border-t border-[hsl(var(--memory-border)/0.58)] pt-5">
             <HistoryImportFlow
+              anticipateRecall={anticipateRecall}
               initialJobId={draftJobId}
               onJobUpdate={(job) => {
                 updateJob(job);

@@ -1061,6 +1061,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await waitFor(() =>
       expect(confirmImport).toHaveBeenCalledWith("him-onboarding", {
         confirmPersonalWriting: true,
+        anticipateRecall: true,
         includedSourceIds: ["journal.md"],
         selfParticipantIds: [],
       }),

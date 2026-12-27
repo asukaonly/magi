@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
@@ -38,6 +38,8 @@ from ..events.user_message_dispatch import (
     MessageDispatchOutcome,
 )
 from ..i18n import t
+from ..llm import LLMScenario
+from ..llm.foreground import reserve_foreground
 from .contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_QUEUED,
@@ -60,6 +62,7 @@ from .ingress_interactions import (
 )
 from .ingress_models import (
     _IngressDependencies,
+    _PersistedUserTurn,
     _UserMessageSubmission,
     _ValidatedUserMessage,
 )
@@ -272,57 +275,73 @@ async def dispatch_user_message(
                     return persist_error
             assert submission is not None and persisted is not None
 
-            if not persisted.projection_completed:
-                projection_confirmed, projection_error = await _project_user_message(submission, persisted)
-                if projection_error is not None:
-                    return projection_error
-                if projection_confirmed:
-                    stage_error = await _mark_delivery_stage(
-                        dependencies.chat_store,
-                        submission,
-                        persisted,
-                        stage="projection",
-                    )
-                    if stage_error is not None:
-                        return stage_error
-                    persisted.projection_completed = True
+            return await _deliver_accepted_turn(dependencies, submission, persisted)
 
-            if persisted.delivery_state == CHAT_DELIVERY_STATE_READY:
-                command_id, enqueue_error = await _enqueue_runtime_user_message(
-                    dependencies.runtime_command_queue,
-                    submission,
-                    persisted,
-                )
-                if enqueue_error is not None:
-                    return enqueue_error
-                assert command_id is not None
-                stage_error = await _mark_runtime_delivery_queued(
+
+async def _deliver_accepted_turn(
+    dependencies: _IngressDependencies,
+    submission: _UserMessageSubmission,
+    persisted: _PersistedUserTurn,
+) -> MessageDispatchOutcome:
+    # Projection may wake a worker before the chat command is even visible.
+    # Never block admission, or prolong the window on an already queued retry.
+    with ExitStack() as rollback:
+        if persisted.delivery_state == CHAT_DELIVERY_STATE_READY:
+            reservation = reserve_foreground(LLMScenario.CORE, ttl_seconds=2.0)
+            rollback.callback(reservation.release)
+        if not persisted.projection_completed:
+            projection_confirmed, projection_error = await _project_user_message(submission, persisted)
+            if projection_error is not None:
+                return projection_error
+            if projection_confirmed:
+                stage_error = await _mark_delivery_stage(
                     dependencies.chat_store,
                     submission,
                     persisted,
-                    command_id=command_id,
+                    stage="projection",
                 )
                 if stage_error is not None:
                     return stage_error
-            elif persisted.delivery_state not in {
-                CHAT_DELIVERY_STATE_QUEUED,
-                CHAT_DELIVERY_STATE_ADMITTED,
-                CHAT_DELIVERY_STATE_TERMINAL,
-            }:
-                return _delivery_state_failed_outcome(submission, persisted)
+                persisted.projection_completed = True
 
-            bootstrap_error = await _mark_first_context_bootstrap_started(
-                submission,
-                persisted,
-            )
-            if bootstrap_error is not None:
-                return bootstrap_error
-
-            return await _build_successful_dispatch_outcome(
+        if persisted.delivery_state == CHAT_DELIVERY_STATE_READY:
+            command_id, enqueue_error = await _enqueue_runtime_user_message(
                 dependencies.runtime_command_queue,
                 submission,
                 persisted,
             )
+            if enqueue_error is not None:
+                return enqueue_error
+            assert command_id is not None
+            # The command now owns the opportunity, even if its receipt needs recovery.
+            rollback.pop_all()
+            stage_error = await _mark_runtime_delivery_queued(
+                dependencies.chat_store,
+                submission,
+                persisted,
+                command_id=command_id,
+            )
+            if stage_error is not None:
+                return stage_error
+        elif persisted.delivery_state not in {
+            CHAT_DELIVERY_STATE_QUEUED,
+            CHAT_DELIVERY_STATE_ADMITTED,
+            CHAT_DELIVERY_STATE_TERMINAL,
+        }:
+            return _delivery_state_failed_outcome(submission, persisted)
+
+    bootstrap_error = await _mark_first_context_bootstrap_started(
+        submission,
+        persisted,
+    )
+    if bootstrap_error is not None:
+        return bootstrap_error
+
+    return await _build_successful_dispatch_outcome(
+        dependencies.runtime_command_queue,
+        submission,
+        persisted,
+    )
 
 
 async def _prepare_ingress_start(

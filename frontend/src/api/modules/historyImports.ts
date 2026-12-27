@@ -102,6 +102,7 @@ export const historyImportsApi = {
     jobId: string,
     input: {
       confirmPersonalWriting: boolean;
+      anticipateRecall?: boolean;
       includedSourceIds: string[];
       selfParticipantIds?: string[];
     },
@@ -110,6 +111,7 @@ export const historyImportsApi = {
       `/memory/history-imports/${encodeURIComponent(jobId)}/confirm`,
       {
         confirm_personal_writing: input.confirmPersonalWriting,
+        ...(input.anticipateRecall && { anticipate_recall: true }),
         included_source_ids: input.includedSourceIds,
         self_participant_ids: input.selfParticipantIds ?? [],
       },

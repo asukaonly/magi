@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -27,6 +28,7 @@ class ProjectionQueues:
 
     state: PipelineState
     values: ProjectionValues
+    projection_delay: Callable[[], float] | None = None
 
     async def enqueue_entities(self, entity_ids: list[str]) -> bool:
         if self.state.cognition_store is None:
@@ -103,21 +105,49 @@ class ProjectionQueues:
     def get_statistics(self) -> dict[str, Any]:
         return asdict(self.state.stats)
 
+    async def _wait_for_capacity(self) -> None:
+        """Drain durable handoffs on notification. Never sleep under a guard."""
+        wakeup = self.state.projection_wakeup
+        while self.projection_delay and (delay := self.projection_delay()) > 0:
+            # One short capacity tick bounds handoff latency and avoids spinning
+            # when many arrivals notify a single constrained model.
+            await asyncio.sleep(delay)
+            if wakeup.is_set():
+                wakeup.clear()
+                async with self.state.memory_operation_guard():
+                    await self._drain_projection_handoffs()
+
+    async def _poll_projection_jobs(self) -> float:
+        async with self.state.memory_operation_guard():
+            await self._drain_projection_handoffs()
+        if self.state.extract_queue.full():
+            return DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
+
+        started = time.monotonic()
+        await self._wait_for_capacity()
+        deferred_ms = round((time.monotonic() - started) * 1000)
+        async with self.state.memory_operation_guard():
+            claimed = await self._claim_with_capacity()
+            if claimed and deferred_ms:
+                logger.info(
+                    "L2 projection resumed after foreground activity",
+                    deferred_ms=deferred_ms,
+                    batch_count=claimed,
+                )
+            if not self.state.extract_queue.full():
+                if claimed:
+                    self.state.projection_wakeup.set()
+                deadline: float | None = self.state.projection_consumer.next_claim_at
+                if deadline is not None:
+                    return min(DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS, max(0.0, deadline - time.time()))
+        return DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
+
     async def run_flush_worker(self) -> None:
         wakeup = self.state.projection_wakeup
         while self.state.stats.is_running:
             wakeup.clear()
-            poll_interval = DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
             try:
-                async with self.state.memory_operation_guard():
-                    await self._drain_projection_handoffs()
-                    claimed = await self._claim_with_capacity()
-                    if not self.state.extract_queue.full():
-                        if claimed:
-                            wakeup.set()
-                        deadline: float | None = self.state.projection_consumer.next_claim_at
-                        if deadline is not None:
-                            poll_interval = min(poll_interval, max(0.0, deadline - time.time()))
+                poll_interval = await self._poll_projection_jobs()
             except sqlite3.OperationalError as exc:
                 # Extended SQLite result codes keep the primary code in the low byte.
                 primary_code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
@@ -126,10 +156,11 @@ class ProjectionQueues:
                 logger.warning("L2 projection polling deferred by database contention", exc_info=True)
                 poll_interval = 0.2
             if self.state.stats.is_running:
+                timer = asyncio.get_running_loop().call_later(poll_interval, wakeup.set)
                 try:
-                    await asyncio.wait_for(wakeup.wait(), timeout=poll_interval)
-                except asyncio.TimeoutError:
-                    pass
+                    await wakeup.wait()
+                finally:
+                    timer.cancel()
 
     async def _drain_projection_handoffs(self) -> None:
         callback = self.state.projection_handoff_callback

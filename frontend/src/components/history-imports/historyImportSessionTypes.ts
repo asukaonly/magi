@@ -1,6 +1,7 @@
 import type { HistoryImportJob } from "@/api/modules/historyImports";
 
 export interface HistoryImportFlowProps {
+  anticipateRecall?: boolean;
   initialJobId?: string | null;
   onJobUpdate: (job: HistoryImportJob | null) => void;
   confirmationPlacement?: "inline" | "footer";

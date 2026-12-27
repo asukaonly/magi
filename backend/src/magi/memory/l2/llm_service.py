@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...llm import ScenarioLLMPool
+from ...llm import LLMScenario, ScenarioLLMPool
+from ...llm.foreground import background_delay
 from .llm_common import L2LLMCommonMixin
 from .llm_entity_resolution import L2LLMEntityResolutionMixin
 from .llm_extraction import L2LLMExtractionMixin
@@ -19,6 +20,12 @@ class L2LLMService(
 
     def __init__(self, scenario_llm_pool: ScenarioLLMPool | None) -> None:
         self._scenario_llm_pool = scenario_llm_pool
+
+    def projection_delay(self) -> float:
+        """Check the extraction target before a worker takes a durable lease."""
+        if self._scenario_llm_pool is None:
+            return 0.0
+        return background_delay(LLMScenario.AUXILIARY, pool=self._scenario_llm_pool)
 
 
 __all__ = [
