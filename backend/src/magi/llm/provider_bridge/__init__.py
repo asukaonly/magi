@@ -14,6 +14,7 @@ from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
 from ..request_budget import ModelWaitExpired, current_model_budget
 from ..concurrency_limiter import (
+    ForegroundReservation,
     LLMConcurrencyLimiter,
     LLMRequestPriority,
     get_llm_concurrency_limiter,
@@ -126,6 +127,20 @@ class LLMProviderBridge:
         self._before_dispatch = before_dispatch
         self._concurrency_limiter = concurrency_limiter or get_llm_concurrency_limiter()
         self._operations = _ProviderBridgeOperations(self)
+
+    def reserve_foreground(self, *, ttl_seconds: float) -> ForegroundReservation:
+        """Signal upcoming foreground demand on the actual chat transport."""
+        key = self._operations._build_concurrency_key("chat")
+        return self._concurrency_limiter.reserve_foreground(
+            key, ttl_seconds=ttl_seconds, **self._operations._chat_limiter_options(key)
+        )
+
+    def background_delay(self) -> float:
+        """Consult the same bucket and runtime overrides as a chat dispatch."""
+        key = self._operations._build_concurrency_key("chat")
+        return self._concurrency_limiter.background_delay(
+            key, **self._operations._chat_limiter_options(key)
+        )
 
     def is_anthropic(self) -> bool:
         return self._operations.is_anthropic()
