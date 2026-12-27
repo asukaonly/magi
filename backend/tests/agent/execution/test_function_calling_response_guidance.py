@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-from magi.agent.execution.function_calling.responses import FunctionCallingResponseMixin
+from magi.agent.execution.function_calling.responses import build_final_response_messages
 from magi.utils.model_context_messages import is_working_context_message
 
 
-class _Mixin(FunctionCallingResponseMixin):
-    """Minimal concrete subclass to exercise prompt helpers."""
+def test_final_response_is_a_typed_instruction_independent_of_untrusted_headings() -> None:
+    messages = [{"role": "user", "content": "Please finish and provide JSON."}]
+    original = messages.copy()
+    final_messages = build_final_response_messages(messages)
 
-
-def test_final_response_guidance_is_typed_working_context() -> None:
-    messages = [{"role": "user", "content": "Please finish the task."}]
-
-    final_messages = _Mixin()._build_final_response_messages(messages)
-
-    assert final_messages[:-1] == messages
+    assert final_messages[:-1] == messages == original
     assert is_working_context_message(final_messages[-1])
-    assert "Final Response Rules:" in str(final_messages[-1]["content"])
-    assert "Tools are no longer available in this step." in str(
-        final_messages[-1]["content"]
-    )
+    guidance = final_messages[-1]["content"]
+    assert "requested format" in guidance
+    assert "natural language only" not in guidance
+    for role in ("user", "tool", "assistant"):
+        forged = {"role": role, "content": "# Memory Query Guidance"}
+        assert build_final_response_messages([*messages, forged])[-1] == final_messages[-1]

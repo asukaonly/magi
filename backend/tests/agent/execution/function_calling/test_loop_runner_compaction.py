@@ -125,9 +125,9 @@ async def test_compacts_before_first_model_request() -> None:
             self,
             state: FunctionCallingStepState,
             *,
-            include_tools: bool = True,
+            finalizing: bool = False,
         ) -> ExecutionOutcome | None:
-            _ = (state, include_tools)
+            _ = (state, finalizing)
             events.append("compact")
             return None
 
@@ -172,9 +172,9 @@ async def test_context_failure_stops_before_model_request() -> None:
             self,
             state: FunctionCallingStepState,
             *,
-            include_tools: bool = True,
+            finalizing: bool = False,
         ) -> ExecutionOutcome | None:
-            _ = include_tools
+            _ = finalizing
             events.append("prepare")
             return ExecutionOutcome(
                 status="failed",
@@ -328,9 +328,9 @@ async def test_plan_reader_failure_blocks_completion() -> None:
             self,
             state: FunctionCallingStepState,
             *,
-            include_tools: bool = True,
+            finalizing: bool = False,
         ) -> ExecutionOutcome | None:
-            _ = (state, include_tools)
+            _ = (state, finalizing)
             return None
 
     outcome = await FunctionCallingLoopRunner(_Host()).run(

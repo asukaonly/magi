@@ -43,14 +43,13 @@ from ..task_budget import (
     UNATTENDED_TASK_MAX_LLM_CALLS,
     task_execution_budget_scope,
 )
-from .fallback import FunctionCallingFallbackMixin
 from .guardrails import FunctionCallingGuardrailsMixin
 from .context_layers import materialize_dynamic_context_layers
 from .llm import FunctionCallingLlmMixin
 from .loop_runner import FunctionCallingLoopRunner
 from .permission import FunctionCallingPermissionMixin
 from .postprocessor import FunctionCallingPostprocessor
-from .responses import FunctionCallingResponseMixin
+from .responses import FunctionCallingResponseMixin, build_final_response_messages
 from .run_input import AgentRunRequest
 from .step_executor import (
     FunctionCallingStepExecutor,
@@ -383,15 +382,15 @@ class FunctionCallingOrchestrator:
         self,
         state: FunctionCallingStepState,
         *,
-        include_tools: bool = True,
+        finalizing: bool = False,
     ) -> ExecutionOutcome | None:
         """Compact and re-measure the full prompt before a provider request."""
-        usage = self._measure_context_usage(state, include_tools=include_tools)
+        usage = self._measure_context_usage(state, finalizing=finalizing)
         if usage.requires_compaction:
             compacted_tool_messages = self._compact_existing_tool_messages(state)
             if compacted_tool_messages:
                 self._context_compactor.invalidate_recorded_usage()
-                usage = self._measure_context_usage(state, include_tools=include_tools)
+                usage = self._measure_context_usage(state, finalizing=finalizing)
                 await self._emit_loop_event(
                     {
                         "stage": "tool_message_context_compacted",
@@ -410,16 +409,16 @@ class FunctionCallingOrchestrator:
                 )
                 if result.compacted:
                     state.messages[:] = result.messages
-                usage = self._measure_context_usage(state, include_tools=include_tools)
+                usage = self._measure_context_usage(state, finalizing=finalizing)
 
         if usage.fits_input_capacity:
             return None
 
         removed_tools = (
-            self._drop_lower_priority_optional_tools_until_fit(state) if include_tools else []
+            [] if finalizing else self._drop_lower_priority_optional_tools_until_fit(state)
         )
         if removed_tools:
-            usage = self._measure_context_usage(state, include_tools=True)
+            usage = self._measure_context_usage(state)
             await self._emit_loop_event(
                 {
                     "stage": "tool_context_reduced",
@@ -463,13 +462,13 @@ class FunctionCallingOrchestrator:
         self,
         state: FunctionCallingStepState,
         *,
-        include_tools: bool = True,
+        finalizing: bool = False,
     ) -> ContextWindowUsage:
         return self._context_compactor.measure_usage(
-            state.messages,
+            build_final_response_messages(state.messages) if finalizing else state.messages,
             prompt_overhead={
                 "system_prompt": state.effective_system_prompt,
-                "tools": state.tools if include_tools else [],
+                "tools": [] if finalizing else state.tools,
             },
         )
 
@@ -697,7 +696,6 @@ class FunctionCallingOrchestrator:
 
 
 class _FunctionCallingOperations(
-    FunctionCallingFallbackMixin,
     FunctionCallingGuardrailsMixin,
     FunctionCallingLlmMixin,
     FunctionCallingPermissionMixin,

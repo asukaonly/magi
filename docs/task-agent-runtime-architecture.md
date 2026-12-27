@@ -1440,9 +1440,12 @@ Stable Prompt Epoch must contain exactly one cache boundary and end there. Every
 `AgentRunRequest` rejects a missing, duplicated, or tailed boundary; headless
 drivers that do not define specialized stable rules receive the canonical
 headless prompt epoch.
-Fallback finalization and forced plain-text retry rules are also typed Working
-Context. They do not rewrite the Stable Prompt Epoch and cannot be promoted as
-user-authored conversation history.
+Answer-only finalization uses one typed Working Context instruction. Capacity
+measurement includes that instruction and omits the closed tool catalog.
+The snapshot records the actual response mode, including structured worker
+results. Text in an observation or user message cannot switch on extra rules
+by imitating a prompt heading. Finalization cannot change the Stable Prompt
+Epoch, replace earlier working constraints or be promoted as user history.
 
 Every provider-visible message is materialized before the next model call. This
 includes typed context envelopes, user messages, assistant tool-call messages,
@@ -2067,6 +2070,12 @@ bridge checks the original response or every stream chunk. A refusal, filter
 signal, tool fragment, nonblank text removed by sanitization or unrecognized
 extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
+
+On an answer-only request the provider bridge rejects an unexpected native
+call, even if accompanied by plausible completion text. A stream resets any
+provisional text. Known usage still belongs to the failed attempt. There is
+no second decision to request prose or override the caller's output format.
+Transport recovery stays within the same decision and shared budget.
 
 Only native structured provider calls or explicitly governed host operations can
 enter the dispatcher. A batch needs unique, nonempty IDs, named calls and

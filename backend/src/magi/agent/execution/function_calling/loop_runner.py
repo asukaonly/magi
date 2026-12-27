@@ -33,6 +33,7 @@ from ..contracts import (
 from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
+from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
 from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
@@ -737,31 +738,14 @@ class FunctionCallingLoopRunner:
             )
         context_failure = await self._host._prepare_context_for_model(
             state,
-            include_tools=False,
+            finalizing=True,
         )
         if context_failure is not None:
             return cast(ExecutionOutcome, context_failure)
         await self._sync_model_context(state)
         async with stream_scope(None) if state.hold_answer else nullcontext():
-            return cast(
-                ExecutionOutcome,
-                await self._host._execute_fallback_final_response(
-                    state=state,
-                    thinking_depth=thinking_depth,
-                    user_id=run_input.user_id,
-                    session_id=run_input.session_id,
-                    run_id=run_input.run_id,
-                    run_revision=run_input.run_revision,
-                    turn_id=run_input.turn_id,
-                    execution_preset=run_input.execution_preset,
-                    execution_agent_id=run_input.execution_agent_id,
-                    execution_workspace=run_input.execution_workspace,
-                    llm_timeout_seconds=run_input.llm_timeout_seconds,
-                    final_response_json_mode=run_input.final_response_json_mode,
-                    final_response_reason=final_response_reason,
-                    cancel_token=control.abort_token,
-                    control=control,
-                ),
+            return await execute_fallback_response(
+                self._host, state, run_input, control=control, reason=final_response_reason, thinking_depth=thinking_depth,
             )
 
 

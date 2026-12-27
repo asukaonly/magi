@@ -20,7 +20,7 @@ from ..concurrency_limiter import (
     LLMConcurrencyLimiter,
     get_llm_concurrency_limiter,
 )
-from ..streaming_events import LLMStreamEvent
+from ..streaming_events import LLMStreamEvent, emit_stream_event
 from .models import (
     ProviderResponse,
     ProviderToolCall as ProviderToolCall,
@@ -31,6 +31,7 @@ from .logging import log_provider_call_failure
 from .options import ProviderBridgeOptionsMixin
 from .requests import ProviderBridgeRequestMixin
 from .responses import ProviderBridgeResponseMixin
+from .tool_protocol import UnexpectedToolCallError
 from .streaming import (
     ProviderBridgeChatStreamingMixin,
     ProviderBridgeToolStreamingMixin,
@@ -181,6 +182,8 @@ class LLMProviderBridge:
             async for event in stream:
                 yield event
         except Exception as exc:
+            if isinstance(exc, UnexpectedToolCallError):
+                await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="unexpected_tool_call"))
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat_stream"
             )
@@ -268,6 +271,10 @@ class LLMProviderBridge:
                 priority=priority,
                 before_dispatch=before_dispatch,
             )
+            if provider_response.tool_calls or provider_response.metadata.get("finish_reason") in {
+                "tool_calls", "function_call", "tool_use",
+            }:
+                raise UnexpectedToolCallError(provider_response.usage)
             await self._record_chat_success(
                 provider_response, started_at, depth, event_context, messages
             )
@@ -459,7 +466,7 @@ class LLMProviderBridge:
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
         latency_ms = int((time.time() - started_at) * 1000)
-        usage = None
+        usage = exc.usage if isinstance(exc, UnexpectedToolCallError) else None
         if isinstance(exc, OutputLimitReached):
             if exc.usage_format == "openai":
                 exc.usage = self._operations._extract_openai_stream_usage(exc.usage)

@@ -12,6 +12,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from magi.llm.cancellable_client import CancellationRaised, RetractRaised
 from magi.llm.output_limit import OutputLimitReached
 from magi.llm.provider_bridge.models import ProviderUsage
+from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 
 from .journal import AgentRunJournal
 from .task_budget import task_budget_snapshot
@@ -59,6 +60,10 @@ class ModelDecision:
             status = "returned"
         except RetractRaised:
             status = "retracted"
+            raise
+        except UnexpectedToolCallError as exc:
+            status = "failed"
+            attach_usage(fields, exc.usage)
             raise
         except OutputLimitReached as exc:
             status = "output_limit"

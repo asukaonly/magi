@@ -247,6 +247,25 @@ async def test_prepare_context_never_drops_required_capability_tool() -> None:
 
 
 @pytest.mark.asyncio
+async def test_finalization_measures_its_instruction_without_displacing_working_context() -> None:
+    from magi.agent.execution.function_calling.responses import build_final_response_messages
+    from magi.utils.model_context_messages import build_working_context_message
+
+    host = _orchestrator({}, context_window=4_000, max_output_tokens=400)
+    messages = [{"role": "user", "content": "Finish"}, build_working_context_message("Active constraints")]
+    state = FunctionCallingStepState(messages=messages.copy(), effective_system_prompt="system", tools=[])
+    overhead = {"system_prompt": "system", "tools": []}
+    raw = host._measure_context_usage(state)
+    final = host._measure_context_usage(state, finalizing=True)
+    assert final.estimated_tokens > raw.estimated_tokens
+    assert final == host._context_compactor.measure_usage(
+        build_final_response_messages(messages), prompt_overhead=overhead,
+    )
+    assert await host._prepare_context_for_model(state, finalizing=True) is None
+    assert state.messages == messages
+
+
+@pytest.mark.asyncio
 async def test_final_response_budget_ignores_tools_not_sent_to_provider() -> None:
     descriptions = {"large-tool": "x" * 20_000}
     orchestrator = _orchestrator(
@@ -262,10 +281,10 @@ async def test_final_response_budget_ignores_tools_not_sent_to_provider() -> Non
     )
 
     with_tools = orchestrator._measure_context_usage(state)
-    without_tools = orchestrator._measure_context_usage(state, include_tools=False)
+    without_tools = orchestrator._measure_context_usage(state, finalizing=True)
     failure = await orchestrator._prepare_context_for_model(
         state,
-        include_tools=False,
+        finalizing=True,
     )
 
     assert with_tools.fits_input_capacity is False
