@@ -241,7 +241,13 @@ experiences and drafts open at `/timeline/experiences/:id` and
   Undo either decision from the immediate notification or the Suggestion
   feedback filter. Undoing one decision leaves the other in effect.
 - Photo settings lets you show photos from a connected source in all
-  experiences on this device. Each connection starts off. Its underlying
+  experiences on this device. Each connection starts off. The account name
+  comes from the host, with an ID when two labels collide. The choice is
+  scoped to this center, profile, source, plugin, connection and revision.
+  Rebinding a connection requires a new choice, even if the ID stays the same.
+  The reader verifies the current binding before requesting a ticket. If the
+  status read fails or the account is disconnected, you can still remove the
+  saved choice. Source detail previews use a separate choice. The underlying
   access must still be valid. The collection settings also list previous
   display choices. Turning display off hides those photos without deleting
   records or changing permissions for other uses. Manually attached photos

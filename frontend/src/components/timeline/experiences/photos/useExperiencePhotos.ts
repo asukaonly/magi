@@ -6,6 +6,7 @@ import type { Experience, ExperienceDetail, ExperienceImage } from '@/api/module
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { centerLocalStorage, centerStorageKey } from '@/runtime/center-storage';
 import { getRuntimeConfig } from '@/runtime/config';
+import { sourceKey, usePhotoAccounts, type PhotoOwner } from './usePhotoAccounts';
 
 export const coverPositions = ['top', 'upper', 'center', 'lower', 'bottom', 'side'] as const;
 type CoverPosition = typeof coverPositions[number];
@@ -15,7 +16,7 @@ const objectPositions: Record<CoverPosition, string> = {
 
 // These are presentation choices for this device. A saved key is never used as an image URL.
 const settings = z.object({
-  sources: z.array(z.object({ source: z.string(), connection: z.string(), allowed: z.boolean() })),
+  sources: z.array(z.object({ source: z.string(), connection: z.string(), binding: z.string().min(1) })),
   picks: z.array(z.object({
     experience: z.string(), slot: z.string(), key: z.string(),
     upload: z.string().nullable(),
@@ -25,11 +26,10 @@ const settings = z.object({
   })).optional(),
 });
 type Preferences = z.infer<typeof settings>;
-type PhotoSource = Preferences['sources'][number];
+
 export type PhotoSlot = 'cover' | 'unassigned' | `chapter:${string}`;
 export const slotFor = (id: string | null): PhotoSlot => id === null ? 'unassigned' : `chapter:${id}`;
 export const photoKey = (photo: ExperienceImage) => JSON.stringify([photo.event_id, photo.asset_ref]);
-export const sourceKey = (source: string, connection: string) => JSON.stringify([source, connection]);
 
 const listeners = new Set<() => void>();
 function subscribe(notify: () => void) {
@@ -52,9 +52,10 @@ function decode(snapshot: string | null): Preferences {
   return { sources: [], picks: [] };
 }
 
-export function useExperiencePhotos() {
+export function useExperiencePhotos(owner?: PhotoOwner) {
   const { t } = useTranslation('app');
-  const key = 'timeline.experiencePhotos.' + encodeURIComponent(getRuntimeConfig().profileId ?? '');
+  const profile = getRuntimeConfig().profileId;
+  const key = 'timeline.experiencePhotos.' + encodeURIComponent(profile ?? '');
   const scope = centerStorageKey(key);
   const snapshot = useSyncExternalStore(subscribe, () => read(key));
   const [failed, setFailed] = useState(() => new Set<string>());
@@ -64,9 +65,14 @@ export function useExperiencePhotos() {
     setFailed(previous => previous.has(ref) ? previous : new Set(previous).add(ref)), []);
   const { sources, picks, frames } = useMemo(() => decode(snapshot), [snapshot]);
   const [measurement, setMeasurement] = useState<{ asset: string; wide: boolean }>();
-  const permissions = new Map(sources.map(s => [sourceKey(s.source, s.connection), s.allowed]));
+  const { accounts, suspended } = usePhotoAccounts(scope, owner);
+  const permissions = new Set<string>();
+  for (const grant of sources) {
+    const id = sourceKey(grant.source, grant.connection);
+    if (grant.binding === accounts.get(id)?.binding) permissions.add(id);
+  }
   const save = (update: (current: Preferences) => Preferences) => {
-    if (scope !== centerStorageKey(key)) return;
+    if (scope !== centerStorageKey(key) || profile !== getRuntimeConfig().profileId) return;
     try {
       centerLocalStorage().setItem(key, JSON.stringify(update(decode(read(key)))));
     } catch {
@@ -76,15 +82,18 @@ export function useExperiencePhotos() {
     }
     listeners.forEach(notify => notify());
   };
-  const permit = ({ source, connection, allowed }: PhotoSource) => {
-    save(current => ({
-      ...current, sources: [...current.sources.filter(s => s.connection !== connection || s.source !== source),
-        { source, connection, allowed }],
-    }));
+  const permit = (source: string, connection: string, allowed: boolean) => {
+    const binding = accounts.get(sourceKey(source, connection))?.binding;
+    if (allowed && (suspended || !binding)) return;
+    save(current => {
+      const keep = current.sources.filter(s => s.connection !== connection || s.source !== source);
+      if (allowed && binding) keep.push({ source, connection, binding });
+      return { ...current, sources: keep };
+    });
     retry();
   };
   const available = (images: ExperienceImage[] = []) => images.filter(photo =>
-    !photo.connection_id || permissions.get(sourceKey(photo.source, photo.connection_id)));
+    !photo.connection_id || permissions.has(sourceKey(photo.source, photo.connection_id)));
   const select = (item: Experience, slot: PhotoSlot, choice?: string) => {
     const experience = item.experience_id;
     save(current => {
@@ -140,7 +149,7 @@ export function useExperiencePhotos() {
     }));
     return { asset, photo, side, wide, position, objectPosition: objectPositions[position], measure, frame };
   };
-  return { sources, permissions, permit, selection, select, cover, forget, failed, fail, retry };
+  return { sources, permissions, accounts, suspended, permit, selection, select, cover, forget, failed, fail, retry };
 }
 
 export type ExperiencePhotos = ReturnType<typeof useExperiencePhotos>;

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { TimelineMediaSuspended } from '@/components/media/timelineMediaAccess';
 import { Ellipsis, NotebookPen } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Link, useParams } from 'react-router';
@@ -40,7 +41,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
     chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
   } = useExperienceEditor(id, hidden);
-  const photos = useExperiencePhotos();
+  const photos = useExperiencePhotos(item);
   if (!item) return <main className="mx-auto max-w-[860px] space-y-5 p-6"><ReturnLink/>
     {loading ? <p role="status">{t('common.loading')}</p> : <p role="alert">{t(`timeline.curate.${error === 'editInterrupted' ? 'failed' : error ?? 'unavailable'}`)}
       <Button variant="ghost" size="sm" onClick={retry}>{t('timeline.review.retry')}</Button></p>}
@@ -71,7 +72,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   const hasReviewControls = organizing || item.review_preview || item.review_status === 'queued' || item.review_status === 'failed';
   const reviewPanel = item.status === 'active' && (showReviewFirst || hasReviewControls) &&
     <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>;
-  return <main ref={scroll} className="memory-theme-surface h-full overflow-y-auto"
+  return <TimelineMediaSuspended.Provider value={photos.suspended}><main ref={scroll} className="memory-theme-surface h-full overflow-y-auto"
     onScroll={event => setCompact(event.currentTarget.scrollTop > 96)}>
     <ExperienceReader className="space-y-5 px-5 pt-2 pb-6 sm:px-8">
       <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-2 bg-background px-2 py-2">
@@ -148,7 +149,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
         <Suggestions targetExperienceId={id} calendar={calendar}/>}
       {!showReviewFirst && reviewPanel}
     </ExperienceReader>
-  </main>;
+  </main></TimelineMediaSuspended.Provider>;
 }
 
 function Review({item, disabled, onAction}: {

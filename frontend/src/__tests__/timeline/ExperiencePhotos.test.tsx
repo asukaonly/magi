@@ -9,14 +9,18 @@ import ExperienceDetailPage from '@/pages/timeline/ExperienceDetailPage';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
 import i18n from '@/i18n';
 
-const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn()}));
+const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), status:vi.fn()}));
 vi.mock('@/api/client', async original => ({
   ...await original<typeof import('@/api/client')>(), api: transport,
 }));
-vi.mock('@/api/modules/sources', () => ({sourcesApi:{getStatus:async () => ({sources:[]})}}));
+vi.mock('@/api/modules/sources', () => ({sourcesApi:{getStatus:transport.status}}));
 
 const event = {event_id:'photo1', timestamp:1794000000, source:'photo_library', content_preview:'Bridge at dusk'};
 const photo = {...event, connection_id:'local-photos', asset_ref:'source-object://photo1.' + 'a'.repeat(64), location:'Kyoto'};
+const account = {
+  source_name:photo.source, connection_id:photo.connection_id, plugin_id:'library-connector',
+  connection_revision:1, connection_display_name:'Family', display_name:'Local Photos', enabled:true,
+};
 const other = {...event, event_id:'note1', source:'manual_entry', content_preview:'A quiet day'};
 const attachment = {...other, asset_ref:'manual-entry-asset://' + 'b'.repeat(64) + '.jpg'};
 const demo = {
@@ -50,6 +54,7 @@ beforeEach(async () => {
   clearPrivateResourceAccessCache();
   setCenterStorageScope('center-testing-photos','content');
   centerLocalStorage().clear();
+  transport.status.mockResolvedValue({sources:[account]});
   transport.get.mockResolvedValue(response(demo));
   transport.post.mockImplementation(async (path:string, body:{asset_ref:string}) => {
     if (path !== '/private-resource-tickets') throw new Error('Unexpected request');
@@ -213,3 +218,49 @@ it('keeps custom cover and chapter choices independent and never transfers a sel
   expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
   expect(issued().some(url => url.endsWith(replacement.asset_ref))).toBe(false);
 });
+
+it('names duplicate accounts and isolates their choices in the picker and reader', async () => {
+  const another = {...photo, event_id:'photo2', connection_id:'work', asset_ref:'source-object://photo2.'+'b'.repeat(64)};
+  transport.status.mockResolvedValue({sources:[account, {...account, connection_id:'work'}]});
+  transport.get.mockResolvedValue(response({...demo, source_event_ids:['photo1','photo2'], cover_candidates:[photo,another],
+    reading_sections:[demo.reading_sections[0],{chapter_id:null,count:1,records:[another],images:[another]}]}));
+  await show();
+  await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+  const home = await screen.findByRole('switch',{name:/Local Photos · Family · local-photos/});
+  const work = screen.getByRole('switch',{name:/Local Photos · Family · work/});
+  await userEvent.click(home);
+  expect(home).toBeChecked();
+  expect(work).not.toBeChecked();
+  await waitFor(() => expect(issued().some(ref => ref.endsWith(photo.asset_ref))).toBe(true));
+  expect(issued().some(ref => ref.endsWith(another.asset_ref))).toBe(false);
+  await userEvent.click(work);
+  await userEvent.click(home);
+  expect(work).toBeChecked();
+  expect(home).not.toBeChecked();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(document.querySelector('img[src*="photo2"]')).toBeInTheDocument());
+  expect(document.querySelector('img[src*="photo1"]')).toBeNull();
+});
+
+it.each([{connection_revision:2},{plugin_id:'replacement'},{enabled:false},{activation_required:true}])(
+  'never transfers display permission while a replacement account is being verified (%o)', async change => {
+    await show();
+    await toggle();
+    let complete!: (result:unknown) => void;
+    transport.status.mockReturnValue(new Promise(resolve => { complete = resolve; }));
+    transport.post.mockClear();
+    const replacement = {...photo, asset_ref:'source-object://photo1.'+'f'.repeat(64)};
+    transport.get.mockResolvedValue(response({...demo,cover_candidates:[replacement],
+      reading_sections:[{...demo.reading_sections[0],images:[replacement]}]}));
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'sources'}})));
+    await screen.findByText('Walk to the river.');
+    await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+    expect(await screen.findByRole('switch')).toBeDisabled();
+    expect(issued()).toEqual([]);
+    await act(async () => complete({sources:[{...account, ...change}]}));
+    expect(screen.getByRole('switch')).not.toBeChecked();
+    expect(issued()).toEqual([]);
+    await userEvent.click(screen.getByRole('button',{name:'Remove permission'}));
+    expect(screen.queryByRole('button',{name:'Remove permission'})).toBeNull();
+  },
+);

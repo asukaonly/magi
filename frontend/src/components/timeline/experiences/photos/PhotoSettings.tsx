@@ -7,9 +7,9 @@ import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
-import { labelForSource } from '../../immersive/SourceIcon';
+import { sourceKey } from './usePhotoAccounts';
 import { photoDate } from './ReaderPhoto';
-import { coverPositions, photoKey, slotFor, sourceKey, type ExperiencePhotos, type PhotoSlot } from './useExperiencePhotos';
+import { coverPositions, photoKey, slotFor, type ExperiencePhotos, type PhotoSlot } from './useExperiencePhotos';
 
 const prefix = 'timeline.readExperience.photos';
 
@@ -29,14 +29,23 @@ export function PhotoPermissions({ photos, candidates }: {
   return <div className="space-y-2">
     <p className="text-xs leading-5 text-muted-foreground">{t(`${prefix}.scope`)}</p>
     {Array.from(connections, ([key, source]) => {
-      const name = labelForSource(source.source, t);
-      const duplicate = Array.from(connections.values()).some(s => s.source === source.source && s.connection !== source.connection);
-      return <label key={key} className="flex cursor-pointer items-center justify-between gap-3 py-1 text-sm">
-        <span>{t(`${prefix}.permission`, {source: name})}
-          {duplicate && <span className="ml-2 text-xs text-muted-foreground">{source.connection.slice(-8)}</span>}
-        </span>
-        <Switch checked={photos.permissions.get(key) === true} onCheckedChange={allowed => photos.permit({...source, allowed})}/>
-      </label>;
+      const account = photos.accounts.get(key);
+      const active = photos.permissions.has(key);
+      const saved = photos.sources.some(s => sourceKey(s.source, s.connection) === key);
+      const name = account?.label || source.connection;
+      const toggle = (enabled: boolean) => photos.permit(source.source, source.connection, enabled);
+      return <div key={key} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
+        <label className="flex min-w-0 flex-1 items-center justify-between gap-3">
+          <span className="wrap-anywhere">{t(`${prefix}.permission`, { source: name })}</span>
+          <Switch checked={active} disabled={!active && (!account?.binding || photos.suspended)} onCheckedChange={toggle}/>
+        </label>
+        {saved && !active && <Button size="xs" variant="outline" onClick={() => toggle(false)}>
+          {t(`${prefix}.revoke`)}
+        </Button>}
+        {(!account?.binding || (saved && !active)) && <p className="w-full text-xs text-muted-foreground">
+          {t(photos.suspended ? 'common.loading' : account?.binding ? `${prefix}.changed` : `${prefix}.disconnected`)}
+        </p>}
+      </div>;
     })}
   </div>;
 }

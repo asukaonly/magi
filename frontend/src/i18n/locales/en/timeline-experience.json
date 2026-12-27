@@ -23,6 +23,9 @@
     "description": "Choose a cover and chapter photos on this device. Your original records stay unchanged.",
     "scope": "Show authorized photos from this source in all experiences on this device. Turning this off hides them immediately.",
     "permission": "Show photos from {{source}}",
+    "revoke": "Remove permission",
+    "changed": "This connection changed. Turn on photo display again to use it.",
+    "disconnected": "This account is disconnected or unavailable.",
     "cover": "Cover",
     "framing": "Cover framing",
     "position": {

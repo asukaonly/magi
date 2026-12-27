@@ -1,4 +1,5 @@
 import { TimelineImage } from '@/components/media/TimelineImage';
+import { TimelineMediaSuspended } from '@/components/media/timelineMediaAccess';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -142,7 +143,7 @@ function Description({busy, find}: {busy: boolean; find: (request: HistorySearch
 }
 
 function Settings() {
-  const photos = useExperiencePhotos();
+  const photos = useExperiencePhotos('settings');
   const {t, i18n} = useTranslation('app');
   const [data, setData] = useState<Organization>();
   const readOnly = getRuntimeConfig().mode === 'remote';
@@ -183,8 +184,8 @@ function Experiences({filter, controls, find, resume}: {
   filter: ExperienceFilter; resume: Shelf; controls: ReactNode; find: () => void;
 }) {
   const {t} = useTranslation('app');
-  const photos = useExperiencePhotos();
   const page = usePages(filter, cursor => experienceApi.list(filter, cursor), resume?.depth);
+  const photos = useExperiencePhotos(page.items);
   const list = useShelfPosition(filter, page.depth, resume);
   const empty = !page.loading && !page.failed && !page.more && !page.items.length;
   if (empty && filter === 'all') return <div ref={list}>
@@ -192,7 +193,7 @@ function Experiences({filter, controls, find, resume}: {
     <Button onClick={find}><Search size={16}/>{t('timeline.readExperience.firstSearch')}</Button>
     <Suggestions preview/>
   </div>;
-  return <>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div ref={list} className="divide-y border-t">
+  return <TimelineMediaSuspended.Provider value={photos.suspended}>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div ref={list} className="divide-y border-t">
     {page.items.map(item => {
       const {custom, inline: [photo]} = photos.selection(item, 'cover', item.cover_candidates);
       return <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
@@ -203,7 +204,7 @@ function Experiences({filter, controls, find, resume}: {
     })}
     {empty && <p className="py-8 text-sm leading-6 text-muted-foreground">{t('timeline.readExperience.emptyFilter')}</p>}
     <PageFooter page={page}/>
-  </div></>;
+  </div></TimelineMediaSuspended.Provider>;
 }
 
 function Drafts({page, resume}: {page: ReturnType<typeof usePages<DraftSummary>>; resume: Shelf}) {
