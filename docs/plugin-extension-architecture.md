@@ -293,6 +293,11 @@ The typed contract lives in:
 
 ## Base Plugin Contract
 
+Register tools with the SDK's `ToolSchema` or contribute typed operations.
+Provider function definitions are outbound projections of registered tools.
+The host does not turn a provider definition into a plugin or infer its
+validation contract from a subset of schema keywords.
+
 Tool results and model observations have separate SDK fields. Since SDK 0.2.1,
 tools may supply `ToolResult.model_text` and operations may supply
 `OperationResult.model_text` alongside canonical `data` / `value`. The typed
