@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Optional, Sequence
 
 from ...routers.personality_config_schemas import PersonaGenerationIntentModel
+from .reference_guard import reference_boundary_findings
 
 
 ASSISTANT_ROLE_TERMS = (
@@ -81,7 +82,7 @@ def _generation_quality_findings(
     intent: Optional[PersonaGenerationIntentModel],
 ) -> list[str]:
     """Detect role framing and configuration vocabulary in display fields."""
-    findings: list[str] = []
+    findings = reference_boundary_findings(combined, intent)
     assistant_requested = _user_requested_assistant_role(description, intent)
     for field, text in _display_field_texts(combined):
         lowered = text.casefold()

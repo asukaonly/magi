@@ -32,6 +32,7 @@ from .reference import (
     _run_reference_profile_stage,
     _run_reference_research_stage,
 )
+from .reference_guard import ensure_reference_boundaries
 from .runtime import logger
 from .stage_pipeline import (
     _record_completed_generation_stage,
@@ -159,6 +160,7 @@ async def generate_personality_config_result(
             combined,
             stage_status,
             target_language=context.target_language,
+            intent=context.intent,
             reference_dossier=reference_dossier,
         )
     except json.JSONDecodeError as exc:
@@ -177,6 +179,7 @@ def _build_personality_generation_result(
     stage_status: list[dict[str, str]],
     *,
     target_language: str,
+    intent: Optional[PersonaGenerationIntentModel] = None,
     reference_dossier: Optional[ReferenceDossier] = None,
 ) -> PersonalityGenerationResult:
     data = normalize_generated_personality_payload(
@@ -184,9 +187,11 @@ def _build_personality_generation_result(
         target_language=target_language,
         require_minimum=True,
     )
+    config = PersonalityConfigModel(**data)
+    ensure_reference_boundaries(config.model_dump(), intent)
     status_by_id = {item["stage_id"]: item["status"] for item in stage_status}
     return PersonalityGenerationResult(
-        config=PersonalityConfigModel(**data),
+        config=config,
         stages=_stage_reports(status_by_id),
         reference_dossier=reference_dossier,
     )

@@ -30,6 +30,7 @@ from .prompting import (
     _module_user_prompt,
 )
 from .quality import _generation_quality_findings
+from .reference_guard import ensure_reference_boundaries, is_person_reference, reference_check_failed
 from .runtime import logger
 
 
@@ -234,6 +235,8 @@ async def _run_integration_personality_stage(
                 "status": "failed",
             }
         )
+        if is_person_reference(context.intent):
+            raise reference_check_failed() from exc
 
     remaining_findings = _generation_quality_findings(
         combined,
@@ -274,6 +277,8 @@ async def _run_integration_personality_stage(
         )
         _deep_merge_payload(combined, repair)
     except Exception as exc:  # noqa: BLE001 - known-bad draft cannot succeed
+        if is_person_reference(context.intent):
+            raise reference_check_failed() from exc
         raise ValueError("Persona quality repair failed after integration") from exc
 
     final_findings = _generation_quality_findings(
@@ -286,6 +291,7 @@ async def _run_integration_personality_stage(
             "[AI Generate Personality] Quality findings remain after repair: %s",
             final_findings,
         )
+        ensure_reference_boundaries(combined, context.intent)
         raise ValueError("Persona quality checks still fail after repair")
     if integration_completed:
         _record_completed_generation_stage(

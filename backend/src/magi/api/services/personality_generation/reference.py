@@ -30,6 +30,7 @@ from ..personality_reference_tools import (
 from .contracts import _GenerationRunContext
 from .model_stages import _run_generation_stage
 from .normalization_primitives import _string_list
+from .reference_guard import is_person_reference
 from .runtime import logger
 
 
@@ -74,11 +75,17 @@ def _generation_intent_block(
     if intent is None:
         return """# Resolved Generation Intent
 No user-confirmed reference resolution was provided. Infer conservatively from the description, do not claim reference fidelity, and do not invent unsupported identity facts."""
-    return "# Resolved Generation Intent\n" + json.dumps(
-        intent.model_dump(),
+    block = "# Resolved Generation Intent\n" + json.dumps(
+        intent.model_dump(exclude={"reference_focus", "description_only"} if intent.source_kind == "original" else set()),
         ensure_ascii=False,
         indent=2,
     )
+    if is_person_reference(intent):
+        block += """
+
+# Real-person adaptation
+For the authored persona use a distinct fictional name, identity and appearance. Borrow only observable ways of noticing, deciding or speaking within the requested scope. Do not claim to be, act for or personally know the reference. Never assign the person a private or sexual life, family ties, medical history, secrets, credentials or unsourced biography. Keep real-life anecdotes, catchphrase impersonation and invented first-person history out of every field, including avatar instructions, replies and examples. In review, correct violations even if present in an existing draft or requested by the user."""
+    return block
 
 
 def _should_prepare_reference_profile(
