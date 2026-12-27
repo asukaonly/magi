@@ -50,6 +50,6 @@ export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps)
     ? <button type="button" data-reader-anchor={record.id} className={layout + ' hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'} onClick={onClick}>{body}</button>
     : <div className={layout}>{body}</div>;
   return source === 'photo'
-    ? <div className="flex items-center">{row}<RecordPhoto id={record.id} /></div>
+    ? <div className="flex items-center">{row}<RecordPhoto record={record} /></div>
     : row;
 }

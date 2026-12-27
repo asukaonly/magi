@@ -1,6 +1,9 @@
 {
   "photos": {
     "title": "Sample photo",
+    "original": "View original record",
+    "more_one": "{{count}} more photo",
+    "more_other": "{{count}} more photos",
     "preview": "Enlarge sample photo, {{alt}}",
     "note": "AI-generated for illustration only.",
     "alt": {

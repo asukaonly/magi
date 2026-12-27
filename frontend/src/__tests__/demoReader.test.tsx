@@ -427,12 +427,33 @@ it('opens originals and the Uji chapter route from the saved journey', async () 
   const { props, show } = visit();
   const view = render(show(<DemoExperiences {...props} />));
   fireEvent.click(await screen.findByText('京都五天'));
+  expect(view.container.querySelectorAll('img')).toHaveLength(4);
   expect(props.goExperience).toHaveBeenCalledWith('journey');
   view.rerender(show(<DemoExperiences {...props} experienceId="journey" />));
+  expect(screen.getByTestId('experience-cover-hero').querySelector('img')).toBeNull();
+  expect(view.container.querySelectorAll('img')).toHaveLength(4);
+  const train = screen.getByRole('heading', { name: '去宇治的电车' }).closest('section')!;
+  expect(Array.from(train.querySelectorAll('[data-demo-photo]'), image => image.getAttribute('data-demo-photo')))
+    .toEqual(['1124-1041', '1124-1126']);
   fireEvent.click(screen.getAllByText('看 4 条原始记录')[0]);
   expect(props.openEvidence).toHaveBeenCalledWith(collection.saved[0].chapters[0].refs);
   fireEvent.click(screen.getByText('回到去宇治的那天'));
   expect(props.goDay).toHaveBeenCalledWith(day, '1124-1035');
+});
+
+it('keeps the chapter text and all citations when a saved experience has no photos', async () => {
+  const { props, show } = visit();
+  const release = collection.saved.find(item => item.id === 'release')!;
+  const { container } = render(show(<DemoExperiences {...props} experienceId={release.id} />));
+  expect(await screen.findByRole('heading', { level: 1, name: release.title })).toBeVisible();
+  expect(container.querySelector('img')).toBeNull();
+  for (const chapter of release.chapters) {
+    expect(screen.getByText(chapter.text)).toBeVisible();
+    const section = screen.getByRole('heading', { name: chapter.title }).closest('section')!;
+    fireEvent.click(within(section).getByRole('button', { name: /原始记录/ }));
+    expect(props.openEvidence).toHaveBeenLastCalledWith(chapter.refs);
+  }
+  expect(props.client.evidence).not.toHaveBeenCalled();
 });
 
 it.each([

@@ -4,6 +4,9 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { PanelStatus } from '@/components/ui/panel-status';
+import {
+  ExperienceChapter, ExperienceHeader, ExperienceListItem, ExperienceReader,
+} from '@/components/timeline/experiences/reading';
 import type { DemoExperience, DemoExperiences as Collection, DemoSuggestion } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
 import { ChapterPhotos, ExperienceCover } from './DemoPhoto';
@@ -69,18 +72,13 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
       <ul className="mt-4 divide-y divide-border/60">
         {collection.saved.map(item => (
           <li key={item.id}>
-            <Button data-reader-anchor={item.id} variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal px-2 py-4 text-left"
+            <Button data-reader-anchor={item.id} variant="ghost" className="h-auto w-full px-2 py-4"
               onClick={() => visit.goExperience(item.id)}>
-              <ExperienceCover item={item} />
-              <span className="min-w-0 flex-1 space-y-1.5 font-normal">
-                <span className="block font-editorial text-lg font-semibold text-foreground">{item.title}</span>
-                <span className="line-clamp-1 text-sm text-muted-foreground">{item.chapters[0]?.text}</span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
-                {item.status === 'ongoing' && <span>{t('ongoing')}</span>}
-                {t('chapters', { count: item.chapters.length })}
-                <ChevronRight className="h-4 w-4" aria-hidden />
-              </span>
+              <ExperienceListItem title={item.title} summary={item.chapters[0]?.text} cover={<ExperienceCover item={item} />}
+                meta={<>
+                  {item.status === 'ongoing' && <span>{t('ongoing')}</span>}
+                  <span>{t('chapters', { count: item.chapters.length })}</span>
+                </>} />
             </Button>
           </li>
         ))}
@@ -108,22 +106,15 @@ function Experience({ item, offer, visit }: { item: DemoExperience; offer?: Demo
   const stories = state.stories.filter(story => story.experiences.includes(item.id) && story.id !== 'rest');
   return (
     <>
-      <div className="mb-2 mt-3 flex flex-wrap items-baseline gap-x-4">
-        <h1 className="font-editorial text-2xl font-semibold">{item.title}</h1>
-        <span className="text-xs text-muted-foreground">{t(item.status)}</span>
-      </div>
-      <div className="divide-y divide-border/60">
-        {item.chapters.map(chapter => (
-          <section key={chapter.refs.join('/')} className="space-y-2 py-5">
-            {chapter.title !== item.title && <h2 className="font-editorial text-lg font-semibold">{chapter.title}</h2>}
-            {chapter.text
-              ? <>
-                  <p className="text-sm leading-7">{chapter.text}</p>
-                  <ChapterPhotos ids={chapter.refs} />
-                </>
-              : <ChapterRecords visit={visit} ids={chapter.refs} />}
+      <ExperienceHeader title={item.title} meta={t(item.status)} />
+      <div className="mt-5 divide-y divide-border/60 border-t border-border/60">
+        {item.chapters.map((chapter, index) => (
+          <ExperienceChapter key={chapter.refs.join('/')} title={chapter.title !== item.title && chapter.title}
+            number={index + 1} summary={chapter.text}
+            photos={chapter.text && <ChapterPhotos ids={chapter.refs} visit={visit} />}>
+            {!chapter.text && <ChapterRecords visit={visit} ids={chapter.refs} />}
             <Originals ids={chapter.refs} open={openEvidence} />
-          </section>
+          </ExperienceChapter>
         ))}
       </div>
       {offer && <Suggestion visit={visit} offer={offer} />}
@@ -174,7 +165,7 @@ export function DemoExperiences(visit: ExperiencesProps) {
   const viewport = useReadingPosition(visit.position, !!query.data);
   return (
     <div ref={viewport} key={experienceId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="mx-auto w-full max-w-3xl px-4 pb-10 pt-6 sm:px-7">
+      <ExperienceReader className="px-4 pb-10 pt-6 sm:px-7">
         {experienceId && (
           <Button variant="ghost" size="sm" className="-ml-2 mb-2 gap-1 px-2" onClick={() => goExperience()}>
             <ChevronLeft className="h-4 w-4" aria-hidden /> {t('all')}
@@ -185,7 +176,7 @@ export function DemoExperiences(visit: ExperiencesProps) {
         {!query.data ? <ReaderStatus query={query} />
           : experienceId ? <Detail collection={query.data} visit={visit} id={experienceId} />
             : <Shelf collection={query.data} visit={visit} />}
-      </div>
+      </ExperienceReader>
     </div>
   );
 }

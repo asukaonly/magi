@@ -1,6 +1,9 @@
 {
   "photos": {
     "title": "示例照片",
+    "original": "查看原始记录",
+    "more_one": "另有 {{count}} 张照片",
+    "more_other": "另有 {{count}} 张照片",
     "preview": "放大示例照片，{{alt}}",
     "note": "AI 生成，仅供展示。",
     "alt": {

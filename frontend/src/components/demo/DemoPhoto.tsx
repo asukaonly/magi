@@ -1,8 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import {
+  ExperiencePhotoGroup, ExperiencePhotoViewer, experienceListCoverClass, experiencePhotoClass, experiencePreviewClass,
+} from '@/components/timeline/experiences/reading';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { DialogClose } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import type { DemoExperience } from '@/runtime/demo/contracts';
+import type { DemoExperience, DemoRecord } from '@/runtime/demo/contracts';
+import { evidenceKey } from './readerQueries';
+import type { ReaderProps } from './visit';
 
 // Only bundled artwork is addressable. Record IDs never become media requests.
 const files = import.meta.glob<string>('../../assets/demo/cheng/*.webp', {
@@ -21,40 +27,74 @@ export function ExperienceCover({ item }: { item: DemoExperience }) {
   const cover = covers.get(item.id);
   if (!cover || !item.chapters.some(chapter => chapter.refs.includes(cover))) return null;
   const photo = photos.get(cover);
-  return photo && <img src={photo.src} alt="" loading="lazy" decoding="async"
-    className="aspect-4/3 w-20 shrink-0 rounded-lg object-cover sm:w-32" />;
+  return photo && <img src={photo.src} alt="" loading="lazy" decoding="async" className={experienceListCoverClass} />;
 }
 
-function Preview({ id, src, thumbnail = false }: { id: string; src: string; thumbnail?: boolean }) {
+type PhotoRecord = Extract<DemoRecord, { source: 'photo' }>;
+interface PhotoVisit {
+  client: Pick<ReaderProps['client'], 'evidence'>;
+  openEvidence: ReaderProps['openEvidence'];
+}
+
+function Caption({ record: { at, place } }: { record: PhotoRecord }) {
+  return <>
+    <time dateTime={at} className="tabular-nums">{at.slice(5, 10).replace('-', '/')} {at.slice(11, 16)}</time>
+    {place && <span className="ml-3">{place}</span>}
+  </>;
+}
+
+// Mounted only when the preview opens. Use the visit's original, never the illustration or its filename.
+function ChapterCaption({ id, visit }: { id: string; visit: PhotoVisit }) {
+  const { data } = useQuery({
+    queryKey: evidenceKey([id]),
+    queryFn: ({ signal }) => visit.client.evidence([id], signal),
+    retry: false,
+  });
+  const record = data?.records.find(row => row.id === id);
+  return record?.source === 'photo' && <Caption record={record} />;
+}
+
+type PreviewProps = { id: string; src: string } & ({ record: PhotoRecord; visit?: never } | { record?: never; visit: PhotoVisit });
+
+function Preview({ id, src, record, visit }: PreviewProps) {
   const { t } = useTranslation('demoReader');
   const alt = t(`photos.alt.${id}`);
-  return <Dialog>
-    <DialogTrigger asChild>
-      <Button type="button" variant="ghost" data-demo-photo={id} aria-label={t('photos.preview', { alt })}
-        className={cn('h-auto cursor-zoom-in overflow-hidden p-0 hover:ring-2 hover:ring-ring/60',
-          thumbnail ? 'my-1 mr-2 w-12 shrink-0' : 'w-full rounded-lg')}>
-        <img src={src} loading="lazy" decoding="async" className="aspect-4/3 w-full object-cover" alt="" />
-      </Button>
-    </DialogTrigger>
-    <DialogContent className="max-h-[95dvh] max-w-4xl overflow-auto p-3">
-      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 pb-2 pl-2 pr-12">
-        <DialogTitle className="text-sm">{t('photos.title')}</DialogTitle>
-        <DialogDescription className="text-xs">{t('photos.note')}</DialogDescription>
-      </div>
-      <img src={src} alt={alt} className="mx-auto max-h-[calc(95dvh-5rem)] rounded-lg object-contain" />
-    </DialogContent>
-  </Dialog>;
+  const trigger = (
+    <Button type="button" variant="ghost" data-demo-photo={id} aria-label={t('photos.preview', { alt })}
+      className={cn('h-auto cursor-zoom-in overflow-hidden p-0 hover:ring-2 hover:ring-ring/60',
+        record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
+      <img src={src} loading="lazy" decoding="async" width={1100} height={825}
+        className={record ? 'aspect-4/3 w-full object-cover' : experiencePhotoClass} alt="" />
+    </Button>
+  );
+  return (
+    <ExperiencePhotoViewer trigger={trigger} title={t('photos.title')} description={t('photos.note')}
+      meta={record ? <Caption record={record} /> : <ChapterCaption id={id} visit={visit} />}
+      actions={visit && <DialogClose asChild>
+        <Button variant="ghost" size="sm" onClick={() => visit.openEvidence([id])}>{t('photos.original')}</Button>
+      </DialogClose>}>
+      <img src={src} alt={alt} className={experiencePreviewClass} />
+    </ExperiencePhotoViewer>
+  );
 }
 
-export function RecordPhoto({ id }: { id: string }) {
-  const photo = photos.get(id);
-  return photo && <Preview {...photo} thumbnail />;
+export function RecordPhoto({ record }: { record: PhotoRecord }) {
+  const photo = photos.get(record.id);
+  return photo && <Preview {...photo} record={record} />;
 }
 
-export function ChapterPhotos({ ids }: { ids: string[] }) {
-  const images = ids.flatMap(id => photos.get(id) ?? []);
+export function ChapterPhotos({ ids, visit }: { ids: string[]; visit: PhotoVisit }) {
+  const { t } = useTranslation('demoReader');
+  const images = [...new Set(ids)].flatMap(id => photos.get(id) ?? []);
   if (!images.length) return null;
-  return <div className={cn('grid gap-2 py-1', images.length === 1 ? 'max-w-xs' : 'grid-cols-2')}>
-    {images.map(photo => <Preview key={photo.id} {...photo} />)}
-  </div>;
+  const more = images.slice(2).map(photo => photo.id);
+  return (
+    <ExperiencePhotoGroup more={more.length > 0 && (
+      <Button variant="ghost" size="xs" onClick={() => visit.openEvidence(more)}>
+        {t('photos.more', { count: more.length })}
+      </Button>
+    )}>
+      {images.slice(0, 2).map(photo => <Preview key={photo.id} {...photo} visit={visit} />)}
+    </ExperiencePhotoGroup>
+  );
 }
