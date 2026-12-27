@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ...personality.communication import ConversationLanguage
+from ...personality.prompt_text import render_freeform_persona
 from .contracts import ChatPortraitObservation, RawMemorySnippet
 
 
@@ -17,13 +18,15 @@ logger = logging.getLogger(__name__)
 _VALID_KINDS = {"reflection", "assertion", "relationship", "procedure"}
 
 
-_SYSTEM_PROMPT_TEMPLATE = (
+_VOICE_TEMPLATE = (
     "You are {name}. Your identity: {identity}.\n"
     "{values_block}"
     "{biases_block}"
     "Speak in this style: {style}. "
     "Vocabulary you use: {vocab_avail}. Vocabulary you avoid: {vocab_avoid}."
     "{quirks_block}\n\n"
+)
+_SYSTEM_PROMPT_TEMPLATE = (
     "Below are memories you have recorded about the user over time. Each is "
     "labeled with a short token (M1, M2, M3, ...). "
     "The user is currently talking about: '{topic}'.\n\n"
@@ -165,18 +168,24 @@ class PersonaLensRenderer:
             quirks_block = " Structural quirks: " + "; ".join(quirks) + "."
 
         chinese = ConversationLanguage.configured().locale == "zh"
-        return _SYSTEM_PROMPT_TEMPLATE.format(
-            language="Simplified Chinese" if chinese else "English",
-            pronoun="你" if chinese else "you",
-            length="between 20 and 50 Chinese characters" if chinese else "around 10 to 25 words",
-            name=persona.get("name") or "AI",
-            identity=str(identity.get("identity_statement") or ""),
+        name = persona.get("name") or "AI"
+        statement = str(identity.get("identity_statement") or "")
+        voice = _VOICE_TEMPLATE.format(
+            name=name,
+            identity=statement,
             values_block=values_block,
             biases_block=biases_block,
             style=str(idiolect.get("sentence_style") or ""),
             vocab_avail=", ".join(idiolect.get("vocab_available") or []) or "(none)",
             vocab_avoid=", ".join(idiolect.get("vocab_avoided") or []) or "(none)",
             quirks_block=quirks_block,
+        )
+        if identity.get("prompt_mode") == "freeform":
+            voice = render_freeform_persona(name, statement, chinese=chinese) + "\n\n"
+        return voice + _SYSTEM_PROMPT_TEMPLATE.format(
+            language="Simplified Chinese" if chinese else "English",
+            pronoun="你" if chinese else "you",
+            length="between 20 and 50 Chinese characters" if chinese else "around 10 to 25 words",
             topic=topic or "(unspecified)",
         )
 

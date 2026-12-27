@@ -479,7 +479,7 @@ class PersonaJournalService:
             try:
                 source = persona.config.growth_source
                 prompt = json.dumps({
-                    "persona": {"name": source.name, "identity_core": asdict(source.identity_core)},
+                    "persona": {"name": source.name, "identity_core": source.identity_core.to_dict()},
                     "previous_thoughts": previous_thoughts,
                     "events": window,
                 }, ensure_ascii=False)

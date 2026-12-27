@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 from magi.core.chat_assets.io import open_managed_chat_derived_file
 from ..config import get_user_preference
 from ..config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+from ..personality.prompt_text import render_freeform_persona
 from ..personality.turn_planner import PersonaTurnPlan
 from .association_rendering import association_sections
 from .conversation_language import render_conversation_language
@@ -168,7 +169,10 @@ class PromptContextRenderer:
         if plan is None:
             return []
 
-        identity_statement = str(plan.identity_core.get("identity_statement") or "").strip()
+        statement = str(plan.identity_core.get("identity_statement") or "")
+        if plan.identity_core.get("prompt_mode") == "freeform":
+            return [render_freeform_persona(plan.persona_name, statement, chinese=cjk), ""]
+        identity_statement = statement.strip()
         loved = self._string_list(plan.identity_core.get("values_loved"))
         rejected = self._string_list(plan.identity_core.get("values_rejected"))
         biases = self._string_list(plan.identity_core.get("attention_biases"))
@@ -188,8 +192,7 @@ class PromptContextRenderer:
                 lines.append(f"- 反感：{'；'.join(rejected)}")
             if biases:
                 lines.append("- 聊天直觉：")
-                for bias in biases:
-                    lines.append(f"  - {bias}")
+                lines.extend(f"  - {bias}" for bias in biases)
             lines.append("")
 
             lines.append("## 说话方式")
@@ -201,8 +204,7 @@ class PromptContextRenderer:
                 lines.append(f"- 禁用的词和腔调：{'、'.join(vocab_avoided)}")
             if quirks:
                 lines.append("- 关键约束：")
-                for quirk in quirks:
-                    lines.append(f"  - {quirk}")
+                lines.extend(f"  - {quirk}" for quirk in quirks)
             lines.append("")
 
             return lines
@@ -216,8 +218,7 @@ class PromptContextRenderer:
             lines.append(f"* Values Rejected: {', '.join(rejected)}")
         if biases:
             lines.append("* Attention Biases:")
-            for bias in biases:
-                lines.append(f"  - {bias}")
+            lines.extend(f"  - {bias}" for bias in biases)
         lines.append("")
 
         lines.append("## Baseline Voice")
@@ -229,8 +230,7 @@ class PromptContextRenderer:
             lines.append(f"* Avoid Vocabulary: {', '.join(vocab_avoided)}")
         if quirks:
             lines.append("* Structural Quirks:")
-            for quirk in quirks:
-                lines.append(f"  - {quirk}")
+            lines.extend(f"  - {quirk}" for quirk in quirks)
         lines.append("")
 
         return lines
@@ -278,7 +278,7 @@ class PromptContextRenderer:
 
         lines = ["# 本轮指引" if cjk else "# Persona Turn Steer"]
 
-        if plan.register_is_hard_clamp:
+        if plan.register_is_hard_clamp and plan.identity_core.get("prompt_mode") != "freeform":
             if cjk:
                 lines.append(f"- 必须遵循模式（{plan.register}）：{plan.register_behavior or plan.register_description}")
             else:

@@ -154,3 +154,14 @@ async def test_render_drops_invalid_kind():
     )
     assert len(observations) == 1
     assert observations[0].kind == "assertion"
+
+
+def test_freeform_persona_does_not_replace_memory_evidence_requirements():
+    config = {
+        "name": "Fern",
+        "identity_core": {"prompt_mode": "freeform", "identity_statement": "Music\n\n  Silence"},
+    }
+    prompt = PersonaLensRenderer(bridge_factory=lambda: None)._build_system_prompt(config, "records")
+    assert "Music\n\n  Silence" in prompt
+    assert prompt.index("</user_persona>") < prompt.index("basis_refs")
+    assert "Vocabulary you use:" not in prompt

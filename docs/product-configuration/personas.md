@@ -110,7 +110,7 @@ Design expectations:
 - persona deletion is soft deletion. Ordinary persona lists hide deleted records, while historical chat rendering may use `include_deleted` registry lookups so old messages can still resolve their persona identity.
 - personality content should remain language-aware
 - persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus the per-turn register, matched conditions and their guidance, serious clamps, relevant examples, closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
-- onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
+- onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for presets, generated and hand-written drafts; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
 - ordinary low-performance persona expression should be valid most of the time; personality should usually appear through attention bias, judgment, and conversational stance rather than constant catchphrases
 - a confirmed reference guides authoring only. The generated persona has its own stable registry ID, trial state and relationship history.
 - public material is untrusted. Use the governed search and page-reading tools and show which claims came from those pages. Keep inferred traits and creative choices separate.
@@ -118,7 +118,23 @@ Design expectations:
 - analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
 - first-run persona setup should stay simpler than the full editor
 
-Both first-run and settings creation use one description, source confirmation, language and generation workflow. A new persona in settings can also be authored entirely by hand. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
+### Writing or pasting a persona
+
+Choose **Write or paste** during setup or in settings. Supply a name and up
+to 12,000 characters of persona text. Plain text and Markdown both work.
+Magi keeps the original text without parsing templates, generating a profile
+or researching a reference. A trial sends the persona to the configured
+chat model. Review pasted instructions before using them. They can influence
+replies but cannot grant tool or memory permissions.
+
+While authoring, switching methods preserves the separate drafts. Saving
+keeps only the selected draft. Use a copy to keep both versions. Edit a
+saved freeform persona directly and try it again. A display name change
+does not rewrite names in the text.
+
+### Assisted creation
+
+First-run and settings creation share one description, source confirmation, language and generation workflow. A new persona in settings can also be authored field by field. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
 
 For registry writes, the optional `meta` object must use a text group and a signed
 64-bit integer order. Invalid metadata is rejected before it can change the

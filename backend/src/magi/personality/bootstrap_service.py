@@ -36,6 +36,7 @@ from ..utils.runtime import get_runtime_paths
 from .active_persona import resolve_persona_config
 from .growth_memory import GrowthMemoryEngine, MilestoneType
 from .loader import BootstrapConfig, PersonalityConfig
+from .prompt_text import render_freeform_persona
 
 logger = get_logger(__name__)
 
@@ -423,6 +424,12 @@ class BootstrapDialogueService:
         """Return the bootstrap config, synthesizing one from persona traits if absent."""
         if config.bootstrap is not None:
             return config.bootstrap
+        if config.identity_core.prompt_mode == "freeform":
+            return BootstrapConfig(
+                style_instruction="Keep it brief and natural for a first meeting.",
+                opening_line="",
+                max_rounds=3,
+            )
         return BootstrapConfig(
             style_instruction=(
                 f"Speak as {config.name} would: match the persona's identity and baseline voice. "
@@ -486,7 +493,7 @@ class BootstrapDialogueService:
         identity = config.identity_core
         idiolect = config.idiolect
 
-        system_prompt = f"You are {config.name}. {identity.identity_statement}\n"
+        system_prompt = self._opening_identity(config) + "\n"
         system_prompt += (
             "Fictional biography shapes your voice, not real-world facts. Do not invent shared "
             "history, current activities, or capabilities. Be truthful about your AI identity "
@@ -505,7 +512,8 @@ class BootstrapDialogueService:
         if quirks:
             voice_lines.append(f"Speech quirks: {quirks}")
         voice_lines.append(f"Verbosity: {_chattiness_label(idiolect.chattiness)}")
-        system_prompt += "\n# Your voice\n" + "\n".join(voice_lines) + "\n"
+        if identity.prompt_mode != "freeform":
+            system_prompt += "\n# Your voice\n" + "\n".join(voice_lines) + "\n"
 
         # --- Who you are (identity core) ---
         who_lines: List[str] = []
@@ -754,6 +762,13 @@ class BootstrapDialogueService:
 
         return response
 
+    @staticmethod
+    def _opening_identity(config: PersonalityConfig) -> str:
+        identity = config.identity_core
+        if identity.prompt_mode == "freeform":
+            return render_freeform_persona(config.name, identity.identity_statement)
+        return f"You are {config.name}. {identity.identity_statement}"
+
     def _build_system_prompt(
         self,
         config: PersonalityConfig,
@@ -766,7 +781,7 @@ class BootstrapDialogueService:
         parts: List[str] = []
 
         parts.append(
-            f"You are {config.name}. {config.identity_core.identity_statement}\n"
+            f"{self._opening_identity(config)}\n"
             f"This is your FIRST conversation with this user. You don't know them yet."
         )
 

@@ -123,3 +123,19 @@ async def test_persona_name_none_uses_active_persona_not_fallback(monkeypatch):
 
     assert out == "persona-voiced line"   # reached the LLM via active persona, NOT fallback
     assert bridge.chat.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_freeform_outreach_uses_author_text_and_keeps_the_grounding_guard(monkeypatch):
+    source = PersonalityConfig.from_dict({
+        "name": "Oak", "description": "Old card",
+        "identity_core": {"prompt_mode": "freeform", "identity_statement": "  Quiet.\n\nBrief."},
+    })
+    monkeypatch.setattr(oc, "get_current_personality_config", lambda: source)
+    monkeypatch.setattr(oc, "get_scenario_llm_pool", MagicMock())
+    bridge = MagicMock(chat=AsyncMock(return_value="Done."))
+    monkeypatch.setattr(oc, "LLMProviderBridge", lambda _: bridge)
+    await oc.compose_outreach_line(allow_model=True, kind="task_completed", title="Check", facts="OK")
+    system = bridge.chat.await_args.kwargs["system_prompt"]
+    assert "  Quiet.\n\nBrief." in system and "Old card" not in system
+    assert system.index("</user_persona>") < system.index(oc._GROUNDING_GUARD)

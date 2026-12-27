@@ -391,7 +391,7 @@ class PersonaTurnPlanner:
         )
         return PersonaTurnPlan(
             persona_name=turn.config.name,
-            identity_core=asdict(turn.config.identity_core),
+            identity_core=turn.config.identity_core.to_dict(),
             idiolect=asdict(turn.config.idiolect),
             register=state.register_name,
             register_description=state.register.description,
@@ -672,6 +672,8 @@ class PersonaTurnPlanner:
 
     @staticmethod
     def _first_available(config: PersonalityConfig, candidates: tuple[str, ...]) -> str:
+        if config.identity_core.prompt_mode == "freeform":
+            return "chat" if candidates[0] == "casual" else candidates[0]
         for candidate in candidates:
             if candidate in config.registers:
                 return candidate

@@ -13,6 +13,7 @@ from ..i18n import llm_language_label, t
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
 from .communication import ConversationLanguage
+from .prompt_text import render_freeform_persona
 from .active_persona import get_current_personality_config, resolve_persona_config
 
 logger = get_logger(__name__)
@@ -83,6 +84,9 @@ async def compose_outreach_line(
     if description:
         persona_desc += f": {description}"
     identity = getattr(getattr(config, "identity_core", None), "identity_statement", "") or ""
+    if getattr(getattr(config, "identity_core", None), "prompt_mode", None) == "freeform":
+        persona_desc = render_freeform_persona(config.name, identity, chinese=language.locale == "zh")
+        identity = ""
     output_language = f"Write in {llm_language_label(language.locale)}. Keep source names and identifiers intact."
     system_prompt = "\n".join(p for p in [persona_desc, identity, _GROUNDING_GUARD, output_language] if p)
 

@@ -380,7 +380,7 @@ The unified persona config schema is:
 }
 ```
 
-Required fields for a minimal custom persona:
+Required fields for a structured custom persona:
 
 1. name and one-sentence identity statement
 2. loved/rejected values
@@ -395,6 +395,32 @@ Recommended fields for stable behavior:
 - optional `closeness_growth` (`familiar`, `close`, optional `turning_point`)
 - optional, concise examples for a specific cue when the author needs them
 - first-meeting `bootstrap` guidance
+
+### Freeform authoring
+
+An explicit `identity_core.prompt_mode = "freeform"` selects one user-authored
+text. It requires a name and a nonblank `identity_core.identity_statement` of
+at most 12,000 Unicode code points. Omit the marker for structured personas.
+Missing fields never select a mode. The registry preserves the text including
+whitespace. Card and appearance metadata remain independent. Empty editor
+scaffolding is allowed, but populated voice, values, registers, examples,
+shifts, growth, interim lines and bootstrap cannot be layered onto this
+text. New hand-written drafts do not inherit research from another draft.
+Existing linked references retain the registry's public identity checks.
+Generation and adjustment accept structured drafts only and cannot create
+or switch to freeform mode.
+
+Preview and chat put the same framed text in the stable persona slot.
+Only host cache and persona delimiters are escaped at rendering time.
+Examples stay within the text and never become history messages. The host
+still assembles core rules, response protocols, language, authorized context
+and tools. The frame describes the intended scope to the model. Actual
+permission checks stay outside the model. First contact, outreach and the
+portrait voice use the same framing with their own task instructions.
+
+Editing the text changes the authored identity revision under the existing
+journal rules. Renaming leaves the text untouched. Copying creates a separate
+identity. The trial remains isolated from durable relationship state.
 
 ## Frontend Configuration Model
 
@@ -461,7 +487,7 @@ persona's subjective history.
 
 Every preset can do serious work, acknowledge mistakes and respect an explicit need. Ordinary replies may be unremarkable. No fictional real-world experience, forced opinion, mandatory punchline or stock closing question is required. See the [persona trials](../benchmark/persona/README.md) for held-out evaluation.
 
-The editor, generation pipeline, scoped adjustment, registry writes and activation use one minimum content contract. Check generated drafts before adding optional runtime defaults. Incomplete results fail with `PERSONA_INCOMPLETE_DRAFT` and can be retried without publishing a placeholder. Invalid public writes and activation return 422 without changing the registry or live persona. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them. Runtime selects at most two relevant examples. The editor identifies the fields needed to save.
+The editor, generation pipeline, scoped adjustment, registry writes and activation use one mode-aware minimum content contract. Check generated drafts before adding optional runtime defaults. Incomplete results fail with `PERSONA_INCOMPLETE_DRAFT` and can be retried without publishing a placeholder. Invalid public writes and activation return 422 without changing the registry or live persona. Structured readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness for structured personas additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them. Runtime selects at most two relevant examples. The editor identifies the fields needed to save.
 
 The Personality Layer owns one catalog. Matching filename stems in the
 two bundled language directories refer to one managed preset. Startup

@@ -108,6 +108,8 @@ def normalize_generated_personality_payload(
     if not isinstance(identity_core, dict):
         identity_core = {}
         payload["identity_core"] = identity_core
+    if "prompt_mode" in identity_core:
+        raise ValueError("Generated personas must use structured authoring")
     value = identity_core.get("identity_statement")
     if value is not None and not isinstance(value, str):
         identity_core["identity_statement"] = str(value)

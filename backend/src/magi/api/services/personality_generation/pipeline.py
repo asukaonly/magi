@@ -103,6 +103,8 @@ async def generate_personality_config_result(
     fetch_port: Optional[ReferenceFetchPort] = None,
 ) -> PersonalityGenerationResult:
     """Generate personality configuration through staged LLM calls."""
+    if current_config is not None and current_config.identity_core.prompt_mode == "freeform":
+        raise ValueError("A freeform persona cannot be regenerated")
     _validate_reference_selection(intent)
     stage_status: list[dict[str, str]] = []
     resolved_target_language = _resolve_generation_target_language(
