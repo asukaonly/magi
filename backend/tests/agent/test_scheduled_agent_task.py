@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -216,10 +217,10 @@ async def test_desktop_schedule_never_inherits_a_conversation():
     assert spec.user_id == CANONICAL_LOCAL_USER
     assert not spec.session_id and not spec.allow_memory_lookup and not spec.workspace_path
     task = BackgroundTask.new(spec)
-    await verify_scheduled_scope(task)
+    await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
     task.spec.session_id = "forged"
     with pytest.raises(PermissionError):
-        await verify_scheduled_scope(task)
+        await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
 
 
 @pytest.mark.asyncio
@@ -233,14 +234,14 @@ async def test_scheduled_workspace_is_checked_again_after_persistence(tmp_path):
     context.schedule.metadata["workspace_path"] = str(root)
     spec = build_background_spec_from_schedule(context)
     task = BackgroundTask.new(BackgroundTaskSpec.from_dict(spec.to_dict()))
-    await verify_scheduled_scope(task)
+    await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
     root.rename(tmp_path / "moved")
     try:
         root.symlink_to(tmp_path / "moved", target_is_directory=True)
     except OSError:
         pass
     with pytest.raises(PermissionError):
-        await verify_scheduled_scope(task)
+        await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
 
 
 @pytest.mark.asyncio
@@ -334,3 +335,47 @@ async def test_concurrent_ticks_coalesce_until_prior_work_settles(runtime_paths_
     next_run = await scheduler.handler(_context())
     assert next_run.stats["background_task_id"] != task_id
     assert len(await store.list_tasks()) == 2
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["deleted", "paused", "edited", "revision", "tampered", "missing_cadence", "once"])
+async def test_persisted_schedule_authority_follows_live_instruction(change):
+    from magi.agent.background import BackgroundTask, BackgroundTaskSpec
+    from magi.agent.background.authorization import DispatchAuthority
+    from magi.agent.scheduled_agent_task import verify_scheduled_scope
+
+    context = _context()
+    schedule = context.schedule
+    schedule.metadata = {"target_kind": "agent_task"}
+    schedule.revision = 4.25
+    if change == "once":
+        schedule.trigger = TriggerDefinition(TriggerType.ONCE, {"run_at": 1})
+    reader = AsyncMock(return_value=schedule)
+
+    async def check(task):
+        await verify_scheduled_scope(task, read_schedule=reader)
+
+    authority = DispatchAuthority()
+    authority.register("scheduled", check)
+    admitted = BackgroundTask.new(build_background_spec_from_schedule(context))
+    grant = await authority.admit(admitted)
+    task = BackgroundTask.new(BackgroundTaskSpec.from_dict(admitted.spec.to_dict()))
+    authority.bind(task, grant=grant)
+    await task.spec.verify_access()
+    if change in {"deleted", "once"}:
+        reader.return_value = None
+    elif change == "paused":
+        schedule.enabled = False
+    elif change == "edited":
+        schedule.target_payload["prompt"] = "New instruction"
+    elif change == "revision":
+        schedule.revision += 1
+    elif change == "tampered":
+        task.spec.selected_tools = ["web_search"]
+    else:
+        task.spec.trigger.payload.clear()
+    if change == "once":
+        await task.spec.verify_access()
+        reader.assert_not_awaited()
+    else:
+        with pytest.raises(PermissionError):
+            await task.spec.verify_access()

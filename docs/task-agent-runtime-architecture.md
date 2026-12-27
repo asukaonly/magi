@@ -2232,6 +2232,12 @@ one interval if sooner. This prevents a late periodic check from starting
 fresh work on wake. One-off requests, reminders and incremental maintenance
 retain their catch-up semantics.
 
+Recurring runs retain the schedule revision and cadence. Admission and
+dispatch compare the stored request against the enabled instruction read
+from the scheduler. Removing, editing or pausing it revokes queued work.
+One-off schedules are consumed after enqueue and keep their admitted scope.
+Neither type can be restarted from the generic background retry action.
+
 For a scheduled agent run the background store also coalesces ticks while
 a previous task for that owner, session and schedule is pending, running,
 waiting for input or cancelling. The check and admission share the same

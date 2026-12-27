@@ -73,6 +73,7 @@ class AgentRuntimeModule(LifecycleModule):
             name="runtime_agent_core",
             dependencies=(
                 "runtime_source_hub",
+                "runtime_scheduler",
                 "runtime_command_queue",
                 "runtime_context",
                 "runtime_personality",
@@ -174,6 +175,7 @@ class AgentRuntimeModule(LifecycleModule):
             runtime_trace_store=deps.runtime_trace_store,
             chat_task_budget_store=deps.chat_store,
             run_plan_store=resolve_control_session_store(),
+            read_schedule=require_initialized(self._context.scheduler.scheduler_service, "scheduler").get_schedule,
             settings=bg_settings,
             permission_gateway_provider=get_permission_gateway,
         )

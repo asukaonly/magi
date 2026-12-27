@@ -9,6 +9,7 @@ plumbing here means the lifecycle module stays a thin assembly site.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Callable
 
 from magi.config.models import BackgroundTasksSettings, LLMScenario
@@ -21,7 +22,7 @@ from ..agent.background import (
     build_background_run_fn,
 )
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
-from ..agent.scheduled_agent_task import verify_scheduled_scope
+from ..agent.scheduled_agent_task import ScheduleReader, verify_scheduled_scope
 from ..tools import tool_registry
 
 
@@ -48,6 +49,7 @@ def build_background_task_wiring(
     runtime_trace_store: Any,
     chat_task_budget_store: Any,
     run_plan_store: Any,
+    read_schedule: ScheduleReader,
     settings: BackgroundTasksSettings,
     permission_gateway_provider: Callable[[], Any] | None = None,
 ) -> BackgroundTaskWiring:
@@ -79,7 +81,7 @@ def build_background_task_wiring(
         run_fn=run_fn,
         settings=settings,
     )
-    manager.register_trigger_guard("scheduled", verify_scheduled_scope)
+    manager.register_trigger_guard("scheduled", partial(verify_scheduled_scope, read_schedule=read_schedule))
     launch_service = BackgroundLaunchService(manager=manager)
     retention_schedule = BackgroundTaskRetentionScheduleContrib(
         store=store,

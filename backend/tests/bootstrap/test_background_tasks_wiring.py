@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 from magi.config.models import BackgroundTasksSettings
 import pytest
 
@@ -46,6 +48,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
 
     monkeypatch.setattr(bootstrap, "build_background_run_fn", lambda **_: run)
     wiring = build_background_task_wiring(
+        read_schedule=AsyncMock(return_value=None),
         store_db_path=str(runtime_paths_with_schema.background_tasks_db_path),
         llm_adapter=None,
         llm_pool=None,
@@ -145,7 +148,13 @@ async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_p
             return BackgroundTaskRunResult(summary="late")
 
     monkeypatch.setattr(bootstrap, "build_background_run_fn", lambda **_: run)
+    schedules = {}
+
+    async def read_schedule(key):
+        return schedules.get(key)
+
     wiring = build_background_task_wiring(
+        read_schedule=read_schedule,
         store_db_path=str(runtime_paths_with_schema.background_tasks_db_path),
         llm_adapter=None, llm_pool=None, skill_runner=None, runtime_trace_store=None,
         chat_task_budget_store=None, run_plan_store=ControlSessionStore(),
@@ -156,12 +165,13 @@ async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_p
         agent = ScheduledTargetType.USER_AGENT_TASK
 
         def schedule(key, **limits):
+            schedules[key] = ScheduleDefinition(
+                schedule_id=key, target_type=agent, target_key=key,
+                trigger=TriggerDefinition(TriggerType.INTERVAL, {"seconds": 60}),
+                target_payload={"prompt": key, **limits},
+            )
             return build_background_spec_from_schedule(ScheduledExecutionContext(
-                schedule=ScheduleDefinition(
-                    schedule_id=key, target_type=agent, target_key=key,
-                    trigger=TriggerDefinition(TriggerType.INTERVAL, {"seconds": 60}),
-                    target_payload={"prompt": key, **limits},
-                ),
+                schedule=schedules[key],
                 target_state=ScheduledTargetState(agent, key),
                 runtime_dir=runtime_paths_with_schema.background_tasks_db_path.parent,
                 triggered_at=1.0,
