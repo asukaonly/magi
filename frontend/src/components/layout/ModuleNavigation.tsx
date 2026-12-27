@@ -1,7 +1,8 @@
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
-import { ModuleTabs, moduleLinkClass } from './TitleBarElements';
+import { memoryTabs } from './memoryTabs';
+import { ModuleCount, ModuleTabs, moduleLinkClass } from './TitleBarElements';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { useChatShellStore } from '@/stores/chat-shell';
@@ -15,12 +16,9 @@ interface Destination {
 }
 
 const memoryLinks: Destination[] = [
-  { label: 'memory.nav.overview', path: '/memory/overview', related: ['/memory'] },
-  { label: 'memory.nav.portrait', path: '/memory/portrait' },
-  { label: 'memory.nav.pending', path: '/memory/pending' },
-  { label: 'memory.nav.memories', path: '/memory/stories' },
-  { label: 'memory.nav.recall', path: '/memory/recall' },
-  { label: 'memory.nav.sources', path: '/memory/sources' },
+  ...memoryTabs.map(({ id, label }) => ({
+    label, path: `/memory/${id}`, related: id === 'overview' ? ['/memory'] : undefined,
+  })),
   { label: 'memory.nav.governance', path: '/memory/governance', operator: true, related: ['/memory/events', '/memory/knowledge', '/memory/skills'] },
 ];
 
@@ -65,7 +63,7 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
             aria-current={active ? 'page' : undefined} aria-label={t(link.label)}
             className={moduleLinkClass(active)}>
             {t(link.label)}
-            {count > 0 && <span className="text-xs tabular-nums text-primary">{Math.min(count, 99)}</span>}
+            <ModuleCount count={count} />
           </Link>
         );
       })}

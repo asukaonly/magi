@@ -17,6 +17,10 @@ export function moduleLinkClass(active: boolean) {
     titleBarSelectionClass(active));
 }
 
+export function ModuleCount({ count }: { count: number }) {
+  return count > 0 ? <span className="text-xs tabular-nums text-primary">{Math.min(count, 99)}</span> : null;
+}
+
 export function ModuleTabs({ label, children }: { label: string; children: ReactNode }) {
   return (
     <nav aria-label={label} className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto px-1">

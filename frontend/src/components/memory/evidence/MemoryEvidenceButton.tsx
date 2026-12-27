@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { experiencePath } from '@/components/timeline/experiences/navigation';
-import { Info, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type L1Event, memoryApi } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { APP_EVENTS } from '@/constants/events';
+import { EvidenceTrigger } from './EvidenceTrigger';
 import { MemoryEvidenceRecords } from './MemoryEvidenceRecords';
 import { memoryEvidenceIds, type MemoryEvidenceTarget } from '@/domain/memory/evidence';
 
@@ -37,19 +38,8 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, onOpen, lab
     {target.eventIds?.length ? <MemoryEvidenceButton target={{ title: target.title, eventIds: target.eventIds }} onChanged={onChanged} onOpen={onOpen} label={t('timeline.find.original')} /> : null}
   </div>;
   return <>
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      aria-label={compact ? actionLabel : undefined}
-      title={compact ? actionLabel : undefined}
-      className={compact
-        ? 'ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md p-0 text-[hsl(var(--memory-muted)/0.75)] opacity-0 transition-opacity hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
-        : 'h-7 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'}
-      onClick={event => onOpen ? onOpen(target, event.currentTarget) : setOpen(true)}
-    >
-      {compact ? <Info className="h-3.5 w-3.5" aria-hidden="true" /> : actionLabel}
-    </Button>
+    <EvidenceTrigger label={actionLabel} compact={compact}
+      onClick={event => onOpen ? onOpen(target, event.currentTarget) : setOpen(true)} />
     {open ? <MemoryEvidenceDetail target={target} onChanged={onChanged} onCorrect={onCorrect} onClose={() => setOpen(false)} /> : null}
   </>;
 }

@@ -1,4 +1,5 @@
-import type { ReactNode, Ref } from 'react';
+import { MemoryPageSurface, type MemoryPageSurfaceProps } from '@/components/memory/MemoryPageSurface';
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 export { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
@@ -7,20 +8,14 @@ export {
   MEMORY_PRIMARY_ACTION_CLASS,
 } from '@/components/memory/memoryActionStyles';
 
-interface MemoryPageFrameProps {
+interface MemoryPageFrameProps extends MemoryPageSurfaceProps {
   title: string;
   description: string;
   filters?: ReactNode;
   actions?: ReactNode;
   headerMeta?: ReactNode;
-  subToolbar?: ReactNode;
-  toolbarClassName?: string;
-  children: ReactNode;
-  className?: string;
   contentClassName?: string;
   hideHeader?: boolean;
-  scrollable?: boolean;
-  viewportRef?: Ref<HTMLDivElement>;
 }
 
 export const MemoryPageFrame = ({
@@ -29,73 +24,43 @@ export const MemoryPageFrame = ({
   filters,
   actions,
   headerMeta,
-  subToolbar,
-  toolbarClassName,
-  children,
-  className,
   contentClassName,
   hideHeader = false,
-  scrollable = true,
-  viewportRef,
+  children,
+  ...surface
 }: MemoryPageFrameProps) => (
-  <div
-    ref={viewportRef}
-    data-testid="memory-theme-root"
-    className={cn(
-      'memory-theme-surface flex h-full w-full flex-col',
-      scrollable ? 'overflow-y-auto' : 'overflow-hidden',
-    )}
-  >
-    {subToolbar ? (
-      <div
-        data-testid="memory-sub-toolbar"
-        className="sticky top-0 z-10 shrink-0 bg-[hsl(var(--memory-background)/0.92)] backdrop-blur-xs after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-[hsl(var(--memory-divider)/0.55)]"
+  <MemoryPageSurface {...surface}>
+    {!hideHeader ? (
+      <section
+        data-testid="memory-page-header"
+        className="border-b border-[hsl(var(--memory-divider)/0.8)] px-2 pb-4 pt-2"
       >
-        <div className={cn('mx-auto flex min-h-10 w-full max-w-[960px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-1', toolbarClassName)}>
-          {subToolbar}
-        </div>
-      </div>
-    ) : null}
-    <div
-      data-testid="memory-page-container"
-      className={cn(
-        'mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-4 px-4 py-4',
-        !scrollable && 'min-h-0',
-        className,
-      )}
-    >
-      {!hideHeader ? (
-        <section
-          data-testid="memory-page-header"
-          className="border-b border-[hsl(var(--memory-divider)/0.8)] px-2 pb-4 pt-2"
-        >
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0 space-y-1">
-              <h1 className="text-[1.35rem] font-semibold tracking-[-0.02em] text-[hsl(var(--memory-title))]">{title}</h1>
-              <p className="max-w-3xl text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p>
-            </div>
-            {actions || headerMeta ? (
-              <div className="flex flex-col gap-2 lg:min-w-fit lg:self-stretch lg:items-end lg:justify-between">
-                {actions ? <div className="flex flex-wrap items-center gap-2 lg:justify-end">{actions}</div> : null}
-                {headerMeta ? <div className="max-w-full">{headerMeta}</div> : null}
-              </div>
-            ) : null}
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-[1.35rem] font-semibold tracking-[-0.02em] text-[hsl(var(--memory-title))]">{title}</h1>
+            <p className="max-w-3xl text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p>
           </div>
-
-          {filters ? (
-            <div
-              data-testid="memory-page-filters"
-              className="mt-4"
-            >
-              {filters}
+          {actions || headerMeta ? (
+            <div className="flex flex-col gap-2 lg:min-w-fit lg:self-stretch lg:items-end lg:justify-between">
+              {actions ? <div className="flex flex-wrap items-center gap-2 lg:justify-end">{actions}</div> : null}
+              {headerMeta ? <div className="max-w-full">{headerMeta}</div> : null}
             </div>
           ) : null}
-        </section>
-      ) : null}
+        </div>
 
-      <div className={cn('pb-5', contentClassName)}>{children}</div>
-    </div>
-  </div>
+        {filters ? (
+          <div
+            data-testid="memory-page-filters"
+            className="mt-4"
+          >
+            {filters}
+          </div>
+        ) : null}
+      </section>
+    ) : null}
+
+    <div className={cn('pb-5', contentClassName)}>{children}</div>
+  </MemoryPageSurface>
 );
 
 export const memoryToolbarItemClass = (selected: boolean) => cn(

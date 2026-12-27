@@ -1,3 +1,4 @@
+import { PortraitHeading } from '@/components/memory/portrait/PortraitLayout';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -220,14 +221,7 @@ export const MemoryPortraitPage = () => {
       <div className="space-y-8 px-1 pb-10 pt-3">
         {viewModel ? (
           <>
-            <header data-testid="portrait-hero">
-              <h1 className="font-editorial text-[1.75rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
-                {displayName || t('memory.portrait.hero.fallbackName')}
-              </h1>
-              {heroMeta ? (
-                <p className="mt-2 text-[13px] text-[hsl(var(--memory-muted))]">{heroMeta}</p>
-              ) : null}
-            </header>
+            <PortraitHeading name={displayName || t('memory.portrait.hero.fallbackName')} meta={heroMeta} />
             {reviewOnly && <OverviewPendingCallout count={review.items.length} />}
             <PortraitWorldMap
               groups={viewModel.worldGroups}
