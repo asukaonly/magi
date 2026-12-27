@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Iterable
 
-from magi.chat.terminal_outcomes import assistant_delivery_state
+from magi.core.chat_read_models import assistant_delivery_state
 from magi.runtime_trace.run_events import AgentRunEvent, AgentRunEventType
 
 from .models import (

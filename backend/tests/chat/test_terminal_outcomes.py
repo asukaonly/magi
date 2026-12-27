@@ -2,7 +2,7 @@
 
 import pytest
 
-from magi.chat.terminal_outcomes import (
+from magi_plugin_sdk.storage_models.chat_terminal import (
     model_context_terminal_outcome,
 )
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from magi.agent.response_rhythm import strip_segmentation_sentinel
 from magi.agent.task_agents.common import AgentRunExecutionResult, ExecutionResult
-from magi.chat.terminal_outcomes import assistant_delivery_state
+from magi.core.chat_read_models import assistant_delivery_state
 from magi.i18n import catalog_reply_locale, get_current_language, t
 
 _NOTICE_KEYS = {

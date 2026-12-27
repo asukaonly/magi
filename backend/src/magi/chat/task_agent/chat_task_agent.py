@@ -24,7 +24,7 @@ from magi.chat.contracts import (
 )
 from magi.chat.stickers import ChatStickerLibrary
 from magi.chat.rhythm_completion import complete_visible_rhythm_segments
-from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
+from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
