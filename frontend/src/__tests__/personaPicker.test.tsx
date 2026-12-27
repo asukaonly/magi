@@ -4,8 +4,8 @@ import { PersonaPicker } from '@/components/onboarding/persona-preview/PersonaPi
 import i18n from '@/i18n';
 
 it.each([
-  ['zh-CN', 'xiaoman', '小满', 'qihao', '七号', '小澄示例中的人格'],
-  ['en', 'xiaoman', 'May', 'qihao', 'Seven', 'From Cheng’s sample'],
+  ['zh-CN', 'xiaoman', '小满', 'qihao', '七号', '示例空间中的人格'],
+  ['en', 'xiaoman', 'May', 'qihao', 'Seven', 'From the sample'],
 ])('marks only the built-in sample persona without changing selection in %s', async (
   language, defaultSlug, defaultName, sampleSlug, sampleName, hint,
 ) => {

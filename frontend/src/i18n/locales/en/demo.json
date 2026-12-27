@@ -1,5 +1,5 @@
 {
-  "sample": "Sample · 90 days with $t(demo:cast.user)",
+  "sample": "Sample",
   "back": "Welcome",
   "exit": "Leave sample",
   "exitTitle": "Leave the sample and return to welcome?",
@@ -7,13 +7,13 @@
   "retry": "Retry",
   "restart": "Reopen sample",
   "reset": "Start over",
-  "resetTitle": "Start $t(demo:cast.user)’s 90 days again?",
-  "resetDescription": "This clears your sample conversations and choices. $t(demo:cast.user)’s original records will stay.",
+  "resetTitle": "Start the sample again?",
+  "resetDescription": "This clears your sample conversations and choices. The original records stay in place.",
   "close": "Close",
   "previous": "Go back",
   "opening": {
-    "title": "The sky she missed",
-    "opening": "Opening $t(demo:cast.user)’s records on this device…",
+    "title": "Sample chat",
+    "opening": "Opening sample records on this device…",
     "closing": "Closing the sample…",
     "failed": "The sample couldn’t open. Try again or go straight to setup.",
     "closeFailed": "The sample hasn’t closed yet. Choose a destination to try again."
@@ -22,9 +22,12 @@
     "updated": "We couldn’t confirm that change. Check the refreshed sample before choosing again.",
     "unavailable": "The sample lost its connection. Reopening clears this visit’s conversations and choices."
   },
-  "nav": { "chat": "Chat", "timeline": "Timeline", "experiences": "Experiences", "memory": "Memory", "search": "Find records" },
-  "stories": "Other topics",
-  "temporary": "Fictional story in Chinese. Your sample conversations and choices clear when you leave.",
+  "nav": { "chat": "Chat", "timeline": "Timeline", "experiences": "Experiences", "memory": "Memory", "search": "Find memories" },
+  "stories": "Recent chats",
+  "companion": "Sample · 90 days together",
+  "more": "More actions",
+  "byTime": "By time",
+  "you": "You",
   "chat": {
     "scene": "December 19 · Hangzhou",
     "friday": "Friday, December 19 · 19:30 · Hangzhou",
@@ -50,16 +53,16 @@
   "origin": {
     "open": "Where did these records come from?",
     "sample": "This sample runs on your device with fictional records. It doesn’t read your apps or files.",
-    "song": "$t(demo:cast.user) didn’t need to write down the song",
+    "song": "No need to write down the song title",
     "trace": {
-      "browser": "The page title in her browsing history shows the train route she looked up before leaving.",
-      "photo": "Photos at Kyoto and Uji stations show when and where she took them.",
-      "music": "Between the photos, her music player logged the title of the song."
+      "browser": "Your browsing history shows the train route you looked up before leaving.",
+      "photo": "The photos show when you were at Kyoto and Uji stations.",
+      "music": "Between the photos, your music player logged the song title."
     },
     "all": "See all sources",
     "collapse": "Hide all sources",
     "connected": "Records from connected apps over 90 days",
-    "written": "$t(demo:cast.user)’s notes and conversations with $t(demo:cast.assistant)",
+    "written": "Your notes and conversations with $t(demo:cast.assistant)",
     "records_one": "{{count}} record",
     "records_other": "{{count}} records",
     "messages_one": "{{count}} message",
@@ -80,10 +83,10 @@
     "scheduled": "Planned for {{start}} · {{title}}"
   },
   "memory": {
-    "title": "Sample memories of $t(demo:cast.user)",
-    "about": "About $t(demo:cast.user)",
+    "title": "Memory",
+    "about": "About you",
     "pending": "For review",
-    "review": "$t(demo:cast.assistant) has a question for $t(demo:cast.user)",
+    "review": "$t(demo:cast.assistant) has a question for you",
     "recaps": "Recaps",
     "threads": "Past chats",
     "current": "Current",
@@ -100,8 +103,8 @@
   },
   "feedback": {
     "camp": {
-      "dismissed": "The guess was removed. All eight browsing records remain. We don’t know if $t(demo:cast.user) likes camping.",
-      "clarified": "Those searches were for Ahe. All eight browsing records remain. Camping hasn’t been added to $t(demo:cast.user)’s interests."
+      "dismissed": "The guess was removed. All eight browsing records remain. We don’t know if you like camping.",
+      "clarified": "Those searches were for Ahe. All eight browsing records remain. Camping hasn’t been added to your interests."
     },
     "pin": {
       "accepted": "The photo map now includes both commits through December 18.",

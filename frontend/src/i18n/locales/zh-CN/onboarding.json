@@ -74,18 +74,18 @@
   "welcome": {
     "brand": "Magi",
     "title": "让时间沉淀为上下文",
-    "trySample": "体验$t(demo:cast.user)的 90 天",
+    "trySample": "体验示例空间",
     "opening": "正在打开示例空间…",
-    "sampleHint": "虚构故事，在本机体验。无需配置模型，也不用授权。",
-    "afterSample": "示例空间已关闭，$t(demo:cast.user)的记录不会带过来。配置好后，可以先聊一句，或连接一个你常用的应用。",
+    "sampleHint": "用 90 天的示例记录试试 Magi。无需模型或授权。",
+    "afterSample": "示例记录不会带过来。配置好后，聊几句或连接一个常用的应用，就可以开始了。",
     "getStarted": "开始配置"
   },
   "sampleVisit": {
     "open": "查看示例",
     "resume": "返回配置",
     "resumeTitle": "退出示例，回到刚才的配置？",
-    "startTitle": "准备好开始配置了吗？",
-    "startDescription": "使用自己的 Magi 需要一个可用的对话模型。可以用服务商的 API 密钥，也可以连接已在本机运行的模型。退出后，这次示例里的问答和选择会清空。配置过程中仍可重新体验。",
+    "startTitle": "开始配置你的 Magi？",
+    "startDescription": "准备好服务商的 API 密钥，或连接本机运行的模型。退出后会清空这次的问答和选择，配置期间还可以重新体验。",
     "stay": "继续体验"
   },
   "location": {
@@ -288,7 +288,7 @@
     "continuationHint": "已经聊了几轮。喜欢{{name}}的话，可以进入下一步；也可以继续问。",
     "starterPromptsLabel": "试试开场问题",
     "createCustom": "自定义人格",
-    "sampleCompanion": "$t(demo:cast.user)示例中的人格",
+    "sampleCompanion": "示例空间中的人格",
     "backToPicker": "返回人格列表",
     "chatAction": "和我聊聊",
     "profileAction": "看看简介",
