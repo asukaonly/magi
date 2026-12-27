@@ -13,7 +13,7 @@ export function ExperienceHero({item, photos}: {item: ExperienceDetail; photos: 
   const progress = item.status === 'hidden' ? 'hidden' : item.progress;
   const presentation = {
     className: experienceHeaderCoverClass,
-    style: image?.side ? { objectFit: 'contain' as const } : { objectPosition: image?.position },
+    style: image?.side ? { objectFit: 'contain' as const } : { objectPosition: image?.objectPosition },
     onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => image?.measure(event.currentTarget),
   };
   const cover = image && (image.photo

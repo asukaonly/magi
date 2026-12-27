@@ -7,8 +7,11 @@ import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { centerLocalStorage, centerStorageKey } from '@/runtime/center-storage';
 import { getRuntimeConfig } from '@/runtime/config';
 
-export const coverPositions = ['top', 'center', 'bottom', 'side'] as const;
+export const coverPositions = ['top', 'upper', 'center', 'lower', 'bottom', 'side'] as const;
 type CoverPosition = typeof coverPositions[number];
+const objectPositions: Record<CoverPosition, string> = {
+  top: 'top', upper: '50% 35%', center: 'center', lower: '50% 65%', bottom: 'bottom', side: 'center',
+};
 
 // These are presentation choices for this device. A saved key is never used as an image URL.
 const settings = z.object({
@@ -135,7 +138,7 @@ export function useExperiencePhotos() {
       ...current, frames: [...(current.frames ?? []).filter(f => f.experience !== experience),
         { experience, asset, position: next }],
     }));
-    return { asset, photo, side, wide, position, measure, frame };
+    return { asset, photo, side, wide, position, objectPosition: objectPositions[position], measure, frame };
   };
   return { sources, permissions, permit, selection, select, cover, forget, failed, fail, retry };
 }

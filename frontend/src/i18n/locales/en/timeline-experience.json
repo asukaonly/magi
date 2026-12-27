@@ -27,7 +27,9 @@
     "framing": "Cover framing",
     "position": {
       "top": "Top",
+      "upper": "Upper",
       "center": "Center",
+      "lower": "Lower",
       "bottom": "Bottom",
       "side": "Side"
     },

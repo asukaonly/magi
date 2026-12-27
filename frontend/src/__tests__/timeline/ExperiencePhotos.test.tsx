@@ -139,6 +139,8 @@ it('frames a distinct member above the title and clears the entire header image 
   const controls = within(await screen.findByRole('radiogroup',{name:'Cover framing'}));
   await userEvent.click(controls.getByRole('radio',{name:'Side'}));
   expect(header.firstElementChild).toHaveAttribute('data-cover-layout','side');
+  await userEvent.click(controls.getByRole('radio',{name:'Lower'}));
+  expect(image).toHaveStyle({objectPosition:'50% 65%'});
   await userEvent.click(controls.getByRole('radio',{name:'Bottom'}));
   await userEvent.keyboard('{Escape}');
   expect(image).toHaveStyle({objectPosition:'bottom'});

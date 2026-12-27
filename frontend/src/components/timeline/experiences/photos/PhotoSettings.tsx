@@ -55,7 +55,7 @@ function CoverFraming({ item, photos }: SettingsProps) {
     </div>
     <TimelineImage asset={cover.asset} size={1280} fail={photos.fail} onLoad={event => cover.measure(event.currentTarget)}
       className={cover.side ? 'ml-auto aspect-4/3 w-[34%] rounded-lg object-contain' : 'aspect-[3.75] w-full rounded-lg object-cover'}
-      style={{ objectPosition: cover.side ? 'center' : cover.position }}/>
+      style={{ objectPosition: cover.objectPosition }}/>
   </div>;
 }
 

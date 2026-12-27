@@ -254,7 +254,7 @@ experiences and drafts open at `/timeline/experiences/:id` and
   mode it skips photos already visible in the first chapter. Without a distinct
   photo, the reader starts with the title. Portraits, very wide photos and
   small images appear uncropped alongside the title. For landscape photos,
-  use Photo settings to choose the top, center, bottom or side view. This is
+  use Photo settings to choose one of five vertical crop positions or a side view. This is
   a device-local choice for that experience and image. It never grants access,
   edits a record or adds evidence. The list keeps a small thumbnail.
   Three or more sections have a linked contents row. A chapter shows up to two photos before expansion.

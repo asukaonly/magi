@@ -26,9 +26,11 @@
     "cover": "封面",
     "framing": "封面构图",
     "position": {
-      "top": "靠上",
+      "top": "顶部",
+      "upper": "偏上",
       "center": "居中",
-      "bottom": "靠下",
+      "lower": "偏下",
+      "bottom": "底部",
       "side": "侧图"
     },
     "uploaded": "已上传的封面",

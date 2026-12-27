@@ -40,7 +40,7 @@ export function ExperienceHeader({ title, cover, meta, children, side }: Heading
   return (
     <header className={cn('@container flex gap-4 sm:gap-5', side ? 'items-start sm:items-center' : 'flex-col')}
       data-testid="experience-cover-hero">
-      {cover && <div data-cover-layout={side ? 'side' : 'banner'} className={cn('shrink-0 rounded-[10px]',
+      {cover && <div data-cover-layout={side ? 'side' : 'banner'} className={cn('relative shrink-0 rounded-[10px] [&>*]:absolute [&>*]:inset-0',
         side ? 'order-last aspect-4/3 w-[176px] max-w-[34%]' : 'h-[clamp(132px,29cqw,196px)] w-full')}>
         {cover}
       </div>}
