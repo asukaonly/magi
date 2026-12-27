@@ -1,9 +1,10 @@
+import { PhotoViewer, photoPreviewClass } from '@/components/media/PhotoViewer';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  ExperiencePhotoGroup, ExperiencePhotoViewer, experienceHeaderCoverClass, experienceListCoverClass,
-  experiencePhotoClass, experiencePreviewClass,
+  ExperiencePhotoGroup, experienceHeaderCoverClass, experienceListCoverClass,
+  experiencePhotoClass,
 } from '@/components/timeline/experiences/reading';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
@@ -97,13 +98,13 @@ function Preview({ id, src, record, grid, visit, framing, onError }: PreviewProp
     </Button>
   );
   return (
-    <ExperiencePhotoViewer trigger={trigger} title={t('photos.title')} description={t('photos.note')}
+    <PhotoViewer trigger={trigger} title={t('photos.title')} description={t('photos.note')}
       meta={record ? <Caption record={record} /> : <ChapterCaption id={id} visit={visit} />}
       actions={visit && <DialogClose asChild>
         <Button variant="ghost" size="sm" onClick={() => visit.openEvidence([id])}>{t('photos.original')}</Button>
       </DialogClose>}>
-      <img src={src} alt={alt} className={experiencePreviewClass} />
-    </ExperiencePhotoViewer>
+      <img src={src} alt={alt} className={photoPreviewClass} />
+    </PhotoViewer>
   );
 }
 

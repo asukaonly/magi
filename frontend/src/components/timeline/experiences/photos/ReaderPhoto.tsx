@@ -1,3 +1,4 @@
+import { PhotoViewer, photoPreviewClass } from '@/components/media/PhotoViewer';
 import { useState } from 'react';
 import { TimelineImage, type ImagePresentation } from '@/components/media/TimelineImage';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { OriginalDayLink } from '../Common';
 import {
-  ExperiencePhotoViewer, ExperiencePhotoGroup, experiencePreviewClass, experiencePhotoClass,
+  ExperiencePhotoGroup, experiencePhotoClass,
 } from '../reading';
 import { photoKey, type ExperiencePhotos } from './useExperiencePhotos';
 
@@ -21,7 +22,7 @@ export function PhotoButton({ item, photo, fail, cover }: {
   const { t, i18n } = useTranslation('app');
   const date = photoDate(photo, i18n.language);
   const label = t('timeline.readExperience.photos.enlarge', { date });
-  return <ExperiencePhotoViewer title={date} meta={photo.location} actions={
+  return <PhotoViewer title={date} meta={photo.location} actions={
     <div className="flex items-center gap-4">
       <MemoryEvidenceButton compact label={t('timeline.find.original')} target={{title:date, eventIds:[photo.event_id]}}/>
       <OriginalDayLink item={item} record={photo}/>
@@ -33,8 +34,8 @@ export function PhotoButton({ item, photo, fail, cover }: {
         className={experiencePhotoClass} {...cover}/>
     </Button>
   }>
-    <TimelineImage asset={photo.asset_ref} className={experiencePreviewClass} alt={label} fail={fail}/>
-  </ExperiencePhotoViewer>;
+    <TimelineImage asset={photo.asset_ref} className={photoPreviewClass} alt={label} fail={fail}/>
+  </PhotoViewer>;
 }
 
 export function ChapterPhotos({ item, selection, fail }: {
