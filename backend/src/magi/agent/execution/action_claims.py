@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from magi.core.memory_lookup_policy import declines_record_lookup
@@ -18,6 +19,27 @@ _DRAFT = re.compile(
     r"|^(?:please |can you |could you )*(?:write|draft|translate|explain|rewrite|how |quote|pretend)\b",
     re.I,
 )
+# A delivery verb can modify the requested copy ("a line I can send").
+# Keep an independent command to send that copy as a separate obligation.
+_MESSAGE_DRAFT = re.compile(
+    r"(?:^|[，,。；;：:！？!?\n])\s*"
+    r"(?:(?:请|先|只|帮我|给我|替我|麻烦你|能不能|你能|可以|我想|再|直接){0,5}"
+    r"(?:写(?!入|到)|拟|起草|润色|改写|草拟|(?:给我|来|要)一?[句段条封份版])"
+    r"[^，,。；;！？!?\n]{0,64}?(?:发给|发送|短信|微信|消息|邮件|话术|文案|通知|回复|话)"
+    r"|(?:please |can you |could you )*(?:draft|write|rewrite|compose|give me|suggest)\b"
+    r"[^,.;!?\n]{0,80}?\b(?:send|message|text|e-?mail|reply)\b)", re.I,
+)
+_DISPATCH = re.compile(
+    r"(?:再|并且?|然后|后|[好完]后?)\s*(?:帮我|请|直接|替我|再){0,3}(?=发给|发送)"
+    r"|\b(?:and|then)\s+(?=send\b)", re.I,
+)
+_NOT_DISPATCH = re.compile(
+    r"^(?:再|然后)?(?:由我|我(?:自己|来)?|留给我)(?:再|自己|来|直接)*(?:发给|发送)"
+    r"|^(?:先|暂时)?(?:不要|别|不用|无需)(?:真的|直接)?发"
+    r"|^(?:能|可以|适合)(?:直接)?发给[^。！？]{1,32}的[那这]?(?:种|话)?$"
+    r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
+)
+_QUOTED_COPY = re.compile(r'["“「`][^"”」`\n]*["”」`]')
 _REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
         r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
@@ -25,7 +47,8 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
     ),
     "send": re.compile(
         r"(?:发给|发(?:一?[条个封])?(?:邮件|消息|微信|短信)|发送)"
-        r"|\bsend\b.{0,48}\b(?:email|message|text|mail)\b", re.I,
+        r"|\bsend\b.{0,48}\b(?:email|message|text|mail)\b"
+        r"|^(?:please |then |and )*send (?:it|this|that)\b", re.I,
     ),
     "file": re.compile(
         r"(?:读取|打开|查看|查一下|看一下|读一下).{0,100}(?:文件|附件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
@@ -70,7 +93,7 @@ _CONFIRMATIONS = {
         r"|(?:your |the )?(?:reminder|alarm|event) (?:is |has been )?(?:set|scheduled)",
     ),
     "send": _confirmation(
-        "邮件|消息|短信|微信", "(?:发送?|寄出)",
+        "邮件|消息|短信|微信", r"(?:发送?给[^，。！？\n]{1,36}?(?=了|啦)|发送?|发出(?:去)?|寄出)",
         r"sent|i(?:['’]ve| have| just)? sent|(?:your |the )?(?:message|email) (?:is |has been )?sent",
     ),
     "file": _confirmation(
@@ -148,9 +171,9 @@ _PATH = re.compile(
 )
 _ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
 _RECIPIENT = re.compile(
-    r"(?:发给|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|了(?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
+    r"(?:发送?给了?|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|了(?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
     r"|\bsend\s+([\w.-]+)\s+(?:an? |the )?(?:message|email|text|mail)\b"
-    r"|\b(?:message|email|text|mail|sent)\s+to\s+([\w.-]+)", re.I,
+    r"|\b(?:message|email|text|mail|sent|send (?:it|this|that))\s+to\s+([\w.-]+)", re.I,
 )
 _TASK_ID = re.compile(r"(?:任务|待办|\btask\b|\bto-?do\b)\s*(?:ID\s*[:：=]?\s*|#)([a-zA-Z0-9_-]+)", re.I)
 _NEGATIVE = re.compile(
@@ -167,7 +190,7 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
         values = [m["path"] or m[0] for m in _PATH.finditer(_ADDRESS.sub("", text))]
     elif kind == "send":
         values = _ADDRESS.findall(text) or [
-            next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(text)
+            next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(_QUOTED_COPY.sub(" ", text))
         ]
         values = [s.rstrip(".") for s in values if s.lower() not in {"me", "a", "an", "the", "我", "她", "他", "他们"}]
     elif kind == "task":
@@ -177,13 +200,34 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
+def _action_clauses(text: str) -> Iterator[str]:
+    """Preserve commands outside the message, including a later explicit send."""
+    if not _MESSAGE_DRAFT.search(text):
+        if not _draft(text):
+            yield from re.split(r"[\n。；;!?！？]|(?<!\.)\.\s+|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then ))", text)
+        return
+    # Keep offsets into the original request so a quoted payload on a real
+    # send still has to match the receipt, even when it contains punctuation.
+    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), text)
+    for match in re.finditer(r"(?:[^，,。；;!?！？\n.]|\.(?!\s|$))+", masked):
+        start = match.start()
+        if _MESSAGE_DRAFT.search(match[0]):
+            dispatch = _DISPATCH.search(match[0])
+            if dispatch is None:
+                continue
+            start += dispatch.end()
+        elif _NOT_DISPATCH.search(match[0].strip()) or not any(
+            pattern.search(match[0].strip()) for pattern in _REQUESTS.values()
+        ):
+            continue
+        yield text[start:match.end()]
+
+
 def _line_actions(text: str) -> tuple[ActionGoal, ...]:
     """Collect each direct obligation. The model need not first admit it acted."""
-    if _draft(text):
-        return ()
     goals: list[ActionGoal] = []
-    for clause in re.split(r"[\n。；;!?！？]|(?<!\.)\.\s+|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then ))", text):
-        clause = clause.strip()
+    for part in _action_clauses(text):
+        clause = part.strip()
         if not clause or _draft(clause) or re.match(r"^(?:不要|别|不用|无需|do not |don['’]t )", clause, re.I):
             continue
         verbs = sorted(
@@ -227,9 +271,17 @@ def requested_actions(text: str) -> tuple[ActionGoal, ...]:
 
 def requires_claim_review(text: str) -> bool:
     """Hold replies that need an evidence check before displaying any tokens."""
-    return bool(requested_actions(text)) or any(
+    return bool(requested_actions(text) or _MESSAGE_DRAFT.search(text)) or any(
         not _draft(line) and (declines_record_lookup(line) or _PLAN_SCOPE.search(line)) for line in text.splitlines()
     )
+
+
+def claims_draft_delivery(text: str, reply: str) -> bool:
+    """Check an unsolicited delivery claim outside the proposed wording."""
+    if not _MESSAGE_DRAFT.search(text):
+        return False
+    outside_copy = _QUOTED_COPY.sub(" ", reply)
+    return bool(_CONFIRMATIONS["send"].search(outside_copy) or _PROMISES["send"].search(outside_copy))
 
 
 def disclaims_action(goals: tuple[ActionGoal, ...], reply: str) -> bool:

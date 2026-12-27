@@ -1210,6 +1210,12 @@ including compound requests. Questions, explanations and refusals can still be
 delivered. This does not establish the meaning of arbitrary prose or infer a
 recipient from a pronoun. These checks do not decide access or choose tools.
 
+Asking for wording the user can send creates no delivery obligation. The host
+still holds a message draft through completion to check for a delivery claim
+outside the proposed copy. A separate instruction to send it, or a claim that
+the assistant has sent it, requires matching current-run proof. Quoted wording
+does not establish a command to send or a delivery receipt.
+
 The same check withholds a standalone promise to inspect a file without a
 read receipt. On a record-lookup opt-out, an admission of uncertainty is
 valid, but a categorical denial of prior disclosure is unsupported. Empty

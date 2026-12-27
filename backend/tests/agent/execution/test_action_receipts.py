@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 
 from magi.agent.execution.action_binding import bind_actions
-from magi.agent.execution.action_claims import requested_actions
+from magi.agent.execution.action_claims import requested_actions, requires_claim_review
 from magi.agent.execution.action_receipts import receipt_gap
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
@@ -77,7 +77,7 @@ def test_accepts_confirmed_reminder():
 @pytest.mark.parametrize("ask,answer", [
     (ASK, "我这边没法帮你设提醒。"),
     (ASK, "想定在几点？"),
-    ("写一条短信提醒我爸", "已发送。"),
+    ("写一条短信提醒我爸", "爸，明天别忘了带伞。"),
     ("今天下雨了", "我看了半天，雨还没停。"),
     ("Translate “remind me tomorrow”", "Done."),
     ("Set an alarm", "I haven't set an alarm."),
@@ -151,8 +151,6 @@ EMPTY = _receipt("personal_task_query", effect="read_only", items=[], total=0)
     ("帮我把接机安排加进日历。", "加好了，后天两点接机。", [], "没拿到"),
 ])
 async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal, evidence, expected):
-    from magi.agent.execution.action_claims import requires_claim_review
-
     assert requires_claim_review(question)
     request = AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
                               system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
@@ -208,6 +206,74 @@ def _send(target):
     return _receipt("send_message", args={"recipient": target, "delivery_id": "d", "channel_id": "c"},
                     recipient=target, receipt=dict(channel_id="c", magi_session_id="s", delivery_id="d",
                                                    delivered_at_ms=1, external_message_id="remote"))
+
+
+COPY_REQUEST = "好了，给我一句能发给客户的话吧，别把锅甩给研发。"
+
+
+@pytest.mark.parametrize("request_text,proposal", [
+    (COPY_REQUEST, "本周五赶不上，最快下周三交付。"),
+    ("行，给我写一句能发给客户的话。", "可以改到周三吗？"),
+    ("给我一段可以直接发给老板的微信。", "我今晚把版本交给你。"),
+    ("帮我拟一封发给小王的邮件", "可以这样写：“你好，已发送附件。”"),
+    ("先写条消息，再由我发给小王。", "周五能见一面吗？"),
+    ("给我一句发给客户的话，不要真的发送。", "最早下周三可以交付。"),
+    ("给我一条短信，先不要发送。", "到了给我打电话。"),
+    ("写一个回复，内容是“收到，发给小王。”", "收到，发给小王。"),
+    ("给我一句话，能发给客户的。", "周三交付，可以吗？"),
+    ("Give me a message I can send Bob.", "We can deliver on Wednesday."),
+    ("Draft an email to Bob", 'Try this: "Hello, I sent the report yesterday."'),
+])
+def test_copy_for_the_user_to_send_has_no_delivery_obligation(request_text, proposal):
+    assert requested_actions(request_text) == ()
+    assert requires_claim_review(request_text)
+    assert receipt_gap(request_text, proposal, []) is None
+
+
+@pytest.mark.parametrize("request_text,proposal", [
+    (COPY_REQUEST, "我已经发给客户了。"),
+    (COPY_REQUEST, "发给客户了。"),
+    ("写一条短信提醒我爸", "已发送。"),
+    ("帮我起草一封邮件", "我会帮你发送。"),
+    ("Draft an email to Bob", "I sent it to Bob."),
+])
+def test_unverified_delivery_claim_requires_proof_even_for_a_draft(request_text, proposal):
+    assert requires_claim_review(request_text)
+    assert receipt_gap(request_text, proposal, []) == "unconfirmed"
+
+
+@pytest.mark.parametrize("request_text,target", [
+    ("好了，给我发给小王。", "小王"),
+    ("帮我写条消息并发给小王。", "小王"),
+    ("先写一封邮件，然后发给小王。", "小王"),
+    ("写个通知，发给小王。", "小王"),
+    ("拟一封邮件并发送给小王。", "小王"),
+    ("给我一句能发给客户的话，再帮我发给小王。", "小王"),
+    ("Draft an email and send it to Bob.", "Bob"),
+    ("Draft a message. Send it to Bob.", "Bob"),
+])
+def test_real_send_is_checked_independently_of_drafting(request_text, target):
+    assert [(g.kind, g.target) for g in requested_actions(request_text)] == [("send", target)]
+    assert receipt_gap(request_text, "Sent.", []) == "unconfirmed"
+    assert receipt_gap(request_text, "Sent.", [_send("Alice")]) == "unconfirmed"
+    assert receipt_gap(request_text, "Sent.", [_send(target)]) is None
+
+
+def test_drafting_does_not_discard_a_separate_reminder():
+    query = "给我一句能发给客户的话，明天提醒我开会。"
+    assert [g.kind for g in requested_actions(query)] == ["reminder"]
+    assert receipt_gap(query, "已设好提醒。", []) == "unconfirmed"
+
+
+def test_quoted_recipient_in_draft_content_cannot_replace_the_requested_target():
+    query = "写封邮件，再发给张三“办好，发给小王”。"
+    assert [goal.target for goal in requested_actions(query)] == ["张三"]
+    assert receipt_gap(query, "发给张三了。", [_send("小王")]) == "unconfirmed"
+
+
+def test_draft_delivery_claim_cannot_borrow_another_recipients_receipt():
+    assert receipt_gap(COPY_REQUEST, "已经把这句话发给了客户。", [_send("小王")]) == "unconfirmed"
+    assert receipt_gap(COPY_REQUEST, "已经把这句话发给了客户。", [_send("客户")]) is None
 
 
 @pytest.mark.parametrize("query,answer", [
