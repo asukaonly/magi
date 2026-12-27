@@ -1814,6 +1814,12 @@ clear barriers, post-turn invalidation and outbound content scrubbing remain
 in the same native database transaction. Production selection is controlled by
 `structured_storage.chat`.
 
+For both relational backends, each post-turn lease re-reads the accepted
+user-message feedback scope and source message ID in the claim transaction.
+The outbox holds references only. Resuming a frozen analysis after restart
+cannot promote a scoped reply to an ordinary learning input. No feedback
+transcript, second consent store or migration is needed.
+
 The shared read/cleanup workflows also run against native MySQL through
 `MysqlChatReadDatabase`. A bounded synchronous pool serves isolated read-service
 threads. Standalone reads use autocommit; page assembly holds an explicit

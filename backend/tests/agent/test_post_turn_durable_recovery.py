@@ -630,3 +630,20 @@ async def test_link_retry_preserves_settled_primary_effects_and_frozen_targets(r
     write.assert_awaited_with(user_id="user", session_id="session", links=[link])
     assert len(runtime.calls) == 1
     assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
+
+
+@pytest.mark.asyncio
+async def test_claim_reads_scopes_from_committed_user_messages_on_retry(runtime):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    ordinary = await accept_chat_outcome(store, suffix="prior")
+    local = await accept_chat_outcome(store, suffix="critic", feedback_scope="turn")
+    private = await accept_chat_outcome(store, suffix="private", feedback_scope="relationship")
+    ids = (ordinary, local, private)
+    first = await store.claim_post_turn_batch(ids)
+    assert {x.outcome_id: x.scope for x in first.reply_feedback} == {local: "turn", private: "relationship"}
+    assert all(x.message_id and not x.message_id.startswith("assistant") for x in first.reply_feedback)
+    await store.finish_post_turn_batch(first, error="Retry")
+    await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
+    second = await store.claim_post_turn_batch(ids)
+    assert second.reply_feedback == first.reply_feedback
+    await store.finish_post_turn_batch(second)

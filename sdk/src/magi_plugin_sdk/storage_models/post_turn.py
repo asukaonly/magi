@@ -5,6 +5,15 @@ from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
+class PostTurnReplyFeedback:
+    """Feedback metadata read from the accepted user message on every lease."""
+
+    outcome_id: str
+    message_id: str
+    scope: str
+
+
+@dataclass(frozen=True, slots=True)
 class PostTurnBatchLease:
     batch_id: str
     token: str
@@ -13,6 +22,7 @@ class PostTurnBatchLease:
     analysis: dict[str, Any] | None
     settled: frozenset[str]
     persona_id: str
+    reply_feedback: tuple[PostTurnReplyFeedback, ...]
 
 
 class PostTurnLeaseLost(RuntimeError):
