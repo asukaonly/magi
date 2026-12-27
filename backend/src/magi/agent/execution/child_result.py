@@ -6,12 +6,32 @@ import json
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from magi_plugin_sdk.tools import ToolResult
+from pydantic import PrivateAttr
+
+from .action_binding import ActionReceipt
 from .child_preset import ChildRunPreset
 
 if TYPE_CHECKING:
     from .function_calling.types import ExecutionOutcome
 
 MAX_CHILD_RESULT_RECORDS = 500
+
+
+class ForegroundDelivery(ToolResult):
+    """Only the in-process coordinator can attach private observations to a delivery."""
+
+    _reads: tuple[ActionReceipt, ...] = PrivateAttr(default=())
+
+    @classmethod
+    def completed(cls, data: dict[str, Any], reads: tuple[ActionReceipt, ...]) -> ForegroundDelivery:
+        result = cls(success=True, data=data)
+        result._reads = reads
+        return result
+
+    @property
+    def observed_reads(self) -> tuple[ActionReceipt, ...]:
+        return self._reads
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +184,7 @@ def _strings(value: Any) -> tuple[str, ...]:
 
 
 __all__ = [
+    "ForegroundDelivery",
     "ChildArtifact",
     "ChildEvidence",
     "ChildFinding",

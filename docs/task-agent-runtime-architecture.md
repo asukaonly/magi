@@ -1783,6 +1783,15 @@ and current versions and require review when they differ or the original
 assignment is unknown. Review affected work before reuse, preserving actual
 effects and unrelated results. No automatic relaunch or implied cancellation.
 
+A successful foreground group with only read-only capabilities may satisfy
+a named file read in its parent. The execution journal supplies private receipts
+for complete, displayed, versioned file ranges. The parent binds them to its
+own explicit workspace paths on that launch only. Child prose, JSON, status
+polls and background results cannot supply those receipts. No source text is
+copied by this handoff. Conflicting sibling revisions, a partial or cancelled
+group, a later instruction or a superseding write invalidate the corresponding
+proof. A delegated read cannot establish a write or confer access.
+
 A registry-wide user content clear reaches the coordinator through the
 registered agent tool. The clear drains live workers and discards both
 pending and published runs, including retained prompts and results, before

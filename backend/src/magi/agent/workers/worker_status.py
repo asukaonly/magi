@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any, Dict, Protocol, cast
 
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ..background.contracts import BackgroundTask, BackgroundTaskStatus
-from ..execution.child_preset import parse_child_preset
+from ..execution.child_preset import child_preset_policy, parse_child_preset
+from ..execution.child_result import ForegroundDelivery
+from ..execution.tool_metadata import ToolEffectClass
 from .worker_state import WorkerRunState
 
 if TYPE_CHECKING:
@@ -19,6 +21,20 @@ class _WorkerStatusHostProtocol(Protocol):
     _lock: asyncio.Lock
     _runs: Dict[str, WorkerRunState]
     _background_task_manager: BackgroundTaskManager | None
+
+
+def foreground_delivery(result: ToolResult, runs: list[WorkerRunState]) -> ToolResult:
+    """Hand off observed reads once, only for a successful, wholly read-only group."""
+    reads = tuple(read for run in runs for read in run.observed_reads)
+    for run in runs:
+        run.observed_reads = ()
+    if not result.success or not reads or any(
+        run.status != "completed" or run.ownership != "parent"
+        or child_preset_policy(run.preset).allowed_effects != {ToolEffectClass.READ_ONLY}
+        for run in runs
+    ):
+        return result
+    return ForegroundDelivery.completed(result.data, reads)
 
 
 class WorkerStatusMixin:
@@ -96,7 +112,8 @@ class WorkerStatusMixin:
             run_state.completed_at = run_state.updated_at
 
     def _build_run_result(self, run_state: WorkerRunState) -> ToolResult:
-        return _await_result(self._serialize_run_state(run_state))
+        data = self._serialize_run_state(run_state)
+        return foreground_delivery(_await_result(data), [run_state])
 
     def _serialize_run_state(self, run_state: WorkerRunState) -> Dict[str, Any]:
         return {

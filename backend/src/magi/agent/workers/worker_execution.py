@@ -157,6 +157,8 @@ class WorkerExecutionMixin:
                 validated_result=validated_result,
             )
             return
+        if outcome.succeeded and validated_result.result_status == "success":
+            run_state.observed_reads = outcome.observed_reads
         await self._handle_worker_completed(run_state, validated_result)
 
     async def _handle_reported_worker_failure(

@@ -39,6 +39,7 @@ class ToolCallResult:
     effect_metadata: ToolCapabilityMetadata | None = None
     effect_state: ToolEffectState | None = None
     action_receipts: tuple[ActionReceipt, ...] = ()
+    delegated_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
 
 
 DeliveryStatus = Literal["unknown", "completed", "partial", "uncertain", "none", "pending"]
@@ -63,6 +64,7 @@ class ExecutionOutcome:
     effects: EffectCounts = field(default_factory=EffectCounts)
     call_usage: TaskCallUsage | None = None
     streaming_held: bool = False
+    observed_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
 
     @property
     def resumable(self) -> bool:

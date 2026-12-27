@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 import json
 from typing import Any
 
 from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message
+from ....utils.path_utils import resolve_path_from_workspace
+from ..action_binding import ActionReceipt
+from ..action_claims import requested_actions
 from ..evidence import ToolExecutionEvidence
 
 
@@ -55,6 +59,25 @@ def with_instruction_coverage(
     return annotate(data)
 
 
+def requested_child_reads(
+    reads: tuple[ActionReceipt, ...], delivery: Any, user_input: str, workspace: str | None,
+) -> tuple[ActionReceipt, ...]:
+    """Bind child observations to exact parent targets, never to a basename alone."""
+    children = child_payloads(delivery)
+    if not children or any(child.get("requires_review") is not False for child in children):
+        return ()
+    targets = {
+        resolve_path_from_workspace(goal.target, workspace=workspace)
+        for goal in requested_actions(user_input) if goal.kind == "file" and goal.target
+    }
+    # Siblings have no observation order. Conflicting versions need a fresh read.
+    revisions: dict[str, set[str]] = {}
+    for read in reads:
+        if read.target in targets:
+            revisions.setdefault(read.target, set()).add(read.version)
+    return tuple(read for read in reads if len(revisions.get(read.target, ())) == 1)
+
+
 def missed_child_instructions(evidence: Sequence[ToolExecutionEvidence], version: int) -> str:
     """Refer to the parent's actual user messages without copying their content."""
     outstanding = [
@@ -71,9 +94,13 @@ def missed_child_instructions(evidence: Sequence[ToolExecutionEvidence], version
         "Do not repeat an effect or infer that a completed child followed a later instruction."
     )
 
-def append_child_review(
-    messages: list[dict[str, Any]], evidence: Sequence[ToolExecutionEvidence], version: int,
+
+def revise_child_evidence(
+    messages: list[dict[str, Any]], evidence: list[ToolExecutionEvidence], version: int,
 ) -> None:
-    """Record the coverage gap once with its triggering user update."""
+    """Retire delegated proofs and note missed instructions with the triggering update."""
     if notice := missed_child_instructions(evidence, version):
+        for index, item in enumerate(evidence):
+            if item.tool_name == "agent" and item.action_receipts:
+                evidence[index] = replace(item, action_receipts=())
         messages.append(build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, f"[Runtime child review]\n{notice}"))

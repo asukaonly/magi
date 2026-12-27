@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..action_receipts import action_coverage
+from ..action_receipts import action_coverage, observed_file_reads
 from ....core.logger import get_logger
 from ..context_fingerprint import (
     context_source_refs,
@@ -209,6 +209,8 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "partial"
         else:
             outcome.delivery_status = "none"
+        if outcome.succeeded and state.execution_preset.startswith("child_"):
+            outcome.observed_reads = observed_file_reads(state.tool_evidence)
         events = state.journal.events if state.journal else ()
         attempts = [event.payload for event in events if event.event_type is AgentRunEventType.MODEL_ATTEMPT]
         summary = {

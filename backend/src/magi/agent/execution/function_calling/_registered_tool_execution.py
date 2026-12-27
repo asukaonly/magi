@@ -13,6 +13,7 @@ from typing import Any
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..child_result import ForegroundDelivery
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 
@@ -62,6 +63,8 @@ class _RegisteredToolExecutor:
         result = self._to_tool_call_result(request, arguments, invocation_result)
         result.effect_state = receipt.state
         result.action_receipts = receipt.actions
+        if request.tool_name == "agent" and result.success and isinstance(invocation_result, ForegroundDelivery):
+            result.delegated_reads = invocation_result.observed_reads
         return result
 
     def _apply_worker_guardrails(
