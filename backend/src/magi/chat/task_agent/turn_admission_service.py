@@ -11,10 +11,9 @@ from magi.agent.task_agents.handlers.contracts import (
 )
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.core.incident_policy import reports_incident
-from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import asks_own_reply, asks_personal_fact, explicit_record_query
+from .record_lookup import asks_own_reply, asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
 
 
 class ChatTurnAdmissionService:
@@ -34,7 +33,7 @@ class ChatTurnAdmissionService:
         incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
             isinstance(payload, UserMessagePayload)
-            and (payload.recall_feedback is not None or payload.reply_feedback_scope or declines_record_lookup(payload.content))
+            and (payload.recall_feedback is not None or payload.reply_feedback_scope or refuses_read(payload))
         )
         if (
             isinstance(payload, UserMessagePayload)
@@ -65,7 +64,7 @@ class ChatTurnAdmissionService:
                 else:
                     required_memory_query = explicit_record_query(payload)
                     verify_personal_fact = required_memory_query is None and (
-                        asks_personal_fact(payload) or asks_own_reply(payload)
+                        asks_personal_fact(payload) or asks_own_reply(payload) or requires_prior_statement(payload)
                     )
         return _decision(
             "unified_agent_run",

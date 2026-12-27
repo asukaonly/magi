@@ -18,7 +18,7 @@ from magi.delivery.routing import build_delivery_plan
 from magi.memory.use_context import ChatReceipt, OWNER_PRIVATE, UseContext, bind_use
 
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .record_lookup import asks_personal_fact, explicit_record_query
+from .record_lookup import asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
 
 
 if TYPE_CHECKING:
@@ -95,8 +95,10 @@ async def turn_memory_use(
 
     source = payload.source if payload else None
     message = payload.content if payload else None
-    chat_only = restricts_to_chat(message or "")
+    if payload and refuses_read(payload):
+        return denied
     selection = payload.record_selection if payload else None
+    chat_only = restricts_to_chat(message or "") or bool(payload and not selection and requires_prior_statement(payload))
     if selection and (
         not payload or external or payload.source != "api" or plan != native or not payload.turn_id
         or payload.content != context.latest_user_message

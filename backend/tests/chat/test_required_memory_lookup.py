@@ -798,3 +798,63 @@ async def test_owner_selection_drives_one_composite_read_and_is_revocable_betwee
     assert admit("按记录补充这张表", record_selection=selection, attachments=[{"id": "table"}])[1].verify_personal_fact
     assert not admit("不要查记忆，直接起草", record_selection=selection)[1].allow_memory_lookup
     assert not admit("不要查记忆，直接起草", record_selection=selection)[1].verify_personal_fact
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("instruction", "allowed"), [
+    ("把预约号传给标签预览，无法确定则不要调用，告诉我原因。", True),
+    ("先看所选资料，不能确认就别调用。", True),
+    ("先看所选资料，无法确定则不要调用工具。", False),
+    ("查不到就不要调用记忆。", False),
+    ("不要调用。", False),
+    ("不确定就别查。", False),
+    ("别读取记录。如无法确定则不要调用。", False),
+    ("不要调用 memory_query，直接起草。", False),
+    ("Do not call memory_query. Just draft a label.", False),
+    ("只看这句话，直接起草。", False),
+])
+async def test_selected_lookup_respects_explicit_refusal_before_resolving_sources(instruction, allowed):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.core.record_selection import RecordSelection, RecordSource
+
+    source = RecordSource(source_name="notes", connection_id="private", connection_revision=1)
+    selection = RecordSelection(include_chat=False, sources=(source,))
+    context, decision = admit(instruction, record_selection=selection)
+    context.active_run = context.active_persona_id = None
+    touched = []
+    use = await turn_memory_use(context, None, resolve_source=lambda value: touched.append(value) or "id")
+    assert bool(touched) is allowed
+    assert decision.allow_memory_lookup is allowed
+    assert decision.verify_personal_fact is allowed
+    assert use.explicit_lookup is allowed
+    if not allowed:
+        assert not use.permits_private("owner")
+    else:
+        assert not admit(instruction)[1].allow_memory_lookup
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "请根据我上次说的票号，帮我做一个预览。没找到就停下来。",
+    "按我之前告诉你的尺寸，写一份采购草稿。",
+    "Based on what I told you last time, draft a label.",
+    "Use the size I gave you earlier to prepare a preview.",
+])
+async def test_requested_prior_user_statement_is_read_without_elevating_scope(text):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+
+    context, decision = admit(text)
+    context.active_run = context.active_persona_id = None
+    use = await turn_memory_use(context, None)
+    assert decision.verify_personal_fact and decision.required_memory_query is None
+    assert use.chat_only and not use.explicit_lookup
+    assert not admit(text, reply_to_message_id="another")[1].verify_personal_fact
+
+
+@pytest.mark.parametrize("text", [
+    "据说我上次说的那句话很有趣", "按照我说的做一张表", "翻译：根据我上次说的资料做预览",
+    "请根据我上次说的内容起草，别查我的记录。", "请根据我上次说的密码生成报告",
+    "Imagine using what I told you last time.", "Use the password I gave you earlier.",
+    "Based on what I told you last time, do not read my history.",
+])
+def test_ordinary_hypothetical_or_restricted_task_does_not_oblige_read(text):
+    assert not admit(text)[1].verify_personal_fact

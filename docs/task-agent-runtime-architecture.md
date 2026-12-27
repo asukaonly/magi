@@ -668,6 +668,14 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   one clarification, while unsupported answers remain unconfirmed. Explicit
   original reads and scoped counts keep their own presentation rules.
   Feedback on a previous answer keeps its bounded scope.
+- when the owner explicitly asks to use their earlier words as input for
+  another task, the first read can also verify that dependency. Without a
+  separately selected source, this operation is confined to native chat.
+  It continues the original task and cannot authorize a subsequent action.
+  A refusal takes effect before resolving source connections. A conditional
+  hold on a downstream call when a value is unconfirmed does not, by itself,
+  revoke an explicitly selected read. An explicit prohibition on lookup,
+  record access or tool use still takes precedence.
 - a short, standalone question with a personal historical anchor and a requested
   detail can set `verify_personal_fact`. This flag only requires a first
   evidence read. A question about plans the user already made can have a
