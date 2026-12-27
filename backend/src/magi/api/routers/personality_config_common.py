@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ...config.models import LLMSettings
 from ...identity.defaults import CANONICAL_LOCAL_USER
-from ...personality.reference_research.models import ReferenceIdentityVerification
+from ...personality.reference_research.models import ReferenceIdentity, ReferenceIdentityVerification
 from ..services.personality_reference_tools import (
     ToolReferenceFetchAdapter,
     ToolReferenceSearchAdapter,
@@ -280,6 +280,7 @@ async def ai_adjust_personality(
     *,
     scope: str = "auto",
     target: AdjustmentTarget | None = None,
+    public_reference: ReferenceIdentity | None = None,
     target_language: str = "English",
     intent: Optional[PersonaGenerationIntentModel] = None,
     llm_override: Optional[LLMSettings] = None,
@@ -291,6 +292,7 @@ async def ai_adjust_personality(
         instruction,
         scope=scope,
         target=target,
+        public_reference=public_reference,
         target_language=target_language,
         intent=intent,
         llm_override=llm_override,

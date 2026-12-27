@@ -11,6 +11,7 @@ from ...personality.reference_research import (
     PersonaExpressionLevel,
     PersonaFidelityLevel,
     PersonaResearchPreference,
+    ReferenceIdentity,
     ReferenceIdentityVerification,
 )
 
@@ -295,6 +296,14 @@ class PersonaAdjustmentRequest(BaseModel):
     target_language: str = Field(default="English")
     intent: Optional[PersonaGenerationIntentModel] = None
     llm_override: Optional[LLMSettings] = Field(None, description="Optional unsaved LLM configuration override")
+    public_reference: ReferenceIdentity | None = None
+
+    @model_validator(mode="after")
+    def validate_public_reference(self) -> "PersonaAdjustmentRequest":
+        if self.public_reference is not None:
+            if self.intent is not None or self.public_reference.source_kind != "public_person_reference":
+                raise ValueError("Only a saved public reference without a generation intent is accepted")
+        return self
 
 
 class PersonalityResponse(BaseModel):

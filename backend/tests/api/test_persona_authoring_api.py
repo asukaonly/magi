@@ -181,3 +181,17 @@ async def test_draft_adjustment_cannot_reintroduce_a_real_identity(
         adjusted = await client.post("/adjust", json=body)
         assert adjusted.status_code == 200
         assert adjusted.json()["data"]["bootstrap"]["opening_line"] == "Nice to see you."
+
+        saved = {"source_kind": "public_person_reference", "name": "Alex Example", "aliases": ["A. Example"]}
+        body["public_reference"] = saved
+        assert (await client.post("/adjust", json=body)).status_code == 422
+        del body["intent"]
+        body["public_reference"] = {**saved, "source_kind": "fictional_reference"}
+        assert (await client.post("/adjust", json=body)).status_code == 422
+        body["public_reference"] = saved
+        patch.return_value = {"bootstrap": {"opening_line": "I am A. Example."}}
+        response = await client.post("/adjust", json=body)
+        assert response.status_code == 409
+        assert response.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
+        patch.return_value = {"bootstrap": {"opening_line": "Hello again!"}}
+        assert (await client.post("/adjust", json=body)).status_code == 200

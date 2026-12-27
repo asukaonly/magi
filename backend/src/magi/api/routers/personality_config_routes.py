@@ -513,6 +513,7 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
                     request.instruction,
                     scope=request.scope,
                     target=request.target,
+                    public_reference=request.public_reference,
                     target_language=request.target_language,
                     intent=request.intent,
                     llm_override=_normalize_llm_override(request.llm_override),

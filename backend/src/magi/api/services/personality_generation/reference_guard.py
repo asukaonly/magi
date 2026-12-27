@@ -6,6 +6,7 @@ import re
 import unicodedata
 from typing import Any, Iterator, Optional
 
+from ....personality.reference_research import ReferenceIdentity
 from ...routers.personality_config_schemas import PersonaGenerationIntentModel
 
 
@@ -64,9 +65,22 @@ def reference_boundary_findings(
     """Identify direct self-claims and invented personal history before publication."""
     if not is_person_reference(intent) or intent is None or intent.reference is None:
         return []
+    return _person_findings(payload, [intent.reference.name, *intent.reference.aliases])
+
+
+def ensure_public_reference_boundaries(
+    payload: dict[str, Any], reference: ReferenceIdentity | None,
+) -> None:
+    """Recheck a linked draft after manual edits without reconstructing its generation intent."""
+    if reference is not None and reference.source_kind == "public_person_reference":
+        if _person_findings(payload, [reference.name, *reference.aliases]):
+            raise reference_check_failed()
+
+
+def _person_findings(payload: dict[str, Any], labels: list[str]) -> list[str]:
     names = [
         unicodedata.normalize("NFKC", name).casefold().strip().lstrip("@")
-        for name in [intent.reference.name, *intent.reference.aliases]
+        for name in labels
         if name.strip().lstrip("@")
     ]
     if not names:

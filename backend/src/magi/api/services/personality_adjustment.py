@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from ...config.models import LLMSettings
 from ...personality.authoring import IncompletePersonaError, require_persona_minimum
+from ...personality.reference_research import ReferenceIdentity
 from ...llm import create_llm_adapter
 from ...llm.draft import resolve_adapter_for_scenario
 from ..routers.personality_config_schemas import (
@@ -19,7 +20,11 @@ from ..routers.personality_config_schemas import (
 from .personality_generation.model_stages import _run_generation_stage
 from .personality_generation.normalization import _deep_merge_payload
 from .personality_generation.normalization_primitives import _clean_generated_text_tree
-from .personality_generation.reference_guard import ensure_reference_boundaries, is_person_reference
+from .personality_generation.reference_guard import (
+    ensure_public_reference_boundaries,
+    ensure_reference_boundaries,
+    is_person_reference,
+)
 
 
 class InvalidPersonaAdjustment(ValueError):
@@ -123,6 +128,7 @@ async def adjust_personality_config(
     *,
     scope: str = "auto",
     target: AdjustmentTarget | None = None,
+    public_reference: ReferenceIdentity | None = None,
     target_language: str = "English",
     intent: Optional[PersonaGenerationIntentModel] = None,
     llm_override: Optional[LLMSettings] = None,
@@ -132,7 +138,7 @@ async def adjust_personality_config(
     """Apply one user-requested adjustment while preserving unrelated fields."""
     fields = _reply_adjustment_fields(current_config, scope, target) if target else None
     instruction_prompt = PERSONA_ADJUSTMENT_SYSTEM_PROMPT
-    if is_person_reference(intent):
+    if is_person_reference(intent) or public_reference is not None:
         instruction_prompt += (
             "\nKeep the draft's separate identity. Never claim to be the referenced person, "
             "speak on their behalf or invent biographical details, even in examples."
@@ -193,6 +199,7 @@ Return only the smallest valid JSON patch that applies the adjustment."""
     if updated == current_config:
         raise InvalidPersonaAdjustment("No applicable changes were returned")
     ensure_reference_boundaries(updated.model_dump(), intent)
+    ensure_public_reference_boundaries(updated.model_dump(), public_reference)
     return updated
 
 
