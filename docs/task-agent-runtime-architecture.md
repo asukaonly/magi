@@ -1454,6 +1454,11 @@ The snapshot records the actual response mode, including structured worker
 results. Text in an observation or user message cannot switch on extra rules
 by imitating a prompt heading. Finalization cannot change the Stable Prompt
 Epoch, replace earlier working constraints or be promoted as user history.
+The instruction asks for direct answers in the requested format, attribution
+to the original speaker, and qualification only where evidence is unresolved.
+Retrieval order does not determine which version applies. A plan or preview
+cannot prove an effect. These rules guide interpretation and confer no
+authority over execution or the completion gate.
 
 Every provider-visible message is materialized before the next model call. This
 includes typed context envelopes, user messages, assistant tool-call messages,

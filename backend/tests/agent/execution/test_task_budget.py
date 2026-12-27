@@ -14,6 +14,7 @@ from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
     FunctionCallingOrchestrator,
 )
+from magi.agent.execution.function_calling.responses import build_final_response_messages
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.function_calling.types import ExecutionOutcome
 from magi.agent.execution.task_budget import (
@@ -384,7 +385,9 @@ async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
     assert final_request["json_mode"] is True
     messages = final_request["messages"]
     assert isinstance(messages, list)
-    assert "Do not call tools or output any tool markup" in messages[-1]["content"]
+    assert "tools" not in final_request
+    assert messages[-1:] == build_final_response_messages([])
+    assert any(m.get("content") == "Use a tool if needed." for m in messages[:-1])
     assert budget.llm_calls == 1
 
 
