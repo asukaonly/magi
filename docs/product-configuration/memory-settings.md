@@ -45,6 +45,10 @@ deleted through their owning manual-entry workflow after checking the linked eve
 missing owner identities disable that action. Chat-source forgetting removes the
 memory projection and explicitly retains the original chat message.
 
+Source detail resolves a manual record's owner from its governed event before
+showing the current entry for confirmation. Mismatched or missing owners
+disable deletion. The generic event endpoint must never delete a manual entry.
+
 Bulk source forgetting requires a selected connection when multiple accounts are available.
 Confirmation names the account and previews the distinct active and archived records in
 that scope. History-only sources offer an explicit all-accounts confirmation. The API

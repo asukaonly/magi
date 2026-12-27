@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { manualEntriesApi } from '@/api/modules/manualEntries';
 import { memoryApi } from '@/api/modules/memory';
 import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { profileApi } from '@/api/modules/profile';
@@ -27,10 +28,13 @@ vi.mock('@/hooks/useInstallableSources', () => ({
   useInstallableSources: () => ({ items: [], loading: false }),
 }));
 
+vi.mock('@/api/modules/manualEntries', () => ({ manualEntriesApi: { get: vi.fn(), remove: vi.fn() } }));
+
 vi.mock('@/api/modules/memory', () => ({
   memoryApi: {
     getDashboard: vi.fn(),
     getSourceRecords: vi.fn(),
+    getL1Events: vi.fn(),
     deleteL1Event: vi.fn(),
     forgetSource: vi.fn(),
     previewForgetSource: vi.fn(),
@@ -160,6 +164,44 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     });
     expect(screen.getByText('Visited rust docs')).toBeInTheDocument();
   });
+
+  it.each(['owned', 'missing', 'mismatched', 'deleted', 'cancel'] as const)(
+    'resolves manual record ownership before source deletion (%s)', async state => {
+      const record = { event_id: 'event-1', timestamp: 1760000100, source: 'manual_entry', content: 'Manual note' };
+      vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({ items: [record], next_cursor: null, partial: false } as never);
+      vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+        items: [{ ...record, source_item_id: state === 'missing' ? null : 'note-1' }],
+      } as never);
+      vi.mocked(manualEntriesApi.get).mockResolvedValue({
+        entry_id: 'note-1', l1_event_id: state === 'mismatched' ? 'another-event' : record.event_id,
+        deleted_at: state === 'deleted' ? 123 : null, body: 'Verified entry',
+      } as never);
+      vi.mocked(manualEntriesApi.remove).mockResolvedValue(undefined);
+      render(<MemoryRouter initialEntries={['/memory/sources/manual_entry']}>
+        <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
+      </MemoryRouter>);
+      await userEvent.click(await screen.findByLabelText('memory.sourcesPage.detail.forgetEventAria'));
+      expect(memoryApi.getL1Events).toHaveBeenCalledWith({ event_id: 'event-1', limit: 1 });
+      const confirm = screen.getByRole('button', { name: 'memory.governance.destructiveConfirm.confirmManualEntry' });
+      if (state === 'owned' || state === 'cancel') {
+        expect(await screen.findByText('Verified entry')).toBeInTheDocument();
+        expect(manualEntriesApi.remove).not.toHaveBeenCalled();
+        if (state === 'owned') {
+          await userEvent.click(confirm);
+          expect(manualEntriesApi.remove).toHaveBeenCalledWith('note-1');
+          await waitFor(() => expect(screen.queryByText('Manual note')).toBeNull());
+        } else {
+          await userEvent.click(screen.getByText('memory.sourcesPage.detail.forgetCancel'));
+          expect(screen.getByText('Manual note')).toBeInTheDocument();
+          expect(manualEntriesApi.remove).not.toHaveBeenCalled();
+        }
+      } else {
+        expect(await screen.findByText('memory.evidence.ownerUnavailable')).toBeInTheDocument();
+        expect(confirm).toBeDisabled();
+        expect(manualEntriesApi.remove).not.toHaveBeenCalled();
+      }
+      expect(memoryApi.deleteL1Event).not.toHaveBeenCalled();
+    });
 
   it('clears all stored records from a source via the more menu confirmation dialog', async () => {
     const user = userEvent.setup();

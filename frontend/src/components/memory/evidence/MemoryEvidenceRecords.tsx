@@ -9,6 +9,7 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import { traceSpeaker, traceTime } from '@/domain/memory/tracePresentation';
 import { memoryEvidenceIds } from '@/domain/memory/evidence';
+import { manualSourceOwner } from './manualSourceOwner';
 
 const PAGE_SIZE = 5;
 type EvidenceRow = { id: string; state: 'ready'; record: L1Event }
@@ -94,9 +95,9 @@ export function MemoryEvidenceRecords({ eventIds, original, onChanged }: Evidenc
     const current = ownRequest('owner');
     setPreparingId(record.event_id);
     try {
-      const entry = await manualEntriesApi.get(record.source_item_id);
+      const entry = await manualSourceOwner(record);
       if (!current()) return;
-      if (entry.l1_event_id !== record.event_id || entry.deleted_at !== null) {
+      if (!entry) {
         setOwnerUnavailableId(record.event_id);
         return;
       }

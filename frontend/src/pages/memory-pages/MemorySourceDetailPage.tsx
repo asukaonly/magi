@@ -44,6 +44,7 @@ import {
   type L1Event,
   type MemoryDashboard,
 } from '@/api/modules/memory';
+import { SourceForgetDialog } from './sources/SourceForgetDialog';
 import { useSourceHistory } from './sources/useSourceHistory';
 import { pluginsApi } from '@/api/modules/plugins';
 import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
@@ -77,7 +78,6 @@ import {
 import { SourceIcon, MemorySourcesLoading } from './sources/SourcePresentation';
 import {
   type SourceDetailTimeRange,
-  sourceEventPresentation,
   SourceRecentEvents,
 } from './sources/SourceRecentEvents';
 
@@ -457,7 +457,6 @@ export const MemorySourceDetailPage = () => {
   const [configSheetOpen, setConfigSheetOpen] = useState(() => searchParams.get('configure') === '1');
   const [togglingEnabled, setTogglingEnabled] = useState(false);
   const [eventToForget, setEventToForget] = useState<L1Event | null>(null);
-  const [forgettingEvent, setForgettingEvent] = useState(false);
   const [clearDialogScope, setClearDialogScope] = useState<string | null>(null);
   const [clearPreview, setClearPreview] = useState<ForgetSourcePreview | null>(null);
   const [clearPreviewFailed, setClearPreviewFailed] = useState(false);
@@ -473,7 +472,6 @@ export const MemorySourceDetailPage = () => {
     setTogglingEnabled(false);
     setBackfillDialogOpen(false);
     setEventToForget(null);
-    setForgettingEvent(false);
     setClearDialogScope(null);
     setClearingRecords(false);
     return () => { actionGenerationRef.current += 1; };
@@ -692,29 +690,6 @@ export const MemorySourceDetailPage = () => {
     setTimeRange('custom');
   };
 
-  const handleConfirmForgetEvent = async () => {
-    if (!eventToForget) return;
-    const targetId = eventToForget.event_id;
-    const generation = actionGenerationRef.current;
-    const isCurrent = () => actionGenerationRef.current === generation;
-    setForgettingEvent(true);
-    try {
-      await memoryApi.deleteL1Event(targetId);
-      if (!isCurrent()) return;
-      history.remove(targetId);
-      setEventToForget(null);
-      toast.success(t('memory.sourcesPage.feedback.forgetEventSuccess'));
-      await loadMetadata(undefined, true, isCurrent);
-    } catch (err) {
-      if (!isCurrent()) return;
-      toast.error(t('memory.sourcesPage.feedback.forgetEventFailed', {
-        message: err instanceof Error ? err.message : String(err),
-      }));
-    } finally {
-      if (isCurrent()) setForgettingEvent(false);
-    }
-  };
-
   const handleConfirmClearRecords = async () => {
     if (!clearRecordsDialogOpen || !clearPreview?.record_count || clearingRecords) return;
     const isCurrent = ownClear('confirm');
@@ -858,44 +833,17 @@ export const MemorySourceDetailPage = () => {
               await loadMetadata(undefined, true);
             }}
           />
-          <Dialog
-            open={eventToForget !== null}
-            onOpenChange={(open) => {
-              if (!open && !forgettingEvent) setEventToForget(null);
+          {eventToForget && <SourceForgetDialog
+            key={eventToForget.event_id}
+            record={eventToForget}
+            onClose={() => setEventToForget(null)}
+            onRemoved={id => {
+              history.remove(id);
+              setEventToForget(null);
+              const generation = actionGenerationRef.current;
+              void loadMetadata(undefined, true, () => generation === actionGenerationRef.current);
             }}
-          >
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{t('memory.sourcesPage.detail.forgetEventConfirmTitle')}</DialogTitle>
-                <DialogDescription>
-                  {t('memory.sourcesPage.detail.forgetEventConfirmDescription')}
-                </DialogDescription>
-              </DialogHeader>
-              {eventToForget ? (
-                <p className="rounded-md bg-muted/40 px-3 py-2 text-sm text-foreground">
-                  {sourceEventPresentation(eventToForget).title}
-                </p>
-              ) : null}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEventToForget(null)}
-                  disabled={forgettingEvent}
-                >
-                  {t('memory.sourcesPage.detail.forgetCancel')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={asEventHandler(handleConfirmForgetEvent)}
-                  disabled={forgettingEvent}
-                >
-                  {t('memory.sourcesPage.detail.forgetEventConfirmAction')}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          />}
           <Dialog
             open={clearRecordsDialogOpen}
             onOpenChange={(open) => {
