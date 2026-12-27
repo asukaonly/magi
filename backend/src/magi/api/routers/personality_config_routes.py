@@ -16,6 +16,7 @@ from ...personality.authoring import IncompletePersonaError
 from ...personality.communication import ConversationLanguage
 from ..services.personality_adjustment import InvalidPersonaAdjustment
 from ..services.personality_generation import PersonaGenerationConflict
+from ..services.personality_generation.reference_guard import ReferenceGenerationError
 from ..services.config_secrets import (
     llm_settings_have_masked_secrets,
     normalize_masked_llm_settings_secrets,
@@ -381,6 +382,8 @@ async def generate_personality(request: AIGenerateRequest):
         raise
     except IncompletePersonaError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ReferenceGenerationError as exc:
+        raise HTTPException(status_code=409, detail={"message": str(exc), "error_code": exc.code}) from exc
     except Exception as exc:
         legacy.logger.error("AI generate personality failed: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -523,6 +526,8 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
         raise
     except InvalidPersonaAdjustment as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ReferenceGenerationError as exc:
+        raise HTTPException(status_code=409, detail={"message": str(exc), "error_code": exc.code}) from exc
     except Exception as exc:
         legacy.logger.error("Persona adjustment failed: %s", type(exc).__name__)
         raise HTTPException(status_code=500, detail="Persona adjustment failed") from exc

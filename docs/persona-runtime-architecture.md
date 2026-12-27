@@ -538,6 +538,11 @@ A client-provided custom persona ID is an idempotency key for the same creation 
 
 The resulting dossier is part of the generation result and is persisted by stable `persona_id` alongside the persona registry record. It contains the canonical reference fingerprint, grounding and identity status, source metadata, evidence, coverage, volatility, contradictions, and unknowns. Runtime persona planning consumes only the generated persona configuration; the dossier remains provenance for review and regeneration rather than being appended to every chat prompt.
 
+When the draft carries a real-person reference, the generation result and
+scoped adjustment result both pass the identity and biography guard. A failed
+check preserves the client's last accepted draft. Reference failures return
+their stable `error_code` in the job snapshot or the synchronous HTTP 409 detail.
+
 Generation may receive an existing draft config. In that case, it preserves explicit user-authored fields unless the user asks to replace them, then fills missing target-schema fields. Post-generation normalization completes required runtime surfaces such as core registers, at least one serious-clamp situational shift, and bootstrap defaults so generated personas are immediately editable and runnable. It does not invent artificial closeness growth for sparse input.
 
 The [persona authoring controller](../frontend/src/components/personality/authoring/usePersonaGenerationController.ts) owns intent resolution, verification, request identity and generation state. Its host owns the generated result. Onboarding manages picker entries, selection and the associated preview transcripts. Settings holds a single resumable new-persona form per center and window, alongside independent saved-persona edits. The form retains the last accepted config and its provenance while the user prepares a new description. Each accepted result replaces the corresponding source dossier and generated fields together. Only user-edited values override it. Draft identity, revision and lifecycle checks keep late callbacks from replacing a different form.

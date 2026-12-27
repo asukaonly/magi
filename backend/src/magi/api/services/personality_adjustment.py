@@ -19,6 +19,7 @@ from ..routers.personality_config_schemas import (
 from .personality_generation.model_stages import _run_generation_stage
 from .personality_generation.normalization import _deep_merge_payload
 from .personality_generation.normalization_primitives import _clean_generated_text_tree
+from .personality_generation.reference_guard import ensure_reference_boundaries, is_person_reference
 
 
 class InvalidPersonaAdjustment(ValueError):
@@ -130,6 +131,12 @@ async def adjust_personality_config(
 ) -> PersonalityConfigModel:
     """Apply one user-requested adjustment while preserving unrelated fields."""
     fields = _reply_adjustment_fields(current_config, scope, target) if target else None
+    instruction_prompt = PERSONA_ADJUSTMENT_SYSTEM_PROMPT
+    if is_person_reference(intent):
+        instruction_prompt += (
+            "\nKeep the draft's separate identity. Never claim to be the referenced person, "
+            "speak on their behalf or invent biographical details, even in examples."
+        )
     reply_context = ""
     if target:
         reply_context = f"""# Allowed paths with their current values
@@ -164,7 +171,7 @@ Return only the smallest valid JSON patch that applies the adjustment."""
     raw_patch = await _run_generation_stage(
         stage_id="adjust",
         prompt=prompt,
-        system_prompt=PERSONA_ADJUSTMENT_SYSTEM_PROMPT,
+        system_prompt=instruction_prompt,
         max_tokens=2400,
         temperature=0.35,
         llm_override=llm_override,
@@ -185,6 +192,7 @@ Return only the smallest valid JSON patch that applies the adjustment."""
         raise InvalidPersonaAdjustment("The adjustment contains invalid fields") from exc
     if updated == current_config:
         raise InvalidPersonaAdjustment("No applicable changes were returned")
+    ensure_reference_boundaries(updated.model_dump(), intent)
     return updated
 
 

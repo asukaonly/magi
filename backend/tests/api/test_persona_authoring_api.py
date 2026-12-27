@@ -137,3 +137,47 @@ async def test_invalid_reference_links_are_rejected_before_lookup(
         })
     assert response.status_code == 422
     verify.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_generate_exposes_reference_failure_codes(
+    authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magi.api.services.personality_generation.reference_guard import ReferenceGenerationError
+
+    failure = ReferenceGenerationError("PERSONA_REFERENCE_IDENTITY_CHANGED", "Confirm the changed reference")
+    monkeypatch.setattr(personality_config, "ai_generate_personality_result", AsyncMock(side_effect=failure))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
+        response = await client.post("/generate", json={"description": "Like Scout"})
+    assert response.status_code == 409
+    assert response.json()["detail"]["error_code"] == failure.code
+
+
+@pytest.mark.asyncio
+async def test_draft_adjustment_cannot_reintroduce_a_real_identity(
+    authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magi.personality.persona_seed import load_preset
+
+    # Test an unsaved draft through the filtered route with only the model proposal substituted.
+    patch = AsyncMock(return_value={"bootstrap": {"opening_line": "I am Alex Example."}})
+    monkeypatch.setattr("magi.api.services.personality_adjustment._run_generation_stage", patch)
+    body = {
+        "current_config": load_preset("qihao", "zh").to_dict(),
+        "instruction": "Change the greeting",
+        "scope": "voice",
+        "intent": {
+            "source_kind": "public_person_reference",
+            "reference": {"source_kind": "public_person_reference", "name": "Alex Example", "user_confirmed": True},
+            "reference_focus": "Plain spoken",
+            "fidelity_level": "traits", "expression_level": "low", "research": {"preference": "disabled"},
+        },
+    }
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
+        response = await client.post("/adjust", json=body)
+        assert response.status_code == 409
+        assert response.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
+        patch.return_value = {"bootstrap": {"opening_line": "Nice to see you."}}
+        adjusted = await client.post("/adjust", json=body)
+        assert adjusted.status_code == 200
+        assert adjusted.json()["data"]["bootstrap"]["opening_line"] == "Nice to see you."
