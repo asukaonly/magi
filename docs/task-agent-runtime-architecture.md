@@ -1220,6 +1220,10 @@ It enforces these current invariants:
   read. Partial observations, arbitrary tool payloads, format-specific files
   and unknown formats cannot supply this check. A later command or mutation
   that invalidates the version still requires fresh verification.
+- Verification defaults to explicit paths. Only an explicit changed-mode
+  request inspects the session's reversible edit journal. It cannot take a
+  path list and cannot establish coverage of new or appended files outside
+  that journal. Neither mode runs workspace code.
 - Static checks in `verify` do not execute workspace code. `mode=project`
   requires explicit paths and a fresh, one-shot user approval in an interactive
   run. Its effect ledger treats local compiler execution as non-idempotent.

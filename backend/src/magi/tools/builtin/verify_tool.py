@@ -38,16 +38,9 @@ class VerifyTool(Tool):
         self.schema = ToolSchema(
             name="verify",
             description=(
-                "Run a file or project sanity check (compile / parse / "
-                "typecheck), or read back plain documents and confirm their content identity. "
-                "YAML and CSV receive format checks; Markdown and plain text receive "
-                "readback checks. TypeScript and JSX require mode=project with explicit paths. "
-                "That mode executes the workspace compiler with host access after user approval. "
-                "Other modes never load project code. Use after a file_edit or "
-                "file_write to confirm the saved content and applicable syntax before "
-                "claiming the task is done. mode=changed verifies every file "
-                "edited in this session; mode=paths verifies an explicit list. "
-                "For intentional deletion, use mode=paths with expected_state=absent."
+                "Check syntax or format for the specified paths after writing code or structured files. "
+                "Plain documents already have a byte readback on save. Use expected_state=absent to check a deletion. "
+                "Only project mode runs a workspace compiler for TypeScript or JSX and requires fresh approval."
             ),
             category="file",
             version="1.0.0",
@@ -66,22 +59,25 @@ class VerifyTool(Tool):
             ToolParameter(
                 name="mode",
                 type=ParameterType.STRING,
-                description="changed or paths for static checks, project for executing the local compiler",
+                description=(
+                    "Use paths for named files, changed for the session’s recorded reversible edits only, "
+                    "or project for the approved compiler."
+                ),
                 required=False,
-                default="changed",
+                default=self.MODE_PATHS,
                 enum=list(VerifyTool._MODES),
             ),
             ToolParameter(
                 name="paths",
                 type=ParameterType.ARRAY,
                 array_item_type=ParameterType.STRING,
-                description="Files to verify. Required for paths and project modes.",
+                description="Files for paths or project mode. Omit in changed mode.",
                 required=False,
             ),
             ToolParameter(
                 name="expected_state",
                 type=ParameterType.STRING,
-                description="Expected final file state. absent requires explicit mode=paths and checks deletion.",
+                description="Expected final state. Use absent with paths mode to check deletion.",
                 required=False,
                 default="present",
                 enum=["present", "absent"],
@@ -103,11 +99,6 @@ class VerifyTool(Tool):
             "task_intents": ["verify_change"],
             "domains": ["codebase", "config"],
             "operations": ["verify"],
-            "tool_hint": (
-                "Call after editing source files to confirm the change still "
-                "compiles. Default mode=changed picks up everything you edited "
-                "this session via file_edit / file_write."
-            ),
         }
 
     async def execute(
@@ -115,7 +106,7 @@ class VerifyTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
-        mode = str(parameters.get("mode") or "changed")
+        mode = str(parameters.get("mode", self.MODE_PATHS))
         timeout_s = int(parameters.get("timeout_s", 30))
         expected_state = str(parameters.get("expected_state") or "present")
 
@@ -175,13 +166,21 @@ class VerifyTool(Tool):
     ) -> list[str] | ToolResult:
         if mode in {self.MODE_PATHS, self.MODE_PROJECT}:
             paths_param = parameters.get("paths")
-            if not isinstance(paths_param, list) or not paths_param:
+            if not isinstance(paths_param, list) or not paths_param or not all(
+                isinstance(path, str) and path.strip() for path in paths_param
+            ):
                 return ToolResult(
                     success=False,
-                    error="mode=paths requires a non-empty paths list",
+                    error=f"mode={mode} requires a non-empty list of file paths",
                     error_code=ToolErrorCode.MISSING_PATH.value,
                 )
-            return [str(p) for p in paths_param]
+            return paths_param
+        if "paths" in parameters:
+            return ToolResult(
+                success=False,
+                error="Use paths mode for explicit paths. Changed mode inspects the session edit journal.",
+                error_code=ToolErrorCode.INVALID_PARAMETERS.value,
+            )
         return self._collect_changed_paths(sc) if sc is not None else []
 
     async def _verify_paths(

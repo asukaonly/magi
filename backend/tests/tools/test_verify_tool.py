@@ -234,6 +234,29 @@ async def test_verify_rejects_invalid_mode_or_missing_paths(
     assert expected_error_field in (res.error or "").lower()
 
 
+@pytest.mark.asyncio
+async def test_named_paths_never_fall_back_to_unrelated_session_edits(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    (tmp_path / "earlier.py").write_text("x = 1")
+    assert (await FileReadTool().execute({"path": "earlier.py"}, ctx)).success
+    assert (await FileEditTool().execute(
+        {"path": "earlier.py", "old_string": "1", "new_string": "2"}, ctx,
+    )).success
+    assert (await FileWriteTool().execute({"path": "new.py", "content": "y = 3"}, ctx)).success
+    tool = VerifyTool()
+    mode = next(p for p in tool.get_schema().parameters if p.name == "mode")
+    assert mode.default == "paths"
+
+    for args, target in [({"paths": ["new.py"]}, "new.py"), ({"mode": "changed"}, "earlier.py")]:
+        result = await tool.execute(args, ctx)
+        assert result.success
+        row, = result.data["results"]
+        assert row["status"] == "pass" and Path(row["path"]).name == target
+    for args in [{}, {"paths": [""]}, {"paths": [None]}, {"mode": "changed", "paths": ["new.py"]}]:
+        invalid = await tool.execute(args, ctx)
+        assert not invalid.success and "paths" in invalid.error
+
+
 def _tool_evidence(tool, result):
     schema = tool.get_schema()
     return ToolExecutionEvidence(
