@@ -128,16 +128,23 @@ def evidence_counts(rows: list[dict[str, Any]]) -> dict[str, Any]:
         ("direct", "conditional", "contextual", "insufficient", "unassessed", "missing"), 0,
     ))
     others: Counter[str] = Counter()
-    rejected: Counter[str] = Counter()
+    coverage: Counter[str] = Counter()
+    limits: Counter[str] = Counter()
+    unreviewed = 0
     no_target = other_only = complete_direct = controls = 0
     for row in rows:
         gold = set(row["ranks"])
         visible = row["support"]
         targets.update(visible.get(key, "missing") for key in gold)
         others.update(level for key, level in visible.items() if key not in gold)
+        if row.get("reason"):
+            coverage[row["reason"]] += 1
+        if row.get("fact_limit"):
+            limits[row["fact_limit"]] += 1
+        unreviewed += row.get("answerability") == "unreviewed"
         if not row["sufficient"]:
-            rejected[row["reason"] or "unspecified"] += 1
-        elif not gold:
+            continue
+        if not gold:
             controls += 1
         else:
             direct = {key for key, level in visible.items() if level == "direct"}
@@ -147,7 +154,9 @@ def evidence_counts(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "target_levels": dict(targets),
         "non_target_levels": dict(others),
-        "rejection_reasons": dict(rejected),
+        "unreviewed_pages": unreviewed,
+        "fact_limits": dict(limits),
+        "coverage_reasons": dict(coverage),
         "sufficient_no_target_visible": no_target,
         "sufficient_only_non_target_direct": other_only,
         "sufficient_all_targets_direct": complete_direct,
