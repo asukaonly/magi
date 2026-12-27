@@ -23,13 +23,14 @@ def require_tool_channel(
     has_calls: bool,
     allow_calls: bool,
     legacy_call: bool = False,
+    announced_call: bool = False,
 ) -> None:
     """Reject orphan action signals before accepting text or decoding arguments."""
     if legacy_call or finish_reason == "function_call":
         raise UnexpectedToolCallError(usage)
-    if has_calls and not allow_calls:
+    if has_calls and (not allow_calls or finish_reason in {"refusal", "content_filter"}):
         raise UnexpectedToolCallError(usage)
-    if finish_reason in {"tool_calls", "tool_use"} and not has_calls:
+    if (announced_call or finish_reason in {"tool_calls", "tool_use"}) and not has_calls:
         raise UnexpectedToolCallError(usage)
 
 

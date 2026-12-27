@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from typing import Any
 
@@ -90,7 +90,20 @@ class PluginModelAdapter(LLMAdapter):
         return request
 
     @staticmethod
-    def to_response(result: ModelResult) -> ProviderResponse:
+    def _response(
+        result: ModelResult, *, allow_calls: bool, announced_call: bool = False,
+    ) -> ProviderResponse:
+        usage = ProviderUsage(
+            prompt_tokens=result.usage.input_tokens,
+            completion_tokens=result.usage.output_tokens,
+            total_tokens=result.usage.total_tokens,
+        )
+        if result.finish_reason in {"length", "max_tokens"}:
+            raise OutputLimitReached(usage)
+        require_tool_channel(
+            result.finish_reason, usage, has_calls=bool(result.tool_calls),
+            allow_calls=allow_calls, announced_call=announced_call,
+        )
         calls = [
             ProviderToolCall(call.id, call.name, dict(call.arguments))
             for call in result.tool_calls
@@ -113,11 +126,7 @@ class PluginModelAdapter(LLMAdapter):
             tool_calls=calls,
             assistant_message=assistant,
             metadata={"finish_reason": result.finish_reason},
-            usage=ProviderUsage(
-                prompt_tokens=result.usage.input_tokens,
-                completion_tokens=result.usage.output_tokens,
-                total_tokens=result.usage.total_tokens,
-            ),
+            usage=usage,
         )
 
     async def invoke_response(self, **kwargs: Any) -> ProviderResponse:
@@ -126,13 +135,15 @@ class PluginModelAdapter(LLMAdapter):
             self._provider.invoke(request),
             kwargs.get("timeout_seconds") or self._timeout,
         )
-        return self.to_response(ModelResult.model_validate(result))
+        return self._response(ModelResult.model_validate(result), allow_calls=bool(request.tools))
 
     async def _events(
-        self, request: ModelRequest, timeout: float
-    ) -> AsyncGenerator[ModelEvent, None]:
+        self, request: ModelRequest, timeout: float, *, allow_calls: bool,
+    ) -> AsyncGenerator[LLMStreamEvent | ProviderResponse, None]:
+        """Yield deltas and one normalized result after the SDK stream ends cleanly."""
         stream = self._provider.stream(request)
-        completed = False
+        final: ProviderResponse | None = None
+        announced_call = False
         count = 0
         deadline = asyncio.get_running_loop().time() + timeout
         try:
@@ -148,63 +159,51 @@ class PluginModelAdapter(LLMAdapter):
                 if count > 100000 or not self._valid():
                     raise RuntimeError("Model provider stream limit or revocation")
                 event = ModelEvent.model_validate(raw)
-                if completed:
+                if final is not None:
                     raise ValueError("Model provider emitted after completion")
                 if event.kind == "completed":
                     if event.result is None:
                         raise ValueError("Model completion requires a result")
-                    completed = True
-                    if event.result.finish_reason in {"length", "max_tokens"}:
-                        raise OutputLimitReached(self.to_response(event.result).usage)
-                yield event
-            if not completed:
-                raise ValueError("Model provider stream ended without a result")
-        finally:
-            await stream.aclose()
-
-    async def stream_response(self, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
-        request = self._request(**kwargs)
-        stream = self._events(request, kwargs.get("timeout_seconds") or self._timeout)
-        async with aclosing(stream):
-            async for event in stream:
-                if event.kind in {"text", "reasoning"}:
+                    final = self._response(
+                        event.result, allow_calls=allow_calls, announced_call=announced_call,
+                    )
+                elif event.kind == "tool_call":
+                    announced_call = True
+                elif event.kind in {"text", "reasoning"}:
                     yield LLMStreamEvent(
                         kind="text_delta" if event.kind == "text" else "reasoning_delta",
                         text=event.delta,
                     )
-                elif event.kind == "completed":
-                    response = self.to_response(event.result)
-                    require_tool_channel(
-                        event.result.finish_reason, response.usage,
-                        has_calls=bool(response.tool_calls), allow_calls=False,
-                    )
-                    if response.usage is not None:
-                        yield LLMStreamEvent(kind="usage", usage=response.usage.stream_counts())
+            if final is None:
+                raise ValueError("Model provider stream ended without a result")
+        finally:
+            await stream.aclose()
+        yield final
+
+    async def stream_response(self, **kwargs: Any) -> AsyncGenerator[LLMStreamEvent, None]:
+        request = self._request(**kwargs)
+        timeout = kwargs.get("timeout_seconds") or self._timeout
+        async with aclosing(self._events(request, timeout, allow_calls=False)) as stream:
+            async for event in stream:
+                if isinstance(event, ProviderResponse):
+                    if event.usage is not None:
+                        yield LLMStreamEvent(kind="usage", usage=event.usage.stream_counts())
                     yield LLMStreamEvent(kind="done")
+                else:
+                    yield event
 
     async def stream_tool_response(self, **kwargs: Any) -> ToolStreamResult:
         request = self._request(**kwargs)
-        result = None
+        timeout = kwargs.get("timeout_seconds") or self._timeout
         chunks = 0
-        async for event in self._events(
-            request, kwargs.get("timeout_seconds") or self._timeout
-        ):
-            if event.kind in {"text", "reasoning"}:
-                if event.kind == "text":
+        async with aclosing(self._events(request, timeout, allow_calls=bool(request.tools))) as stream:
+            async for event in stream:
+                if isinstance(event, ProviderResponse):
+                    return ToolStreamResult(event, chunks, bool(event.tool_calls))
+                if event.kind == "text_delta":
                     chunks += 1
-                await emit_stream_event(
-                    LLMStreamEvent(
-                        kind=(
-                            "text_delta" if event.kind == "text" else "reasoning_delta"
-                        ),
-                        text=event.delta,
-                    )
-                )
-            if event.kind == "completed":
-                result = event.result
-        assert result is not None
-        response = self.to_response(result)
-        return ToolStreamResult(response, chunks, bool(response.tool_calls))
+                await emit_stream_event(event)
+        raise RuntimeError("Validated provider stream did not yield a result")
 
     async def chat(
         self,
@@ -242,24 +241,25 @@ class PluginModelAdapter(LLMAdapter):
         max_tokens: int | None = None,
         temperature: float = 0.7,
         **kwargs: Any,
-    ) -> AsyncIterator[str]:
-        async for event in self.stream_response(
+    ) -> AsyncGenerator[str, None]:
+        stream = self.stream_response(
             messages=messages, max_tokens=max_tokens, temperature=temperature, **kwargs
-        ):
-            if event.kind == "text_delta":
-                yield event.text or ""
+        )
+        async with aclosing(stream):
+            async for event in stream:
+                if event.kind == "text_delta":
+                    yield event.text or ""
 
-    async def generate_stream(
+    def generate_stream(
         self,
         prompt: str,
         max_tokens: int | None = None,
         temperature: float = 0.7,
         **kwargs: Any,
-    ) -> AsyncIterator[str]:
-        async for text in self.chat_stream(
+    ) -> AsyncGenerator[str, None]:
+        return self.chat_stream(
             [{"role": "user", "content": prompt}],
             max_tokens=max_tokens,
             temperature=temperature,
             **kwargs,
-        ):
-            yield text
+        )

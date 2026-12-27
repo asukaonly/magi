@@ -7,7 +7,7 @@ This module centralizes API differences between OpenAI-compatible models
 
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from magi.core.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
@@ -164,7 +164,7 @@ class LLMProviderBridge:
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         started_at = time.time()
         event_context = attribute_model_work(event_context)
         stream = self._operations.chat_response_stream(

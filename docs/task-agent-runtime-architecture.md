@@ -2150,8 +2150,10 @@ call, even if accompanied by plausible completion text. Across both answer and
 tool requests, an action stop without a structured call or a legacy function
 field cannot become a text answer. Provider refusals and output limits keep
 their own terminal semantics. A stream resets provisional text on an unexpected
-call. Known usage still belongs to the failed attempt. There is
-no second decision to request prose or override the caller's output format.
+call. The plugin adapter commits a single final result after the stream closes
+and rejects an announced action missing from that result. Closing a partial
+answer propagates to the underlying provider immediately. Known usage still
+belongs to the failed attempt. There is no second decision to request prose or override the caller's output format.
 Transport recovery stays within the same decision and shared budget.
 
 Only native structured provider calls or explicitly governed host operations can

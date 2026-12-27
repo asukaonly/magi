@@ -410,3 +410,38 @@ async def _assert_unresolved_action(bridge, streaming, tools):
     usage = bridge._operations._emit_usage_event.await_args.kwargs
     assert not usage["success"]
     assert usage["usage"].completion_tokens == 7
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+async def test_closing_answer_after_one_delta_closes_nested_provider_stream(provider):
+    closed = asyncio.Event()
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if provider == "anthropic":
+                event = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "draft"}}
+                yield f"event: content_block_delta\ndata: {json.dumps(event)}\n\n".encode()
+            else:
+                yield f"data: {json.dumps(_openai_chunk({'content': 'preliminary answer'}))}\n\n".encode()
+            await asyncio.Event().wait()
+
+        async def aclose(self):
+            closed.set()
+
+    def serve(request):
+        return httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
+
+    client_type = AsyncAnthropic if provider == "anthropic" else AsyncOpenAI
+    async with client_type(
+        api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    ) as client:
+        bridge = _bridge(client, provider)
+
+        async def consume_one():
+            stream = bridge.chat_response_stream("system", [{"role": "user", "content": "hi"}])
+            assert (await anext(stream)).kind == "text_delta"
+            await stream.aclose()
+            assert closed.is_set()
+
+        await asyncio.wait_for(consume_one(), 5)
+        bridge._operations._emit_usage_event.assert_not_awaited()

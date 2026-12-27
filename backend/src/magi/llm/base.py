@@ -39,7 +39,7 @@ class LLMAdapter(ABC):
         pass
 
     @abstractmethod
-    async def generate_stream(
+    def generate_stream(
         self, prompt: str, max_tokens: Optional[int] = None, temperature: float = 0.7, **kwargs
     ) -> AsyncIterator[str]:
         """
@@ -79,7 +79,7 @@ class LLMAdapter(ABC):
         pass
 
     @abstractmethod
-    async def chat_stream(
+    def chat_stream(
         self,
         messages: list[Dict[str, str]],
         max_tokens: Optional[int] = None,

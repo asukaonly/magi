@@ -317,6 +317,7 @@ BOUNDARY_TARGETS=(
   # ipc
   magi/ipc
   # llm
+  magi/llm/base.py magi/llm/plugin_adapter.py
   magi/llm/background_budget.py magi/llm/cache_observability.py magi/llm/cancellable_client.py
   magi/llm/draft.py magi/llm/error_classifier.py magi/llm/image_generation/providers
   magi/llm/image_generation/types.py magi/llm/model_context.py magi/llm/output_limit.py
