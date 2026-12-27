@@ -4737,6 +4737,29 @@
         "title": "ObservationChange",
         "type": "object"
       },
+      "OnboardingPrecondition": {
+        "additionalProperties": false,
+        "description": "Bind a guided answer to the settings and persona acknowledged by its author.",
+        "properties": {
+          "persona_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Persona Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "persona_id"
+        ],
+        "title": "OnboardingPrecondition",
+        "type": "object"
+      },
       "PackageTrustRequest": {
         "additionalProperties": false,
         "properties": {
@@ -10046,6 +10069,16 @@
             ],
             "description": "metadata",
             "title": "Metadata"
+          },
+          "onboarding_precondition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingPrecondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "personal_task_id": {
             "anyOf": [
