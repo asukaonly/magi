@@ -325,19 +325,11 @@ class ToolRegistryExecutionMixin:
             return None
         return _invalid_parameters_result(error_msg)
 
-    async def _check_delivery(
+    def _check_delivery(
         self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult | None:
         """Reject a stale source, destination, implementation or payload before dispatch."""
         name = invocation.canonical_name
-        if context.before_dispatch is not None:
-            try:
-                await context.before_dispatch()
-            except (PermissionError, RuntimeError):
-                return _failure_result(
-                    error="The source or audience could not be revalidated before dispatch.",
-                    error_code=ToolErrorCode.POLICY_BLOCKED,
-                )
         if invocation.tool is not self.get_tool(name):
             return _failure_result(error="The approved tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
         # The remote adapter consumes its own approval at the server boundary.
@@ -366,8 +358,18 @@ class ToolRegistryExecutionMixin:
             if invalid is not None:
                 return invalid
             name = invocation.canonical_name
+            # Validation can suspend after approval. Check the live source
+            # and audience again at the last boundary before any invocation.
+            if context.before_dispatch is not None:
+                try:
+                    await context.before_dispatch()
+                except (PermissionError, RuntimeError):
+                    return _failure_result(
+                        error="The source or audience could not be revalidated before dispatch.",
+                        error_code=ToolErrorCode.POLICY_BLOCKED,
+                    )
             if binds_approval_to_tool(name):
-                blocked = await self._check_delivery(invocation, parameters, context)
+                blocked = self._check_delivery(invocation, parameters, context)
                 if blocked is not None:
                     return blocked
             deadline.remaining()

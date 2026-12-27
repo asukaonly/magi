@@ -191,3 +191,46 @@ async def test_no_batch_can_mix_in_a_withdrawn_identity_or_revision(runtime_path
     assert await governance.all_visible(boundary, [active])
     for other in [removed, replace(active, source_version="v1"), replace(active, event_ids=("forgotten",))]:
         assert not await governance.all_visible(boundary, [active, replace(other, historical=True)])
+
+
+@pytest.mark.asyncio
+async def test_read_union_preserves_earlier_dependencies_while_a_check_is_in_flight(runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+
+    from magi.memory.source_read_governance import ReadDependencies
+
+    path = runtime_paths_with_schema.memory_db_path
+    memory = SimpleNamespace(memory_db_path=path, memory_operation_guard=guard, memory_operation_epoch=lambda: 0)
+    governance = SourceReadGovernance(memory)
+    boundary = await governance.capture()
+    checks = ReadDependencies()
+    past = EvidenceRead("mail", "", 100, ("earlier",), historical=True)
+    later = EvidenceRead("mail", "", 200, ("later",))
+    checks.include(governance, boundary, [past], {})
+
+    async def check(_, reads, *, derived):
+        checks.include(governance, boundary, [later], {})
+        return later not in reads
+
+    governance.all_visible = AsyncMock(side_effect=check)
+    with pytest.raises(RuntimeError):
+        await checks.recheck()
+    assert set(governance.all_visible.await_args.args[1]) == {past, later}
+
+
+@pytest.mark.asyncio
+async def test_derived_answer_rechecks_withdrawals_without_projecting_raw_lineage(runtime_paths_with_schema):
+    from magi.memory.source_read_governance import ReadDependencies
+
+    path = runtime_paths_with_schema.memory_db_path
+    memory = SimpleNamespace(memory_db_path=path, memory_operation_guard=guard, memory_operation_epoch=lambda: 0)
+    governance = SourceReadGovernance(memory)
+    boundary = await governance.capture()
+    checks = ReadDependencies()
+    checks.include(governance, boundary, [], {}, derived=True)
+    await checks.recheck()
+    async with sqlite_connection_async(path) as db:
+        await tombstone_source_event_ids(db, event_ids=["private-source"], reason="user_forget", created_at=100)
+        await db.commit()
+    with pytest.raises(RuntimeError):
+        await checks.recheck()

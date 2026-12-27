@@ -5,6 +5,7 @@ import asyncio
 import math
 import re
 import time
+from functools import partial
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import Any
@@ -15,6 +16,7 @@ from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
 from ...memory.fact_guidance import page_guidance, review_question
 from ...memory.answer_support import FactLimit, fact_limit
+from ...memory.source_read_governance import EvidenceRead
 from ...memory.use_context import current_use
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -388,13 +390,24 @@ class PersonalRetrievalService:
         await check_cancellation(cancellation)
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
+        live_reads: list[EvidenceRead] = []
+        bindings: dict[tuple[str, str], Callable[[], Any]] = {}
         # Connection replacement after another source finishes invalidates its earlier results.
         for candidate in selected[:self.max_sources]:
-            if any(item["source_ref"]["connection_id"] == candidate.connection_id for item in live):
+            checked = [
+                report for report in reports
+                if report.get("origin") == "source" and report.get("connection_id") == candidate.connection_id
+                and report.get("source_id") == candidate.source.source_id
+            ]
+            if checked:
                 try:
                     self.executor.admit(candidate)
+                    bindings[(candidate.connection_id, candidate.source_id)] = partial(self.executor.admit, candidate)
                 except PermissionError:
-                    live = [item for item in live if item["source_ref"]["connection_id"] != candidate.connection_id]
+                    reports = [report for report in reports if report not in checked]
+                    live = [item for item in live if (
+                        item["source_ref"]["connection_id"], item["source_ref"]["source_id"]
+                    ) != (candidate.connection_id, candidate.source.source_id)]
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "connection_revoked"})
         for candidate in selected[:self.max_sources]:
@@ -402,12 +415,18 @@ class PersonalRetrievalService:
                 ref = item["source_ref"]
                 if ref["connection_id"] != candidate.connection_id or ref["source_id"] != candidate.source.source_id:
                     continue
+                ids = await self.executor._event_ids(candidate, ref["object_id"])
                 if not await self.governance.visible(boundary, source_type=candidate.source.source_type,
                         source_item_id=ref["identity"], source_version=ref["version"], occurred_at=item["occurred_at"],
-                        event_ids=await self.executor._event_ids(candidate, ref["object_id"])):
+                        event_ids=ids):
                     live.remove(item)
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "governance_changed"})
+                    continue
+                live_reads.append(EvidenceRead(
+                    source_type=candidate.source.source_type, source_item_id=ref["identity"],
+                    source_version=ref["version"], occurred_at=item["occurred_at"], event_ids=tuple(ids),
+                ))
         retained = recall["findings"]
         if source_boundary and not all(source_boundary.allows(row) for row in dependencies):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "source_scope_changed"}}}
@@ -594,6 +613,12 @@ class PersonalRetrievalService:
                     payload, plugin_entity_refs=artifacts["entity_refs"], canonical_names=names,
                 )
         if use:
+            # Derived findings and unenumerated totals cannot be checked by page IDs alone.
+            derived = any(item.get("kind") != "event" for item in retained) or bool(
+                recall.get("structured_results") and not dependencies
+            )
+            if reads or live_reads or bindings or derived:
+                use.evidence.include(self.governance, boundary, [*reads, *live_reads], bindings, derived=derived)
             await use.recheck()
         access = retrieval_access(recall, native_only=native_only, policy=retrieval_policy, reports=reports)
         if records:

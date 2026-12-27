@@ -2779,6 +2779,13 @@ explicitly untrusted and partial coverage forbids unsupported absence/count/curr
 state claims. The local memory query capability remains separate for automatic
 context and plugin host services; invoking either does not trigger source I/O.
 
+The host retains the lookup's revocable source dependencies in the authenticated
+use context. It never serializes an allow decision into the prompt. After a
+personal lookup the loop buffers the answer until its final authorization
+check. A model-selected tool also rechecks the context after parameter
+validation, including when approval or validation suspended the invocation.
+See [source withdrawal](memory-system/source-deletion.md).
+
 For both explicit lookups and model-selected calls, the dispatcher can supply
 up to four prior user or assistant messages for conversational references.
 It excludes the current question, runtime-owned context layers, system messages,

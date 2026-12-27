@@ -52,6 +52,7 @@ def retained_reads(findings: list[dict[str, Any]]) -> list[EvidenceRead]:
                     source_type=str(ref.get("source_type") or ""), source_item_id=ref["identity"],
                     source_version=ref["version"], occurred_at=record.get("occurred_at"),
                     event_ids=(ref["event_id"],) if ref.get("event_id") else (),
+                    historical=record.get("evidence_semantics") == "historical_record",
                 ))
             elif record.get("memory_ref"):
                 reads.append(EvidenceRead(

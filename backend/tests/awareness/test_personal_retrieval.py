@@ -1074,3 +1074,84 @@ async def test_source_permissions_and_successful_checks_do_not_imply_a_matching_
     assert recall["source_checks"][0]["connection_id"] == "work"
     assert recall["source_checks"][0]["source_id"] == "mail"
     assert recall["access"]["matched"] == {"retained": 0, "live": 0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["tombstone", "correction", "clear", "unrelated"])
+async def test_a_later_dispatch_rechecks_the_original_after_the_tool_returns(tmp_path, runtime_paths_with_schema, change):
+    from contextlib import asynccontextmanager
+
+    from magi.core.sqlite import sqlite_connection_async
+    from magi.memory.clear_generation import advance_memory_clear_generation
+    from magi.memory.source_event_governance import tombstone_source_event_ids
+    from magi.memory.source_read_governance import SourceReadGovernance
+    from magi.memory.use_context import model_lookup
+
+    @asynccontextmanager
+    async def guard():
+        yield
+
+    path = runtime_paths_with_schema.memory_db_path
+    corrections = AsyncMock(return_value=set())
+    governance = SourceReadGovernance(SimpleNamespace(
+        memory_db_path=path, memory_operation_guard=guard, memory_operation_epoch=lambda: 0,
+        l2=SimpleNamespace(db_path=str(path), active_correction_evidence_event_ids=corrections),
+    ))
+    event = {**local_event(), "user_id": "owner"}
+    service, registry, connections = setup_service(tmp_path, local_payload([event]))
+    make_source(registry, connections)
+    service.governance = governance
+    use = UseContext.capture(owner_id="owner", sender_ref="owner", persona_id=None, purpose="chat",
+                             visibility_scope=OWNER_PRIVATE, explicit_lookup=True)
+    with bind_use(use):
+        async with model_lookup("owner"):
+            result = await service.retrieve(
+                RetrievalQuery(query="Find my travel plan", user_id="owner"), retrieval_policy="memory_only",
+            )
+    assert result["recall"]["findings"][0]["memory_ref"] == "event-work"
+    await use.recheck()
+    async with sqlite_connection_async(path) as db:
+        if change == "clear":
+            await advance_memory_clear_generation(db, updated_at=200)
+        elif change == "correction":
+            corrections.return_value = {"event-work"}
+        else:
+            await tombstone_source_event_ids(db, event_ids=["other" if change == "unrelated" else "event-work"],
+                                             reason="user_forget", created_at=200)
+        await db.commit()
+    if change == "unrelated":
+        await use.recheck()
+    else:
+        with pytest.raises((PermissionError, RuntimeError)):
+            await use.recheck()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_items", [True, False])
+async def test_live_connection_and_query_permission_remain_required_after_return(tmp_path, has_items):
+    service, registry, connections = setup_service(
+        tmp_path, local_payload([local_event()], freshness="current", required_fields=["thread"]),
+    )
+    source = make_source(registry, connections, query=AsyncMock(
+        side_effect=lambda request: source_result(request, items=has_items)
+    ))
+    use = UseContext.capture(owner_id="owner", sender_ref="owner", persona_id=None, purpose="lookup",
+                             visibility_scope=OWNER_PRIVATE)
+    with bind_use(use):
+        result = await service.retrieve(RetrievalQuery(query="Any reply now?", user_id="owner"))
+    assert any(item["origin"] == "source" for item in result["recall"]["findings"]) == has_items
+    await use.recheck()
+    connections.clear()
+    with pytest.raises((PermissionError, RuntimeError)):
+        await use.recheck()
+    source.query_source.assert_awaited_once()
+
+
+def test_historical_scope_survives_external_source_identity():
+    from magi.awareness.retrieval.evidence import event_source_ref, retained_reads
+
+    (read,) = retained_reads([{
+        "evidence_semantics": "historical_record", "source_ref": event_source_ref(local_event()),
+    }])
+    assert read.event_ids == ("event-work",)
+    assert read.historical

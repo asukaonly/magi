@@ -292,3 +292,11 @@ async def test_pending_job_cannot_publish_a_false_final_or_start_unfunded_repair
     events = [event.event_type for event in state.journal.events]
     assert AgentRunEventType.REPAIR_EXHAUSTED in events
     assert AgentRunEventType.REPAIR_STARTED not in events
+
+
+def test_memory_answers_wait_for_the_final_release_check():
+    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state.tool_evidence.append(ToolExecutionEvidence("read_file", True, "read_only", "safe"))
+    assert not state.hold_answer
+    state.tool_evidence.append(ToolExecutionEvidence("memory_query", True, "read_only", "safe"))
+    assert state.hold_answer

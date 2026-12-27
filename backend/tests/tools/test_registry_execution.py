@@ -295,3 +295,26 @@ async def test_recall_revocation_during_validation_prevents_external_delivery():
     params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
     context.confirm_invocation("send_message", params, target=registry.get_tool("send_message"))
     assert not (await registry.execute("send_message", params, context)).success
+
+@pytest.mark.asyncio
+async def test_recall_revocation_during_validation_stops_ordinary_tools_too():
+    calls = []
+
+    class WriteTool(_BaseTool):
+        SCHEMA = ToolSchema(name="write_note", description="Write a note", category="test")
+
+        async def validate_parameters(self, params):
+            calls.append("checked")
+            return True, ""
+
+        async def execute(self, params, context):
+            calls.append("wrote")
+            return ToolResult(success=True)
+
+    async def recheck():
+        assert calls == ["checked"]
+        raise RuntimeError("The original evidence changed")
+
+    result = await _registry(WriteTool).execute("write_note", {}, _context(before_dispatch=recheck))
+    assert not result.success and result.error_code == ToolErrorCode.POLICY_BLOCKED.value
+    assert calls == ["checked"]

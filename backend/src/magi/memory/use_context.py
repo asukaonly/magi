@@ -13,6 +13,7 @@ from typing import Any, Literal
 from ..config import get_config
 from ..config.memory_models import ExternalMemoryUse
 from ..core.record_selection import RecordAccess
+from .source_read_governance import ReadDependencies
 from ..events.events import EventTypes
 
 Participation = Literal["current_persona", "archive_only"]
@@ -51,6 +52,7 @@ class UseContext:
     chat_receipt: ChatReceipt | None = field(default=None, repr=False, compare=False)
     chat_only: bool = False
     records: RecordAccess | None = None
+    evidence: ReadDependencies = field(default_factory=ReadDependencies, repr=False, compare=False)
 
     @classmethod
     def capture(
@@ -123,8 +125,10 @@ class UseContext:
 
     async def recheck(self) -> None:
         """Re-verify the audience after asynchronous work and before any provider call."""
-        if (not self.current() or (self._verify_delivery and not await self._verify_delivery())
-                or not self.current()):
+        if not self.current():
+            raise RuntimeError("Memory authorization changed before dispatch")
+        await self.evidence.recheck()
+        if (self._verify_delivery and not await self._verify_delivery()) or not self.current():
             raise RuntimeError("Memory authorization changed before dispatch")
 
 
@@ -173,6 +177,7 @@ def bind_use(use: UseContext) -> Iterator[UseContext]:
                    or parent.external_memory_use != use.external_memory_use
                    or parent.purpose != use.purpose or parent.explicit_lookup != use.explicit_lookup
                    or parent._verify_delivery is not use._verify_delivery or not use.current()
+                   or parent.evidence is not use.evidence
                    or parent.records != use.records or parent.chat_only != use.chat_only
                    or parent.chat_receipt is not use.chat_receipt
                    or (parent.persona_id and parent.persona_id != use.persona_id) or not parent.current()):

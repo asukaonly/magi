@@ -11,7 +11,6 @@ from dataclasses import replace
 from typing import Any
 
 from magi.core.tool_context import ToolExecutionContext
-from magi.core.tool_scope import binds_approval_to_tool
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
@@ -161,10 +160,7 @@ class _RegisteredToolExecutor:
                 if request.tool_name in {"find-relevant-tools", "get-capabilities"} else None
             ),
             verify_plan_item=request.verify_plan_item,
-            before_dispatch=(
-                self._host.dispatch_check
-                if request.tool_name == "agent" or binds_approval_to_tool(request.tool_name) else None
-            ),
+            before_dispatch=self._host.dispatch_check,
             allow_memory_lookup=request.allow_memory_lookup,
             permissions=permissions,
             cancellation=request.token,

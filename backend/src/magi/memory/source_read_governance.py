@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 import math
 from typing import Any
 
@@ -11,9 +11,10 @@ import aiosqlite
 
 from ..core.sqlite import sqlite_connection_async
 from .clear_generation import memory_clear_state_on_connection
+from .retained_governance import withdrawn_source_references
 from .source_event_governance import (
     business_source_references, matching_time_range_forget_barriers, plugin_object_identity,
-    source_event_tombstone_ids, source_revision_identity,
+    source_revision_identity,
 )
 
 
@@ -23,6 +24,7 @@ class ReadBoundary:
     generation: int
     cutoff_at: float
     forget_signature: tuple[int, float]
+    visibility: tuple[Any, ...] = field(compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +73,14 @@ class SourceReadGovernance:
         self.memory = memory
 
     async def _boundary(self, db: aiosqlite.Connection) -> ReadBoundary:
+        from .history_governance import visibility_revision
+
         generation, cutoff = await memory_clear_state_on_connection(db)
         rows = await db.execute_fetchall(
             "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM memory_forget_operations"
         )
         return ReadBoundary(self.memory.memory_operation_epoch(), generation, cutoff,
-                            (int(rows[0][0]), float(rows[0][1])))
+                            (int(rows[0][0]), float(rows[0][1])), await visibility_revision(db))
 
     async def capture(self) -> ReadBoundary:
         async with self.memory.memory_operation_guard():
@@ -98,7 +102,9 @@ class SourceReadGovernance:
         )
         return await self.all_visible(boundary, [read])
 
-    async def all_visible(self, boundary: ReadBoundary, reads: Sequence[EvidenceRead]) -> bool:
+    async def all_visible(
+        self, boundary: ReadBoundary, reads: Sequence[EvidenceRead], *, derived: bool = False,
+    ) -> bool:
         """Invalidate the whole retained result if any original or neighbor is blocked."""
         times = [read.occurred_at for read in reads]
         if any(time is not None and not math.isfinite(time) for time in times):
@@ -107,10 +113,11 @@ class SourceReadGovernance:
             return False
         async with self.memory.memory_operation_guard():
             async with sqlite_connection_async(self.memory.memory_db_path) as db:
-                if await self._boundary(db) != boundary:
+                current = await self._boundary(db)
+                if current != boundary or (derived and current.visibility != boundary.visibility):
                     return False
-                references = (ref for read in reads for ref in read.references())
-                if await source_event_tombstone_ids(db, references) or await _has_time_barrier(db, times):
+                references = tuple(ref for read in reads for ref in read.references())
+                if await withdrawn_source_references(db, references) or await _has_time_barrier(db, times):
                     return False
 
         current_ids: set[str] = set()
@@ -127,4 +134,44 @@ class SourceReadGovernance:
                 return False
             if current_ids.intersection(decision.blocked_event_ids):
                 return False
-        return await self.unchanged(boundary)
+        current = await self.capture()
+        return current == boundary and (not derived or current.visibility == boundary.visibility)
+
+
+class ReadDependencies:
+    """One turn's non-serializable release checks, shared by nested reads and live grants."""
+
+    def __init__(self) -> None:
+        self._origin: tuple[SourceReadGovernance, ReadBoundary] | None = None
+        self._derived = False
+        self._reads: set[EvidenceRead] = set()
+        self._bindings: dict[tuple[str, str], Callable[[], Any]] = {}
+
+    def include(
+        self, governance: SourceReadGovernance, boundary: ReadBoundary, reads: Sequence[EvidenceRead],
+        bindings: dict[tuple[str, str], Callable[[], Any]], *, derived: bool = False,
+    ) -> None:
+        """Keep the original identities, never private text or a previous allow decision."""
+        if self._origin is None:
+            self._origin = (governance, boundary)
+        elif self._origin[1] != boundary:
+            raise RuntimeError("Memory changed during the current turn")
+        self._derived |= derived
+        self._reads.update(reads)
+        for key, verify in bindings.items():
+            self._bindings.setdefault(key, verify)
+
+    async def recheck(self) -> None:
+        """Revalidate every contributed source before releasing the combined result."""
+        if self._origin is None:
+            return
+        governance, boundary = self._origin
+        while True:
+            reads, derived = tuple(self._reads), self._derived
+            if not await governance.all_visible(boundary, reads, derived=derived):
+                raise RuntimeError("Retrieved evidence is no longer available")
+            # Parallel reads share this turn. Include any finished during the await.
+            if len(reads) == len(self._reads) and derived == self._derived:
+                break
+        for verify in tuple(self._bindings.values()):
+            verify()
