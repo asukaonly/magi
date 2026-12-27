@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from ..core.incident_policy import reports_incident
 from .communication import ConversationLanguage
+from .lexical_cues import ShiftCues
 from .loader import PersonalityConfig, Register
 from .register_examples import parse_register_example
 from .session_state import SESSION_STATE_TAGS
@@ -485,17 +486,21 @@ class PersonaTurnPlanner:
     ) -> tuple[list[ActiveSituationalShift], list[dict[str, Any]]]:
         active_shifts: list[ActiveSituationalShift] = []
         shift_clamps: list[dict[str, Any]] = []
+        eligible = (
+            not tools and register not in {"task", "analysis", "crisis"}
+            and not _SERIOUS_REQUEST.search(user_message)
+        )
+        cues = ShiftCues(user_message, config.identity_core.attention_biases)
+        compact = _compact_condition_text(user_message)
         for item in config.situational_shifts:
             when = str(item.when or "").strip()
             shift_text = str(item.shift or "").strip()
             if not when or not shift_text:
                 continue
-            is_hard_crisis = (
-                item.serious_clamp and register == "crisis" and self._contains_any(when, _SHIFT_CRISIS_HINTS)
-            )
-            if not is_hard_crisis and not self._condition_overlap(user_message, when):
-                continue
             if item.serious_clamp:
+                is_hard_crisis = register == "crisis" and self._contains_any(when, _SHIFT_CRISIS_HINTS)
+                if not is_hard_crisis and not self._condition_overlap(user_message, when):
+                    continue
                 shift_clamps.append(
                     _quiet_hour_record(
                         when,
@@ -505,17 +510,19 @@ class PersonaTurnPlanner:
                     )
                 )
                 continue
-            if tools or register == "crisis" or _SERIOUS_REQUEST.search(user_message):
+            if not eligible or len(active_shifts) >= 2:
                 continue
-            if len(active_shifts) < 2:
-                active_shifts.append(
-                    ActiveSituationalShift(
-                        when=when,
-                        shift=shift_text,
-                        serious_clamp=False,
-                        reason="matched condition, subject to conversational context",
-                    )
+            if not _matches_direct_condition(user_message, compact, _compact_condition_text(when)):
+                if not cues.supports(when):
+                    continue
+            active_shifts.append(
+                ActiveSituationalShift(
+                    when=when,
+                    shift=shift_text,
+                    serious_clamp=False,
+                    reason="matched condition, subject to conversational context",
                 )
+            )
         return active_shifts, shift_clamps
 
     @staticmethod
@@ -594,7 +601,7 @@ class PersonaTurnPlanner:
             return None
         state = (
             asdict(session_state)
-            if is_dataclass(session_state)
+            if is_dataclass(session_state) and not isinstance(session_state, type)
             else dict(session_state)
             if isinstance(session_state, dict)
             else {}

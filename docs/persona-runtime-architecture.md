@@ -265,7 +265,14 @@ Everything persona-specific should come from config, not code.
 Non-clamped situational shifts and soft emotional cues are retrieval hints rendered as conditional candidates. The reply model applies them only when the full context matches, distinguishing playful complaints from genuine distress. Explicit seriousness does not force an emotional-support turn into technical analysis. Focused work and crisis clamps remain mandatory. This uses the existing reply call, not an additional classifier.
 
 The planner inspects all configured `situational_shifts`. The final
-reply prompt receives only the matched subset for this turn.
+reply prompt receives at most two matching soft shifts in declaration order.
+A direct condition match is sufficient. Otherwise local segmentation looks
+for two distinct content words or one shared word also present in the
+persona's authored attention biases. The lexical check uses at most 1,024
+characters per input. Repeated words and overlapping character fragments do
+not count twice. Tool execution, focused work, crisis and explicit seriousness
+suppress optional shifts. The planner still checks all protective clamps
+independently, including after the soft budget is full.
 
 ## Prompt Rendering Contract
 

@@ -8,15 +8,8 @@ from typing import Any
 
 from ..memory.l0.contracts import AttentionExchange
 from ..memory.l0.working.projection import AttentionQuery
+from .lexical_cues import GENERIC_TERMS, content_terms
 
-# Discourse markers, generic quantifiers and speech verbs do not identify an episode.
-_GENERIC = frozenset((
-    "个人 一点 今天 那天 这个 那个 一会儿 已经 觉得 一下 不是 如果 就是 可以 还是 以后 "
-    "自己 这样 那样 是不是 这次 其实 大家 一直 后来 之前 说话 时候 要是 怎么 只是 感觉 "
-    "那块 这块 聊到 那儿 这儿 出来 我俩 只要 怎么办 一会 会儿 那边 居然 我们 刚才 一起 真的 没有 问他 事情 最近 起来 当时 现在 终于 有点 比较 还有 知道 一点儿 "
-    "the about could would should with from just like some want feel know think something "
-    "when where have there then that into again they said because before after"
-).split())
 # Preserve short referents when segmentation splits off their single-character noun.
 _POINTED = re.compile(r"[这那][本辆张扇块所把件只家封首双台条间支位][\u4e00-\u9fff]")
 _SHIFT = re.compile(
@@ -29,12 +22,6 @@ _FOLLOW_UP = re.compile(
     r"|[把给跟问等让和替][他她它]|[他她它](?:是不是|又|还|就|说|也)|\b(?:him|her|it|them)\b",
     re.I,
 )
-
-
-def content_terms(terms: set[str]) -> frozenset[str]:
-    """Keep substantive tokens without counting nested search cuts as independent."""
-    usable = {term for term in terms - _GENERIC if len(term) > 1 and not term.isnumeric()}
-    return frozenset(t for t in usable if not any(t != s and t in s for s in usable))
 
 
 def _local_terms(text: str, segmented: set[str]) -> frozenset[str]:
@@ -132,5 +119,5 @@ class ReflectionSituation:
                 support.update(terms)
         # A two-character cut across a word boundary can explain high vector
         # similarity. Keep it as a collision check only, never a positive cue.
-        fragments = frozenset(partial_pairs(text) - _GENERIC - current)
+        fragments = frozenset(partial_pairs(text) - GENERIC_TERMS - current)
         return cls(current, previous, frozenset(support), content_terms(cues.mentioned), fragments)
