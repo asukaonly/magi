@@ -22,6 +22,28 @@ can produce profile assertions; assistant persona text, recalled history, and
 one-off task phrasing are not sufficient evidence for durable identity or
 communication-profile fields.
 
+For a native chat reply evaluation, the host retains the accepted scope and the
+target message and turn IDs on the user's L1 source. It never copies the target
+reply into that source. Incomplete receipts and recognizable standalone
+evaluations of the last reply have turn scope. The recognition rule only vetoes
+learning. Ordinary explicit saves, recall corrections and withdrawal controls
+keep their own routes.
+
+- `turn` and `relationship` are conversation-only user requests in the
+  interaction domain. They are ineligible for general cognition, even when a
+  projection batch is replayed. A later short confirmation cannot bridge across
+  the feedback and its assistant acknowledgement. The journal may read a
+  complete relationship receipt only through the original chat, persona,
+  correction, withdrawal and privacy checks. Turn feedback is excluded.
+- `user` permits an isolated interpretation of the user's own words. A
+  standing communication-style or address directive must still pass exact
+  quote grounding and semantic review. A complaint, temporary request,
+  suggestion or unrelated fact cannot become a profile choice through this
+  channel. The original event remains conversation-only. The ordinary L2
+  correction and source-withdrawal rules apply to an admitted choice.
+- No reply evaluation is a procedural skill recording. The post-turn
+  observer must honor the same learning scope independently.
+
 For explicit requests to remember information, Phase 1 can identify the current
 user chat event and quote the request even when there is no profile Claim. The
 host resolves request-local labels to authored L1 event IDs. This signal alone

@@ -17,6 +17,7 @@ from ...event_contracts import (
     RetentionClass,
     TomDepth,
 )
+from ...reply_feedback import feedback_scope
 from ..batch_models import source_metadata
 from ..context_bundle import ContextBundle, ResolvedContextRef
 from ..context_collector import collect_context_bundle
@@ -123,7 +124,7 @@ def _history_context_from_row(
     content = values.non_empty_text(row.get("content"))
     if not event_id or not content or event_id in seen_event_ids:
         return None
-    if not bool(row.get("cognition_eligible", True)):
+    if not bool(row.get("cognition_eligible", True)) or feedback_scope(row.get("metadata_json")):
         return None
     if _same_session_as_anchor(row, anchor_event):
         return None
@@ -165,7 +166,7 @@ def _entity_history_contexts_from_events(
         content = str(row.get("content") or "").strip()
         if not event_id or not content or event_id in seen_event_ids:
             continue
-        if not bool(row.get("cognition_eligible", True)):
+        if not bool(row.get("cognition_eligible", True)) or feedback_scope(row.get("metadata_json")):
             continue
         if _same_session_as_anchor(row, anchor_event):
             continue
@@ -338,10 +339,23 @@ class ProjectionContext:
 
         excluded = set(exclude_event_ids or [])
         excluded.add(event.event_id)
+        # Do not join a later acknowledgement to an evaluation or to a
+        # proposition before it. The assistant's acknowledgement shares its turn.
+        cutoff = max(
+            (_context_row_order_key(row) for row in rows
+             if _context_row_precedes_event(row, event) and feedback_scope(row.get("metadata_json"))),
+            default=None,
+        )
+        feedback_turns = {
+            row["turn_id"] for row in rows
+            if row.get("turn_id") and feedback_scope(row.get("metadata_json"))
+        }
         context_rows = [
             row
             for row in rows
             if str(row.get("event_id") or "") not in excluded
+            and row.get("turn_id") not in feedback_turns
+            and (cutoff is None or _context_row_order_key(row) > cutoff)
             and _context_row_precedes_event(row, event)
             and _is_allowed_conversation_context_row(row)
             and extraction_policy().allows(row)

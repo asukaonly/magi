@@ -173,17 +173,20 @@ async def test_journal_charges_only_governed_participants_to_the_input_limit(tmp
     rows[64]["author_type"] = "other"
     rows[65]["memory_domain"] = "external_activity"
     rows[66] = rows[59]
+    rows[67]["cognition_eligible"] = False
+    rows[68].update(cognition_eligible=False, memory_domain="interaction",
+                    metadata_json={"reply_feedback_scope": "relationship"})
 
     async def query(**kw):
         assert kw["source_filters"] == ["chat"] and kw["user_id"] == "u"
-        assert kw["cognition_eligible"] and not kw["include_embedding_fields"]
+        assert kw.get("cognition_eligible") is None and not kw["include_embedding_fields"]
         return rows[kw["offset"]:kw["offset"] + kw["limit"]]
 
     l1 = SimpleNamespace(query_events=AsyncMock(side_effect=query))
     journal = JournalEvidenceReader(SimpleNamespace(l1=l1, memory_db_path=str(path)))
     admit = AsyncMock(side_effect=lambda row: int(row["event_id"]) >= 60)
     selected = await journal.recent("u", limit=2, admit=admit)
-    assert [row["event_id"] for row in selected] == ["67", "68"]
+    assert [row["event_id"] for row in selected] == ["69", "70"]
     assert l1.query_events.await_count == 2 and admit.await_count == 62
     l1.query_events.reset_mock()
     assert not await journal.recent("u", limit=2, admit=AsyncMock(return_value=False))

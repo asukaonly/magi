@@ -25,6 +25,7 @@ from ...events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND, explicit_m
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ...events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from ..event_contracts import MemoryDomain, MemoryEvent
+from ..reply_feedback import LOCAL_FEEDBACK_REASON, feedback_scope
 from .models import EvidenceClass, EvidenceClassification
 
 # Sentence-final question markers in common locales.
@@ -258,6 +259,18 @@ EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
         evidence_class=EvidenceClass.USER_REQUEST,
         matches=lambda ctx: _is_user(ctx)
         and ctx.interaction_kind == RECALL_FEEDBACK_INTERACTION_KIND,
+    ),
+    _EvidenceRule(
+        name=LOCAL_FEEDBACK_REASON,
+        evidence_class=EvidenceClass.USER_REQUEST,
+        matches=lambda ctx: _is_user(ctx) and ctx.event.source == "chat"
+        and feedback_scope(ctx.event.metadata_json) in {"turn", "relationship"},
+    ),
+    _EvidenceRule(
+        name="user_reply_feedback_instruction",
+        evidence_class=EvidenceClass.USER_REQUEST,
+        matches=lambda ctx: _is_user(ctx) and ctx.event.source == "chat"
+        and feedback_scope(ctx.event.metadata_json) == "user",
     ),
     _EvidenceRule(
         name="assistant_content_type",

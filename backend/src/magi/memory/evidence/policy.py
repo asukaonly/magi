@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..reply_feedback import LOCAL_FEEDBACK_REASON
 from .models import (
     EvidenceClass,
     EvidenceClassification,
@@ -35,6 +36,7 @@ def allows_candidate_claim_extraction(classification: EvidenceClassification) ->
     """Admit user prose for interpretation without granting event-level truth."""
     return (
         classification.evidence_class in {"user_question", "user_request"}
+        and classification.reason_code != LOCAL_FEEDBACK_REASON
         and classification.speaker_role == "user"
         and classification.semantic_owner == "user"
     )

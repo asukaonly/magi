@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from ..events.events import Event, EventTypes
 from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
+from .reply_feedback import chat_feedback_metadata
 
 from magi_plugin_sdk.storage_models.events import (
     _EnumT as _EnumT,
@@ -39,7 +40,11 @@ def normalize_runtime_event(
     now = time.time()
     payload = event.data if isinstance(event.data, dict) else {"value": event.data}
     metadata = event.metadata if isinstance(event.metadata, dict) else {}
-    rule = _classify_event(event)
+    feedback = (
+        chat_feedback_metadata(payload)
+        if event.source == "chat" and event.type == EventTypes.USER_MESSAGE else None
+    )
+    rule = _classify_event(event, local_feedback=bool(feedback and feedback["reply_feedback_scope"] != "user"))
     level_value = event.level.value if hasattr(event.level, "value") else int(event.level)
 
     task_id = _first_non_empty(payload.get("task_id"), metadata.get("task_id"))
@@ -84,6 +89,7 @@ def normalize_runtime_event(
         content_type=_resolve_content_type(event, payload=payload, metadata=metadata),
         importance_score=float(rule["importance"]),
         level=int(level_value),
+        metadata_json=feedback,
         idempotency_key=normalized_idempotency_key,
         media_path=_first_non_empty(payload.get("media_path"), metadata.get("media_path")),
         causation_id=event.causation_id or parent_event_id,
@@ -199,10 +205,10 @@ def _is_runtime_chat_response(event: Event, payload: dict[str, Any]) -> bool:
     return str(action_type or "").strip().lower() == "chatresponseaction"
 
 
-def _classify_event(event: Event) -> Dict[str, Any]:
+def _classify_event(event: Event, *, local_feedback: bool = False) -> Dict[str, Any]:
     event_type = str(event.type)
 
-    if event_type == EventTypes.USER_MESSAGE and _is_user_interaction_event(event):
+    if event_type == EventTypes.USER_MESSAGE and (local_feedback or _is_user_interaction_event(event)):
         return _classification(
             memory_domain=MemoryDomain.INTERACTION,
             ingest_target=IngestTarget.L1_ONLY,
