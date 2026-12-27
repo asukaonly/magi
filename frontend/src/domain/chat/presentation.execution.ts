@@ -39,6 +39,8 @@ const GENERIC_EXECUTION_LABELS = new Set([
   'run completed',
   'run failed',
   'run blocked',
+  'partially completed',
+  'outcome unconfirmed',
   '思考中',
   '正在执行工具链',
   '工具链已完成',
@@ -180,6 +182,10 @@ export const projectExecutionProgressPresentation = (
         return 'chat.trace.execution.failedTitle';
       case 'blocked':
         return 'chat.trace.execution.blockedTitle';
+      case 'partial':
+        return 'chat.trace.execution.partialTitle';
+      case 'uncertain':
+        return 'chat.trace.execution.uncertainTitle';
       case 'interrupted':
         return 'chat.trace.execution.interruptedTitle';
       case 'merged':
@@ -202,6 +208,10 @@ export const projectExecutionProgressPresentation = (
         return createExecutionTranslationDescriptor('chat.trace.execution.failedBody');
       case 'blocked':
         return createExecutionTranslationDescriptor('chat.trace.execution.blockedBody');
+      case 'partial':
+        return createExecutionTranslationDescriptor('chat.trace.execution.partialBody');
+      case 'uncertain':
+        return createExecutionTranslationDescriptor('chat.trace.execution.uncertainBody');
       case 'interrupted':
         return createExecutionTranslationDescriptor('chat.trace.execution.interruptedBody');
       case 'merged':
@@ -276,6 +286,16 @@ export const projectExecutionProgressPresentation = (
             completed: completedPlanSteps,
             total: totalStepsForStage,
           });
+        case 'partial':
+          return createExecutionTranslationDescriptor('chat.trace.plan.stage.partial', {
+            completed: completedPlanSteps,
+            total: totalStepsForStage,
+          });
+        case 'uncertain':
+          return createExecutionTranslationDescriptor('chat.trace.plan.stage.uncertain', {
+            completed: completedPlanSteps,
+            total: totalStepsForStage,
+          });
         case 'interrupted':
           return createExecutionTranslationDescriptor('chat.trace.plan.stage.interrupted', {
             completed: completedPlanSteps,
@@ -317,6 +337,10 @@ export const projectExecutionProgressPresentation = (
         return createExecutionTranslationDescriptor('chat.trace.execution.footerFailed');
       case 'blocked':
         return createExecutionTranslationDescriptor('chat.trace.execution.footerBlocked');
+      case 'partial':
+        return createExecutionTranslationDescriptor('chat.trace.execution.footerPartial');
+      case 'uncertain':
+        return createExecutionTranslationDescriptor('chat.trace.execution.footerUncertain');
       case 'interrupted':
         return createExecutionTranslationDescriptor('chat.trace.execution.footerInterrupted');
       case 'merged':

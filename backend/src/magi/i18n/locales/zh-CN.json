@@ -71,6 +71,9 @@
     },
     "delivery": {
       "execution_failed": "这条消息没能处理完成。若涉及实际操作，请先核对结果。",
+      "execution_partial": "这次只完成了部分工作。",
+      "execution_stalled": "重复查询没有获得新信息，已停止继续尝试。",
+      "execution_uncertain": "暂时无法确认操作是否生效，请先核对结果，避免重复操作。",
       "execution_blocked": "我还没能核实完成情况，请先检查已有结果。",
       "rate_limit": "模型服务触发了限流。请稍后再试。",
       "auth_failed": "模型服务认证失败，请检查密钥配置。",

@@ -12,7 +12,7 @@ class TurnSnapshot(ClientModel):
     session_id: str
     turn_id: str
     acceptance: Literal["accepted", "absent", "retired"]
-    state: Literal["queued", "running", "cancelling", "detaching", "completed", "failed", "cancelled", "blocked", "interrupted", "merged", "discarded", "superseded"] | None
+    state: Literal["queued", "running", "cancelling", "detaching", "completed", "failed", "cancelled", "blocked", "partial", "uncertain", "interrupted", "merged", "discarded", "superseded"] | None
     terminal: bool
     response_complete: bool
     presentation_ends_at_ms: int | None

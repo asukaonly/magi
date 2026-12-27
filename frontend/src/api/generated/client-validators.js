@@ -1,7 +1,7 @@
 // Generated from production response schemas. Run npm run contracts:generate.
 "use strict";
 export const validateTurnSnapshot = validate53;
-const schema20 = {"additionalProperties":false,"properties":{"acceptance":{"enum":["accepted","absent","retired"],"title":"Acceptance","type":"string"},"can_resubmit":{"title":"Can Resubmit","type":"boolean"},"presentation_ends_at_ms":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Presentation Ends At Ms"},"response_complete":{"title":"Response Complete","type":"boolean"},"revision":{"title":"Revision","type":"string"},"session_id":{"title":"Session Id","type":"string"},"state":{"anyOf":[{"enum":["queued","running","cancelling","detaching","completed","failed","cancelled","blocked","interrupted","merged","discarded","superseded"],"type":"string"},{"type":"null"}],"title":"State"},"terminal":{"title":"Terminal","type":"boolean"},"turn_id":{"title":"Turn Id","type":"string"}},"required":["session_id","turn_id","acceptance","state","terminal","response_complete","presentation_ends_at_ms","can_resubmit","revision"],"title":"TurnSnapshot","type":"object"};
+const schema20 = {"additionalProperties":false,"properties":{"acceptance":{"enum":["accepted","absent","retired"],"title":"Acceptance","type":"string"},"can_resubmit":{"title":"Can Resubmit","type":"boolean"},"presentation_ends_at_ms":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Presentation Ends At Ms"},"response_complete":{"title":"Response Complete","type":"boolean"},"revision":{"title":"Revision","type":"string"},"session_id":{"title":"Session Id","type":"string"},"state":{"anyOf":[{"enum":["queued","running","cancelling","detaching","completed","failed","cancelled","blocked","partial","uncertain","interrupted","merged","discarded","superseded"],"type":"string"},{"type":"null"}],"title":"State"},"terminal":{"title":"Terminal","type":"boolean"},"turn_id":{"title":"Turn Id","type":"string"}},"required":["session_id","turn_id","acceptance","state","terminal","response_complete","presentation_ends_at_ms","can_resubmit","revision"],"title":"TurnSnapshot","type":"object"};
 const func1 = Object.prototype.hasOwnProperty;
 
 function validate53(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -172,7 +172,7 @@ vErrors.push(err3);
 }
 errors++;
 }
-if(!((((((((((((data6 === "queued") || (data6 === "running")) || (data6 === "cancelling")) || (data6 === "detaching")) || (data6 === "completed")) || (data6 === "failed")) || (data6 === "cancelled")) || (data6 === "blocked")) || (data6 === "interrupted")) || (data6 === "merged")) || (data6 === "discarded")) || (data6 === "superseded"))){
+if(!((((((((((((((data6 === "queued") || (data6 === "running")) || (data6 === "cancelling")) || (data6 === "detaching")) || (data6 === "completed")) || (data6 === "failed")) || (data6 === "cancelled")) || (data6 === "blocked")) || (data6 === "partial")) || (data6 === "uncertain")) || (data6 === "interrupted")) || (data6 === "merged")) || (data6 === "discarded")) || (data6 === "superseded"))){
 const err4 = {instancePath:instancePath+"/state",schemaPath:"#/properties/state/anyOf/0/enum",keyword:"enum",params:{allowedValues: schema20.properties.state.anyOf[0].enum},message:"must be equal to one of the allowed values"};
 if(vErrors === null){
 vErrors = [err4];

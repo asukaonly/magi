@@ -62,6 +62,8 @@ export const ExecutionProgressPanel = ({
       case 'failed':
         return <X className="h-4 w-4 text-rose-600 dark:text-status-error" aria-hidden="true" />;
       case 'blocked':
+      case 'partial':
+      case 'uncertain':
         return <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-status-warning" aria-hidden="true" />;
       case 'cancelled':
         return <X className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;

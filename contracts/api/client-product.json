@@ -9912,6 +9912,8 @@
                   "failed",
                   "cancelled",
                   "blocked",
+                  "partial",
+                  "uncertain",
                   "interrupted",
                   "merged",
                   "discarded",

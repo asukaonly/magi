@@ -2,6 +2,7 @@ import React from 'react';
 import type { TFunction } from 'i18next';
 import {
   Cpu,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -53,6 +54,8 @@ const statusTone: Record<string, string> = {
   running: 'text-[hsl(var(--trace-status-running-fg))] bg-[hsl(var(--trace-status-running-bg))] border-[hsl(var(--trace-status-running-border))]',
   pending: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
   failed: 'text-[hsl(var(--trace-status-failed-fg))] bg-[hsl(var(--trace-status-failed-bg))] border-[hsl(var(--trace-status-failed-border))]',
+  partial: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-status-warning dark:bg-amber-900/20 dark:border-amber-700',
+  uncertain: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-status-warning dark:bg-amber-900/20 dark:border-amber-700',
   blocked: 'text-[hsl(var(--trace-status-failed-fg))] bg-[hsl(var(--trace-status-failed-bg))] border-[hsl(var(--trace-status-failed-border))]',
   suspended: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
   cancelled: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
@@ -144,6 +147,7 @@ const flattenTraceRows = (node: NormalizedExecutionTraceNode, depth = 0): TraceS
 
 const statusIcon = (status: string) => {
   if (status === 'completed') return <CheckCircle2 className="h-3.5 w-3.5" />;
+  if (status === 'partial' || status === 'uncertain') return <AlertTriangle className="h-3.5 w-3.5" />;
   if (status === 'failed' || status === 'blocked') return <XCircle className="h-3.5 w-3.5" />;
   if (status === 'running') return <CircleDashed className="h-3.5 w-3.5 animate-spin" />;
   return <CircleDashed className="h-3.5 w-3.5" />;

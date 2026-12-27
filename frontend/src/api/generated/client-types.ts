@@ -106,7 +106,7 @@ export interface components {
             /** Session Id */
             session_id: string;
             /** State */
-            state: ("queued" | "running" | "cancelling" | "detaching" | "completed" | "failed" | "cancelled" | "blocked" | "interrupted" | "merged" | "discarded" | "superseded") | null;
+            state: ("queued" | "running" | "cancelling" | "detaching" | "completed" | "failed" | "cancelled" | "blocked" | "partial" | "uncertain" | "interrupted" | "merged" | "discarded" | "superseded") | null;
             /** Terminal */
             terminal: boolean;
             /** Turn Id */

@@ -71,6 +71,9 @@
     },
     "delivery": {
       "execution_failed": "I couldn't finish this message. Check any actions already taken before trying again.",
+      "execution_partial": "I could only complete part of this task.",
+      "execution_stalled": "I stopped because the same steps kept returning the same information.",
+      "execution_uncertain": "I could not confirm whether the action took effect. Check before repeating it.",
       "execution_blocked": "I couldn't verify completion. Please check the existing results.",
       "rate_limit": "The AI service is rate-limited. Please wait a moment.",
       "auth_failed": "Authentication failed. Please check your API key configuration.",

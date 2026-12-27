@@ -47,7 +47,7 @@ describe('chat trace state helpers', () => {
     }
   });
 
-  it.each(['failed', 'blocked', 'cancelled'])('presents a durable %s outcome as runtime status', (state) => {
+  it.each(['failed', 'blocked', 'partial', 'uncertain', 'cancelled'])('presents a durable %s outcome as runtime status', (state) => {
     const message: ChatTimelineMessage = {
       id: 'outcome', role: 'assistant', kind: 'assistant', messageKind: 'assistant_final',
       turnId: 'turn-outcome', content: 'Execution failed: EXECUTION_ERROR', timestamp: 1,
@@ -619,6 +619,8 @@ describe('chat trace state helpers', () => {
 
   it.each([
     ['blocked', 'blockedTitle', 'blockedBody', 'footerBlocked'],
+    ['partial', 'partialTitle', 'partialBody', 'footerPartial'],
+    ['uncertain', 'uncertainTitle', 'uncertainBody', 'footerUncertain'],
     ['cancelled', 'cancelledTitle', 'cancelledBody', 'footerCancelled'],
     ['completed', 'completedTitle', 'completedBody', 'footerCompleted'],
     ['failed', 'failedTitle', 'failedBody', 'footerFailed'],

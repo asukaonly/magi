@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Iterable
 
+from magi.chat.terminal_outcomes import assistant_delivery_state
 from magi.runtime_trace.run_events import AgentRunEvent, AgentRunEventType
 
 from .models import (
@@ -47,6 +48,10 @@ def project_run_events(
         terminal_event.event_type if terminal_event is not None else None,
         "running",
     )
+    if terminal_event is not None:
+        status = assistant_delivery_state(
+            status, terminal_event.payload.get("delivery_status"), terminal_event.payload.get("failure_reason"),
+        )
     ended_at_ms = terminal_event.created_at_ms if terminal_event is not None else None
     step_nodes = _project_step_nodes(ordered)
     plan_summary = _project_plan_summary(run_plan)
@@ -60,7 +65,7 @@ def project_run_events(
         ended_at=(ended_at_ms / 1000 if ended_at_ms is not None else None),
         error=(
             str(terminal_event.payload.get("failure_reason") or "").strip() or None
-            if status in {"failed", "blocked"} and terminal_event is not None
+            if status in {"failed", "blocked", "uncertain", "partial"} and terminal_event is not None
             else None
         ),
         metadata={
@@ -422,6 +427,10 @@ def _project_metrics(
 def _headline(*, status: str, events: list[AgentRunEvent]) -> str:
     if status == "completed":
         return "Run completed"
+    if status == "partial":
+        return "Partially completed"
+    if status == "uncertain":
+        return "Outcome unconfirmed"
     if status == "failed":
         return "Run failed"
     if status == "cancelled":

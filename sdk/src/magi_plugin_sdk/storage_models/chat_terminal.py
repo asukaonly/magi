@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 
-PRE_SUCCESS_TERMINAL_CHAT_STATUSES = frozenset(
-    {"blocked", "cancelled", "failed", "interrupted", "merged"}
-)
-
-
-TERMINAL_CHAT_STATUSES = frozenset({"completed", *PRE_SUCCESS_TERMINAL_CHAT_STATUSES})
+ASSISTANT_OUTCOME_STATUSES = frozenset({"completed", "failed", "blocked", "partial", "uncertain"})
+TERMINAL_CHAT_STATUSES = ASSISTANT_OUTCOME_STATUSES | {"cancelled", "interrupted", "merged"}
+PRE_SUCCESS_TERMINAL_CHAT_STATUSES = TERMINAL_CHAT_STATUSES - {"completed"}
 
 
 def model_context_terminal_outcome(

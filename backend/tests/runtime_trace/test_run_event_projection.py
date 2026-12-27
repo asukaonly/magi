@@ -105,7 +105,7 @@ def test_projection_builds_plan_worker_validation_repair_and_metrics() -> None:
             step_index=1,
             payload={"repair_iteration": 1, "reason_code": "validation_failed"},
         ),
-        _event(13, AgentRunEventType.RUN_COMPLETED, step_index=2),
+        _event(13, AgentRunEventType.RUN_COMPLETED, step_index=2, payload={"delivery_status": "completed"}),
     ]
 
     snapshot = project_run_events(
@@ -228,7 +228,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
                     }
                 },
             ),
-            _event(3, AgentRunEventType.RUN_COMPLETED, step_index=1),
+            _event(3, AgentRunEventType.RUN_COMPLETED, step_index=1, payload={"delivery_status": "completed"}),
         ):
             connection.execute(
                 """
@@ -535,7 +535,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
     assert by_id["call-2"].result_preview == "second evidence"
 
 
-def test_projection_preserves_blocked_terminal_status() -> None:
+def test_projection_distinguishes_unconfirmed_effects_from_policy_blocks() -> None:
     snapshot = project_run_events(
         [
             _event(1, AgentRunEventType.RUN_STARTED),
@@ -551,6 +551,26 @@ def test_projection_preserves_blocked_terminal_status() -> None:
     )
 
     assert snapshot is not None
-    assert snapshot.status == "blocked"
+    assert snapshot.status == "uncertain"
     assert snapshot.root.error == "uncertain_effect"
-    assert snapshot.summary.headline == "Run blocked"
+    assert snapshot.summary.headline == "Outcome unconfirmed"
+
+    blocked = project_run_events(
+        [_event(1, AgentRunEventType.RUN_STARTED),
+         _event(2, AgentRunEventType.RUN_BLOCKED, payload={"failure_reason": "authorization_changed"})],
+        user_id="user-1", session_id="session-1", turn_id="turn-1",
+    )
+    assert blocked is not None
+    assert blocked.summary.status == "blocked"
+    assert blocked.summary.headline == "Run blocked"
+
+
+def test_trace_does_not_promote_incomplete_or_unconfirmed_delivery():
+    for delivery, expected in [("partial", "partial"), ("uncertain", "uncertain"), ("unknown", "blocked")]:
+        trace = project_run_events(
+            [_event(1, AgentRunEventType.RUN_STARTED),
+             _event(2, AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": delivery})],
+            user_id="local_user", session_id="session-1", turn_id="turn-1",
+        )
+        assert trace is not None
+        assert trace.summary.status == trace.root.status == expected
