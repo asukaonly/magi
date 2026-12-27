@@ -134,7 +134,9 @@ async def test_reasoning_control_requires_reachable_provider_change(runtime):
     await refresh_contextual_tools(host, state=state, run_input=request)
     assert "request_reasoning_depth" in state.selected_tool_names
     assert state.reasoning_state.escalation_count == 0
-    while state.reasoning_state.escalate(request.reasoning_policy, reason="test"):
+    while state.reasoning_state.escalate(
+        request.reasoning_policy, reason="test", resolve=host.provider_bridge.resolve_effective_reasoning_depth,
+    ):
         pass
     await refresh_contextual_tools(host, state=state, run_input=request)
     assert "request_reasoning_depth" not in state.selected_tool_names
@@ -193,6 +195,7 @@ async def test_reasoning_decisions_reach_the_next_model_step(runtime, monkeypatc
     approved, denied = [o["data"] for o in observations]
     assert approved["status"] == "approved"
     assert denied["status"] == "denied"
+    assert approved["effective_depth"] == denied["effective_depth"] == "low"
     assert denied["next_action"] == "continue_at_current_depth"
     assert "request_reasoning_depth" not in {t["function"]["name"] for t in steps[1]["tools"]}
 

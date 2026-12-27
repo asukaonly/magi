@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from magi.agent.execution.completion_policy import CompletionPolicy
@@ -65,7 +67,9 @@ async def test_failed_validation_uses_auto_escalation_step() -> None:
         reasoning_policy=policy,
     )
 
-    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+    bridge = SimpleNamespace(resolve_effective_reasoning_depth=lambda depth: depth)
+    runner = FunctionCallingLoopRunner(SimpleNamespace(provider_bridge=bridge))
+    outcome = await runner._evaluate_proposed_final(
         state=state,
         step_outcome=FunctionCallingStepOutcome(
             status="completed",
@@ -217,7 +221,6 @@ async def test_budget_finalization_reports_the_validation_gap_without_the_reject
 
 @pytest.mark.asyncio
 async def test_text_only_plan_can_complete_through_loop_without_tool_evidence() -> None:
-    from types import SimpleNamespace
     from magi.control.run_plan import apply_plan_mutation
 
     plan = apply_plan_mutation(

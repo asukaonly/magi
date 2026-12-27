@@ -164,18 +164,15 @@ class FunctionCallingToolBatchExecutor:
                 return records, terminal_outcome
         return records, None
 
-    @staticmethod
     async def _apply_reasoning_depth_request(
+        self,
         *,
         state: FunctionCallingStepState,
         record: ToolExecutionRecord,
         iteration: int,
     ) -> None:
         result = record.result
-        if (
-            record.tool_call.name != "request_reasoning_depth"
-            or not isinstance(result.data, dict)
-        ):
+        if record.tool_call.name != "request_reasoning_depth" or not isinstance(result.data, dict):
             return
         reason = str(result.data.get("reason") or "task_complexity")
         reasoning_state = state.reasoning_state
@@ -189,13 +186,16 @@ class FunctionCallingToolBatchExecutor:
             and reasoning_state.escalate(
                 reasoning_policy,
                 reason=f"model_request:{reason}",
+                resolve=self._driver.provider_bridge.resolve_effective_reasoning_depth,
             )
         )
+        effective = reasoning_state.effective_depth.value if reasoning_state is not None else None
         denial_reason = None if approved else "policy_or_budget_limit"
         result.data = {
             **result.data,
             "status": "approved" if approved else "denied",
             "approved": approved,
+            "effective_depth": effective,
             "requested_depth": (
                 reasoning_state.requested_depth.value if reasoning_state is not None else None
             ),
@@ -212,7 +212,7 @@ class FunctionCallingToolBatchExecutor:
             "visibility": "runtime_internal",
             "next_action": (
                 "continue_with_approved_depth"
-                if approved
+                if approved and effective != previous_depth
                 else "continue_at_current_depth"
             ),
         }
@@ -225,6 +225,7 @@ class FunctionCallingToolBatchExecutor:
             approved=approved,
             previous_depth=previous_depth,
             requested_depth=result.data["requested_depth"],
+            effective_depth=effective,
             maximum_depth=result.data["maximum_depth"],
             escalation_step=result.data["escalation_step"],
             escalation_count=result.data["escalation_count"],

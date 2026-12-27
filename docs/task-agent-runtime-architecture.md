@@ -1373,6 +1373,11 @@ internal unless the user asks to inspect reasoning controls.
 `ReasoningState` is checkpointed. Escalation cannot lower depth, exceed the run
 maximum, or reset its counter on retry. A validation-required rejection caused
 only by missing evidence does not automatically buy more reasoning.
+Tool admission and both escalation paths use the same provider mapping.
+A target advance spends one approval only when a deeper effective setting is
+reachable within the remaining policy. If adjacent targets coincide, report
+the unchanged effective setting and require the next independent signal.
+Never skip directly to a more expensive level to force a visible change.
 
 Operationally, ordinary `auto` chat starts at low depth without a router call,
 then moves to high and max after at most two independently approved escalation

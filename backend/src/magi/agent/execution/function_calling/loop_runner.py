@@ -558,6 +558,7 @@ class FunctionCallingLoopRunner:
                 escalated = state.reasoning_state.escalate(
                     run_input.reasoning_policy,
                     reason=decision.reason_code,
+                    resolve=self._host.provider_bridge.resolve_effective_reasoning_depth,
                 )
                 logger.info(
                     "agent_run.reasoning_escalation",
@@ -568,6 +569,7 @@ class FunctionCallingLoopRunner:
                     approved=escalated,
                     previous_depth=previous.value,
                     requested_depth=state.reasoning_state.requested_depth.value,
+                    effective_depth=state.reasoning_state.effective_depth.value,
                     maximum_depth=run_input.reasoning_policy.maximum_depth.value,
                     escalation_step=run_input.reasoning_policy.escalation_step,
                     escalation_count=state.reasoning_state.escalation_count,
