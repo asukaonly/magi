@@ -11,6 +11,7 @@ from ....core.sqlite import sqlite_connection_async
 from ...personal_history import PersonalHistory, history_event
 from .codec import experience_row_to_dict
 from .curation import digest, unavailable
+from .reading_images import image_candidates, member_images
 
 
 MemberFilter = Callable[[dict[str, Any]], bool]
@@ -98,6 +99,7 @@ class AuthorizedExperience:
     event_ids: list[str]
     chapters: list[dict[str, Any]]
     matching_evidence: tuple[dict[str, Any], ...] = ()
+    cover_candidates: tuple[dict[str, Any], ...] = ()
 
 
 async def confirmed_anchor_groups(
@@ -118,7 +120,7 @@ async def confirmed_anchor_groups(
 async def authorized_experiences(
     history: PersonalHistory, items: list[dict[str, Any]], *, include_chapters: bool = False,
     member_filter: MemberFilter | None = None, include_matching_evidence: bool = False,
-    require_each_member: MemberFilter | None = None,
+    require_each_member: MemberFilter | None = None, include_images: bool = False,
 ) -> list[AuthorizedExperience]:
     """Recheck every member, field dependency and revision for a page of candidates."""
     if not items:
@@ -149,6 +151,7 @@ async def authorized_experiences(
                 chapters[key].append({"chapter_id": chapter, "title": title, "event_ids": json.loads(members)})
     requested = list(dict.fromkeys(ref for group in refs.values() for ref in group))
     originals = {row["event_id"]: row for row in await history.originals(requested)}
+    images = await member_images(path, originals) if include_images else {}
     # Reject changes made while the remote or local L1 provider checked the originals.
     async with sqlite_connection_async(path, profile="readonly") as db:
         versions = {
@@ -187,6 +190,7 @@ async def authorized_experiences(
             item=item, first=originals[ids[0]], event_ids=ids, matching_evidence=selected,
             latest=max((originals[k] for k in ids), key=lambda row: (row["timestamp"], row["event_id"])),
             chapters=[chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= members],
+            cover_candidates=tuple(image_candidates(images, ids)) if include_images else (),
         ))
     return matches
 

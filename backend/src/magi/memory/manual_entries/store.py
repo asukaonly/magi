@@ -13,9 +13,37 @@ import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
 from ..source_event_governance import source_occurrence_visible_predicate
+from .asset_types import parse_asset_ref
 from .models import ManualEntry
 
 _EXPECTED_L1_EVENT_UNSET = object()
+
+
+async def current_attachment_refs(
+    db_path: str, entry_ids: list[str]
+) -> dict[tuple[str, str], set[str]]:
+    """Resolve only current attachment owners, keyed by entry and exact L1 projection."""
+    if not entry_ids:
+        return {}
+    visible = source_occurrence_visible_predicate("entry.event_at")
+    async with sqlite_connection_async(db_path, profile="readonly") as db:
+        rows = await db.execute_fetchall(
+            f"""SELECT entry.entry_id, entry.l1_event_id, attachment.value
+                FROM manual_entries AS entry,
+                     json_each(CASE WHEN json_valid(entry.attachments_json)
+                                    THEN entry.attachments_json ELSE '[]' END) AS attachment
+                WHERE entry.entry_id IN (SELECT value FROM json_each(?))
+                  AND entry.l1_event_id IS NOT NULL AND entry.pending_l1_event_id IS NULL
+                  AND entry.delete_requested_at IS NULL AND entry.deleted_at IS NULL
+                  AND typeof(attachment.key)='integer' AND attachment.type='text'
+                  AND {visible}""",
+            (json.dumps(entry_ids),),
+        )
+    result: dict[tuple[str, str], set[str]] = {}
+    for entry_id, event_id, ref in rows:
+        if parse_asset_ref(ref) is not None:
+            result.setdefault((entry_id, event_id), set()).add(ref)
+    return result
 
 
 @dataclass(frozen=True, slots=True)

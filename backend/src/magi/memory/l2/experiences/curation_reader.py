@@ -18,6 +18,7 @@ from .authority import (
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore, target_revision
+from .reading_images import image_candidates, member_images
 
 Row = dict[str, Any]
 SHORT_SECTION_SIZE = 8
@@ -101,12 +102,15 @@ def _sections(item: Row) -> dict[str | None, list[str]]:
     return sections
 
 
-def _reading_sections(item: Row, originals: dict[str, Row], focus: str | None) -> list[Row]:
+def _reading_sections(
+    item: Row, originals: dict[str, Row], focus: str | None, images: dict[str, list[Row]]
+) -> list[Row]:
     """Read short sections in full. Sample long sections in order, retaining the requested member."""
     result = []
     for chapter, refs in _sections(item).items():
         if not refs:
             continue
+        candidates = image_candidates(images, refs)
         if len(refs) <= SHORT_SECTION_SIZE:
             selected = set(refs)
         else:
@@ -118,6 +122,7 @@ def _reading_sections(item: Row, originals: dict[str, Row], focus: str | None) -
                 "chapter_id": chapter,
                 "count": len(refs),
                 "records": [evidence(originals[ref]) for ref in refs if ref in selected],
+                **({"images": candidates} if candidates else {}),
             }
         )
     return result
@@ -215,12 +220,14 @@ class ExperienceReader:
                 self.history,
                 [experience_row_to_dict(row) for row in rows],
                 include_chapters=True,
+                include_images=True,
             )
             items = [
                 {
                     **_summary(match.item, match.first),
                     "latest_evidence": evidence(match.latest),
                     "chapter_titles": [chapter["title"] for chapter in match.chapters],
+                    **({"cover_candidates": list(match.cover_candidates)} if match.cover_candidates else {}),
                 }
                 for match in matches
             ]
@@ -234,22 +241,27 @@ class ExperienceReader:
     async def detail(
         self, key: str, *, hidden: bool = False, focus_event_id: str | None = None
     ) -> Row:
+        revision = await governance_revision(self.history.memory)
         item = await self.store.read(key, hidden=hidden)
         refs = item["source_event_ids"]
         originals = await authorized(self.history, refs)
+        images = await member_images(self.store.path, originals)
+        candidates = image_candidates(images, refs)
         removed = (
             await self.history.originals(item["excluded_event_ids"])
             if item["excluded_event_ids"]
             else []
         )
         require_version(version(item), version(await self.store.read(key, hidden=hidden)))
+        require_version(revision, await governance_revision(self.history.memory))
         review = item.get("magi_interpretation")
         if any(row["correction_status"] != "uncorrected" for row in originals.values()):
             review = None
         return {
             **_summary(item, originals[refs[0]]),
             "source_event_ids": refs,
-            "reading_sections": _reading_sections(item, originals, focus_event_id),
+            "reading_sections": _reading_sections(item, originals, focus_event_id, images),
+            **({"cover_candidates": candidates} if candidates else {}),
             **{
                 k: item[k]
                 for k in (

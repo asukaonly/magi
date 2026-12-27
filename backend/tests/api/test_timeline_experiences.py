@@ -11,6 +11,7 @@ from magi.api.routers.memory import dependencies
 from magi.api.routers.timeline import timeline_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.identity import CANONICAL_LOCAL_USER
+from magi.media.objects import EventImage
 from magi.memory.l2.experiences.curation_drafts import DraftStore
 from memory.test_durable_forgetting import _build_memory, _event
 
@@ -57,6 +58,7 @@ async def test_read_full_membership_with_page_and_device_scope(timeline):
     card = (await client.get("experiences")).json()["items"][0]
     assert card["experience_id"] == key
     assert card["chapter_titles"] == []
+    assert "cover_candidates" not in card
     assert card["latest_evidence"]["event_id"] == "two"
     path = f"experiences/{key}"
     url = path + "/evidence"
@@ -73,6 +75,93 @@ async def test_read_full_membership_with_page_and_device_scope(timeline):
     assert (await client.get("experiences")).json()["items"] == []
     client.headers.clear()
     assert (await client.get(path)).status_code == 403
+
+
+def _photo_metadata(ref):
+    return {
+        "source_plugin_id": "photo-library",
+        "source_connection_id": "library",
+        "source_id": "photos",
+        "source_object_id": f"private-object-{ref}",
+        "source_object_version": "v1",
+        "source_evidence_ref": {
+            "connection_id": "library",
+            "version": "v1",
+            "resource_id": f"private-resource-{ref}",
+        },
+        "media_object": {"kind": "image", "location": "Kyoto"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_experience_images_recheck_manual_owner_and_excluded_members(timeline):
+    from magi.memory.l2.experiences.authority import experience_cards
+    from magi.memory.manual_entries import ManualEntry, ManualEntryStore, ManualEntryAssetStore
+    from magi.memory.manual_entries.l1_projector import _build_memory_event
+    from magi.memory.personal_history import PersonalHistory
+
+    client, memory = timeline
+    store = ManualEntryStore(db_path=memory.memory_db_path)
+    refs = [
+        ManualEntryAssetStore.reference_for(data, content_type="image/png")
+        for data in (b"z", b"a", b"not owned")
+    ]
+    entry = ManualEntry(
+        entry_id="note",
+        created_at=1_720_000_010,
+        event_at=1_720_000_010,
+        body="Afternoon walk",
+        location_label="Garden",
+        attachments=[refs[0], refs[1], refs[0], "file:///outside", refs[2]],
+    )
+    note = _build_memory_event(entry, predecessor_event_id=None)
+    await memory.l1.store(note)
+    await store.create(replace(entry, l1_event_id=note.event_id, attachments=entry.attachments[:-1]))
+    for key in ("photo", "stale"):
+        metadata = _photo_metadata(key)
+        if key == "stale":
+            metadata["source_evidence_ref"]["version"] = "v0"
+        await memory.l1.store(replace(
+            _event(key), source="photos", metadata_json=metadata, user_id=CANONICAL_LOCAL_USER,
+        ))
+    draft = (await client.post("drafts", json={
+        "event_ids": ["photo", "stale", note.event_id], "idempotency_key": "create",
+    })).json()
+    assert "cover_candidates" not in draft and "asset_ref" not in draft["evidence"][0]
+    item = (await client.post(f"drafts/{draft['draft_id']}/commit", json={
+        "expected_revision": draft["revision"], "idempotency_key": "commit",
+    })).json()
+    path = f"experiences/{item['experience_id']}"
+    images = item["cover_candidates"]
+    assert images == item["reading_sections"][0]["images"]
+    assert images == (await client.get("experiences")).json()["items"][0]["cover_candidates"]
+    assert images[:-1] == [
+        {
+            "event_id": note.event_id, "asset_ref": ref, "source": "manual_entry",
+            "timestamp": entry.event_at, "location": "Garden",
+        }
+        for ref in refs[:2]
+    ]
+    assert EventImage.event_for_ref(images[-1]["asset_ref"]) == "photo"
+    assert images[-1]["connection_id"] == "library"
+    assert images[-1]["location"] == "Kyoto"
+    history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
+    cards = await experience_cards(history, event_ids=["photo"])
+    assert cards and "asset_ref" not in str(cards) and "cover_candidates" not in str(cards)
+    assert "asset_ref" not in (await client.get(path + "/evidence")).text
+    assert (await client.post("experiences/apply", json={
+        "action": "remove", "event_ids": ["photo"], "experience_id": item["experience_id"],
+        "expected_structure_revision": item["structure_revision"],
+        "expected_decision_revision": item["decision_revision"], "idempotency_key": "remove",
+    })).status_code == 200
+    removed = (await client.get(path)).json()
+    assert removed["excluded_event_ids"] == ["photo"]
+    assert removed["cover_candidates"] == images[:-1]
+    assert removed["reading_sections"][0]["images"] == images[:-1]
+    assert await store.request_delete(entry.entry_id, requested_at=entry.event_at + 1)
+    gated = (await client.get(path)).json()
+    assert "cover_candidates" not in gated and "images" not in gated["reading_sections"][0]
+    assert "cover_candidates" not in (await client.get("experiences")).json()["items"][0]
 
 
 @pytest.mark.asyncio
@@ -869,7 +958,8 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
             replace(
                 _event(ref, timestamp=times[ref], content=f"Record {i}"),
                 user_id=CANONICAL_LOCAL_USER,
-                source="browser",
+                source="photos" if i in {12, 13, 101} else "browser",
+                metadata_json=_photo_metadata(ref) if i in {12, 13, 101} else {},
             )
         )
     store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
@@ -900,6 +990,13 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
     detail = (await client.get(path, params={"focus_event_id": refs[102]})).json()
     sections = detail["reading_sections"]
     assert [s["count"] for s in sections] == [51, 56, 1]
+    assert card["cover_candidates"] == detail["cover_candidates"]
+    assert [img["event_id"] for img in card["cover_candidates"]] == [refs[12], refs[13], refs[101]]
+    assert sections[0]["images"] == card["cover_candidates"][:2]
+    assert sections[1]["images"] == card["cover_candidates"][2:]
+    assert "images" not in sections[2]
+    assert "private-resource" not in str(detail) and "private-object" not in str(card)
+    assert refs[12] not in {r["event_id"] for r in sections[0]["records"]}
     assert detail["source_event_ids"] == refs
     assert [r["event_id"] for r in sections[1]["records"]] == [
         refs[51], refs[69], refs[88], refs[102], refs[-2]
@@ -934,6 +1031,7 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
     client.headers["x-magi-client-id"] = "paired"
     assert (await client.get(url, params={"chapter_id": "end"})).status_code == 404
     assert (await client.get(path, params={"focus_event_id": refs[102]})).status_code == 404
+    assert (await client.get("experiences")).json()["items"] == []
 
 
 @pytest.mark.asyncio
@@ -1194,16 +1292,9 @@ async def test_portals_do_not_displace_readable_revisits(timeline):
     assert [card["event_ids"] for card in cards] == [["visit-0-0", "visit-1-0"]]
 
 
-@pytest.mark.asyncio
-async def test_default_titles_follow_corrections_without_copying_private_replacements(timeline):
+async def _correct_evidence(memory, event_id):
     import aiosqlite
 
-    client, memory = timeline
-    draft = (
-        await client.post("drafts", json={"event_ids": ["one"], "idempotency_key": "open"})
-    ).json()
-    path = f"drafts/{draft['draft_id']}"
-    assert draft["title_correction_status"] == "uncorrected"
     async with aiosqlite.connect(memory.memory_db_path) as db:
         await db.execute(
             """INSERT INTO memory_corrections(
@@ -1213,9 +1304,69 @@ async def test_default_titles_follow_corrections_without_copying_private_replace
             (CANONICAL_LOCAL_USER,),
         )
         await db.execute("""INSERT INTO memory_correction_evidence_events(correction_id,event_id,target_kind,created_at)
-            VALUES('fix','one','assertion',1)""")
+            VALUES('fix',?,'assertion',1)""", (event_id,))
         await db.commit()
 
+
+@pytest.mark.asyncio
+async def test_experience_images_withdraw_on_correction_and_forgetting(timeline, monkeypatch):
+    from magi.memory.l2.experiences import curation_reader
+
+    client, memory = timeline
+    times = {"one": 1_720_000_000}
+    for ref in ("a", "b"):
+        times[ref] = times["one"] + 1
+        await memory.l1.store(replace(
+            _event(ref, timestamp=times[ref]), source="photos",
+            metadata_json=_photo_metadata(ref), user_id=CANONICAL_LOCAL_USER,
+        ))
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    seed = await store.create_draft("start", {}, times)
+    key = await store.confirm(seed, (await store.read_draft(seed))["revision"], "save", times)
+    path = f"experiences/{key}"
+    fetch = memory.l1.fetch_events
+    reads = []
+
+    async def track_reads(ids, **kwargs):
+        reads.append(set(ids))
+        return await fetch(ids, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory.l1, "fetch_events", track_reads)
+        first = (await client.get("experiences")).json()["items"][0]
+    assert reads == [set(times)]
+    assert [img["event_id"] for img in first["cover_candidates"]] == ["a", "b"]
+    project = curation_reader.member_images
+
+    async def correct_during_read(db_path, originals):
+        candidates = await project(db_path, originals)
+        await _correct_evidence(memory, "a")
+        return candidates
+
+    with monkeypatch.context() as patch:
+        patch.setattr(curation_reader, "member_images", correct_during_read)
+        assert (await client.get(path)).status_code == 409
+    corrected = (await client.get(path)).json()
+    assert corrected["cover_candidates"] == first["cover_candidates"][1:]
+    assert corrected["reading_sections"][0]["images"] == corrected["cover_candidates"]
+    assert corrected["reading_sections"][0]["records"][1]["correction_status"] == "later_corrected"
+    assert (await client.get("experiences")).json()["items"][0]["cover_candidates"] == corrected["cover_candidates"]
+    assert await memory.forget_source_events(["b"]) == 1
+    current = (await client.get(path)).json()
+    assert current["source_event_ids"] == ["one", "a"]
+    assert "cover_candidates" not in current and "images" not in current["reading_sections"][0]
+    assert "cover_candidates" not in (await client.get("experiences")).json()["items"][0]
+
+
+@pytest.mark.asyncio
+async def test_default_titles_follow_corrections_without_copying_private_replacements(timeline):
+    client, memory = timeline
+    draft = (
+        await client.post("drafts", json={"event_ids": ["one"], "idempotency_key": "open"})
+    ).json()
+    path = f"drafts/{draft['draft_id']}"
+    assert draft["title_correction_status"] == "uncorrected"
+    await _correct_evidence(memory, "one")
     paired = {"x-magi-client-id": "paired"}
     draft_row = (await client.get("drafts", headers=paired)).json()["items"][0]
     assert draft_row["display_title"] == "work one"
