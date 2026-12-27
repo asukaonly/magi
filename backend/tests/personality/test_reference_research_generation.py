@@ -369,6 +369,33 @@ def test_public_alias_cannot_be_used_to_claim_a_real_identity() -> None:
             ensure_reference_boundaries({"description": text}, intent)
 
 
+@pytest.mark.parametrize("refresh", [False, True])
+@pytest.mark.asyncio
+async def test_traits_verification_and_refresh_reach_dossier_research(
+    monkeypatch: pytest.MonkeyPatch, refresh: bool,
+) -> None:
+    intent = _intent(source_kind="public_person_reference", fidelity="traits")
+    identity = generation_reference._reference_identity_from_intent(intent)
+    assert identity is not None
+    intent.research.identity_confidence = 0.95
+    intent.research.force_refresh = refresh
+    if not refresh:
+        intent.research.identity_verified = True
+        intent.research.verification_fingerprint = build_reference_fingerprint(identity)
+
+    async def research(selected: ReferenceIdentity, **kwargs: Any) -> ReferenceDossier:
+        assert selected == identity
+        assert kwargs["research_level"] == "representative"
+        assert kwargs["force_refresh"] is refresh
+        return _dossier(selected)
+
+    monkeypatch.setattr(generation_reference, "research_reference", research)
+    dossier = await generation_reference._run_reference_research_stage(
+        _context(intent), {"volatility": "stable"},
+    )
+    assert dossier is not None and dossier.sources and dossier.identity_status == "verified"
+
+
 @pytest.mark.asyncio
 async def test_faithful_level_rechecks_proof_and_never_backfills_from_model(
     monkeypatch: pytest.MonkeyPatch,

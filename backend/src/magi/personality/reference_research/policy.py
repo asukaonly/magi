@@ -44,6 +44,10 @@ def decide_reference_research(
         reasons.append("reference_modified")
     if policy_input.has_user_reference_urls:
         reasons.append("user_reference_urls")
+    if policy_input.identity_verified:
+        reasons.append("identity_prechecked")
+    if policy_input.force_refresh:
+        reasons.append("refresh_requested")
 
     if policy_input.research_preference == "disabled":
         if policy_input.fidelity_level == "faithful":
@@ -79,6 +83,8 @@ def decide_reference_research(
 
     needs_representative_research = any(
         (
+            policy_input.identity_verified,
+            policy_input.force_refresh,
             policy_input.has_user_reference_urls,
             policy_input.fidelity_level == "natural",
             policy_input.volatility in {"evolving", "current"},

@@ -355,6 +355,7 @@ async def _run_reference_research_stage(
             identity_ambiguous=intent.research.identity_ambiguous,
             identity_verified=intent.research.identity_verified,
             reference_modified=intent.research.reference_modified,
+            force_refresh=intent.research.force_refresh,
             profile_coverage=profile_coverage,
             volatility=volatility,
             has_user_reference_urls=bool(intent.research.reference_urls),

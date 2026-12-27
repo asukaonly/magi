@@ -44,6 +44,7 @@ class ReferenceResearchPolicyInput(BaseModel):
     identity_ambiguous: bool = False
     identity_verified: bool = False
     reference_modified: bool = False
+    force_refresh: bool = False
     profile_coverage: float = Field(default=1.0, ge=0.0, le=1.0)
     volatility: ReferenceVolatility = "unknown"
     has_user_reference_urls: bool = False

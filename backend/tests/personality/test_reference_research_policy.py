@@ -107,3 +107,30 @@ def test_research_policy_can_skip_traits_when_identity_and_prior_are_sufficient(
 
     assert decision.level == "none"
     assert decision.requires_network is False
+
+
+@pytest.mark.parametrize("source_kind", ["fictional_reference", "public_person_reference"])
+@pytest.mark.parametrize(
+    ("verified", "refresh", "reason"),
+    [(True, False, "identity_prechecked"), (False, True, "refresh_requested")],
+)
+def test_verified_or_refreshed_traits_collect_behavior_only_with_network_permission(
+    source_kind: str, verified: bool, refresh: bool, reason: str,
+) -> None:
+    request = ReferenceResearchPolicyInput(
+        source_kind=source_kind,
+        fidelity_level="traits",
+        volatility="stable",
+        identity_confidence=0.95,
+        identity_verified=verified,
+        force_refresh=refresh,
+    )
+    decision = decide_reference_research(request)
+    assert decision.level == "representative"
+    assert decision.requires_network
+    assert reason in decision.reason_codes
+
+    request.research_preference = "disabled"
+    offline = decide_reference_research(request)
+    assert offline.level == "none"
+    assert not offline.requires_network
