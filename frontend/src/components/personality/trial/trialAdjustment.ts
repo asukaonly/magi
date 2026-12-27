@@ -1,6 +1,6 @@
 import type { TrialAnswer, PreviewTurn } from '@/api/modules/chatPreview';
 import type { LanguageCode } from '@/api/modules/config';
-import { personasApi, type PersonalityConfig } from '@/api/modules/personas';
+import { personasApi, type PersonaReferenceIdentity, type PersonalityConfig } from '@/api/modules/personas';
 import { isReadyPersonaConfig } from '@/utils/personaValidation';
 import { adjustmentSample } from '../authoring/adjustmentSample';
 import { editSettingsPersona, type SettingsPersonaDraft } from '../authoring/settingsPersonaDraft';
@@ -26,6 +26,7 @@ export async function suggestAdjustment(options: {
   locale: LanguageCode;
   current: PersonalityConfig;
   creation?: SettingsPersonaDraft;
+  publicReference?: PersonaReferenceIdentity;
   history: PreviewTurn[];
   question: string;
   answer: TrialAnswer;
@@ -37,6 +38,8 @@ export async function suggestAdjustment(options: {
   const response = await personasApi.adjust({
     current_config: current, ...tuning, target_language: locale === 'zh' ? 'Chinese' : 'English',
     intent: creation?.origin?.intent,
+    ...(!creation && options.publicReference?.source_kind === 'public_person_reference'
+      ? { public_reference: options.publicReference } : {}),
     target: {
       active_register: register,
       sample: options.includeSample ? adjustmentSample(history, question, answerContent(answer)) : undefined,

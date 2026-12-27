@@ -245,6 +245,40 @@ it('proposes a scoped patch and re-answer before applying, without injecting the
   expect(personasApi.update).not.toHaveBeenCalled();
 });
 
+it.each(['public_person_reference', 'fictional_reference'] as const)(
+  'sends only the saved public identity when adjusting %s and retains a rejected instruction',
+  async (source_kind) => {
+    const canonical_identity = { source_kind, name: 'Lin', aliases: ['Lin Wu'], context: 'Studio' };
+    vi.mocked(personasApi.get).mockResolvedValue({ success: true, message: 'ok', data: {
+      ...record,
+      reference_dossier: {
+        schema_version: 1, reference_fingerprint: 'source-1', grounding_status: 'disabled', identity_status: 'unverified',
+        research_level: 'none', profile_dimensions: {}, evidence: [], unknowns: [], contradictions: [], sources: [],
+        coverage: 0, volatility: 'unknown', sufficient: false, canonical_identity, model_inferences: ['Excluded guess'],
+      },
+    } });
+    const previewCall = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('original'));
+    const adjust = vi.spyOn(personasApi, 'adjust').mockRejectedValueOnce({ status: 422, code: 'PERSONA_REFERENCE_CHECK_FAILED' });
+    await open();
+    click('try');
+    send('first');
+    await screen.findByText('original');
+    tune();
+    await screen.findByText('personality.tuning.failed');
+    expect(screen.getByLabelText('personality.tuning.input')).toHaveValue('more natural');
+    expect(previewCall).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('personality-save')).toBeDisabled();
+    const submitted = adjust.mock.calls[0][0];
+    expect(submitted.intent).toBeUndefined();
+    if (source_kind === 'public_person_reference') {
+      expect(submitted.public_reference).toEqual(canonical_identity);
+    } else {
+      expect(submitted).not.toHaveProperty('public_reference');
+    }
+    expect(JSON.stringify(submitted)).not.toContain('Excluded guess');
+  },
+);
+
 it('lets a failed adjustment retry with its instruction and discard the proposed version', async () => {
   const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('original'))
     .mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(answer('proposed')).mockResolvedValueOnce(answer('next'));

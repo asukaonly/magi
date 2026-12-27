@@ -293,6 +293,7 @@ export interface PersonaAdjustmentRequest {
   scope?: 'auto' | 'voice' | 'expression' | 'behavior';
   target_language?: string;
   intent?: PersonaGenerationIntent;
+  public_reference?: PersonaReferenceIdentity;
   llm_override?: LLMConfig;
 }
 

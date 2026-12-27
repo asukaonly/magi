@@ -151,7 +151,9 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
     setPending(intent);
     const ownsRequest = () => request.current === controller && generation === getRuntimeGeneration();
     try {
+      const dossier = baseline?.referenceDossier;
       const suggestion = adjustment && await suggestAdjustment({
+        publicReference: dossier && dossier !== 'invalid' ? dossier.canonical_identity ?? undefined : undefined,
         tuning: adjustment, history, question, answer: active.answer, locale, creation,
         current: draft.config, signal: controller.signal, includeSample: mode !== 'current',
       });
