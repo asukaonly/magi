@@ -329,10 +329,13 @@ an installed persona, and the assistant's earlier replies are context only.
 
 Only the first train question runs automatically, once per visit or reset.
 Start the authorized sample command immediately. Animate the preset question
-and reveal the answer in two steps without blocking navigation. Skipping,
-switching chats or reducing motion bypasses playback without replaying the
-command. Only display returned answers. Offer later prompts in a choice area
-in place of the live composer. Do not present free text, voice or attachments.
+in the composer. For both the opening and follow-ups, pause briefly and
+reveal the returned text in phrases with breaks at punctuation and paragraphs.
+Keep partial text out of the transcript. Show citations and choices when
+the answer finishes. Skipping, switching chats or reducing motion bypasses
+playback without replaying the command or blocking navigation.
+Offer later prompts in a choice area in place of the live composer.
+Do not present free text, voice or attachments.
 Asking about later plays adds a turn to the conversation.
 Keep navigation actions separate from replies. Start with citations collapsed.
 Their expanded view offers the day, a filtered song search and a source explanation.
@@ -347,8 +350,7 @@ from the experience's own chapters. Label generated previews and keep
 missing locations unknown. The artwork and its accessible descriptions
 stay in the sample UI, outside search, inference and evidence. Viewing
 them requires no access to the device's photos or the real service.
-The reader
-can distinguish the four citations, the selected chapters and the full day.
+The reader can distinguish the four citations, the selected chapters and the full day.
 The November 24 timeline links to the evening note without requiring the
 reader to scroll through the day. Its chapter records and the song's citations
 have distinct headings. The timeline reveals the contemporary exchange before the visit
@@ -358,10 +360,20 @@ are accessible independently. The bookshop thread can be opened at Seven's
 first use of the nickname. Only Cheng's original messages support the answer.
 Dismissing a suggested music experience leaves its three track records
 available. Appending to the photo map prioritizes its newly available question.
-The reader can switch to the complete timeline, review preference changes,
-inspect older conversations, search original records by keyword and source, and
-accept or dismiss proposals. Only options returned by the service can change
-the sample. The review tab shows actionable questions and the outcome of
+
+Memory uses the regular six consumer tabs, page surface, portrait cards
+and evidence controls. Keep live routes, stores and mutations out of the
+sample. Overview links to the portrait, stories and read-only source counts.
+Selecting a source opens filtered keyword search without installing or
+connecting anything. Returning from the source list restores the overview
+when the reader opened it there.
+An empty chat search also offers the original conversation list. The portrait
+separates current statements from their collapsible histories. Each statement
+and each historical entry opens only its own evidence. The pending badge
+counts actionable proposals and excludes open-ended conversation topics.
+
+Only options returned by the service can change the sample.
+The pending tab shows actionable questions and the outcome of
 the camping decision. Clarifying that the research was for someone else
 unlocks a scripted follow-up using the same eight accessible originals.
 The clarification leaves Cheng's own travel intentions unknown. Focus moves
