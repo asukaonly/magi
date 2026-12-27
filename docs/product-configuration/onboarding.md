@@ -340,7 +340,14 @@ Their expanded view offers the day, a filtered song search and a source explanat
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
 The source sheet explains these records, distinguishes photo metadata from
-image access and shows the seven source counts from the edition. The reader
+image access and shows the seven source counts from the edition. Selected
+photos have bundled illustrations keyed by original ID. Reuse the same
+asset in a record and any chapter that cites it. A cover must be a photo
+from the experience's own chapters. Label generated previews and keep
+missing locations unknown. The artwork and its accessible descriptions
+stay in the sample UI, outside search, inference and evidence. Viewing
+them requires no access to the device's photos or the real service.
+The reader
 can distinguish the four citations, the selected chapters and the full day.
 The November 24 timeline links to the evening note without requiring the
 reader to scroll through the day. Its chapter records and the song's citations

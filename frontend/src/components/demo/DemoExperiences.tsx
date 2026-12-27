@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoExperience, DemoExperiences as Collection, DemoSuggestion } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
+import { ChapterPhotos, ExperienceCover } from './DemoPhoto';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
@@ -70,11 +71,12 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
           <li key={item.id}>
             <Button data-reader-anchor={item.id} variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal px-2 py-4 text-left"
               onClick={() => visit.goExperience(item.id)}>
-              <span className="min-w-0 space-y-1.5 font-normal">
+              <ExperienceCover item={item} />
+              <span className="min-w-0 flex-1 space-y-1.5 font-normal">
                 <span className="block font-editorial text-lg font-semibold text-foreground">{item.title}</span>
                 <span className="line-clamp-1 text-sm text-muted-foreground">{item.chapters[0]?.text}</span>
               </span>
-              <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+              <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
                 {item.status === 'ongoing' && <span>{t('ongoing')}</span>}
                 {t('chapters', { count: item.chapters.length })}
                 <ChevronRight className="h-4 w-4" aria-hidden />
@@ -115,7 +117,10 @@ function Experience({ item, offer, visit }: { item: DemoExperience; offer?: Demo
           <section key={chapter.refs.join('/')} className="space-y-2 py-5">
             {chapter.title !== item.title && <h2 className="font-editorial text-lg font-semibold">{chapter.title}</h2>}
             {chapter.text
-              ? <p className="text-sm leading-7">{chapter.text}</p>
+              ? <>
+                  <p className="text-sm leading-7">{chapter.text}</p>
+                  <ChapterPhotos ids={chapter.refs} />
+                </>
               : <ChapterRecords visit={visit} ids={chapter.refs} />}
             <Originals ids={chapter.refs} open={openEvidence} />
           </section>

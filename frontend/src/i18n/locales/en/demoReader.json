@@ -1,4 +1,23 @@
 {
+  "photos": {
+    "title": "Sample photo",
+    "preview": "Enlarge sample photo, {{alt}}",
+    "note": "AI-generated for illustration only.",
+    "alt": {
+      "0927-1137": "A white cat curled up asleep on a blue wooden chair",
+      "1026-1214": "The white cat in dappled sunlight",
+      "1026-1215": "Up close, the white cat opens one eye",
+      "1206-1531": "The empty blue chair by the glass door, its back chipped at the top right",
+      "1206-1532": "Through the glass, the white cat sleeping face down in a box on the counter",
+      "1113-1209": "A half-full mint tin on a sticky note beside a piece of gray cloth",
+      "1119-2048": "Two memory cards in their cases, side by side inside the blue tin",
+      "1123-0844": "Aligned brick arches and a glimpse of an orange sleeve at the lower right",
+      "1124-1019": "A gray carry-on with an orange hanging from the handle on a station platform",
+      "1124-1041": "A hand reflected in the train window and a blurred white guardrail",
+      "1124-1126": "A bus stop bench with part of a sign at the right edge",
+      "1124-1652": "One lit window across the river and a line of gold reflected in the water"
+    }
+  },
   "chooseDate": "Pick a day",
   "previous": { "day": "Previous day", "week": "Previous week", "month": "Previous month" },
   "next": { "day": "Next day", "week": "Next week", "month": "Next month" },
