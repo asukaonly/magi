@@ -337,6 +337,19 @@ describe('reference identity, research consent and recovery', () => {
     });
   });
 
+  it('defaults to public traits and clears invalidated spellings before activating the next identity', async () => {
+    const { submit, verify, generate } = await openReference();
+    expect(screen.getByTestId('persona-reference-fidelity-traits')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.change(screen.getByTestId('persona-reference-aliases'), { target: { value: 'one\ntwo\nthree\nfour\nfive' } });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('personaPreview.reference.aliasesInvalid');
+    fireEvent.change(screen.getByTestId('persona-reference-name'), { target: { value: 'Other' } });
+    expect(screen.getByTestId('persona-reference-aliases')).toHaveValue('');
+    expect(submit).toBeEnabled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+  });
+
   it('requires a separate creative choice after failure and preserves the reference without stale links', async () => {
     const { generate, submit, verify } = await openReference();
     fireEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
@@ -344,6 +357,8 @@ describe('reference identity, research consent and recovery', () => {
     fireEvent.click(submit);
     expect(await screen.findByRole('alert')).toHaveTextContent('personaPreview.reference.verificationUnavailable');
     expect(generate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('persona-reference-focus'), { target: { value: 'Take creative risks' } });
+    fireEvent.click(screen.getByTestId('persona-reference-expression-high_contextual'));
     fireEvent.click(screen.getByTestId('persona-reference-use-description'));
     expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
     expect(generate).not.toHaveBeenCalled();
@@ -352,9 +367,12 @@ describe('reference identity, research consent and recovery', () => {
     expect(verify).toHaveBeenCalledOnce();
     expect(generate.mock.calls[0][0].intent).toMatchObject({
       description_only: true, reference: first, fidelity_level: 'traits',
+      reference_focus: 'Take creative risks', expression_level: 'high_contextual',
       research: { preference: 'disabled', force_refresh: false, identity_verified: false, reference_urls: [], verification_fingerprint: null },
     });
     fireEvent.click(await screen.findByTestId('persona-reference-edit'));
+    expect(screen.getByTestId('persona-reference-focus')).toHaveValue('Take creative risks');
+    expect(screen.getByTestId('persona-reference-expression-high_contextual')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('persona-reference-use-description')).toHaveTextContent('personaPreview.reference.allowPrior');
   });
 

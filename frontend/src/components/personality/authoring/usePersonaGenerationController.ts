@@ -492,6 +492,8 @@ export function usePersonaGenerationController({
     chooseManualSource: editor.chooseManualSource,
     updateReference: editor.updateReference,
     updateFidelityLevel: editor.updateFidelityLevel,
+    updateExpressionLevel: editor.updateExpressionLevel,
+    updateReferenceFocus: editor.updateReferenceFocus,
     updateConstraintsText: editor.updateConstraintsText,
     updateResearchPreference: editor.updateResearchPreference,
     updateReferenceUrlsText: editor.updateReferenceUrlsText,

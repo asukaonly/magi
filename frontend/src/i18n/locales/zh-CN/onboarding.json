@@ -351,7 +351,7 @@
       "contextPlaceholder": "可补充平台、公开账号、代表事件、角色出处等",
       "privateDetails": "你了解的特点",
       "privateDetailsPlaceholder": "请写两三个你亲自了解的性格或表达特点",
-      "modeTitle": "你希望这个人物怎样出现在聊天里？",
+      "modeTitle": "想参考到什么程度？",
       "recommended": "推荐",
       "moreSettings": "更多设定",
       "constraints": "还有哪些必须遵守？",
@@ -376,23 +376,23 @@
         },
         "fictionalNatural": {
           "title": "日常聊天中的 TA",
-          "description": "保留人物身份，但像平常聊天一样自然，少用口头禅和设定梗。"
+          "description": "保留角色身份与有依据的特点，允许为日常相处补充创意细节。"
         },
         "fictionalImmersive": {
           "title": "原作中的 TA",
-          "description": "更重视原作身份和表现，强烈特征仍只在相关场景出现。"
+          "description": "尽量遵循原作身份和表现，资料不足时暂停生成。"
         },
         "publicTraits": {
-          "title": "只参考性格",
+          "title": "借鉴特点，创建新人",
           "description": "提取公开可见的性格倾向，创建一个全新的身份。"
         },
         "publicExpression": {
           "title": "性格和公开表达",
-          "description": "参考公开性格与表达方式，但不声称自己就是本人。"
+          "description": "结合公开表达和性格特点，仍以独立身份与你相处。"
         },
         "publicImage": {
           "title": "接近公开形象",
-          "description": "更贴近公开呈现的整体感觉，不推断私人经历。"
+          "description": "严格参考有依据的公开表现，资料不足时暂停生成。不会冒充本人或推断私生活。"
         },
         "privateTraits": {
           "title": "参考我提供的特点",
@@ -413,7 +413,26 @@
       "identityChanged": "核验结果与所选人物不一致。请检查姓名、作品、账号或参考链接，重新确认。",
       "insufficient": "公开资料不足以支持这个还原程度。请补充可靠链接，或选择借鉴特点。",
       "noEvidence": "没找到可用的行为依据。请检查参考链接，或只按自己的描述创作。",
-      "checkFailed": "草稿里可能有未经证实的身份或经历。请调整要求后重试。"
+      "checkFailed": "草稿里可能有未经证实的身份或经历。请调整要求后重试。",
+      "aliasesHint": "公开别名或译名（用于检索，每栏最多 4 个，每行一个）",
+      "aliases": "人物别名或原文名",
+      "workAliases": "作品原名或其他译名",
+      "aliasesInvalid": "每栏最多 4 项，人物名每项限 160 字，作品名每项限 240 字。",
+      "expressionTitle": "日常聊天时，个性要多明显？",
+      "expression": {
+        "low": "含蓄",
+        "balanced": "自然",
+        "high_contextual": "鲜明"
+      },
+      "expressionHint": {
+        "low": "保留判断和偏好，让语气更克制。",
+        "balanced": "按日常交谈的节奏表达自己的看法。",
+        "high_contextual": "聊到相关话题时，可以更明显地表现出个人风格。"
+      },
+      "focus": "你最想保留哪一面？（选填）",
+      "focusPlaceholder": "比如喜欢她遇到麻烦还开玩笑的样子，平时少说口头禅。",
+      "focusHint": "只用于指导创作，不作为人物事实或检索词。",
+      "publicWork": "相关作品（选填）"
     },
     "adjustment": {
       "title": "调整人格",

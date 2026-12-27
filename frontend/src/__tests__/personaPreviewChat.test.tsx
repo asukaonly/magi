@@ -1010,7 +1010,7 @@ describe('PersonaPreviewChat', () => {
     expect(screen.queryByTestId('persona-fake-ip-compatibility')).not.toBeInTheDocument();
   });
 
-  it('lets the user edit a resolved work and choose immersive fidelity', async () => {
+  it('keeps style and creative focus separate from research and fidelity', async () => {
     vi.mocked(personasApi.resolveGenerationIntent).mockResolvedValueOnce({
       success: true,
       message: 'ok',
@@ -1022,6 +1022,7 @@ describe('PersonaPreviewChat', () => {
             source_kind: 'fictional_reference',
             name: '孙悟空',
             work_title: '龙珠',
+            aliases: ['Son Goku'], work_aliases: ['Dragon Ball'],
             version: null,
             context: null,
             confidence: 0.96,
@@ -1061,14 +1062,25 @@ describe('PersonaPreviewChat', () => {
     expect(screen.getByTestId('persona-reference-constraints')).toBeEnabled();
     await userEvent.click(screen.getByTestId('persona-custom-description-edit'));
     expect(screen.getByTestId('persona-custom-description')).toBeEnabled();
+    expect(screen.getByTestId('persona-reference-aliases')).toHaveValue('Son Goku');
+    expect(screen.getByTestId('persona-reference-work-aliases')).toHaveValue('Dragon Ball');
+    await userEvent.click(screen.getByTestId('persona-reference-expression-low'));
+    await userEvent.type(screen.getByTestId('persona-reference-focus'), '认真对待每场较量');
     await userEvent.click(screen.getByTestId('persona-reference-fidelity-faithful'));
+    expect(screen.getByTestId('persona-reference-expression-low')).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(screen.getByTestId('persona-custom-generate'));
 
     await waitFor(() => expect(genSpy).toHaveBeenCalledTimes(1));
+    const precheck = vi.mocked(personasApi.verifyReferenceIdentity).mock.calls[0][0];
+    expect(precheck.reference).toMatchObject({ aliases: ['Son Goku'], work_aliases: ['Dragon Ball'] });
+    expect(precheck).not.toHaveProperty('reference_focus');
+    expect(JSON.stringify(precheck)).not.toContain('认真对待每场较量');
     expect(genSpy.mock.calls[0][0].intent).toEqual(
       expect.objectContaining({
         fidelity_level: 'faithful',
-        expression_level: 'high_contextual',
+        expression_level: 'low',
+        reference: precheck.reference,
+        reference_focus: '认真对待每场较量',
         explicit_constraints: ['少说设定黑话'],
       }),
     );

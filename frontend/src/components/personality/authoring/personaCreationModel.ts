@@ -1,7 +1,10 @@
 import type { CommunicationLanguage, LanguageCode } from "@/api/modules/config";
 import { z } from "zod";
 import {
+  personaExpressionSchema,
   personaFidelitySchema,
+  referenceAliasesSchema,
+  referenceWorkAliasesSchema,
   personaGenerationIntentSchema,
   personaIntentResolutionSchema,
   personalityConfigSchema,
@@ -56,6 +59,8 @@ export const creationDraftSchema = z.object({
   resolution: personaIntentResolutionSchema.optional(),
   reference: z.object({
     candidateId: z.string().optional(),
+    aliasesText: z.string().optional(),
+    workAliasesText: z.string().optional(),
     sourceKind: z.union([z.literal("original"), personaReferenceKindSchema]),
     name: z.string(),
     workTitle: z.string(),
@@ -65,6 +70,8 @@ export const creationDraftSchema = z.object({
   referenceConfirmed: z.boolean(),
   descriptionOnly: z.boolean().optional(),
   fidelityLevel: personaFidelitySchema,
+  expressionLevel: personaExpressionSchema.optional(),
+  referenceFocus: z.string().max(500).optional(),
   researchPreference: researchPreferenceSchema,
   referenceUrlsText: z.string(),
   referenceModified: z.boolean(),
@@ -139,12 +146,25 @@ export function splitConstraints(value: string): string[] {
     );
 }
 
-function expressionLevelForFidelity(
-  fidelityLevel: PersonaFidelityLevel,
-): PersonaGenerationIntent["expression_level"] {
-  if (fidelityLevel === "traits") return "low";
-  if (fidelityLevel === "faithful") return "high_contextual";
-  return "balanced";
+function aliasLines(value = "") {
+  return [...new Set(value.split("\n").map((line) => line.trim()).filter(Boolean))];
+}
+
+export function validReferenceAliases(reference: EditablePersonaReference) {
+  return (Boolean(reference.workTitle.trim()) || !aliasLines(reference.workAliasesText).length) &&
+    referenceAliasesSchema.safeParse(aliasLines(reference.aliasesText)).success &&
+    referenceWorkAliasesSchema.safeParse(aliasLines(reference.workAliasesText)).success;
+}
+
+// Share exactly the same user-visible search terms between precheck and generation.
+export function referenceAliases(reference: EditablePersonaReference) {
+  if (reference.sourceKind === "original" || reference.sourceKind === "private_person_reference") return {};
+  const aliases = aliasLines(reference.aliasesText);
+  const workAliases = aliasLines(reference.workAliasesText);
+  return {
+    ...(aliases.length ? { aliases } : {}),
+    ...(workAliases.length ? { work_aliases: workAliases } : {}),
+  };
 }
 
 export function splitReferenceUrls(value: string): string[] {
@@ -162,7 +182,8 @@ export function referenceUrlsAreValid(value: string): boolean {
   return urls.every((value) => {
     try {
       const url = new URL(value);
-      return /^https?:\/\//.test(value) && !url.username && !url.password && value.length <= 2000;
+      return /^https?:\/\/[^/@\\]+(?:[/?#]|$)/.test(value) && !/\s/.test(value) && url.port !== "0" &&
+        !url.username && !url.password && value.length <= 2000;
     } catch {
       return false;
     }
@@ -177,6 +198,7 @@ export function canConfirmReference(draft: PersonaCreationDraft): boolean {
   if (draft.reference.sourceKind === "private_person_reference") {
     return draft.fidelityLevel === "traits";
   }
+  if (!validReferenceAliases(draft.reference)) return false;
   return draft.researchPreference === "disabled"
     ? draft.fidelityLevel !== "faithful"
     : referenceUrlsAreValid(draft.referenceUrlsText);
@@ -210,6 +232,7 @@ export function buildGenerationIntent(
     reference: {
       source_kind: draft.reference.sourceKind,
       name: draft.reference.name.trim(),
+      ...referenceAliases(draft.reference),
       work_title: draft.reference.workTitle.trim() || null,
       version: draft.reference.version.trim() || null,
       context: draft.reference.context.trim() || null,
@@ -218,7 +241,8 @@ export function buildGenerationIntent(
     description_only: draft.descriptionOnly === true && draft.researchPreference === "disabled" &&
       draft.reference.sourceKind !== "private_person_reference",
     fidelity_level: draft.fidelityLevel,
-    expression_level: expressionLevelForFidelity(draft.fidelityLevel),
+    reference_focus: draft.referenceFocus?.trim() ?? "",
+    expression_level: draft.expressionLevel ?? "balanced",
     research: {
       preference:
         draft.reference.sourceKind === "private_person_reference"
@@ -287,6 +311,8 @@ export function applyIntentResolution(
     resolution,
     reference,
     referenceConfirmed: !needsChoice,
+    referenceFocus: "",
+    expressionLevel: "balanced",
     descriptionOnly: false,
     verificationChoice: undefined,
     fidelityLevel: defaultFidelityLevel(reference.sourceKind),
@@ -328,6 +354,8 @@ export function createReferenceEditDraft(
       : {
           sourceKind: sourceKind as PersonaReferenceKind,
           name: reference.name,
+          aliasesText: reference.aliases?.join("\n"),
+          workAliasesText: reference.work_aliases?.join("\n"),
           workTitle: reference.work_title || "",
           version: reference.version || "",
           context: reference.context || "",
@@ -340,6 +368,7 @@ export function createReferenceEditDraft(
             candidate_id: "candidate-1",
             source_kind: editableReference.sourceKind,
             name: editableReference.name,
+            ...referenceAliases(editableReference),
             work_title: editableReference.workTitle || null,
             version: editableReference.version || null,
             context: editableReference.context || null,
@@ -367,6 +396,8 @@ export function createReferenceEditDraft(
     },
     reference: editableReference,
     descriptionOnly: intent?.description_only,
+    referenceFocus: intent?.reference_focus,
+    expressionLevel: intent?.expression_level,
     referenceConfirmed: true,
     fidelityLevel:
       intent?.fidelity_level ||
@@ -425,7 +456,7 @@ export function updateCreationDescription(
 export function defaultFidelityLevel(
   sourceKind: EditablePersonaReference['sourceKind'],
 ): PersonaFidelityLevel {
-  if (sourceKind === 'private_person_reference') return 'traits';
+  if (sourceKind === 'private_person_reference' || sourceKind === 'public_person_reference') return 'traits';
   return 'natural';
 }
 
@@ -436,6 +467,8 @@ export function candidateToEditableReference(
     candidateId: candidate.candidate_id,
     sourceKind: candidate.source_kind,
     name: candidate.name,
+    aliasesText: candidate.aliases?.join("\n"),
+    workAliasesText: candidate.work_aliases?.join("\n"),
     workTitle: candidate.work_title || '',
     version: candidate.version || '',
     context: candidate.context || '',

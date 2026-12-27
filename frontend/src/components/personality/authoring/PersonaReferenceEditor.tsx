@@ -27,7 +27,9 @@ import type {
 
 import { candidateToEditableReference, type EditablePersonaReference } from './personaCreationModel';
 
-interface PersonaReferenceEditorProps {
+import { PersonaReferenceAliases, PersonaReferenceStyle, type PersonaReferenceStyleProps } from './PersonaReferenceChoices';
+
+interface PersonaReferenceEditorProps extends PersonaReferenceStyleProps {
   resolution: PersonaIntentResolution;
   value: EditablePersonaReference;
   confirmed: boolean;
@@ -76,12 +78,12 @@ const MODE_OPTIONS: Record<PersonaReferenceKind, ModeOption[]> = {
       value: 'traits',
       titleKey: 'personaPreview.reference.modes.publicTraits.title',
       descriptionKey: 'personaPreview.reference.modes.publicTraits.description',
+      recommended: true,
     },
     {
       value: 'natural',
       titleKey: 'personaPreview.reference.modes.publicExpression.title',
       descriptionKey: 'personaPreview.reference.modes.publicExpression.description',
-      recommended: true,
     },
     {
       value: 'faithful',
@@ -104,6 +106,8 @@ function candidateLabel(candidate: PersonaReferenceCandidate): string {
     candidate.name,
     candidate.work_title ? `《${candidate.work_title}》` : '',
     candidate.version || '',
+    ...(candidate.aliases ?? []),
+    ...(candidate.work_aliases ?? []),
   ].filter(Boolean).join(' · ');
 }
 
@@ -123,6 +127,7 @@ export function PersonaReferenceEditor({
   onConstraintsTextChange,
   onResearchPreferenceChange,
   onReferenceUrlsTextChange,
+  ...style
 }: PersonaReferenceEditorProps): JSX.Element {
   const { t } = useTranslation('onboarding');
   const shouldReduceMotion = useReducedMotion() ?? false;
@@ -145,6 +150,10 @@ export function PersonaReferenceEditor({
   const showCandidates = resolution.candidates.length > 1 ||
     (resolution.candidates.length === 1 && !confirmed);
   const otherSelected = confirmed && !selectedCandidate;
+  // A hand-edited identity must never inherit search terms from a prior subject.
+  const changeIdentity = (patch: Partial<EditablePersonaReference>) => {
+    onChange({ ...value, aliasesText: undefined, workAliasesText: undefined, ...patch });
+  };
 
   useEffect(() => {
     if (!advancedOpen) return;
@@ -343,21 +352,21 @@ export function PersonaReferenceEditor({
                 maxLength={160}
                 value={value.name}
                 disabled={disabled}
-                onChange={(event) => onChange({ ...value, name: event.target.value })}
+                onChange={(event) => changeIdentity({ name: event.target.value })}
                 className={cn('mt-1.5', MUTED_FIELD_CLASS)}
               />
             </label>
           )}
 
-          {value.sourceKind === 'fictional_reference' && (
+          {(value.sourceKind === 'fictional_reference' || value.sourceKind === 'public_person_reference') && (
             <label className="text-xs font-medium text-muted-foreground">
-              {t('personaPreview.reference.workTitle')}
+              {t(value.sourceKind === 'public_person_reference' ? 'personaPreview.reference.publicWork' : 'personaPreview.reference.workTitle')}
               <Input
                 data-testid="persona-reference-work"
                 maxLength={240}
                 value={value.workTitle}
                 disabled={disabled}
-                onChange={(event) => onChange({ ...value, workTitle: event.target.value })}
+                onChange={(event) => changeIdentity({ workTitle: event.target.value })}
                 className={cn('mt-1.5', MUTED_FIELD_CLASS)}
               />
             </label>
@@ -372,7 +381,7 @@ export function PersonaReferenceEditor({
                   value={value.version}
                   maxLength={240}
                   disabled={disabled}
-                  onChange={(event) => onChange({ ...value, version: event.target.value })}
+                  onChange={(event) => changeIdentity({ version: event.target.value })}
                   placeholder={t(value.sourceKind === 'public_person_reference'
                     ? 'personaPreview.reference.periodPlaceholder' : 'personaPreview.reference.versionPlaceholder')}
                   className={cn('mt-1.5', MUTED_FIELD_CLASS)}
@@ -386,11 +395,12 @@ export function PersonaReferenceEditor({
                   maxLength={1000}
                   disabled={disabled}
                   rows={2}
-                  onChange={(event) => onChange({ ...value, context: event.target.value })}
+                  onChange={(event) => changeIdentity({ context: event.target.value })}
                   placeholder={t('personaPreview.reference.contextPlaceholder')}
                   className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
                 />
               </label>
+              <PersonaReferenceAliases disabled={disabled} value={value} onChange={onChange} />
             </>
           )}
 
@@ -403,7 +413,7 @@ export function PersonaReferenceEditor({
                 value={value.context}
                 disabled={disabled}
                 rows={2}
-                onChange={(event) => onChange({ ...value, context: event.target.value })}
+                onChange={(event) => changeIdentity({ context: event.target.value })}
                 placeholder={t('personaPreview.reference.privateDetailsPlaceholder')}
                 className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
               />
@@ -479,6 +489,10 @@ export function PersonaReferenceEditor({
             })}
           </div>
         </fieldset>
+      )}
+
+      {value.sourceKind !== 'original' && (
+        <PersonaReferenceStyle {...style} disabled={disabled} />
       )}
 
       {value.sourceKind !== 'original' && value.sourceKind !== 'private_person_reference' && (

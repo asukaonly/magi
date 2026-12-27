@@ -110,16 +110,21 @@ export const personaReferenceKindSchema = z.enum([
 ]);
 export const personaFidelitySchema = z.enum(['traits', 'natural', 'faithful']);
 export const researchPreferenceSchema = z.enum(['auto', 'disabled', 'required']);
+export const personaExpressionSchema = z.enum(['low', 'balanced', 'high_contextual']);
+export const referenceAliasesSchema = z.array(z.string().trim().min(1).max(160)).max(4);
+export const referenceWorkAliasesSchema = z.array(z.string().trim().min(1).max(240)).max(4);
 const referenceIdentityStatus = z.enum(['verified', 'ambiguous', 'unverified']);
 const referenceGroundingStatus = z.enum(['disabled', 'model_prior', 'verified', 'unavailable', 'insufficient']);
 const confidence = z.number().min(0).max(1);
 
 const referenceFields = z.object({
   source_kind: personaReferenceKindSchema,
-  name: z.string().min(1),
-  work_title: z.string().nullish(),
-  version: z.string().nullish(),
-  context: z.string().nullish(),
+  name: z.string().trim().min(1).max(160),
+  work_title: z.string().max(240).nullish(),
+  version: z.string().max(240).nullish(),
+  context: z.string().max(1000).nullish(),
+  aliases: referenceAliasesSchema.optional(),
+  work_aliases: referenceWorkAliasesSchema.optional(),
 });
 const referenceIdentity = referenceFields.extend({
   source_kind: z.enum(['fictional_reference', 'public_person_reference']),
@@ -205,7 +210,8 @@ export const personaGenerationIntentSchema = z.object({
   reference: confirmedReference.nullish(),
   description_only: z.boolean().optional(),
   fidelity_level: personaFidelitySchema,
-  expression_level: z.enum(['low', 'balanced', 'high_contextual']),
+  reference_focus: z.string().max(500).optional(),
+  expression_level: personaExpressionSchema,
   research: z.object({
     preference: researchPreferenceSchema,
     force_refresh: z.boolean(),

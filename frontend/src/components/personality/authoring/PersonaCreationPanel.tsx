@@ -193,6 +193,10 @@ export function PersonaCreationPanel({
                 value={creationDraft.reference}
                 confirmed={creationDraft.referenceConfirmed}
                 fidelityLevel={creationDraft.fidelityLevel}
+                expressionLevel={creationDraft.expressionLevel ?? "balanced"}
+                referenceFocus={creationDraft.referenceFocus ?? ""}
+                onExpressionLevelChange={controller.updateExpressionLevel}
+                onReferenceFocusChange={controller.updateReferenceFocus}
                 constraintsText={creationDraft.constraintsText}
                 researchPreference={creationDraft.researchPreference}
                 descriptionOnly={creationDraft.descriptionOnly === true}

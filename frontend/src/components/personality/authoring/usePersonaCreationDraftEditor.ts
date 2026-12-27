@@ -1,6 +1,7 @@
 import { useCallback, type MutableRefObject } from "react";
 import type {
   PersonaFidelityLevel,
+  PersonaExpressionLevel,
   PersonaResearchPreference,
 } from "@/api/modules/personas";
 import {
@@ -129,13 +130,16 @@ export function usePersonaCreationDraftEditor({
         (entry) => entry.candidate_id === reference.candidateId &&
           entry.source_kind === reference.sourceKind && entry.name === reference.name &&
           (entry.work_title || "") === reference.workTitle && (entry.version || "") === reference.version &&
-          (entry.context || "") === reference.context,
+          (entry.context || "") === reference.context &&
+          (entry.aliases?.join("\n") || "") === (reference.aliasesText || "") &&
+          (entry.work_aliases?.join("\n") || "") === (reference.workAliasesText || ""),
       );
       const unsearchable = reference.sourceKind === "original" || reference.sourceKind === "private_person_reference";
       updateDraft({
         ...current,
         reference,
         verificationChoice: picked ? "selected" : undefined,
+        referenceFocus: reference.sourceKind === "original" ? undefined : current.referenceFocus,
         descriptionOnly: !unsearchable && sameIdentity && current.descriptionOnly,
         forceResearchRefresh: sameIdentity && current.forceResearchRefresh,
         referenceConfirmed: true,
@@ -163,6 +167,22 @@ export function usePersonaCreationDraftEditor({
         ...current,
         fidelityLevel,
       });
+    },
+    [creationDraftRef, updateDraft],
+  );
+
+  const updateExpressionLevel = useCallback(
+    (expressionLevel: PersonaExpressionLevel) => {
+      const current = creationDraftRef.current;
+      if (current) updateDraft({ ...current, expressionLevel });
+    },
+    [creationDraftRef, updateDraft],
+  );
+
+  const updateReferenceFocus = useCallback(
+    (referenceFocus: string) => {
+      const current = creationDraftRef.current;
+      if (current) updateDraft({ ...current, referenceFocus });
     },
     [creationDraftRef, updateDraft],
   );
@@ -223,6 +243,8 @@ export function usePersonaCreationDraftEditor({
     chooseManualSource,
     updateReference,
     updateFidelityLevel,
+    updateExpressionLevel,
+    updateReferenceFocus,
     updateConstraintsText,
     updateResearchPreference,
     updateReferenceUrlsText,

@@ -351,7 +351,7 @@
       "contextPlaceholder": "Add the platform, public handle, event or source work.",
       "privateDetails": "Traits you know",
       "privateDetailsPlaceholder": "Add two or three traits or expression habits you know firsthand",
-      "modeTitle": "How should this reference appear in conversation?",
+      "modeTitle": "How closely should this follow the reference?",
       "recommended": "Recommended",
       "moreSettings": "More settings",
       "constraints": "Anything else it must follow?",
@@ -376,23 +376,23 @@
         },
         "fictionalNatural": {
           "title": "Them in everyday chat",
-          "description": "Keep the character identity, but chat naturally with fewer catchphrases and lore references."
+          "description": "Keep the character and supported traits, with creative details for everyday conversation."
         },
         "fictionalImmersive": {
           "title": "Them in the original work",
-          "description": "Prioritize canon identity and portrayal while still gating strong traits to relevant moments."
+          "description": "Follow the character and portrayal in the original work closely. Generation pauses if evidence is insufficient."
         },
         "publicTraits": {
-          "title": "Personality only",
+          "title": "Create someone new with similar traits",
           "description": "Use publicly visible tendencies to create a new identity."
         },
         "publicExpression": {
           "title": "Personality and public style",
-          "description": "Reference public traits and expression without claiming to be the real person."
+          "description": "Borrow public traits and expression while keeping a separate identity."
         },
         "publicImage": {
           "title": "Close to the public image",
-          "description": "Stay closer to the public-facing impression without inferring private history."
+          "description": "Follow documented public behavior without impersonation or personal speculation. Generation pauses if evidence is insufficient."
         },
         "privateTraits": {
           "title": "Use the traits I provide",
@@ -413,7 +413,26 @@
       "identityChanged": "The sources point to a different identity. Review the name, work, account and links, then confirm again.",
       "insufficient": "There is too little evidence for this level of fidelity. Add reliable links or choose traits only.",
       "noEvidence": "No usable behavioral evidence was found. Check your links or use your description only.",
-      "checkFailed": "The draft may include unsupported identity or biographical claims. Adjust the request and retry."
+      "checkFailed": "The draft may include unsupported identity or biographical claims. Adjust the request and retry.",
+      "aliasesHint": "Public aliases for research (up to four per field, one per line)",
+      "aliases": "Other names or original spelling",
+      "workAliases": "Original or translated work titles",
+      "aliasesInvalid": "Use up to four names per field. Limit each person name to 160 characters and each title to 240.",
+      "expressionTitle": "How strong should the style be in everyday chat?",
+      "expression": {
+        "low": "Subtle",
+        "balanced": "Natural",
+        "high_contextual": "Distinctive"
+      },
+      "expressionHint": {
+        "low": "Keep their judgments and preferences with a quieter voice.",
+        "balanced": "Share a point of view at the pace of everyday conversation.",
+        "high_contextual": "Let individual style stand out more on relevant topics."
+      },
+      "focus": "What matters most to you? (optional)",
+      "focusPlaceholder": "I like how she jokes in a crisis. Go easy on the catchphrases.",
+      "focusHint": "Creative direction only. This is excluded from factual claims and search terms.",
+      "publicWork": "Associated work (optional)"
     },
     "adjustment": {
       "title": "Adjust persona",
