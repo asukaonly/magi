@@ -42,9 +42,10 @@ class WatchEvidencePort(Protocol):
     async def current(self, user_id: str, identities: list[str]) -> list[dict]: ...
     async def governance_revision(self) -> str: ...
     async def watch_sources(self, user_id: str) -> list[str]: ...
+    async def watch_position(self) -> int: ...
     async def watch_changes(
-        self, user_id: str, sources: list[str], after: float, after_id: str
-    ) -> tuple[list[dict], float, str]: ...
+        self, user_id: str, sources: list[str], *, started_at: float, after: int,
+    ) -> tuple[list[dict], int, bool]: ...
 
 
 class WatchVerification(BaseModel):
@@ -76,9 +77,12 @@ class AttentionWatchService:
                 raise ValueError(
                     "Choose sources with authorized saved material before creating a watch"
                 )
+        start_after = None
+        if command.action in {"create", "update", "resume"}:
+            start_after = await self.evidence.watch_position()
         if generation != self.tasks._generation:
             raise RuntimeError("Attention watch operation crossed a data clear")
-        result = await self.tasks.mutate_watch(user_id, command)
+        result = await self.tasks.mutate_watch(user_id, command, start_after=start_after)
         if result.watch:
             try:
                 result.watch = await self.get(user_id, result.watch.id)
@@ -122,7 +126,7 @@ class AttentionWatchService:
         async with self._tick_lock:
             await self.tasks.store.expire_watches(user_id)
             for row in await self.tasks.store.active_watch_rows(user_id):
-                if row["last_checked_at"] and time.time() - row["last_checked_at"] < 3600:
+                if row["last_attempt_at"] is not None and time.time() - row["last_attempt_at"] < 3600:
                     continue
                 try:
                     await self.evaluate(row)
@@ -141,24 +145,30 @@ class AttentionWatchService:
             current = await self.tasks.store.watch_row(row["user_id"], row["id"])
             if current["version"] != row["version"] or current["status"] != "active":
                 return
+            row = current
+            if row["last_attempt_at"] is not None and time.time() - row["last_attempt_at"] < 3600:
+                return
             watch = watch_from_row(row)
-            events, cursor_time, cursor_id = await self.evidence.watch_changes(
-                row["user_id"], watch.sources, row["cursor_time"], row["cursor_id"]
-            )
-            revision = await self.evidence.governance_revision()
+            try:
+                if not set(watch.sources).issubset(await self.evidence.watch_sources(row["user_id"])):
+                    await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
+                    return
+                revision = await self.evidence.governance_revision()
+                events, after, has_backlog = await self.evidence.watch_changes(
+                    row["user_id"], watch.sources, started_at=row["updated_at"], after=row["scan_after"],
+                )
+            except Exception:
+                await self.tasks.store.interrupt_watch_check(row, "failed")
+                raise
             if not events:
                 await self.tasks.store.finish_watch_check(
-                    row,
-                    cursor_time=cursor_time,
-                    cursor_id=cursor_id,
-                    result=None,
-                    evidence={},
-                    governance=revision,
-                    check_status="no_match",
+                    row, after=after, has_backlog=has_backlog, result=None, evidence={}, governance=revision,
                 )
                 return
-            if not await self.tasks.store.reserve_watch_check(row):
+            claimed_at = await self.tasks.store.reserve_watch_check(row)
+            if claimed_at is None:
                 return
+            row = dict(row, last_attempt_at=claimed_at)
             snapshot = {event["event_id"]: self.evidence.digest(event) for event in events}
 
         async def still_current() -> bool:
@@ -169,6 +179,11 @@ class AttentionWatchService:
             current = await self.tasks.store.watch_row(row["user_id"], row["id"])
             if current["version"] != row["version"] or current["status"] != "active":
                 return False
+            if current["scan_after"] != row["scan_after"] or current["last_attempt_at"] != claimed_at:
+                return False
+            if not set(watch.sources).issubset(await self.evidence.watch_sources(row["user_id"])):
+                await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
+                return False
             current_evidence = {
                 event["event_id"]: self.evidence.digest(event)
                 for event in await self.evidence.current(row["user_id"], list(snapshot))
@@ -177,15 +192,7 @@ class AttentionWatchService:
                 current_evidence != snapshot
                 or revision != await self.evidence.governance_revision()
             ):
-                await self.tasks.store.finish_watch_check(
-                    row,
-                    cursor_time=row["cursor_time"],
-                    cursor_id=row["cursor_id"],
-                    result=None,
-                    evidence={},
-                    governance=revision,
-                    check_status="invalidated",
-                )
+                await self.tasks.store.interrupt_watch_check(row, "invalidated")
                 return False
             return True
 
@@ -245,25 +252,16 @@ class AttentionWatchService:
                     return
                 await self.tasks.store.finish_watch_check(
                     row,
-                    cursor_time=cursor_time,
-                    cursor_id=cursor_id,
+                    after=after,
+                    has_backlog=has_backlog,
                     result=decision.model_dump_json() if decision.matched else None,
                     evidence={c.event_id: snapshot[c.event_id] for c in decision.citations},
                     governance=revision,
-                    check_status="matched" if decision.matched else "no_match",
                 )
         except (TaskNotFoundError, _WatchInvalidated):
             return
         except Exception:
-            await self.tasks.store.finish_watch_check(
-                row,
-                cursor_time=row["cursor_time"],
-                cursor_id=row["cursor_id"],
-                result=None,
-                evidence={},
-                governance=revision,
-                check_status="failed",
-            )
+            await self.tasks.store.interrupt_watch_check(row, "failed")
             raise
 
 

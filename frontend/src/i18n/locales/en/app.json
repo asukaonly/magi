@@ -7415,7 +7415,7 @@
     "editorHint": "Enter what to watch, when to notify you, and select at least one source.",
     "titleExample": "For example, a project launch",
     "conditionExample": "Tell me when the release is announced. Skip previews.",
-    "budget": "Up to 10 active watches. Each is checked at most hourly while the service runs, with at most 2 model evaluations per day. Uses your configured model allowance. Does not search websites or run while the service sleeps. Each evaluation checks up to 24 newly captured records; high-volume sources can accumulate a backlog. Delayed device records captured before material already checked are not rechecked.",
+    "budget": "Up to 10 active watches. Each runs at most hourly while the service is awake, with up to two model evaluations per rolling day and 24 records per evaluation. Late arrivals captured during this watch are included. Editing or resuming starts a new window. Uses your model allowance and never searches websites.",
     "fields": {
       "title": "What to watch",
       "condition": "When to tell me",
@@ -7441,7 +7441,12 @@
     },
     "checks": {
       "failed": "The last evaluation did not finish. It will retry when the allowance permits.",
-      "invalidated": "Supporting material changed and the previous result was withdrawn. Edit the condition to watch again."
+      "checking": "Checking new records.",
+      "backlog": "More records are waiting. The last check covers only part of the available material.",
+      "deferred": "The model allowance is used up. Checks will continue when it renews.",
+      "source_unavailable": "A selected source is unavailable. Progress is saved. Check the connection or edit the watch.",
+      "invalidated": "Records changed during the check. They will be checked again.",
+      "withdrawn": "Supporting material changed and the previous result was withdrawn. Edit the condition to watch again."
     },
     "discuss": "Discuss this",
     "discussPrompt": "Let’s discuss the result for “{{title}}”:\n{{result}}",

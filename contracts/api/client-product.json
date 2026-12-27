@@ -365,7 +365,9 @@
               "no_match",
               "matched",
               "failed",
-              "invalidated"
+              "invalidated",
+              "deferred",
+              "source_unavailable"
             ],
             "title": "Check Status",
             "type": "string"
@@ -391,6 +393,10 @@
               }
             ],
             "title": "Expires At"
+          },
+          "has_backlog": {
+            "title": "Has Backlog",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -475,6 +481,7 @@
           "created_at",
           "updated_at",
           "last_checked_at",
+          "has_backlog",
           "check_status",
           "result"
         ],

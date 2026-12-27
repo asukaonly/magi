@@ -6,7 +6,8 @@ const fieldsSchema = z.object({ title: z.string().min(1), condition: z.string().
   expires_at: z.number().positive().nullable(), item_id: z.string().min(1).nullable() });
 const watchSchema = fieldsSchema.extend({ id: z.string().min(1), version: z.number().int().positive(),
   status: z.enum(['active', 'paused', 'stopped', 'matched', 'expired']), created_at: z.number(), updated_at: z.number(),
-  last_checked_at: z.number().nullable(), check_status: z.enum(['waiting', 'checking', 'no_match', 'matched', 'failed', 'invalidated']),
+  last_checked_at: z.number().nullable(), has_backlog: z.boolean(),
+  check_status: z.enum(['waiting', 'checking', 'no_match', 'matched', 'failed', 'invalidated', 'deferred', 'source_unavailable']),
   result: z.object({ matched: z.literal(true), summary: z.string().min(1), next_step: z.string(),
     citations: z.array(z.object({ event_id: z.string().min(1), quote: z.string().min(1) })).min(1) }).nullable() });
 const pageSchema = z.object({ items: z.array(watchSchema), sources: z.array(z.string().min(1)), next_offset: z.number().int().nonnegative().nullable() });

@@ -15,7 +15,7 @@ from .use_context import native_chat, private_original
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
 from .l2.entities.identity_evidence import identity_revisions
-from .l1.storage.connection import event_connection
+from .l1.maintenance_contracts import EvidenceBackfillQuery
 
 
 def evidence_digest(event: dict[str, Any]) -> str:
@@ -43,20 +43,64 @@ class ReflectionEvidenceReader:
         self.memory = memory
 
     async def watch_sources(self, user_id: str) -> list[str]:
-        async with event_connection(self.memory.l1_db_path) as db:
-            cursor = await db.execute("SELECT DISTINCT source FROM fact_events WHERE user_id=? AND deleted_at IS NULL AND cognition_eligible=1 ORDER BY source", (user_id,))
-            return [row[0] for row in await cursor.fetchall()]
+        """Expose only saved source labels with material belonging to this owner."""
+        if not user_id or self.memory.l1 is None:
+            return []
+        l1 = self.memory.l1
+        summaries = await l1.summarize_event_sources(cognition_eligible=True)
+        sources = []
+        for source in sorted({row["source"] for row in summaries if row.get("source")}):
+            rows = await l1.query_events(
+                user_id=user_id, cognition_eligible=True, source_filters=[source], limit=1,
+                include_embedding_fields=False, l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
+            )
+            if rows:
+                sources.append(source)
+        return sources
 
-    async def watch_changes(self, user_id: str, sources: list[str], after: float, after_id: str) -> tuple[list[dict], float, str]:
-        # shortcut: capture-order cursors exclude older delayed deliveries; use an ingestion sequence before supporting out-of-order delivery.
-        async with event_connection(self.memory.l1_db_path) as db:
-            cursor = await db.execute("SELECT event_id,created_at FROM fact_events WHERE user_id=? AND source IN (SELECT value FROM json_each(?)) AND (created_at,event_id)>(?,?) ORDER BY created_at,event_id LIMIT 24",
-                                      (user_id, json.dumps(sources), after, after_id))
-            rows = await cursor.fetchall()
-        if not rows:
-            return [], after, after_id
-        current = await self.current(user_id, [row[0] for row in rows])
-        return [row for row in current if row.get("author_type") != "assistant"], rows[-1][1], rows[-1][0]
+    async def watch_position(self) -> int:
+        """Freeze the active repository's ingestion boundary before a new window."""
+        if self.memory.l1 is None:
+            raise RuntimeError("Attention watch memory is unavailable")
+        await self.memory.l1.initialize()
+        return int(await self.memory.l1.event_repository.event_scan_high_water())
+
+    async def watch_changes(
+        self, user_id: str, sources: list[str], *, started_at: float, after: int,
+    ) -> tuple[list[dict], int, bool]:
+        """Scan by durable insertion order while preserving the capture-time grant."""
+        if not user_id or not sources:
+            raise ValueError("A watch requires an owner and sources")
+        through = await self.watch_position()
+        if through <= after:
+            return [], after, False
+        query = EvidenceBackfillQuery(user_id=user_id, source_filters=tuple(sources))
+        repository = self.memory.l1.event_repository
+        eligible: list[dict] = []
+        # One extra eligible record proves a backlog without consuming it.
+        # Bound local work independently from the model's evidence budget.
+        for _ in range(8):
+            page = await repository.scan_evidence_backfill(query, after=after, through=through, limit=32)
+            ids = []
+            previous = after
+            for item in page:
+                if item.record is None or not previous < item.sequence <= through:
+                    raise RuntimeError("Cannot establish the watch event position")
+                previous = item.sequence
+                event = item.record.event
+                if event.created_at >= started_at and event.cognition_eligible and event.author_type != "assistant":
+                    ids.append(item.event_id)
+            current = {row["event_id"]: row for row in await self.current(user_id, ids)} if ids else {}
+            for item in page:
+                row = current.get(item.event_id)
+                if row and row["source"] in sources and row.get("author_type") != "assistant":
+                    if len(eligible) == 24:
+                        return eligible, after, True
+                    eligible.append(row)
+                after = item.sequence
+            if len(page) < 32 or after == through:
+                return eligible, through, False
+        return eligible, after, True
 
     async def governance_revision(self) -> str:
         # Any correction invalidates old interpretations before their next read.
@@ -99,7 +143,7 @@ class ReflectionEvidenceReader:
         # These background inputs may reach separate generation, review, sharing
         # and embedding recipients. They are not bound to one local endpoint.
         policy = MemoryModelEgress.for_adapter(None)
-        return [row for row in rows if row.get("user_id") == user_id
+        return [row for row in rows if row.get("user_id") == user_id and private_original(row, user_id)
                 and row.get("cognition_eligible") and row["event_id"] not in blocked
                 and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
                 and row.get("content") and not row.get("deleted_at") and policy.allows(row)]

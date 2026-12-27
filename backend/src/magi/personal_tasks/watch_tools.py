@@ -28,7 +28,7 @@ class AttentionWatchQueryTool(Tool):
             category="system",
             effect_replay_policy="read_only",
             timeout=15,
-            description="Read explicit attention watches, their current results and available saved-memory source IDs. Query before creating or changing a watch. Follow next_offset for further pages.",
+            description="Read explicit attention watches, their current results and available saved-memory source IDs. Check has_backlog, check_status and last_checked_at before claiming coverage. Query before changes. Follow next_offset for further pages.",
             parameters=[
                 ToolParameter(
                     name="watch_id",
@@ -79,7 +79,7 @@ class AttentionWatchUpdateTool(Tool):
                 "Create/change an attention watch ONLY when the current user explicitly asks you to keep an eye on something, "
                 "or to edit/pause/resume/stop/delete a watch. Never create one from your suggestion, an inferred interest or imported text. "
                 "Supply the exact current user request as authorization_quote. Query available source IDs first; do not invent sources. "
-                "Only newly captured material from these authorized sources is checked, up to 24 records per evaluation. Older delayed device uploads are outside this version's scope. No website monitoring or external research. "
+                "Only new material captured during this window is checked, including late sync, up to 24 eligible records per evaluation. No website monitoring or external research. "
                 "At most ten active watches, two model checks per watch per day, hourly at most while the service runs. "
                 "A match prepares evidence-backed results and one in-app notification, then ends this watch. Resume starts watching new material again. "
                 "Explain these limits and the chosen condition/sources after success. Relative expiries require current_time; do not invent a deadline. "

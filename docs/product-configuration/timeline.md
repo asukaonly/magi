@@ -256,11 +256,14 @@ scope, optionally set an expiry, and edit/pause/resume/stop/delete it. Personal
 task detail can open a linked watch; closing or deleting that item stops the
 watch. No assistant-inferred interest silently becomes a standing instruction.
 
-The page explains the operating limits: only material captured after creation or
-resume, no autonomous website search, at most one hourly inspection while the
-service runs, two model evaluations per watch per rolling day, and 24 captured
-records per evaluation. High-volume sources can accumulate a backlog. Delayed
-device records older than the capture cursor are not checked retrospectively.
+Each creation, edit or resume starts a new observation window. Only records
+captured during that window and admitted after it began qualify. A device
+may upload those observations out of order. A pause closes the window.
+The service inspects at most hourly and spends at most two model checks per
+rolling day on each watch, with up to 24 eligible records per check. Watches
+never search the web. The last successful check time excludes attempts that
+failed or are still queued. The page shows pending coverage, budget deferral
+and loss of a saved source separately. A backlog can outlast the deadline.
 There are at most ten active watches. The existing memory-summarizer model handles condition
 checks and a second review for positive results; usage is billed through the
 existing provider and usage reporting.

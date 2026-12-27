@@ -37,7 +37,8 @@ def watches(personal_service):
         memory=SimpleNamespace(memory_operation_guard=guard, memory_operation_epoch=lambda: 1),
         watch_sources=AsyncMock(return_value=["release-notes"]),
         governance_revision=AsyncMock(return_value="r1"),
-        watch_changes=AsyncMock(return_value=(events, time.time(), "e1")),
+        watch_position=AsyncMock(return_value=0),
+        watch_changes=AsyncMock(return_value=(events, 1, False)),
         current=AsyncMock(
             side_effect=lambda user, ids: [
                 e for e in events if e["event_id"] in ids and e["user_id"] == user
@@ -210,15 +211,15 @@ async def test_paused_and_closed_linked_items_never_use_a_model(watches):
 async def test_no_material_and_durable_daily_budget_bound_model_usage(watches):
     h = watches
     watch = await create(h)
-    h.evidence.watch_changes.return_value = ([], time.time(), "empty")
+    h.evidence.watch_changes.return_value = ([], 0, False)
     await h.service.tick("local_user")
     h.generate.assert_not_awaited()
-    h.evidence.watch_changes.return_value = (h.events, time.time(), "e1")
+    h.evidence.watch_changes.return_value = (h.events, 1, False)
     h.generate.side_effect = lambda _prompt, _review, _check: '{"matched":false}'
     for _ in range(3):
         async with sqlite_connection_async(h.tasks.store.db_path) as db:
             await db.execute(
-                "UPDATE attention_watches SET last_checked_at=0 WHERE id=?", (watch.id,)
+                "UPDATE attention_watches SET last_attempt_at=0 WHERE id=?", (watch.id,)
             )
             await db.commit()
         await h.service.tick("local_user")
@@ -241,7 +242,7 @@ async def test_unknown_sources_false_quotes_and_review_rejection_never_match(wat
         {"supported": False} if review else h.matched
     )
     async with sqlite_connection_async(h.tasks.store.db_path) as db:
-        await db.execute("UPDATE attention_watches SET last_checked_at=0")
+        await db.execute("UPDATE attention_watches SET last_attempt_at=0")
         await db.commit()
     await h.service.tick("local_user")
     assert (await h.service.get("local_user", watch.id)).result is None
@@ -378,3 +379,52 @@ async def test_queue_wait_cannot_outlive_a_watch_or_its_sources(watches, stage, 
     await h.service.tick("local_user")
     assert dispatched == ([False] if stage else [])
     assert all(item.result is None for item in (await h.service.page("local_user")).items)
+
+@pytest.mark.parametrize("stage", ["before_scan", "generation", "review", "publish"])
+async def test_a_lost_source_preserves_progress_and_prevents_publication(watches, stage):
+    h = watches
+    watch = await create(h)
+    if stage == "before_scan":
+        h.evidence.watch_sources.return_value = []
+
+    async def generate(_prompt, review, dispatch):
+        if stage == ("review" if review else "generation"):
+            h.evidence.watch_sources.return_value = []
+        await dispatch()
+        if review and stage == "publish":
+            h.evidence.watch_sources.return_value = []
+        return json.dumps({"supported": True} if review else h.matched)
+
+    h.generate.side_effect = generate
+    await h.service.tick("local_user")
+    row = await h.tasks.store.watch_row("local_user", watch.id)
+    assert row["check_status"] == "source_unavailable"
+    assert row["last_checked_at"] is None and row["scan_after"] == 0
+    assert row["result_json"] is None
+    if stage == "before_scan":
+        h.generate.assert_not_awaited()
+        h.evidence.watch_changes.assert_not_awaited()
+
+
+async def test_a_stale_check_cannot_regress_the_recovered_position(watches, monkeypatch):
+    h = watches
+    watch = await create(h)
+    store = h.tasks.store
+    original = await store.watch_row("local_user", watch.id)
+    claim = await store.reserve_watch_check(original)
+    assert claim
+    monkeypatch.setattr("magi.personal_tasks.watch_store.time", SimpleNamespace(time=lambda: claim + 3600))
+    recovered = await store.watch_row("local_user", watch.id)
+    second = await store.reserve_watch_check(recovered)
+    assert second and second != claim
+    await store.finish_watch_check(
+        dict(recovered, last_attempt_at=second), after=9, has_backlog=False,
+        result=None, evidence={}, governance="now",
+    )
+    stale = dict(original, last_attempt_at=claim)
+    await store.finish_watch_check(
+        stale, after=2, has_backlog=True, result=json.dumps(h.matched), evidence={}, governance="old",
+    )
+    await store.interrupt_watch_check(stale, "failed")
+    row = await store.watch_row("local_user", watch.id)
+    assert (row["scan_after"], row["check_status"], row["result_json"]) == (9, "no_match", None)

@@ -50,7 +50,8 @@ class AttentionWatch(WatchFields):
     created_at: float
     updated_at: float
     last_checked_at: float | None
-    check_status: Literal["waiting", "checking", "no_match", "matched", "failed", "invalidated"]
+    has_backlog: bool
+    check_status: Literal["waiting", "checking", "no_match", "matched", "failed", "invalidated", "deferred", "source_unavailable"]
     result: WatchDecision | None
 
 

@@ -295,6 +295,16 @@ those event IDs are scrubbed and compacted. Read-time evidence hashes and memory
 governance revisions reject changed or corrected evidence. Notifications contain
 only a generic label and a watch ID; results are read through the governed owner.
 
+Migration `personal_tasks/v3_watch_progress` separates the L1 ingestion
+position, rolling attempt time, checked time and remaining backlog.
+`updated_at` on an active definition marks the start of its current grant.
+A historical capture position cannot identify a unique repository sequence.
+Upgrade therefore rescans only active windows from their existing start,
+within existing budgets. An earlier negative batch can be reevaluated once.
+Completed results, paused definitions and request and attempt receipts remain
+intact. All later create, edit and resume operations bind a fresh high-water
+sequence. Downgrading restarts capture-time scanning at the current grant.
+
 Runtime-trace migration `v10` moves notification-center rows from the old
 `default_user` owner to the canonical `local_user`; all notification producers
 and the center feed use that canonical owner.
