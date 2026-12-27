@@ -3,11 +3,12 @@ import { useLocation } from 'react-router';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
 import { cn } from '@/lib/utils';
-import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { panelByPathname } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
-import { ModuleNavigation, titleBarSelectionClass } from './ModuleNavigation';
+import { ModuleNavigation } from './ModuleNavigation';
+import { SidebarToggle, titleBarSelectionClass } from './TitleBarElements';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
@@ -147,12 +148,7 @@ export const AppTitleBar = () => {
 
   return (
     <DesktopTitleBar>
-      <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarCollapsed}
-        aria-label={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
-        title={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
-        className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <PanelLeft size={16} />
-      </button>
+      <SidebarToggle collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
       {section === 'timeline' ? (
         <OverlaySurfaceProvider value="timeline-reading-surface">
           <TimelineTitleBarSlot calendar={location.pathname.replace(/\/$/, '') === '/timeline'} />

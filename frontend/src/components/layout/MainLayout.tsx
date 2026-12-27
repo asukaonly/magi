@@ -9,6 +9,7 @@ import { panelByPathname, shouldRenderChatWorkspace } from '@/domain/chat/shell-
 import { DEFAULT_USER_ID } from '@/constants';
 import AppShellProviders from './AppShellProviders';
 import { AppTitleBar } from './AppTitleBar';
+import { DesktopSurface, WorkspacePanel } from './DesktopSurface';
 import BackendHealthBanner from './BackendHealthBanner';
 import Sidebar from './Sidebar';
 import ShellOverlays from './ShellOverlays';
@@ -142,14 +143,11 @@ const MainLayout: React.FC = () => {
       <ChatWorkspaceProvider>
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
           <AppTitleBar />
-          <div className="desktop-surface relative grid min-h-0 w-full flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden">
+          <DesktopSurface>
             <ErrorBoundary resetKey={location.pathname} fallback={<SidebarErrorFallback />}>
               <Sidebar />
             </ErrorBoundary>
-            <div className={cn(
-              'col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--shadow-color)/0.03)]',
-              sidebarCollapsed && 'ml-2',
-            )}>
+            <WorkspacePanel sidebarCollapsed={sidebarCollapsed}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <BackendHealthBanner modelOptional={isTimelineRoute} />
                 <main className={cn('min-h-0 flex-1 overflow-hidden', isTimelineRoute && 'timeline-reading-surface')}>
@@ -165,7 +163,7 @@ const MainLayout: React.FC = () => {
                   <PortraitRailHost />
                 </ErrorBoundary>
               ) : null}
-            </div>
+            </WorkspacePanel>
             {viewportIsNarrow && railVisible ? (
               <ErrorBoundary resetKey={currentSessionId} fallback={null}>
                 <PortraitRailHost />
@@ -174,7 +172,7 @@ const MainLayout: React.FC = () => {
             <ErrorBoundary resetKey={activePanel} fallback={<ShellOverlayErrorFallback />}>
               <ShellOverlays />
             </ErrorBoundary>
-          </div>
+          </DesktopSurface>
         </div>
       </ChatWorkspaceProvider>
       <ErrorBoundary resetKey={currentSessionId} fallback={null}>
