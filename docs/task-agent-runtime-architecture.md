@@ -1079,7 +1079,7 @@ Only a declared read-only operation with read-only replay policy can revisit
 a missing target or transient failure at unchanged arguments. An explicit
 terminal or non-retryable result still blocks it. Count complete tool batches
 without new observations. After two static repeats or five unchanged batches
-with a temporary failure or mixed pending result, give the next decision one chance
+with a temporary failure or ineligible polling batch, give the next decision one chance
 to change approach. New evidence, the next page, a changed state or a new
 user instruction restarts this comparison. If the next batch is unchanged,
 finish through the ordinary no-tools completion check with stop reason
@@ -1087,12 +1087,14 @@ finish through the ordinary no-tools completion check with stop reason
 A new instruction can supersede the pending stop. Resource, cancellation and
 authority checks still apply throughout.
 
-A batch made entirely of successful, still-pending reads can change outside
-the model. Every nine unchanged batches the host asks the model to use a
+If a batch contains an in-flight operation, it can change independently of the
+model. All calls must be successful, explicitly replayable reads. This allows
+another required check (such as current authorization) to accompany each poll.
+Every nine unchanged batches the host asks the model to use a
 native wait or notification, or continue only within an explicit finite
 polling plan. This reminder does not grant a new allowance. An explicit
-terminal or non-retryable result, a mixed batch or an identical error
-does not qualify. The root budget and deadline still stop a model that
+terminal or non-retryable result, any failed call or the absence of a live
+pending state disqualifies the batch. The root budget and deadline still stop a model that
 ignores the advisory.
 
 Native shell execution requires the user's opt-in in the host dialect's tool

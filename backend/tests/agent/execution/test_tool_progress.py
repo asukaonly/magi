@@ -120,10 +120,29 @@ def test_only_live_poll_results_get_periodic_notices_instead_of_a_stall_stop():
     assert restored.observe([_read("same", {"status": "ready"})], revision=1).unchanged == 0
 
 
-def test_a_single_pending_result_cannot_hide_a_mixed_batch_spin():
+def test_in_flight_read_may_require_a_fresh_companion_check_each_time():
     progress = ToolProgress()
-    for _ in range(7):
-        batch = progress.observe(
-            [_read("a", {"status": "queued"}), _read("b", {"code": 4})], revision=1,
-        )
-    assert batch.response == "finalize"
+    companion = _read("owner", {"enabled": True})
+    pending = _read("operation", {"status": "queued"})
+    for _ in range(10):
+        batch = progress.observe([companion, pending], revision=1)
+    assert batch.response == "poll" and batch.unchanged == 9
+    for _ in range(3):
+        assert progress.observe([pending, companion], revision=1).response == "continue"
+    final = progress.observe([companion, _read("operation", {"status": "ready"})], revision=1)
+    assert final.novel == 1 and final.unchanged == 0 and not final.waiting
+
+
+def test_one_pending_read_cannot_hide_rejected_or_non_replayable_companions():
+    unsafe = _read("b", {"code": 4})
+    unsafe[1].effect_metadata = ToolCapabilityMetadata(
+        "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.UNKNOWN, "standard",
+    )
+    for companion in (
+        unsafe, _read("b", {"terminal": True}), _read("b", {"retryable": False}),
+        _read("b", error="NOT_FOUND"), _read("b", error="TIMEOUT"), _read("b", error="PERMISSION_DENIED"),
+    ):
+        progress = ToolProgress()
+        for _ in range(7):
+            batch = progress.observe([_read("a", {"status": "queued"}), companion], revision=1)
+        assert batch.response == "finalize"

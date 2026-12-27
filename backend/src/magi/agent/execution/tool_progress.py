@@ -86,7 +86,7 @@ class ToolProgress:
 
         observed = novel = 0
         waiting = False
-        polling = True
+        pollable = True
         for target, result in results:
             observed += 1
             metadata = result.effect_metadata
@@ -95,13 +95,14 @@ class ToolProgress:
                 novel += 1
                 continue
             data = result.data
-            pending = (
-                result.success and isinstance(data, dict)
-                and data.get("terminal") is not True and data.get("retryable") is not False
-                and str(data.get("status", "")).lower() in _PENDING_STATES
+            details = data if isinstance(data, dict) else {}
+            replayable = (
+                result.success and metadata is not None
+                and metadata.replay_policy is ToolEffectReplayPolicy.READ_ONLY
+                and details.get("terminal") is not True and details.get("retryable") is not False
             )
-            waiting |= pending
-            polling &= pending
+            pollable &= replayable
+            waiting |= replayable and str(details.get("status", "")).strip().lower() in _PENDING_STATES
             # A fresh call ID, duration or error description cannot establish progress.
             if result.success:
                 observation = stable_hash([target, "read", _read_observation(data), _model_observation(result.model_text)])
@@ -121,8 +122,8 @@ class ToolProgress:
                 self.response = "continue"
             elif self.response in ("redirect", "finalize"):
                 self.response = "finalize"
-            elif polling:
-                # An in-flight operation can complete independently of the model.
+            elif waiting and pollable:
+                # Independent read-only checks can accompany an in-flight operation.
                 self.response = "poll" if self.unchanged % _POLL_NOTICE_INTERVAL == 0 else "continue"
             elif self.unchanged >= (_TRANSIENT_REPEATS if waiting else _STATIC_REPEATS):
                 self.response = "redirect"
