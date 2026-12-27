@@ -7,7 +7,6 @@ from contextlib import suppress
 from typing import Any, Coroutine
 
 from ....core.logger import get_logger
-from ....utils.model_context_messages import build_working_context_message
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
 from ..tool_progress import can_revisit_read
@@ -73,19 +72,6 @@ class FunctionCallingToolBatchExecutor:
             ctx=ctx,
             iteration=iteration,
         )
-        assistant_message = response.get("assistant_message")
-        draft = assistant_message.get("content") if isinstance(assistant_message, dict) else None
-        if isinstance(draft, str) and draft.strip():
-            await self._append_guidance(
-                state, iteration,
-                "Presentation boundary: the assistant text emitted with the preceding tool calls "
-                "may appear as a temporary progress note and be collapsed when you finish. "
-                "Include the actual requested draft, important findings, completed actions, and results "
-                "in the final answer; do not refer to them as 'above' or assume they were read. A persistent progress "
-                "record stores only the content passed to its tool, not the accompanying assistant text. "
-                "If you saved only an announcement or summary instead of the requested draft, "
-                "save the usable draft before replying."
-            )
         return await self._finish_tool_batch(
             state=state,
             tool_results=tool_results,
@@ -93,31 +79,6 @@ class FunctionCallingToolBatchExecutor:
             iteration=iteration,
             iteration_started_at_ms=iteration_started_at_ms,
         )
-
-    async def _emit_tool_recovery_guidance_if_needed(
-        self,
-        *,
-        state: FunctionCallingStepState,
-        iteration: int,
-    ) -> None:
-        if state.tool_recovery_guidance_emitted:
-            return
-        state.tool_recovery_guidance_emitted = True
-        await self._append_guidance(state, iteration, self._driver._build_tool_recovery_guidance())
-
-    @staticmethod
-    async def _append_guidance(state: FunctionCallingStepState, iteration: int, text: str) -> None:
-        guidance = build_working_context_message(text)
-        if guidance is None:
-            return
-        state.messages.append(guidance)
-        if state.model_context_port is not None:
-            await state.model_context_port.commit(
-                messages=state.messages,
-                turn_id=state.model_context_turn_id,
-                run_id=state.run_id,
-                step_index=iteration,
-            )
 
     async def _finish_tool_batch(
         self,
@@ -135,12 +96,6 @@ class FunctionCallingToolBatchExecutor:
                 ctx=ctx,
                 iteration=iteration,
                 iteration_started_at_ms=iteration_started_at_ms,
-            )
-
-        if any(not result.success for result in tool_results):
-            await self._emit_tool_recovery_guidance_if_needed(
-                state=state,
-                iteration=iteration,
             )
 
         return await self._complete_successful_tool_batch(
@@ -616,10 +571,6 @@ class FunctionCallingToolBatchExecutor:
             iteration=iteration,
         )
         if replan_allowed:
-            await self._emit_tool_recovery_guidance_if_needed(
-                state=state,
-                iteration=iteration,
-            )
             return await self._continue_after_all_tools_failed(
                 ctx=ctx,
                 iteration=iteration,

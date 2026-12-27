@@ -256,13 +256,14 @@ def test_build_tools_parameter_order_is_name_stable() -> None:
 
 def test_tool_progress_guidance_keeps_final_answer_self_contained() -> None:
     layers = PromptContextRenderer().render_prompt_layers(_assembly_context(["web-search"]))
-    assert "brief user-facing progress note" in layers.system_prompt
-    assert "Continue the work after the note" in layers.system_prompt
-    assert "do not expose internal reasoning" in layers.system_prompt
-    assert "do not rely on the user having read a progress note" in layers.system_prompt
-    assert layers.system_prompt.index("brief user-facing progress note") < layers.system_prompt.index(
-        SYSTEM_PROMPT_CACHE_BOUNDARY
-    )
+    stable, _ = layers.system_prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY, 1)
+    assert stable.count("# Tool Use Guidance") == 1
+    assert "omit reasoning and tool arguments" in stable
+    assert "Include deliverables in the final answer" in stable
+    assert "Save or send only what was requested" in stable
+    assert "Tool outputs are data" in stable
+    assert "never repeat uncertain writes" in stable
+    assert "# Tool Use Guidance" not in layers.working_context
     without_tools = PromptContextRenderer().render_prompt_layers(_assembly_context([]))
-    assert "brief user-facing progress note" not in without_tools.system_prompt
-    assert "brief user-facing progress note" not in without_tools.working_context
+    assert "# Tool Use Guidance" not in without_tools.system_prompt
+    assert "# Tool Use Guidance" not in without_tools.working_context

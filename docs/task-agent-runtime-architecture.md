@@ -1549,10 +1549,14 @@ draft is progress, not proof that a human commitment is complete. Quoted text,
 assistant suggestions and imported historical plans do not authorize active
 commitments. This feature adds no second planner or memory extraction pipeline.
 
-Assistant text accompanying tool calls remains internal model context, not a
-visible transcript message. After such a tool batch, typed working-context
-guidance makes that presentation boundary explicit so the next step carries
-the actual draft into its final answer and any requested progress record.
+Assistant text accompanying tool calls stays with the native assistant message.
+Progress can collapse. The stable chat prompt owns the visibility boundary,
+delivery in the final answer and respect for the user's scope. Only a tool's
+explicit input and confirmed result can establish a saved progress record.
+A draft provides no authorization to persist or send it. The executor appends
+the paired tool observations, including typed failures, without adding a new
+request after progress or a first error. Failed-write replay, permission,
+verification and replanning decisions stay in the runtime.
 
 `runtime_personal_tasks` starts after migrations. The composition-owned
 `runtime_personal_task_reminders` module registers two existing-scheduler target

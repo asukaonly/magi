@@ -112,16 +112,6 @@ class FunctionCallingResponseMixin:
     _TERMINAL_TOOL_ERROR_CODES: set[str]
     postprocessor: FunctionCallingPostprocessor
 
-    def _build_tool_recovery_guidance(self) -> str:
-        """Build concise tool-recovery rules injected on demand after a tool failure."""
-        return (
-            "Tool recovery rules:\n"
-            "- Inspect the tool error before deciding the next step; keep decisions concrete and evidence-led.\n"
-            "- Retry a temporary read failure only while recovery is plausible. Do not repeat a failed write, "
-            "retryable=false, terminal=true, PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED call unchanged.\n"
-            "- Keep the original scope when correcting a request."
-        ).strip()
-
     def _should_allow_replan_after_failed_iteration(
         self,
         tool_results: list[ToolCallResult],
