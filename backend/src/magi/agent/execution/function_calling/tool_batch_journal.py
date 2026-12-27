@@ -13,6 +13,7 @@ from ..tool_progress import BatchProgress
 from ..evidence import ToolExecutionEvidence
 from ..tool_effects import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
+from .child_instructions import child_payloads, with_instruction_coverage
 from .step_models import FunctionCallingStepState, StepExecutionContext
 from .types import ToolCallResult
 
@@ -146,6 +147,12 @@ class FunctionCallingToolBatchJournal:
         stopped: bool = False,
     ) -> None:
         result = record.result
+        if not stopped and record.tool_call.name == "agent" and isinstance(result.data, dict):
+            result.data = with_instruction_coverage(
+                result.data, state.tool_evidence,
+                launching=(record.tool_call.arguments or {}).get("action", "launch") == "launch",
+                version=state.instruction_version,
+            )
         metadata = result.effect_metadata or resolve_tool_capability_metadata(
             self._driver.tool_registry,
             record.tool_call.name,
@@ -289,7 +296,7 @@ class FunctionCallingToolBatchJournal:
             return
         result = record.result
         action = str((record.tool_call.arguments or {}).get("action") or "launch")
-        for payload in _child_payloads(result.data):
+        for payload in child_payloads(result.data):
             child_run_id = str(payload.get("child_run_id") or "").strip()
             if not child_run_id:
                 continue
@@ -300,6 +307,8 @@ class FunctionCallingToolBatchJournal:
                 "preset": payload.get("preset"),
                 "status": status,
                 "ownership": payload.get("ownership"),
+                "assigned_instruction_version": payload.get("assigned_instruction_version"),
+                "parent_instruction_version": state.instruction_version,
                 "evidence_id": f"child:{child_run_id}" if payload.get("evidence") else None,
             }
             if action == "launch":
@@ -366,15 +375,6 @@ def _normalize_runtime_status_text(value: Any) -> str:
 
 def _tool_execution_was_admitted(result: ToolCallResult) -> bool:
     return result.effect_state is not None or str(result.error_code or "").strip().upper() not in _ADMISSION_REJECTION_CODES
-
-
-def _child_payloads(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, dict):
-        return []
-    children = value.get("children")
-    if isinstance(children, list):
-        return [item for item in children if isinstance(item, dict)]
-    return [value]
 
 
 __all__ = [

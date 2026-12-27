@@ -1703,6 +1703,17 @@ appropriate when the parent can continue useful independent work before using
 - bounded iteration/await timeouts;
 - cancellation propagation and structured result validation.
 
+Child execution status and instruction coverage are independent. The parent
+records its instruction version with each child identity in private execution
+evidence, including grouped and background launches. Polling, a repeated
+receipt or resuming under a new run revision cannot change that assignment.
+A new owner input adds a working-context notice identifying children that
+did not see it. The parent already holds the original messages. Do not copy
+them to the child, status text or trace. Later observations report assigned
+and current versions and require review when they differ or the original
+assignment is unknown. Review affected work before reuse, preserving actual
+effects and unrelated results. No automatic relaunch or implied cancellation.
+
 A registry-wide user content clear reaches the coordinator through the
 registered agent tool. The clear drains live workers and discards both
 pending and published runs, including retained prompts and results, before

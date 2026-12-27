@@ -23,6 +23,7 @@ from ...message_utils import append_latest_user_message
 from ....llm.window_budget import ContextWindowUsage, build_context_window_budget
 from ....llm.model_context import ModelContextProfile, ResolvedModel, unknown_model_context
 from ..model_capabilities import ModelCapabilityProfile
+from .child_instructions import append_child_review
 from .tool_surface import fit_tool_surface
 from ..attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
 from ...turn_input import UserTurnInput
@@ -565,6 +566,8 @@ class FunctionCallingOrchestrator:
                     "metadata_keys": sorted(message.metadata),
                 },
             )
+        if injected:
+            append_child_review(state.messages, state.tool_evidence, state.instruction_version)
         return injected
 
     def _build_detached_outcome(

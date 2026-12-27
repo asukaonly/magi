@@ -227,6 +227,9 @@ def compact_agent_tool_data(data: Dict[str, Any], *, max_items: int) -> Dict[str
     return {
         "worker_id": data.get("worker_id"),
         "child_run_id": data.get("child_run_id"),
+        **{key: data[key] for key in (
+            "assigned_instruction_version", "parent_instruction_version", "requires_review",
+        ) if key in data},
         "status": data.get("status"),
         "preset": data.get("preset"),
         "description": data.get("description"),
@@ -236,6 +239,12 @@ def compact_agent_tool_data(data: Dict[str, Any], *, max_items: int) -> Dict[str
         "failure_reason": data.get("failure_reason"),
         "needs_await": data.get("status") in active,
         "requires_user_input": data.get("status") == "suspended_waiting_user",
+        **({"use_result": (
+            "This child did not see the user's later instructions. Apply the user's latest constraints and "
+            "replacements directly. Continue unaffected work. Do not repeat completed actions."
+            if data.get("assigned_instruction_version") is not None
+            else "The original assignment is unknown. Check this result against the user's current request."
+        )} if data.get("requires_review") else {}),
     }
 
 
