@@ -318,8 +318,20 @@ and that the visit will be discarded. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
-Open in a first-person conversation on Cheng's 90th day with Seven. Use
-the regular sidebar, title bar, message styling and citation disclosure.
+From Welcome, open with a skippable, roughly one-minute story of Cheng's
+first 90 days. Use the sample's own dated conversations, photos, traces
+and portrait. Keep the sample marker, exit and setup available. No navigation
+rail is needed until the present day. Never stage real permission prompts,
+media playback, model calls or visit writes. Keep the track title out of
+the opening, including accessible labels. The later train-window photo
+illustrates the missed shot and is not evidence for the song.
+
+Readers can pause, resume, revisit a scene or jump to today. Reduced motion
+starts with manual pages. Suspend the clock while hidden, awaiting records
+or confirming setup. A failed read can be retried or skipped. Revisiting the
+sample from a setup draft goes straight to today. Start over replays the story.
+
+On day 90 use the regular sidebar, title bar, message styling and citation disclosure.
 The six recent chats select sample stories within a visit. They do not
 create product sessions. Place Experiences under Timeline and record search
 under Memory. Keep a sample marker visible even with the sidebar collapsed.
@@ -331,8 +343,11 @@ updates labels and keeps the same artwork. Keep the original
 messages and the story in Chinese. Sample visits never read or activate
 an installed persona, and the assistant's earlier replies are context only.
 
-The first permitted question of each empty conversation runs automatically
-once per visit or reset. A chapter accepted before entering a chat can change
+The train question is a preset draft. Wait for an explicit send, including
+after a skip or a return from another page. Skipping the story goes straight
+to the complete draft. The other five conversations open with their first
+permitted question automatically once per visit or reset.
+A chapter accepted before entering a chat can change
 its opening. Never make a decision automatically. If a command is in flight,
 start only the visible chat when the worker returns its latest revision.
 An interrupted or uncertain command is never resubmitted automatically.

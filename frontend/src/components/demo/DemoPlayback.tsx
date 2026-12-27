@@ -6,7 +6,7 @@ import type { DemoTurn } from '@/runtime/demo/contracts';
 import { QUESTION_TYPING_MS } from './useDemoPlayback';
 
 /** Keep partial text out of the transcript and the screen reader's live region. */
-function TypedQuestion({ text }: { text: string }) {
+export function TypedQuestion({ text }: { text: string }) {
   const [length, setLength] = useState(1);
   const characters = Array.from(text);
   useEffect(() => {
@@ -20,7 +20,7 @@ function TypedQuestion({ text }: { text: string }) {
   }, [characters.length]);
 
   return <p aria-hidden className="text-[15px] leading-7">
-    {characters.slice(0, length).join('')}<span className="ml-0.5 border-r-2 border-primary" />
+    {characters.slice(0, length).join('')}{length < characters.length && <span className="ml-0.5 border-r-2 border-primary" />}
   </p>;
 }
 

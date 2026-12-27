@@ -68,6 +68,14 @@ async function openTrainEvidence() {
   fireEvent.click(toggle);
 }
 
+async function skipToDraft() {
+  fireEvent.click(await screen.findByRole('button', { name: '跳到今天' }));
+  const send = screen.getByRole('button', { name: '发送' });
+  expect(send).toHaveFocus();
+  expect(send).toHaveAccessibleDescription(train.user);
+  return send;
+}
+
 async function resetVisit() {
   fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: '从头体验' }));
@@ -104,11 +112,14 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(screen.getByRole('heading')).toHaveTextContent('让时间沉淀为上下文');
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '体验示例空间' }));
-  const skip = await screen.findByRole('button', { name: '跳过演示' });
+  const skip = await screen.findByRole('button', { name: '跳到今天' });
   expect(screen.queryByRole('article')).toBeNull();
   expect(screen.queryByText(/小澄和七号认识/)).toBeNull();
   expect(skip).not.toHaveFocus();
-  fireEvent.click(skip);
+  const send = await skipToDraft();
+  expect(fetchSample).toHaveBeenCalledTimes(1);
+  fireEvent.click(send);
+  fireEvent.click(screen.getByText('直接看回复'));
   await openTrainEvidence();
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
   const answer = screen.getByRole('article');
@@ -152,7 +163,7 @@ it('interrupts playback on a session switch without replaying the pending openin
     .mockResolvedValueOnce(answerFor(next, 'c'.repeat(32)))
     .mockResolvedValueOnce(Response.json({ ...sample, revision: 'c'.repeat(32), transcript: [train, next] }));
   render(<StrictMode><DemoVisit onExit={vi.fn()} /></StrictMode>);
-  await screen.findByRole('button', { name: '跳过演示' });
+  fireEvent.click(await skipToDraft());
   const rail = within(screen.getByRole('complementary'));
   fireEvent.click(rail.getByRole('button', { name: '书店的白猫' }));
   fireEvent.click(rail.getByRole('button', { name: '摄影地图' }));
@@ -173,20 +184,22 @@ it('interrupts playback on a session switch without replaying the pending openin
     ]);
 });
 
-it('opens each untouched story exactly once and allows leaving without a confirmation after browsing', async () => {
+it('opens the other five stories once and never sends the train question on navigation', async () => {
   const rows = stories.map(story => turn(story.dialogues[0]));
   const prompts = rows.map(({ id, user }) => ({ id, user, after: null }));
   fetchSample.mockResolvedValueOnce(Response.json({ ...initial, prompts }));
-  rows.forEach((row, i) => {
+  rows.slice(1).forEach((row, i) => {
     const revision = String(i + 1).repeat(32);
     fetchSample.mockResolvedValueOnce(answerFor(row, revision))
-      .mockResolvedValueOnce(Response.json({ ...initial, revision, prompts, transcript: rows.slice(0, i + 1) }));
+      .mockResolvedValueOnce(Response.json({ ...initial, revision, prompts, transcript: rows.slice(1, i + 2) }));
   });
   const onExit = vi.fn();
   render(<StrictMode><DemoVisit onExit={onExit} /></StrictMode>);
+  await skipToDraft();
   const rail = within(await screen.findByRole('complementary'));
   for (const [index, story] of stories.entries()) {
-    if (index) fireEvent.click(rail.getByRole('button', { name: story.short }));
+    if (!index) continue;
+    fireEvent.click(rail.getByRole('button', { name: story.short }));
     expect(screen.queryByText(story.hook)).toBeNull();
     expect(screen.queryByText('示例对话')).toBeNull();
     fireEvent.click(await screen.findByText('跳过演示'));
@@ -198,7 +211,7 @@ it('opens each untouched story exactly once and allows leaving without a confirm
     expect(screen.queryByText('跳过演示')).toBeNull();
     expect(screen.getByText(rows[index].user)).toBeVisible();
   }
-  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(6);
+  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(5);
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getByText('退出示例'));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -316,7 +329,8 @@ it('reconciles an ambiguous write once and never resends the prompt', async () =
     .mockResolvedValueOnce(Response.json(sample))
     .mockResolvedValueOnce(Response.json({ records: evidence, revision: second }));
   render(<DemoVisit onExit={vi.fn()} />);
-  fireEvent.click(await screen.findByText('跳过演示'));
+  fireEvent.click(await skipToDraft());
+  fireEvent.click(screen.getByText('直接看回复'));
   expect(await screen.findByText(/已重新读取示例/)).toBeVisible();
   await openTrainEvidence();
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
@@ -347,7 +361,7 @@ it('stops suggesting prompts after the quiet reply and discards the visit transc
   fireEvent.click(screen.getByRole('button', { name: '再聊聊这个周末' }));
   expect(screen.getByText(turn('full').user)).toBeVisible();
   await resetVisit();
-  fireEvent.click(await screen.findByText('跳过演示'));
+  await skipToDraft();
   expect(await screen.findByText(train.user)).toBeVisible();
   expect(screen.queryByText(weekend.user)).toBeNull();
   expect(JSON.parse(String(fetchSample.mock.calls[3][1]?.body))).toEqual({ revision: second });
@@ -356,6 +370,7 @@ it('stops suggesting prompts after the quiet reply and discards the visit transc
 it('retires a failed generation without offering edits or silently starting over', async () => {
   fetchSample.mockResolvedValueOnce(Response.json(fresh)).mockResolvedValueOnce(new Response(null, { status: 503 }));
   render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await skipToDraft());
   expect(await screen.findByText(/示例空间已断开/)).toBeVisible();
   expect(screen.queryByRole('menuitem', { name: '从头体验' })).toBeNull();
   expect(screen.queryByRole('navigation')).toBeNull();

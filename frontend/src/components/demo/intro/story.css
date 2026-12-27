@@ -1,0 +1,10 @@
+@media (prefers-reduced-motion: no-preference) {
+  .demo-story-progress {
+    animation: demo-story-read linear both;
+  }
+
+  @keyframes demo-story-read {
+    from { transform: scaleX(0.06); }
+    to { transform: scaleX(1); }
+  }
+}

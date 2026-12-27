@@ -14,6 +14,7 @@ import { SongSources } from './SongSources';
 import { ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK } from './ReaderControls';
 import type { ReaderProps } from './visit';
 import { StoryChoices, type ChatProps } from './StoryChoices';
+import { FirstQuestion, Today } from './intro/Today';
 
 function InlineRecords({ visit, ids, children }: {
   visit: ReaderProps; ids: string[]; children?: (records: DemoOriginal[]) => ReactNode;
@@ -103,12 +104,15 @@ export function DemoChat(visit: ChatProps) {
   const waiting = active && active.phase !== 'streaming' ? active.prompt : pending;
   const turns = state.transcript.filter(turn => story.dialogues.includes(turn.id) && turn.id !== waiting?.id);
   const latest = turns[turns.length - 1];
+  const draft = story.id === 'sky' && !latest && !active && !pending
+    ? state.prompts.find(item => item.id === 'train') : undefined;
   const [revisitingQuiet] = useState(() => latest?.id === 'quiet');
   const firstPrompt = useRef<HTMLButtonElement>(null);
   const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt, visit.position, !!active || !!pending);
   return <>
     <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto px-4">
       <div ref={content} className="mx-auto flex min-h-full w-full max-w-[760px] flex-col px-2 py-6">
+        {draft && <Today hook={story.hook} />}
         <div aria-live="polite" aria-busy={!!active || !!pending}>
           {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn}
             finish={active?.prompt.id === turn.id ? finish : undefined} answerRef={turn === latest ? reply : undefined} />)}
@@ -118,7 +122,8 @@ export function DemoChat(visit: ChatProps) {
     </div>
     <footer className="max-h-[38%] shrink-0 overflow-y-auto px-4 pb-4">
       <div className="mx-auto w-full max-w-[760px] px-2">
-        {active || pending
+        {draft ? <FirstQuestion prompt={draft} animate={!!visit.animateDraft} button={firstPrompt}
+          busy={visit.busy} send={send} /> : active || pending
           ? <PlaybackFooter intro={!!active?.intro} text={typing ? active.prompt.user : undefined}
               skip={active ? finish : undefined} />
           : <StoryChoices key={latest?.id} visit={visit} story={story} turns={turns}

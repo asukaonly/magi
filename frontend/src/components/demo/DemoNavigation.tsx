@@ -88,7 +88,7 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
       </div>
       {children}
       <div className="flex min-w-fit flex-1 items-center justify-end gap-1">
-        <DropdownMenu>
+        {onToggle && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button ref={menu} size="icon-sm" variant="ghost" title={t('more')} aria-label={t('more')} disabled={!onReset}>
               <Ellipsis className="size-4" />
@@ -97,7 +97,7 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => setConfirmReset(true)} disabled={!onReset}><RotateCcw className="size-3.5" />{t('reset')}</DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
         <Button size="xs" variant={onSetup ? 'ghost' : 'outline'} title={exitLabel} aria-label={exitLabel} onClick={onExit}>
           <LogOut className="size-3.5" /><span className="hidden md:block">{exitLabel}</span>
         </Button>

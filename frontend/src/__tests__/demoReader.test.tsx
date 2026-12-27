@@ -198,7 +198,7 @@ it('waits for the authoritative turn after a skip and releases a failed request 
     view.rerender(chat({ ...first, transcript: [] }, false));
     expect(screen.queryByRole('status')).toBeNull();
     expect(props.ask).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: train.user }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
     view.rerender(chat(trainState, false));
     expect(props.ask).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByText('直接看回复'));

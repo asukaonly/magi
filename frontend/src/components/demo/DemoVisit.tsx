@@ -85,7 +85,8 @@ export default function DemoVisit({ onExit, returnToSetup = false, openingScreen
   return <>
     {session ? (
       <QueryClientProvider client={cache}>
-        <DemoWorkspace session={session} returnToSetup={returnToSetup} onExit={requestExit} restart={() => leave('retry')} />
+        <DemoWorkspace session={session} returnToSetup={returnToSetup} suspended={confirmSetup}
+          onExit={requestExit} restart={() => leave('retry')} />
       </QueryClientProvider>
     ) : <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
       {phase === 'closing' ? <PanelStatus loading className="py-2" message={t('opening.closing')} /> : <>

@@ -10,6 +10,7 @@ import { originalIds } from './readerQueries';
 import type { ReaderProps } from './visit';
 
 export interface ChatProps extends ReaderProps {
+  animateDraft?: boolean;
   opening?: boolean;
   startOpening?: (id: string) => void;
   requestedId?: string;

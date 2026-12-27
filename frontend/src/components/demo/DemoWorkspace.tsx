@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { DesktopSurface, WorkspacePanel } from '@/components/layout/DesktopSurface';
@@ -20,6 +20,7 @@ import { OriginalsSheet, type Selection } from './OriginalsSheet';
 import type { DemoVisitProps, ReaderProps } from './visit';
 import { answerAnchor } from './useConversationScroll';
 import { useVisitActions } from './useVisitActions';
+import { OpeningStory } from './intro/OpeningStory';
 
 type Page =
   | { view: 'chat'; story: string }
@@ -34,6 +35,7 @@ interface Entry {
 }
 
 interface WorkspaceProps extends DemoVisitProps {
+  suspended?: boolean;
   session: VisitSession;
   restart: () => void;
 }
@@ -43,12 +45,16 @@ export function DemoWorkspace({ session, ...props }: WorkspaceProps) {
   return <Workspace key={actions.generation} {...props} client={session.client} actions={actions} />;
 }
 
-function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<WorkspaceProps, 'session'> & {
+function Workspace({ client, actions, onExit, restart, returnToSetup, suspended }: Omit<WorkspaceProps, 'session'> & {
   client: VisitSession['client']; actions: ReturnType<typeof useVisitActions>;
 }) {
   const { t } = useTranslation('demo');
   const { t: setupT } = useTranslation('onboarding');
   const { state, busy, problem, decide, effect, dismissEffect } = actions;
+  const [intro, setIntro] = useState<'story' | 'type' | 'ready'>(() =>
+    (!returnToSetup || actions.generation > 0) && !state.transcript.length && !Object.keys(state.decisions).length
+    && state.prompts.some(item => item.id === 'train') ? 'story' : 'ready');
+  const finishIntro = useCallback((animate: boolean) => setIntro(animate ? 'type' : 'ready'), []);
   const [confirmExit, setConfirmExit] = useState(false);
   const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
   // Keep attempted openings across page changes, including an ambiguous write.
@@ -70,6 +76,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   }
 
   function navigate(next: Page, replace = false, restore: Entry['position'] = {}) {
+    setIntro('ready');
     dismissEffect();
     setSheetOpen(false);
     setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), { page: next, position: restore }]);
@@ -81,6 +88,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   const reader: ReaderProps = {
     state, client, busy, decide, position,
     ask: id => {
+      setIntro('ready');
       setAskedManually(true);
       actions.ask(id);
     },
@@ -138,7 +146,8 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
         if (opening && busy && !story.dialogues.includes(actions.pendingPromptId ?? '')) {
           return <PanelStatus loading message={t('app:common.loading')} className="my-auto" />;
         }
-        return <DemoChat {...reader} storyId={page.story} opening={opening}
+        return <DemoChat {...reader} storyId={page.story} opening={opening && page.story !== 'sky'}
+          animateDraft={intro === 'type'}
           startOpening={id => {
             setOpened(previous => new Set(previous).add(page.story));
             actions.ask(id);
@@ -162,6 +171,15 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
         search={(query, source, dates) => navigate({ view: 'search', query, source, dates }, true)} />;
     }
   }
+
+  if (intro === 'story') return <div className="absolute inset-0 flex flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] text-foreground">
+    <DemoTitleBar collapsed exitLabel={exitLabel} onExit={exit} onSetup={returnToSetup ? undefined : () => onExit('location')} />
+    <DesktopSurface>
+      <WorkspacePanel sidebarCollapsed>
+        <OpeningStory client={client} revision={state.revision} suspended={!!suspended} onFinish={finishIntro} />
+      </WorkspacePanel>
+    </DesktopSurface>
+  </div>;
 
   return <div className="absolute inset-0 flex flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] text-foreground">
     <DemoTitleBar

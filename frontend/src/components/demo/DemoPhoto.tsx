@@ -26,6 +26,16 @@ export function hasRecordPhoto(id: string) {
   return photos.has(id);
 }
 
+/** Non-interactive artwork for the opening story, never a device photo. */
+export function StoryPhoto({ id, className }: { id: string; className?: string }) {
+  const { t } = useTranslation('demoReader');
+  const [failed, setFailed] = useState<string>();
+  const photo = photos.get(id);
+  if (!photo || failed === id) return null;
+  return <img src={photo.src} width={1100} height={825} alt={t(`photos.alt.${id}`)}
+    onError={() => setFailed(id)} className={cn('rounded-lg object-cover', className)} />;
+}
+
 type Framing = number | 'side';
 const covers = new Map<string, { id: string; framing: Framing }>([
   ['journey', { id: '1123-0844', framing: 50 }],
