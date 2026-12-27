@@ -73,7 +73,7 @@ export function DemoSourceDetail({
       <div>
         <h1 className="text-lg font-semibold">{t(`sources.${source}`)}</h1>
         <p className="text-xs leading-5 text-muted-foreground">
-          {first} – {last} · {t(source === 'chat' ? 'origin.messages' : 'origin.records', { count })}
+          {first} – {last} · {source === 'chat' ? t('origin.chatHistory') : t('origin.records', { count })}
         </p>
       </div>
     </header>

@@ -62,6 +62,7 @@
     "written": "你的手记和你与$t(demo:cast.assistant)的对话",
     "records_one": "{{count}} 条",
     "records_other": "{{count}} 条",
+    "chatHistory": "这里只列出你发的消息。点开一条，就能看到当时的对话。",
     "messages_one": "{{count}} 条消息",
     "messages_other": "{{count}} 条消息",
     "context": "消息数包含$t(demo:cast.assistant)的回复。回复只用来还原当时的对话。",

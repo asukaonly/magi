@@ -62,6 +62,7 @@
     "written": "Your notes and conversations with $t(demo:cast.assistant)",
     "records_one": "{{count}} record",
     "records_other": "{{count}} records",
+    "chatHistory": "Only your messages are listed. Open one to see the conversation.",
     "messages_one": "{{count}} message",
     "messages_other": "{{count}} messages",
     "context": "The message count includes $t(demo:cast.assistant)’s replies, which only provide context.",
