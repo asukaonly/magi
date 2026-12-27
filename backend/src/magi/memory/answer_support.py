@@ -110,7 +110,7 @@ def _credit_for_title(text: str, titles: tuple[str, ...]) -> bool:
     return False
 
 
-SupportLevel = Literal["direct", "conditional", "contextual", "insufficient"]
+SupportLevel = Literal["direct", "unreviewed", "conditional", "contextual", "insufficient"]
 
 
 def _terms(text: str) -> frozenset[str]:
@@ -159,9 +159,12 @@ class FactSupport:
         text = str(item.get("statement" if projected else "content") or "").casefold()
         if not text or item.get("status") in {"conflicted", "contradicted"}:
             return "insufficient"
+        original = item.get("kind", "event") in {"event", "source_record"}
+        if projected and item.get("evidence_semantics") == "archive_lead":
+            return "insufficient"
         event_id = item.get("memory_ref" if projected else "event_id")
         named = self.named_ids is not None and event_id in self.named_ids
-        if self.named_ids is not None and not named and item.get("kind", "event") == "event":
+        if original and self.named_ids is not None and not named:
             return "insufficient"
         corrected = item.get("correction_status") == "later_corrected" or (
             event is not None and event.get("correction_status") == "later_corrected"
@@ -186,10 +189,11 @@ class FactSupport:
         for clause in re.split(boundary, text):
             if not clause.strip():
                 continue
+            context = self._subject_text(clause)
             if self.exact:
-                matches = int(bool(self.subject and self.subject[0] in clause))
+                matches = int(bool(self.subject and self.subject[0] in context))
             else:
-                matches = len(_terms(clause).intersection(self.subject))
+                matches = len(_terms(context).intersection(self.subject))
             # A single generic overlap in a multi-term query cannot identify an event.
             subject = named or (matches >= max(1, len(self.subject) // 2 + 1))
             if not (matches or named or (semantic and not self.exact)):
@@ -204,16 +208,24 @@ class FactSupport:
                 continue
             if subject:
                 if self.field:
+                    # A type match can rank an original without proving who owns
+                    # the value. Only downgrade a hit that already passed every check.
+                    if projected and original and self.field.literal_only and not (named or verified):
+                        return "unreviewed"
                     return "direct"
                 level = "conditional"
             elif self.field and semantic:
                 level = "conditional"
         return level
 
+    def _subject_text(self, text: str) -> str:
+        """A candidate value cannot serve as its own subject, including an address local part."""
+        return self.field.subject_text(text) if self.field else text
+
     def check_detail(self, quote: str, value: str) -> str | None:
         """Retain hard subject, attribution and typed value requirements for semantic matches."""
         text = quote.casefold()
-        if self.exact and self.subject[0] not in text:
+        if self.exact and self.subject[0] not in self._subject_text(text):
             return "possible"
         if self.attribute is not None:
             return None if self._specific_support(text) == "direct" else "context"
@@ -222,8 +234,11 @@ class FactSupport:
         if self.event and not self.event.search(text):
             return "context"
         if self.field:
-            if (self.field.name in {"color", "identifier"} and self.subject and not self.exact
-                    and self.named_ids is None and not _terms(text).intersection(self.subject)):
+            if (
+                self.field.name in {"color", "identifier", "email"}
+                and self.subject and not self.exact and self.named_ids is None
+                and not _terms(self._subject_text(text)).intersection(self.subject)
+            ):
                 return "possible"
             if not self.field.accepts_literal(text, value.casefold()):
                 return "context"
@@ -242,7 +257,7 @@ class FactSupport:
         quote = content[span[0]:span[1]].casefold()
         if not quote or quote not in text or _UNKNOWN.search(quote):
             return False
-        if self.exact and self.subject[0] not in quote:
+        if self.exact and self.subject[0] not in self._subject_text(quote):
             return False
         if self.event and not self.event.search(quote):
             return False
@@ -397,17 +412,20 @@ def fact_limit(
         requirement.assess(item, event=by_id.get(item.get("memory_ref")))
         for item in findings
     ]
-    if "direct" in levels:
-        # An explicit field can promote a direct answer. Weak token matches must
-        # never undo semantic ranking, especially across query paraphrases.
-        if order and (requirement.attribute or requirement.field or requirement.support_spans):
+    # Keep useful originals on the page even when no answer can be certified.
+    if order and (requirement.attribute or requirement.field or requirement.support_spans):
+        priority = {"direct": 0, "unreviewed": 1}
+        if any(level in priority for level in levels):
             findings[:] = [item for _, item in sorted(
-                zip(levels, findings, strict=True), key=lambda pair: pair[0] != "direct",
+                zip(levels, findings, strict=True), key=lambda pair: priority.get(pair[0], 2),
             )]
             for index, item in enumerate(findings):
                 if "_rank" in item:
                     item["_rank"] = index
+    if "direct" in levels:
         return None
     if "conditional" in levels:
         return FactLimit.CONDITIONAL
+    if "unreviewed" in levels:
+        return FactLimit.UNREVIEWED
     return FactLimit.ATTRIBUTE if "contextual" in levels else FactLimit.SUBJECT

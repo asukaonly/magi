@@ -75,6 +75,17 @@ def test_no_weak_word_reranking_or_borrowing_a_typed_answer_from_another_page() 
     assert fact_limit(query, {}, findings[1:], events=[]) is not None
 
 
+def test_a_matching_literal_can_rank_first_without_certifying_an_answer():
+    query = "What was the workshop fee?"
+    noise = {"kind": "event", "statement": "The workshop was in room 70.", "memory_ref": "a", "_rank": 0}
+    price = {"kind": "event", "statement": "The workshop fee was $70.", "memory_ref": "b", "_rank": 1}
+    findings = [noise, price]
+    assert fact_limit(query, {}, findings, events=[], order=True) == "unreviewed_fact"
+    assert [row["memory_ref"] for row in findings] == ["b", "a"]
+    assert [row["_rank"] for row in findings] == [0, 1]
+    assert fact_limit(query, {}, findings[1:], events=[]) == "unconfirmed_fact_attribute"
+
+
 @pytest.mark.parametrize("operation", ["count", "latest_observation"])
 def test_specialized_operations_are_not_reinterpreted_as_general_fact_questions(operation: str) -> None:
     assert requested_fact("What was the bus number?", {"recall_shape": {"operation": operation}}) is None

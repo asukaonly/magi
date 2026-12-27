@@ -835,6 +835,18 @@ Unambiguous direct support comes first. Recheck after merging live versions
 and paging, and withhold direct-answer hints and totals on an unsupported
 page. These checks are conservative heuristics, not general entailment.
 
+An amount, color, email address or identifier can appear in the right
+record but describe a different subject. Exclude these literals from
+subject matching while preserving the label attached to a code. When an
+original passes the local subject and field checks on format and wording
+alone, rank it behind bound answers and ahead of incidental mentions.
+Release it as `unreviewed` so the reader can check the relation. This
+downgrades apparent direct matches and never promotes weak or missing
+evidence to an answer.
+Named subject bindings, governed assertions and separately reviewed
+details keep their own checks. A recipient and the final arguments still
+require independent authorization.
+
 A single candidate for a factual question or a latest observation also gets a
 relevance check when a permitted filter is available. Small keyword searches
 keep their configured batching threshold. A disabled or unavailable model

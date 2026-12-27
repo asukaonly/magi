@@ -210,6 +210,7 @@ def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected)
     ("我那次宠物美容预约花了多少钱？", "宠物美容预约花了168元。", "168元"),
     ("How much did I pay?", "I paid $85.50.", "$85.50"),
     ("What was the invoice amount?", "The invoice amount was USD 1,250.", "USD 1,250"),
+    ("What is the email address of Orchid?", "Orchid uses orchid@example.test.", "orchid@example.test"),
     ("What was the contact email address?", "Contact email address: north-2@example.test.", "north-2@example.test"),
     ("What date was confirmed?", "It was confirmed on May 2.", "May 2"),
     ("我的订单编号是什么？", "我的订单编号是A42。", "A42"),
@@ -220,6 +221,18 @@ def test_a_checked_value_keeps_its_units_and_identifier(question, text, selected
     guidance = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
     assert guidance.strategy == "answer"
     assert guidance.facts[0]["value"] == selected
+
+
+@pytest.mark.parametrize(("question", "text", "selected"), [
+    ('What is the email address of "Orchid"?', "Try orchid@example.test.", "orchid@example.test"),
+    ("What is the email address of Orchid?", "Try orchid@example.test.", "orchid@example.test"),
+    ('What color is "Blue"?', "The boat is blue.", "blue"),
+])
+def test_the_selected_literal_cannot_also_be_the_only_mention_of_its_owner(question, text, selected):
+    events = _events(text)
+    result = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert result.strategy != "answer"
+    assert all("value" not in fact for fact in result.facts)
 
 
 def test_a_literal_must_identify_one_occurrence_inside_the_selected_sentence():

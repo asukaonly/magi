@@ -12,6 +12,23 @@ class RequestedField:
     question: re.Pattern[str]
     value: re.Pattern[str]
 
+    @property
+    def literal_only(self) -> bool:
+        """These formats by themselves identify a value, not its owner."""
+        return self.name in {"money", "email", "identifier", "color"}
+
+    def subject_text(self, text: str) -> str:
+        """Exclude literal values from subject matching while keeping identifier labels."""
+        if not self.literal_only:
+            return text
+
+        def label(match: re.Match[str]) -> str:
+            if self.name == "identifier" and match.lastindex:
+                return text[match.start():match.start(match.lastindex)] + " "
+            return " "
+
+        return self.value.sub(label, text)
+
     def accepts_literal(self, quote: str, value: str) -> bool:
         """Verify the selected span itself. Another typed value nearby is not a witness."""
         if self.name in {"money", "email"}:
