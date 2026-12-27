@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
-DEFAULT_TASK_MAX_LLM_CALLS = 30
+DEFAULT_TASK_MAX_LLM_CALLS = 60
+UNATTENDED_TASK_MAX_LLM_CALLS = 30
 DEFAULT_TASK_MAX_WORKER_LAUNCHES = 8
 
 
@@ -202,6 +203,21 @@ _TASK_LLM_RESERVATION_FRAMES: ContextVar[tuple[_TaskLlmReservationFrame, ...]] =
 def current_task_budget() -> TaskExecutionBudget | None:
     """Return the budget bound to the current async execution context."""
     return _CURRENT_TASK_BUDGET.get()
+
+
+def task_step_limit(requested: int | None = None) -> int:
+    """Fence a broken loop even if it stops charging the root for decisions.
+
+    Allow one additional control-only transition per possible model call.
+    A smaller explicit branch limit is cumulative across admissions.
+    """
+    budget = current_task_budget()
+    safety_limit = 2 * (budget.max_llm_calls if budget else DEFAULT_TASK_MAX_LLM_CALLS)
+    if requested is None:
+        return safety_limit
+    if type(requested) is not int or requested < 1:
+        raise ValueError("The iteration limit must be a positive integer")
+    return min(requested, safety_limit)
 
 
 @asynccontextmanager
@@ -441,6 +457,7 @@ async def reserve_task_worker_launches(count: int = 1) -> None:
 
 __all__ = [
     "DEFAULT_TASK_MAX_LLM_CALLS",
+    "UNATTENDED_TASK_MAX_LLM_CALLS",
     "DEFAULT_TASK_MAX_WORKER_LAUNCHES",
     "TaskBudgetExceeded",
     "TaskExecutionBudget",
@@ -453,6 +470,7 @@ __all__ = [
     "reserve_task_llm_calls",
     "reserve_task_worker_launches",
     "task_budget_snapshot",
+    "task_step_limit",
     "task_execution_budget_scope",
     "worker_launch_reservation",
 ]

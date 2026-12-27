@@ -80,6 +80,7 @@ class FunctionCallingRunJournal:
             "parent_run_id": run_input.parent_run_id,
             "instruction_version": state.instruction_version,
             "step_limit": run_input.max_iterations,
+            "effective_step_limit": state.step_limit,
         }
         if run_input.checkpoint is not None:
             await journal.resume()

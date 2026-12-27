@@ -22,8 +22,6 @@ from ..model_context_port import ModelContextPort
 from ..reasoning import ReasoningPolicy, ReasoningState
 from ..run_plan_port import NullRunPlanReader, RunPlanReader
 
-DEFAULT_MAX_ITERATIONS = 30
-
 
 @dataclass(slots=True)
 class AgentRunRequest:
@@ -48,7 +46,7 @@ class AgentRunRequest:
     working_context: str = ""
     ephemeral_context: str | None = None
 
-    max_iterations: int = DEFAULT_MAX_ITERATIONS
+    max_iterations: int | None = None
     execution_preset: str = "chat"
     execution_agent_id: str = "chat_agent"
     execution_workspace: str | None = None
@@ -76,11 +74,14 @@ class AgentRunRequest:
         if ((self.turn.user_id and self.turn.user_id != self.user_id)
                 or (self.turn.session_id and self.turn.session_id != self.session_id)):
             raise PermissionError("Turn identity does not match the requesting run")
+        if self.max_iterations is not None and (type(self.max_iterations) is not int or self.max_iterations < 1):
+            raise ValueError("The iteration limit must be a positive integer")
         if self.checkpoint is None:
             return
         self.checkpoint.verify_origin(
             self.user_id, self.session_id, self.turn_id, authorized=self.before_dispatch is not None,
         )
+        self.max_iterations = min(self.max_iterations or self.checkpoint.step_limit, self.checkpoint.step_limit)
         self.allow_memory_lookup = self.allow_memory_lookup and self.checkpoint.allow_memory_lookup
         require_stable_system_prompt(self.checkpoint.effective_system_prompt)
         self.run_id = self.checkpoint.run_id
@@ -110,7 +111,7 @@ class AgentRunRequest:
         system_prompt: str | None = None,
         turn_id: str | None = None,
         conversation_history: list[dict[str, Any]] | None = None,
-        max_iterations: int = DEFAULT_MAX_ITERATIONS,
+        max_iterations: int | None = None,
         execution_preset: str = "background",
         execution_agent_id: str = "chat_agent",
         execution_workspace: str | None = None,
@@ -170,4 +171,4 @@ class AgentRunRequest:
         )
 
 
-__all__ = ["AgentRunRequest", "DEFAULT_MAX_ITERATIONS"]
+__all__ = ["AgentRunRequest"]

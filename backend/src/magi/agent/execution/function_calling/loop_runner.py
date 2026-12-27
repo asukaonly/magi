@@ -31,7 +31,7 @@ from ..contracts import (
 )
 from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
-from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls
+from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
 from .responses import blocked_outcome_message
@@ -123,7 +123,7 @@ class FunctionCallingLoopRunner:
                     failure_reason="lookup_completion_blocked",
                 )
             return resolved
-        while state.iteration < run_input.max_iterations:
+        for _ in range(state.iteration, state.step_limit):
             boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
                 return boundary_outcome
@@ -194,7 +194,8 @@ class FunctionCallingLoopRunner:
             if loop_outcome is not None:
                 return loop_outcome
 
-        return await self._finalize(state, run_input, control, "max_iterations_reached")
+        reason = "loop_safety_limit" if state.step_limit == task_step_limit() else "max_iterations_reached"
+        return await self._finalize(state, run_input, control, reason)
 
     @staticmethod
     def _redirect_stalled_decision(state: FunctionCallingStepState) -> None:
@@ -260,6 +261,7 @@ class FunctionCallingLoopRunner:
         )
         state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
+        state.step_limit = task_step_limit(run_input.max_iterations)
         state.owner_id = run_input.user_id
         state.execution_preset = run_input.execution_preset
         state.execution_agent_id = run_input.execution_agent_id

@@ -21,7 +21,11 @@ from ..execution.function_calling.run_input import AgentRunRequest
 from ..execution.reasoning import ReasoningPolicy
 from ...skills.allowed_tools_rules import parse_allowed_tools, rules_to_strings
 from ..execution.run_plan_port import BoundRunPlanReader
-from ..execution.task_budget import TaskExecutionBudgetStore, task_execution_budget_scope
+from ..execution.task_budget import (
+    UNATTENDED_TASK_MAX_LLM_CALLS,
+    TaskExecutionBudgetStore,
+    task_execution_budget_scope,
+)
 from .contracts import (
     BackgroundTask,
     BackgroundTaskSpec,
@@ -59,7 +63,7 @@ def build_spec_from_request(
     trigger: "RunTrigger",
     checkpoint: AgentRunCheckpoint,
     timeout_seconds: int | None = None,
-    max_iterations: int = 50,
+    max_iterations: int | None = None,
 ) -> BackgroundTaskSpec:
     """Construct a :class:`BackgroundTaskSpec` from a chat
     :class:`PreparedAgentRunRequest`.
@@ -101,7 +105,7 @@ def build_spec_from_request(
         trigger_source=BackgroundTaskTriggerSource.from_trigger(trigger),
         trigger=trigger,
         timeout_seconds=timeout_seconds,
-        max_iterations=max_iterations,
+        max_iterations=checkpoint.step_limit if max_iterations is None else min(max_iterations, checkpoint.step_limit),
         task_budget_root_turn_id=turn_id,
         agent_run_checkpoint=checkpoint.to_dict(),
         before_dispatch=check,
@@ -132,7 +136,7 @@ class BackgroundLaunchService:
         checkpoint: AgentRunCheckpoint,
         cancel_token: CancelToken,
         timeout_seconds: int | None = None,
-        max_iterations: int = 50,
+        max_iterations: int | None = None,
     ) -> BackgroundTask:
         spec = build_spec_from_request(
             request,
@@ -282,15 +286,18 @@ async def _background_task_budget_scope(
     if root_turn_id:
         if chat_store is None:
             raise RuntimeError("Chat task budget store is unavailable for background continuation")
-        async with task_execution_budget_scope(root_turn_id=root_turn_id, store=chat_store):
+        async with task_execution_budget_scope(
+            root_turn_id=root_turn_id, store=chat_store, max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
+        ):
             yield
         return
     if background_store is None:
-        async with task_execution_budget_scope():
+        async with task_execution_budget_scope(max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS):
             yield
         return
     async with task_execution_budget_scope(
         root_turn_id=task.task_id,
         store=background_store,
+        max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
     ):
         yield

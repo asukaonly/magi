@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...utils.message_images import with_image_references
+from .task_budget import task_step_limit
 from .tool_progress import ToolProgress
 from .evidence import ToolExecutionEvidence
 from .reasoning import ReasoningPolicy, ReasoningState
@@ -27,6 +28,7 @@ class AgentRunCheckpoint:
     iteration: int
     reasoning_policy: ReasoningPolicy
     reasoning_state: ReasoningState
+    step_limit: int = field(default_factory=task_step_limit)
     run_plan_id: str | None = None
     run_plan_version: int = 0
     instruction_version: int = 0
@@ -48,6 +50,12 @@ class AgentRunCheckpoint:
     reason: str = "checkpoint"
     note: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.step_limit) is not int or self.step_limit <= 0:
+            raise ValueError("Invalid checkpoint iteration limit")
+        if type(self.iteration) is not int or self.iteration < 0:
+            raise ValueError("Invalid checkpoint iteration count")
+
     def verify_origin(
         self, user_id: str, session_id: str | None, turn_id: str | None, *, authorized: bool,
     ) -> None:
@@ -68,6 +76,7 @@ class AgentRunCheckpoint:
             "messages": [with_image_references(message) for message in deepcopy(self.messages)],
             "effective_system_prompt": self.effective_system_prompt,
             "iteration": self.iteration,
+            "step_limit": self.step_limit,
             "reasoning_policy": self.reasoning_policy.to_dict(),
             "reasoning_state": self.reasoning_state.to_dict(),
             "run_plan_id": self.run_plan_id,
@@ -103,7 +112,8 @@ class AgentRunCheckpoint:
             allow_memory_lookup=value["allow_memory_lookup"] is True,
             messages=[with_image_references(message) for message in deepcopy(value["messages"])],
             effective_system_prompt=str(value["effective_system_prompt"]),
-            iteration=int(value["iteration"]),
+            iteration=value["iteration"],
+            step_limit=value["step_limit"],
             reasoning_policy=ReasoningPolicy.from_dict(dict(value["reasoning_policy"])),
             reasoning_state=ReasoningState.from_dict(dict(value["reasoning_state"])),
             run_plan_id=(

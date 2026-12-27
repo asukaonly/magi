@@ -78,6 +78,24 @@ async def test_nested_scope_releases_only_its_own_prepaid_calls() -> None:
     assert budget.llm_calls == 1
 
 
+@pytest.mark.parametrize("requested", [0, -1, False, 3.2, "4"])
+def test_explicit_step_limits_are_strictly_positive(requested):
+    with pytest.raises(ValueError, match="iteration"):
+        AgentRunRequest(
+            turn=UserTurnInput(text="probe"), user_id="user", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+            selected_tools=[], max_iterations=requested,
+        )
+
+
+def test_the_run_request_has_no_independent_default_step_quota():
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="probe"), user_id="user", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        selected_tools=[],
+    )
+    assert request.max_iterations is None
+    assert DEFAULT_TASK_MAX_LLM_CALLS == 60
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_iterations", [1, 50])
 async def test_orchestrator_root_budget_is_independent_from_local_iteration_limit(

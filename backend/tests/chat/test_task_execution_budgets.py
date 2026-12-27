@@ -129,7 +129,7 @@ async def test_concurrent_worker_admissions_cannot_oversell_durable_budget(
         max_llm_calls=30,
         max_worker_launches=3,
     )
-    assert state == (30, 0, 3, 3)
+    assert state == (60, 0, 3, 3)
 
 
 @pytest.mark.asyncio
@@ -204,7 +204,7 @@ async def test_chat_result_payload_rehydrates_budget_without_active_run(
         max_llm_calls=30,
         max_worker_launches=8,
     )
-    assert state == (30, 1, 8, 0)
+    assert state == (60, 1, 8, 0)
 
 
 @pytest.mark.asyncio
@@ -234,7 +234,7 @@ async def test_result_payload_root_wins_over_unrelated_active_run(
         max_llm_calls=30,
         max_worker_launches=8,
     )
-    assert result_state == (30, 1, 8, 0)
+    assert result_state == (60, 1, 8, 0)
     assert current_state == (30, 0, 8, 0)
 
 
@@ -315,3 +315,16 @@ async def test_rollback_only_restores_reserved_worker_capacity(chat_db_path):
             await budget.release_worker_launches(2)
     async with task_execution_budget_scope(root_turn_id="turn-root", store=ChatStore(db_path=str(chat_db_path))) as budget:
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
+
+@pytest.mark.asyncio
+async def test_chat_cannot_upgrade_an_admitted_budget_after_restart(chat_db_path: Path) -> None:
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    await store.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=30, max_worker_launches=2)
+    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
+    chat_agent._chat_store = ChatStore(db_path=str(chat_db_path))
+    context = SimpleNamespace(active_run=None, latest_payload=SimpleNamespace(root_turn_id="turn-root"))
+    async with chat_agent.execution_scope(context):
+        await consume_task_llm_calls(30)
+        with pytest.raises(TaskBudgetExceeded):
+            await consume_task_llm_calls()

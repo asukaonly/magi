@@ -400,6 +400,11 @@ state in process; detached and headless work persists the request and delivery
 state required for recovery. `AgentRunRequest.headless(...)` structurally omits
 chat-only collaborators.
 
+Execution owns the root allowance, the control-loop safety bound and the
+observation history used to detect stalled work. Drivers may tighten a branch
+limit. A checkpoint carries its cumulative step index and accepted ceiling.
+Background admission cannot issue a second allowance to a chat continuation.
+
 Nested delegation uses `ChildRunCoordinator`, which creates bounded child runs
 through the same engine and records parent/child lifecycle in the run journal.
 It does not reintroduce a separate orchestration graph or a second top-level

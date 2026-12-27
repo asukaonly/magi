@@ -7,6 +7,7 @@ from typing import Any
 
 from ..action_claims import requires_claim_review
 from ..tool_metadata import ToolEffectClass
+from ..task_budget import task_step_limit
 from ..tool_progress import ToolProgress
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
@@ -29,6 +30,7 @@ class FunctionCallingStepState:
     required_tool_names: set[str] = field(default_factory=set)
     pending_tool_names: set[str] = field(default_factory=set)
     iteration: int = 0
+    step_limit: int = field(default_factory=task_step_limit)
     owner_id: str = ""
     execution_preset: str = "chat"
     execution_agent_id: str = "chat_agent"

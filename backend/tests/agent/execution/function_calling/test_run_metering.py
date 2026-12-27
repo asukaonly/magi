@@ -12,6 +12,7 @@ import pytest
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
+from magi.agent.execution.function_calling.step_models import FunctionCallingStepOutcome
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.task_budget import reserve_task_llm_calls, task_execution_budget_scope
 from magi.agent.turn_input import UserTurnInput
@@ -65,6 +66,8 @@ class _Reads:
 @pytest.mark.parametrize(
     "case,cap,steps,used,target,batch,expected",
     [
+        ("interactive", 60, None, 0, 42, 1, (43, 0, 42)),
+        ("pinned_root", 30, None, 0, 32, 1, (29, 1, 29)),
         ("default", 30, 30, 0, 32, 1, (29, 1, 29)),
         ("step_only", 30, 100, 0, 32, 1, (29, 1, 29)),
         ("root_only", 100, 30, 0, 32, 1, (30, 1, 30)),
@@ -146,6 +149,7 @@ async def test_meter_reconstructs_budget_without_private_data(
     attempts, reads = records("model_attempt"), records("tool_result")
     first, last = events[0]["payload"], events[-1]["payload"]
     assert (first["root_call_limit"], first["step_limit"], first["root_charged"]) == (cap, steps, used)
+    assert first["effective_step_limit"] == min(steps or 2 * cap, 2 * cap)
     assert len(attempts) == last["branch_attempts"] == len(dispatches)
     progress = records("tool_progress")
     assert sum(row["observations"] for row in progress) == len(reads)
@@ -250,3 +254,36 @@ async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_st
             assert outcome.content == "recovered"
             assert outcome.delivery_status == "completed"
             assert registry.reads[-1] == "new"
+
+@pytest.mark.asyncio
+async def test_safety_fence_stops_an_uncharged_step_that_does_not_advance_the_index(monkeypatch):
+    model = ResolvedModel(
+        SimpleNamespace(model_name="stub", provider_name="test"),
+        ModelContextProfile("test", "stub", 128_000, 1024),
+    )
+    host = FunctionCallingOrchestrator(
+        _Reads("idle"), active_model_provider=lambda: model, permission_gateway=AllowAllPermissionGateway(),
+    )
+    calls = 0
+
+    async def unmetered(**kwargs):
+        nonlocal calls
+        calls += 1
+        assert calls <= 6
+        return FunctionCallingStepOutcome(status="aborted", iteration=0)
+
+    async def finish(_bridge, **kwargs):
+        return ProviderResponse(content="No work confirmed")
+
+    monkeypatch.setattr(host._loop_runner, "_execute_step", unmetered)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response", finish)
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="probe"), user_id="user", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        selected_tools=["file_read"],
+    )
+    async with task_execution_budget_scope(max_llm_calls=3) as budget:
+        outcome = await host.run(request)
+        assert calls == 6
+        assert budget.llm_calls == 1
+        assert outcome.stop_reason == "loop_safety_limit"
+        assert outcome.delivery_status == "partial"

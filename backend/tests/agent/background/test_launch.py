@@ -112,6 +112,18 @@ def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> A
     )
 
 
+@pytest.mark.parametrize("original, requested, expected", [(120, None, 120), (9, None, 9), (9, 50, 9), (9, 6, 6)])
+def test_handoff_preserves_or_tightens_the_accepted_step_limit(original, requested, expected):
+    request = _make_request()
+    checkpoint = _make_checkpoint()
+    checkpoint.step_limit = original
+    spec = build_spec_from_request(
+        request, trigger=request.context.active_run.trigger, checkpoint=checkpoint, max_iterations=requested,
+    )
+    assert spec.max_iterations == expected
+    assert AgentRunCheckpoint.from_dict(spec.agent_run_checkpoint).step_limit == original
+
+
 @pytest.fixture
 async def manager(runtime_paths_with_schema) -> BackgroundTaskManager:
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))

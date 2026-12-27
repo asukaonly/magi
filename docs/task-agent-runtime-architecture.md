@@ -868,6 +868,22 @@ permission waits, effect identities, repair bounds, context compaction, and
 cancellation checks. The model owns semantic decomposition and the choice of
 next action within the exposed capabilities.
 
+New interactive roots have 60 logical model calls. A standalone unattended
+root starts with 30. Both have eight child launches. A persisted root keeps
+its original limits across retries, handoff and restart. A parent and its
+children share those limits. A decision reserves one further call for a
+no-tools response. Exhaustion produces `task_budget_finalization`, including
+when no call remains. Neither a useful answer nor a higher configured branch
+limit mints capacity.
+
+Foreground runs have no default step quota. An explicit branch limit can
+only tighten the run and remains cumulative on resume. The engine separately
+bounds its own loop entries at twice the admitted root call limit. This allows
+one control-only transition per possible call and stops even an executor that
+fails to increment its step index. The journal distinguishes this emergency
+stop (`loop_safety_limit`) from an explicit `max_iterations_reached` and
+records requested and effective limits. Reaching either bound ends tool use.
+
 The loop runner owns sequencing only. `FunctionCallingModelCapabilityFlow`
 owns model-shape validation and attachment grounding;
 `FunctionCallingRunJournal` owns privacy-safe manifest/context/terminal event

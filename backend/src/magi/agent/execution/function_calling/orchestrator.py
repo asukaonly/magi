@@ -38,6 +38,8 @@ from magi.control.run_control import (
 from ..context_compactor import ContextCompactor
 from ..checkpoint import AgentRunCheckpoint
 from ..task_budget import (
+    DEFAULT_TASK_MAX_LLM_CALLS,
+    UNATTENDED_TASK_MAX_LLM_CALLS,
     task_execution_budget_scope,
 )
 from .fallback import FunctionCallingFallbackMixin
@@ -366,7 +368,8 @@ class FunctionCallingOrchestrator:
             input_queue=request.control.input_queue if request.control else None,
         ))
         try:
-            async with task_execution_budget_scope():
+            root_limit = DEFAULT_TASK_MAX_LLM_CALLS if request.is_root_chat else UNATTENDED_TASK_MAX_LLM_CALLS
+            async with task_execution_budget_scope(max_llm_calls=root_limit):
                 effective = request.control or null_run_control()
                 if not request.is_root_chat and effective.detach_signal is not None:
                     effective = replace(effective, detach_signal=None)
@@ -675,6 +678,7 @@ class FunctionCallingOrchestrator:
             chat_attachments=[dict(item) for item in state.chat_attachments],
             message_payload=dict(state.message_payload),
             tool_expansion_count=state.tool_expansion_count,
+            step_limit=state.step_limit,
             tool_progress=state.tool_progress.snapshot(),
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
