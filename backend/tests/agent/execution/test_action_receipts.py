@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
+import os
 
 import pytest
 
@@ -34,7 +36,7 @@ SCHEDULE = {
 }
 
 
-def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, **result):
+def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, workspace="/work", **result):
     if tool == "personal_task_update":
         item = result.get("item") or ITEM
         fields = {key: item[key] for key in ("title", "timezone", "remind_at")}
@@ -46,7 +48,7 @@ def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", a
             "trigger": {"trigger_type": "once", "config": {"run_at": ITEM["remind_at"]}},
         })
     actions = bind_actions(tool, args or {}, success=ok, result=result,
-                           user_id="owner", session_id="s", workspace="/work")
+                           user_id="owner", session_id="s", workspace=workspace)
     return ToolExecutionEvidence(tool_name=tool, success=ok, effect_class=effect,
                                  replay_policy="reconcilable", result=result, action_receipts=actions,
                                  created_at_ms=int(REFERENCE * 1000))
@@ -418,11 +420,9 @@ def test_send_receipt_does_not_prove_a_different_literal_payload():
 
 
 def test_quoted_mutation_must_bind_the_destination_and_the_written_text(tmp_path):
-    import hashlib
-
     path = str(tmp_path.resolve() / "report.md")
     receipt = _receipt("file_write", args=dict(path=path, content="Hello"), effect="local_write", path=path,
-                       readback_verified=True, mode="overwrite",
+                       workspace=str(tmp_path.resolve()), readback_verified=True, mode="overwrite",
                        validation_targets=[{"path": path, "content_sha256": hashlib.sha256(b"Hello").hexdigest()}])
     assert not receipt_gap("请将“Hello”保存到 report.md。", "已保存。", [receipt])
     assert receipt_gap("请将“Bye”保存到 report.md。", "已保存。", [receipt])
@@ -600,3 +600,34 @@ def test_negated_followup_does_not_require_the_forbidden_action(query):
     assert [(item.kind, item.target) for item in requested_actions(query)] == [("file", "west.txt")]
     assert receipt_gap(query, "ALPHA", []) == "file"
     assert not receipt_gap(query, "ALPHA", [_read("/work/west.txt")])
+
+
+@pytest.mark.parametrize("target,actual,match", [
+    ("west.txt", "other/west.txt", False),
+    ("sheets/west.txt", "stale/sheets/west.txt", False),
+    ("sheets/west.txt", "sheets/west.txt", True),
+    ("./sheets/../west.txt", "west.txt", True),
+])
+@pytest.mark.parametrize("verb", ["Read", "Save to"])
+def test_file_receipts_bind_paths_to_the_execution_workspace(target, actual, match, verb):
+    path = os.path.normpath("/work/" + actual)
+    if verb == "Read":
+        item = _read(path)
+    else:
+        item = _receipt(
+            "file_write", args={"path": actual, "content": "ALPHA"},
+            path=path, mode="overwrite", readback_verified=True,
+            validation_targets=[{
+                "path": os.path.realpath(path), "content_sha256": hashlib.sha256(b"ALPHA").hexdigest(),
+            }],
+        )
+    assert item.action_receipts[0].confirmed
+    query = f"{verb} {target}"
+    assert (receipt_gap(query, "Done.", [item]) is None) is match
+    assert (receipt_gap(query, "Done.", [ToolExecutionEvidence.from_dict(item.to_dict())]) is None) is match
+
+
+def test_reply_can_name_an_explicitly_selected_file_without_repeating_its_directory():
+    proof = _read("/work/sheets/west.txt")
+    assert not receipt_gap("Read sheets/west.txt", "Read west.txt.", [proof])
+    assert receipt_gap("Read sheets/west.txt", "Read others/west.txt.", [proof])

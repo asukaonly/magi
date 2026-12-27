@@ -1307,7 +1307,11 @@ task was saved without proving its reminder was scheduled.
 
 The language boundary recognizes common explicit Chinese and English requests,
 including compound requests. A direct file request binds the same literal
-path syntax used for receipt matching, including quoted names. A quoted read
+path syntax used for receipt matching, including quoted names. Resolve named
+reads and saves against the invocation workspace frozen in the private receipt,
+including after resume. Another directory with the same suffix does not count.
+A reply may abbreviate the name of an already matched file. Attachment names
+are separate from workspace paths. A quoted read
 example or a negated instruction does not establish an obligation. Split a
 negative follow-up outside quoted payloads so its targets cannot replace or
 expand the preceding obligation. Bind read requirements to the observed
