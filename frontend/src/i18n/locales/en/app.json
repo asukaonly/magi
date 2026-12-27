@@ -2984,7 +2984,7 @@
         },
         "background_llm_daily_token_budget": {
           "label": "Daily background AI token budget",
-          "description": "Optional daily token cap for background memory extraction, summaries, and reflections (0 = unlimited). Excess background jobs resume tomorrow and never block your foreground chat."
+          "description": "Covers memory processing, watches, schedules and unattended tasks. At the daily limit or when usage is unknown, new background model calls pause. Batch jobs need manual resume. Chat and tasks you move to the background are unaffected. Set 0 to disable."
         },
         "enable_l3_vectorization": {
           "label": "Enable semantic search",

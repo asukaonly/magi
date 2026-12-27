@@ -18,10 +18,7 @@ from .logging import (
 )
 from .tool_protocol import anthropic_tool_options
 from .models import ProviderResponse
-from ..background_budget import (
-    BackgroundBudgetExceededError,
-    get_background_llm_budget_guard,
-)
+from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
 from ...core.logger import get_logger
 
@@ -186,16 +183,7 @@ class ProviderBridgeRequestMixin:
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         host = cast(_ProviderBridgeRequestHostProtocol, self)
-        request_kind = (
-            event_context.get("request_kind")
-            if isinstance(event_context, dict)
-            else None
-        )
-        budget_decision = await get_background_llm_budget_guard().check(
-            str(request_kind) if request_kind is not None else None
-        )
-        if not budget_decision.allowed:
-            raise BackgroundBudgetExceededError(budget_decision)
+        await require_model_capacity(event_context)
         if before_dispatch is not None:
             await before_dispatch()
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
@@ -378,16 +366,7 @@ class ProviderBridgeRequestMixin:
         event_context: Optional[Dict[str, Any]] = None,
     ) -> ProviderResponse:
         host = cast(_ProviderBridgeRequestHostProtocol, self)
-        request_kind = (
-            event_context.get("request_kind")
-            if isinstance(event_context, dict)
-            else None
-        )
-        budget_decision = await get_background_llm_budget_guard().check(
-            str(request_kind) if request_kind is not None else None
-        )
-        if not budget_decision.allowed:
-            raise BackgroundBudgetExceededError(budget_decision)
+        await require_model_capacity(event_context)
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(

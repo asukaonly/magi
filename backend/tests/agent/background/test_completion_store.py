@@ -224,6 +224,7 @@ async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_sch
     from magi.agent.execution.task_budget import task_budget_snapshot, task_execution_budget_scope
     from magi.core.deadline import current_deadline
     from magi.llm.concurrency_limiter import effective_model_priority
+    from magi.llm.background_budget import attribute_model_work
 
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
     spec = replace(_spec(), trigger_source=BackgroundTaskTriggerSource(source))
@@ -234,12 +235,16 @@ async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_sch
     async def run_fn(running, _token):
         async with task_execution_budget_scope():
             seen.update(task_budget_snapshot())
+            seen["attribution"] = attribute_model_work({"request_kind": "function_calling:chat_tools"})
         return BackgroundTaskRunResult()
 
     executor = BackgroundTaskExecutor(default_timeout_seconds=45, store=store, run_fn=run_fn)
     result = await executor.execute(task, EventCancelToken())
     assert result.status is BackgroundTaskStatus.SUCCEEDED
     assert seen["model_priority"] == expected
+    prefix = {"schedule": "background:scheduled:", "rule": "background:unattended:"}.get(source, "")
+    assert seen["attribution"]["request_kind"] == prefix + "function_calling:chat_tools"
+    assert attribute_model_work(None) is None
     assert seen["deadline_source"] == "background_attempt"
     assert 0 < seen["remaining_ms"] <= 45_000
     assert current_deadline() is None and effective_model_priority().name == "HIGH"

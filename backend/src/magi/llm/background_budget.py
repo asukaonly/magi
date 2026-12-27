@@ -1,13 +1,15 @@
 """Daily token budget circuit breaker for background LLM tasks.
 
-Foreground user interactions (chat, interactive tool runs, online memory_query)
-are never blocked by this guard. Only background automation jobs (L2 extraction,
-L3 summaries, persona reflection, portrait/diary/watch jobs) are subject to the
-optional daily token cap and smoothly defer until the next local calendar day.
+Chat, explicit handoffs and online retrieval do not use the automation
+allowance. Unattended runs and memory processing check the recorded token
+usage before dispatch. Each owner decides when deferred work can resume.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import time
@@ -18,6 +20,42 @@ from ..core.logger import get_logger
 from .usage_store import LLMUsageStore, get_llm_usage_store
 
 logger = get_logger(__name__)
+
+BACKGROUND_BUDGET_STOPS = frozenset({"daily_background_token_budget_exceeded", "background_usage_unknown"})
+_UNATTENDED_ORIGIN: ContextVar[str | None] = ContextVar("unattended_origin", default=None)
+
+
+@contextmanager
+def unattended_model_scope(origin: str | None) -> Iterator[None]:
+    """Carry the origin through nested tools and generation, including streaming."""
+    token = _UNATTENDED_ORIGIN.set(_UNATTENDED_ORIGIN.get() or origin)
+    try:
+        yield
+    finally:
+        _UNATTENDED_ORIGIN.reset(token)
+
+
+def attribute_model_work(context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Use the same purpose for dispatch checks and usage projection."""
+    origin = _UNATTENDED_ORIGIN.get()
+    if not origin:
+        return context
+    kind = str((context or {}).get("request_kind") or "model")
+    prefix = f"background:{origin}:"
+    if kind.startswith(prefix):
+        return context
+    return {**(context or {}), "request_kind": prefix + kind}
+
+
+async def require_model_capacity(context: dict[str, Any] | None) -> None:
+    """Check the daily circuit breaker after waiting for the provider slot."""
+    kind = str((context or {}).get("request_kind") or "")
+    if not is_background_request_kind(kind):
+        return
+    decision = await get_background_llm_budget_guard().check(kind)
+    if not decision.allowed:
+        raise BackgroundBudgetExceededError(decision)
+
 
 BACKGROUND_REQUEST_KIND_PREFIXES: tuple[str, ...] = (
     "memory:l2_",
@@ -70,7 +108,7 @@ class BackgroundBudgetDecision:
     """Outcome of one daily background token budget check."""
 
     allowed: bool
-    used_tokens: int
+    used_tokens: int | None
     budget_tokens: int
     reset_at: float
     reason: str | None = None
@@ -85,7 +123,7 @@ class BackgroundBudgetExceededError(RuntimeError):
     def __init__(self, decision: BackgroundBudgetDecision) -> None:
         self.decision = decision
         super().__init__(
-            f"Background LLM daily token budget exceeded for {decision.request_kind or 'background'} "
+            f"Background request deferred for {decision.request_kind or 'background'}: {decision.reason} "
             f"(used={decision.used_tokens}, budget={decision.budget_tokens})"
         )
 
@@ -125,7 +163,7 @@ class BackgroundLLMBudgetGuard:
         except Exception:
             return 0
 
-    async def get_today_background_tokens(self, *, now: float | None = None) -> int:
+    async def get_today_background_tokens(self, *, now: float | None = None) -> int | None:
         current = float(now if now is not None else time.time())
         day_key, day_start, _reset_at = _local_day_window(current)
         if (
@@ -137,7 +175,7 @@ class BackgroundLLMBudgetGuard:
 
         store = self._resolve_store()
         if store is None:
-            return 0
+            return None
         try:
             used = await store.get_tokens_since(
                 since_ts=day_start,
@@ -145,8 +183,10 @@ class BackgroundLLMBudgetGuard:
                 request_kind_prefixes=BACKGROUND_REQUEST_KIND_PREFIXES,
             )
         except Exception as exc:
-            logger.debug("Background token usage lookup skipped", error=str(exc))
-            return 0
+            logger.warning("Background token usage lookup failed", error_type=type(exc).__name__)
+            return None
+        if used is None:
+            return None
         self._cached_day = day_key
         self._cached_at = current
         self._cached_tokens = int(used)
@@ -187,6 +227,15 @@ class BackgroundLLMBudgetGuard:
             )
 
         used_tokens = await self.get_today_background_tokens(now=current)
+        if used_tokens is None:
+            return BackgroundBudgetDecision(
+                allowed=False,
+                used_tokens=None,
+                budget_tokens=budget,
+                reset_at=reset_at,
+                reason="background_usage_unknown",
+                request_kind=request_kind,
+            )
         if used_tokens >= budget:
             logger.warning(
                 "Background LLM call deferred by daily token budget",
@@ -231,7 +280,9 @@ class BackgroundLLMBudgetGuard:
             "enabled": budget > 0,
             "budget_tokens": budget,
             "used_tokens": used_tokens,
-            "exceeded": budget > 0 and used_tokens >= budget,
+            "usage_available": used_tokens is not None,
+            "exceeded": budget > 0 and used_tokens is not None and used_tokens >= budget,
+            "blocked": budget > 0 and (used_tokens is None or used_tokens >= budget),
             "reset_at": reset_at,
         }
 
@@ -254,6 +305,9 @@ def set_background_llm_budget_guard(guard: BackgroundLLMBudgetGuard | None) -> N
 
 
 __all__ = [
+    "attribute_model_work",
+    "require_model_capacity",
+    "unattended_model_scope",
     "BACKGROUND_REQUEST_KIND_PREFIXES",
     "BackgroundBudgetDecision",
     "BackgroundBudgetExceededError",

@@ -188,18 +188,25 @@ class BackgroundTaskSpec:
             raise ValueError("Background checkpoint must match the spec run_id")
 
     @property
-    def model_priority(self) -> LLMRequestPriority:
-        """Classify live work from its origin without persisting a second priority."""
-        if self.execution_preset in {"batch", "scheduled"} or self.trigger_source is BackgroundTaskTriggerSource.SCHEDULE:
-            return LLMRequestPriority.LOW
+    def unattended_origin(self) -> str | None:
+        """Only explicit foreground handoffs retain an interactive origin."""
+        if self.execution_preset in {"scheduled", "batch"}:
+            return self.execution_preset
+        if self.trigger_source is BackgroundTaskTriggerSource.SCHEDULE:
+            return "scheduled"
         if self.trigger is not None and self.trigger.priority != "foreground":
-            return LLMRequestPriority.LOW
+            return "unattended"
         if (
             (self.budget_root is not None and self.budget_root.kind == "chat")
             or self.trigger_source in {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
         ):
-            return LLMRequestPriority.MEDIUM
-        return LLMRequestPriority.LOW
+            return None
+        return "unattended"
+
+    @property
+    def model_priority(self) -> LLMRequestPriority:
+        """Classify live work from its origin without persisting a second priority."""
+        return LLMRequestPriority.LOW if self.unattended_origin else LLMRequestPriority.MEDIUM
 
     async def verify_access(self) -> None:
         """Never resume protected model input using a serialized grant."""

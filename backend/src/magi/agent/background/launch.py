@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Callable
 
 from magi_plugin_sdk.storage_ports.chat import ChatBudgetRepository
 
+from magi.llm.background_budget import attribute_model_work, require_model_capacity
 from magi.control.cancel import CancelToken
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
@@ -190,6 +191,8 @@ def build_background_run_fn(
                 spec.user_id, spec.session_id, spec.origin_turn_id,
                 authorized=spec.before_dispatch is not None,
             )
+        if spec.unattended_origin:
+            await require_model_capacity(attribute_model_work(None))
         async with _background_task_budget_scope(
             task=task,
             chat_store=chat_task_budget_store,

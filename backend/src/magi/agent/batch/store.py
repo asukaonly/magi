@@ -514,7 +514,7 @@ class BatchStore:
 
     async def settle_lease(
         self, job_id: str, lease_owner: str, *, cancelled: bool = False,
-        orphaned: bool = False, now_ms: int | None = None,
+        orphaned: bool = False, deferred: bool = False, now_ms: int | None = None,
     ) -> bool:
         """Release one ownership claim exactly once, preserving already reported results."""
         now = now_ms if now_ms is not None else _now_ms()
@@ -527,7 +527,22 @@ class BatchStore:
                 await db.rollback()
                 return False
             stopped = cancelled or job[0] == BatchJobStatus.PAUSED.value
-            if stopped:
+            if deferred and not cancelled:
+                # A late duplicate callback cannot pause a resumed job.
+                await db.execute(
+                    """
+                    UPDATE batch_job SET status = 'paused', updated_at_ms = ?
+                    WHERE job_id = ? AND status = 'running' AND EXISTS (
+                        SELECT 1 FROM batch_item WHERE job_id = ? AND lease_owner = ?
+                    )
+                    """, (now, job_id, job_id, lease_owner),
+                )
+                await db.execute(
+                    "UPDATE batch_item SET status = 'pending' "
+                    "WHERE job_id = ? AND lease_owner = ? AND status = 'running'",
+                    (job_id, lease_owner),
+                )
+            elif stopped:
                 await db.execute(
                     """
                     UPDATE batch_item SET status = 'needs_review', review_reason = 'run_cancelled'

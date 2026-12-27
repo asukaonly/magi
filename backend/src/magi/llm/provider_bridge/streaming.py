@@ -21,6 +21,7 @@ from .tool_streaming import ProviderBridgeToolStreamingMixin
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
 from .models import ProviderUsage
+from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
 from ...runtime_trace import enrich_event_context_with_turn_trace
 
@@ -82,6 +83,7 @@ class ProviderBridgeChatStreamingMixin:
             request_family="chat",
             priority=priority,
         ):
+            await require_model_capacity(event_context)
             timeout_seconds = await host.dispatch_timeout(timeout_seconds)
             if getattr(host.llm, "is_plugin_provider", False) is True:
                 async for event_payload in host.llm.stream_response(

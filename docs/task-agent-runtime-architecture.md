@@ -2236,6 +2236,13 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+The background executor attaches the work origin to model calls. The
+provider bridge uses the same attributed request kind for the optional
+daily token check and the usage event. A daily block is distinct from
+task exhaustion and unavailable usage is distinct from zero. Neither
+condition issues provider I/O. Batch settlement pauses the job and returns
+unreported items to pending without consuming their retry allowance.
+
 The scheduler restores deadlines before it starts dispatch. Automatic
 handlers run with low model priority and manual handlers with medium priority.
 This includes model work inside maintenance and explicit watch handlers.
