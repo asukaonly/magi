@@ -62,6 +62,7 @@ class FunctionCallingToolBatchJournal:
                     "novel": progress.novel,
                     "unchanged": progress.unchanged,
                     "waiting": progress.waiting,
+                    "response": progress.response,
                 },
             )
 

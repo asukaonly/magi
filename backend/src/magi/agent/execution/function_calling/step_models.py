@@ -45,7 +45,6 @@ class FunctionCallingStepState:
     allow_attachment_grounding: bool = False
     tool_expansion_count: int = 0
     tool_progress: ToolProgress = field(default_factory=ToolProgress)
-    consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)

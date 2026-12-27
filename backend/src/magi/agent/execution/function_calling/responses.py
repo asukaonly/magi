@@ -40,7 +40,6 @@ def blocked_outcome_message(
 class FunctionCallingResponseMixin:
     """Build final-answer prompts and aggregate tool result presentation data."""
 
-    _FAILED_ITERATION_REPLAN_LIMIT: int
     _NON_REPLAN_ERROR_CODES: set[str]
     _TERMINAL_TOOL_ERROR_CODES: set[str]
     postprocessor: FunctionCallingPostprocessor
@@ -50,7 +49,7 @@ class FunctionCallingResponseMixin:
         return (
             "Tool recovery rules:\n"
             "- Inspect the tool error before deciding the next step; keep decisions concrete and evidence-led.\n"
-            "- A read-only tool that times out or is rate-limited may be retried once; do not repeat a failed write, "
+            "- Retry a temporary read failure only while recovery is plausible. Do not repeat a failed write, "
             "retryable=false, terminal=true, PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED call unchanged.\n"
             "- Narrow parameters/scope or switch to an alternative tool (e.g. scoped glob + file_read if grep is too broad); "
             "if a local scan is blocked outside the workspace without an explicit path, ask the user or use web-search."
@@ -145,11 +144,8 @@ class FunctionCallingResponseMixin:
         self,
         tool_results: list[ToolCallResult],
         *,
-        consecutive_failed_tool_iterations: int,
         available_tools: list[dict[str, Any]] | None = None,
     ) -> bool:
-        if consecutive_failed_tool_iterations > self._FAILED_ITERATION_REPLAN_LIMIT:
-            return False
         error_codes = {
             str(result.error_code or "").strip()
             for result in tool_results

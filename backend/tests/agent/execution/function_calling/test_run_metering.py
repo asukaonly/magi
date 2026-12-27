@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.task_budget import reserve_task_llm_calls, task_execution_budget_scope
 from magi.agent.turn_input import UserTurnInput
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
+from magi.control.run_control import DetachSignal, RunInputInbox, RunInputMessage, null_run_control
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.llm.provider_bridge.models import ProviderUsage
@@ -43,6 +46,14 @@ class _Reads:
 
     async def execute(self, name, arguments, context):
         self.reads.append(arguments["path"])
+        if self.case == "poll" and len(self.reads) < 6:
+            return ToolResult(success=True, data={"status": "pending", "retryable": True})
+        if self.case == "timeout":
+            return ToolResult(success=False, error_code="TIMEOUT", error="Temporarily unavailable")
+        if self.case == "versions":
+            return ToolResult(success=True, data={"version": len(self.reads)})
+        if self.case == "reindex" and len(self.reads) == 1:
+            return ToolResult(success=False, error_code="NOT_FOUND", error="Stale index")
         if self.case == "same_reason" and len(self.reads) <= 2:
             return ToolResult(success=False, error_code="NOT_FOUND", error="Object missing")
         if self.case == "distinct_errors" and len(self.reads) <= 3:
@@ -63,9 +74,14 @@ class _Reads:
         ("last_slot", 30, 30, 29, 32, 1, (0, 1, 0)),
         ("blank", 30, 30, 0, 32, 1, (29, 1, 28)),
         ("parallel", 30, 30, 0, 32, 4, (9, 0, 32)),
-        ("stuck", 30, 30, 0, 32, 1, (29, 1, 29)),
+        ("stuck", 30, 30, 0, 32, 1, (4, 1, 4)),
+        ("cycle", 30, 30, 0, 32, 1, (5, 1, 5)),
+        ("poll", 30, 30, 0, 6, 1, (7, 0, 6)),
+        ("timeout", 30, 30, 0, 32, 1, (7, 1, 7)),
+        ("versions", 30, 30, 0, 12, 1, (13, 0, 12)),
+        ("reindex", 30, 30, 0, 3, 1, (4, 0, 3)),
         ("same_reason", 30, 30, 0, 4, 1, (5, 0, 4)),
-        ("distinct_errors", 30, 30, 0, 4, 1, (3, 0, 3)),
+        ("distinct_errors", 30, 30, 0, 4, 1, (5, 0, 4)),
         ("exhausted", 30, 30, 30, 32, 1, (0, 0, 0)),
     ],
 )
@@ -94,7 +110,12 @@ async def test_meter_reconstructs_budget_without_private_data(
         calls, raw = [], []
         for index in range(batch):
             key = len(dispatches) * batch + index
-            args = {"path": "private-path-fixed" if case == "stuck" else f"private-path-{key}"}
+            path = key
+            if case in {"stuck", "poll", "timeout", "versions"}:
+                path = 1
+            elif case in {"cycle", "reindex"}:
+                path = key % 2
+            args = {"path": f"private-path-{path}"}
             call = ProviderToolCall(f"c{key}", "file_read", args)
             calls.append(call)
             raw.append({"id": call.id, "type": "function", "function": {
@@ -154,8 +175,78 @@ async def test_meter_reconstructs_budget_without_private_data(
         assert attempts[1]["attempt"] == 2 and attempts[1]["retry_reason"] == "blank_chat_retry"
         assert attempts[0]["decision_id"] == attempts[1]["decision_id"]
     if expected[1]:
-        assert last["stop_reason"] == ("max_iterations_reached" if case == "root_only" else "task_budget_finalization")
+        if case in {"stuck", "cycle", "timeout"}:
+            assert last["stop_reason"] == "no_tool_progress"
+            assert [r["response"] for r in progress].count("redirect") == 1
+        else:
+            assert last["stop_reason"] == ("max_iterations_reached" if case == "root_only" else "task_budget_finalization")
         assert outcome.delivery_status == last["delivery_status"] == "partial"
     if case == "short":
         assert attempts[-1]["usage_available"] and attempts[-1]["input_tokens"] == 5
         assert last["branch_released"] == 1 and last["delivery_status"] == "completed"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("intervention", ["handoff", "steer", "new_target"])
+async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_steering(monkeypatch, intervention):
+    control = null_run_control()
+    control.detach_signal = DetachSignal()
+    control.input_queue = RunInputInbox()
+
+    class Reads(_Reads):
+        async def execute(self, name, arguments, context):
+            result = await super().execute(name, arguments, context)
+            if len(self.reads) == 3 and intervention == "handoff":
+                control.detach_signal.request()
+            if len(self.reads) == 4 and intervention == "steer":
+                await control.input_queue.push(RunInputMessage(content="Read the new document instead"))
+            return result
+
+    registry = Reads("stuck")
+    model = ResolvedModel(
+        SimpleNamespace(model_name="stub", provider_name="test"),
+        ModelContextProfile("test", "stub", 128_000, 1024),
+    )
+    host = FunctionCallingOrchestrator(
+        registry, active_model_provider=lambda: model, permission_gateway=AllowAllPermissionGateway(),
+    )
+
+    async def decide(_bridge, **kwargs):
+        n = len(registry.reads)
+        if n == 3:
+            assert "previously checked targets" in str(kwargs["messages"])
+        if "new" in registry.reads:
+            return ProviderResponse(content="recovered")
+        change = n == 3 and intervention == "new_target" or n == 4 and intervention == "steer"
+        path = "new" if change else "same"
+        call = ProviderToolCall(str(n), "file_read", {"path": path})
+        return ProviderResponse(tool_calls=[call], assistant_message={
+            "role": "assistant", "content": "", "tool_calls": [{
+                "id": str(n), "type": "function", "function": {
+                    "name": "file_read", "arguments": json.dumps({"path": path}),
+                },
+            }],
+        })
+
+    async def finish(_bridge, **kwargs):
+        return ProviderResponse(content="partial")
+
+    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", decide)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response", finish)
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="Check the document"), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        selected_tools=["file_read"], user_id="test", run_revision=1, control=control,
+    )
+    async with task_execution_budget_scope(max_llm_calls=12):
+        outcome = await host.run(request)
+        if intervention == "handoff":
+            assert outcome.resumable and outcome.snapshot is not None
+            checkpoint = AgentRunCheckpoint.from_dict(json.loads(json.dumps(outcome.snapshot.to_dict())))
+            assert checkpoint.tool_progress.response == "redirect"
+            outcome = await host.run(replace(request, control=null_run_control(), checkpoint=checkpoint))
+            assert outcome.stop_reason == "no_tool_progress"
+            assert outcome.delivery_status == "partial"
+            assert registry.reads == ["same"] * 4
+        else:
+            assert outcome.content == "recovered"
+            assert outcome.delivery_status == "completed"
+            assert registry.reads[-1] == "new"

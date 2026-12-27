@@ -42,7 +42,6 @@ class AgentRunCheckpoint:
     message_payload: dict[str, Any] = field(default_factory=dict)
     tool_expansion_count: int = 0
     tool_progress: ToolProgress = field(default_factory=ToolProgress)
-    consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)
@@ -86,7 +85,6 @@ class AgentRunCheckpoint:
             "message_payload": deepcopy(self.message_payload),
             "tool_expansion_count": self.tool_expansion_count,
             "tool_progress": self.tool_progress.to_dict(),
-            "consecutive_failed_tool_iterations": self.consecutive_failed_tool_iterations,
             "all_tools_failed": self.all_tools_failed,
             "failed_tool_call_fingerprints": sorted(self.failed_tool_call_fingerprints),
             "suppressed_tool_names": sorted(self.suppressed_tool_names),
@@ -127,7 +125,6 @@ class AgentRunCheckpoint:
             message_payload=deepcopy(value["message_payload"]),
             tool_expansion_count=int(value["tool_expansion_count"]),
             tool_progress=ToolProgress.from_dict(value["tool_progress"]),
-            consecutive_failed_tool_iterations=int(value["consecutive_failed_tool_iterations"]),
             all_tools_failed=bool(value["all_tools_failed"]),
             failed_tool_call_fingerprints=set(value["failed_tool_call_fingerprints"]),
             suppressed_tool_names=set(value["suppressed_tool_names"]),

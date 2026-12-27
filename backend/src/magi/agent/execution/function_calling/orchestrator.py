@@ -86,8 +86,6 @@ class FunctionCallingOrchestrator:
     Supports continuous tool calling with multi-turn conversations.
     """
 
-    # Allow another decision after each of the first two failed iterations.
-    _FAILED_ITERATION_REPLAN_LIMIT = 2
     _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
     _NON_REPLAN_ERROR_CODES = {
         "AUTH_REQUIRED",
@@ -108,13 +106,6 @@ class FunctionCallingOrchestrator:
         "TOOL_EFFECT_IDENTITY_REQUIRED",
         "TOOL_EFFECT_LEDGER_UNAVAILABLE",
         "TOOL_EFFECT_UNCERTAIN",
-    }
-    _TRANSIENT_BLOCKER_ERROR_CODES = {
-        "CANCELLED",
-        "LLM_RATE_LIMIT",
-        "RATE_LIMITED",
-        "TIMEOUT",
-        "WORKER_TIMEOUT",
     }
     _SUPPRESS_TOOL_AFTER_ERROR_CODES = {
         "NO_PROVIDERS_CONFIGURED",
@@ -685,7 +676,6 @@ class FunctionCallingOrchestrator:
             message_payload=dict(state.message_payload),
             tool_expansion_count=state.tool_expansion_count,
             tool_progress=state.tool_progress.snapshot(),
-            consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
             suppressed_tool_names=set(state.suppressed_tool_names),

@@ -126,7 +126,9 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
     )
     invoke = AsyncMock(side_effect=[
         ToolCallResult(tool_call_id=read.id, tool_name=read.name, success=False,
-                       error="Missing file", error_code="FILE_NOT_FOUND"),
+                       error="Missing file", error_code="FILE_NOT_FOUND", effect_metadata=ToolCapabilityMetadata(
+                           "file_read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY, "standard",
+                       )),
         ToolCallResult(tool_call_id=write.id, tool_name=write.name, success=True,
                        data={"saved": True}, effect_metadata=mutation),
         ToolCallResult(tool_call_id=retry.id, tool_name=retry.name, success=True,
@@ -148,8 +150,45 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
 
 
 @pytest.mark.asyncio
+async def test_unrelated_write_never_reopens_a_failed_write(monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+    from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
+
+    host = _build_orchestrator()
+    state = host.build_step_state(
+        turn=UserTurnInput(text="Save two drafts"), system_prompt="system",
+        selected_tools=[], conversation_history=[],
+    )
+    state.tools = [{"type": "function", "function": {"name": "file_write"}}]
+    metadata = ToolCapabilityMetadata(
+        "file_write", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE, "standard",
+    )
+    invoke = AsyncMock(side_effect=[
+        ToolCallResult("1", "file_write", False, error_code="TIMEOUT", effect_metadata=metadata),
+        ToolCallResult("2", "file_write", True, effect_metadata=metadata),
+    ])
+    monkeypatch.setattr(host, "_execute_tool_call", invoke)
+    monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(side_effect=[
+        {"tool_calls": [ToolCall(str(i), "file_write", {"path": path})]}
+        for i, path in enumerate(("draft-a", "draft-b", "draft-a"), 1)
+    ]))
+    for _ in range(3):
+        await host.step_executor.execute_step(
+            state=state, user_message="Save", user_id="user", session_id="session",
+            run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
+        )
+    assert invoke.await_count == 2
+    assert state.tool_failures[-1]["error_code"] == "REPEATED_FAILED_TOOL_CALL"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("effect,replay,error_code,terminal,retry_allowed", [
     ("read_only", "read_only", "TIMEOUT", False, True),
+    ("read_only", "read_only", "NOT_FOUND", False, True),
+    ("read_only", "read_only", "NOT_FOUND", True, False),
+    ("read_only", "read_only", "PERMISSION_DENIED", False, False),
+    ("local_write", "reconcilable", "NOT_FOUND", False, False),
     ("read_only", "read_only", "RATE_LIMITED", False, True),
     ("read_only", "read_only", "TIMEOUT", True, False),
     ("read_only", "read_only", "INVALID_PARAMETERS", False, False),
@@ -199,7 +238,6 @@ async def test_only_retryable_reads_can_repeat_failed_arguments(
     if retry_allowed:
         assert state.messages[-1]["role"] == "tool"
         assert "recovered" in state.messages[-1]["content"]
-        assert state.consecutive_failed_tool_iterations == 0
     else:
         assert state.tool_failures[-1]["error_code"] == "REPEATED_FAILED_TOOL_CALL"
 
@@ -226,14 +264,14 @@ async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
     monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(return_value={
         "tool_calls": [ToolCall(id="call", name="web-fetch", arguments={})],
     }))
-    for _ in range(3):
+    for _ in range(7):
         outcome = await host.step_executor.execute_step(
             state=state, user_message="Fetch", user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         )
-    assert invoke.await_count == 3
-    assert outcome.status == "failed"
-    assert outcome.failure_reason == "ALL_TOOLS_FAILED"
+    assert invoke.await_count == 7
+    assert outcome.status == "continue"
+    assert state.tool_progress.response == "finalize"
 
 
 def test_build_step_state_does_not_duplicate_latest_user_message_from_history() -> None:
@@ -1427,7 +1465,6 @@ def test_provider_failure_replans_when_another_tool_is_available(
 
     allowed = orchestrator._should_allow_replan_after_failed_iteration(
         results,
-        consecutive_failed_tool_iterations=1,
         available_tools=available_tools,
     )
     assert allowed is alternative_available
@@ -1456,7 +1493,6 @@ def test_target_denial_still_allows_a_different_target(untried_available) -> Non
 
     allowed = orchestrator._should_allow_replan_after_failed_iteration(
         results,
-        consecutive_failed_tool_iterations=1,
         available_tools=available_tools,
     )
     assert allowed is True
@@ -1501,4 +1537,3 @@ async def test_provider_failure_suppresses_only_failed_tool_and_allows_fetch(
     assert state.suppressed_tool_names == {"web-search"}
     assert state.selected_tool_names == ["web-fetch"]
     assert [call.kwargs["tool_call"].name for call in invoke.await_args_list] == ["web-search", "web-fetch"]
-    assert state.consecutive_failed_tool_iterations == 0

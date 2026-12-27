@@ -953,14 +953,14 @@ inside a web page. The chat Model Context Log owns the exact observation for rep
 
 An `INVALID_PARAMETERS` result rejects that invocation, not the tool for the
 whole run. Corrected arguments remain eligible even when several calls in one
-model response fail validation before the model can see the errors. Identical
-failed calls are blocked while their preconditions remain unchanged. A successful
-mutation clears failed-call digests so the model can recheck repaired
-state. A target failure never disables an entire tool based on repeated error
-text. Changing the file, assignment or other input permits a new check. Run
-checkpoints track deterministic invocation digests for exact failed retries. Permission denials and ambiguous effect replay remain
-governed by their owning boundaries; consecutive failed model iterations and the
-run budget bound further repair attempts.
+model response fail validation before the model can see the errors. A failed
+batch does not consume a separate repair quota. Each new candidate eliminated
+by a replayable read can advance the task. Invalid argument churn, a request
+ID change, and revisiting the same target/result pair do not count. The same
+rules apply across a checkpoint. The host retains invocation digests for
+terminal failures, writes and uncertain effects. An unrelated successful
+mutation cannot reopen them. Permissions and the effect ledger still decide
+every dispatch.
 Provider challenges and missing provider configuration suppress the affected
 tool, while other available tools may continue the task. Search timeouts and
 rate limits retain their transient classification through provider aggregation
@@ -1043,12 +1043,17 @@ their declared effect and replay restrictions.
 A registry invocation dispatches once. Tool schemas have no implicit retry
 settings. Providers can fall back within the tool's deadline. A subsequent
 agent request requires a new effect and budget decision.
-Exact failed-call suppression exempts transient failures only when the executed
-operation is explicitly read-only and safely replayable. Terminal/non-retryable
-results, writes, unknown effects, and invalid arguments retain suppression until
-a successful mutation changes the execution state. The
-failed-iteration and task budgets still bound read retries; execution guidance
-uses the same distinction.
+Only a declared read-only operation with read-only replay policy can revisit
+a missing target or transient failure at unchanged arguments. An explicit
+terminal or non-retryable result still blocks it. Count complete tool batches
+without new observations. After two static repeats, or five repeats of a
+pending result or temporary read failure, give the next decision one chance
+to change approach. New evidence, the next page, a changed state or a new
+user instruction restarts this comparison. If the next batch is unchanged,
+finish through the ordinary no-tools completion check with stop reason
+`no_tool_progress`. The control boundary runs first, including on handoff.
+A new instruction can supersede the pending stop. Resource, cancellation and
+authority checks still apply throughout.
 
 Native shell execution requires the user's opt-in in the host dialect's tool
 settings. The live registry checks enablement for discovery, direct selection

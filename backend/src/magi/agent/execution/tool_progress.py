@@ -3,13 +3,38 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable, Literal
 
 from .context_fingerprint import stable_hash
+from .tool_effects import ToolEffectReplayPolicy
 from .tool_metadata import ToolEffectClass
 
 if TYPE_CHECKING:
     from .function_calling.types import ToolCallResult
+
+
+ProgressResponse = Literal["continue", "redirect", "finalize"]
+_STATIC_REPEATS = 2
+_WAITING_REPEATS = 5
+_TRANSIENT = frozenset({
+    "LLM_RATE_LIMIT", "RATE_LIMITED", "TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE", "WORKER_TIMEOUT",
+})
+_REVISITABLE = _TRANSIENT | {"NOT_FOUND", "FILE_NOT_FOUND"}
+
+
+def can_revisit_read(result: ToolCallResult) -> bool:
+    """Only explicit, replayable reads can recover at the same target."""
+    metadata = result.effect_metadata
+    details = result.data if isinstance(result.data, dict) else {}
+    return (
+        not result.success
+        and str(result.error_code or "").strip().upper() in _REVISITABLE
+        and metadata is not None
+        and metadata.effect_class is ToolEffectClass.READ_ONLY
+        and metadata.replay_policy is ToolEffectReplayPolicy.READ_ONLY
+        and details.get("retryable") is not False
+        and details.get("terminal") is not True
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +45,7 @@ class BatchProgress:
     novel: int
     unchanged: int
     waiting: bool
+    response: ProgressResponse
 
 
 @dataclass(slots=True)
@@ -28,6 +54,7 @@ class ToolProgress:
 
     revision: int = 0
     unchanged: int = 0
+    response: ProgressResponse = "continue"
     _seen: set[str] = field(default_factory=set, repr=False)
 
     def observe(self, results: Iterable[tuple[str, ToolCallResult]], *, revision: int) -> BatchProgress:
@@ -52,19 +79,32 @@ class ToolProgress:
                     or str(data.get("status", "")).lower() in {"pending", "queued", "running", "in_progress", "processing"}
                 )
             # A fresh call ID, duration or error description cannot establish progress.
-            observation = (
-                stable_hash([target, "read", data, result.model_text]) if result.success
-                else stable_hash([target, "failure", result.error_code])
-            )
+            if result.success:
+                observation = stable_hash([target, "read", data, result.model_text])
+            elif can_revisit_read(result):
+                # Ruling out a different candidate is useful even if every lookup missed.
+                waiting |= result.error_code in _TRANSIENT
+                observation = stable_hash([target, "failure", result.error_code])
+            else:
+                # Changing rejected arguments does not establish a new observation.
+                observation = stable_hash([result.tool_name, "blocked", result.error_code])
             if observation not in self._seen:
                 self._seen.add(observation)
                 novel += 1
         if observed:
             self.unchanged = 0 if novel else self.unchanged + 1
-        return BatchProgress(observed, novel, self.unchanged, waiting)
+            threshold = _WAITING_REPEATS if waiting else _STATIC_REPEATS
+            if novel:
+                self.response = "continue"
+            elif self.response != "continue":
+                self.response = "finalize"
+            elif self.unchanged >= threshold:
+                self.response = "redirect"
+        return BatchProgress(observed, novel, self.unchanged, waiting, self.response)
 
     def _reset(self) -> None:
         self.unchanged = 0
+        self.response = "continue"
         self._seen.clear()
 
     def snapshot(self) -> ToolProgress:
@@ -72,8 +112,17 @@ class ToolProgress:
         return replace(self, _seen=self._seen.copy())
 
     def to_dict(self) -> dict[str, Any]:
-        return {"revision": self.revision, "unchanged": self.unchanged, "seen": sorted(self._seen)}
+        return {
+            "revision": self.revision, "unchanged": self.unchanged,
+            "seen": sorted(self._seen), "response": self.response,
+        }
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> ToolProgress:
-        return cls(revision=int(value["revision"]), unchanged=int(value["unchanged"]), _seen=set(value["seen"]))
+        response = value["response"]
+        if response not in ("continue", "redirect", "finalize"):
+            raise ValueError("Invalid tool progress response")
+        return cls(
+            revision=int(value["revision"]), unchanged=int(value["unchanged"]),
+            _seen=set(value["seen"]), response=response,
+        )

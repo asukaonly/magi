@@ -1178,8 +1178,8 @@ async def test_execute_with_tools_bounds_repeated_parameter_repairs() -> None:
 
     assert result.status == "failed"
     assert result.failure_reason == "INVALID_TOOL_CALL"
-    assert call_count == 3
-    assert len(registry.calls) == 3
+    assert result.stop_reason == "no_tool_progress"
+    assert call_count == len(registry.calls) == 4
 
 
 def _parameter_repair_response(

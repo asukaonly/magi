@@ -1790,7 +1790,7 @@ async def test_record_tool_interaction_preserves_trace_identity() -> None:
                 "stage": "iteration_all_tools_failed",
                 "iteration": 2,
                 "replan_allowed": True,
-                "consecutive_failed_iterations": 1,
+                "unchanged_batches": 1,
                 "tool_names": ["web-search", "file_read"],
                 "user_id": "local_user",
                 "session_id": "session-1",

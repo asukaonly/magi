@@ -142,7 +142,7 @@ class ChatPostprocessToolEventMixin:
             "error": payload.get("error"),
             "execution_time": payload.get("execution_time"),
             "replan_allowed": payload.get("replan_allowed"),
-            "consecutive_failed_iterations": payload.get("consecutive_failed_iterations"),
+            "unchanged_batches": payload.get("unchanged_batches"),
             "llm_trace": payload.get("llm_trace") if isinstance(payload.get("llm_trace"), dict) else None,
             "response_preview": payload.get("response_preview"),
             "intent": payload.get("intent"),
