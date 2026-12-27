@@ -306,7 +306,10 @@ The [provider selection hook](../../frontend/src/components/onboarding/useOnboar
 The optional [Cheng edition](../../demo-content/cheng/README.md) is available
 from the device welcome and during unfinished setup. Recovery and completed
 installations do not expose a sample route. Disable entry during pending
-connection, verification or save operations. A visit launched during setup
+connection, verification or save operations. On the welcome screen replace
+the two actions with one loading status until the sample has opened. Offer
+cancel after three seconds. Show retry and navigation only after a failure,
+and release the native visit before leaving or retrying. A visit launched during setup
 keeps the form mounted and hidden. On exit, stop the sample before restoring
 the same step, draft and focus. A new visit starts with a fresh workspace.
 Before leaving the welcome sample for setup, explain the model requirement

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, Check, Laptop, Loader2, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -67,12 +67,14 @@ export function ConnectionOnboarding({
     ? [t('steps.location'), t('location.connectStep')]
     : [t('steps.location'), t('steps.llmSetup'), t('steps.personaPreview'), t('steps.firstContext'), t('steps.complete')];
 
-  if (step === 'welcome') return <WelcomeScreen language={language} onLanguageChange={changeLanguage}
+  const welcome = (sampleStatus?: ReactNode) => <WelcomeScreen language={language} onLanguageChange={changeLanguage}
+    sampleStatus={sampleStatus}
     onTry={offerDemo ? () => setStep('demo') : undefined}
     onContinue={() => { setFromSample(false); setStep('location'); }} />;
 
+  if (step === 'welcome') return welcome();
   if (step === 'demo' && offerDemo) return (
-    <OnboardingSample onExit={target => { setFromSample(target === 'location'); setStep(target); }} />
+    <OnboardingSample openingScreen={welcome} onExit={target => { setFromSample(target === 'location'); setStep(target); }} />
   );
 
   return <OnboardingFrame

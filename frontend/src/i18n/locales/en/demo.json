@@ -12,8 +12,6 @@
   "close": "Close",
   "previous": "Go back",
   "opening": {
-    "title": "Sample chat",
-    "opening": "Opening sample records on this device…",
     "closing": "Closing the sample…",
     "failed": "The sample couldn’t open. Try again or go straight to setup.",
     "closeFailed": "The sample hasn’t closed yet. Choose a destination to try again."

@@ -15,6 +15,7 @@ interface WelcomeScreenProps {
   onLanguageChange: (lang: LanguageCode) => void;
   onContinue: () => void;
   onTry?: () => void;
+  sampleStatus?: React.ReactNode;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
@@ -22,6 +23,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onLanguageChange,
   onContinue,
   onTry,
+  sampleStatus,
 }) => {
   const { t } = useTranslation('onboarding');
   const shouldReduceMotion = useReducedMotion();
@@ -30,7 +32,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     <div className="absolute inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[hsl(var(--chat-surface))]">
       <motion.div
         className="relative z-10 flex max-w-4xl flex-col items-center px-6 text-center"
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 24 }}
+        initial={shouldReduceMotion || sampleStatus ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: shouldReduceMotion ? 0 : 0.5, ease: 'easeOut' }}
       >
@@ -52,23 +54,25 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           {t('welcome.title')}
         </h1>
 
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
-          <motion.button
-            type="button"
-            onClick={onTry ?? onContinue}
-            className={cn(
-              'group inline-flex items-center justify-center gap-2.5',
-              ONBOARDING_PRIMARY_ACTION_CLASS,
-              'h-12 min-w-38 px-6',
-            )}
-            whileHover={shouldReduceMotion ? undefined : { y: -1 }}
-            whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-            transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
-          >
-            {t(onTry ? 'welcome.trySample' : 'welcome.getStarted')}
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </motion.button>
-          {onTry && <Button variant="outline" className="h-12 rounded-lg px-6" onClick={onContinue}>{t('welcome.getStarted')}</Button>}
+        <div className="mt-10 flex min-h-12 flex-wrap items-center justify-center gap-3">
+          {sampleStatus ?? <>
+            <motion.button
+              type="button"
+              onClick={onTry ?? onContinue}
+              className={cn(
+                'group inline-flex items-center justify-center gap-2.5',
+                ONBOARDING_PRIMARY_ACTION_CLASS,
+                'h-12 min-w-38 px-6',
+              )}
+              whileHover={shouldReduceMotion ? undefined : { y: -1 }}
+              whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
+            >
+              {t(onTry ? 'welcome.trySample' : 'welcome.getStarted')}
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </motion.button>
+            {onTry && <Button variant="outline" className="h-12 rounded-lg px-6" onClick={onContinue}>{t('welcome.getStarted')}</Button>}
+          </>}
         </div>
         {onTry && <p className="mt-4 text-xs leading-5 text-muted-foreground">{t('welcome.sampleHint')}</p>}
       </motion.div>

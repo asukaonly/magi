@@ -261,24 +261,50 @@ it('keeps the start setup shortcut and omits the sample outside device first use
   expect(fetchSample).not.toHaveBeenCalled();
 });
 
-it('cancels a pending launch and ignores its late announcement', async () => {
+it('keeps welcome in place without setup shortcuts until the sample has opened', async () => {
+  const startup = delayed<typeof launch>();
+  invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? startup.pending : undefined);
+  fetchSample.mockResolvedValueOnce(Response.json(initial));
+  render(<ConnectionOnboarding offerDemo />);
+  fireEvent.click(screen.getByRole('button', { name: '体验示例空间' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('heading')).toHaveTextContent('让时间沉淀为上下文');
+  expect(screen.getByRole('status')).toHaveTextContent('正在打开示例空间');
+  expect(screen.queryByRole('button', { name: /返回欢迎页|开始我的 Magi|体验示例空间|开始配置|取消/ })).toBeNull();
+  expect(screen.queryByText('示例对话')).toBeNull();
+  await act(async () => startup.finish(launch));
+  expect(await screen.findByText('最近会话')).toBeVisible();
+});
+
+it.each([false, true])('offers cancel for slow launches and ignores late announcements (in setup: %s)', async returnToSetup => {
   const startup = delayed<typeof launch>();
   invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? startup.pending : undefined);
   const onExit = vi.fn();
-  render(<DemoVisit onExit={onExit} />);
-  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-  fireEvent.click(screen.getByText('返回欢迎页'));
-  await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
-  await act(async () => startup.finish(launch));
-  expect(invoke).toHaveBeenCalledWith('stop_demo_visit', invoke.mock.calls[0][1]);
-  expect(fetchSample).not.toHaveBeenCalled();
+  vi.useFakeTimers();
+  try {
+    render(<DemoVisit returnToSetup={returnToSetup} onExit={onExit} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2999); });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '取消' })); });
+    expect(onExit).toHaveBeenCalledWith(returnToSetup ? 'location' : 'welcome');
+    await act(async () => startup.finish(launch));
+    expect(invoke).toHaveBeenCalledWith('stop_demo_visit', invoke.mock.calls[0][1]);
+    expect(fetchSample).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('releases a failed launch and retries with a fresh visit id', async () => {
   invoke.mockRejectedValueOnce(new Error('Worker unavailable'));
   fetchSample.mockResolvedValueOnce(Response.json(initial));
   render(<DemoVisit onExit={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('没能打开示例');
+  expect(screen.getByRole('button', { name: '返回欢迎页' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '开始我的 Magi' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('最近会话')).toBeVisible();
   expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit', 'start_demo_visit']);
   expect(invoke.mock.calls[0][1]).not.toEqual(invoke.mock.calls[2][1]);

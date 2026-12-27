@@ -1,13 +1,12 @@
 import { lazy, Suspense } from 'react';
-import { useTranslation } from 'react-i18next';
-import { PanelStatus } from '@/components/ui/panel-status';
+import { DemoOpening } from '@/components/demo/DemoOpening';
 import type { DemoVisitProps } from '@/components/demo/visit';
 
 const DemoVisit = lazy(() => import('@/components/demo/DemoVisit'));
 
 export function OnboardingSample(props: DemoVisitProps) {
-  const { t } = useTranslation('onboarding');
-  return <Suspense fallback={<PanelStatus loading message={t('welcome.opening')} />}>
+  const cancel = () => props.onExit(props.returnToSetup ? 'location' : 'welcome');
+  return <Suspense fallback={<DemoOpening openingScreen={props.openingScreen} onCancel={cancel} />}>
     <DemoVisit {...props} />
   </Suspense>;
 }

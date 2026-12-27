@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PanelStatus } from '@/components/ui/panel-status';
 import { startVisit, type Visit, type VisitSession } from '@/runtime/demo/visit';
+import { DemoOpening } from './DemoOpening';
 import { DemoWorkspace } from './DemoWorkspace';
 import type { DemoVisitProps, Destination } from './visit';
 
-export default function DemoVisit({ onExit, returnToSetup = false }: DemoVisitProps) {
+export default function DemoVisit({ onExit, returnToSetup = false, openingScreen }: DemoVisitProps) {
   const { t } = useTranslation('demo');
   const { t: setupT } = useTranslation('onboarding');
   const [confirmSetup, setConfirmSetup] = useState(false);
@@ -78,25 +79,25 @@ export default function DemoVisit({ onExit, returnToSetup = false }: DemoVisitPr
     else leave(target);
   }
 
-  const closing = phase === 'closing';
+  if (!session && phase === 'opening') {
+    return <DemoOpening openingScreen={openingScreen} onCancel={() => leave(returnToSetup ? 'location' : 'welcome')} />;
+  }
   return <>
     {session ? (
       <QueryClientProvider client={cache}>
         <DemoWorkspace session={session} returnToSetup={returnToSetup} onExit={requestExit} restart={() => leave('retry')} />
       </QueryClientProvider>
     ) : <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
-      <p className="text-sm text-muted-foreground">{t('sample')}</p>
-      <h1 className="font-editorial text-3xl font-semibold">{t(closing || phase === 'closeFailed' ? 'exit' : 'opening.title')}</h1>
-      {phase === 'opening' || closing
-        ? <PanelStatus loading className="py-2" message={t(`opening.${phase}`)} />
-        : <p role="alert" className="text-sm">{t(`opening.${phase}`)}</p>}
-      <div className="flex flex-wrap gap-2">
-        {!returnToSetup && <Button variant="ghost" onClick={() => leave('welcome')} disabled={closing}><ArrowLeft className="size-4" />{t('back')}</Button>}
-        {phase === 'failed' && <Button onClick={() => leave('retry')}>{t('retry')}</Button>}
-        <Button variant="outline" onClick={() => requestExit('location')} disabled={closing}>
-          {returnToSetup ? setupT('sampleVisit.resume') : t('setup')}
-        </Button>
-      </div>
+      {phase === 'closing' ? <PanelStatus loading className="py-2" message={t('opening.closing')} /> : <>
+        <p role="alert" className="text-sm">{t(`opening.${phase}`)}</p>
+        <div className="flex flex-wrap gap-2">
+          {!returnToSetup && <Button variant="ghost" onClick={() => leave('welcome')}><ArrowLeft className="size-4" />{t('back')}</Button>}
+          {phase === 'failed' && <Button onClick={() => leave('retry')}>{t('retry')}</Button>}
+          <Button variant="outline" onClick={() => requestExit('location')}>
+            {returnToSetup ? setupT('sampleVisit.resume') : t('setup')}
+          </Button>
+        </div>
+      </>}
     </main>}
     <ConfirmDialog open={confirmSetup} title={setupT('sampleVisit.startTitle')}
       description={setupT('sampleVisit.startDescription')}

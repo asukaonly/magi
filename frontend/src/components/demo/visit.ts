@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { DemoClient } from '@/runtime/demo/client';
 import type { DemoState } from '@/runtime/demo/contracts';
 
@@ -23,4 +24,5 @@ export type Destination = 'welcome' | 'location';
 export interface DemoVisitProps {
   onExit: (target: Destination) => void;
   returnToSetup?: boolean;
+  openingScreen?: (status: ReactNode) => ReactNode;
 }
