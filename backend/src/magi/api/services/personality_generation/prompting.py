@@ -40,8 +40,8 @@ def _base_user_prompt(
     direction = ""
     if creates_independent_character(intent):
         direction = """
-Unless the user asks to leave the new character otherwise unspecified, decide what this individual cares about beyond the borrowed trait. Imagine two equally plausible people with that trait who would take different sides in an everyday choice. Choose one.
-Let that preference carry a real trade-off. What inconvenience would they accept for someone, where might they disagree, or what could they overlook? Give them room to reconsider. Express this through a few concrete tendencies in identity_core. Keep the comparison, invented scenes and design rationale out of the draft."""
+Keep the user's chosen reaction and its context together. If they describe a contrast, retain both sides and what brings out the change in identity_core or idiolect. The person may show it without a catchphrase or an example.
+When invention is welcome, imagine two equally plausible people with that trait who want different things for themselves. Choose one. Let a personal pleasure or commitment explain a choice worth some inconvenience to them. Respecting others alone does not distinguish them. Keep the comparison and invented scenes out of the draft."""
     return f"""# User Context
 Target Language: {target_language}
 
@@ -100,6 +100,9 @@ def _integration_user_prompt(
 ) -> str:
     scope_check = (
         "Check both the chosen source feature and the new character's independent point of view. "
+        "Read identity_core, idiolect and chat behavior alone, as on an ordinary turn. "
+        "Restore any missing part of the user's requested contrast and remove instructions that "
+        "cancel it or confine it to one example. Leave unrelated turns free of forced reminders. "
         "Preserve original preferences unless the user limited the new character. Correct any attribution "
         "of those preferences to the reference. Remove borrowed names, lore and biography."
         if creates_independent_character(intent)

@@ -599,7 +599,10 @@ brief supports it, the identity core expresses what catches this character's
 attention, a choice they care about and what might make them change their
 mind. The integration stage checks that this preference can survive outside
 the source topic. Hypothetical checks never become biography or chat history.
-Narrow requests take precedence over completeness.
+Narrow requests take precedence over completeness. For an inspired character,
+keep a requested contrast together with the circumstances that bring it out.
+Review the identity, voice and ordinary chat behavior together without relying
+on an example match. Invent personal motives only within the requested scope.
 
 Only verified claims replace the matching dimensions of the authoring
 profile. Model suggestions retain their original confidence. A natural

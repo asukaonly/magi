@@ -134,7 +134,11 @@ def test_a_single_borrowed_trait_can_inspire_an_independent_character(
             assert "Never fill in the source" in prompt
             assert "Prioritizes consent." not in prompt
     assert "two equally plausible people" in prompts["base"]
+    assert "retain both sides and what brings out the change" in prompts["base"]
+    assert "want different things for themselves" in prompts["base"]
     assert "new character's independent point of view" in prompts["integrate"]
+    assert "Read identity_core, idiolect and chat behavior alone" in prompts["integrate"]
+    assert "confine it to one example" in prompts["integrate"]
     assert "Do not add a motive or wider personality" not in prompts["integrate"]
     if not description_only:
         prior = _reference_profile_user_prompt("Keep their voice", "English", intent)
