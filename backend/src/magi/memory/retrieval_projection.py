@@ -52,12 +52,22 @@ def project_historical_recall(
     normalized_payload = _coerce_payload(payload)
     normalized_request = _coerce_request(request)
     if normalized_payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
+        ids = normalized_payload.trace.get("person_introduction_event_ids") or []
+        introductions = RetrievalPayload(
+            l1_events=[row for row in normalized_payload.l1_events if row.get("event_id") in ids],
+            trace=normalized_payload.trace,
+        )
+        findings, _ = _build_findings(introductions, normalized_request, canonical_names)
         return HistoricalRecallPayload(
             status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),
             summary="Several people share this name. Clarify the person before using a record.",
+            findings=findings,
             insufficient_evidence=True,
             coverage={"kind": "partial", "reason": AMBIGUOUS_PERSON_REFERENCE, "can_claim_total": False},
-            answering_hints={"must_not_claim_absence": True, "prefer_direct_findings": False, "can_claim_total": False},
+            answering_hints={
+                "must_not_claim_absence": True, "prefer_direct_findings": False, "can_claim_total": False,
+                "fact_guidance": {"strategy": "clarify", "facts": [], "missing": ["identity_uncertain"]},
+            },
         )
     if normalized_payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
         return HistoricalRecallPayload(

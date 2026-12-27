@@ -91,7 +91,7 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     )
     await prompt["verify_retrieved_context"]()
 
-    from magi.memory.person_references import ambiguous_person_fact
+    from magi.memory.person_references import ambiguous_person_introductions
     from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
     use = UseContext.capture(owner_id="me", sender_ref="me", persona_id=None, purpose="lookup",
@@ -100,19 +100,19 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     query = RetrievalQuery(query="Ada's tag", exclude_user_text="What's the tag for Chris?",
                            user_id="me", for_finding_projection=True)
     with bind_use(use):
-        assert await ambiguous_person_fact(memory, query, "exact_fact")
-        assert not await ambiguous_person_fact(memory, query, "history")
+        assert await ambiguous_person_introductions(memory, query, "exact_fact") == {"work", "home"}
+        assert not await ambiguous_person_introductions(memory, query, "history")
         query.time_range = {"start": 150}
-        assert not await ambiguous_person_fact(memory, query, "exact_fact")
+        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
         query.time_range = {}
         query.session_id = "unrelated"
-        assert not await ambiguous_person_fact(memory, query, "exact_fact")
+        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
         query.session_id = None
         query.domain_filters = ["external_activity"]
-        assert not await ambiguous_person_fact(memory, query, "exact_fact")
+        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
         query.domain_filters = []
         query.source_filters = ["mail"]
-        assert not await ambiguous_person_fact(memory, query, "exact_fact")
+        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
         query.source_filters = []
     (shared,) = await matches()
     assert {
@@ -132,7 +132,7 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     with pytest.raises(RuntimeError):
         await prompt["verify_retrieved_context"]()
     with bind_use(use):
-        assert not await ambiguous_person_fact(memory, query, "current_state")
+        assert not await ambiguous_person_introductions(memory, query, "current_state")
     assert [person["canonical_name"] for person in remaining["candidates"]] == ["Rose"]
 
     memory.l2.active_correction_evidence_event_ids.side_effect = OSError("unavailable")
@@ -150,21 +150,22 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     ("Ada Chris called Chris", True),
 ])
 def test_explicit_qualification_must_cover_each_shared_name(question, unresolved):
-    from magi.memory.person_references import has_unqualified_homonym
+    from magi.memory.person_references import unqualified_homonyms
 
     def group(surface, names):
         return {"surface": surface, "candidates": [
             {"canonical_name": name, "entity_id": str(i)} for i, name in enumerate(names)
         ]}
 
-    assert has_unqualified_homonym(question, [
+    assert bool(list(unqualified_homonyms(question, [
         group("林晴", ["运营组林晴", "设计组林晴"]), group("Chris", ["Ada Chris", "Rose Chris"]),
-    ]) is unresolved
-    assert not has_unqualified_homonym(question, [group("林晴", ["设计组林晴"])])
+    ]))) is unresolved
+    assert not list(unqualified_homonyms(question, [group("林晴", ["设计组林晴"])]))
 
 
 def test_two_people_with_same_full_name_are_not_a_qualifier():
-    from magi.memory.person_references import has_unqualified_homonym
+    from magi.memory.person_references import unqualified_homonyms
 
     people = [{"canonical_name": "Lou Li", "entity_id": str(i)} for i in range(2)]
-    assert has_unqualified_homonym("Lou Li", [{"surface": "Li", "candidates": people}])
+    group = {"surface": "Li", "candidates": people}
+    assert list(unqualified_homonyms("Lou Li", [group])) == [group]

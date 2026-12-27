@@ -1170,3 +1170,28 @@ async def test_ambiguous_person_preempts_unrelated_live_lookup_and_hides_candida
     assert recall["coverage"]["reason"] == "ambiguous_person_reference"
     assert "hidden tag" not in str(recall)
     source.query_source.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_shared_name_search_keeps_only_introductions_and_no_action_evidence(tmp_path):
+    from magi.memory.tool_context_historical import compact_historical_recall
+
+    payload = local_payload([
+        {"event_id": "intro", "content": "Chris at work is Ada. Her tag is blue.", "score": 0.9},
+        {"event_id": "other", "content": "A different tag is green.", "score": 1.0},
+    ], freshness="current")
+    payload.trace.update(ambiguous_person_reference=True, person_introduction_event_ids=["intro"])
+    service, registry, connections = setup_service(tmp_path, payload)
+    service.projection = SimpleNamespace(build_recall_artifacts=AsyncMock())
+    source = make_source(registry, connections, query=AsyncMock(side_effect=source_result))
+    result = await service.retrieve(RetrievalQuery(query="Which tag is Chris using now?", user_id="owner"))
+    recall = result["recall"]
+    assert [row["memory_ref"] for row in recall["findings"]] == ["intro"]
+    assert recall["status"] == "ambiguous" and recall["insufficient_evidence"]
+    assert "green" not in str(recall)
+    assert not recall["asset_refs"] and not recall["entity_refs"]
+    page = compact_historical_recall(recall, max_items=5, max_text_chars=512, max_encoded_chars=8000)
+    assert "clarify" in page and "identity_uncertain" in page
+    assert "Ada" not in page and "blue" not in page
+    service.governance.all_visible.assert_awaited_once()
+    source.query_source.assert_not_awaited()
+    service.projection.build_recall_artifacts.assert_not_awaited()

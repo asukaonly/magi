@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 import logging
 from typing import Any, TypedDict
@@ -44,7 +45,7 @@ class PersonReference(TypedDict):
     candidates: list[PersonCandidate]
 
 
-def has_unqualified_homonym(text: str, groups: list[PersonReference]) -> bool:
+def unqualified_homonyms(text: str, groups: list[PersonReference]) -> Iterator[PersonReference]:
     """Every use of a shared name needs a unique, more specific published name."""
     folded = normalize_alias(text)
     for group in groups:
@@ -61,19 +62,26 @@ def has_unqualified_homonym(text: str, groups: list[PersonReference]) -> bool:
         for left, right in alias_occurrences(folded, surface):
             matches = {key for start, stop, key in specific if start <= left and right <= stop}
             if len(matches) != 1:
-                return True
-    return False
+                yield group
+                break
 
 
-async def ambiguous_person_fact(memory: Any, request: RetrievalQuery, mode: str | None) -> bool:
-    """Check scoped introductions before a verifier can narrow a single fact to one hit."""
+async def ambiguous_person_introductions(
+    memory: Any, request: RetrievalQuery, mode: str | None,
+) -> set[str]:
+    """Find scoped introductions before a verifier can narrow a shared name to one hit."""
     if (not current_use() or not request.user_id or not request.for_finding_projection
             or request.include_conversation or request.read_event_id
             or mode not in {"exact_fact", "current_state"}):
-        return False
+        return set()
     text = request.exclude_user_text or request.query
     references = await resolve_person_references(memory, replace(request, query=text))
-    return has_unqualified_homonym(text, references)
+    return {
+        row["event_id"]
+        for group in unqualified_homonyms(text, references)
+        for candidate in group["candidates"]
+        for row in candidate["evidence"]
+    }
 
 
 def _introduction_excerpt(content: str, surface: str, name: str, *, cloud: bool) -> str:

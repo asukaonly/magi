@@ -554,13 +554,22 @@ class HybridRetrievalService(
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
         from ..evidence.recall import AMBIGUOUS_PERSON_REFERENCE
-        from ..person_references import ambiguous_person_fact
+        from ..person_references import ambiguous_person_introductions
         from .statement_governance import govern_reported_claims
 
         mode = payload.trace.get("query_mode") or request.query_mode
-        if (recall_shape.operation in {"search", "latest_observation"}
-                and await ambiguous_person_fact(self._memory, request, mode)):
-            return RetrievalPayload(trace={"query_mode": mode, AMBIGUOUS_PERSON_REFERENCE: True})
+        if recall_shape.operation in {"search", "latest_observation"}:
+            introductions = await ambiguous_person_introductions(self._memory, request, mode)
+            if introductions:
+                # Keep the search intersection, never widen it to the full catalog or linked context.
+                page = RetrievalPayload(
+                    l1_events=[event for event in payload.l1_events if event.get("event_id") in introductions],
+                    trace={"query_mode": mode, AMBIGUOUS_PERSON_REFERENCE: True},
+                )
+                page = self._apply_llm_egress_privacy(request=request, payload=page)
+                self._result_fusion.fit_window(page, request.query)
+                page.trace["person_introduction_event_ids"] = [event["event_id"] for event in page.l1_events]
+                return page
         await govern_reported_claims(self._memory, payload, request)
         if not payload.trace.get("planned_for_day"):
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))

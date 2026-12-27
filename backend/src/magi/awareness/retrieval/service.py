@@ -266,7 +266,8 @@ class PersonalRetrievalService:
                 payload.structured_results = structured
         if not payload.structured_results:
             dependencies.clear()
-        names = {} if native_only or records else await self._canonical_names(payload)
+        ambiguous_person = bool(payload.trace.get(AMBIGUOUS_PERSON_REFERENCE))
+        names = {} if native_only or records or ambiguous_person else await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
@@ -330,7 +331,7 @@ class PersonalRetrievalService:
             local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
         # A missing semantic review is not a reason to contact an external provider.
         pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
-        needs_source = not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE) and (
+        needs_source = not ambiguous_person and (
             bool(scope.object_id or scope.thread_id) or current or (exhaustive and not local_exhaustive)
             or (not local_answer and (not pending_review or bool(scope.domain) or restricted))
         )
@@ -439,13 +440,15 @@ class PersonalRetrievalService:
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
         merged = merge_findings(retained, live)
         ranked = sorted(merged[:100], key=lambda item: (item.get("origin") != "source", int(item.get("_rank") or 0)))
-        latest_observation = shape.operation == "latest_observation" and not request.read_event_id
+        latest_observation = shape.operation == "latest_observation" and not (request.read_event_id or ambiguous_person)
         latest_resolved = False
         if latest_observation and not current and not live:
             has_latest_reading = rank_latest_observations(ranked, payload, request.query)
             latest_resolved = has_latest_reading and request.page_offset == 0
         question = review_question(local_request, payload.trace) or request.query
-        check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
+        check_support = not (
+            ambiguous_person or request.read_event_id or request.include_conversation or recall.get("structured_results")
+        )
         if live and check_support and not latest_observation:
             fact_limit(question, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
@@ -602,7 +605,7 @@ class PersonalRetrievalService:
         page_ids = {item["memory_ref"] for item in recall["findings"] if item.get("memory_ref")}
         recall["asset_refs"] = [ref for ref in recall["asset_refs"] if ref.get("event_id") in page_ids]
         page_events = [event for event in payload.l1_events if event.get("event_id") in page_ids]
-        if page_events and self.projection is not None:
+        if page_events and not ambiguous_person and self.projection is not None:
             artifacts = await self.projection.build_recall_artifacts(
                 events=page_events, query=request.query, query_mode=request.query_mode,
             )
@@ -633,7 +636,7 @@ class PersonalRetrievalService:
             )
             if payload.trace.get("outside_record_selection"):
                 access["checked"] = []
-            if len(records.targets) != len(records.selection.sources) and not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
+            if len(records.targets) != len(records.selection.sources) and not ambiguous_person:
                 recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None,
                                           reason="selected_source_unavailable")
                 recall["answering_hints"].update(can_claim_total=False, must_not_claim_absence=True)
