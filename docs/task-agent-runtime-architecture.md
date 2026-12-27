@@ -2256,6 +2256,18 @@ as the lease owner. The manager rehydrates its pending queue, reconciles claims,
 then starts its dispatcher. A pending owner keeps its slot until its durable task is settled. Missing owners can be reclaimed. A terminal owner can
 settle only its own lease once. Inspection is read-only.
 
+The manifest freezes its model-call allowance on first admission. Each
+original batch of pending items contributes one unattended run allowance,
+including a final incomplete batch. Retries share that total. Claiming items
+reserves at most one run's share, and each model decision updates the lease
+and job counters in one transaction. The terminal callback releases only
+unspent capacity. A restarted or orphaned task cannot reset the job count.
+Untouched items take priority over retries. When there is no remaining
+capacity or active lease, pending items enter review with reason
+`job_budget_exhausted`. Status returns used and maximum model calls. The v4
+migration pauses running jobs with unmetered attempts for explicit resume
+and moves unconfirmed in-flight items to review.
+
 The driver validates owner, session, origin turn and current lease before
 dispatch. Only the matching host task can submit item outcomes. A stale or mixed
 write is rejected atomically. Reported items keep the slot until the owner exits.

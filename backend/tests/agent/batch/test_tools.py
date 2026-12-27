@@ -297,6 +297,7 @@ async def test_versioned_review_wakes_or_closes_job(store, monkeypatch, decision
     control._tool_registry_ref = registry
     status = await control.execute({"job_id": job.job_id, "action": "status"}, _ctx())
     review, = status.data["review_items"]
+    assert (status.data["model_calls"], status.data["model_call_limit"]) == (0, 30)
     tool = batch_review_tool.BatchReviewTool()
     tool._tool_registry_ref = registry
     parameters = {

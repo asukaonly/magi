@@ -21,6 +21,10 @@ from ..agent.background import (
     BackgroundTaskStore,
     build_background_run_fn,
 )
+from ..agent.background.contracts import BackgroundTask
+from ..agent.batch.contracts import BatchRunIdentity
+from ..agent.batch.store import default_batch_store
+from ..agent.execution.task_budget import TaskExecutionBudgetStore
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
 from ..agent.scheduled_agent_task import ScheduleReader, verify_scheduled_scope
 from ..tools import tool_registry
@@ -38,6 +42,13 @@ class BackgroundTaskWiring:
     manager: BackgroundTaskManager
     launch_service: BackgroundLaunchService
     retention_schedule: BackgroundTaskRetentionScheduleContrib
+
+
+def _batch_budget(task: BackgroundTask) -> TaskExecutionBudgetStore:
+    identity = BatchRunIdentity.from_trigger(task.spec.trigger)
+    if identity is None or identity.lease_owner != task.task_id:
+        raise PermissionError("Missing batch budget authority")
+    return default_batch_store().lease_budget(identity)
 
 
 def build_background_task_wiring(
@@ -74,6 +85,7 @@ def build_background_task_wiring(
         function_calling_orchestrator=orchestrator,
         chat_task_budget_store=chat_task_budget_store,
         background_task_budget_store=store,
+        batch_budget_provider=_batch_budget,
         run_plan_store=run_plan_store,
     )
     manager = BackgroundTaskManager(

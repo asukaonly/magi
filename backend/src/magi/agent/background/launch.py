@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, AsyncIterator
+from typing import TYPE_CHECKING, Any, AsyncIterator, Callable
 
 from magi_plugin_sdk.storage_ports.chat import ChatBudgetRepository
 
@@ -156,6 +156,7 @@ def build_background_run_fn(
     function_calling_orchestrator: Any,
     chat_task_budget_store: ChatBudgetRepository | None = None,
     background_task_budget_store: TaskExecutionBudgetStore | None = None,
+    batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None = None,
     run_plan_store: Any,
     execution_agent_id_prefix: str = "background",
     intent_label: str = "background",
@@ -193,6 +194,7 @@ def build_background_run_fn(
             task=task,
             chat_store=chat_task_budget_store,
             background_store=background_task_budget_store,
+            batch_budget_provider=batch_budget_provider,
         ):
             outcome = await function_calling_orchestrator.run(
                 AgentRunRequest.headless(
@@ -293,10 +295,16 @@ async def _background_task_budget_scope(
     task: BackgroundTask,
     chat_store: ChatBudgetRepository | None,
     background_store: TaskExecutionBudgetStore | None,
+    batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None,
 ) -> AsyncIterator[None]:
     root = task.spec.budget_root
     store: TaskExecutionBudgetStore | None
-    if root is not None and root.kind == "chat":
+    if task.spec.execution_preset == "batch":
+        if root is not None or batch_budget_provider is None:
+            raise PermissionError("Batch execution requires its own manifest budget")
+        root = TaskBudgetRoot("background", task.task_id)
+        store = batch_budget_provider(task)
+    elif root is not None and root.kind == "chat":
         if chat_store is None:
             raise RuntimeError("Chat task budget store is unavailable for background continuation")
         if task.spec.agent_run_checkpoint is not None and not await chat_store.claim_task_continuation(

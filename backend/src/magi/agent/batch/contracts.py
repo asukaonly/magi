@@ -47,6 +47,7 @@ class BatchRunIdentity:
             and spec.origin_turn_id == job.origin_turn_id
             and spec.workspace_path == job.seed_spec.get("root")
             and spec.execution_preset == "batch" and not spec.allow_memory_lookup
+            and spec.budget_root is None and spec.agent_run_checkpoint is None
             and spec.trigger is not None and spec.trigger.requester == job.owner
         )
 
@@ -90,6 +91,8 @@ class BatchJob:
     max_attempts: int
     created_at_ms: int
     updated_at_ms: int
+    max_llm_calls: int | None = None
+    llm_calls: int = 0
 
 
 @dataclass(frozen=True, slots=True)
