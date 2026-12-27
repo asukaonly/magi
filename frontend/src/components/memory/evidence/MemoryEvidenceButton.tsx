@@ -31,7 +31,7 @@ interface EvidenceAction {
 
 export function MemoryEvidenceButton({ target, onChanged, onCorrect, onOpen, label, compact = false }: EvidenceAction) {
   const { t } = useTranslation('app');
-  const [open, setOpen] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const actionLabel = label || t('memory.evidence.open');
   if (target.experienceId) return <div className="flex items-center gap-2">
     <Link to={experiencePath(target.experienceId)} className="text-xs text-primary hover:underline">{t('timeline.find.openExperience')}</Link>
@@ -39,8 +39,9 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, onOpen, lab
   </div>;
   return <>
     <EvidenceTrigger label={actionLabel} compact={compact}
-      onClick={event => onOpen ? onOpen(target, event.currentTarget) : setOpen(true)} />
-    {open ? <MemoryEvidenceDetail target={target} onChanged={onChanged} onCorrect={onCorrect} onClose={() => setOpen(false)} /> : null}
+      onClick={event => onOpen ? onOpen(target, event.currentTarget) : setTrigger(event.currentTarget)} />
+    {trigger && <MemoryEvidenceDetail target={target} onChanged={onChanged} onCorrect={onCorrect}
+      onClose={() => setTrigger(null)} restoreFocus={() => trigger.focus({ preventScroll: true })} />}
   </>;
 }
 

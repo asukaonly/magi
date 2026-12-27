@@ -278,3 +278,14 @@ describe('shared memory evidence', () => {
     expect(normalized?.[2].evidenceEventIds).toEqual(['s']);
   });
 });
+
+it('restores the local evidence trigger after a keyboard dismissal', async () => {
+  const user = userEvent.setup();
+  render(<MemoryEvidenceButton target={{ title: 'Photo', eventIds: [] }} label="View originals" />);
+  const trigger = screen.getByRole('button', { name: 'View originals' });
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('dialog')).toBeVisible();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
