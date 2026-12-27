@@ -1008,7 +1008,10 @@ SQLite chat revision `v24_task_continuation` and MySQL chat revision
 `mysql_chat_v3` (storage-mysql 1.4.0) add a single-use continuation claim to
 that budget. Repository transfers include it. A checkpoint can claim only
 its accepted user, session and root. A known replacement run or closed scope
-rejects the claim. An absent budget cannot be created by a checkpoint.
+rejects the claim. The turn must be queued or running. If foreground delivery
+already completed, its visible final acknowledgement must identify this
+root's exact continuation task. Other outcomes cannot authorize a late start.
+An absent budget cannot be created by a checkpoint.
 The claim is independent of money and call counts. It survives restarts,
 a lost acknowledgement, task deletion and concurrent admissions on another
 device. Deleting the chat root deletes the budget and prevents resumption.

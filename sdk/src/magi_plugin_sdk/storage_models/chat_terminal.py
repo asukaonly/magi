@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from uuid import NAMESPACE_URL, uuid5
+
 
 ASSISTANT_OUTCOME_STATUSES = frozenset({"completed", "failed", "blocked", "partial", "uncertain"})
 TERMINAL_CHAT_STATUSES = ASSISTANT_OUTCOME_STATUSES | {"cancelled", "interrupted", "merged"}
 PRE_SUCCESS_TERMINAL_CHAT_STATUSES = TERMINAL_CHAT_STATUSES - {"completed"}
+
+
+def chat_continuation_task_id(root_turn_id: str) -> str:
+    """Return the single task identity shared by the handoff receipt and queue."""
+    if not root_turn_id.strip():
+        raise ValueError("A continuation requires a root turn")
+    key = uuid5(NAMESPACE_URL, f"magi:chat-continuation:{root_turn_id}")
+    return f"bg_{key.hex}"
 
 
 def model_context_terminal_outcome(

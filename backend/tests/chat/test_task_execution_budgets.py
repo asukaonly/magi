@@ -14,6 +14,7 @@ from magi.agent.execution.task_budget import (
     reserve_task_worker_launches,
     task_execution_budget_scope,
 )
+from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.core.sqlite import sqlite_connection_async
@@ -352,7 +353,12 @@ async def test_single_resume_claim_needs_an_existing_root_and_survives_reopen(ch
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "change", ["run_id = 'other'", "status = 'cancelled'", "superseded_by_turn_id = 'new'"],
+    "change", [
+        "run_id = 'other'", "superseded_by_turn_id = 'new'",
+        *(f"status = '{status}'" for status in (
+            "cancelled", "completed", "partial", "uncertain", "blocked", "interrupted", "merged", "failed",
+        )),
+    ],
 )
 async def test_no_continuation_after_replacement_or_cancellation(chat_db_path: Path, change: str) -> None:
     import sqlite3
@@ -366,3 +372,7 @@ async def test_no_continuation_after_replacement_or_cancellation(chat_db_path: P
     assert not await store.claim_task_continuation(
         root_turn_id="turn-root", user_id="user-budget", session_id="session-budget", run_id="run-1",
     )
+
+@pytest.mark.asyncio
+async def test_completed_continuation_requires_the_matching_receipt(chat_db_path: Path) -> None:
+    await verify_completed_continuation(ChatStore(db_path=str(chat_db_path)))

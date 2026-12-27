@@ -10,6 +10,7 @@ from sqlalchemy import text
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.contracts import ChatMessageRecord
 from magi.chat.errors import ChatTurnConflictError
 from magi.chat.model_context import ModelContextItem, ModelContextRevisionConflictError
@@ -536,3 +537,8 @@ async def test_completed_transcripts_require_the_exact_owner_and_active_turn(mys
     assert await read(user_id="u2", session_id="s1", turn_ids=("t1",)) == {}
     await store.upsert_turn(replace(turn, status="completed", superseded_by_turn_id="new"))
     assert await read(user_id="u1", session_id="s1", turn_ids=("t1",)) == {}
+
+@pytest.mark.asyncio
+async def test_completed_continuation_requires_the_matching_receipt(mysql_chat):
+    store, _, _ = mysql_chat
+    await verify_completed_continuation(store)

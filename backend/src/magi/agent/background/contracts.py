@@ -20,9 +20,10 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from time import time
 from typing import Any
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+from magi_plugin_sdk.storage_models.chat_terminal import chat_continuation_task_id
 from pydantic.json_schema import SkipJsonSchema
 
 
@@ -370,8 +371,7 @@ class BackgroundTask:
     def new(cls, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> "BackgroundTask":
         """Build a fresh task in ``pending`` state."""
         if spec.agent_run_checkpoint is not None:
-            key = uuid5(NAMESPACE_URL, f"magi:chat-continuation:{spec.origin_turn_id}")
-            identity = f"bg_{key.hex}"
+            identity = chat_continuation_task_id(spec.origin_turn_id)
             if task_id is not None and task_id != identity:
                 raise ValueError("A chat continuation cannot replace its task identity")
             task_id = identity
