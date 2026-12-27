@@ -166,7 +166,9 @@ export function getCachedPrivateResourceUrl(
 export function invalidatePrivateResourceUrl(
   descriptor: PrivateResourceDescriptor,
 ): void {
-  cachedGrants.delete(descriptorKey(descriptor));
+  const key = descriptorKey(descriptor);
+  cachedGrants.delete(key);
+  pendingGrants.delete(key);
 }
 
 export async function resolvePrivateResourceUrl(
@@ -190,11 +192,12 @@ export async function resolvePrivateResourceUrl(
     return (await pending).url;
   }
 
-  const request = api
+  const request: Promise<CachedGrant> = api
     .post<PrivateResourceGrant>('/private-resource-tickets', descriptor)
     .then((response) => {
       if (
-        requestGeneration !== accessGeneration
+        pendingGrants.get(key) !== request
+        || requestGeneration !== accessGeneration
         || !isBrowserContentGenerationCurrent(browserContentGeneration)
       ) {
         throw new Error('Private resource access request was retired');

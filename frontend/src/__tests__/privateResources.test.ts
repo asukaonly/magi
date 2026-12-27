@@ -15,6 +15,7 @@ vi.mock('@/api/client', () => ({
 import {
   clearPrivateResourceAccessCache,
   getCachedPrivateResourceUrl,
+  invalidatePrivateResourceUrl,
   parsePrivateResourceSource,
   resolvePrivateResourceUrl,
   type PrivateResourceDescriptor,
@@ -43,6 +44,22 @@ describe('privateResources', () => {
   afterEach(() => {
     vi.useRealTimers();
     clearPrivateResourceAccessCache();
+  });
+
+  it('retires late grants for one revoked image without disturbing a fresh grant', async () => {
+    const descriptor = {kind:'timeline_asset', asset_ref:'photo-library://day/photo.jpg'} as const;
+    const grant = (value: string) => ({data: {
+      access_url: TIMELINE_ACCESS_PATH + '?resource_ticket=' + value, expires_at_ms: Date.now()+60_000,
+    }});
+    let resolve!: (result: unknown) => void;
+    clientMocks.post.mockReturnValueOnce(new Promise(done => {resolve = done;})).mockResolvedValueOnce(grant('new'));
+    const stale = resolvePrivateResourceUrl(descriptor);
+    invalidatePrivateResourceUrl(descriptor);
+    const current = await resolvePrivateResourceUrl(descriptor);
+    resolve(grant('old'));
+    await expect(stale).rejects.toThrow('retired');
+    expect(current).toContain('ticket=new');
+    expect(getCachedPrivateResourceUrl(descriptor)).toBe(current);
   });
 
   it('parses private gateway URLs and preserves the chat user identity', () => {
