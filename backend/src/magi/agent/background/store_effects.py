@@ -48,8 +48,8 @@ class BackgroundTaskEffectStoreMixin:
                         await db.commit()
                         return ToolEffectAdmission(
                             attempt_id=None,
-                            blocked_by_attempt_id=str(blocked[0]),
-                            blocked_state=ToolEffectState(str(blocked[1])),
+                            blocked_by_attempt_id=str(blocked["attempt_id"]),
+                            blocked_state=ToolEffectState(blocked["state"]),
                         )
 
                 attempt_id = f"effect_{uuid.uuid4().hex}"
@@ -91,7 +91,7 @@ class BackgroundTaskEffectStoreMixin:
     async def _find_blocking_attempt(
         db: aiosqlite.Connection,
         intent: ToolEffectIntent,
-    ) -> tuple[object, object] | None:
+    ) -> aiosqlite.Row | None:
         if intent.single_delivery:
             # One transaction covers first admission, an unresolved send and a
             # confirmed receipt. Only a known no-effect failure may be retried.

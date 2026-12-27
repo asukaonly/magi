@@ -231,6 +231,7 @@ class PersonalRetrievalService:
             bind_retained_scope(source_boundary), timing_scope() as durations,
             capture_structured_dependencies() as dependencies,
         ):
+            payload: RetrievalPayload | None
             if records and native_only and not records.selection.include_chat:
                 payload = RetrievalPayload(trace={"outside_record_selection": True})
             else:
