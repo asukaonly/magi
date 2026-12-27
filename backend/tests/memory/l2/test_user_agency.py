@@ -1538,7 +1538,8 @@ async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_u
         )
         assert protected == {"retained", "former", "draft-only"}
         await db.commit()
-    history = PersonalHistory(SimpleNamespace(l2=store), user_id="owner", client_id="local-owner")
+    memory = SimpleNamespace(l2=store, memory_db_path=store.db_path, memory_operation_epoch=lambda: 0)
+    history = PersonalHistory(memory, user_id="owner", client_id="local-owner")
     # A dependency outside the selection blocks the asset until the affected field is dropped.
     assert not await owners.is_visible_reference(private, history=history)
     async with sqlite_connection_async(store.db_path) as db:
