@@ -8,7 +8,8 @@ import {
   saveRetryableChatSends,
   type RetryableChatSendOperation,
 } from '@/hooks/chatRetryableSendStorage';
-import { useChatSendMessage } from '@/hooks/useChatSendMessage';
+import { useChatSendMessage, type UseChatSendMessageOptions } from '@/hooks/useChatSendMessage';
+import { replyFeedbackSignature, type ReplyFeedbackDraft } from '@/domain/chat/reply-feedback';
 import type { EndpointRef } from '@/api/modules/channelEndpoints';
 import { useConversationStore } from '@/stores/conversation-store';
 
@@ -156,7 +157,7 @@ const renderSendHook = ({
     allowFreeText: boolean;
     expiresAtMs: number | null;
   } | null;
-}) => {
+}, initialProps: Partial<UseChatSendMessageOptions> = {}) => {
   const appendPendingTurn = vi.fn();
   const clearComposerDraftIfUnchanged = vi.fn();
   const onAskAnswered = vi.fn();
@@ -164,7 +165,7 @@ const renderSendHook = ({
   const onPendingResponseTurn = vi.fn();
   const onTurnSubmitted = vi.fn();
   const removePendingMessage = vi.fn();
-  const result = renderHook(() => useChatSendMessage({
+  const result = renderHook((overrides: Partial<UseChatSendMessageOptions>) => useChatSendMessage({
     deliveryTargets,
     currentSessionId: SESSION_ID,
     currentWorkspacePath: null,
@@ -191,7 +192,8 @@ const renderSendHook = ({
       value: await operation(),
     }),
     translate: (key) => key,
-  }));
+    ...overrides,
+  }), { initialProps });
   return {
     ...result,
     appendPendingTurn,
@@ -202,6 +204,15 @@ const renderSendHook = ({
     onTurnSubmitted,
     removePendingMessage,
   };
+};
+
+const feedback: ReplyFeedbackDraft = {
+  kind: 'reply_feedback', scope: 'user', targetMessageId: 'assistant-1',
+  targetMessageExcerpt: 'How about a plan?', customText: 'Please wait until I finish.',
+};
+const feedbackOptions = {
+  feedbackDraft: feedback,
+  composerDraftSignature: replyFeedbackSignature(feedback.customText, feedback.targetMessageId, feedback.scope),
 };
 
 describe('useChatSendMessage', () => {
@@ -223,6 +234,55 @@ describe('useChatSendMessage', () => {
       data: { session_id: SESSION_ID },
     });
     toastWarningMock.mockReset();
+  });
+
+  it.each(['scope', 'cancel', 'session', 'ask', 'unmount'])(
+    'drops a delayed feedback click on %s before posting', async (change) => {
+      const gate = createDeferred<{ kind: 'ready' }>();
+      const check = vi.fn(() => gate.promise);
+      const options = { ...feedbackOptions, reconcileExternalTurnBeforeSend: check };
+      const hook = renderSendHook({ inputValue: feedback.customText }, options);
+      const send = hook.result.current.handleSendMessage();
+      await waitFor(() => expect(check).toHaveBeenCalledOnce());
+      if (change === 'scope') hook.rerender({ ...options, feedbackDraft: { ...feedback, scope: 'turn' } });
+      if (change === 'cancel') hook.rerender({ ...options, feedbackDraft: null });
+      if (change === 'session') hook.rerender({ ...options, currentSessionId: 'session-2' });
+      if (change === 'ask') {
+        hook.rerender({ ...options, feedbackDraft: null, pendingAsk: {
+          sessionId: SESSION_ID, requestId: 'ask', messageId: null,
+          question: 'Continue?', options: [], allowFreeText: true, expiresAtMs: null,
+        } });
+        hook.rerender(options);
+      }
+      if (change === 'unmount') hook.unmount();
+      await act(async () => { gate.resolve({ kind: 'ready' }); await send; });
+      expect(sendMessageMock).not.toHaveBeenCalled();
+      expect(hook.appendPendingTurn).not.toHaveBeenCalled();
+      expect(hook.clearComposerDraftIfUnchanged).not.toHaveBeenCalled();
+      expect(loadRetryableChatSends().size).toBe(0);
+    },
+  );
+
+  it.each(['manual', 'automatic'])('rechecks the visible scope before a %s retry', async (retry) => {
+    const check = createDeferred<{ status: 'absent'; safe_to_retry: true }>();
+    sendMessageMock.mockRejectedValueOnce(new Error('response lost'));
+    const hook = renderSendHook({ inputValue: feedback.customText }, feedbackOptions);
+    if (retry === 'manual') {
+      confirmSendMock.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => { await hook.result.current.handleSendMessage(); });
+      expect(loadRetryableChatSends().size).toBe(1);
+      confirmSendMock.mockClear();
+    }
+    confirmSendMock.mockReturnValueOnce(check.promise);
+    let send!: Promise<void>;
+    await act(async () => { send = hook.result.current.handleSendMessage(); });
+    await waitFor(() => expect(confirmSendMock).toHaveBeenCalledOnce());
+    hook.rerender({ ...feedbackOptions, feedbackDraft: { ...feedback, scope: 'turn' } });
+    await act(async () => { check.resolve({ status: 'absent', safe_to_retry: true }); await send; });
+    expect(sendMessageMock).toHaveBeenCalledOnce();
+    expect(hook.clearComposerDraftIfUnchanged).not.toHaveBeenCalled();
+    expect(loadRetryableChatSends().size).toBe(0);
+    expect(toastWarningMock).not.toHaveBeenCalledWith('chat.askNoLongerPending');
   });
 
   it.each([null, [], [{ connection_id: 'home', contribution_id: 'message', target_id: 'kitchen', thread_id: null, device_id: null }]])('sends the selected destinations without replacing explicit emptiness: %j', async (deliveryTargets) => {

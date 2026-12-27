@@ -100,8 +100,10 @@ change its character and use the citation controls to correct recall.
 The server checks the selected message and its author. If the target is no
 longer available or another persona is active, the draft is not sent as an
 ordinary message. An uncertain send can be retried with the same identity,
-target and scope. Changing or cancelling that draft allows a confirmation
-check, without resubmitting the previous feedback.
+target and scope. Editing or cancelling a draft, switching sessions or
+receiving a pending question stops a delayed send or retry. The app may
+still check whether a request already reached the server. A late receipt
+clears only the submitted draft, preserving newer edits and question answers.
 
 ### Looking up a saved record
 

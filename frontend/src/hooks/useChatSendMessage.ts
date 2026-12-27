@@ -12,7 +12,7 @@ import {
 import type { FirstContextQuestionContext } from '@/domain/chat/first-context';
 import { parseReasoningMessage } from '@/domain/chat/reasoning';
 import { REPLY_FEEDBACK_LIMIT, type ChatFeedbackDraft } from '@/domain/chat/reply-feedback';
-import { buildFeedbackOperation } from './chatFeedbackSend';
+import { buildFeedbackOperation, useReplyFeedbackGuard } from './chatFeedbackSend';
 import { useConversationStore } from '@/stores';
 import {
   isChatTurnConfirmedTerminal,
@@ -140,6 +140,9 @@ export function useChatSendMessage({
   runWithTurnAdmission,
   translate,
 }: UseChatSendMessageOptions) {
+  const feedbackIsCurrent = useReplyFeedbackGuard(
+    feedbackDraft, currentSessionId, composerDraftIdentity, Boolean(pendingAsk || firstContextQuestion),
+  );
   const [sendingSessionIds, setSendingSessionIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -279,6 +282,10 @@ export function useChatSendMessage({
     const isOriginSessionCurrent = () => (
       getCurrentSessionId() === operation.sessionId
     );
+    const canSendFeedback = () => (
+      operationIsCurrent() && isOriginSessionCurrent() && feedbackIsCurrent()
+    );
+    if (operation.draftKind === 'reply_feedback' && !canSendFeedback()) return;
     const selectResponseSessionIfStillCurrent = (sessionId: unknown) => {
       const normalizedSessionId = String(sessionId || '').trim();
       if (normalizedSessionId && isOriginSessionCurrent()) {
@@ -367,7 +374,7 @@ export function useChatSendMessage({
           `${operation.turnId}-user`,
         );
       }
-      toast.warning(translate('chat.askNoLongerPending'));
+      if (operation.draftKind !== 'reply_feedback') toast.warning(translate('chat.askNoLongerPending'));
       window.dispatchEvent(new Event(APP_EVENTS.SESSION_SYNC));
     };
 
@@ -390,6 +397,7 @@ export function useChatSendMessage({
       confirmation: operation.confirmation,
       fallbackMessage: translate('chat.sendFailed'),
       preflight: retrying,
+      canRetry: operation.draftKind === 'reply_feedback' ? canSendFeedback : undefined,
     });
 
     if (!operationIsCurrent()) {
@@ -415,6 +423,7 @@ export function useChatSendMessage({
     allowInterjection,
     appendPendingTurn,
     clearComposerDraftIfUnchanged,
+    feedbackIsCurrent,
     getCurrentSessionId,
     onAskAnswered,
     onPendingResponseFailure,
@@ -558,6 +567,7 @@ export function useChatSendMessage({
       return;
     }
     const originSessionId = currentSessionId;
+    if (feedbackDraft?.kind === 'reply_feedback' && !feedbackIsCurrent()) return;
     const sessionStartGuard = admissionGuard
       ?? captureChatRetryGuard(originSessionId);
     if (
@@ -588,6 +598,7 @@ export function useChatSendMessage({
     if (!areChatRetryGuardsCurrent(sessionStartGuard)) {
       return;
     }
+    if (feedbackDraft?.kind === 'reply_feedback' && !feedbackIsCurrent()) return;
     if (externalAdmission.kind === 'unconfirmed') {
       toast.warning(translate('chat.previousSendUnconfirmed'));
       return;
@@ -859,6 +870,7 @@ export function useChatSendMessage({
     onPendingResponseFailure,
     onPendingResponseTurn,
     feedbackDraft,
+    feedbackIsCurrent,
     reconcileChangedDraftOperation,
     reconcileExternalTurnBeforeSend,
     removePendingMessage,

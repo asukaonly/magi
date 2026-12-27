@@ -1,8 +1,24 @@
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { DEFAULT_USER_ID } from '@/constants';
 import { toRecallFeedbackReplyPreview, toRecallFeedbackRequest } from '@/domain/chat/recall-feedback';
 import type { ChatFeedbackDraft } from '@/domain/chat/reply-feedback';
 import { createClientTurnId } from '@/domain/chat/state';
 import type { RetryableChatSendOperation } from './chatRetryableSendStorage';
+
+// Only the same continuously visible draft may authorize a new request.
+// Restoring a draft after an ask must not revive a delayed click.
+export function useReplyFeedbackGuard(
+  draft: ChatFeedbackDraft | null, sessionId: string | null, identity: string, blocked: boolean,
+) {
+  const submission = useMemo(() => draft?.kind === 'reply_feedback' && !blocked
+    ? { draft, sessionId, identity } : null, [draft, sessionId, identity, blocked]);
+  const active = useRef<typeof submission>(null);
+  useLayoutEffect(() => {
+    active.current = submission;
+    return () => { active.current = null; };
+  }, [submission]);
+  return useCallback(() => Boolean(submission && active.current === submission), [submission]);
+}
 
 type FeedbackOperationInput = Pick<RetryableChatSendOperation, 'sessionId' | 'draftIdentity' | 'draftSignature'> & {
   draft: ChatFeedbackDraft;

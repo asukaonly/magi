@@ -169,11 +169,13 @@ export const sendChatMessageReliably = async ({
   confirmation,
   fallbackMessage,
   preflight = false,
+  canRetry,
 }: {
   request: UserMessageRequest;
   confirmation: ChatSendConfirmation;
   fallbackMessage: string;
   preflight?: boolean;
+  canRetry?: () => boolean;
 }): Promise<ReliableChatSendOutcome> => {
   if (preflight) {
     const preflightCheck = await confirmChatSend(confirmation);
@@ -191,6 +193,7 @@ export const sendChatMessageReliably = async ({
     ) {
       return { kind: 'unconfirmed' };
     }
+    if (canRetry && !canRetry()) return { kind: 'concluded' };
   }
 
   let outcome = await attemptChatSend(request, fallbackMessage);
@@ -235,6 +238,7 @@ export const sendChatMessageReliably = async ({
     if (!firstCheck.safeToRetry) {
       return { kind: 'unconfirmed' };
     }
+    if (canRetry && !canRetry()) return { kind: 'concluded' };
     outcome = await attemptChatSend(request, fallbackMessage);
     if (preflight && outcome.kind === 'rejected') {
       const rejectionCheck = await confirmChatSend(confirmation);

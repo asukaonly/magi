@@ -244,12 +244,20 @@ export function useChatComposerController({
     expectedIdentity: string,
     kind: ComposerSendDraftKind,
   ) => {
+    if (kind === 'reply_feedback') {
+      // An ask may temporarily own the input when an accepted send returns.
+      // Clear only the submitted object, even if a newer draft looks identical.
+      if (feedbackDraft?.kind === 'reply_feedback' && expectedIdentity === composerDraftIdentity) {
+        setStagedFeedback(current => current === feedbackDraft ? null : current);
+      }
+      return;
+    }
     if (
       composerDraftIdentityRef.current !== expectedIdentity
     ) {
       return;
     }
-    if (kind === 'recall_feedback' || kind === 'reply_feedback') {
+    if (kind === 'recall_feedback') {
       setStagedFeedback(null);
       return;
     }
@@ -261,7 +269,7 @@ export function useChatComposerController({
     clearDraftAttachments();
     setReplyTarget(null);
     setDeliveryTargets(null);
-  }, [clearDraftAttachments, clearNormalDraft]);
+  }, [clearDraftAttachments, clearNormalDraft, composerDraftIdentity, feedbackDraft]);
 
   const startFeedback = useCallback((draft: ChatFeedbackDraft) => {
     if (pendingAsk || stagedFeedback?.kind === 'reply_feedback'
