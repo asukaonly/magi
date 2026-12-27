@@ -9,6 +9,22 @@ export function RecordSourceIcon({ source, className }: { source: DemoSource; cl
   return <SourceIcon sourceType={icon} className={className} />;
 }
 
+export function useRecordDescription() {
+  const { t } = useTranslation('demo');
+
+  return (record: DemoRecord) => {
+    const { at } = record;
+    switch (record.source) {
+      case 'chat': case 'note': return record.text;
+      case 'music': return record.kind === 'local_recording' ? record.title : `${record.title} · ${record.artist}`;
+      case 'git': return `${record.repo} · ${record.title}`;
+      case 'browser': return `${record.title} · ${record.site}`;
+      case 'photo': return record.place ?? t('record.noPlace');
+      case 'calendar': return record.start === at ? record.title : t('record.scheduled', { title: record.title, start: record.start.slice(5, 16).replace('T', ' ') });
+    }
+  };
+}
+
 interface RecordRowProps {
   record: DemoRecord;
   onClick?: () => void;
@@ -20,16 +36,7 @@ interface RecordRowProps {
 export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps) {
   const { t } = useTranslation('demo');
   const { source, at } = record;
-  const description = () => {
-    switch (record.source) {
-      case 'chat': case 'note': return record.text;
-      case 'music': return record.kind === 'local_recording' ? record.title : `${record.title} · ${record.artist}`;
-      case 'git': return `${record.repo} · ${record.title}`;
-      case 'browser': return `${record.title} · ${record.site}`;
-      case 'photo': return record.place ?? t('record.noPlace');
-      case 'calendar': return record.start === at ? record.title : t('record.scheduled', { title: record.title, start: record.start.slice(5, 16).replace('T', ' ') });
-    }
-  };
+  const describe = useRecordDescription();
   const label = record.source === 'chat' ? t(record.role === 'user' ? 'you' : 'cast.assistant')
     : record.source === 'music' && record.kind === 'local_recording' ? t('record.recording')
     : t(`sources.${source}`);
@@ -41,7 +48,7 @@ export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps)
       <span className="inline-flex shrink-0 items-center gap-1.5 text-xs leading-6 text-muted-foreground">
         <RecordSourceIcon source={source} className="size-3.5 self-center" />{label}
       </span>
-      <span className="min-w-[min(12rem,100%)] flex-1 wrap-anywhere text-sm leading-6">{description()}</span>
+      <span className="min-w-[min(12rem,100%)] flex-1 wrap-anywhere text-sm leading-6">{describe(record)}</span>
     </span>
     {onClick && <ChevronRight aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground" />}
   </>;

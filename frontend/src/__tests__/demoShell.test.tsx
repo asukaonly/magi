@@ -126,7 +126,7 @@ it.each(['zh-CN', 'en'])('matches the live memory navigation and browses only sa
     const name = demo('memory.browse', { source: demo(`sources.${source}`) });
     expect(button(name)).toHaveTextContent(demo(source === 'chat' ? 'origin.messages' : 'origin.records', { count }));
     await user.click(button(name));
-    expect(button(app('memory.nav.recall'))).toHaveAttribute('aria-current', 'page');
+    expect(button(app('memory.nav.sources'))).toHaveAttribute('aria-current', 'page');
     expect(client.search).toHaveBeenLastCalledWith(expect.objectContaining({ source, query: '' }), expect.any(AbortSignal));
     await user.click(button(demo('previous')));
     expect(button(name)).toHaveFocus();
@@ -154,4 +154,36 @@ it('expands only the linked change and restores keyboard position when revisitin
   await user.click(button('返回上一页'));
   expect(screen.getAllByRole('button', { name: '查看变化' })[0]).toHaveFocus();
   expect(screen.queryByText(cup.history![0].text)).toBeNull();
+});
+
+it('uses the frozen calendar and only shows exact bundled pictures in the source gallery', async () => {
+  const { client, user, button } = workspace();
+  vi.mocked(client.search).mockResolvedValue({ revision, partial: false, next_cursor: null, records: [
+    { source: 'photo', at: '2025-11-23T08:44:00+09:00', id: '1123-0844', place: '京都' },
+    { source: 'photo', at: '2025-11-23T08:45:00+09:00', id: '1123-0845', place: '无图' },
+  ] });
+  await user.click(button('记忆'));
+  await user.click(button('来源'));
+  const demo = i18n.getFixedT('zh-CN', 'demo');
+  await user.click(button(demo('memory.browse', { source: demo('sources.photo') })));
+  await user.click(await screen.findByText('有图记录 · 1'));
+  expect(screen.queryByText('无图')).toBeNull();
+  expect(document.querySelectorAll('[data-demo-photo]')).toHaveLength(1);
+  await user.click(document.querySelector('[data-demo-photo]')!);
+  expect(await screen.findByRole('dialog')).toHaveTextContent('08:44');
+  await user.keyboard('{Escape}');
+  await user.click(button('全部记录'));
+  expect(screen.getByText('无图')).toBeVisible();
+  await user.click(screen.getByText('全部'));
+  await user.click(await screen.findByText('近 7 天'));
+  expect(client.search).toHaveBeenLastCalledWith(expect.objectContaining({
+    source: 'photo', start: '2025-12-13', end: '2025-12-19',
+  }), expect.any(AbortSignal));
+  await user.click(await screen.findByText('京都'));
+  expect(client.timeline).toHaveBeenCalled();
+  await user.click(button('返回上一页'));
+  expect(await screen.findByText('无图')).toBeVisible();
+  expect(screen.getByText('近 7 天')).toBeVisible();
+  await user.click(button('返回来源'));
+  expect(button(demo('memory.browse', { source: demo('sources.photo') }))).toHaveFocus();
 });

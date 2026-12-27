@@ -359,7 +359,10 @@ stay in the sample UI, outside search, inference and evidence. Viewing
 them requires no access to the device's photos or the real service.
 Sample and personal experiences share the reading layout, disclosure
 placement, photo sizing and preview shell. Desktop list covers measure up
-to 104 × 78 px. A personal detail cover fits 176 × 132 px. Chapter photos
+to 104 × 78 px. A wide detail cover sits above the title and dates and
+stays within 132–196 px in height. Use the 176 × 132 px side layout for
+unsuitable crops and omit missing covers entirely. Derive sample chapter
+date ranges from their original records. Chapter photos
 fit 240 × 180 px individually or 208 × 156 px each in a pair. The sample
 provides its own original-record navigation, independent of personal
 photo preferences, gateway tickets and the real timeline.
@@ -377,8 +380,11 @@ available. Appending to the photo map prioritizes its newly available question.
 Memory uses the regular six consumer tabs, page surface, portrait cards
 and evidence controls. Keep live routes, stores and mutations out of the
 sample. Overview links to the portrait, stories and read-only source counts.
-Selecting a source opens filtered keyword search without installing or
-connecting anything. Returning from the source list restores the overview
+Selecting a source stays on Sources and opens a read-only record browser.
+Filters use the edition calendar. A gallery includes only records with matching
+artwork, and the list retains all matching metadata. Open the original thread or
+timeline day from the record. Search memories is a separate explicit action.
+No sample action installs or connects a source. Returning from the source list restores the overview
 when the reader opened it there.
 An empty chat search also offers the original conversation list. The portrait
 separates current statements from their collapsible histories. Each statement

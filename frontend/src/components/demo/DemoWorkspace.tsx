@@ -13,6 +13,7 @@ import { DemoTimeline } from './DemoTimeline';
 import { DemoExperiences } from './DemoExperiences';
 import { DemoMemoryNavigation, DemoMemories } from './DemoMemories';
 import { memoryPosition, type MemorySection } from './memoryNavigation';
+import { DemoSourceDetail, type SourceView } from './DemoSourceDetail';
 import { DemoSearch } from './DemoSearch';
 import { DemoSidebar, DemoTimelineNavigation, DemoTitleBar } from './DemoNavigation';
 import { OriginalsSheet, type Selection } from './OriginalsSheet';
@@ -24,7 +25,7 @@ type Page =
   | { view: 'chat'; story: string }
   | { view: 'timeline'; day: string; recordId?: string; scale?: DemoScale; readChapters?: boolean }
   | { view: 'experiences'; experienceId?: string }
-  | { view: 'memory'; section: MemorySection }
+  | { view: 'memory'; section: MemorySection; source?: DemoSource; filters?: SourceView }
   | { view: 'search'; query: string; source?: DemoSource };
 
 interface Entry {
@@ -110,7 +111,15 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     }
   }
 
+  function backToSources() {
+    const prior = pages.at(-2)?.page;
+    if (prior?.view === 'memory' && prior.section === 'sources' && !prior.source) {
+      setPages(items => items.slice(0, -1));
+    } else navigate({ view: 'memory', section: 'sources' }, true);
+  }
+
   function switchMemoryTab(next: MemorySection) {
+    if (next === 'sources' && page.view === 'memory' && page.source) return backToSources();
     if (next !== memorySection) navigate({ view: 'memory', section: next }, page.view === 'memory');
   }
 
@@ -140,8 +149,12 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
       }
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
-      case 'memory': return <DemoMemories {...reader} section={page.section}
-        browse={source => navigate({ view: 'search', query: '', source })} onSectionChange={openMemory} />;
+      case 'memory': return page.source
+        ? <DemoSourceDetail key={page.source} {...reader} source={page.source} filters={page.filters}
+            onBack={backToSources} onSearch={(query, source) => navigate({ view: 'search', query, source })}
+            onChange={filters => navigate({ ...page, filters }, true, position)} />
+        : <DemoMemories {...reader} section={page.section}
+            browse={source => navigate({ view: 'memory', section: 'sources', source })} onSectionChange={openMemory} />;
       case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
         search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
     }
