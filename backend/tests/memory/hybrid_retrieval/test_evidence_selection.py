@@ -52,7 +52,7 @@ def test_semantic_field_support_changes_inclusion_without_claiming_certainty():
         page = project_historical_recall(payload=result, request=RetrievalQuery(query=question, limit=1))
         assert page.findings[0]["memory_ref"] == "6"
         assert page.insufficient_evidence
-        assert page.coverage["reason"] == "conditional_fact_support"
+        assert page.fact_limit == "conditional_fact_support"
 
 
 def test_place_label_is_supported_in_the_same_record():

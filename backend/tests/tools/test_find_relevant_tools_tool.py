@@ -167,7 +167,7 @@ class TestFindRelevantToolsTool:
                 "score": score,
                 "reason": "lookup",
             }
-            for name, score in [("web-search", 0.99), ("web-fetch", 0.82), ("weather", 0.61)]
+            for name, score in [("web-search", 0.99), ("web-fetch", 0.82), ("weather", 0.70)]
         ]
         advisory = AsyncMock(
             return_value=[
@@ -175,10 +175,8 @@ class TestFindRelevantToolsTool:
                 {
                     "tool_name": "weather",
                     "available": True,
-                    "context_fit": 0.92,
                     "success_rate": 0.94,
                     "total_attempts": 9,
-                    "strategy_hint": "Use the known date and city",
                 },
             ]
         )
@@ -204,11 +202,11 @@ class TestFindRelevantToolsTool:
         assert baseline.data["recommended_tools"] == ["web-search", "web-fetch"]
         assert result.data["recommended_tools"] == ["weather", "web-fetch"]
         advisory.assert_awaited_once_with(
-            tool_names=["web-search", "web-fetch", "weather"], task_context="weather lookup"
+            tool_names=["web-search", "web-fetch", "weather"]
         )
         winner = result.data["recommendations"][0]
         assert winner["score"] > 0.82
-        assert winner["l4_advisory"]["context_fit"] == 0.92
+        assert winner["l4_advisory"]["total_attempts"] == 9
 
     @pytest.mark.asyncio
     async def test_requestable_tool_needs_no_finder_grant_and_policy_is_live(self, monkeypatch) -> None:

@@ -15,7 +15,6 @@ from .use_context import native_chat, private_original
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
 from .l2.entities.identity_evidence import identity_revisions
-from .l1.storage.connection import event_connection
 
 
 def evidence_digest(event: dict[str, Any]) -> str:
@@ -41,22 +40,6 @@ class ReflectionEvidenceReader:
 
     def __init__(self, memory: Any) -> None:
         self.memory = memory
-
-    async def watch_sources(self, user_id: str) -> list[str]:
-        async with event_connection(self.memory.l1_db_path) as db:
-            cursor = await db.execute("SELECT DISTINCT source FROM fact_events WHERE user_id=? AND deleted_at IS NULL AND cognition_eligible=1 ORDER BY source", (user_id,))
-            return [row[0] for row in await cursor.fetchall()]
-
-    async def watch_changes(self, user_id: str, sources: list[str], after: float, after_id: str) -> tuple[list[dict], float, str]:
-        # shortcut: capture-order cursors exclude older delayed deliveries; use an ingestion sequence before supporting out-of-order delivery.
-        async with event_connection(self.memory.l1_db_path) as db:
-            cursor = await db.execute("SELECT event_id,created_at FROM fact_events WHERE user_id=? AND source IN (SELECT value FROM json_each(?)) AND (created_at,event_id)>(?,?) ORDER BY created_at,event_id LIMIT 24",
-                                      (user_id, json.dumps(sources), after, after_id))
-            rows = await cursor.fetchall()
-        if not rows:
-            return [], after, after_id
-        current = await self.current(user_id, [row[0] for row in rows])
-        return [row for row in current if row.get("author_type") != "assistant"], rows[-1][1], rows[-1][0]
 
     async def governance_revision(self) -> str:
         # Any correction invalidates old interpretations before their next read.
@@ -99,7 +82,7 @@ class ReflectionEvidenceReader:
         # These background inputs may reach separate generation, review, sharing
         # and embedding recipients. They are not bound to one local endpoint.
         policy = MemoryModelEgress.for_adapter(None)
-        return [row for row in rows if row.get("user_id") == user_id
+        return [row for row in rows if row.get("user_id") == user_id and private_original(row, user_id)
                 and row.get("cognition_eligible") and row["event_id"] not in blocked
                 and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
                 and row.get("content") and not row.get("deleted_at") and policy.allows(row)]

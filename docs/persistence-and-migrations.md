@@ -295,6 +295,26 @@ those event IDs are scrubbed and compacted. Read-time evidence hashes and memory
 governance revisions reject changed or corrected evidence. Notifications contain
 only a generic label and a watch ID; results are read through the governed owner.
 
+Migration `personal_tasks/v3_watch_progress` separates the L1 ingestion
+position, rolling attempt time, checked time and remaining backlog.
+An active watch with pending coverage may retain citation IDs and digests
+in `evidence_json` to reopen the originals. No proposed text is persisted.
+Forgetting those IDs invalidates pending evidence as well as finished results.
+`updated_at` on an active definition marks the start of its current grant.
+A historical capture position cannot identify a unique repository sequence.
+Upgrade therefore rescans only active windows from their existing start,
+within existing budgets. An earlier negative batch can be reevaluated once.
+Completed results, paused definitions and request and attempt receipts remain
+intact. All later create, edit and resume operations bind a fresh high-water
+sequence. Downgrading restarts capture-time scanning at the current grant.
+
+`personal_tasks/v4_watch_sources` saves per-source digests over the connection
+ID, revision, plugin and source identity at creation or explicit edit.
+Connection-free originals need no binding. No previous label alone can grant
+access to a connected account. Existing connected watches therefore require
+an edit to select the source again. Pending or completed results without
+verifiable bindings cannot be delivered. A downgrade discards these digests.
+
 Runtime-trace migration `v10` moves notification-center rows from the old
 `default_user` owner to the canonical `local_user`; all notification producers
 and the center feed use that canonical owner.
@@ -982,6 +1002,9 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
 | `memory_shared` | `v79_identity_evidence` | content-free operation-to-event fingerprints captured before a merge or type change, in the same transaction. An empty digest marks a fully scoped operation. Missing coverage retains the conservative journal fence. Full clear deletes these rows. |
 | `memory_shared` | `v53_gateway_read_indexes` | own native query indexes in the portable schema, following earlier revisions for portrait prompt contracts and entity identity governance |
+| `memory_shared` | `v80_task_defaults` | order owner, persona and task defaults by acceptance time independently of their removable source text |
+| `memory_shared` | `v81_l4_attempts` | discard generated tool and workflow advice and its search material while keeping measured reliability and personal defaults |
+| `memory_shared` | `v82_task_scope` | retain the task partition digest for late unlabelled writes. Derive it only for existing complete, live defaults. Already scrubbed rows retain the original slot fence alone |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 | `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |
 

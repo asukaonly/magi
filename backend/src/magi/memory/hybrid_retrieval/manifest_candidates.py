@@ -236,7 +236,7 @@ def _append_l4_procedure_candidates(
     clip: Callable[[str], str],
 ) -> None:
     for i, proc in enumerate(payload.l4_procedures):
-        text = clip(str(proc.get("optimized_prompt") or proc.get("content") or ""))
+        text = clip(" ".join(str(proc[key]) for key in ("skill_name", "skill_category") if proc.get(key)))
         _append_candidate(
             candidates,
             index_map,

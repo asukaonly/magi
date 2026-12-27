@@ -7,8 +7,7 @@ from collections.abc import Mapping
 from enum import Enum
 from typing import Any
 
-from magi.control.permission.classifier_rules import EXTERNAL_SEND_NAMES
-from magi.core.tool_scope import runs_project_code
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, runs_project_code
 
 from .tool_effects import ToolEffectReplayPolicy
 

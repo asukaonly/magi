@@ -2,6 +2,7 @@ import { centerSessionStorage } from '@/runtime/center-storage';
 import { endpointRefSchema } from '@/api/modules/channelEndpoints';
 import { z } from 'zod';
 import type { ChatAttachment, UserMessageRequest } from '@/api';
+import { matchesRecordSelection, recordSelectionSchema } from '@/domain/chat/record-selection';
 import { replyFeedbackSignature, replyFeedbackScopes, REPLY_FEEDBACK_LIMIT } from '@/domain/chat/reply-feedback';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { ChatSendConfirmation } from './chatSendReliability';
@@ -224,6 +225,7 @@ const skillInvocationSchema = z.object({
 const reasoningPreferenceSchema = z.enum(['auto', 'fast', 'deep']);
 const requestSchema = z.object({
   delivery_targets: z.array(endpointRefSchema).max(32).optional(),
+  record_selection: recordSelectionSchema.optional(),
   message: z.string(),
   user_id: z.string().optional(),
   session_id: requiredId,
@@ -334,6 +336,11 @@ const operationSchema = z.object({
     addIssue('Pending turn fields do not match the request');
   }
   const { request, pendingTurn } = operation;
+  if (!matchesRecordSelection(request.record_selection, operation.draftSignature)
+    || (request.record_selection && (operation.draftKind !== 'normal' || !request.message.trim()
+      || request.delivery_targets?.length !== 0 || request.skill_invocation))) {
+    addIssue('Saved records do not match the selected private draft');
+  }
   const scope = request.reply_feedback_scope;
   const pendingScope = pendingTurn?.payload && 'reply_feedback_scope' in pendingTurn.payload
     ? pendingTurn.payload.reply_feedback_scope : undefined;
@@ -458,6 +465,7 @@ const inlineSkillOperationSchema = z.object({
     || operation.request.client_turn_id !== operation.confirmation.turnId
     || operation.request.attachments
     || operation.request.reply_to_message_id
+    || operation.request.record_selection
     || operation.request.reply_feedback_scope
     || operation.request.recall_feedback
     || operation.request.interaction_kind

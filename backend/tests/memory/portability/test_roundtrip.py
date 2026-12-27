@@ -301,7 +301,7 @@ def _seed_complete_memory(paths: RuntimePaths, archive_dir: Path) -> tuple[Path,
                 embedding_chunk_count, last_embedded_at, created_at, updated_at
             ) VALUES (
                 'skill-roundtrip', 'Roundtrip procedure', 'workflow', 'learned', 0.8,
-                1, 1, 1, 'Use the restored procedure', '["event-roundtrip"]',
+                1, 1, 1, NULL, '["event-roundtrip"]',
                 'ready', 'old-profile', 1, 1, 1, 2
             );
             INSERT INTO l4_skill_event_links(skill_id, event_id, created_at)
@@ -380,7 +380,7 @@ def _mutate_live_memory(paths: RuntimePaths, archive_dir: Path, *, attempt: int)
             (f"mutated summary {attempt}",),
         )
         connection.execute(
-            "UPDATE procedural_skills SET optimized_prompt = ? WHERE skill_id = 'skill-roundtrip'",
+            "UPDATE procedural_skills SET skill_name = ? WHERE skill_id = 'skill-roundtrip'",
             (f"mutated procedure {attempt}",),
         )
         connection.execute(
@@ -523,8 +523,8 @@ def _assert_complete_restored_state(
             "SELECT content, embedding_status, embedding_chunk_count FROM summaries"
         ).fetchall() == [("Roundtrip L3 summary", "pending", 0)]
         assert connection.execute(
-            "SELECT optimized_prompt, embedding_status, embedding_chunk_count FROM procedural_skills"
-        ).fetchall() == [("Use the restored procedure", "pending", 0)]
+            "SELECT skill_name, embedding_status, embedding_chunk_count FROM procedural_skills"
+        ).fetchall() == [("Roundtrip procedure", "pending", 0)]
         assert connection.execute(
             "SELECT body, attachments_json FROM manual_entries"
         ).fetchone() == (

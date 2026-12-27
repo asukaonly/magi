@@ -46,6 +46,7 @@
       "incomplete": "Some records are still unchecked. Add a date or continue in Search memories.",
       "missing": "I did not find enough evidence in the records I checked. Can you give me a date or another clue?",
       "partial": "I found related records, but they do not settle the question. Please check the sources or add another clue.",
+      "ambiguous_person": "More than one person matches that name. Which person do you mean?",
       "ambiguous": "Several records could fit, or they disagree. Which date or person did you mean?",
       "clarify_identity": "I’m unsure which occasion you mean. Could you give me a rough date or a name?",
       "unconfirmed": "I couldn’t confirm that from the records I checked.",

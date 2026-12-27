@@ -36,6 +36,7 @@ from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_pre
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
 from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
+from .child_instructions import append_child_review
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -281,7 +282,7 @@ class FunctionCallingLoopRunner:
         state.session_id = run_input.session_id
         state.requires_authorization = run_input.before_dispatch is not None
         state.allow_memory_lookup = run_input.allow_memory_lookup
-        state.instruction_version = max(run_input.run_revision, checkpoint.instruction_version if checkpoint else 0)
+        state.instruction_version = checkpoint.instruction_version if checkpoint else run_input.run_revision
         state.required_tool_names = {
             name for key in ("required_tools", "pinned_tools")
             for name in run_input.capability_resolution.get(key, ())
@@ -297,6 +298,7 @@ class FunctionCallingLoopRunner:
             state.iteration = checkpoint.iteration
             state.repair_iterations = checkpoint.repair_iterations
             state.tool_evidence = list(checkpoint.tool_evidence)
+            append_child_review(state.messages, state.tool_evidence, state.instruction_version)
             state.tool_failures = [dict(item) for item in checkpoint.tool_failures]
             state.chat_attachments = [dict(item) for item in checkpoint.chat_attachments]
             state.message_payload = dict(checkpoint.message_payload)

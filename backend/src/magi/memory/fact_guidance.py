@@ -77,6 +77,8 @@ def bind_details(
         if end - start > 480:
             continue
         offset = text.index(value, start, end)
+        if text.find(value, offset + 1, end) >= 0:
+            continue
         key_span = (key, offset, offset + len(value))
         if key_span in seen:
             continue

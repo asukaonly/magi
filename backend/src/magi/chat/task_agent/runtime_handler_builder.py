@@ -15,6 +15,7 @@ from magi.agent.task_agents.handlers.handlers import (
 )
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
 from magi.chat.task_agent.model_context_port import ChatModelContextPort
+from magi.plugins.provider import resolve_record_source
 from magi.tools.registry import tool_registry
 
 from .forget_handler import ForgetHandler
@@ -120,6 +121,7 @@ def _build_coordinator(
         capability_trace_callback=execution_parts.postprocess_service.record_capability_resolution,
         delivery_dispatcher=execution_parts.delivery_dispatcher,
         conversation_log=execution_parts.conversation_log,
+        resolve_source=resolve_record_source,
         chat_receipt=partial(original_participation, config.chat_store) if config.chat_store is not None else None,
         attachment_resolver=context_parts.attachment_resolver,
     )

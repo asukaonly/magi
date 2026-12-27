@@ -262,8 +262,7 @@ generation and its source hooks retain their separate ownership.
 
 Extraction output budgets are purpose limits, not model capacity metadata. L2
 JSON extraction defaults to 32,768 tokens, capped by the selected model. L3
-prose/repair uses 16,384 and structure uses 32,768; L4 strategy extraction uses
-8,192. The provider bridge reserves reasoning allowance when the selected model
+prose/repair uses 16,384 and structure uses 32,768. The provider bridge reserves reasoning allowance when the selected model
 cannot turn thinking off, and rejects truncated responses before persistence.
 Short classifiers otherwise keep their bounded budgets. General context
 summaries use the shared 4,096–32,768 profile, still bounded by destination

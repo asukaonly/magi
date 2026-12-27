@@ -685,9 +685,8 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
                 InteractionObservation(
                     kind="task_preference",
                     arguments={
-                        "task_category": "coding",
-                        "preference": "改代码前先讲完成标准",
-                        "polarity": "prefer",
+                        "task_scope": "改代码", "dimension": "",
+                        "operation": "set",
                         "evidence_text": "以后改代码前先讲完成标准。",
                         "confidence": 0.9,
                     },
@@ -731,14 +730,14 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
     )
     await service.shutdown(flush=False)
 
+    assert unified_memory.l4.task_preference_calls[0].pop("accepted_at") > 0
     assert unified_memory.l4.task_preference_calls == [
         {
             "user_id": "local_user",
-            "persona_id": "seven",
-            "task_category": "coding",
-            "preference": "改代码前先讲完成标准",
-            "polarity": "prefer",
-            "evidence_text": "以后改代码前先讲完成标准。",
+            "persona_id": "seven", "task_category": "general",
+            "task_scope": "改代码", "dimension": "",
+            "preference": "以后改代码前先讲完成标准。",
+            "operation": "set", "source_event_ids": (),
             "confidence": 0.9,
             "turn_id": "turn-1",
             "session_id": "session-1",

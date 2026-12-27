@@ -36,7 +36,7 @@ def ordered_skill_dicts_from_rows(
 
 def fts_backfill_row(row: Sequence[Any]) -> tuple[str, str]:
     skill_id = str(row[0])
-    text = f"{row[1]} {row[2]} {row[3] or ''}"
+    text = f"{row[1]} {row[2]}"
     return skill_id, tokenize_for_fts(text)
 
 

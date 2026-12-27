@@ -696,6 +696,34 @@ async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("root_scope", "incoming_scope", "expected_input"), [
+    ("selected", "", False), ("", "selected", False), ("chat", "", False), ("", "chat", False),
+    ("selected", "selected", False), ("selected", "decline", True),
+])
+async def test_active_inputs_do_not_inherit_or_replace_one_turn_record_scopes(root_scope, incoming_scope, expected_input):
+    from magi.core.record_selection import RecordSelection
+
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+
+    def message(scope):
+        return {"chat": "只查聊天记录，整理要点", "decline": "请不要查我的记录。"}.get(scope, "整理一下会议。")
+
+    selection = RecordSelection(include_chat=True, start=100, end=200)
+    agent._session_run_coordinator.handle_user_turn(UserMessagePayload(
+        user_id="u-chat", session_id="s-chat", content=message(root_scope), turn_id="root",
+        record_selection=selection if root_scope == "selected" else None,
+    ))
+    fact = _user_fact(message(incoming_scope), turn_id="next")
+    if incoming_scope == "selected":
+        fact.payload["record_selection"] = selection.model_dump(mode="json")
+    assert await agent.add_fact(fact)
+    active = agent._session_run_coordinator.get_active_run("s-chat")
+    assert [p.turn_id for p in active.pending_turns] == (["next"] if expected_input else [])
+    assert agent._fact_queue.qsize() == (0 if expected_input else 1)
+    assert "record_selection" not in active.trigger.payload
+
+
+@pytest.mark.asyncio
 async def test_add_fact_replace_cancels_owned_children_and_plan_without_injection(
     monkeypatch,
 ) -> None:

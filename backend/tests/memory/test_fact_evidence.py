@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from magi.memory.answer_support import requested_fact, unsupported_fact
+from magi.memory.answer_support import requested_fact, fact_limit
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 
@@ -43,7 +43,7 @@ def test_support_reuses_only_same_asserted_event(question: str, statement: str, 
 def test_visible_statement_takes_precedence_over_original_and_does_not_emit_private_features() -> None:
     rows = [original("Piano appointment at Beach Court.")]
     findings = [{"kind": "event", "memory_ref": "id", "statement": "Piano appointment."}]
-    result = unsupported_fact("Where was the piano appointment?", {}, findings, events=rows)
+    result = fact_limit("Where was the piano appointment?", {}, findings, events=rows)
     assert result == "unconfirmed_fact_attribute"
     assert set(findings[0]) == {"kind", "memory_ref", "statement"}
 
@@ -55,7 +55,7 @@ def test_semantic_only_support_is_returned_with_qualified_answer_and_no_rank_lea
         request=RetrievalQuery(query="How can I identify these rocks?"),
     )
     assert answer.insufficient_evidence
-    assert answer.coverage["reason"] == "conditional_fact_support"
+    assert answer.fact_limit == "conditional_fact_support"
     assert answer.answering_hints["prefer_direct_findings"] is False
     assert answer.findings[0]["statement"] == event["content"]
     assert "vector_relevance" not in str(answer)
@@ -65,14 +65,14 @@ def test_no_weak_word_reranking_or_borrowing_a_typed_answer_from_another_page() 
     first = {"kind": "event", "statement": "The nursery is in Green Park.", "memory_ref": "a", "_rank": 0}
     second = {"kind": "event", "statement": "New plant seeds.", "memory_ref": "b", "_rank": 1}
     findings = [first, second]
-    assert unsupported_fact("What plant seeds?", {}, findings, events=[], order=True) is None
+    assert fact_limit("What plant seeds?", {}, findings, events=[], order=True) == "unreviewed_fact"
     assert findings == [first, second]
     direct = {"kind": "event", "statement": "Piano appointment at Beach Court.", "memory_ref": "c", "_rank": 2}
     findings.append(direct)
     query = "Where was the piano appointment?"
-    assert unsupported_fact(query, {}, findings, events=[], order=True) is None
+    assert fact_limit(query, {}, findings, events=[], order=True) is None
     assert findings == [direct, first, second]
-    assert unsupported_fact(query, {}, findings[1:], events=[]) is not None
+    assert fact_limit(query, {}, findings[1:], events=[]) is not None
 
 
 @pytest.mark.parametrize("operation", ["count", "latest_observation"])
@@ -85,14 +85,14 @@ def test_grounded_candidate_and_required_relation_must_agree() -> None:
     query = "Under which landmark did the gondola pass?"
     trace = {"grounding_filter": {"applied": True, "input_events": 7, "kept_events": 1}}
     finding = {"kind": "event", "statement": event["content"], "memory_ref": "id"}
-    assert unsupported_fact(query, trace, [finding], events=[event]) == "conditional_fact_support"
+    assert fact_limit(query, trace, [finding], events=[event]) == "conditional_fact_support"
     trace["grounding_filter"]["support_spans"] = {"id": [0, len(event["content"])]}
-    assert unsupported_fact(query, trace, [finding], events=[event]) is None
+    assert fact_limit(query, trace, [finding], events=[event]) is None
     other = {**finding, "statement": "A cable car stops at Alder Hill."}
-    assert unsupported_fact(query, trace, [other], events=[event]) is not None
+    assert fact_limit(query, trace, [other], events=[event]) is not None
     # A record merged later from a live source was never checked by this grounding pass.
     live = {**finding, "kind": "source_record", "memory_ref": "source:other"}
-    assert unsupported_fact(query, trace, [live], events=[event]) is not None
+    assert fact_limit(query, trace, [live], events=[event]) is not None
 
 
 def test_subject_proof_cannot_be_borrowed_by_another_finding_on_same_page() -> None:
@@ -100,7 +100,7 @@ def test_subject_proof_cannot_be_borrowed_by_another_finding_on_same_page() -> N
         {"kind": "event", "statement": "Nora saw the wallet.", "memory_ref": "n"},
         {"kind": "event", "statement": "The wallet was on the desk.", "memory_ref": "m"},
     ]
-    result = unsupported_fact(
+    result = fact_limit(
         "Where was my wallet?", {"named_fact_subject_event_ids": ["n"]}, rows, events=[],
     )
     assert result == "unconfirmed_fact_attribute"
@@ -111,7 +111,7 @@ def test_unrelated_summary_does_not_supply_missing_detail() -> None:
         {"kind": "event", "statement": "Piano appointment.", "memory_ref": "c"},
         {"kind": "reflection", "statement": "A picnic at Beach Court.", "memory_ref": "b"},
     ]
-    assert unsupported_fact("Where was the piano appointment?", {}, answers, events=[]) is not None
+    assert fact_limit("Where was the piano appointment?", {}, answers, events=[]) is not None
 
 
 @pytest.mark.parametrize(("question", "irrelevant", "answer"), [
@@ -132,16 +132,16 @@ def test_distinct_question_parts_both_need_evidence_on_visible_page():
         {"kind": "event", "statement": "Piano appointment at White Hall.", "memory_ref": "a"},
         {"kind": "event", "statement": "Violin appointment on Monday.", "memory_ref": "b"},
     ]
-    assert unsupported_fact(query, {}, answers[:1], events=[]) is not None
-    assert unsupported_fact(query, {}, answers[1:], events=[]) is not None
-    assert unsupported_fact(query, {}, answers, events=[]) is None
+    assert fact_limit(query, {}, answers[:1], events=[]) is not None
+    assert fact_limit(query, {}, answers[1:], events=[]) is not None
+    assert fact_limit(query, {}, answers, events=[]) is None
 
 
 def test_later_corrected_original_cannot_confirm_current_subject():
     query = "Where is my hat?"
     source = {**original("My hat is in the car."), "correction_status": "later_corrected"}
     findings = [{"kind": "event", "statement": source["content"], "memory_ref": "id"}]
-    assert unsupported_fact(query, {}, findings, events=[source]) is not None
+    assert fact_limit(query, {}, findings, events=[source]) is not None
 
 
 @pytest.mark.parametrize(("query", "statement"), [
@@ -153,7 +153,7 @@ def test_verbatim_quote_does_not_replace_the_requested_property_or_identity(quer
     event = original(statement)
     trace = {"fact_verification": {"support_spans": {"id": [0, len(statement)]}}}
     findings = [{"kind": "event", "statement": statement, "memory_ref": "id"}]
-    assert unsupported_fact(query, trace, findings, events=[event]) == "conditional_fact_support"
+    assert fact_limit(query, trace, findings, events=[event]) == "conditional_fact_support"
 
 
 @pytest.mark.parametrize(("reading", "valid"), [
@@ -165,8 +165,15 @@ def test_verbatim_quote_does_not_replace_the_requested_property_or_identity(quer
 ])
 def test_published_alias_still_requires_the_requested_reading(reading, valid):
     answer = {"kind": "event", "memory_ref": "a", "statement": reading}
-    reason = unsupported_fact(
+    reason = fact_limit(
         "What was the latest air temperature recorded at River Point?",
         {"named_fact_subject_event_ids": ["a"]}, [answer], events=[],
     )
     assert (reason is None) is valid
+
+
+def test_a_place_cannot_supply_a_price_without_a_verifier():
+    question = "我那次宠物美容预约花了多少钱？"
+    event = original("日程里有一项宠物美容预约，地点为云杉小屋。")
+    finding = {"kind": "event", "memory_ref": "id", "statement": event["content"]}
+    assert fact_limit(question, {}, [finding], events=[event]) == "unconfirmed_fact_attribute"

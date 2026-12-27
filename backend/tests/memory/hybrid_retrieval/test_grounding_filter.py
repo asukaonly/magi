@@ -354,7 +354,7 @@ async def test_model_dropping_a_more_recent_comparable_measurement_limits_the_cl
     ("A paper ticket says the ferry sailed from Beaufort.", 9, False),
 ])
 async def test_verbatim_fact_support_follows_only_its_visible_record(quote, index, direct):
-    from magi.memory.answer_support import unsupported_fact
+    from magi.memory.answer_support import fact_limit
 
     payload = _payload(2, 0)
     text = "A paper ticket says the ferry sailed from Beaufort."
@@ -368,7 +368,7 @@ async def test_verbatim_fact_support_follows_only_its_visible_record(quote, inde
     assert text not in str(result.trace)
     finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
     def supported(item):
-        return unsupported_fact(query, result.trace, [item], events=result.l1_events) is None
+        return fact_limit(query, result.trace, [item], events=result.l1_events) is None
     assert supported(finding) is direct
     assert not supported({**finding, "statement": "A paper ticket."})
     assert not supported({**finding, "memory_ref": "event-1"})
@@ -377,7 +377,7 @@ async def test_verbatim_fact_support_follows_only_its_visible_record(quote, inde
 
 @pytest.mark.asyncio
 async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_negation():
-    from magi.memory.answer_support import unsupported_fact
+    from magi.memory.answer_support import fact_limit
 
     payload = _payload(1, 0)
     text = "The ferry did not leave from Beaufort."
@@ -387,7 +387,7 @@ async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_ne
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(verdict)))
     result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
     finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
-    assert unsupported_fact(query, result.trace, [finding], events=result.l1_events) is not None
+    assert fact_limit(query, result.trace, [finding], events=result.l1_events) is not None
 
 
 @pytest.mark.asyncio

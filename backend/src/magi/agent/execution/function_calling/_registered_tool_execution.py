@@ -160,7 +160,7 @@ class _RegisteredToolExecutor:
                 if request.tool_name in {"find-relevant-tools", "get-capabilities"} else None
             ),
             verify_plan_item=request.verify_plan_item,
-            before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
+            before_dispatch=self._host.dispatch_check,
             allow_memory_lookup=request.allow_memory_lookup,
             permissions=permissions,
             cancellation=request.token,

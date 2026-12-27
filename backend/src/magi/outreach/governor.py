@@ -15,6 +15,12 @@ DAILY_EXTERNAL_BUDGET = 20         # max external pushes per user per local day
 # --------------------------------------------------------------------------
 
 
+def in_quiet_hours(now: datetime) -> bool:
+    """Use the same local quiet window for discretionary attention signals."""
+    start, end = QUIET_HOURS_LOCAL
+    return now.hour >= start or now.hour < end
+
+
 def _to_ms(dt: datetime) -> int:
     return int(dt.timestamp() * 1000)
 
@@ -23,10 +29,6 @@ class Governor:
     def __init__(self, *, delivery_log: OutreachDeliveryLogRepository, now_local: Callable[[], datetime] | None = None) -> None:
         self._log = delivery_log
         self._now_local = now_local or datetime.now
-
-    def _in_quiet_hours(self, now: datetime) -> bool:
-        start, end = QUIET_HOURS_LOCAL
-        return now.hour >= start or now.hour < end
 
     def _next_quiet_end_ms(self, now: datetime) -> int:
         _, end = QUIET_HOURS_LOCAL
@@ -48,7 +50,7 @@ class Governor:
             return GovernorVerdict.DROP, None
 
         now = self._now_local()
-        if self._in_quiet_hours(now):
+        if in_quiet_hours(now):
             return GovernorVerdict.DEFER, self._next_quiet_end_ms(now)
 
         if intent.urgency is not Urgency.HIGH:

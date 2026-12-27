@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from magi.memory.embedding.sqlite_visibility import sqlite_entity_visibility
-
 import asyncio
 import json
 import time
@@ -18,12 +16,12 @@ from ...config.embedding_coordination import embedding_execution_signature
 from ...core.sqlite import sqlite_connection_async
 from ...utils.runtime import get_runtime_paths
 from ..l1.embeddings.common import EMBEDDING_TEXT_BUILDER_VERSION as L1_TEXT_BUILDER_VERSION
-from ..l2.entities.catalog.embeddings import (
-    EMBEDDING_TEXT_BUILDER_VERSION as L2_ENTITY_TEXT_BUILDER_VERSION,
-)
+from ..l2.entities.catalog.embeddings import EMBEDDING_TEXT_BUILDER_VERSION as L2_ENTITY_TEXT_BUILDER_VERSION
 from ..l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from ..l3.embeddings.summaries import EMBEDDING_TEXT_BUILDER_VERSION as L3_TEXT_BUILDER_VERSION
+from ..l4.source_event_governance import workflow_predicate
 from ..l4.storage.schema import EMBEDDING_TEXT_BUILDER_VERSION as L4_TEXT_BUILDER_VERSION
+from .sqlite_visibility import sqlite_entity_visibility
 from .embedding_pipeline import verify_active_rebuild_profile
 from .embedding_text_builders import L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION
 from .local_embedding_identity import LocalEmbeddingFingerprint, compute_local_embedding_model_fingerprint
@@ -210,7 +208,7 @@ async def collect_vector_ready_counts() -> dict[str, int]:
             "l2_entities": "SELECT COUNT(*) FROM entity_catalog WHERE embedding_status = 'ready'",
             "l2_edges": "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active' AND embedding_status = 'ready'",
             "l3": "SELECT COUNT(*) FROM summaries WHERE embedding_status = 'ready'",
-            "l4": "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL AND embedding_status = 'ready'",
+            "l4": f"SELECT COUNT(*) FROM procedural_skills AS skills WHERE {workflow_predicate()} AND embedding_status = 'ready'",
         },
     )
 
@@ -222,7 +220,7 @@ async def collect_vector_rebuild_source_counts() -> dict[str, int]:
             "l2_entities": "SELECT COUNT(*) FROM entity_catalog",
             "l2_edges": "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active'",
             "l3": "SELECT COUNT(*) FROM summaries",
-            "l4": "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL",
+            "l4": f"SELECT COUNT(*) FROM procedural_skills AS skills WHERE {workflow_predicate()}",
         },
     )
 

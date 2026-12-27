@@ -90,7 +90,8 @@ def _chat_association(request: ExecutionRequest, coordinator: Any) -> ChatAssoci
         or not payload.turn_id or getattr(context, "current_turn_in_model_context", False)
         or payload.source not in {"api", "magi-chat", "chat_sse"}
         or any((payload.reply_to_message_id, payload.skill_invocation, payload.personal_task_id,
-                payload.interaction_kind, payload.recall_feedback, payload.attachments, payload.delivery_targets))
+                payload.interaction_kind, payload.recall_feedback, payload.record_selection,
+                payload.attachments, payload.delivery_targets))
     ):
         return None
     ingress = payload.ingress

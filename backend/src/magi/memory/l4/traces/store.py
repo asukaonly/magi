@@ -22,7 +22,7 @@ async def insert_execution_trace(
     event: MemoryEvent,
     identity: dict[str, Any],
 ) -> None:
-    """Insert an execution inside the caller's fenced learning transaction."""
+    """Insert an execution inside the caller's fenced recording transaction."""
     trace_id = f"trace_{uuid.uuid5(uuid.NAMESPACE_URL, skill_id + ':' + event.event_id).hex}"
     await db.execute(
         f"""
@@ -57,7 +57,7 @@ async def _refresh_duration_percentile(db: aiosqlite.Connection, *, skill_id: st
 
 
 async def _prune_old_traces_on_connection(db: aiosqlite.Connection, *, skill_id: str) -> None:
-    deleted = await db.execute(
+    await db.execute(
         f"""
         DELETE FROM {EXECUTION_TRACES_TABLE}
         WHERE skill_id = ? AND trace_id NOT IN (
@@ -67,11 +67,6 @@ async def _prune_old_traces_on_connection(db: aiosqlite.Connection, *, skill_id:
         """,
         (skill_id, skill_id, MAX_TRACES_PER_SKILL),
     )
-    if deleted.rowcount:
-        await db.execute(
-            f"UPDATE procedural_skills SET pending_trace_count = (SELECT COUNT(*) FROM {EXECUTION_TRACES_TABLE} WHERE skill_id = ? AND strategy_processed_at IS NULL) WHERE skill_id = ?",
-            (skill_id, skill_id),
-        )
 
 
 async def prune_old_traces(*, db_path: str, skill_id: str) -> None:

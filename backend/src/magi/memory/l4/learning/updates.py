@@ -21,11 +21,6 @@ class NewSkillRecordState:
     breaker_opened_at: float | None
     failure_streak: int
     recovery_count: int
-    pending_trace_count: int = 1
-
-    @property
-    def breaker_just_opened(self) -> bool:
-        return self.breaker_state == "open"
 
 
 @dataclass(frozen=True)
@@ -44,17 +39,6 @@ class UpdatedSkillRecordState:
     recovery_count: int
     last_success_at: Any
     last_failure_at: Any
-    pending_trace_count: int
-
-    @property
-    def breaker_just_opened(self) -> bool:
-        return self.breaker_state == "open" and self.previous_breaker_state != "open"
-
-    @property
-    def previous_breaker_state(self) -> str:
-        return self._previous_breaker_state
-
-    _previous_breaker_state: str = "closed"
 
 
 def build_new_skill_record_state(
@@ -105,7 +89,6 @@ def build_updated_skill_record_state(
     source_event_ids.append(event_id)
 
     breaker_state = str(existing["circuit_breaker_state"])
-    previous_breaker_state = breaker_state
     failure_streak = int(existing["circuit_breaker_failure_count"])
     recovery_count = int(existing["circuit_breaker_success_count"])
     breaker_opened_at = (
@@ -149,6 +132,4 @@ def build_updated_skill_record_state(
         recovery_count=recovery_count,
         last_success_at=float(event_timestamp) if success else existing["last_success_at"],
         last_failure_at=float(event_timestamp) if not success else existing["last_failure_at"],
-        pending_trace_count=(existing["pending_trace_count"] or 0) + 1,
-        _previous_breaker_state=previous_breaker_state,
     )

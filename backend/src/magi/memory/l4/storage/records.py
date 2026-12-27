@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ...hybrid_retrieval.fts_utils import tokenize_for_fts
 from ..learning.updates import NewSkillRecordState, UpdatedSkillRecordState
-from ..source_event_governance import active_skill_predicate
+from ..source_event_governance import workflow_predicate
 
 
 async def insert_new_skill_record(
@@ -32,10 +31,9 @@ async def insert_new_skill_record(
             total_attempts, success_count, failure_count, success_rate,
             avg_execution_time_ms, min_execution_time_ms, max_execution_time_ms,
             circuit_breaker_state, circuit_breaker_opened_at, circuit_breaker_failure_count,
-            circuit_breaker_success_count, optimized_prompt, optimized_params, optimization_score,
-            context_affinity, source_event_ids, last_used_at, last_success_at, last_failure_at,
-            embedding_chunk_count, last_embedded_at, created_at, updated_at, pending_trace_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            circuit_breaker_success_count, source_event_ids, last_used_at, last_success_at, last_failure_at,
+            embedding_chunk_count, last_embedded_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             skill_id,
@@ -54,10 +52,6 @@ async def insert_new_skill_record(
             record_state.breaker_opened_at,
             record_state.failure_streak,
             record_state.recovery_count,
-            None,
-            json.dumps({}, ensure_ascii=False),
-            None,
-            json.dumps({}, ensure_ascii=False),
             json.dumps([event_id], ensure_ascii=False),
             event_timestamp,
             event_timestamp if record_state.success_count else None,
@@ -66,7 +60,6 @@ async def insert_new_skill_record(
             None,
             now,
             now,
-            record_state.pending_trace_count,
         ),
     )
 
@@ -87,7 +80,6 @@ async def update_skill_record(
             circuit_breaker_state = ?, circuit_breaker_opened_at = ?, circuit_breaker_failure_count = ?,
             circuit_breaker_success_count = ?,
             source_event_ids = ?, last_used_at = ?, last_success_at = ?, last_failure_at = ?, updated_at = ?,
-            pending_trace_count = COALESCE(pending_trace_count, 0) + 1,
             deleted_at = NULL
         WHERE skill_id = ?
         """,
@@ -120,17 +112,16 @@ async def sync_skill_fts(
     skill_id: str,
     skill_name: str,
     skill_category: str,
-    optimized_prompt: Any,
     replace_existing: bool,
 ) -> None:
-    fts_text = tokenize_for_fts(f"{skill_name} {skill_category} {optimized_prompt or ''}")
+    fts_text = tokenize_for_fts(f"{skill_name} {skill_category}")
     if replace_existing:
         await db.execute("DELETE FROM l4_skills_fts WHERE skill_id = ?", (skill_id,))
     async with db.execute(
         f"""
         SELECT 1
         FROM procedural_skills AS skills
-        WHERE skills.skill_id = ? AND {active_skill_predicate("skills")}
+        WHERE skills.skill_id = ? AND {workflow_predicate("skills")}
         """,
         (skill_id,),
     ) as cursor:

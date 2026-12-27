@@ -68,9 +68,9 @@ class FunctionCallingStepState:
 
     @property
     def hold_answer(self) -> bool:
-        """A stateful call needs review even if the initial wording did not predict it."""
+        """Hold private results for authorization and stateful results for claim review."""
         return self.review_feedback or requires_claim_review(self.owner_input) or any(
-            item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
+            item.tool_name == "memory_query" or item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
             for item in self.tool_evidence
         )
 

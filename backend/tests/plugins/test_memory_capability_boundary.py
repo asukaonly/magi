@@ -16,7 +16,7 @@ async def test_advisory_forwards_tool_and_task_scope_to_host(monkeypatch):
     store = SimpleNamespace(get_tool_advisory=AsyncMock(return_value=rows))
     monkeypatch.setattr(provider, "get_unified_memory", lambda: SimpleNamespace(l4=store))
     port = _HostMemoryQueryPort()
-    assert await port.get_tool_advisory(tool_names=["weather"], task_context="forecast") == rows
+    assert await port.get_tool_advisory(tool_names=["weather"]) == rows
     store.get_tool_advisory.assert_awaited_once_with(
-        tool_names=["weather"], task_context="forecast"
+        tool_names=["weather"]
     )

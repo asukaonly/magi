@@ -12,6 +12,8 @@ from enum import Enum
 from time import time
 from typing import Any
 
+from magi.core.tool_scope import binds_approval_to_tool
+
 __all__ = [
     "PermissionDecision",
     "PermissionOutcome",
@@ -97,8 +99,8 @@ class PermissionRequest:
 
     @staticmethod
     def requires_single_approval(tool_name: str, risk_level: RiskLevel) -> bool:
-        """A remote annotation never establishes a trusted execution boundary."""
-        return risk_level is RiskLevel.DESTRUCTIVE or tool_name.startswith("mcp__")
+        """A previous decision cannot establish a new target or recipient."""
+        return risk_level is RiskLevel.DESTRUCTIVE or binds_approval_to_tool(tool_name)
 
     @property
     def allow_once_only(self) -> bool:

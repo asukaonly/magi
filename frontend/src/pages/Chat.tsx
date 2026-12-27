@@ -14,6 +14,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useTranslation } from 'react-i18next';
 import { useReducedMotion } from 'framer-motion';
 import { useChatComposerController } from '@/hooks/useChatComposerController';
+import { ComposerRecordControl } from '@/components/chat/ComposerRecordControl';
 import { ComposerDeliveryControl } from '@/components/chat/ComposerDeliveryControl';
 import { SuggestedChatDraft } from '@/components/chat/SuggestedChatDraft';
 import { QuietThoughtSuggestion } from '@/components/chat/QuietThoughtSuggestion';
@@ -236,6 +237,8 @@ export const ChatPage: React.FC = () => {
     reasoningPreference,
     deliveryTargets,
     setDeliveryTargets,
+    recordSelection,
+    setRecordSelection,
     sendingMessage,
     setAttachmentMenuOpen,
     setInputValue,
@@ -347,7 +350,7 @@ export const ChatPage: React.FC = () => {
   currentSessionId, clearHistoryBoundDraftState, resetTraceDrawer, setCurrentSessionId,
   allowInterjection, activeCancelableTurnId, requestRunCancel, runSkillExpansion,
   currentWorkspacePath: currentSession?.workspace_path, setInputValue, composerTextareaRef, activePendingAsk: Boolean(activePendingAsk), activeFirstContextQuestion: Boolean(activeFirstContextQuestion),
-  feedbackDraft, mentions,
+  feedbackDraft, mentions, recordSelection,
   });
   const handleReasoningPreferenceChange = React.useCallback((
     preference: ReasoningPreference,
@@ -536,11 +539,20 @@ export const ChatPage: React.FC = () => {
       <SuggestedChatDraft disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
         onInsert={(text) => setInputValue(inputValue ? `${inputValue}\n${text}` : text)} />
       <ChatComposerPane
-        deliverySlot={<ComposerDeliveryControl
-          value={deliveryTargets}
-          onChange={setDeliveryTargets}
-          disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
-        />}
+        deliverySlot={<>
+          <ComposerRecordControl
+            key={currentSessionId}
+            value={recordSelection}
+            onChange={setRecordSelection}
+            hasExtraRecipients={Boolean(deliveryTargets?.length)}
+            disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
+          />
+          {!recordSelection && <ComposerDeliveryControl
+            value={deliveryTargets}
+            onChange={setDeliveryTargets}
+            disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
+          />}
+        </>}
         voiceSlot={activePendingAsk && !activePendingAsk.allowFreeText ? null : <ComposerVoiceRecorder
           ref={voiceRecorderRef}
           scopeKey={`${currentSessionId ?? 'new'}:${activePendingAsk?.requestId ?? ''}:${feedbackDraft?.kind ?? 'message'}:${feedbackDraft?.targetMessageId ?? ''}:${activeFirstContextQuestion?.questionId ?? ''}`}

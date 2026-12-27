@@ -156,6 +156,39 @@ describe('useChatComposerController pending ask drafts', () => {
     expect(hook.result.current.deliveryTargets).toBeNull();
   });
 
+  it('binds saved records to the current ordinary draft only and clears the submitted selection', () => {
+    const hook = renderController('session-a', null);
+    const plain = latestSendOptions();
+    const records = { include_chat: true, sources: [], end: 100 };
+    act(() => hook.result.current.setRecordSelection(records));
+    const submitted = latestSendOptions();
+    expect(submitted.recordSelection).toEqual(records);
+    expect(submitted.composerDraftSignature).not.toEqual(plain.composerDraftSignature);
+    hook.rerender({ session: 'session-a', currentAsk: ask('session-a', 'ask'), currentFirstContextQuestion: null });
+    expect(latestSendOptions().recordSelection).toBeNull();
+    hook.rerender({ session: 'session-a', currentAsk: null, currentFirstContextQuestion: null });
+    expect(latestSendOptions().recordSelection).toEqual(records);
+    act(() => hook.result.current.setRecordSelection({ ...records, end: 120 }));
+    act(() => submitted.clearComposerDraftIfUnchanged(submitted.composerDraftIdentity, 'normal'));
+    expect(hook.result.current.recordSelection?.end).toBe(120);
+    const current = latestSendOptions();
+    act(() => current.clearComposerDraftIfUnchanged(current.composerDraftIdentity, 'normal'));
+    expect(hook.result.current.recordSelection).toBeNull();
+    act(() => hook.result.current.setRecordSelection(records));
+    hook.rerender({ session: 'session-b', currentAsk: null, currentFirstContextQuestion: null });
+    expect(hook.result.current.recordSelection).toBeNull();
+  });
+
+  it('consumes the permission even when newer unsent text survives acceptance', () => {
+    const hook = renderController('session-a', null);
+    act(() => hook.result.current.setRecordSelection({ include_chat: true, sources: [] }));
+    const submitted = latestSendOptions();
+    act(() => hook.result.current.setInputValue('Another question'));
+    act(() => submitted.clearComposerDraftIfUnchanged(submitted.composerDraftIdentity, 'normal'));
+    expect(hook.result.current.inputValue).toBe('Another question');
+    expect(hook.result.current.recordSelection).toBeNull();
+  });
+
   it('distinguishes local submissions from recovered pending turns for automatic speech', () => {
     const hook = renderController('session-a', null);
     act(() => hook.result.current.trackPendingResponseTurn('session-a', 'recovered'));

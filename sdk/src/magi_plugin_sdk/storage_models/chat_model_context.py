@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
-from magi_plugin_sdk.storage_models.model_message_protocol import declared_tool_calls
+from magi_plugin_sdk.storage_models.model_message_protocol import declared_tool_calls, protocol_complete_message_indexes
 from magi_plugin_sdk.storage_models.model_context_messages import set_runtime_message_provenance
 from magi_plugin_sdk.storage_models.tool_result_metadata import TOOL_RESULT_METADATA_KEY, ToolResultMetadata
 
@@ -53,6 +53,11 @@ class ModelContextItem:
             raise ValueError(f"Unsupported model-context message role: {role or '<empty>'}")
         if not str(self.source or "").strip():
             raise ValueError("Model-context source is required")
+
+    @property
+    def requires_live_memory(self) -> bool:
+        """A historical model boundary cannot grant access to its private working data."""
+        return self.metadata.get("requires_live_memory") is True
 
     def to_prompt_message(self) -> dict[str, Any]:
         """Return an isolated provider-facing message dictionary."""
@@ -161,12 +166,21 @@ class ModelContextSnapshot:
     def to_prompt_messages(self) -> list[dict[str, Any]]:
         return [event.item.to_prompt_message() for event in self.events]
 
+    @property
+    def replay_events(self) -> tuple[ModelContextEvent, ...]:
+        """Return the protocol-complete surface that can enter a new execution."""
+        retained = tuple(event for event in self.events if not event.item.requires_live_memory)
+        if len(retained) == len(self.events):
+            return self.events
+        indexes = protocol_complete_message_indexes([event.item.message for event in retained])
+        return tuple(retained[index] for index in indexes)
+
     def to_runtime_messages(self) -> list[dict[str, Any]]:
         """Return messages for runtime reuse with durable item provenance."""
 
         return [
             event.item.to_runtime_message(fallback_item_id=event.event_id)
-            for event in self.events
+            for event in self.replay_events
         ]
 
     def contains_turn(self, turn_id: str | None) -> bool:

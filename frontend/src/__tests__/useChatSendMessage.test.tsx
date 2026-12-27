@@ -294,6 +294,22 @@ describe('useChatSendMessage', () => {
     else expect(request.delivery_targets).toEqual(deliveryTargets);
   });
 
+  it('sends selected records only with a private ordinary message', async () => {
+    const recordSelection = { include_chat: true, sources: [], start: 100 };
+    const hook = renderSendHook({ inputValue: 'Check my notes' }, { recordSelection });
+    await act(async () => { await hook.result.current.handleSendMessage(); });
+    expect(sendMessageMock.mock.calls[0][0]).toMatchObject({ record_selection: recordSelection, delivery_targets: [] });
+  });
+
+  it('never silently replaces explicit destinations when records are selected', async () => {
+    const hook = renderSendHook({ inputValue: 'Check my notes', deliveryTargets: [{
+      connection_id: 'phone', contribution_id: 'chat', target_id: 'public', thread_id: null, device_id: null,
+    }] }, { recordSelection: { include_chat: true, sources: [] } });
+    await act(async () => { await hook.result.current.handleSendMessage(); });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(toastWarningMock).toHaveBeenCalledWith('chat.records.privateOnly');
+  });
+
   it('concludes a replaced old ask and sends the current ordinary draft', async () => {
     const oldOperation = oldAskOperation();
     saveRetryableChatSends(new Map([[SESSION_ID, oldOperation]]));

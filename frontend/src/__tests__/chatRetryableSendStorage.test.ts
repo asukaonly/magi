@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { scopedDraftSignature } from '@/domain/chat/record-selection';
 import { replyFeedbackSignature } from '@/domain/chat/reply-feedback';
 import { buildFeedbackOperation } from '@/hooks/chatFeedbackSend';
 import {
@@ -127,6 +128,36 @@ describe('chat retryable send storage', () => {
     const loaded = loadRetryableChatSends(NOW_MS + 10, window.sessionStorage);
     expect(loaded.get(selected.sessionId)?.request.delivery_targets).toEqual(selected.request.delivery_targets);
     expect(loaded.get(originOnly.sessionId)?.request.delivery_targets).toEqual([]);
+  });
+
+  it('restores the exact saved-record scope and rejects missing or changed bounds and external delivery', () => {
+    const entry = buildOperation();
+    const records = {
+      include_chat: false,
+      sources: [{ connection_id: 'team', source_name: 'notes', connection_revision: 0 }],
+      start: 100, end: 200,
+    };
+    entry.draftSignature = scopedDraftSignature(records, entry.draftSignature);
+    entry.request.record_selection = records;
+    entry.request.delivery_targets = [];
+    const storage = window.sessionStorage;
+    saveRetryableChatSends(new Map([[entry.sessionId, entry]]), storage, NOW_MS);
+    expect(loadRetryableChatSends(NOW_MS, storage).get(entry.sessionId)?.request.record_selection).toEqual(records);
+    for (const change of [
+      { record_selection: undefined },
+      { record_selection: { ...records, end: 201 } },
+      { record_selection: { ...records, sources: [] } },
+      { record_selection: { ...records, live: true } },
+      { skill_invocation: { name: 'run', arguments: [] } },
+      { delivery_targets: undefined },
+      { delivery_targets: [{ connection_id: 'chat', contribution_id: 'sms', target_id: 'other' }] },
+    ]) {
+      storage.setItem(CHAT_RETRYABLE_SEND_STORAGE_KEY, JSON.stringify({
+        version: CHAT_RETRYABLE_SEND_STORAGE_VERSION,
+        operations: [{ ...entry, request: { ...entry.request, ...change } }],
+      }));
+      expect(loadRetryableChatSends(NOW_MS, storage).size).toBe(0);
+    }
   });
 
   it('rejects corrupted feedback retries instead of changing scope, target or interaction kind', () => {

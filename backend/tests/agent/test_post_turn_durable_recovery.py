@@ -28,6 +28,7 @@ from magi.core.sqlite import sqlite_connection_async
 from magi.core.persistence_errors import PersistenceConflictError
 from magi.llm import background_budget
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse
+from magi.config.memory_models import MemoryL4Settings
 from magi.llm.usage_store import LLMUsageStore
 from magi.memory.l0.attention import AttentionActionType, AttentionKind, AttentionUpdateAction
 from magi.memory.unified_store import MemoryStoreTuning
@@ -50,7 +51,7 @@ async def _open_memory(paths):
     memory = build_memory_store(
         persist_dir=str(paths.memory_dir), memory_db_path=str(paths.memory_db_path),
         enable_l0=True, enable_l1=False, enable_l2=True, enable_l3=False, enable_l4=True,
-        memory_config_getter=lambda: SimpleNamespace(l0=SimpleNamespace(
+        memory_config_getter=lambda: SimpleNamespace(l4=MemoryL4Settings(), l0=SimpleNamespace(
             attention_update_turn_threshold=1, attention_update_idle_seconds=30,
             attention_update_max_delay_seconds=90,
         )),
@@ -75,7 +76,8 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
         calls.append(tuple(turn.turn_id for turn in batch))
         observations = [
             InteractionObservation("task_preference", {
-                "task_category": "chat", "preference": "brief answers", "evidence_text": "keep answers brief",
+                "task_scope": "reports", "dimension": "", "operation": "set",
+                "evidence_text": "From now on, keep answers brief in reports.",
                 "confidence": 0.9,
             }),
             InteractionObservation("profile_signal", {
@@ -318,7 +320,7 @@ async def test_unmanaged_background_delivery_retains_original_persona_and_recove
 @pytest.mark.parametrize("failed_effect", ["l0", "personality", "observations"])
 async def test_crash_after_effect_before_ack_reuses_frozen_analysis_exactly_once(runtime, monkeypatch, failed_effect):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await accept_chat_outcome(store)
+    await accept_chat_outcome(store, text="From now on, keep answers brief in reports.")
     original = store.settle_post_turn_effect
 
     async def crash(lease, effect):
@@ -514,7 +516,7 @@ async def test_renewal_failure_cancels_analysis_before_any_effect(runtime, monke
 @pytest.mark.asyncio
 async def test_partial_observation_receipt_failure_rolls_back_only_uncommitted_target(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await accept_chat_outcome(store)
+    await accept_chat_outcome(store, text="From now on, keep answers brief in reports.")
     await _sql(runtime.paths.memory_db_path, """CREATE TRIGGER reject_profile_receipt
         BEFORE INSERT ON post_turn_effect_receipts WHEN NEW.effect_key LIKE '%profile_signal%'
         BEGIN SELECT RAISE(ABORT, 'synthetic profile receipt failure'); END""")

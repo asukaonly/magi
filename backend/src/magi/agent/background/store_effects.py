@@ -42,7 +42,7 @@ class BackgroundTaskEffectStoreMixin:
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
-                if not permit_ambiguous_retry:
+                if intent.single_delivery or not permit_ambiguous_retry:
                     blocked = await self._find_blocking_attempt(db, intent)
                     if blocked is not None:
                         await db.commit()
@@ -92,6 +92,25 @@ class BackgroundTaskEffectStoreMixin:
         db: aiosqlite.Connection,
         intent: ToolEffectIntent,
     ) -> tuple[object, object] | None:
+        if intent.single_delivery:
+            # One transaction covers first admission, an unresolved send and a
+            # confirmed receipt. Only a known no-effect failure may be retried.
+            cursor = await db.execute(
+                """
+                SELECT attempt_id, state
+                FROM tool_effect_attempts
+                WHERE scope_id = ? AND tool_name = ? AND state IN (?, ?, ?)
+                  AND (semantic_key = ? OR idempotency_key_digest = ? OR tool_call_id = ?)
+                ORDER BY started_at DESC
+                LIMIT 1
+                """,
+                (
+                    intent.scope_id, intent.tool_name, *_UNRESOLVED_STATES,
+                    ToolEffectState.SUCCEEDED.value, intent.semantic_key,
+                    intent.idempotency_key_digest, intent.tool_call_id or None,
+                ),
+            )
+            return await cursor.fetchone()
         if intent.tool_call_id:
             cursor = await db.execute(
                 """

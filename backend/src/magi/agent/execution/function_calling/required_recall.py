@@ -16,7 +16,7 @@ from magi.core.chat_expression import is_memory_call_text
 from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
-from magi.memory.evidence.recall import requests_prior_reply
+from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, requests_prior_reply
 from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
 from magi.runtime_trace.run_events import AgentRunEventType
 
@@ -60,6 +60,8 @@ def _timeout(result: ToolCallResult) -> bool:
 def _lookup_problem(result: ToolCallResult) -> str | None:
     recall = _recall(result)
     coverage = recall.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("reason") == AMBIGUOUS_PERSON_REFERENCE:
+        return "ambiguous_person"
     if isinstance(coverage, dict) and coverage.get("reason") == "memory_changed":
         return "changed"
     if _timeout(result):
@@ -206,7 +208,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
     recall = _recall(result)
     coverage = recall.get("coverage")
     coverage = coverage if isinstance(coverage, dict) else {}
-    reason = coverage.get("reason")
+    limit = recall.get("fact_limit")
     archive = coverage.get("archive_coverage")
     incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale", "skipped"}
     if recall.get("status") in {"conflicted", "ambiguous"}:
@@ -219,7 +221,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
         recall.get("status") == "found"
         and recall.get("answerability") == "sufficient"
         and recall.get("insufficient_evidence") is False
-        and reason not in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+        and not limit
     )
     if requests_prior_reply(query):
         # A matching user message alone never answers "what did you say?".
@@ -234,7 +236,7 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState,
     if guidance is not None:
         answer = _present_fact(host, result, state, guidance)
         return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
-    if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
+    if limit in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
         return _message("incomplete" if incomplete else "missing")
     total = coverage.get("total_count")
     if (

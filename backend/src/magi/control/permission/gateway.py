@@ -6,8 +6,8 @@ Decision flow for every ``(tool_name, arguments)`` the gateway sees:
    prompt regardless of mode. This is a hardware safety fuse for
    LLM glitches and prompt injection.
 2. Plan-mode check — effectful tools are denied while plan mode is active.
-3. Existing denials apply before any automatic grant. Destructive commands
-   and remote calls require fresh approval even when ordinary prompts are disabled.
+3. Existing denials apply before any automatic grant. Destructive commands,
+   external sends, watch changes and remote calls require fresh approval even when ordinary prompts are disabled.
 4. Ordinary matching rules and user-selected skill pre-approvals may suppress
    the interactive prompt for other actions.
 5. Mode + risk table — :class:`PermissionMode.OFF` short-circuits to
@@ -30,7 +30,9 @@ registry or synthesises a tool-level error message for the LLM.
 
 from __future__ import annotations
 
+import json
 import time
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Protocol
 
@@ -314,7 +316,19 @@ class PermissionGateway:
             return no_prompter_decision
 
         request = self._build_permission_request(context, classification)
-        return await self._prompt_for_decision(request, context.session_id)
+        if not request.allow_once_only:
+            return await self._prompt_for_decision(request, context.session_id)
+        snapshot = json.dumps(request.arguments, sort_keys=True, allow_nan=False)
+        decision = await self._prompt_for_decision(request, context.session_id)
+        if decision.allowed and any(
+            json.dumps(arguments, sort_keys=True, allow_nan=False) != snapshot
+            for arguments in (context.arguments, request.arguments)
+        ):
+            return PermissionDecision(
+                request_id=request.request_id, outcome=PermissionOutcome.DENIED,
+                source="arguments_changed", reason="The operation changed while awaiting approval.",
+            )
+        return decision
 
     def _kill_list_decision(self, context: _GateContext) -> PermissionDecision | None:
         kill_match = check_kill_list(
@@ -452,7 +466,7 @@ class PermissionGateway:
         return PermissionRequest(
             request_id=PermissionRequest.new_id(),
             tool_name=context.tool_name,
-            arguments=context.arguments,
+            arguments=deepcopy(context.arguments),
             risk_level=classification.level,
             origin=context.origin,
             agent_id=context.agent_id,

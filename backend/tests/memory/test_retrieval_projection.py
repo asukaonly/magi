@@ -118,6 +118,26 @@ def test_project_historical_recall_keeps_l1_evidence_for_temporal_exact_fact_que
     }
 
 
+@pytest.mark.parametrize("fields", [{}, {"content_type": "text"}, {"source_item_id": "turn"}])
+def test_a_text_original_is_not_its_own_file_attachment(fields: dict) -> None:
+    original = {"event_id": "turn", "content": "Delivery reference X204.", **fields}
+    recall = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[original]),
+        request=RetrievalQuery(query="Delivery reference"),
+    )
+    assert recall.findings[0]["memory_ref"] == "turn"
+    assert recall.asset_refs == []
+
+
+def test_media_path_identifies_a_file_without_a_declared_kind() -> None:
+    original = {"event_id": "sheet", "content": "Order form", "media_path": "form.pdf"}
+    recall = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[original]),
+        request=RetrievalQuery(query="Order form"),
+    )
+    assert [(asset["kind"], asset["event_id"]) for asset in recall.asset_refs] == [("file", "sheet")]
+
+
 def test_project_historical_recall_emits_generic_entity_and_asset_refs() -> None:
     payload = RetrievalPayload(
         l1_events=[

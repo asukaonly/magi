@@ -120,7 +120,7 @@ def _check_onboarding_context(expected: OnboardingPrecondition, active_persona_i
 
 async def _dispatch_api_user_message(request: UserMessageRequest, *, device_id: str | None = None):
     targets = None if request.delivery_targets is None else tuple(request.delivery_targets)
-    if request.reply_feedback_scope is not None:
+    if request.reply_feedback_scope is not None or request.record_selection is not None:
         targets = ()
     metadata, reply_to_message_id = await _prepare_api_dispatch_metadata(request)
     skill_context = metadata.get("skill_invocation")
@@ -195,6 +195,9 @@ async def _prepare_api_dispatch_metadata(
     if request.reply_feedback_scope is not None:
         metadata["reply_feedback_scope"] = request.reply_feedback_scope
     metadata.pop("recall_feedback", None)
+    metadata.pop("record_selection", None)
+    if request.record_selection is not None:
+        metadata["record_selection"] = request.record_selection.model_dump(mode="json")
     metadata.pop("interaction_kind", None)
     metadata.pop("first_context", None)
     metadata.pop("onboarding_precondition", None)

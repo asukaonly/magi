@@ -9,7 +9,8 @@ from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
-from .tool_capabilities import ToolCapabilities
+from .tool_capabilities import PrivateToolCaller, ToolCapabilities
+from .tool_scope import run_allows_tool
 
 
 class ToolExecutionContext(PublicToolExecutionContext):
@@ -30,7 +31,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
 
-    _confirmation: tuple[str, str, str] | None = PrivateAttr(default=None)
+    _confirmation: tuple[str, ...] | None = PrivateAttr(default=None)
     _approved_target: object | None = PrivateAttr(default=None)
 
     @property
@@ -40,6 +41,15 @@ class ToolExecutionContext(PublicToolExecutionContext):
             return self.invocation.principal_id.strip()
         return (self.env_vars.get("user_id") or "").strip()
 
+    def require_private_caller(self, tool_name: str) -> PrivateToolCaller:
+        """Bind owner-only operations to the authenticated invocation and active turn grant."""
+        owner = self.caller_user_id
+        if not owner or not run_allows_tool(self.execution_preset, tool_name, memory=self.allow_memory_lookup):
+            raise ValueError("A private owner conversation is required")
+        if not self.capabilities or not self.capabilities.private_caller:
+            raise ValueError("A live private turn is required")
+        return self.capabilities.private_caller(owner)
+
     @property
     def caller_session_id(self) -> str:
         """Never supplement a sessionless invocation from a different context."""
@@ -47,8 +57,12 @@ class ToolExecutionContext(PublicToolExecutionContext):
             return (self.invocation.session_id or "").strip()
         return (self.env_vars.get("session_id") or "").strip()
 
-    def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, str, str]:
-        return name, self.workspace, json.dumps(arguments, sort_keys=True, allow_nan=False)
+    def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, ...]:
+        return (
+            name, self.workspace, self.caller_user_id, self.caller_session_id,
+            self.env_vars.get("turn_id", ""), self.invocation.invocation_id if self.invocation else "",
+            json.dumps(arguments, sort_keys=True, allow_nan=False),
+        )
 
     def confirm_invocation(
         self, name: str, arguments: dict[str, Any], *, target: object | None = None,

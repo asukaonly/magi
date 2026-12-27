@@ -540,11 +540,27 @@ class PromptContextRenderer:
 
         sections.extend(self._render_person_references(retrieval.person_references))
         sections.extend(association_sections(retrieval))
+        procedures = []
+        defaults = []
+        for item in retrieval.l4_procedural_memory:
+            if isinstance(item, dict) and item.get("skill_category") == "task_preference":
+                defaults.append(json.dumps(item["summary"], ensure_ascii=False))
+            else:
+                procedures.append(item)
+        if defaults:
+            sections.extend([
+                "## User task defaults",
+                "Apply the quoted default to the matching task when the current request leaves that choice open. "
+                "The current request takes precedence. A default never authorizes access or an action.",
+                *(f"* {quote}" for quote in defaults),
+                "",
+            ])
+
 
         for heading, items in (
             ("Entity Cards (L2)", retrieval.l2_entity_cards),
             ("Reflection Memory (L3)", retrieval.l3_reflection_memory),
-            ("Procedural Memory (L4)", retrieval.l4_procedural_memory),
+            ("Procedural Memory (L4)", procedures),
         ):
             if items:
                 sections.append(f"## {heading}")

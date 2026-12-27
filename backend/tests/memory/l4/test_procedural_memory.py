@@ -6,7 +6,6 @@ import pytest
 
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.event_contracts import normalize_runtime_event
-from magi.memory.l4.learning.strategy import ExtractedStrategy
 
 
 def _tool_event(*, event_id: str, success: bool, timestamp: float, error: str | None = None):
@@ -189,7 +188,7 @@ async def test_l4_opens_and_recovers_circuit_breaker(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_l4_long_prompt_indexes_skill_chunks(tmp_path):
+async def test_l4_long_name_indexes_skill_chunks(tmp_path):
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
     embedding_service = _BatchTrackingEmbeddingService()
@@ -202,7 +201,7 @@ async def test_l4_long_prompt_indexes_skill_chunks(tmp_path):
     store._vector_index = recording_index  # type: ignore[assignment]
     await store.initialize()
 
-    long_prompt = (
+    long_name = (
         "browser workflow recovery guidance " * 24
         + "browser workflow fallback plan " * 24
         + "browser workflow validation checklist " * 24
@@ -212,21 +211,18 @@ async def test_l4_long_prompt_indexes_skill_chunks(tmp_path):
         skill_id = await store.record_memory_event(
             _task_event(
                 event_id="evt-long",
-                task_id="browser-workflow",
+                task_id=long_name.strip(),
                 success=True,
                 timestamp=1710000000.0,
                 content="Recorded trace",
             )
         )
-        await store._persist_strategy(
-            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=long_prompt, confidence=0.8),
-        )
-        skill = await store.get_skill(skill_name="browser-workflow", skill_category="workflow")
+        skill = await store.get_skill(skill_name=long_name.strip(), skill_category="workflow")
     finally:
         await store.shutdown()
 
     assert skill_id is not None
-    assert len(recording_index.upsert_many_calls) == 2
+    assert len(recording_index.upsert_many_calls) == 1
     assert skill is not None
     assert skill["embedding_chunk_count"] > 1
     with sqlite3.connect(tmp_path / "l4.db") as db:
@@ -254,7 +250,7 @@ async def test_l4_semantic_query_folds_chunk_hits_to_parent_skill(tmp_path):
     )
     await store.initialize()
 
-    long_prompt = (
+    long_name = (
         "browser workflow recovery guidance " * 18 + "workflow recovery browser checklist " * 18
     )
 
@@ -262,14 +258,11 @@ async def test_l4_semantic_query_folds_chunk_hits_to_parent_skill(tmp_path):
         skill_id = await store.record_memory_event(
             _task_event(
                 event_id="evt-query",
-                task_id="browser-workflow",
+                task_id=long_name.strip(),
                 success=True,
                 timestamp=1710000000.0,
                 content="Recorded trace",
             )
-        )
-        await store._persist_strategy(
-            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=long_prompt, confidence=0.8),
         )
         assert skill_id is not None
 
@@ -384,7 +377,7 @@ async def test_l4_rebuild_keeps_old_identity_when_parent_changes_before_publish(
                 db.execute(
                     """
                     UPDATE procedural_skills
-                    SET optimized_prompt = ?
+                    SET skill_name = ?
                     WHERE skill_id = ?
                     """,
                     (
@@ -506,32 +499,3 @@ async def test_inactive_skill_relearns_but_replay_and_forgetting_do_not_revive(t
     await store.forget_source_events([first.event_id])
     assert await store.record_memory_event(first) is None
     assert await store.count_skills() == 0
-
-
-@pytest.mark.asyncio
-async def test_strategy_publication_consumes_only_sample_and_updates_search(tmp_path):
-    from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-    from magi.memory.l4.strategy_operations import persist_strategy, stratified_traces
-    store = L4ProceduralMemoryStore(db_path=str(tmp_path / "l4.db"), vector_enabled=False)
-    skill_id = await store.record_memory_event(_tool_event(event_id="trace:sample", success=True, timestamp=1710000000))
-    sampled = await stratified_traces(db_path=store.db_path, skill_id=skill_id)
-    snapshot = await store._skill_embedding_snapshot(skill_id=skill_id, display_skill_name="browser.open")
-    await store.record_memory_event(_tool_event(event_id="trace:later", success=True, timestamp=1710000001))
-    strategy = ExtractedStrategy(recommended_approach="quartzrecovery", confidence=0.8)
-    assert await persist_strategy(
-        permitted=lambda: True, db_path=store.db_path, skill_id=skill_id, strategy=strategy, expected_revision=0,
-        covered_trace_ids=[trace["trace_id"] for trace in sampled],
-    )
-    with sqlite3.connect(store.db_path) as db:
-        assert db.execute("SELECT pending_trace_count, strategy_revision FROM procedural_skills").fetchone() == (1, 1)
-        assert db.execute("SELECT event_id FROM l4_execution_traces WHERE strategy_processed_at IS NULL").fetchall() == [("trace:later",)]
-    assert (await store.query_strategies(query="quartzrecovery", limit=5))[0]["skill_id"] == skill_id
-    assert not await store._skill_embedding_snapshot_is_current(snapshot)
-    assert not await persist_strategy(
-        permitted=lambda: True, db_path=store.db_path, skill_id=skill_id,
-        strategy=ExtractedStrategy(recommended_approach="stale overwrite", confidence=0.9),
-        expected_revision=0, covered_trace_ids=[trace["trace_id"] for trace in sampled],
-    )
-    skill = await store.get_skill(skill_name="browser.open", skill_category="tool")
-    assert "quartzrecovery" in skill["optimized_prompt"]
-    assert skill["pending_trace_count"] == 1

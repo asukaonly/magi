@@ -11,6 +11,7 @@ from ...personal_tasks.models import (
     TaskMutation,
     TaskNotFoundError,
 )
+from ...personal_tasks.review import PersonalReview, read_personal_review
 from ...personal_tasks.service import PersonalTaskService, get_personal_task_service
 from ..data_epoch import check_expected_data_epoch
 from .attention_watches import attention_watches_router
@@ -45,6 +46,14 @@ async def list_personal_tasks(
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@personal_tasks_router.get("/review/summary", response_model=PersonalReview)
+async def personal_review() -> PersonalReview:
+    try:
+        return await read_personal_review(str(CANONICAL_LOCAL_USER))
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from exc
 

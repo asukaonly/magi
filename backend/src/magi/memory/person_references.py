@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from typing import Any, TypedDict
 
 from ..events.events import EventTypes
 from .archives.models import ArchivedL1Evidence
-from .context_scope.identity import alias_is_mentioned
+from .context_scope.identity import alias_is_mentioned, alias_occurrences, normalize_alias
 from .evidence import EvidenceClass, L1RetrievalScope
 from .hybrid_retrieval.models import RetrievalQuery
 from .l2.pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
@@ -18,6 +19,7 @@ from .privacy_filter import (
     resolve_privacy_filter_settings,
 )
 from .recall_events import govern_recall_events, recall_event_filter
+from .use_context import current_use
 
 logger = logging.getLogger(__name__)
 _SCOPE = L1RetrievalScope.FACT_AUTHORITATIVE.label
@@ -40,6 +42,38 @@ class PersonCandidate(TypedDict):
 class PersonReference(TypedDict):
     surface: str
     candidates: list[PersonCandidate]
+
+
+def has_unqualified_homonym(text: str, groups: list[PersonReference]) -> bool:
+    """Every use of a shared name needs a unique, more specific published name."""
+    folded = normalize_alias(text)
+    for group in groups:
+        candidates = group["candidates"]
+        if len(candidates) < 2:
+            continue
+        surface = normalize_alias(group["surface"])
+        specific = [
+            (begin, end, item["entity_id"])
+            for item in candidates
+            if len(name := normalize_alias(item["canonical_name"])) > len(surface)
+            for begin, end in alias_occurrences(folded, name)
+        ]
+        for left, right in alias_occurrences(folded, surface):
+            matches = {key for start, stop, key in specific if start <= left and right <= stop}
+            if len(matches) != 1:
+                return True
+    return False
+
+
+async def ambiguous_person_fact(memory: Any, request: RetrievalQuery, mode: str | None) -> bool:
+    """Check scoped introductions before a verifier can narrow a single fact to one hit."""
+    if (not current_use() or not request.user_id or not request.for_finding_projection
+            or request.include_conversation or request.read_event_id
+            or mode not in {"exact_fact", "current_state"}):
+        return False
+    text = request.exclude_user_text or request.query
+    references = await resolve_person_references(memory, replace(request, query=text))
+    return has_unqualified_homonym(text, references)
 
 
 def _introduction_excerpt(content: str, surface: str, name: str, *, cloud: bool) -> str:
@@ -88,7 +122,7 @@ async def _visible_introductions(
             if result.partial:
                 raise RuntimeError("Person reference archive lookup incomplete")
             rows.extend(item.event for item in result.items if isinstance(item, ArchivedL1Evidence))
-    allowed = await govern_recall_events(memory, rows, request, time_range={}, historical=False)
+    allowed = await govern_recall_events(memory, rows, request, time_range=request.time_range, historical=False)
     return {
         event["event_id"]: str(event.get("content") or "")
         for event in allowed
@@ -97,10 +131,14 @@ async def _visible_introductions(
     }
 
 
-async def resolve_person_references(
-    memory: Any, *, user_id: str, text: str
-) -> list[PersonReference]:
+async def resolve_person_references(memory: Any, request: RetrievalQuery) -> list[PersonReference]:
     """Return all supported referents of a name, or abstain on an incomplete read."""
+    user_id, text = request.user_id, request.query
+    if request.source_filters and "chat" not in request.source_filters:
+        return []
+    use = current_use()
+    if use and (not use.permits_private(user_id) or (use.records and not use.records.selection.include_chat)):
+        return []
     catalog = getattr(memory, "l2_entity_catalog", None)
     if not user_id or not text.strip() or catalog is None or getattr(memory, "l1", None) is None:
         return []
@@ -115,10 +153,8 @@ async def resolve_person_references(
             ]
             if not sources:
                 return []
-            local = is_active_chat_llm_local()
-            request = RetrievalQuery(
-                query=text, user_id=user_id, source_filters=["chat"], is_local_llm=local
-            )
+            local = is_active_chat_llm_local() and request.is_local_llm is not False
+            request = replace(request, source_filters=["chat"], is_local_llm=local)
             originals = await _visible_introductions(
                 memory, list(dict.fromkeys(r["event_id"] for r in sources)), request
             )

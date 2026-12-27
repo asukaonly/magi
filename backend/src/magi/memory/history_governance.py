@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import json
 from typing import TYPE_CHECKING, Any
 
+import aiosqlite
+
 from ..core.sqlite import sqlite_connection_async
 from .l2.corrections.repository import get_subject_revision_generation
 from .retained_governance import history_references, source_forget_ranges, withdrawn_source_references
@@ -46,19 +48,24 @@ async def needs_withdrawal_checks(memory: Any, start: float, end: float) -> bool
 async def governance_revision(memory: Any) -> tuple[Any, ...]:
     """Fence continuations against clears, source withdrawals and correction changes."""
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
-        (state,) = await db.execute_fetchall(
-            """SELECT generation,
-                (SELECT COUNT(*) FROM memory_source_event_tombstones),
-                (SELECT COUNT(*) FROM memory_projection_blocks),
-                (SELECT COUNT(*) FROM memory_time_range_forget_barriers),
-                (SELECT COUNT(*) FROM memory_forget_evidence_events),
-                (SELECT MAX(updated_at) FROM memory_forget_operations),
-                (SELECT COUNT(*) FROM memory_correction_evidence_events),
-                (SELECT COUNT(*) FROM memory_corrections
-                 WHERE state = 'active' AND transition_cancelled_at IS NULL)
-               FROM memory_clear_state WHERE singleton_id=1"""
-        )
-    return (memory.memory_operation_epoch(), get_subject_revision_generation(), *state)
+        return (memory.memory_operation_epoch(), *await visibility_revision(db))
+
+
+async def visibility_revision(db: aiosqlite.Connection) -> tuple[Any, ...]:
+    """Fence aggregate results that do not carry individual source identities."""
+    (state,) = await db.execute_fetchall(
+        """SELECT generation,
+            (SELECT COUNT(*) FROM memory_source_event_tombstones),
+            (SELECT COUNT(*) FROM memory_projection_blocks),
+            (SELECT COUNT(*) FROM memory_time_range_forget_barriers),
+            (SELECT COUNT(*) FROM memory_forget_evidence_events),
+            (SELECT MAX(updated_at) FROM memory_forget_operations),
+            (SELECT COUNT(*) FROM memory_correction_evidence_events),
+            (SELECT COUNT(*) FROM memory_corrections
+             WHERE state = 'active' AND transition_cancelled_at IS NULL)
+           FROM memory_clear_state WHERE singleton_id=1"""
+    )
+    return (get_subject_revision_generation(), *state)
 
 
 async def governed_history(memory: Any, events: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -3,6 +3,8 @@
 import re
 import sqlite3
 
+from ..l4.source_event_governance import workflow_predicate
+
 VAULT_VECTOR_SPECS = {
     "l1": (("l1_event_chunk_vectors", "chunk_id", "l1_event_vec", True),),
     "memory_shared": (
@@ -68,11 +70,16 @@ def clear_snapshot_embedding_state(
                 last_embedded_at = NULL
             """
         )
-    for table in ("summaries", "procedural_skills"):
-        connection.execute(
-            f"""
-            UPDATE "{table}"
-            SET embedding_status = 'pending', embedding_profile_id = NULL,
-                embedding_chunk_count = 0, last_embedded_at = NULL
-            """
-        )
+    connection.execute(
+        """
+        UPDATE summaries SET embedding_status = 'pending', embedding_profile_id = NULL,
+            embedding_chunk_count = 0, last_embedded_at = NULL
+        """
+    )
+    connection.execute(
+        f"""
+        UPDATE procedural_skills AS skills
+        SET embedding_status = CASE WHEN {workflow_predicate()} THEN 'pending' ELSE 'disabled' END,
+            embedding_profile_id = NULL, embedding_chunk_count = 0, last_embedded_at = NULL
+        """
+    )

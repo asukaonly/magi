@@ -118,8 +118,10 @@ class PromptSelfMemoryMixin:
                     # A failed authorization must not fall back to raw relationship rows.
                     state = PersonaChatState()
 
-        checks = [check for check in (association.before_dispatch if association else None,
-                                      state.before_dispatch, verify_brief) if check is not None]
+        checks = [check for check in (
+            association.before_dispatch if association else None,
+            state.before_dispatch, verify_brief, payload.get("verify_retrieved_context"),
+        ) if check is not None]
 
         if use and use.visibility_scope == OWNER_PRIVATE:
             checks.append(use.recheck)

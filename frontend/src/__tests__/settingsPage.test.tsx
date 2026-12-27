@@ -1962,14 +1962,8 @@ describe('settings page draft saving', () => {
 
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memorySkills' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memorySkills' });
-    const strategyThreshold = await screen.findByLabelText('settings.memory.fields.l4_strategy_extraction_threshold.label');
-    expect(strategyThreshold).toHaveValue(5);
-    expect(strategyThreshold).toHaveAttribute('min', '1');
-    expect(strategyThreshold).toHaveAttribute('max', '50');
-    fireEvent.change(strategyThreshold, { target: { value: '12' } });
-    await user.click(screen.getByRole('switch', { name: 'settings.memory.fields.l4_skill_extraction_enabled.label' }));
-    expect(strategyThreshold).toBeDisabled();
-    expect(strategyThreshold).toHaveValue(12);
+    expect(screen.queryByLabelText('settings.memory.fields.l4_strategy_extraction_threshold.label')).toBeNull();
+    expect(screen.queryByLabelText('settings.memory.fields.l4_skill_extraction_enabled.label')).toBeNull();
     const l4RetentionInput = await screen.findByLabelText('settings.memory.fields.l4_inactive_skill_retention_days.label');
     fireEvent.change(l4RetentionInput, { target: { value: '45' } });
     const l4MinAttemptsInput = await screen.findByLabelText('settings.memory.fields.l4_inactive_skill_min_attempts.label');
@@ -1994,8 +1988,6 @@ describe('settings page draft saving', () => {
               retention_days: 240,
             }),
             l4: expect.objectContaining({
-              skill_extraction_enabled: false,
-              strategy_extraction_threshold: 12,
               inactive_skill_retention_days: 45,
               inactive_skill_min_attempts: 9,
             }),

@@ -786,9 +786,10 @@ async def test_real_session_delete_forgets_chat_memory_and_blocks_replay(
         preference_id = await memory.l4.record_task_preference(
             user_id="u1",
             persona_id="seven",
+            task_scope="coding", dimension="format",
             task_category="coding",
             preference="private preference",
-            evidence_text="private content",
+            accepted_at=1.0,
             confidence=0.9,
             turn_id="turn-1",
         )
@@ -820,7 +821,7 @@ async def test_real_session_delete_forgets_chat_memory_and_blocks_replay(
         assertion = await memory.l2.get_tom_assertion(assertion_id=assertion_id)
         assert assertion is not None and assertion["status"] == "archived"
         assert await memory.l3.get_summary_by_id(summary["summary_id"]) is None
-        assert await memory.l4.get_task_preferences(user_id="u1", task_category="coding") == []
+        assert await memory.l4.get_task_preferences(user_id="u1", persona_id="seven", context_text="coding", task_category="coding") == []
         assert (await memory.l0.get_workbench("session-1"))["attention_items"] == []
 
         chat_conn = sqlite3.connect(chat_db)
@@ -1635,9 +1636,10 @@ async def test_assistant_message_delete_preserves_user_l0_workbench(
     preference_id = await memory.l4.record_task_preference(
         user_id="u1",
         persona_id="seven",
+        task_scope="coding", dimension="format",
         task_category="coding",
         preference="retain user turn preference",
-        evidence_text="retain user root",
+        accepted_at=1.0,
         confidence=0.9,
         turn_id="turn-shared-execution",
     )
@@ -1663,6 +1665,7 @@ async def test_assistant_message_delete_preserves_user_l0_workbench(
         assert len(
             await memory.l4.get_task_preferences(
                 user_id="u1",
+                persona_id="seven", context_text="coding",
                 task_category="coding",
             )
         ) == 1

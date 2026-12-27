@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.memory.answer_support import unsupported_fact
+from magi.memory.answer_support import fact_limit
 from magi.memory.fact_guidance import bind_details, page_guidance, review_question
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -44,7 +44,7 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     assert prompt["query"] == query and request.query == "potter"
     assert "grog" not in str(result.trace)
     findings = _page(events)
-    assert unsupported_fact(query, result.trace, findings, events=events, order=True) is None
+    assert fact_limit(query, result.trace, findings, events=events, order=True) is None
     assert findings[0]["memory_ref"] == "record-1"
     assert result.l1_events[0]["event_id"] == "record-0"
     assert page_guidance(query, result.trace, findings[:1], events=events)["strategy"] == "answer"
@@ -67,12 +67,12 @@ def test_each_detail_must_still_be_visible_after_paging():
     trace = _review(events, _claim("linen"), _claim("3B", 2))
     page = _page(events)
     assert page_guidance(question, trace, page, events=events)["strategy"] == "answer"
-    assert unsupported_fact(question, trace, page, events=events) is None
+    assert fact_limit(question, trace, page, events=events) is None
     for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
         guidance = page_guidance(question, trace, subset, events=events)
         assert guidance["strategy"] == "qualify"
         assert len(guidance["facts"]) == 1 and guidance["missing"] == ["other_requested_detail"]
-        assert unsupported_fact(question, trace, subset, events=events)
+        assert fact_limit(question, trace, subset, events=events)
     for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
         trace = _review(events, _claim("linen"), invalid)
         assert page_guidance(question, trace, page, events=events)["strategy"] == "qualify"
@@ -149,3 +149,42 @@ def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
     trace = _review(events, _claim("green"), _claim("gold"))
     guidance = page_guidance("What colors were the swatches?", trace, _page(events), events=events)
     assert len(guidance["facts"]) == 1 and "value" not in guidance["facts"][0]
+
+
+@pytest.mark.parametrize(("question", "text", "selected"), [
+    ("我那次宠物美容预约花了多少钱？", "日程里有一项宠物美容预约，地点为云杉小屋。", "云杉小屋"),
+    ("How much did I pay?", "I was assigned seat 53.", "53"),
+    ("What was the invoice amount?", "Invoice 48 was for $95.", "48"),
+    ("维修单价是多少？", "维修单价是98元，工单号是8612。", "8612"),
+    ("What date was confirmed?", "The confirmation for May 2 named Hill Lane.", "Hill Lane"),
+    ("我的订单编号是什么？", "我的订单编号是A42，B81已失效。", "B81"),
+    ("What was the parcel code?", "The parcel code is AA-1234.", "1234"),
+    ("What was the contact email address?", "The contact is Elin at the office.", "Elin"),
+    ("小周的邮箱地址是什么？", "小周的邮箱地址是 north@example.test。", "example.test"),
+])
+def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected):
+    events = _events(text)
+    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance["strategy"] in {"qualify", "abstain"}
+    assert all(fact["support"] != "direct" and "value" not in fact for fact in guidance["facts"])
+
+
+@pytest.mark.parametrize(("question", "text", "selected"), [
+    ("我那次宠物美容预约花了多少钱？", "宠物美容预约花了168元。", "168元"),
+    ("How much did I pay?", "I paid $85.50.", "$85.50"),
+    ("What was the invoice amount?", "The invoice amount was USD 1,250.", "USD 1,250"),
+    ("What was the contact email address?", "Contact email address: north-2@example.test.", "north-2@example.test"),
+    ("What date was confirmed?", "It was confirmed on May 2.", "May 2"),
+    ("我的订单编号是什么？", "我的订单编号是A42。", "A42"),
+    ("What was the parcel code?", "The parcel code is AA-1234.", "AA-1234"),
+])
+def test_a_checked_value_keeps_its_units_and_identifier(question, text, selected):
+    events = _events(text)
+    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance["strategy"] == "answer"
+    assert guidance["facts"][0]["value"] == selected
+
+
+def test_a_literal_must_identify_one_occurrence_inside_the_selected_sentence():
+    events = _events("Lane 30 was closed for 30 minutes.")
+    assert _review(events, _claim("30"))["fact_verification"] == {"details": [], "complete": False}

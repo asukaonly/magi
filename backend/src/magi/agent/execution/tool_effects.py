@@ -64,6 +64,9 @@ class ToolEffectIntent:
     replay_policy: ToolEffectReplayPolicy
     arguments_digest: str
     idempotency_key_digest: str | None = None
+    # Most commands may legitimately recur after a repair. A delivery is
+    # complete once within its task even if the caller invents another ID.
+    single_delivery: bool = False
 
 
 @dataclass(frozen=True, slots=True)

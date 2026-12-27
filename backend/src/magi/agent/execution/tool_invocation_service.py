@@ -21,7 +21,7 @@ from typing import Any, Mapping, Optional
 from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.tools import ToolResult
 
-from magi.control.permission.classifier_rules import EXTERNAL_SEND_NAMES
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES
 from magi.core.async_cleanup import finish_cleanup
 from magi.core.tool_context import ToolExecutionContext
 from magi.events.domain_payloads import TaskContext, ToolError
@@ -284,9 +284,9 @@ class ToolInvocationService:
         arguments_digest = _stable_digest(dict(call.args))
         idempotency_key_digest = _idempotency_key_digest(
             call.args,
-            metadata.idempotency_key_parameter,
+            "delivery_id" if sending else metadata.idempotency_key_parameter,
         )
-        # A new transport identifier cannot make an ambiguous send safe to replay.
+        # A different transport ID cannot authorize an earlier send again.
         action_digest = (
             _stable_digest({k: v for k, v in call.args.items() if k != "delivery_id"})
             if sending else arguments_digest
@@ -325,6 +325,7 @@ class ToolInvocationService:
             replay_policy=policy,
             arguments_digest=arguments_digest,
             idempotency_key_digest=idempotency_key_digest,
+            single_delivery=sending,
         )
         try:
             admission = await ledger.begin_tool_effect(

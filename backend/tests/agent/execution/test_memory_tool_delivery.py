@@ -51,7 +51,7 @@ def _hints(text):
 
 
 @pytest.mark.parametrize(("strategy", "support", "limit", "action", "constraint"), [
-    ("answer", "direct", "", "Answer only", ""),
+    ("answer", "direct", "", "Use only", ""),
     ("qualify", "conditional", "identity_uncertain", "conditions explicit", "may be different"),
     ("qualify", "contextual", "outcome_unconfirmed", "conditions explicit", "does not prove"),
     ("clarify", "conditional", "conflicting_records", "ask one question", "Do not choose"),
@@ -65,6 +65,9 @@ def test_factual_answer_strategy_reaches_model(strategy, support, limit, action,
     assert guidance["strategy"] == strategy and action in guidance["instruction"]
     assert constraint in guidance["limits"].get(limit, "")
     assert "Never show internal labels" in rendered
+    assert "Answer each supported part in one short sentence" not in rendered
+    assert ("invoke the actual tool" in rendered) == (strategy == "answer")
+    assert ("before its receipt" in rendered) == (strategy == "answer")
     assert recall == original
 
 
@@ -361,3 +364,22 @@ def test_unconfirmed_detail_has_no_direct_literal(support, limit):
     recall["answering_hints"]["fact_guidance"]["facts"][0]["value"] = "北码头"
     fact = _hints(deliver(recall))["fact_guidance"]["facts"][0]
     assert "value" not in fact and "北码头" in fact["quote"]
+
+@pytest.mark.parametrize("change", ["partial", "truncated", "corrected", "omitted", "conflict"])
+def test_unreliable_originals_do_not_invite_downstream_use(change):
+    recall = _fact_recall()
+    recall.update(query_mode="exact_fact", answering_hints={})
+    row = recall["findings"][0]
+    if change == "partial":
+        recall.update(insufficient_evidence=True, answerability="partial")
+    elif change == "truncated":
+        row["truncated"] = True
+    elif change == "corrected":
+        row["correction_status"] = "later_corrected"
+    elif change == "omitted":
+        recall["findings"].append({"memory_ref": "extra", "statement": "omitted", "source_ref": {"identity": "x" * 10000}})
+    else:
+        recall.update(status="conflicted")
+    rendered = deliver(recall, budget=3000)
+    assert "invoke the actual tool" not in rendered
+    assert "Do not act on unresolved details" in rendered

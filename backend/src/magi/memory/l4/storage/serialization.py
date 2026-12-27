@@ -4,10 +4,8 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping, Optional
 
-from pydantic import ValidationError
 
 from ...event_contracts import MemoryEvent
-from ..learning.strategy import ExtractedStrategy
 from .schema import EMBEDDING_STATUS_DISABLED
 
 
@@ -20,39 +18,6 @@ def truncate_value(value: Any, max_chars: int) -> Optional[str]:
     if len(text) <= max_chars:
         return text
     return text[:max_chars - 3] + "..."
-
-
-def extract_strategy_hint(optimized_prompt: str | None) -> str | None:
-    if not optimized_prompt:
-        return None
-    try:
-        strategy: ExtractedStrategy = ExtractedStrategy.model_validate_json(optimized_prompt)
-    except ValidationError:
-        return None
-    if "extracted_from_traces" not in strategy.model_fields_set:
-        return None
-    if strategy.recommended_approach:
-        return strategy.recommended_approach
-    return strategy.best_use_cases[0] if strategy.best_use_cases else None
-
-
-def compute_context_fit(
-    context_affinity_json: str | None,
-    task_context: str | None,
-) -> float | None:
-    if not task_context or not context_affinity_json:
-        return None
-    try:
-        affinity = json.loads(context_affinity_json)
-        if not isinstance(affinity, dict) or not affinity:
-            return None
-    except (json.JSONDecodeError, TypeError):
-        return None
-    task_lower = task_context.lower().strip()
-    for key, score in affinity.items():
-        if task_lower in str(key).lower() or str(key).lower() in task_lower:
-            return float(score)
-    return None
 
 
 def rolling_average(current_value: Any, current_count: int, next_value: float) -> float:
@@ -81,10 +46,6 @@ def row_to_skill_dict(row: Mapping[str, Any]) -> dict[str, Any]:
         "circuit_breaker_opened_at": float(row["circuit_breaker_opened_at"]) if row["circuit_breaker_opened_at"] else None,
         "circuit_breaker_failure_count": int(row["circuit_breaker_failure_count"]),
         "circuit_breaker_success_count": int(row["circuit_breaker_success_count"]),
-        "optimized_prompt": row["optimized_prompt"],
-        "optimized_params": json.loads(row["optimized_params"] or "{}"),
-        "optimization_score": float(row["optimization_score"]) if row["optimization_score"] is not None else None,
-        "context_affinity": json.loads(row["context_affinity"] or "{}"),
         "source_event_ids": json.loads(row["source_event_ids"] or "[]"),
         "last_used_at": float(row["last_used_at"]) if row["last_used_at"] else None,
         "last_success_at": float(row["last_success_at"]) if row["last_success_at"] else None,
@@ -95,7 +56,6 @@ def row_to_skill_dict(row: Mapping[str, Any]) -> dict[str, Any]:
         "last_embedded_at": float(row["last_embedded_at"]) if row["last_embedded_at"] else None,
         "created_at": float(row["created_at"]),
         "updated_at": float(row["updated_at"]),
-        "pending_trace_count": int(row["pending_trace_count"]) if row["pending_trace_count"] is not None else 0,
     }
 
 

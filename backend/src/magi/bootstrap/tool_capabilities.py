@@ -9,9 +9,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi.core.tool_capabilities import AskOutcome, ToolCapabilities
+from magi.core.tool_capabilities import AskOutcome, PrivateToolCaller, ToolCapabilities
 
 _capabilities: ToolCapabilities | None = None
+
+
+def _private_caller(owner: str) -> PrivateToolCaller:
+    from magi.memory.use_context import current_use
+
+    use = current_use()
+    if not use or use.purpose != "chat" or not use.permits_private(owner):
+        raise ValueError("A live private owner conversation is required")
+    use.evidence.protect_private_read()
+    return PrivateToolCaller(
+        user_id=owner,
+        may_read_watch_evidence=not use.chat_only and use.records is None,
+        offered_sources=use.offered_sources,
+        protect=use.evidence.protect_private_read,
+    )
 
 
 class _HostTracePort:
@@ -203,7 +218,7 @@ class _HostMemoryQueryPort:
 
         parent = current_use()
         async with model_lookup(parent.owner_id if parent else None) as use:
-            if not use.allows_external:
+            if not use.allows_external or use.records:
                 return {}
             return await get_canonical_names(self._get_service().memory_db_path, entity_ids)
 
@@ -225,17 +240,17 @@ class _HostMemoryQueryPort:
         from magi.memory.hybrid_retrieval.models import ConversationTurn
         return ConversationTurn(**kwargs)
 
-    async def get_tool_advisory(self, *, tool_names, task_context):
+    async def get_tool_advisory(self, *, tool_names: list[str]) -> list[dict[str, Any]]:
         """Read advisory data while keeping memory persistence host-owned."""
         try:
             from magi.memory.provider import get_unified_memory
             unified_memory = get_unified_memory()
         except Exception:
             return []
-        store = getattr(unified_memory, "l4", None)
+        store = unified_memory.l4
         if store is None:
             return []
-        return await store.get_tool_advisory(tool_names=tool_names, task_context=task_context)
+        return await store.get_tool_advisory(tool_names=tool_names)
 
 
 class _HostChatPort:
@@ -401,6 +416,7 @@ def build_tool_capabilities() -> ToolCapabilities:
             delegation_artifacts=_HostDelegationArtifactPort(),
             background=_HostBackgroundPort(),
             memory_query=_HostMemoryQueryPort(),
+            private_caller=_private_caller,
             personal_retrieval=_HostPersonalRetrievalPort(),
             chat=_HostChatPort(),
             image_gen=_HostImageGenPort(),

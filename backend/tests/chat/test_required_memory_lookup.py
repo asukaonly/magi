@@ -277,7 +277,7 @@ async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime)
     ({"findings": [], "status": "not_found", "insufficient_evidence": True}, "没找到足够"),
     ({"status": "conflicted"}, "多条"),
     ({"answerability": "partial", "insufficient_evidence": True}, "不能确认"),
-    ({"coverage": {"reason": "unconfirmed_fact_subject"}}, "没找到足够"),
+    ({"fact_limit": "unconfirmed_fact_subject"}, "没找到足够"),
     ({"coverage": {"reason": "memory_changed"}}, "结果已作废"),
     ({"coverage": {"archive_coverage": {"status": "failed", "next_cursor": "secret-cursor"}},
       "answerability": "partial", "insufficient_evidence": True}, "找记忆"),
@@ -299,6 +299,14 @@ async def test_runtime_error_stops_without_exposing_error_or_guessing(runtime):
     assert "失败" in result.content and "private" not in str(result.to_dict())
     assert not result.message_payload
     runtime[1].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_identity_stops_before_an_action_with_a_clear_question(runtime):
+    runtime[1].return_value = recall(findings=[], coverage={"reason": "ambiguous_person_reference"})
+    result = await run(runtime)
+    assert result.status == "blocked" and result.failure_reason == "lookup_ambiguous_person"
+    assert "哪位" in result.content and not result.message_payload
 
 
 @pytest.mark.asyncio
@@ -728,3 +736,133 @@ def test_host_lookup_requires_an_exact_turn_binding(field, question):
     setattr(context, field, "different")
     decision = ChatTurnAdmissionService().resolve(context)
     assert decision.required_memory_query is None and not decision.verify_personal_fact
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "只查聊天记录，把上周的会议内容整理成周报",
+    "请仅从我们的对话中找我上次提到的衣服",
+    "我上次说选哪个？这次只看我们之前的聊天。",
+    "Use only our chat history to draft a reply.",
+    "Can you check our conversations only, then write a summary?",
+])
+@pytest.mark.parametrize("policy", ["query_only", "chat_association"])
+async def test_owner_can_narrow_both_chat_and_later_tool_calls_to_conversation(monkeypatch, question, policy):
+    from magi.config import get_config
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.memory.use_context import bind_use, model_lookup
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", policy)
+    context, _ = admit(question)
+    context.active_run = context.active_persona_id = None
+    use = await turn_memory_use(context, None)
+    assert use.permits_private("owner") and not use.allows_external
+    with bind_use(use):
+        async with model_lookup("owner") as lookup:
+            assert not lookup.allows_external and lookup.chat_only
+            assert lookup.allows_event({"user_id": "owner", "source": "chat"})
+            assert not lookup.allows_event({"user_id": "owner", "source": "mail"})
+            assert not lookup.allows_event({"user_id": "owner", "source": "chat",
+                                            "metadata_json": {"source_connection_id": "import"}})
+    context, _ = admit("聊聊我的相册")
+    context.active_run = context.active_persona_id = None
+    assert (await turn_memory_use(context, None)).allows_external == (policy == "chat_association")
+
+@pytest.mark.asyncio
+async def test_owner_selection_drives_one_composite_read_and_is_revocable_between_dispatches():
+    from dataclasses import replace
+
+    from magi.core.record_selection import RecordSelection, RecordSource
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.memory.use_context import bind_use, model_lookup
+
+    source = RecordSource(connection_id="A", source_name="mail", connection_revision=1)
+    selection = RecordSelection(include_chat=False, sources=(source,), start=100, end=200)
+    context, decision = admit("把上周的决定整理成一份周报。", record_selection=selection)
+    assert decision.verify_personal_fact and not decision.required_memory_query
+    context.active_run = context.active_persona_id = None
+    active = {source: "inbox"}
+    use = await turn_memory_use(context, None, resolve_source=active.get)
+    assert not use.allows_external and use.explicit_lookup
+    assert use.cache_partition != replace(use, records=None).cache_partition
+    event = {"source": "mail", "user_id": "owner", "timestamp": 100,
+             "metadata": {"source_connection_id": "A", "source_id": "inbox"}}
+    with bind_use(use):
+        with pytest.raises(PermissionError):
+            with bind_use(replace(use, records=None)):
+                pytest.fail("Nested scope was widened")
+        async with model_lookup("owner") as read:
+            assert read.allows_event(event)
+            assert read.allows_event({**event, "timestamp": 199.999})
+            for fields in [
+                {"timestamp": 200}, {"timestamp": 99}, {"timestamp": None}, {"user_id": "another"},
+                {"metadata": {"source_connection_id": "B", "source_id": "inbox"}},
+                {"metadata": {"source_connection_id": "A", "source_id": "photos"}},
+                {"source": "chat", "metadata": {}},
+            ]:
+                assert not read.allows_event({**event, **fields})
+        active.clear()
+        with pytest.raises(RuntimeError, match="authorization changed"):
+            await use.recheck()
+    assert admit("按记录补充这张表", record_selection=selection, attachments=[{"id": "table"}])[1].verify_personal_fact
+    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].allow_memory_lookup
+    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].verify_personal_fact
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("instruction", "allowed"), [
+    ("把预约号传给标签预览，无法确定则不要调用，告诉我原因。", True),
+    ("先看所选资料，不能确认就别调用。", True),
+    ("先看所选资料，无法确定则不要调用工具。", False),
+    ("查不到就不要调用记忆。", False),
+    ("不要调用。", False),
+    ("不确定就别查。", False),
+    ("别读取记录。如无法确定则不要调用。", False),
+    ("不要调用 memory_query，直接起草。", False),
+    ("Do not call memory_query. Just draft a label.", False),
+    ("只看这句话，直接起草。", False),
+])
+async def test_selected_lookup_respects_explicit_refusal_before_resolving_sources(instruction, allowed):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.core.record_selection import RecordSelection, RecordSource
+
+    source = RecordSource(source_name="notes", connection_id="private", connection_revision=1)
+    selection = RecordSelection(include_chat=False, sources=(source,))
+    context, decision = admit(instruction, record_selection=selection)
+    context.active_run = context.active_persona_id = None
+    touched = []
+    use = await turn_memory_use(context, None, resolve_source=lambda value: touched.append(value) or "id")
+    assert bool(touched) is allowed
+    assert decision.allow_memory_lookup is allowed
+    assert decision.verify_personal_fact is allowed
+    assert use.explicit_lookup is allowed
+    if not allowed:
+        assert not use.permits_private("owner")
+    else:
+        assert not admit(instruction)[1].allow_memory_lookup
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "请根据我上次说的票号，帮我做一个预览。没找到就停下来。",
+    "按我之前告诉你的尺寸，写一份采购草稿。",
+    "Based on what I told you last time, draft a label.",
+    "Use the size I gave you earlier to prepare a preview.",
+])
+async def test_requested_prior_user_statement_is_read_without_elevating_scope(text):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+
+    context, decision = admit(text)
+    context.active_run = context.active_persona_id = None
+    use = await turn_memory_use(context, None)
+    assert decision.verify_personal_fact and decision.required_memory_query is None
+    assert use.chat_only and not use.explicit_lookup
+    assert not admit(text, reply_to_message_id="another")[1].verify_personal_fact
+
+
+@pytest.mark.parametrize("text", [
+    "据说我上次说的那句话很有趣", "按照我说的做一张表", "翻译：根据我上次说的资料做预览",
+    "请根据我上次说的内容起草，别查我的记录。", "请根据我上次说的密码生成报告",
+    "Imagine using what I told you last time.", "Use the password I gave you earlier.",
+    "Based on what I told you last time, do not read my history.",
+])
+def test_ordinary_hypothetical_or_restricted_task_does_not_oblige_read(text):
+    assert not admit(text)[1].verify_personal_fact

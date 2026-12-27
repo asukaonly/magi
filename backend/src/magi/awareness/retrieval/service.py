@@ -5,6 +5,7 @@ import asyncio
 import math
 import re
 import time
+from functools import partial
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import Any
@@ -13,8 +14,10 @@ from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
+from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from ...memory.fact_guidance import page_guidance, review_question
-from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
+from ...memory.answer_support import FactLimit, fact_limit
+from ...memory.source_read_governance import EvidenceRead
 from ...memory.use_context import current_use
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -28,6 +31,7 @@ from ...memory.retrieval_projection import named_subject_unconfirmed, project_hi
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
+    retrieval_access,
     annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
     rank_latest_observations, limit_structured_claims, structured_reads,
 )
@@ -64,6 +68,8 @@ class PersonalRetrievalService:
             return []
         candidates = []
         for candidate in self.registry.list_queryable_sources(domain=scope.domain or None):
+            if use and use.records and (candidate.connection_id, candidate.source.source_id) not in use.records.targets:
+                continue
             spec = self.registry.get_spec(candidate.source_id)
             connection = self.get_connection(candidate.connection_id)
             if connection is None:
@@ -191,13 +197,17 @@ class PersonalRetrievalService:
                 raise PermissionError("No private memory grant for this recipient")
             await use.recheck()
         native_only = bool(use and not use.allows_external)
+        records = use.records if use else None
+        if records:
+            if retrieval_policy == "verify_source":
+                raise PermissionError("This turn is restricted to saved records")
+            retrieval_policy = "memory_only"
         if native_only:
             if retrieval_policy == "verify_source" or any(explicit.model_dump().values()):
                 raise PermissionError("External records require an explicit owner request")
             retrieval_policy = "memory_only"
         boundary = await self.governance.capture()
         await check_cancellation(cancellation)
-        selected = self.candidates(explicit)
         # A fixed bounded candidate set keeps page boundaries independent of page size.
         # Share one absolute deadline across fallback passes. Keep time for
         # correction checks, final ranking and packing already retrieved evidence.
@@ -208,16 +218,25 @@ class PersonalRetrievalService:
         )
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
-            source_boundary = self._retained_scope(explicit, selected)
+            source_boundary = self._retained_scope(explicit, self.candidates(explicit))
+        if records and use:
+            narrower = source_boundary
+            source_boundary = RetainedSourceScope(
+                ("turn", use.cache_partition, *(narrower.key if narrower else ())),
+                lambda event: use.allows_event(event) and (narrower is None or narrower.allows(event)),
+            )
         # Queryable providers are a subset of the retained sources. Preserve
         # caller filters and check each original under the bound scope.
         with (
             bind_retained_scope(source_boundary), timing_scope() as durations,
             capture_structured_dependencies() as dependencies,
         ):
-            payload = await self._read_local(
-                local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
-            )
+            if records and native_only and not records.selection.include_chat:
+                payload = RetrievalPayload(trace={"outside_record_selection": True})
+            else:
+                payload = await self._read_local(
+                    local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
+                )
             if payload is None:
                 return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
             if payload.trace.get("local_retrieval_incomplete"):
@@ -225,18 +244,19 @@ class PersonalRetrievalService:
         if use:
             await use.recheck()
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
-        scope = SourceScope(
+        scope = explicit if records or native_only else SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),
             provider=explicit.provider or shape.provider_hint,
             account=explicit.account or shape.account_hint,
             object_id=explicit.object_id, thread_id=explicit.thread_id,
         )
-        selected = self.candidates(scope)
+        selected = [] if native_only or records else self.candidates(scope)
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
-        if restricted:
+        if restricted and not records:
             authority = scope.model_copy(update={"domain": explicit.domain})
             source_boundary = self._retained_scope(authority, self.candidates(authority))
+        if source_boundary:
             structured = payload.structured_results
             payload = await source_boundary.restrict_verified(
                 payload, memory=self.memory, request=local_request,
@@ -245,7 +265,7 @@ class PersonalRetrievalService:
                 payload.structured_results = structured
         if not payload.structured_results:
             dependencies.clear()
-        names = {} if native_only else await self._canonical_names(payload)
+        names = {} if native_only or records else await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
@@ -307,7 +327,12 @@ class PersonalRetrievalService:
                     and not event_metadata(event).get("source_connection_id")
                 )
             local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
-        needs_source = bool(scope.object_id or scope.thread_id) or retrieval_policy == "verify_source" or current or (exhaustive and not local_exhaustive) or not local_answer
+        # A missing semantic review is not a reason to contact an external provider.
+        pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
+        needs_source = not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE) and (
+            bool(scope.object_id or scope.thread_id) or current or (exhaustive and not local_exhaustive)
+            or (not local_answer and (not pending_review or bool(scope.domain) or restricted))
+        )
         live: list[dict[str, Any]] = []
         if needs_source and retrieval_policy != "memory_only" and not request.read_event_id:
             if not selected:
@@ -323,7 +348,8 @@ class PersonalRetrievalService:
                         # Cached source completeness alone cannot make a Top-K memory result exhaustive.
                         if (retrieval_policy != "verify_source" and local_answer and local_exhaustive and cached["satisfied"]
                                 and recall["coverage"].get("kind") == "exhaustive"):
-                            return [], {**cached, "origin": "accepted_sync", "connection_id": candidate.connection_id}
+                            return [], {**cached, "origin": "accepted_sync", "connection_id": candidate.connection_id,
+                                        "source_id": candidate.source.source_id}
                         targeted = self._targeted_request(candidate, source_request, payload, current=current and not exhaustive)
                         discovery = targeted
                         if current and targeted.operation == "search" and "thread" in fields:
@@ -343,15 +369,15 @@ class PersonalRetrievalService:
                             thread_report["discovery_scope"] = targeted.scope.model_dump(mode="json")
                             thread_report["discovery_complete"] = bool(report.get("satisfied"))
                             items, report = thread_items, thread_report
-                        report["origin"] = "source"
+                        report.update(origin="source", source_id=candidate.source.source_id)
                         return items, report
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
                         reason = "source_timeout" if isinstance(exc, TimeoutError) else (
                             "source_access_unavailable" if isinstance(exc, PermissionError) else "source_query_failed")
-                        return [], {"connection_id": candidate.connection_id, "satisfied": False,
-                                    "complete": False, "reason": reason, "error_type": type(exc).__name__}
+                        return [], {"connection_id": candidate.connection_id, "source_id": candidate.source.source_id,
+                                    "satisfied": False, "complete": False, "reason": reason, "error_type": type(exc).__name__}
                 results = await asyncio.gather(*(run(c) for c in selected[:self.max_sources]))
                 for items, report in results:
                     live.extend(items)
@@ -360,17 +386,29 @@ class PersonalRetrievalService:
                     reports.append({"satisfied": False, "complete": False, "reason": "source_budget_exhausted",
                                     "unqueried_count": len(selected) - self.max_sources})
         elif needs_source:
-            reports.append({"satisfied": False, "complete": False, "reason": "memory_only"})
+            reports.append({"satisfied": False, "complete": False,
+                            "reason": "native_chat_only" if native_only and not records else "memory_only"})
         await check_cancellation(cancellation)
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
+        live_reads: list[EvidenceRead] = []
+        bindings: dict[tuple[str, str], Callable[[], Any]] = {}
         # Connection replacement after another source finishes invalidates its earlier results.
         for candidate in selected[:self.max_sources]:
-            if any(item["source_ref"]["connection_id"] == candidate.connection_id for item in live):
+            checked = [
+                report for report in reports
+                if report.get("origin") == "source" and report.get("connection_id") == candidate.connection_id
+                and report.get("source_id") == candidate.source.source_id
+            ]
+            if checked:
                 try:
                     self.executor.admit(candidate)
+                    bindings[(candidate.connection_id, candidate.source_id)] = partial(self.executor.admit, candidate)
                 except PermissionError:
-                    live = [item for item in live if item["source_ref"]["connection_id"] != candidate.connection_id]
+                    reports = [report for report in reports if report not in checked]
+                    live = [item for item in live if (
+                        item["source_ref"]["connection_id"], item["source_ref"]["source_id"]
+                    ) != (candidate.connection_id, candidate.source.source_id)]
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "connection_revoked"})
         for candidate in selected[:self.max_sources]:
@@ -378,12 +416,18 @@ class PersonalRetrievalService:
                 ref = item["source_ref"]
                 if ref["connection_id"] != candidate.connection_id or ref["source_id"] != candidate.source.source_id:
                     continue
+                ids = await self.executor._event_ids(candidate, ref["object_id"])
                 if not await self.governance.visible(boundary, source_type=candidate.source.source_type,
                         source_item_id=ref["identity"], source_version=ref["version"], occurred_at=item["occurred_at"],
-                        event_ids=await self.executor._event_ids(candidate, ref["object_id"])):
+                        event_ids=ids):
                     live.remove(item)
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "governance_changed"})
+                    continue
+                live_reads.append(EvidenceRead(
+                    source_type=candidate.source.source_type, source_item_id=ref["identity"],
+                    source_version=ref["version"], occurred_at=item["occurred_at"], event_ids=tuple(ids),
+                ))
         retained = recall["findings"]
         if source_boundary and not all(source_boundary.allows(row) for row in dependencies):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "source_scope_changed"}}}
@@ -402,7 +446,7 @@ class PersonalRetrievalService:
         question = review_question(local_request, payload.trace) or request.query
         check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
         if live and check_support and not latest_observation:
-            unsupported_fact(question, payload.trace, ranked, events=payload.l1_events, order=True)
+            fact_limit(question, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -424,9 +468,9 @@ class PersonalRetrievalService:
             unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
                 payload, evidence, recall.get("structured_results", []),
             )
-        rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
+        rejection = FactLimit.SUBJECT if unconfirmed_subject else None
         if not rejection and check_support:
-            rejection = unsupported_fact(
+            rejection = fact_limit(
                 question, payload.trace, evidence[:1] if latest_resolved else evidence,
                 events=payload.l1_events,
             )
@@ -439,7 +483,7 @@ class PersonalRetrievalService:
         if exhaustive:
             enough = total_allowed
         if any(report.get("discovery_complete") is False for report in reports):
-            enough = False
+            verified = enough = False
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
             enough = False
@@ -454,7 +498,8 @@ class PersonalRetrievalService:
             findings=merged[:100], status=recall["status"] if unresolved or not needs_source else ("found" if merged else "not_found"),
             answerability="sufficient" if enough else ("partial" if merged else "insufficient"),
             insufficient_evidence=not enough, source_checks=reports,
-            freshness={"requirement": "current" if current else "retained", "satisfied": enough},
+            fact_limit=rejection.value if rejection else None,
+            freshness={"requirement": "current", "satisfied": verified} if current else {"requirement": "retained"},
         )
         if needs_source:
             recall["coverage"] = {"kind": "exhaustive" if total_allowed else "partial",
@@ -502,13 +547,12 @@ class PersonalRetrievalService:
             )
             recall["answering_hints"]["prefer_direct_findings"] = enough
         if rejection:
-            recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
-            if rejection == "conditional_fact_support":
-                recall["summary"] = CONDITIONAL_GUIDANCE
-            elif rejection == "unconfirmed_fact_attribute":
-                recall["summary"] = "The records do not establish the requested detail."
-            recall["coverage"].update(kind="partial", reason=rejection)
-            recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)
+            recall["summary"] = rejection.project(recall["answering_hints"])
+            if (
+                rejection is FactLimit.UNREVIEWED and not (unresolved or current or exhaustive or latest_observation)
+                and not needs_source and not leads_only
+            ):
+                recall["answerability"] = "unreviewed"
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
 
@@ -569,7 +613,32 @@ class PersonalRetrievalService:
                 recall["entity_refs"] = build_entity_refs(
                     payload, plugin_entity_refs=artifacts["entity_refs"], canonical_names=names,
                 )
-        return {"recall": recall, "debug": {"retrieval_trace": payload.trace}}
+        if use:
+            # Derived findings and unenumerated totals cannot be checked by page IDs alone.
+            derived = any(item.get("kind") != "event" for item in retained) or bool(
+                recall.get("structured_results") and not dependencies
+            )
+            if reads or live_reads or bindings or derived:
+                use.evidence.include(self.governance, boundary, [*reads, *live_reads], bindings, derived=derived)
+            await use.recheck()
+        access = retrieval_access(recall, native_only=native_only, policy=retrieval_policy, reports=reports)
+        if records:
+            access.update(
+                permitted="selected_records", include_chat=records.selection.include_chat,
+                selected_sources=len(records.selection.sources), available_sources=len(records.targets),
+                start=records.selection.start, end=records.selection.end,
+            )
+            if payload.trace.get("outside_record_selection"):
+                access["checked"] = []
+            if len(records.targets) != len(records.selection.sources) and not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
+                recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None,
+                                          reason="selected_source_unavailable")
+                recall["answering_hints"].update(can_claim_total=False, must_not_claim_absence=True)
+                if exhaustive or recall.get("structured_results"):
+                    limit_structured_claims(recall)
+                    recall.update(insufficient_evidence=True, answerability="partial")
+        recall["access"] = access
+        return {"recall": recall, "debug": {"retrieval_trace": {**payload.trace, "access": access}}}
 
     @staticmethod
     def _targeted_request(candidate: Any, request: SourceQueryRequest, payload: RetrievalPayload, *, current: bool) -> SourceQueryRequest:

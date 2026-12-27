@@ -33,7 +33,7 @@ type CommandOptions =
   Pick<ReturnType<typeof useConversationStore.getState>, 'clearSessionHistory' | 'setCurrentSessionId'> &
   Pick<ReturnType<typeof useChatSessionLifecycle>, 'clearSessionLifecycleState' | 'allowInterjection'> &
   Pick<ReturnType<typeof useChatComposerController>, 'clearPendingResponseTurn' | 'clearHistoryBoundDraftState' |
-    'clearRetryableSendsForSession' | 'feedbackDraft' | 'setInputValue'> &
+    'clearRetryableSendsForSession' | 'feedbackDraft' | 'setInputValue' | 'recordSelection'> &
   Pick<ReturnType<typeof useChatExecutionControls>, 'requestRunCancel'> &
   Pick<ReturnType<typeof useChatInlineSkillSend>, 'runSkillExpansion'> & {
     currentSessionId: string | null;
@@ -54,7 +54,7 @@ export function useChatPageCommands({
   currentSessionId, clearHistoryBoundDraftState, resetTraceDrawer, setCurrentSessionId,
   allowInterjection, activeCancelableTurnId, requestRunCancel, runSkillExpansion,
   currentWorkspacePath, setInputValue, composerTextareaRef, activePendingAsk, activeFirstContextQuestion,
-  feedbackDraft, mentions,
+  feedbackDraft, mentions, recordSelection,
 }: CommandOptions) {
   const { t } = useTranslation('app');
   const [toolDialogDescriptor, setToolDialogDescriptor] = useState<CommandDescriptor | null>(null);
@@ -282,7 +282,7 @@ export function useChatPageCommands({
   const commands = useChatComposerCommands({
     setInputValue,
     textareaRef: composerTextareaRef,
-    allowInlineSkills: !activePendingAsk && !activeFirstContextQuestion,
+    allowInlineSkills: !activePendingAsk && !activeFirstContextQuestion && !recordSelection,
     allowMessageModifiers: !activePendingAsk && !feedbackDraft,
     allowCancelAction: allowInterjection && Boolean(activeCancelableTurnId),
     onPickInternal: handleInternalCommand,

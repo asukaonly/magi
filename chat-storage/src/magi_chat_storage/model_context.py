@@ -636,8 +636,8 @@ def _accepted_outcome_items(
     filtered = tuple(
         item
         for item in items
-        if item.kind
-        not in {
+        if not item.requires_live_memory
+        and item.kind not in {
             ModelContextItemKind.WORKING_CONTEXT,
             ModelContextItemKind.LAUNCH_CONTEXT,
             ModelContextItemKind.RUNTIME_CONTROL,

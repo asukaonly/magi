@@ -81,7 +81,7 @@ Source signal
   -> L1
   -> Optional L2 cognition
   -> Optional L3 reflection
-  -> Optional L4 experience distillation
+  -> Optional L4 attempt recording and explicit task defaults
 ```
 
 Examples:
@@ -456,7 +456,7 @@ On this foundation:
 - `L1` stores canonical durable facts
 - `L2` provides structured cognition across three subdomains: semantic memory (entities, relations, preferences), state memory (versioned latest-truth with supersession), and episodic memory (activity episodes and explicitly confirmed experiences)
 - `L3` compresses and reflects
-- `L4` distills reusable execution experience
+- `L4` tracks operation reliability and explicit task defaults
 
 The query pipeline uses a unified `query_mode` system, each mode defining its own evidence shape, reducer, and authoritative evidence scope. Retrieval is mode-adaptive, with per-mode RRF weight profiles and structured semantic frames for L2 queries.
 

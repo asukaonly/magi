@@ -16,10 +16,9 @@ async def test_l4_records_and_returns_task_preferences(tmp_path) -> None:
     skill_id = await store.record_task_preference(
         user_id="u1",
         persona_id="seven",
+        task_scope="coding", dimension="format", accepted_at=1.0,
         task_category="coding",
         preference="改代码前先讲完成标准",
-        polarity="prefer",
-        evidence_text="以后改代码前先讲完成标准。",
         confidence=0.9,
         turn_id="turn-1",
         session_id="session-1",
@@ -27,6 +26,7 @@ async def test_l4_records_and_returns_task_preferences(tmp_path) -> None:
 
     preferences = await store.get_task_preferences(
         user_id="u1",
+        persona_id="seven", context_text="coding",
         task_category="coding",
         limit=4,
     )
@@ -35,16 +35,12 @@ async def test_l4_records_and_returns_task_preferences(tmp_path) -> None:
     assert preferences == [
         {
             "skill_id": skill_id,
-            "skill_name": "coding:prefer:改代码前先讲完成标准",
             "skill_category": "task_preference",
-            "skill_type": "task_preference",
-            "summary": "Prefer: 改代码前先讲完成标准",
-            "content": "Prefer: 改代码前先讲完成标准\nEvidence: 以后改代码前先讲完成标准。",
-            "polarity": "prefer",
             "task_category": "coding",
-            "preference": "改代码前先讲完成标准",
+            "summary": "改代码前先讲完成标准",
             "confidence": 0.9,
             "source_event_ids": ["turn-1"],
+            "task_scope": "coding", "dimension": "format", "accepted_at": 1.0, "revision": 1,
         }
     ]
 
@@ -60,10 +56,9 @@ async def test_l4_updates_existing_task_preference(tmp_path) -> None:
     first_skill_id = await store.record_task_preference(
         user_id="u1",
         persona_id="seven",
+        task_scope="coding", dimension="format", accepted_at=1.0,
         task_category="coding",
         preference="改代码前先讲完成标准",
-        polarity="prefer",
-        evidence_text="先讲清楚。",
         confidence=0.4,
         turn_id="turn-1",
         session_id="session-1",
@@ -71,10 +66,9 @@ async def test_l4_updates_existing_task_preference(tmp_path) -> None:
     second_skill_id = await store.record_task_preference(
         user_id="u1",
         persona_id="seven",
+        task_scope="coding", dimension="format", accepted_at=2.0,
         task_category="coding",
         preference="改代码前先讲完成标准",
-        polarity="prefer",
-        evidence_text="再确认一遍完成标准。",
         confidence=0.8,
         turn_id="turn-2",
         session_id="session-2",
@@ -82,6 +76,7 @@ async def test_l4_updates_existing_task_preference(tmp_path) -> None:
 
     preferences = await store.get_task_preferences(
         user_id="u1",
+        persona_id="seven", context_text="coding",
         task_category="coding",
         limit=4,
     )
@@ -90,15 +85,11 @@ async def test_l4_updates_existing_task_preference(tmp_path) -> None:
     assert preferences == [
         {
             "skill_id": first_skill_id,
-            "skill_name": "coding:prefer:改代码前先讲完成标准",
             "skill_category": "task_preference",
-            "skill_type": "task_preference",
-            "summary": "Prefer: 改代码前先讲完成标准",
-            "content": "Prefer: 改代码前先讲完成标准\nEvidence: 再确认一遍完成标准。",
-            "polarity": "prefer",
             "task_category": "coding",
-            "preference": "改代码前先讲完成标准",
+            "summary": "改代码前先讲完成标准",
             "confidence": 0.8,
             "source_event_ids": ["turn-1", "turn-2"],
+            "task_scope": "coding", "dimension": "format", "accepted_at": 2.0, "revision": 2,
         }
     ]

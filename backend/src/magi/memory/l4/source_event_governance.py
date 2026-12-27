@@ -26,6 +26,7 @@ _FORGET_BATCH_SIZE = 100
 _EVENT_BATCH_SIZE = 500
 _VECTOR_ENTITY_BATCH_SIZE = 500
 _FORGOTTEN_CATEGORY = "__forgotten__"
+TASK_PREFERENCE_CATEGORY = "task_preference"
 
 
 def active_skill_predicate(alias: str = "skills", *, include_inactive: bool = False) -> str:
@@ -49,6 +50,11 @@ def active_skill_predicate(alias: str = "skills", *, include_inactive: bool = Fa
             WHERE projection_links.skill_id = {alias}.skill_id
         )
     """
+
+
+def workflow_predicate(alias: str = "skills") -> str:
+    """Keep user instructions out of general strategy search, learning and indexing."""
+    return f"{alias}.skill_category <> '{TASK_PREFERENCE_CATEGORY}' AND {active_skill_predicate(alias)}"
 
 
 async def link_skill_source_event(
@@ -327,8 +333,6 @@ class L4SourceEventGovernanceMixin:
                         circuit_breaker_success_count = 0,
                         optimized_prompt = NULL,
                         optimized_params = '{{}}',
-                        optimization_score = NULL,
-                        context_affinity = '{{}}',
                         source_event_ids = '[]',
                         last_used_at = NULL,
                         last_success_at = NULL,
@@ -337,7 +341,6 @@ class L4SourceEventGovernanceMixin:
                         embedding_profile_id = NULL,
                         embedding_chunk_count = 0,
                         last_embedded_at = NULL,
-                        pending_trace_count = 0,
                         deleted_at = COALESCE(deleted_at, ?),
                         updated_at = ?
                     WHERE skill_id IN ({placeholders})

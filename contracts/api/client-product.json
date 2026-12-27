@@ -365,7 +365,10 @@
               "no_match",
               "matched",
               "failed",
-              "invalidated"
+              "invalidated",
+              "deferred",
+              "source_unavailable",
+              "needs_review"
             ],
             "title": "Check Status",
             "type": "string"
@@ -391,6 +394,10 @@
               }
             ],
             "title": "Expires At"
+          },
+          "has_backlog": {
+            "title": "Has Backlog",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -475,6 +482,7 @@
           "created_at",
           "updated_at",
           "last_checked_at",
+          "has_backlog",
           "check_status",
           "result"
         ],
@@ -4954,6 +4962,54 @@
         "title": "PersonalItem",
         "type": "object"
       },
+      "PersonalReview": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewChange"
+            },
+            "maxItems": 3,
+            "title": "Changes",
+            "type": "array"
+          },
+          "more": {
+            "items": {
+              "enum": [
+                "next",
+                "waiting",
+                "watches"
+              ],
+              "type": "string"
+            },
+            "title": "More",
+            "type": "array"
+          },
+          "my_turn": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "maxItems": 3,
+            "title": "My Turn",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "maxItems": 3,
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "my_turn",
+          "waiting",
+          "changes",
+          "more"
+        ],
+        "title": "PersonalReview",
+        "type": "object"
+      },
       "PluginCapability": {
         "additionalProperties": false,
         "description": "A requested capability, never a grant of runtime authority.\n\nThe host authorizes access for a connection separately. Unknown operations\ncannot become executable merely by appearing in a package declaration.\nThe publication policy validates the supported set: screen_recording,\naccessibility, calendar, photos, contacts, system_media, filesystem_read,\nfilesystem_write, network, subprocess, memory_search, interaction_ask.\nPublic host services require the exact current_user (memory_search) or\ncurrent_session (interaction_ask) scope and separate invocation admission.",
@@ -7812,6 +7868,85 @@
         "title": "RecallFeedbackRequestModel",
         "type": "object"
       },
+      "RecordSelection": {
+        "additionalProperties": false,
+        "description": "A local archive selection with a half-open interval in Unix seconds.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": -62135596800.0,
+                "maximum": 253402300800.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "include_chat": {
+            "title": "Include Chat",
+            "type": "boolean"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RecordSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 253402300800.0,
+                "minimum": -62135596800.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "include_chat"
+        ],
+        "title": "RecordSelection",
+        "type": "object"
+      },
+      "RecordSource": {
+        "additionalProperties": false,
+        "description": "A user's selection of a specific source on one connection revision.",
+        "properties": {
+          "connection_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_revision": {
+            "minimum": 0.0,
+            "title": "Connection Revision",
+            "type": "integer"
+          },
+          "source_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "source_name",
+          "connection_revision"
+        ],
+        "title": "RecordSource",
+        "type": "object"
+      },
       "RenameSessionRequest": {
         "description": "Session rename request.",
         "properties": {
@@ -8128,6 +8263,64 @@
           "data"
         ],
         "title": "ResyncEvent",
+        "type": "object"
+      },
+      "ReviewChange": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version",
+          "summary"
+        ],
+        "title": "ReviewChange",
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version"
+        ],
+        "title": "ReviewItem",
         "type": "object"
       },
       "ReviewPatch": {
@@ -10120,6 +10313,17 @@
               }
             ],
             "description": "Optional one-turn recall correction request"
+          },
+          "record_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One private turn's selection of saved records. Never authorizes a live query."
           },
           "reply_feedback_scope": {
             "anyOf": [
@@ -13466,6 +13670,27 @@
           }
         },
         "summary": "Mutate Personal Task",
+        "tags": [
+          "Personal Tasks"
+        ]
+      }
+    },
+    "/api/personal-tasks/review/summary": {
+      "get": {
+        "operationId": "personal_review_api_personal_tasks_review_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Personal Review",
         "tags": [
           "Personal Tasks"
         ]

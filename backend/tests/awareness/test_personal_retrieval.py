@@ -6,38 +6,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 from magi_plugin_sdk import PluginConnection, SourceCoverage, SourceCoverageScope
-from magi_plugin_sdk.source_query import SourceQueryCapabilities, SourceQueryResult, SourceEvidence
-from magi_plugin_sdk.sources import SourceSpec
-from magi.awareness.source_store import SourceStore
-from magi.awareness.retrieval.service import PersonalRetrievalService
+from magi_plugin_sdk.source_query import SourceQueryResult, SourceEvidence
 from magi.awareness.retrieval.policy import assess_coverage
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
-from magi.plugins.sources import SourceRegistry
-
-
-def make_source(registry, connections, name="work", provider="gmail", query=None):
-    connection = PluginConnection(connection_id=name, plugin_id=provider, display_name=name, enabled=True)
-    connections[name] = connection
-    source = SimpleNamespace(source_id="mail", source_type="mail", connection=connection,
-                             query_source=query or AsyncMock())
-    registry.register(provider, name + ":mail", source, SourceSpec(
-        source_id=name + ":mail", display_name=name, domain="mail",
-        query_capabilities=SourceQueryCapabilities(provider=provider, operations=["search", "read", "thread"], fields=["content", "thread", "labels"]),
-        metadata={"connection_id": name},
-    ))
-    return source
-
-
-def local_event(account="work", text="A travel plan", version="1"):
-    return {"event_id": "event-" + account, "content": text, "source": "mail", "timestamp": 100,
-            "metadata": {"source_connection_id": account, "source_id": "mail", "source_object_id": "m1",
-                         "source_object_version": version, "source_content_fields": ["content"], "thread_id": "t1"}}
-
-
-def local_payload(events=(), **shape):
-    return RetrievalPayload(l1_events=list(events), trace={"recall_shape": {
-        "domain_hint": "mail", "operation": "search", "search_query": "travel", **shape}})
+from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
 
 
 def source_result(request, *, items=True, snapshot=True):
@@ -47,16 +20,6 @@ def source_result(request, *, items=True, snapshot=True):
         coverage=SourceCoverage(scope=request.scope, fields=request.fields, checked_at=now,
             snapshot_as_of=now if snapshot else None, consistency="snapshot" if snapshot else "best_effort",
             completeness="complete"))
-
-
-def setup_service(tmp_path, payload):
-    registry, connections = SourceRegistry(), {}
-    memory = SimpleNamespace(query=AsyncMock(return_value=payload), memory_db_path="unused")
-    governance = SimpleNamespace(capture=AsyncMock(return_value="epoch"), unchanged=AsyncMock(return_value=True),
-                                 visible=AsyncMock(return_value=True), all_visible=AsyncMock(return_value=True))
-    service = PersonalRetrievalService(memory=memory, registry=registry, store=SourceStore(tmp_path / "sources.db"),
-        get_connection=connections.get, governance=governance)
-    return service, registry, connections
 
 
 @pytest.mark.asyncio
@@ -545,7 +508,7 @@ async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_p
         recall = result["recall"]
         assert recall["answerability"] == expected, (statement, recall)
         if expected == "partial":
-            assert recall["coverage"]["reason"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+            assert recall["fact_limit"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
             assert recall["insufficient_evidence"]
             assert not recall["answering_hints"]["prefer_direct_findings"]
             assert statement not in recall["summary"]
@@ -1071,3 +1034,139 @@ async def test_early_timeout_recovery_honors_changes_and_deadline(tmp_path, caus
             with pytest.raises(exception):
                 await operation
     service.memory.query.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_match", [True, False])
+async def test_native_recall_never_discovers_connections_from_semantic_hints(tmp_path, has_match):
+    from magi.memory.tool_context_historical import compact_historical_recall
+
+    chat = {"user_id": "u", "event_id": "chat-id", "source": "chat", "content": "Travel by train"}
+    payload = local_payload([chat] if has_match else [], provider_hint="gmail", account_hint="work")
+    service, registry, _ = setup_service(tmp_path, payload)
+    registry.list_queryable_sources = lambda **kwargs: pytest.fail("Native lookup must not discover connections")
+    use = UseContext.capture(
+        owner_id="u", sender_ref="u", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,
+    )
+    with bind_use(use):
+        data = await service.retrieve(RetrievalQuery(query="travel", user_id="u"))
+        with pytest.raises(PermissionError):
+            await service.retrieve(RetrievalQuery(query="travel", user_id="u"), source_scope={"provider": "gmail"})
+    recall = data["recall"]
+    assert len(recall["findings"]) == int(has_match)
+    assert recall["access"] == data["debug"]["retrieval_trace"]["access"]
+    assert recall["access"]["permitted"] == "native_chat"
+    assert recall["access"]["checked"] == ["native_chat"]
+    assert recall["access"]["matched"] == {"retained": int(has_match), "live": 0}
+    text = compact_historical_recall(recall, max_items=4, max_text_chars=500)
+    assert "native_chat" in text and "gmail" not in text and "work" not in text
+    assert "no_matching_source" not in text
+
+
+@pytest.mark.asyncio
+async def test_source_permissions_and_successful_checks_do_not_imply_a_matching_record(tmp_path):
+    service, registry, connections = setup_service(tmp_path, local_payload())
+    source = make_source(registry, connections)
+    source.query_source.side_effect = lambda request: source_result(request, items=False)
+    data = await service.retrieve(RetrievalQuery(query="travel"))
+    recall = data["recall"]
+    assert recall["access"]["permitted"] == "private_records"
+    assert "live" in recall["access"]["checked"]
+    assert recall["source_checks"][0]["connection_id"] == "work"
+    assert recall["source_checks"][0]["source_id"] == "mail"
+    assert recall["access"]["matched"] == {"retained": 0, "live": 0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["tombstone", "correction", "clear", "unrelated"])
+async def test_a_later_dispatch_rechecks_the_original_after_the_tool_returns(tmp_path, runtime_paths_with_schema, change):
+    from contextlib import asynccontextmanager
+
+    from magi.core.sqlite import sqlite_connection_async
+    from magi.memory.clear_generation import advance_memory_clear_generation
+    from magi.memory.source_event_governance import tombstone_source_event_ids
+    from magi.memory.source_read_governance import SourceReadGovernance
+    from magi.memory.use_context import model_lookup
+
+    @asynccontextmanager
+    async def guard():
+        yield
+
+    path = runtime_paths_with_schema.memory_db_path
+    corrections = AsyncMock(return_value=set())
+    governance = SourceReadGovernance(SimpleNamespace(
+        memory_db_path=path, memory_operation_guard=guard, memory_operation_epoch=lambda: 0,
+        l2=SimpleNamespace(db_path=str(path), active_correction_evidence_event_ids=corrections),
+    ))
+    event = {**local_event(), "user_id": "owner"}
+    service, registry, connections = setup_service(tmp_path, local_payload([event]))
+    make_source(registry, connections)
+    service.governance = governance
+    use = UseContext.capture(owner_id="owner", sender_ref="owner", persona_id=None, purpose="chat",
+                             visibility_scope=OWNER_PRIVATE, explicit_lookup=True)
+    with bind_use(use):
+        async with model_lookup("owner"):
+            result = await service.retrieve(
+                RetrievalQuery(query="Find my travel plan", user_id="owner"), retrieval_policy="memory_only",
+            )
+    assert result["recall"]["findings"][0]["memory_ref"] == "event-work"
+    await use.recheck()
+    async with sqlite_connection_async(path) as db:
+        if change == "clear":
+            await advance_memory_clear_generation(db, updated_at=200)
+        elif change == "correction":
+            corrections.return_value = {"event-work"}
+        else:
+            await tombstone_source_event_ids(db, event_ids=["other" if change == "unrelated" else "event-work"],
+                                             reason="user_forget", created_at=200)
+        await db.commit()
+    if change == "unrelated":
+        await use.recheck()
+    else:
+        with pytest.raises((PermissionError, RuntimeError)):
+            await use.recheck()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_items", [True, False])
+async def test_live_connection_and_query_permission_remain_required_after_return(tmp_path, has_items):
+    service, registry, connections = setup_service(
+        tmp_path, local_payload([local_event()], freshness="current", required_fields=["thread"]),
+    )
+    source = make_source(registry, connections, query=AsyncMock(
+        side_effect=lambda request: source_result(request, items=has_items)
+    ))
+    use = UseContext.capture(owner_id="owner", sender_ref="owner", persona_id=None, purpose="lookup",
+                             visibility_scope=OWNER_PRIVATE)
+    with bind_use(use):
+        result = await service.retrieve(RetrievalQuery(query="Any reply now?", user_id="owner"))
+    assert any(item["origin"] == "source" for item in result["recall"]["findings"]) == has_items
+    await use.recheck()
+    connections.clear()
+    with pytest.raises((PermissionError, RuntimeError)):
+        await use.recheck()
+    source.query_source.assert_awaited_once()
+
+
+def test_historical_scope_survives_external_source_identity():
+    from magi.awareness.retrieval.evidence import event_source_ref, retained_reads
+
+    (read,) = retained_reads([{
+        "evidence_semantics": "historical_record", "source_ref": event_source_ref(local_event()),
+    }])
+    assert read.event_ids == ("event-work",)
+    assert read.historical
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_person_preempts_unrelated_live_lookup_and_hides_candidate_values(tmp_path):
+    payload = local_payload([local_event(text="hidden tag")], freshness="current")
+    payload.trace["ambiguous_person_reference"] = True
+    service, registry, connections = setup_service(tmp_path, payload)
+    source = make_source(registry, connections, query=AsyncMock(side_effect=source_result))
+    result = await service.retrieve(RetrievalQuery(query="Which tag is Chris using now?", user_id="owner"))
+    recall = result["recall"]
+    assert recall["status"] == "ambiguous"
+    assert recall["insufficient_evidence"] and not recall["findings"]
+    assert recall["coverage"]["reason"] == "ambiguous_person_reference"
+    assert "hidden tag" not in str(recall)
+    source.query_source.assert_not_awaited()
