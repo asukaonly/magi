@@ -515,6 +515,7 @@ class FunctionCallingLoopRunner:
                 run_plan=run_plan,
                 user_input=state.owner_input or run_input.turn.text,
                 final_response=step_outcome.content,
+                allow_repair=allow_repair,
             )
         logger.info(
             "agent_run.completion_decision",
@@ -552,8 +553,7 @@ class FunctionCallingLoopRunner:
                 step_index=step_outcome.iteration,
                 payload=decision.to_dict(),
             )
-        needs_repair = decision.outcome is CompletionOutcome.CONTINUE
-        if needs_repair and allow_repair:
+        if decision.repairable:
             state.repair_iterations += 1
             if decision.reasoning_helpful and state.reasoning_state is not None:
                 previous = state.reasoning_state.effective_depth
@@ -614,11 +614,8 @@ class FunctionCallingLoopRunner:
                 )
             )
             return None
-        if needs_repair or self._repair_budget_exhausted(
-            decision=decision,
-            state=state,
-            run_input=run_input,
-        ):
+        exhausted = decision.outcome is CompletionOutcome.REPAIR_EXHAUSTED
+        if exhausted:
             await self._record_repair_exhausted(
                 state=state,
                 step_index=step_outcome.iteration,
@@ -627,15 +624,12 @@ class FunctionCallingLoopRunner:
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
         return ExecutionOutcome(
-            status="failed" if needs_repair else "blocked",
+            status="failed" if exhausted and not allow_repair else "blocked",
             content=blocked_outcome_message(
                 decision, step_outcome.content,
                 user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
             ),
-            failure_reason=(
-                "repair_budget_unavailable"
-                if needs_repair and decision.reason_code != "shell_job_pending" else decision.reason_code
-            ),
+            failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),
             tool_failures=list(state.tool_failures),
             iterations=step_outcome.iteration,
@@ -662,20 +656,6 @@ class FunctionCallingLoopRunner:
         if gated is None:
             raise RuntimeError("Budget finalization cannot request another model call.")
         return gated
-
-    @staticmethod
-    def _repair_budget_exhausted(
-        *,
-        decision: CompletionDecision,
-        state: FunctionCallingStepState,
-        run_input: AgentRunRequest,
-    ) -> bool:
-        if decision.reason_code == "repair_exhausted":
-            return True
-        return bool(
-            decision.reason_code in {"required_plan_incomplete", "shell_job_pending"}
-            and state.repair_iterations >= run_input.completion_policy.max_repair_iterations
-        )
 
     @staticmethod
     async def _record_repair_exhausted(

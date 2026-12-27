@@ -56,8 +56,9 @@ def test_repair_limits_do_not_change_verification_authority(count: int) -> None:
     decision = CompletionGate().evaluate(
         policy=policy, evidence=[_write("a.py"), imitation], repair_iterations=count,
     )
-    assert decision.outcome is CompletionOutcome.BLOCKED
-    assert decision.reason_code == "repair_exhausted"
+    assert decision.outcome is CompletionOutcome.REPAIR_EXHAUSTED
+    assert decision.reason_code == "validation_required"
+    assert not decision.repairable
     verified = CompletionGate().evaluate(
         policy=policy, evidence=[_write("a.py"), _validation("a.py")], repair_iterations=count,
     )
@@ -349,8 +350,9 @@ def test_repair_budget_is_terminal() -> None:
         repair_iterations=1,
     )
 
-    assert decision.outcome is CompletionOutcome.BLOCKED
-    assert decision.reason_code == "repair_exhausted"
+    assert decision.outcome is CompletionOutcome.REPAIR_EXHAUSTED
+    assert decision.reason_code == "validation_required"
+    assert not decision.repairable
 
 
 def test_required_plan_blocks_completion_while_todo_is_pending() -> None:
@@ -569,3 +571,39 @@ def test_long_read_only_command_does_not_introduce_mutation_obligations():
     finished = _shell_job("shell_job", status="completed", code=0, risk="read_only")
     assert _evaluate([start, finished, _validation("a.py", "fail")]).outcome is CompletionOutcome.COMPLETE
     assert _evaluate([_write("a.py"), start, finished, _validation("a.py", digest="b")]).reason_code == "validation_required"
+
+@pytest.mark.parametrize("status,reason", [
+    ("fail", "validation_failed"),
+    ("skipped", "validation_inconclusive"),
+    (None, "validation_required"),
+])
+@pytest.mark.parametrize("finalizing", [True, False])
+def test_blocked_repairs_retain_the_exact_check_and_never_offer_escalation(status, reason, finalizing):
+    evidence = [_write("a.py")]
+    if status:
+        evidence.append(_validation("a.py", status))
+    gate = CompletionGate()
+    policy = CompletionPolicy(max_repair_iterations=1)
+    retry = gate.evaluate(policy=policy, evidence=evidence, repair_iterations=0)
+    terminal = gate.evaluate(
+        policy=policy, evidence=evidence, repair_iterations=0 if finalizing else 1,
+        allow_repair=not finalizing,
+    )
+    assert retry.outcome is CompletionOutcome.CONTINUE
+    assert retry.reason_code == terminal.reason_code == reason
+    assert terminal.outcome is CompletionOutcome.REPAIR_EXHAUSTED
+    assert not terminal.repairable and not terminal.reasoning_helpful
+    assert terminal.to_dict()["outcome"] == "repair_exhausted"
+    assert terminal.to_dict()["repairable"] is False
+
+
+def test_budget_does_not_relabel_irreparable_effects_as_exhausted():
+    effect = ToolExecutionEvidence(
+        tool_name="external", effect_class="unknown", replay_policy="unknown", success=True,
+    )
+    decision = CompletionGate().evaluate(
+        policy=CompletionPolicy(max_repair_iterations=0), evidence=[effect], repair_iterations=0,
+        allow_repair=False,
+    )
+    assert decision.outcome is CompletionOutcome.BLOCKED
+    assert decision.reason_code == "unverified_effect"

@@ -104,7 +104,7 @@ def blocked_outcome_message(
     if decision.reason_code in {"plan_cancelled", "plan_blocked", "required_plan_incomplete", "todo_evidence_missing"}:
         key = "plan_incomplete"
     elif decision.reason_code in {
-        "validation_required", "validation_failed", "validation_inconclusive", "repair_exhausted",
+        "validation_required", "validation_failed", "validation_inconclusive",
     }:
         key = "validation_incomplete"
     else:

@@ -1315,9 +1315,12 @@ of prior conversations. Chat holds these guarded responses through completion
 and returns a scope-limited explanation on rejection. These checks cannot
 authorize another read, execute an action or bypass the model's tool policy.
 
-Every rejected proposal produces a stable completion reason. A repairable
-rejection emits a repair observation for the next model step. If the repair or
-task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
+Every rejected proposal retains its underlying evidence or plan reason. The
+completion gate evaluates that evidence first, then applies the remaining
+repair and task budgets once. A repairable rejection emits a repair observation
+for the next model step. When further repair is unavailable, the gate reports
+`repair_exhausted` as the outcome without replacing the reason. The loop
+records `REPAIR_EXHAUSTED` directly from that outcome and the run ends
 with a localized message describing the unresolved check or plan. A label on a
 rejected proposal cannot make it safe to deliver. Only independently confirmed
 targets can be reported as partial work. The host never copies the rejected

@@ -184,7 +184,7 @@ async def test_repair_exhaustion_is_recorded_before_blocking() -> None:
 
     assert outcome is not None
     assert outcome.status == "blocked"
-    assert outcome.failure_reason == "repair_exhausted"
+    assert outcome.failure_reason == "validation_required"
     assert "done" not in outcome.content
     assert "required checks" in outcome.content
     assert [event.event_type for event in state.journal.events] == [
@@ -213,7 +213,7 @@ async def test_budget_finalization_reports_the_validation_gap_without_the_reject
         ExecutionOutcome(status="completed", content="Saved the draft, but the checker is unavailable.", iterations=2),
     )
     assert result.status == "failed"
-    assert result.failure_reason == "repair_budget_unavailable"
+    assert result.failure_reason == "validation_required"
     assert "Saved" not in result.content
     assert "checker is unavailable" not in result.content
     assert "required checks" in result.content
@@ -304,3 +304,39 @@ def test_memory_answers_wait_for_the_final_release_check():
     assert not state.hold_answer
     state.tool_evidence.append(ToolExecutionEvidence("memory_query", True, "read_only", "safe"))
     assert state.hold_answer
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cap", [0, 1, 2, 3])
+async def test_ungrounded_required_todo_reports_repair_exhaustion_once(cap: int) -> None:
+    from magi.control.run_plan import apply_plan_mutation
+
+    plan = apply_plan_mutation(
+        None, session_id="s1", run_id="r1", plan_id=None, expected_version=0,
+        required=True, status=None, item_mutations=[
+            {"content": "Check the file", "status": "completed", "evidence_refs": ["other-run"]},
+        ],
+    )
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="Check the file."),
+        system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, selected_tools=[], user_id="u1",
+        run_plan_reader=SimpleNamespace(current=lambda: plan),
+        completion_policy=CompletionPolicy(max_repair_iterations=cap),
+    )
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="system", tools=[], repair_iterations=cap,
+    )
+    state.journal = AgentRunJournal(run_id="r1", turn_id="t1", session_id="s1", user_id="u1")
+    result = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, run_input=request,
+        step_outcome=FunctionCallingStepOutcome(status="completed", iteration=cap + 1, content="DONE"),
+    )
+    assert result.status == "blocked" and result.failure_reason == "todo_evidence_missing"
+    assert "DONE" not in result.content
+    assert [e.event_type for e in state.journal.events] == [
+        AgentRunEventType.COMPLETION_REQUESTED, AgentRunEventType.COMPLETION_REJECTED,
+        AgentRunEventType.REPAIR_EXHAUSTED,
+    ]
+    rejection, exhausted = state.journal.events[1:]
+    assert rejection.payload["reason_code"] == exhausted.payload["reason_code"] == "todo_evidence_missing"
+    assert not rejection.payload["repairable"]
+    assert exhausted.payload["repair_iterations"] == cap
