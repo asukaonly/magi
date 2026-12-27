@@ -158,7 +158,10 @@ shortcut.
 
 The reference panel on a draft and on a saved persona shows the initial
 generation evidence, brief excerpts, limited or event-specific claims, unknowns,
-conflicts, model suggestions and examples of the resulting adaptation. A
+conflicts, model suggestions and examples of the resulting adaptation.
+The draft can show how a preference affects ordinary choices and when the
+reaction might change. These are the new persona's traits. Asking for just
+one mannerism keeps the adaptation narrow. A
 successful identity check alone says nothing about long-term behavior.
 Changes made afterwards do not rewrite the initial evidence. Refresh requires
 lookup permission. See [the runtime contract](../persona-runtime-architecture.md)

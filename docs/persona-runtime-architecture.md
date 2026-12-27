@@ -407,6 +407,14 @@ The top-level `description` is selector and card summary text, not a second iden
 
 Each optional example uses `[User: ...]`, a newline, and a good reply. The system head caches identity and voice without demonstrations. Per-turn `selected_examples` compares only the user cue with the current message. Up to two normalized exact matches or token Dice matches of at least 0.5 enter `working_context` in descending relevance order with ties in declaration order. Malformed and unrelated examples stay out. Examples illustrate voice and never establish shared history.
 
+Generation and planning share the single-pair parser. Generated examples may
+normalize an explicit pair's formatting. A reply without a cue is discarded
+without guessing the prompt. Manual edits keep their original text.
+For offline review, `context.persona_diagnostics.inspect_persona_prompt`
+compares the projected configuration, plan and assembled layers. It returns
+only counts and presence flags. No chat content is logged and this check adds
+no processing to the reply path.
+
 Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and session carryover never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
 The chat agent captures the center conversation preference on entry to the
@@ -502,8 +510,8 @@ Generation produces:
 
 - identity core (identity statement, loved/rejected values, attention biases)
 - idiolect (sentence style, available/avoided vocab, structural quirks, chattiness)
-- five registers (`chat`, `analysis`, `task`, `emotional`, `crisis`) with natural, spoken-rhythm examples where helpful
-- `situational_shifts` (3–5 concrete shifts, including at least one `serious_clamp: true` shift for urgent/crisis/serious-work moments)
+- five registers (`chat`, `analysis`, `task`, `emotional`, `crisis`), requesting at most one distinctive optional example per register during authoring
+- `situational_shifts` (one to three conditional variations plus at least one `serious_clamp: true` shift for urgent/crisis/serious-work moments)
 - `closeness_growth` (`familiar`, `close`, optional `turning_point`) when the user's input or confirmed reference supports natural closeness progression
 - `bootstrap` first-meeting copy and `appearance_prompt`
 
@@ -557,6 +565,13 @@ between one event and a durable pattern still require model judgment.
 Single-event observations and limited evidence remain visible for review
 and do not establish habitual behavior.
 
+Design for ordinary turns where no example or shift is retrieved. When the
+brief supports it, the identity core expresses what catches this character's
+attention, a choice they care about and what might make them change their
+mind. The integration stage checks that this preference can survive outside
+the source topic. Hypothetical checks never become biography or chat history.
+Narrow requests take precedence over completeness.
+
 Only verified claims replace the matching dimensions of the authoring
 profile. Model suggestions retain their original confidence. A natural
 adaptation without usable behavior relies on the user's description.
@@ -567,6 +582,12 @@ sites or enough distinct primary documents, deduplicating repeated excerpts
 and pages. `faithful` requires verified identity and full coverage. It fails
 instead of silently changing fidelity. Attach excerpts of the final creative
 choices only to that draft's review, outside the research cache.
+
+Authoring stages can consider interaction patterns and contrasting contexts
+alongside judgments. Preserve their scope. Omit unverified model suggestions
+from the stage material for description-only, contradictory or faithful
+profiles. The review can expose the draft's values and conditional changes as
+creative choices, separate from verified claims about the reference.
 
 A client-provided custom persona ID is an idempotency key for the same creation only. Reusing it with changed content, source locale or provenance returns 409. Further edits use the previously acknowledged `updated_at` in a conditional update. An omitted `reference_dossier` preserves provenance. Explicit null removes it atomically when a character is regenerated without a reference.
 

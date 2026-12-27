@@ -10,6 +10,7 @@ from typing import Any, Literal
 from ..core.incident_policy import reports_incident
 from .communication import ConversationLanguage
 from .loader import PersonalityConfig, Register
+from .register_examples import parse_register_example
 from .session_state import SESSION_STATE_TAGS
 
 _FATIGUE_CUE = re.compile(
@@ -526,10 +527,10 @@ class PersonaTurnPlanner:
         message_terms = set(_tokenize_for_overlap(user_message))
         scored: list[tuple[float, int, str]] = []
         for index, example in enumerate(register.examples):
-            cue = re.match(r"\s*\[User:\s*(.*?)\]\s*\n", example, flags=re.DOTALL)
-            if cue is None or not example[cue.end():].strip():
+            pair = parse_register_example(example)
+            if pair is None:
                 continue
-            user_cue = cue.group(1)
+            user_cue, _ = pair
             if re.sub(r"[^\w]+", "", user_cue.casefold()) == message:
                 score = 1.0
             else:
