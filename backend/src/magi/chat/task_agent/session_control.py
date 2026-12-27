@@ -17,7 +17,6 @@ from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_TERMINAL,
 )
 from magi.core.logger import get_logger
-from magi.core.memory_lookup_policy import restricts_to_chat
 from magi.events.events import EventTypes
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import (
@@ -26,6 +25,7 @@ from magi.agent.task_agents.handlers.run_contracts import (
 )
 
 from .cancel_protocol import is_strict_cancel_text
+from .record_lookup import accepts_plain_input
 from .session_run_decisions import TurnSupersession
 
 logger = get_logger(__name__)
@@ -547,23 +547,13 @@ class ChatSessionControlMixin:
             return False
         if payload.run_disposition == RUN_REPLACE_DISPOSITION:
             return False
-        if any(
-            (
-                payload.attachments,
-                payload.reply_to_message_id,
-                payload.recall_feedback,
-                payload.record_selection,
-                restricts_to_chat(payload.content),
-                payload.first_context,
-                payload.skill_invocation,
-                payload.reasoning_preference,
-            )
-        ):
-            return False
         active_run = self._session_run_coordinator.get_active_run(payload.session_id)
         if active_run is None or active_run.status not in {"running", "cancelling"}:
             return False
         if payload.turn_id and payload.turn_id == active_run.root_turn_id:
+            return False
+        scoped = bool(active_run.trigger and active_run.trigger.payload.get("isolated_record_scope"))
+        if not accepts_plain_input(payload, scoped_run=scoped):
             return False
         decision = self._session_run_coordinator.handle_user_turn(
             payload,

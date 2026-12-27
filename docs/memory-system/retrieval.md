@@ -67,6 +67,9 @@ never in arbitrary caller metadata. Composite instructions continue after
 the first read. Their reply stays in the current chat without inheriting
 additional destinations. Selections cannot be merged into another running
 turn, used as feedback, or applied to skill and onboarding submissions.
+A run with a turn-specific scope cannot consume the next ordinary message
+as a continuation. Its trigger carries only an isolation flag. A direct
+refusal or cancellation can still interrupt the active read.
 
 The personal retrieval result and diagnostic trace distinguish the permitted
 universe and effective read policy from completed checks and the number of

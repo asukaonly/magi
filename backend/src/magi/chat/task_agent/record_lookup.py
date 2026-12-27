@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from magi.agent.task_agents.common import UserMessagePayload
+from magi.core.memory_lookup_policy import declines_record_lookup, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 # Match the command at the start only. The rest of the user's question, including
@@ -44,6 +45,21 @@ _OTHER_TASK = re.compile(
 )
 _COMMAND_EDIT = re.compile(r"改成|\bdraft\b", re.I)
 _TRIM = " \t,:：，。.!！?？"
+
+
+def has_turn_record_scope(payload: UserMessagePayload) -> bool:
+    """An owner-selected source set or chat-only instruction belongs to one root."""
+    return payload.record_selection is not None or restricts_to_chat(payload.content)
+
+
+def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> bool:
+    """Only plain text can join a run. A refusal must still reach the active read."""
+    if any((
+        payload.attachments, payload.reply_to_message_id, payload.reply_feedback_scope, payload.recall_feedback,
+        payload.first_context, payload.skill_invocation, payload.reasoning_preference, has_turn_record_scope(payload),
+    )):
+        return False
+    return not scoped_run or declines_record_lookup(payload.content)
 
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:

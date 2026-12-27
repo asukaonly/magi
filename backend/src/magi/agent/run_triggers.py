@@ -35,6 +35,7 @@ def build_user_message_trigger(
     turn_id: str | None,
     ingress: IngressContext | None = None,
     delivery_targets: tuple[EndpointRef, ...] | None = None,
+    isolated_record_scope: bool = False,
 ) -> RunTrigger:
     """Build a source-aware ``RunTrigger`` for a fresh user-message run.
 
@@ -45,7 +46,10 @@ def build_user_message_trigger(
       provenance.
     """
     correlation = [turn_id] if turn_id else []
-    payload = {"content": content} if content else {}
+    payload: dict[str, object] = {"content": content} if content else {}
+    if isolated_record_scope:
+        # This bit can only prevent merging. The grant stays on the authenticated turn.
+        payload["isolated_record_scope"] = True
     if delivery_targets is not None:
         payload["delivery_targets"] = [target.to_dict() for target in delivery_targets]
     if is_external_source(source):
