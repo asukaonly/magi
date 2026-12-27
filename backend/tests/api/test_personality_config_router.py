@@ -450,6 +450,7 @@ async def test_persona_intent_resolver_uses_one_core_json_call() -> None:
                         "confidence": 0.44,
                     },
                 ],
+                "reference_focus": "遇事敢争",
                 "explicit_constraints": ["不要频繁自报作品设定"],
             },
             ensure_ascii=False,
@@ -463,7 +464,7 @@ async def test_persona_intent_resolver_uses_one_core_json_call() -> None:
         return adapter
 
     result = await resolve_persona_generation_intent(
-        "孙悟空，但不要频繁自报作品设定",
+        "我喜欢孙悟空遇事敢争，但不要频繁自报作品设定",
         target_language="Chinese",
         adapter_resolver=_resolver,
         adapter_factory=None,
@@ -477,6 +478,7 @@ async def test_persona_intent_resolver_uses_one_core_json_call() -> None:
         "candidate-2",
     ]
     assert result.explicit_constraints == ["不要频繁自报作品设定"]
+    assert result.reference_focus == "遇事敢争"
     assert len(adapter.calls) == 1
     assert "You resolve a short user description" in str(adapter.calls[0]["system_prompt"])
     assert adapter.calls[0]["max_tokens"] == 800
@@ -935,8 +937,8 @@ def test_generation_quality_findings_respect_user_requested_assistant_role() -> 
         ("original", "natural", False, False),
         ("fictional_reference", "natural", True, True),
         ("fictional_reference", "natural", False, None),
-        ("public_person_reference", "natural", True, True),
-        ("public_person_reference", "natural", False, None),
+        ("public_person_reference", "traits", True, True),
+        ("public_person_reference", "traits", False, None),
         ("private_person_reference", "traits", True, False),
     ],
 )
@@ -1499,7 +1501,7 @@ def test_normalize_generated_personality_payload_dedupes_shifts_and_normalizes_c
 @pytest.mark.parametrize("kind", ["fictional_reference", "public_person_reference"])
 @pytest.mark.parametrize(
     ("fidelity", "options"),
-    [("faithful", {}), ("natural", {"force_refresh": True}), ("natural", {"reference_urls": ["https://test.example"]})],
+    [("faithful", {}), ("traits", {"force_refresh": True}), ("traits", {"reference_urls": ["https://test.example"]})],
 )
 def test_generation_rejects_conflicting_research_before_scheduling(
     kind: str, fidelity: str, options: dict[str, object]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TypeGuard
 
 from ...config.models import LLMScenario, LLMSettings
 from ...llm import LLMProviderBridge, create_llm_adapter
@@ -12,6 +12,8 @@ from ...llm.draft import resolve_adapter_for_scenario
 from ..routers.personality_config_schemas import (
     PersonaIntentResolutionModel,
     PersonaReferenceCandidateModel,
+    PersonaReferenceKind,
+    PersonaResolutionStatus,
 )
 
 PERSONA_INTENT_RESOLUTION_SYSTEM_PROMPT = """You resolve a short user description into persona-creation intent.
@@ -33,6 +35,7 @@ Return ONLY one valid JSON object with this shape:
       "confidence": 0.0
     }
   ],
+  "reference_focus": "",
   "explicit_constraints": []
 }
 
@@ -42,12 +45,12 @@ Rules:
 3. Use "ambiguous" for multiple plausible people, accounts, works or versions. Return at most four genuinely distinct candidates, even when they share a name. Check bare character names for distinct well-known works even when one is dominant. Separate independently authored characters with the same name or literary origin. Do not fill a quota with speculative matches.
 4. Use "unknown" when a reference needs clarification. A short handle may also be a historical name or a trait. If both readings are plausible, ask for review via unknown or ambiguous. When the entire reference is a short, nickname-like label used as the object of comparison, do not silently rewrite the label as an adjective. If there is no independent description of behavior or traits, keep that literal label as a tentative candidate with status unknown. Do not invent an identity for it. A purely descriptive style request needs no lookup.
 5. A phrase such as "my friend", "my colleague", or "someone I know" is a private-person reference. Never infer private facts.
-6. Preserve the user's explicit negative and positive constraints, such as "do not use the catchphrase often", in explicit_constraints.
+6. For a reference, copy the user's explicit favorite trait, interaction or way of thinking into reference_focus. Use a short, exact, contiguous excerpt from user_description (at most 500 characters, original wording and language). Omit the name and lookup clues. Leave it empty for original creations, unclear preferences or a name alone. Never guess from the person's reputation. Keep other explicit positive or negative requirements, including limits on invention, in explicit_constraints; do not duplicate the editable focus there.
 7. Do not fabricate a work title, version, occupation, relationship, or private detail. Null is valid.
 8. Confidence describes identification, not the presence of a name in the input. Merely being called a viral creator is not evidence of an identifiable account. With only an unfamiliar handle, keep the literal handle as a tentative candidate, use unknown and low confidence.
 9. This step does not verify canon or public facts and must not claim that it did.
 10. Put only the canonical name in name, and one title in work_title. Do not append aliases in parentheses. For a public or fictional reference include up to four high-confidence alternative spellings of the SAME subject in aliases. Include the user's nickname and the original-language spelling when known. In work_aliases give the original-language title and translations of the SAME work. Use empty arrays when uncertain and for private acquaintances. Do not invent handles, conflate adaptations, or place descriptions in aliases.
-11. Context for a public lookup is limited to concise public identity clues. Omit narration about the user, redundant nickname explanations and complete sentences about the request. Never place private user information, desired traits, conversations, instructions or user preferences there. Put creative instructions only in explicit_constraints. Write context and constraints in the requested target language.
+11. Context for a public lookup is limited to concise public identity clues. Omit narration about the user, redundant nickname explanations and complete sentences about the request. Never place private user information, desired traits, conversations, instructions or user preferences there. Keep creative preferences in reference_focus and explicit_constraints only. Write context and constraints in the requested target language.
 12. Preserve user-provided public platform, account handle, dates or event clues in context. Do not replace an unfamiliar or recent account with a more famous namesake.
 """
 
@@ -97,7 +100,13 @@ def _spellings(values: Any, primary: str | None, limit: int) -> list[str]:
     return result
 
 
-def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaIntentResolutionModel:
+def _is_reference_kind(value: str) -> TypeGuard[PersonaReferenceKind]:
+    return value in {"fictional_reference", "public_person_reference", "private_person_reference"}
+
+
+def normalize_persona_intent_resolution(
+    payload: dict[str, Any], *, description: str = ""
+) -> PersonaIntentResolutionModel:
     """Normalize an LLM intent payload and derive confirmation behavior."""
     raw_candidates = payload.get("candidates")
     candidates: list[PersonaReferenceCandidateModel] = []
@@ -109,11 +118,7 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
                 rejected = True
                 continue
             source_kind = str(raw.get("source_kind") or "").strip()
-            if source_kind not in {
-                "fictional_reference",
-                "public_person_reference",
-                "private_person_reference",
-            }:
+            if not _is_reference_kind(source_kind):
                 rejected = True
                 continue
             name = _optional_text(raw.get("name"), max_length=160)
@@ -156,6 +161,7 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
 
     raw_status = str(payload.get("status") or "").strip().lower()
     confidence = _confidence(payload.get("confidence"))
+    status: PersonaResolutionStatus
     if raw_status == "original" and not candidates and not rejected and confidence >= 0.5:
         status = "original"
     elif len(candidates) > 1:
@@ -170,6 +176,15 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
     else:
         status = "unknown"
 
+    focus = _optional_text(payload.get("reference_focus"), max_length=500) or ""
+    if status == "original" or focus not in description or any(
+        focus in (item.name, item.work_title, *item.aliases, *item.work_aliases) for item in candidates
+    ):
+        focus = ""
+    if focus:
+        for item in candidates:
+            if item.source_kind != "private_person_reference" and focus in (item.context or ""):
+                item.context = None
     raw_constraints = payload.get("explicit_constraints")
     constraints: list[str] = []
     if isinstance(raw_constraints, list):
@@ -177,7 +192,7 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
             if not isinstance(value, str):
                 continue
             text = value.strip()
-            if text and text not in constraints:
+            if text and text != focus and text not in constraints:
                 constraints.append(text[:500])
     selected_candidate_id = candidates[0].candidate_id if status == "resolved" else None
     return PersonaIntentResolutionModel(
@@ -186,6 +201,7 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
         selected_candidate_id=selected_candidate_id,
         confidence=confidence,
         requires_confirmation=status != "original",
+        reference_focus=focus,
         explicit_constraints=constraints,
     )
 
@@ -225,7 +241,7 @@ async def resolve_persona_generation_intent(
             "agent_id": "personality_generation",
         },
     )
-    return normalize_persona_intent_resolution(_extract_json_object(response))
+    return normalize_persona_intent_resolution(_extract_json_object(response), description=description)
 
 
 __all__ = [

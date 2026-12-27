@@ -535,9 +535,31 @@ Uncertain, malformed or inconsistent results require review, including a single
 tentative candidate. A resolution score describes the match to the input. It
 cannot authorize a lookup or establish that a public identity exists.
 
-Reference fidelity and expression intensity are independent and use one contract for fictional and public references. `traits` creates a new identity from broad behavioral tendencies, `natural` keeps a recognizable public or fictional presence with ordinary low-performance chat, and `faithful` permits more verified texture only under relevant triggers. `low`, `balanced`, and `high_contextual` expression control how often that texture becomes visible. A public-person reference must never claim to be the real person or infer private history. Private-person references are restricted to `traits`, use only details supplied by the user, and always disable web research.
+The confirmed `fidelity_level` determines the creation direction. No separate
+creativity setting or runtime classifier is involved.
 
-The optional `reference_focus` records which aspect to borrow. It belongs to
+- For a fictional or public reference, `traits` creates an independent person.
+  The generator rejects direct reuse of the reference name or an alias.
+  Preserve the selected quality in relevant situations and give the new
+  character original preferences, trade-offs and ways of relating to others.
+  A narrow source focus limits borrowing. An explicit limit on what to invent
+  for the new person also limits original design. Keep design choices out of
+  reference claims, biographical facts and relationship history.
+- Only fictional references offer `natural`, the default for these characters.
+  Keep the chosen identity and adapt it for ordinary interaction. Public
+  references default to `traits` and reject `natural`.
+- `faithful` requires verified coverage of the selected work or public style.
+  A real person's public style always belongs to a separate fictional identity.
+- Private references use only user-supplied traits and never enable lookup or
+  independent personality expansion.
+
+Expression (`low`, `balanced` by default, `high_contextual`) controls how visibly
+traits come through. Changing research permission or choosing description-only
+material preserves the direction. Conflicting permissions block submission.
+
+The optional `reference_focus` records which aspect to borrow. The resolver may
+suggest an exact excerpt of the user's description for review. The edited focus
+and direction take precedence over inferred suggestions. This field belongs to
 authoring alongside explicit constraints and stays out of public search terms.
 The identity context contains identifying clues for the selected subject. A
 confirmed public or fictional reference may use `description_only` to request

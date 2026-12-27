@@ -102,6 +102,7 @@ class PersonaIntentResolutionModel(BaseModel):
     selected_candidate_id: Optional[str] = None
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     requires_confirmation: bool = False
+    reference_focus: str = Field(default="", max_length=500)
     explicit_constraints: List[str] = Field(default_factory=list)
 
 
@@ -201,6 +202,8 @@ class PersonaGenerationIntentModel(BaseModel):
             raise ValueError("referenced personas require user confirmation")
         if self.research.identity_ambiguous:
             raise ValueError("Choose a single reference before generating a persona")
+        if self.source_kind == "public_person_reference" and self.fidelity_level == "natural":
+            raise ValueError("Choose an independent persona or verified public style for a public figure")
         if self.research.preference == "disabled":
             if self.fidelity_level == "faithful":
                 raise ValueError("Faithful reference generation requires public-source verification")

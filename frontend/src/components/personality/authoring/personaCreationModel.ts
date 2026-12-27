@@ -200,6 +200,7 @@ export function canConfirmReference(draft: PersonaCreationDraft): boolean {
   if (draft.reference.sourceKind === "private_person_reference") {
     return draft.fidelityLevel === "traits";
   }
+  if (draft.reference.sourceKind === "public_person_reference" && draft.fidelityLevel === "natural") return false;
   if (!validReferenceAliases(draft.reference)) return false;
   return draft.researchPreference === "disabled"
     ? draft.fidelityLevel !== "faithful"
@@ -313,7 +314,7 @@ export function applyIntentResolution(
     resolution,
     reference,
     referenceConfirmed: !needsChoice,
-    referenceFocus: "",
+    referenceFocus: resolution.status === "original" ? "" : resolution.reference_focus ?? "",
     expressionLevel: "balanced",
     descriptionOnly: sourceDraft.descriptionOnly === true && reference.sourceKind !== "original" &&
       reference.sourceKind !== "private_person_reference",

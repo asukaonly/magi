@@ -17,6 +17,29 @@ def _candidate(context: str | None = None, confidence: float = 0.88) -> dict[str
     }
 
 
+def test_only_user_words_can_prefill_the_editable_borrowing_focus() -> None:
+    focus = "会等那个没说完的人"
+    result = normalize_persona_intent_resolution({
+        "status": "resolved", "confidence": 1.0, "candidates": [_candidate(focus)],
+        "reference_focus": focus,
+        "explicit_constraints": [focus, "别猜测私生活"],
+    }, description=f"喜欢 Sunny {focus}，别猜测私生活")
+    assert result.reference_focus == focus
+    assert result.explicit_constraints == ["别猜测私生活"]
+    assert result.candidates[0].context is None
+    assert result.requires_confirmation
+
+
+@pytest.mark.parametrize("value", [None, [], "Sunny", "model invented a preference", "x" * 501])
+def test_unusable_focus_suggestions_do_not_change_the_reference(value: object) -> None:
+    result = normalize_persona_intent_resolution({
+        "status": "resolved", "confidence": 1.0, "candidates": [_candidate()],
+        "reference_focus": value,
+    }, description="Sunny " + "x" * 501)
+    assert result.status == "resolved"
+    assert result.reference_focus == ""
+
+
 def test_account_context_keeps_distinct_candidates_and_deduplicates_spacing() -> None:
     resolution = normalize_persona_intent_resolution({
         "status": "resolved",

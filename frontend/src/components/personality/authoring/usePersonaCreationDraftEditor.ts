@@ -205,7 +205,6 @@ export function usePersonaCreationDraftEditor({
         ...current,
         researchPreference,
         descriptionOnly,
-        fidelityLevel: descriptionOnly ? "traits" : current.fidelityLevel,
         referenceUrlsText: researchPreference === "disabled" ? "" : current.referenceUrlsText,
         verificationChoice: undefined,
         forceResearchRefresh: false,

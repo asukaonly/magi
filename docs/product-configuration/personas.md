@@ -141,18 +141,29 @@ describe several people or even a mood. Ambiguous matches require a choice.
 Changing the subject clears the previous links and verification. If a match
 changes during lookup, select a candidate or edit the clues before proceeding.
 
-Public figures start with a new fictional identity inspired by selected traits.
-Fictional references default to natural expression. Set what to borrow and how
-strongly to show it independently. Private acquaintances always use traits
-and the supplied description only, without public research. Avoid entering
-private information in public lookup fields.
+Choose who to create and review the traits you want to keep. The initial
+description can prefill an editable phrase from your own words. This field
+guides the draft and stays out of public lookup queries.
+
+| Reference | Default | Other choices |
+| --- | --- | --- |
+| Fictional character | The character in everyday life, beginning a new relationship | A new person inspired by the character, or close adherence to the verified work |
+| Public figure | An independent person inspired by selected traits | An independent identity with a closely researched public style |
+| Private acquaintance | Only the characteristics you supply, with no web research | No additional direction |
+
+An inspired person has a distinct name. Even one borrowed quality can inspire
+original preferences and choices in other areas of life. Specify any aspects
+you want left open in the description or additional constraints. Expression
+defaults to balanced. Use more settings to adjust how visibly it comes
+through. Avoid entering private information in public lookup fields.
 
 With lookup enabled, supply up to four public page URLs. The review separates
 search availability from each link's read status. A blocked discovery service
 can still leave useful supplied pages. When verification cannot establish a
 match, add a better link, edit the selection, use only the description or
-switch to an original creation. Choosing only the description skips both
-web research and preparation of a profile from model knowledge. Faithful
+switch to an original creation. Choosing only the description keeps your
+chosen direction and skips both web research and preparation of a profile
+from model knowledge. Faithful
 generation requires enough verified behavioral evidence and cannot use this
 shortcut.
 
@@ -160,9 +171,8 @@ The reference panel on a draft and on a saved persona shows the initial
 generation evidence, brief excerpts, limited or event-specific claims, unknowns,
 conflicts, model suggestions and examples of the resulting adaptation.
 The draft can show how a preference affects ordinary choices and when the
-reaction might change. These are the new persona's traits. Asking for just
-one mannerism keeps the adaptation narrow. A
-successful identity check alone says nothing about long-term behavior.
+reaction might change. These are the new persona's traits. A successful
+identity check alone says nothing about long-term behavior.
 Changes made afterwards do not rewrite the initial evidence. Refresh requires
 lookup permission. See [the runtime contract](../persona-runtime-architecture.md)
 for research gates and persistence.

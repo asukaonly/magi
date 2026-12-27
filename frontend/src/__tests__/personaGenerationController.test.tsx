@@ -228,6 +228,45 @@ describe("persona generation operation ownership", () => {
     expect(options.onGenerated).toHaveBeenCalledWith(expect.objectContaining({ authoringLocale: "en" }), undefined);
   });
 
+  it("keeps the edited focus separate from lookup clues and restores the chosen direction", async () => {
+    const identity = ambiguousResolution("Sage").data;
+    vi.spyOn(personasApi, "resolveGenerationIntent").mockResolvedValue({
+      success: true, message: "ok",
+      data: { ...identity, status: "resolved", reference_focus: "notices the quiet friend" },
+    });
+    const verify = vi.spyOn(personasApi, "verifyReferenceIdentity").mockResolvedValue({
+      success: true, message: "ok",
+      data: { status: "verified", confidence: 1, requires_confirmation: false, sources: [], alternatives: [] },
+    });
+    const generate = vi.spyOn(personasApi, "generateWithProgress").mockResolvedValue({
+      success: true, message: "ok", data: generatedConfig(),
+    });
+    const options = controllerOptions({
+      ...createEmptyCreationDraft(), description: "I like how Sage notices the quiet friend.",
+    });
+    const { result } = renderHook(() => usePersonaGenerationController(options));
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(result.current.creationDraft).toMatchObject({
+      fidelityLevel: "natural", expressionLevel: "balanced", referenceFocus: "notices the quiet friend",
+    });
+    act(() => result.current.updateResearchPreference("disabled", true));
+    expect(result.current.creationDraft?.fidelityLevel).toBe("natural");
+    act(() => result.current.updateFidelityLevel("faithful"));
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(generate).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    act(() => result.current.updateFidelityLevel("traits"));
+    act(() => result.current.updateExpressionLevel("low"));
+    act(() => result.current.updateReferenceFocus("leaves room for pauses"));
+    act(() => result.current.updateResearchPreference("auto"));
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(verify.mock.calls[0][0].reference).not.toHaveProperty("reference_focus");
+    expect(verify.mock.calls[0][0].reference.context).toBeNull();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      reference_focus: "leaves room for pauses", fidelity_level: "traits", expression_level: "low",
+    });
+  });
+
   it("requires review instead of resuming an unconfirmed reference", async () => {
     const generate = vi.spyOn(personasApi, "generateWithProgress");
     const verify = vi.spyOn(personasApi, "verifyReferenceIdentity");

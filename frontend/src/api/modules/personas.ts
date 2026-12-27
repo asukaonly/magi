@@ -139,6 +139,7 @@ export const personaIntentResolutionSchema = z.object({
   selected_candidate_id: z.string().nullish(),
   confidence,
   requires_confirmation: z.boolean(),
+  reference_focus: z.string().max(500).optional(),
   explicit_constraints: z.array(z.string()),
 });
 

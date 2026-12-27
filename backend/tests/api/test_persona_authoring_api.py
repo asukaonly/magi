@@ -97,11 +97,13 @@ async def test_description_only_focus_is_authoring_input_and_cannot_reenable_dis
     intent = {
         "source_kind": reference["source_kind"], "reference": reference,
         "reference_focus": "How she notices a quiet friend", "description_only": True,
-        "fidelity_level": "natural", "expression_level": "low", "research": {"preference": "disabled"},
+        "fidelity_level": "traits", "expression_level": "low", "research": {"preference": "disabled"},
     }
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
         for invalid in (
             {"reference_focus": "x" * 501}, {"fidelity_level": "faithful"},
+            {"fidelity_level": "natural"},
+            {"fidelity_level": "natural", "research": {"preference": "auto"}, "description_only": False},
             {"reference": {**reference, "name": "  "}},
             {"research": {"preference": "auto"}},
             {"research": {"preference": "disabled", "identity_ambiguous": True}},
@@ -120,7 +122,7 @@ async def test_description_only_focus_is_authoring_input_and_cannot_reenable_dis
     submitted = start.await_args.kwargs["intent"]
     assert submitted.reference.name == "Scout"
     assert submitted.description_only and submitted.reference_focus == intent["reference_focus"]
-    assert submitted.expression_level == "low" and submitted.fidelity_level == "natural"
+    assert submitted.expression_level == "low" and submitted.fidelity_level == "traits"
 
 
 @pytest.mark.asyncio
