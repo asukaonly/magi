@@ -10,6 +10,7 @@ export interface DemoGuide {
   showPreference: () => void;
   showSources: () => void;
   finish: () => void;
+  setupAction: { label: string; onClick: () => void };
 }
 
 /** Reading history lives for one workspace, independently of the back stack and hint visibility. */

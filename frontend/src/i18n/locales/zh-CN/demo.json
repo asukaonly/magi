@@ -43,7 +43,8 @@
     "skipReview": "先不答，去看看来源",
     "corrected": "浏览记录还在。你可以查看当时打开过的网页。",
     "sources": "看看记录从哪儿来",
-    "privacy": "正式使用时，接入哪些应用、允许读什么，都在这里选。",
+    "privacy": "你可以先聊几句。想找照片或听过的歌，再来这里选要连接的应用。",
+    "resume": "继续刚才的配置",
     "finish": "回到对话，自己逛逛"
   },
   "intro": {
@@ -63,17 +64,17 @@
     "scenes": {
       "start": "三个月前，你第一次打开 Magi",
       "hello": "第一次和$t(demo:cast.assistant)聊天",
-      "walk": "周六，去运河边走走",
-      "books": "想拍张空椅子，没等到",
+      "walk": "周六，在运河边发现一家书店",
       "sun": "一个月后，再去折页书店",
+      "camp": "周五晚上，查了查帐篷",
       "train": "去宇治的电车上",
       "tea": "下午那杯，换成了茶",
-      "chair": "第三次去，椅子终于空了"
+      "chair": "第三次去折页书店"
     },
     "seven": "你选了$t(demo:cast.assistant)做助手。",
     "name": "记住了，以后叫你$t(demo:cast.user)。",
     "preference": "$t(demo:cast.assistant)记下的习惯",
-    "connections": "连接应用后，你允许同步的记录会按时间排在一起。",
+    "connections": "连接应用后，你允许同步的记录会出现在时间线里。",
     "snapshot": "拍了一张照片",
     "listening": "听了一首日语歌",
     "message": "{{time}}，你给$t(demo:cast.assistant)发了条消息",

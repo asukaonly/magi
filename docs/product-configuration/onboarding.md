@@ -325,6 +325,12 @@ rail is needed until the present day. Never stage real permission prompts,
 media playback, model calls or visit writes. Keep the track title out of
 the opening, including accessible labels. The later train-window photo
 illustrates the missed shot and is not evidence for the song.
+Show the September walk and its bookshop conversation together. On
+November 7, show the two actual tent searches from the evening without
+inferring who wanted the tent, a purchase, a trip or a preference. Read
+them from the originals even if the pending question has been resolved.
+The browser sketch is decorative. Keep all three dated bookshop photos
+and the original dialogue about the empty chair together in December.
 
 Readers can pause or resume by clicking the scene or pressing Space in
 the player. Arrow keys turn pages. Keep native Space activation on focused
@@ -376,8 +382,11 @@ actual citation control. Follow the November 24 records and evening note
 to Friday's conversation, the three bookshop photographs, the change in
 afternoon drinks and the pending camping question. Readers can correct
 Seven and ask again, leave the question unanswered, or go elsewhere.
-Show the app access boundary in Sources and offer a return to the open
-train chat with its citations intact. Hints run no commands of their own.
+Show the app access boundary in Sources. Offer the same start or resume
+setup action as the title bar, including the same confirmation and cleanup.
+Readers can instead return to the open train chat with its citations intact.
+If they never sent the train question, return to their recent conversation
+or the unsent draft. Hints run no commands of their own.
 Ordinary follow-ups keep the way to the train day, bookshop experience
 or sources available near the conversation controls. Retire a chat hint
 only when its destination has rendered, even if reached by another route.

@@ -43,7 +43,8 @@
     "skipReview": "Skip for now and see Sources",
     "corrected": "The original pages are still in your browsing history.",
     "sources": "See where the records came from",
-    "privacy": "In your own space, choose which apps to connect and what to share here.",
+    "privacy": "You can start with a chat. To find photos or songs later, choose which apps to connect here.",
+    "resume": "Continue setup",
     "finish": "Back to chat to explore on my own"
   },
   "intro": {
@@ -63,17 +64,17 @@
     "scenes": {
       "start": "Three months ago, you opened Magi for the first time",
       "hello": "Your first chat with $t(demo:cast.assistant)",
-      "walk": "Saturday by the canal",
-      "books": "You waited for the cat to leave",
+      "walk": "A bookshop by the canal",
       "sun": "Back at the bookshop a month later",
+      "camp": "Looking up tents on Friday night",
       "train": "On the train to Uji",
       "tea": "Tea in the afternoon",
-      "chair": "On your third visit, the chair was empty"
+      "chair": "A third visit to the bookshop"
     },
     "seven": "You chose $t(demo:cast.assistant) as your assistant.",
     "name": "Remembered your preferred name, $t(demo:cast.user).",
     "preference": "What $t(demo:cast.assistant) remembers about your routine",
-    "connections": "When you connect apps, the records you choose to sync appear here in time order.",
+    "connections": "After you connect an app, the records you choose to sync appear in Timeline.",
     "snapshot": "Took a photo",
     "listening": "Listened to a song in Japanese",
     "message": "At {{time}}, you sent $t(demo:cast.assistant) a message",

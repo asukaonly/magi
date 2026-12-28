@@ -10,6 +10,7 @@ import { RecordSourceIcon, useRecordDescription } from '../RecordRow';
 import { periodLabel } from '../ReaderDate';
 import type { Chapter, Exchange, Scenes } from './chapters';
 import { FirstEvening } from './FirstEvening';
+import { TentSearch } from './TentSearch';
 import { TwoCups } from './TwoCups';
 
 function Reveal({ show, children, className }: { show: boolean; children: ReactNode; className?: string }) {
@@ -49,14 +50,14 @@ function DatedPhoto({ photo }: { photo: Scenes['photos']['september'] }) {
   </figure>;
 }
 
-function Traces({ records, beat, hideSong = false }: {
-  records: Scenes['walk'] | Scenes['train']; beat: number; hideSong?: boolean;
+function Traces({ records, beat, hideSong = false, compact }: {
+  records: Scenes['walk'] | Scenes['train'] | Scenes['camp']; beat: number; hideSong?: boolean; compact?: boolean;
 }) {
   const { t } = useTranslation('demo');
   const describe = useRecordDescription();
   return <div className="space-y-1">
     {records.map((record, index) => <Reveal key={record.id} show={beat >= (hideSong && index === 3 ? 4 : index)}
-      className="flex min-h-14 items-center gap-3 border-b border-border/60 py-2 last:border-0">
+      className={cn('flex items-center gap-3 border-b border-border/60 last:border-0', compact ? 'py-1' : 'min-h-14 py-2')}>
       <time className="text-xs tabular-nums text-muted-foreground" dateTime={record.at}>{record.at.slice(11, 16)}</time>
       <RecordSourceIcon source={record.source} className="size-4 shrink-0 text-muted-foreground" />
       <span className="text-sm leading-6">{hideSong && record.source === 'music' ? t('intro.listening')
@@ -81,18 +82,21 @@ function SceneBody({ id, beat, scenes }: { id: Exclude<Chapter['id'], 'start'>; 
       </Reveal>
     </div>;
     case 'walk': return <div className={columns}>
-      <Reveal show={beat >= 2}>
-        <StoryPhoto id={september.id} className="mx-auto aspect-4/3 max-h-[36vh] w-auto" />
-      </Reveal>
+      <StoryPhoto id={september.id} className="mx-auto aspect-4/3 max-h-[36vh] w-auto" />
       <div>
-        <p className={note}>{t('intro.connections')}</p>
-        <Traces records={scenes.walk} beat={beat} />
+        <p className={cn(note, 'mb-2')}>{t('intro.connections')}</p>
+        <Traces records={scenes.walk} beat={beat} compact />
+        <Reveal show={beat >= 3} className="mt-5">
+          <Conversation exchange={scenes.books} replied={beat >= 4} />
+        </Reveal>
       </div>
     </div>;
-    case 'books':
     case 'sun': return <div className={columns}>
-      <StoryPhoto id={id === 'books' ? september.id : october.id} className="mx-auto aspect-4/3 max-h-[36vh] w-auto" />
-      <Conversation exchange={scenes[id]} replied={beat >= 1} />
+      <StoryPhoto id={october.id} className="mx-auto aspect-4/3 max-h-[36vh] w-auto" />
+      <Conversation exchange={scenes.sun} replied={beat >= 1} />
+    </div>;
+    case 'camp': return <div className="mx-auto w-full max-w-[420px]">
+      <Traces records={scenes.camp} beat={beat} />
     </div>;
     case 'train': return <div className={columns}>
       <Traces records={scenes.train} beat={beat} hideSong />
@@ -128,8 +132,10 @@ export function StoryScene({ chapter, beat, scenes }: { chapter: Chapter; beat: 
   const first = chapter.id === 'start';
   return <section className="demo-scene-enter mx-auto my-auto w-full max-w-[920px] px-5 py-6 sm:px-8">
     {first && <FirstEvening />}
+    {chapter.id === 'camp' && <TentSearch />}
     {chapter.id === 'tea' && <TwoCups />}
-    <header className={cn('text-center', first ? 'mt-5' : 'mb-[clamp(1.25rem,4vh,3rem)]', chapter.id === 'tea' && 'mt-3')}>
+    <header className={cn('text-center', first ? 'mt-5' : 'mb-[clamp(1.25rem,4vh,3rem)]',
+      (chapter.id === 'tea' || chapter.id === 'camp') && 'mt-3')}>
       <p className="mb-2 text-[13px] text-muted-foreground">
         <StoryDate at={chapter.day} />
         <span aria-hidden className="mx-2">·</span>

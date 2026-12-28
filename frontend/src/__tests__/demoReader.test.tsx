@@ -188,6 +188,40 @@ it.for([
   expect(client.decide).not.toHaveBeenCalled();
 });
 
+it.for([false, true])('keeps a detour before the train question and honors setup context (draft: %s)', async (draft, { onTestFinished }) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const { props: { client }, show } = visit();
+  const exit = vi.fn();
+  const read = demoResponses.state.parse({
+    ...state, decisions: { camp: 'dismissed' },
+    transcript: ['reject', 'erase'].map(id => ({ ...dialogues.find(row => row.id === id), origin: 'scripted' })),
+    prompts: [{ id: 'train', user: trainState.transcript[0].user, after: null }],
+  });
+  render(show(<PreAppWindowFrame>
+    <DemoWorkspace session={{ client, state: read }} returnToSetup={draft} onExit={exit} restart={vi.fn()} />
+  </PreAppWindowFrame>));
+  const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+  await click('露营装备');
+  fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开体验提示' }));
+  await click('看看记录从哪儿来');
+  await click(draft ? '继续刚才的配置' : '开始配置');
+  if (draft) {
+    const confirm = await screen.findByRole('dialog');
+    expect(exit).not.toHaveBeenCalled();
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    expect(exit).not.toHaveBeenCalled();
+  } else {
+    expect(exit).toHaveBeenCalledExactlyOnceWith('location');
+  }
+  await click('回到对话，自己逛逛');
+  expect(screen.getByText(dialogues.find(row => row.id === 'erase')!.user)).toBeVisible();
+  expect(screen.queryByRole('note')).toBeNull();
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('reveals the opening only once, with reduced motion set to %s', reduced => {
   const { props, show } = visit();
   const [train] = trainState.transcript;

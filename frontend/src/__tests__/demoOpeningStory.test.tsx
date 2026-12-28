@@ -64,9 +64,30 @@ it('keeps the rehearsal tied to the same photos, conversation pairs, preference 
   expect(Object.values(scenes.photos).map(photo => photo.id)).toEqual(['0927-1137', '1026-1214', '1206-1531']);
   expect(scenes.chair.reply).toContain('那只白猫');
   expect(scenes.books.reply).toContain('房客');
+  const camping = memories.find(item => item.id === 'camp')!;
+  expect(camping.state).toBe('pending');
+  expect(scenes.camp.map(row => row.id)).toEqual(camping.refs.filter(id => id.startsWith('1107-')));
+  expect(client.evidence).toHaveBeenCalledOnce();
   const unpaired = await client.thread('hello');
   vi.mocked(client.thread).mockResolvedValueOnce({ ...unpaired, messages: unpaired.messages.filter(m => m.id !== '0921-2042.a') });
   await expect(readScenes(client, new AbortController().signal)).rejects.toThrow('Missing sample conversation');
+});
+
+it('reads the same traces after the reader has answered the camping question', async () => {
+  const { client } = visit();
+  const signal = new AbortController().signal;
+  const before = await readScenes(client, signal);
+  const portrait = await client.memories(signal);
+  vi.mocked(client.memories).mockResolvedValue({ ...portrait, items: portrait.items.filter(item => item.id !== 'camp') });
+  expect(await readScenes(client, signal)).toEqual(before);
+  const [ids] = vi.mocked(client.evidence).mock.calls[0];
+  const originals = await client.evidence(ids, signal);
+  vi.mocked(client.evidence).mockResolvedValueOnce({
+    ...originals, records: originals.records.filter(row => row.id !== '1107-2025'),
+  });
+  await expect(readScenes(client, signal)).rejects.toThrow('Missing sample original');
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
 });
 
 it('starts reduced-motion visits in manual mode, reveals full scenes and keeps the song a question', async () => {
@@ -81,6 +102,17 @@ it('starts reduced-motion visits in manual mode, reveals full scenes and keeps t
     fireEvent.click(button('下一幕'));
     expect(screen.getByRole('heading')).toHaveTextContent(i18n.t('intro.scenes.' + chapter.id, { ns: 'demo' }));
     expect(screen.queryByText(/花の塔/)).toBeNull();
+    if (chapter.id === 'walk') {
+      expect(screen.getByText(/拱宸桥西/)).toBeVisible();
+      expect(screen.getByText(/房客/)).toBeVisible();
+      expect(screen.getAllByRole('img')).toHaveLength(1);
+    }
+    if (chapter.id === 'camp') {
+      expect(screen.getByText('20:11')).toHaveAttribute('datetime', '2025-11-07T20:11:00+08:00');
+      expect(screen.getByText(/租帐篷带不带防潮垫和地钉/)).toBeVisible();
+      expect(screen.queryByText(/阿禾|喜欢露营|买了|预订/)).toBeNull();
+      expect(screen.queryByRole('img')).toBeNull();
+    }
     if (chapter.id === 'train') expect(screen.getByText(/日语歌副歌一起/)).toBeVisible();
     if (chapter.id === 'tea') {
       expect(screen.getByText('你早上在家手冲咖啡，下午在公司泡茶。')).toBeVisible();

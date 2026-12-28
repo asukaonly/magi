@@ -5,12 +5,12 @@ import type { DemoRecord } from '@/runtime/demo/contracts';
 export const chapters = [
   { id: 'start', day: '2025-09-21', beats: [3900] },
   { id: 'hello', day: '2025-09-21', beats: [2300, 1900, 2100] },
-  { id: 'walk', day: '2025-09-27', beats: [1300, 1300, 3900] },
-  { id: 'books', day: '2025-09-27', beats: [4100, 4100] },
-  { id: 'sun', day: '2025-10-26', beats: [3600, 3100] },
-  { id: 'train', day: '2025-11-24', beats: [1100, 1100, 1100, 3700, 2600] },
-  { id: 'tea', day: '2025-12-03', beats: [1700, 3100, 3300] },
-  { id: 'chair', day: '2025-12-06', beats: [2300, 1700, 4100] },
+  { id: 'walk', day: '2025-09-27', beats: [1800, 1200, 1200, 3900, 3100] },
+  { id: 'sun', day: '2025-10-26', beats: [3400, 2800] },
+  { id: 'camp', day: '2025-11-07', beats: [1800, 2700] },
+  { id: 'train', day: '2025-11-24', beats: [1100, 1100, 1100, 4700, 2800] },
+  { id: 'tea', day: '2025-12-03', beats: [1900, 3300, 3500] },
+  { id: 'chair', day: '2025-12-06', beats: [2200, 1700, 3900] },
 ] as const;
 
 export type Chapter = (typeof chapters)[number];
@@ -19,6 +19,7 @@ export const duration = (chapter: Chapter) => chapter.beats.reduce<number>((sum,
 export const windowPhotoId = '1124-1041';
 const originals = [
   '0927-0920', '0927-0944', '0927-1137', '1026-1214',
+  '1107-2011', '1107-2025',
   '1124-0912', '1124-1019', '1124-1035', '1124-1126', '1124-1038',
   '1110-1512', '1206-1531',
 ] as const;
@@ -56,6 +57,8 @@ export async function readScenes(client: Pick<DemoClient, 'thread' | 'evidence' 
     walk: [original('0927-0920', 'browser'), original('0927-0944', 'music'), september],
     books: exchange(books.messages, 'books', '0927-1516'),
     sun: exchange(books.messages, 'books', '1026-1251'),
+    // The browsing history survives both answers to the later camping question.
+    camp: [original('1107-2011', 'browser'), original('1107-2025', 'browser')],
     train: [
       original('1124-0912', 'browser'), original('1124-1019', 'photo'),
       original('1124-1035', 'music'), original('1124-1126', 'photo'),

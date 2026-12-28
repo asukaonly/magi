@@ -20,7 +20,10 @@ export function DemoSourceList({ counts, browse, guide }: {
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{t('origin.sample')}</p>
       </header>
       {guide && <GuideNote guide={guide} text={t('guide.privacy')}>
-        <ReaderLink label={t('guide.finish')} onClick={guide.finish} />
+        <div className="flex flex-wrap items-center gap-x-3">
+          <ReaderLink label={t('guide.finish')} onClick={guide.finish} />
+          <ReaderLink {...guide.setupAction} />
+        </div>
       </GuideNote>}
       {sourceGroups.map(group => (
         <section key={group.title} className="rounded-xl border border-border/70 bg-[hsl(var(--memory-panel))] px-5 py-4">

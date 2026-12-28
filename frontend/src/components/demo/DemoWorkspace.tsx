@@ -75,8 +75,16 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
   const pendingCount = state.actions.camp?.length ? 1 : 0;
   const exitLabel = returnToSetup ? setupT('sampleVisit.resume') : t('exit');
   const exitTitle = returnToSetup ? setupT('sampleVisit.resumeTitle') : t('exitTitle');
+  const askedTrain = state.transcript.some(turn => turn.id === 'train');
   function exit() {
     onExit(returnToSetup ? 'location' : 'welcome');
+  }
+  function requestExit() {
+    if (askedManually || actions.deciding || Object.keys(state.decisions).length > 0) setConfirmExit(true);
+    else exit();
+  }
+  function startSetup() {
+    onExit('location');
   }
 
   function navigate(next: Page, replace = false, restore: Entry['position'] = {}) {
@@ -101,16 +109,19 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
       showSources: () => openMemory('sources'),
       finish: () => {
         setShowGuide(false);
-        resume({ view: 'chat', story: 'sky' });
+        if (askedTrain) resume({ view: 'chat', story: 'sky' });
+        else selectSection('chat');
       },
+      setupAction: returnToSetup
+        ? { label: t('guide.resume'), onClick: requestExit }
+        : { label: setupT('welcome.getStarted'), onClick: startSetup },
     } : undefined,
     ask: id => {
       setIntro('ready');
       setAskedManually(true);
       actions.ask(id);
     },
-    continueFriday: state.transcript.some(turn => turn.id === 'train')
-      && !state.transcript.some(turn => turn.id === 'weekend'),
+    continueFriday: askedTrain && !state.transcript.some(turn => turn.id === 'weekend'),
     openEvidence: (ids, title) => open({ type: 'evidence', ids, title }),
     openThread: (id, recordId) => open({ type: 'thread', id, recordId }),
     goDay: (day, recordId) => navigate({ view: 'timeline', day, recordId }),
@@ -193,7 +204,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
     <DemoTitleBar collapsed exitLabel={exitLabel} onExit={exit} onSetup={returnToSetup ? undefined : () => {
       // Give the setup dialog a stable return point inside the player.
       main.current?.focus({ preventScroll: true });
-      onExit('location');
+      startSetup();
     }} />
     <DesktopSurface>
       <WorkspacePanel sidebarCollapsed>
@@ -214,13 +225,9 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
       } : undefined}
       onReset={busy || unavailable ? undefined : actions.reset}
       replay={close => <OpeningStory client={client} revision={state.revision} suspended={false} replay onFinish={close} />}
-      onSetup={returnToSetup ? undefined : () => onExit('location')}
+      onSetup={returnToSetup ? undefined : startSetup}
       exitLabel={exitLabel}
-      onExit={() => {
-        const hasChoices = askedManually || actions.deciding || Object.keys(state.decisions).length > 0;
-        if (hasChoices) setConfirmExit(true);
-        else exit();
-      }}
+      onExit={requestExit}
     >
       {!unavailable && section === 'timeline' && <DemoTimelineNavigation experiences={page.view === 'experiences'}
         onCalendar={() => resume({ view: 'timeline', day: today })}

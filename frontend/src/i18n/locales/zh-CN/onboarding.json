@@ -85,7 +85,7 @@
     "resume": "返回配置",
     "resumeTitle": "退出示例，回到刚才的配置？",
     "startTitle": "开始配置你的 Magi？",
-    "startDescription": "准备好服务商的 API 密钥，或连接本机运行的模型。退出后会清空这次的问答和选择，配置期间还可以重新体验。",
+    "startDescription": "接下来需要服务商的 API 密钥，或一个在本机运行的模型。离开后会清空这次的问答和选择，配置时可以再看示例。",
     "stay": "继续体验"
   },
   "location": {
