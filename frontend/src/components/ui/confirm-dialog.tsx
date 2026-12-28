@@ -37,7 +37,14 @@ export function ConfirmDialog({
           <DialogTitle className="text-base leading-6">{title}</DialogTitle>
           {description != null && <DialogDescription className="leading-6">{description}</DialogDescription>}
         </DialogHeader>
-        <DialogFooter className="shrink-0 flex-wrap">
+        <DialogFooter className="shrink-0 flex-wrap" onKeyDown={event => {
+          // The actions can already have focus while Radix is registering the layer.
+          // Once registered, its document capture handler consumes Escape first.
+          if (open && !busy && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onCancel();
+          }
+        }}>
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
             {cancelLabel ?? t('common.cancel')}
           </Button>

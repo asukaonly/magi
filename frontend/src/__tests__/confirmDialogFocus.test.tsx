@@ -34,6 +34,37 @@ it('returns focus to the original trigger after Escape', async () => {
   await waitFor(() => expect(opener).toHaveFocus());
 });
 
+it('honors a single Escape as soon as the confirmation buttons receive focus', () => {
+  const cancel = vi.fn();
+  // Focus can arrive before the document-level layer has registered itself.
+  function escape(event: FocusEvent) {
+    if (event.target instanceof HTMLButtonElement && event.target.textContent === 'Cancel') {
+      event.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
+  }
+  document.addEventListener('focusin', escape);
+  try {
+    render(<ConfirmDialog open title="Continue?" confirmLabel="Continue" cancelLabel="Cancel"
+      onCancel={cancel} onConfirm={vi.fn()} />);
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally {
+    document.removeEventListener('focusin', escape);
+  }
+});
+
+it('handles ordinary Escape once and keeps pending confirmations locked', async () => {
+  const cancel = vi.fn();
+  const user = userEvent.setup();
+  const prompt = (busy: boolean) => <ConfirmDialog open busy={busy} title="Continue?" confirmLabel="Continue"
+    cancelLabel="Cancel" onCancel={cancel} onConfirm={vi.fn()} />;
+  const view = render(prompt(false));
+  await user.keyboard('{Escape}');
+  expect(cancel).toHaveBeenCalledOnce();
+  view.rerender(prompt(true));
+  await user.keyboard('{Escape}');
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it('respects a caller handling its own focus handoff', async () => {
   const user = userEvent.setup();
   const handoff = vi.fn((event: Event) => {
