@@ -11,7 +11,7 @@ import { windowPhotoId } from './chapters';
 
 export function Today({ hook }: { hook: string }) {
   const { t } = useTranslation('demo');
-  return <div className="my-auto py-3 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
+  return <div className="demo-scene-enter my-auto py-3 text-center">
     <figure className="mx-auto mb-7 max-w-[440px]">
       <StoryPhoto id={windowPhotoId} className="aspect-[2.35/1] max-h-[26vh] w-full" />
       <figcaption className="mt-2 text-xs text-muted-foreground">{t('intro.late')}</figcaption>

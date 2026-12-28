@@ -1,4 +1,13 @@
 @media (prefers-reduced-motion: no-preference) {
+  .demo-scene-enter {
+    animation: demo-scene-enter 420ms ease-out;
+  }
+
+  @keyframes demo-scene-enter {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
   .demo-story-progress {
     animation: demo-story-read linear both;
   }
@@ -6,5 +15,13 @@
   @keyframes demo-story-read {
     from { transform: scaleX(0.06); }
     to { transform: scaleX(1); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Mark the current page without implying the entire interval has elapsed. */
+  .demo-story-progress {
+    width: 0.5rem;
+    border-radius: inherit;
   }
 }

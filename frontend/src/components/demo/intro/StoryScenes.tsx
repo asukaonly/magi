@@ -126,7 +126,7 @@ function SceneBody({ id, beat, scenes }: { id: Exclude<Chapter['id'], 'start'>; 
 export function StoryScene({ chapter, beat, scenes }: { chapter: Chapter; beat: number; scenes?: Scenes }) {
   const { t } = useTranslation('demo');
   const first = chapter.id === 'start';
-  return <section className="mx-auto my-auto w-full max-w-[920px] px-5 py-6 sm:px-8 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
+  return <section className="demo-scene-enter mx-auto my-auto w-full max-w-[920px] px-5 py-6 sm:px-8">
     {first && <FirstEvening />}
     {chapter.id === 'tea' && <TwoCups />}
     <header className={cn('text-center', first ? 'mt-5' : 'mb-[clamp(1.25rem,4vh,3rem)]', chapter.id === 'tea' && 'mt-3')}>

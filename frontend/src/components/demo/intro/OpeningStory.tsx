@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
@@ -14,7 +14,7 @@ import './story.css';
 
 type Clock = ReturnType<typeof useStoryClock>;
 
-function StoryControls({ clock, skip }: { clock: Clock; skip: () => void }) {
+function StoryControls({ clock, skip, replay }: { clock: Clock; skip: () => void; replay: boolean }) {
   const { t } = useTranslation('demo');
   const { paused, index, running, seek, toggle } = clock;
   return <footer className="mx-auto w-full max-w-[840px] shrink-0 px-4 pb-4 sm:px-10 sm:pb-7">
@@ -36,16 +36,22 @@ function StoryControls({ clock, skip }: { clock: Clock; skip: () => void }) {
       <Button variant="ghost" size="sm" onClick={toggle}>
         {paused ? <Play size={15} /> : <Pause size={15} />}{t(paused ? 'intro.play' : 'intro.pause')}
       </Button>
-      <IconActionButton variant="ghost" label={t(index === chapters.length - 1 ? 'intro.today' : 'intro.next')}
+      <IconActionButton variant="ghost" label={t(index === chapters.length - 1 ? (replay ? 'intro.endReplay' : 'intro.today') : 'intro.next')}
         icon={<ChevronRight size={17} />} onClick={() => seek(index + 1)} />
-      <span className="ml-2 hidden text-xs tabular-nums text-muted-foreground sm:block">{index + 1} / {chapters.length}</span>
-      <Button variant="ghost" size="sm" className="ml-auto text-[13px]" onClick={skip}>{t('intro.skip')}</Button>
+      <span className="ml-1 text-xs tabular-nums text-muted-foreground">{index + 1} / {chapters.length}</span>
+      <span role="status" className="ml-3 hidden text-xs text-muted-foreground sm:block">
+        {paused && t('intro.paused')}
+      </span>
+      <Button variant="ghost" size="sm" className="ml-auto text-[13px]" onClick={skip}>
+        {t(replay ? 'intro.return' : 'intro.skip')}
+      </Button>
     </div>
   </footer>;
 }
 
-export function OpeningStory({ client, revision, suspended, onFinish }: {
+export function OpeningStory({ client, revision, suspended, onFinish, replay = false, playerRef }: {
   client: DemoClient; revision: string; suspended: boolean; onFinish: (animateDraft: boolean) => void;
+  replay?: boolean; playerRef?: RefObject<HTMLElement>;
 }) {
   const { t } = useTranslation('demo');
   const [preload, setPreload] = useState(false);
@@ -59,10 +65,13 @@ export function OpeningStory({ client, revision, suspended, onFinish }: {
   const finish = useCallback(() => onFinish(true), [onFinish]);
   const clock = useStoryClock(!!story.data, suspended, finish);
   const { index, chapter, beat } = clock;
-  const player = useRef<HTMLElement>(null);
+  const localPlayer = useRef<HTMLElement>(null);
+  const player = playerRef ?? localPlayer;
+  const Stage = replay ? 'section' : 'main';
   useEffect(() => {
-    if (document.activeElement === document.body) player.current?.focus({ preventScroll: true });
-  }, []);
+    // The replay dialog moves focus to its first tab stop after the menu closes.
+    if (!replay && document.activeElement === document.body) player.current?.focus({ preventScroll: true });
+  }, [player, replay]);
   useEffect(() => {
     // Don't start any additional reads for someone who skips the cover.
     if (preload) return;
@@ -74,10 +83,21 @@ export function OpeningStory({ client, revision, suspended, onFinish }: {
     if (viewport.current) viewport.current.scrollTop = 0;
   }, [index, clock.replay]);
 
-  return <main ref={player} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none" aria-label={t('intro.index')}
+  return <Stage ref={player} tabIndex={replay ? 0 : -1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+    aria-label={t('intro.index')} aria-keyshortcuts="Space ArrowLeft ArrowRight"
+    onClick={event => {
+      // Pointer clicks return keyboard control to the scene. Keyboard activation
+      // keeps focus on the chosen button for repeated use.
+      if (suspended || !(event.target instanceof Element)) return;
+      if (viewport.current?.contains(event.target)) {
+        if (event.target.closest('button, a, input, [role="button"]') || window.getSelection()?.isCollapsed === false) return;
+        if (index === 0 || story.data) clock.toggle();
+      } else if (!event.detail) return;
+      player.current?.focus({ preventScroll: true });
+    }}
     onKeyDown={event => {
       if (suspended || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.key === ' ' && event.currentTarget === event.target) {
+      if (event.key === ' ' && (event.currentTarget === event.target || viewport.current === event.target)) {
         event.preventDefault();
         if (!event.repeat) clock.toggle();
       }
@@ -88,9 +108,9 @@ export function OpeningStory({ client, revision, suspended, onFinish }: {
     }}>
     <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-live="polite">
       {index === 0 || story.data
-        ? <StoryScene key={chapter.id} chapter={chapter} beat={beat} scenes={story.data} />
+        ? <StoryScene key={chapter.id + '-' + clock.replay} chapter={chapter} beat={beat} scenes={story.data} />
         : <div className="m-auto"><ReaderStatus query={story} /></div>}
     </div>
-    <StoryControls clock={clock} skip={() => onFinish(false)} />
-  </main>;
+    <StoryControls clock={clock} skip={() => onFinish(false)} replay={replay} />
+  </Stage>;
 }

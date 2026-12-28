@@ -326,11 +326,17 @@ media playback, model calls or visit writes. Keep the track title out of
 the opening, including accessible labels. The later train-window photo
 illustrates the missed shot and is not evidence for the song.
 
-Readers can pause, resume, revisit a scene or jump to today. Reduced motion
-starts with manual pages. Suspend the clock while hidden, awaiting records
-or confirming setup. A failed read can be retried or skipped. Revisiting the
-sample from a setup draft after an earlier successful visit goes straight to today.
-Capture this choice before marking the current visit as seen. Start over replays the story.
+Readers can pause or resume by clicking the scene or pressing Space in
+the player. Arrow keys turn pages. Keep native Space activation on focused
+buttons. Return keyboard control to the player after cancelling setup.
+Revisiting a scene starts a fresh frame. Reduced motion starts on manual
+pages with a static current-page marker. Suspend the clock while hidden,
+awaiting records or confirming setup. A failed read can be retried or skipped.
+Revisiting the sample from a setup draft after an earlier successful visit
+goes straight to today. Capture this choice before marking the visit as seen.
+Replay in the workspace is read-only. Closing it by any route returns to
+the same page, search draft, answers and decisions. Only a confirmed
+start over clears the visit and plays the story from the beginning.
 
 On day 90 use the regular sidebar, title bar, message styling and citation disclosure.
 The six recent chats select sample stories within a visit. They do not
@@ -355,7 +361,8 @@ An interrupted or uncertain command is never resubmitted automatically.
 Keep the unhurried train draft. In other chats show the preset question
 in the composer and send it within a second. For both the opening and follow-ups, pause briefly and
 reveal the returned text in phrases with breaks at punctuation and paragraphs.
-Keep partial text out of the transcript. Show citations and choices when
+Keep partial text out of the transcript. Refreshing the same reply or its
+completion handler must not restart playback. Show citations and choices when
 the answer finishes. Skipping, switching chats or reducing motion bypasses
 playback without replaying the command or blocking navigation.
 Offer later prompts in a choice area in place of the live composer.

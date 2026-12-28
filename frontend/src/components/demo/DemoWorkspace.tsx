@@ -190,10 +190,14 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
   }
 
   if (intro === 'story') return <div className="absolute inset-0 flex flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] text-foreground">
-    <DemoTitleBar collapsed exitLabel={exitLabel} onExit={exit} onSetup={returnToSetup ? undefined : () => onExit('location')} />
+    <DemoTitleBar collapsed exitLabel={exitLabel} onExit={exit} onSetup={returnToSetup ? undefined : () => {
+      // Give the setup dialog a stable return point inside the player.
+      main.current?.focus({ preventScroll: true });
+      onExit('location');
+    }} />
     <DesktopSurface>
       <WorkspacePanel sidebarCollapsed>
-        <OpeningStory client={client} revision={state.revision} suspended={!!suspended} onFinish={finishIntro} />
+        <OpeningStory playerRef={main} client={client} revision={state.revision} suspended={!!suspended} onFinish={finishIntro} />
       </WorkspacePanel>
     </DesktopSurface>
   </div>;
@@ -209,6 +213,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpenin
         setPages(items => items.slice(0, -1));
       } : undefined}
       onReset={busy || unavailable ? undefined : actions.reset}
+      replay={close => <OpeningStory client={client} revision={state.revision} suspended={false} replay onFinish={close} />}
       onSetup={returnToSetup ? undefined : () => onExit('location')}
       exitLabel={exitLabel}
       onExit={() => {

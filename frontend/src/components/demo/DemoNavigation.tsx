@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, ArrowLeft, ArrowRight, Brain, Ellipsis, LogOut, Map, MessageCircle, RotateCcw } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Brain, Ellipsis, LogOut, Map, MessageCircle, Play, RotateCcw } from 'lucide-react';
 import { PreAppTitleBarContent } from '@/components/layout/PreAppWindowFrame';
 import {
   RecentSessionRow, RecentSessions, SidebarButton, SidebarColumn, SidebarHeader, SidebarIdentity, SidebarNavigation,
@@ -8,6 +8,7 @@ import {
 import { ModuleTabs, SidebarToggle, moduleLinkClass } from '@/components/layout/TitleBarElements';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
@@ -71,15 +72,21 @@ interface TitleBarProps {
   onExit: () => void;
   exitLabel: string;
   onReset?: () => void;
+  replay?: (close: () => void) => ReactNode;
   onSetup?: () => void;
   children?: ReactNode;
 }
 
 export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, onReset, onSetup,
-  guideVisible, onToggleGuide, children }: TitleBarProps) {
+  guideVisible, onToggleGuide, replay, children }: TitleBarProps) {
   const { t } = useTranslation('demo');
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [dialog, setDialog] = useState<'reset' | 'replay'>();
   const menu = useRef<HTMLButtonElement>(null);
+  function restoreMenu(event: Event) {
+    event.preventDefault();
+    menu.current?.focus({ preventScroll: true });
+  }
+  const close = () => setDialog(undefined);
   return <PreAppTitleBarContent>
     {onToggle && <SidebarToggle collapsed={collapsed} onToggle={onToggle} />}
     <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-1 pr-1.5 [&_button]:pointer-events-auto [&_nav]:pointer-events-auto">
@@ -97,11 +104,14 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
               <Ellipsis className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" onCloseAutoFocus={event => { if (dialog) event.preventDefault(); }}>
             {onToggleGuide && <DropdownMenuItem onSelect={onToggleGuide}>
               <Map className="size-3.5" />{t(guideVisible ? 'guide.hide' : 'guide.show')}
             </DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => setConfirmReset(true)} disabled={!onReset}><RotateCcw className="size-3.5" />{t('reset')}</DropdownMenuItem>
+            {replay && <DropdownMenuItem onSelect={() => setDialog('replay')}>
+              <Play className="size-3.5" />{t('intro.replay')}
+            </DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => setDialog('reset')} disabled={!onReset}><RotateCcw className="size-3.5" />{t('reset')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}
         <Button size="xs" variant={onSetup ? 'ghost' : 'outline'} title={exitLabel} aria-label={exitLabel} onClick={onExit}>
@@ -112,12 +122,15 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
         </Button>}
       </div>
     </div>
-    <ConfirmDialog open={confirmReset} title={t('resetTitle')} description={t('resetDescription')} confirmLabel={t('reset')}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        menu.current?.focus({ preventScroll: true });
-      }}
-      onCancel={() => setConfirmReset(false)}
-      onConfirm={() => { setConfirmReset(false); onReset?.(); }} />
+    {replay && <Dialog open={dialog === 'replay'} onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={restoreMenu}
+        className="flex h-[min(760px,calc(100dvh-5rem))] w-[calc(100vw-3rem)] max-w-[1080px] flex-col overflow-hidden bg-[hsl(var(--chat-surface))] pt-7">
+        <DialogTitle className="sr-only">{t('intro.replay')}</DialogTitle>
+        {replay(close)}
+      </DialogContent>
+    </Dialog>}
+    <ConfirmDialog open={dialog === 'reset'} title={t('resetTitle')} description={t('resetDescription')} confirmLabel={t('reset')}
+      onCloseAutoFocus={restoreMenu} onCancel={close}
+      onConfirm={() => { close(); onReset?.(); }} />
   </PreAppTitleBarContent>;
 }

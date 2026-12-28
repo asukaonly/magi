@@ -100,6 +100,34 @@ it('starts reduced-motion visits in manual mode, reveals full scenes and keeps t
   expect(client.evidence).toHaveBeenCalledOnce();
 });
 
+it('lets readers pause by clicking the scene and clears stale reveals on replay', async () => {
+  const { screenFor } = visit();
+  render(screenFor());
+  const player = screen.getByRole('main');
+  fireEvent.click(screen.getByRole('heading'));
+  expect(button('播放')).toBeVisible();
+  fireEvent.keyDown(player, { key: ' ', repeat: true });
+  expect(button('播放')).toBeVisible();
+  const next = button('下一幕');
+  next.focus();
+  fireEvent.click(next, { detail: 1 });
+  expect(player).toHaveFocus();
+  const reply = await screen.findByText(/小澄，晚上好/);
+  expect(reply.closest('[aria-hidden]')).toHaveAttribute('aria-hidden', 'false');
+  fireEvent.keyDown(player, { key: ' ' });
+  expect(button('暂停')).toBeVisible();
+  const chapter = button('第一次和七号聊天');
+  chapter.focus();
+  fireEvent.keyDown(chapter, { key: ' ' });
+  fireEvent.click(chapter);
+  expect(chapter).toHaveFocus();
+  expect(button('暂停')).toBeVisible();
+  expect(reply).not.toBeInTheDocument();
+  expect(screen.getByText(/小澄，晚上好/).closest('[aria-hidden]')).toHaveAttribute('aria-hidden', 'true');
+  fireEvent.click(screen.getByRole('heading'));
+  expect(button('播放')).toBeVisible();
+});
+
 it('resumes a page opened while paused with the full reading time and restarts an active scene', () => {
   vi.useFakeTimers();
   const finish = vi.fn();
@@ -129,6 +157,7 @@ it('can skip a failed read or retry without a mutation', async () => {
   fireEvent.click(button('下一幕'));
   fireEvent.click(await screen.findByRole('button', { name: '重试' }));
   expect(await screen.findByText(/你好七号/)).toBeVisible();
+  expect(button('暂停')).toBeVisible();
   fireEvent.click(button('跳到今天'));
   expect(finish).toHaveBeenCalledOnce();
   expect(client.ask).not.toHaveBeenCalled();

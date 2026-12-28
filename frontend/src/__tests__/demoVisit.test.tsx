@@ -160,6 +160,26 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(JSON.stringify(localStorage)).not.toContain(launch.sessionToken);
 });
 
+it.each(['cancel', 'Escape'])('returns keyboard control to the paused story after setup %s', async mode => {
+  fetchSample.mockResolvedValueOnce(Response.json(fresh));
+  render(<StrictMode><ConnectionOnboarding offerDemo /></StrictMode>);
+  fireEvent.click(screen.getByRole('button', { name: '体验示例空间' }));
+  const player = await screen.findByRole('main', { name: '小澄的 90 天' });
+  fireEvent.click(within(player).getByRole('button', { name: '暂停' }));
+  const setup = screen.getByRole('button', { name: '开始我的 Magi' });
+  setup.focus();
+  fireEvent.click(setup);
+  const dialog = await screen.findByRole('dialog');
+  if (mode === 'cancel') fireEvent.click(within(dialog).getByText('继续体验'));
+  else fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(player).toHaveFocus());
+  expect(within(player).getByRole('button', { name: '播放' })).toBeVisible();
+  fireEvent.keyDown(player, { key: 'ArrowRight' });
+  expect(within(player).getByText('2 / 8')).toBeVisible();
+  await skipToDraft();
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'start_demo_visit')).toHaveLength(1);
+});
+
 it('interrupts playback on a session switch without replaying the pending opening or moving focus', async () => {
   const answer = delayed<Response>();
   const next = turn('resume');

@@ -30,27 +30,36 @@ function Draft({ text, duration }: { text: string; duration: number }) {
 
 /** Reveal short phrases with extra reading time at commas, sentences and paragraph breaks. */
 export function StreamingReply({ turn, finish }: { turn: DemoTurn; finish: () => void }) {
-  const [lines, setLines] = useState<string[]>([]);
+  const texts = turn.parts.map(part => part.text);
+  return <ReplyPlayback key={JSON.stringify([turn.id, ...texts])} texts={texts} finish={finish} />;
+}
+
+function ReplyPlayback({ texts, finish }: { texts: string[]; finish: () => void }) {
+  // A refreshed visit can supply a new object for the same scripted answer.
+  const [script] = useState(texts);
+  const [cursor, setCursor] = useState({ line: 0, end: 0 });
+  const latestFinish = useRef(finish);
+  useLayoutEffect(() => { latestFinish.current = finish; }, [finish]);
   useEffect(() => {
     const timers: number[] = [];
     let at = 0;
-    for (const [index, part] of turn.parts.entries()) {
-      if (index) at += 220;
-      for (const chunk of part.text.match(/[^。，、！？；：]{1,3}[。，、！？；：]?|./gsu) ?? []) {
-        timers.push(window.setTimeout(() => {
-          setLines(current => {
-            const next = [...current];
-            next[index] = (next[index] ?? '') + chunk;
-            return next;
-          });
-        }, at));
+    for (const [line, text] of script.entries()) {
+      if (line) at += 220;
+      let length = 0;
+      for (const chunk of text.match(/[^。，、！？；：]{1,3}[。，、！？；：]?|./gsu) ?? []) {
+        length += chunk.length;
+        const next = { line, end: length };
+        timers.push(window.setTimeout(() => setCursor(next), at));
         at += 36 * chunk.length + (/[。！？]$/u.test(chunk) ? 150 : /[，、；：]$/u.test(chunk) ? 90 : 0);
       }
     }
-    timers.push(window.setTimeout(finish, at));
+    timers.push(window.setTimeout(() => latestFinish.current(), at));
     return () => timers.forEach(timer => window.clearTimeout(timer));
-  }, [turn, finish]);
-  return lines.map((text, index) => <p key={index} className={assistantTextClass}>{text}</p>);
+  }, [script]);
+  if (!cursor.end) return null;
+  return script.slice(0, cursor.line + 1).map((text, index) => <p key={index} className={assistantTextClass}>
+    {index === cursor.line ? text.slice(0, cursor.end) : text}
+  </p>);
 }
 
 export function PlaybackFooter({ text, intro, skip }: { text?: string; intro: boolean; skip?: () => void }) {

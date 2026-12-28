@@ -93,6 +93,31 @@ it('shows six isolated sessions and keeps timeline and memory controls in one ti
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it.each(['return', 'Escape'])('replays without replacing an unfinished search and restores focus on %s', async mode => {
+  const { client, user, button, exit } = workspace();
+  await user.click(button('记忆'));
+  await user.click(button('找记忆'));
+  const field = screen.getByRole('textbox');
+  await user.type(field, '折页');
+  await user.click(button('更多操作'));
+  await user.click(await screen.findByRole('menuitem', { name: '重看开场' }));
+  const player = within(await screen.findByRole('dialog', { name: '重看开场' }));
+  const scene = player.getByRole('region', { name: '小澄的 90 天' });
+  await waitFor(() => expect(scene).toHaveFocus());
+  await user.keyboard(' ');
+  expect(player.getByRole('button', { name: '播放' })).toBeVisible();
+  if (mode === 'return') await user.click(player.getByRole('button', { name: '回到刚才的页面' }));
+  else await user.keyboard('{Escape}');
+  await waitFor(() => expect(button('更多操作')).toHaveFocus());
+  expect(screen.getByRole('textbox')).toBe(field);
+  expect(field).toHaveValue('折页');
+  expect(client.search).toHaveBeenCalledTimes(1);
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.reset).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
+  expect(exit).not.toHaveBeenCalled();
+});
+
 it('keeps the temporary controls available when the sidebar is collapsed', async () => {
   const { user, button, client } = workspace();
   await user.click(button(i18n.t('shell.hideSidebar', { ns: 'app' })));
