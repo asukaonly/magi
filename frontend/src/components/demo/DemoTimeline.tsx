@@ -13,6 +13,7 @@ import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExp
 import { periodLabel, ReaderDate, type ReadingPeriod } from './ReaderDate';
 import { useReadingPosition } from './useReadingPosition';
 import { GuideNote } from './GuideNote';
+import { useGuideDestination } from './useGuideProgress';
 import type { ReaderProps } from './visit';
 
 interface TimelineProps extends ReaderProps {
@@ -189,6 +190,7 @@ export function DemoTimeline(visit: TimelineProps) {
   });
   const note = train && query.data?.records.find(row => row.id === '1124-2116' && row.source === 'note');
   const noteTitle = note && t('eveningNote', { time: note.at.slice(11, 16) });
+  useGuideDestination(visit.markRead, train && !!query.data && 'trainDay');
   const body = useReadingPosition(visit.position, !!query.data);
   useLayoutEffect(() => {
     const panel = body.current;

@@ -16,6 +16,7 @@ import { evidenceKey, originalIds } from './readerQueries';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { useReadingPosition } from './useReadingPosition';
 import { GuideNote } from './GuideNote';
+import { useGuideDestination } from './useGuideProgress';
 import type { ReaderProps } from './visit';
 
 interface ExperiencesProps extends ReaderProps {
@@ -110,6 +111,7 @@ function Experience({ item, offer, visit }: { item: DemoExperience; offer?: Demo
   const { state, openEvidence, goFriday, goDay, goStory } = visit;
   const positions = useRef<(HTMLElement | null)[]>([]);
   const cover = useReadingCover(item, visit);
+  useGuideDestination(visit.markRead, item.id === 'seat' && 'bookshop');
   const days = item.chapters.flatMap(chapter => [chapter.start, chapter.end]).sort();
   const dates = (start: string, end: string) => formatExperienceDates(parseISO(start), parseISO(end), i18n.language);
   const stories = state.stories.filter(story => story.experiences.includes(item.id) && story.id !== 'rest');

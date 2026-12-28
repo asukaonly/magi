@@ -3,10 +3,11 @@ import type { DemoClient } from '@/runtime/demo/client';
 import type { DemoState } from '@/runtime/demo/contracts';
 
 import type { ReadingPosition } from './useReadingPosition';
-import type { DemoGuide } from './GuideNote';
+import type { DemoGuide, MarkRead } from './useGuideProgress';
 
 export interface ReaderProps {
   guide?: DemoGuide;
+  markRead?: MarkRead;
   position?: ReadingPosition;
   client: DemoClient;
   state: DemoState;
@@ -27,5 +28,6 @@ export interface DemoVisitProps {
   onExit: (target: Destination) => void;
   onOpened?: () => void;
   returnToSetup?: boolean;
+  skipOpening?: boolean;
   openingScreen?: (status: ReactNode) => ReactNode;
 }

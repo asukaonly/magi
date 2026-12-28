@@ -136,6 +136,58 @@ it('guides a reader through existing pages without requiring a memory decision o
   expect(client.reset).not.toHaveBeenCalled();
 });
 
+it.for([
+  { decision: 'clarified', turns: ['help', 'camp-again', 'borrow'] },
+  { decision: 'dismissed', turns: ['reject', 'erase'] },
+])('keeps hints after follow-ups until destinations load ($decision)', async ({ decision, turns }, { onTestFinished }) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const { props: { client }, show } = visit();
+  const read = demoResponses.state.parse({
+    ...state,
+    decisions: { camp: decision },
+    transcript: ['train', 'count', 'weekend', 'plan', ...turns].map(id => ({
+      ...dialogues.find(row => row.id === id), origin: 'scripted',
+    })),
+  });
+  render(show(<PreAppWindowFrame>
+    <DemoWorkspace session={{ client, state: read }} onExit={vi.fn()} restart={vi.fn()} />
+  </PreAppWindowFrame>));
+  const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+  const switchChat = (name: string) => fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name }));
+  const enable = async () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '打开体验提示' }));
+  };
+  await enable();
+  vi.mocked(client.timeline).mockRejectedValueOnce(new Error('Unavailable'));
+  await click('看看那天的时间线');
+  expect(await screen.findByRole('button', { name: '重试' })).toBeVisible();
+  await click('返回上一页');
+  await click('看看那天的时间线');
+  expect(await screen.findByText('21:16 的手记')).toBeVisible();
+  await click('返回上一页');
+  expect(screen.queryByRole('note')).toBeNull();
+  switchChat('周五下班后');
+  expect(screen.queryByText('去那家书店看看')).toBeNull();
+  await click('去经历里翻翻三张照片');
+  expect(await screen.findByText('去记忆里看看下午那杯咖啡')).toBeVisible();
+  await click('返回上一页');
+  expect(screen.queryByRole('note')).toBeNull();
+  switchChat('露营装备');
+  await click('关闭体验提示');
+  switchChat('周五下班后');
+  switchChat('露营装备');
+  expect(screen.queryByRole('note')).toBeNull();
+  await enable();
+  await click('看看记录从哪儿来');
+  expect(await screen.findByText('回到对话，自己逛逛')).toBeVisible();
+  await click('返回上一页');
+  expect(screen.queryByRole('note')).toBeNull();
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('reveals the opening only once, with reduced motion set to %s', reduced => {
   const { props, show } = visit();
   const [train] = trainState.transcript;
@@ -156,10 +208,10 @@ it.each([false, true])('reveals the opening only once, with reduced motion set t
       expect(screen.queryByText(train.user)).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
       const skip = screen.getByRole('button', { name: '跳过演示' });
-      act(() => vi.advanceTimersByTime(1600));
+      act(() => vi.advanceTimersByTime(400));
       expect(screen.getByText(/^上回/)).toHaveAttribute('aria-hidden', 'true');
       expect(screen.queryByText(train.user)).toBeNull();
-      act(() => vi.advanceTimersByTime(800));
+      act(() => vi.advanceTimersByTime(320));
       expect(screen.getByText(train.user)).toBeVisible();
       expect(screen.queryByText(train.parts[0].text)).toBeNull();
       expect(screen.getByRole('status')).toHaveTextContent('七号正在回复');

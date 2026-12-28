@@ -3,21 +3,25 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { assistantTextClass, composerFrameClass } from '@/components/chat/chat-styles';
 import type { DemoTurn } from '@/runtime/demo/contracts';
-import { QUESTION_TYPING_MS } from './useDemoPlayback';
+import { QUICK_DRAFT_MS } from './useDemoPlayback';
 
 /** Keep partial text out of the transcript and the screen reader's live region. */
-export function TypedQuestion({ text }: { text: string }) {
+export function TypedQuestion({ text, duration = 2200 }: { text: string; duration?: number }) {
+  return <Draft key={text} text={text} duration={duration} />;
+}
+
+function Draft({ text, duration }: { text: string; duration: number }) {
   const [length, setLength] = useState(1);
   const characters = Array.from(text);
   useEffect(() => {
     const start = performance.now();
     const timer = window.setInterval(() => {
-      const progress = Math.min(1, (performance.now() - start) / QUESTION_TYPING_MS);
+      const progress = Math.min(1, (performance.now() - start) / duration);
       setLength(Math.ceil(progress * characters.length));
       if (progress === 1) window.clearInterval(timer);
     }, 40);
     return () => window.clearInterval(timer);
-  }, [characters.length]);
+  }, [characters.length, duration]);
 
   return <p aria-hidden className="text-[15px] leading-7">
     {characters.slice(0, length).join('')}{length < characters.length && <span className="ml-0.5 border-r-2 border-primary" />}
@@ -57,7 +61,7 @@ export function PlaybackFooter({ text, intro, skip }: { text?: string; intro: bo
   }, [intro]);
   return <div className={composerFrameClass}>
     <div className="flex min-h-24 flex-col justify-between gap-2 px-4 py-3">
-      {text && <TypedQuestion text={text} />}
+      {text && <TypedQuestion text={text} duration={QUICK_DRAFT_MS} />}
       <div className="mt-auto flex items-center justify-end text-xs text-muted-foreground">
         {!text && <span role="status" className="mr-auto">{t('chat.replying')}</span>}
         {skip && <Button ref={button} size="xs" variant="ghost" onClick={skip}>

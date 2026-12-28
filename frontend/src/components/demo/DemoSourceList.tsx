@@ -3,7 +3,8 @@ import { ChevronRight } from 'lucide-react';
 import type { DemoSource, DemoState } from '@/runtime/demo/contracts';
 import { RecordSourceIcon } from './RecordRow';
 import { sourceGroups } from './demoSources';
-import { GuideNote, type DemoGuide } from './GuideNote';
+import { GuideNote } from './GuideNote';
+import type { DemoGuide } from './useGuideProgress';
 import { ReaderLink } from './ReaderControls';
 
 export function DemoSourceList({ counts, browse, guide }: {

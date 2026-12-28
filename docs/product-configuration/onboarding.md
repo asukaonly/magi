@@ -318,7 +318,7 @@ and that the visit will be discarded. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
-From Welcome, open with a skippable, roughly one-minute story of Cheng's
+From Welcome or on a first visit during setup, open with a skippable, roughly one-minute story of Cheng's
 first 90 days. Use the sample's own dated conversations, photos, traces
 and portrait. Keep the sample marker, exit and setup available. No navigation
 rail is needed until the present day. Never stage real permission prompts,
@@ -329,7 +329,8 @@ illustrates the missed shot and is not evidence for the song.
 Readers can pause, resume, revisit a scene or jump to today. Reduced motion
 starts with manual pages. Suspend the clock while hidden, awaiting records
 or confirming setup. A failed read can be retried or skipped. Revisiting the
-sample from a setup draft goes straight to today. Start over replays the story.
+sample from a setup draft after an earlier successful visit goes straight to today.
+Capture this choice before marking the current visit as seen. Start over replays the story.
 
 On day 90 use the regular sidebar, title bar, message styling and citation disclosure.
 The six recent chats select sample stories within a visit. They do not
@@ -351,8 +352,8 @@ A chapter accepted before entering a chat can change
 its opening. Never make a decision automatically. If a command is in flight,
 start only the visible chat when the worker returns its latest revision.
 An interrupted or uncertain command is never resubmitted automatically.
-Animate the preset question
-in the composer. For both the opening and follow-ups, pause briefly and
+Keep the unhurried train draft. In other chats show the preset question
+in the composer and send it within a second. For both the opening and follow-ups, pause briefly and
 reveal the returned text in phrases with breaks at punctuation and paragraphs.
 Keep partial text out of the transcript. Show citations and choices when
 the answer finishes. Skipping, switching chats or reducing motion bypasses
@@ -363,14 +364,17 @@ Asking about later plays adds a turn to the conversation.
 Keep navigation actions separate from replies. Start with citations collapsed.
 Their expanded view offers the day, a filtered song search and a source explanation.
 
-Use optional in-page hints on a new visit from Welcome. Start beside the
+Use optional in-page hints on a visit that begins with the story. Start beside the
 actual citation control. Follow the November 24 records and evening note
 to Friday's conversation, the three bookshop photographs, the change in
 afternoon drinks and the pending camping question. Readers can correct
 Seven and ask again, leave the question unanswered, or go elsewhere.
 Show the app access boundary in Sources and offer a return to the open
 train chat with its citations intact. Hints run no commands of their own.
-The reader can hide them at any point and restore them from More.
+Ordinary follow-ups keep the way to the train day, bookshop experience
+or sources available near the conversation controls. Retire a chat hint
+only when its destination has rendered, even if reached by another route.
+The reader can hide hints at any point and restore them from More.
 Keep this preference in the current visit only. Do not cover the page
 with a tour or require completion before setup or free exploration.
 

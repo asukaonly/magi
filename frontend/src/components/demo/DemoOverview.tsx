@@ -4,7 +4,8 @@ import type { MemorySection } from './memoryNavigation';
 import { ReaderLink } from './ReaderControls';
 import { RecordSourceIcon } from './RecordRow';
 import { demoSources } from './demoSources';
-import { GuideNote, type DemoGuide } from './GuideNote';
+import { GuideNote } from './GuideNote';
+import type { DemoGuide } from './useGuideProgress';
 
 export function DemoOverview({ state, items, recaps, review, onSectionChange, guide }: {
   guide?: DemoGuide;

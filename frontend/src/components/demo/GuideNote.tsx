@@ -4,16 +4,9 @@ import { X } from 'lucide-react';
 import { IconActionButton } from '@/components/ui/icon-action-button';
 import { cn } from '@/lib/utils';
 
-export interface DemoGuide {
-  hide: () => void;
-  showPreference: () => void;
-  showSources: () => void;
-  finish: () => void;
-}
-
 /** An in-flow hint. Its child is the reader's action, never a simulated click. */
 export function GuideNote({ guide, text, children, className }: {
-  guide: DemoGuide; text: string; children?: ReactNode; className?: string;
+  guide: { hide: () => void }; text: string; children?: ReactNode; className?: string;
 }) {
   const { t } = useTranslation('demo');
   return <div role="note" aria-label={t('guide.title')} className={cn(

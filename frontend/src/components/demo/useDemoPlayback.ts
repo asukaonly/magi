@@ -3,8 +3,8 @@ import { useReducedMotion } from 'framer-motion';
 import type { DemoPrompt, DemoState } from '@/runtime/demo/contracts';
 import { availableQuestions, type ChatProps } from './StoryChoices';
 
-export const QUESTION_TYPING_MS = 2200;
-const SEND_MS = QUESTION_TYPING_MS + 200;
+export const QUICK_DRAFT_MS = 640;
+const SEND_MS = QUICK_DRAFT_MS + 80;
 const REPLY_PAUSE_MS = 1000;
 
 type Playback = {

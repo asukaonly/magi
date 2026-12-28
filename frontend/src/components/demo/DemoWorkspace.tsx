@@ -20,6 +20,7 @@ import { OriginalsSheet, type Selection } from './OriginalsSheet';
 import type { DemoVisitProps, ReaderProps } from './visit';
 import { answerAnchor } from './useConversationScroll';
 import { useVisitActions } from './useVisitActions';
+import { useGuideProgress } from './useGuideProgress';
 import { OpeningStory } from './intro/OpeningStory';
 
 type Page =
@@ -45,17 +46,18 @@ export function DemoWorkspace({ session, ...props }: WorkspaceProps) {
   return <Workspace key={actions.generation} {...props} client={session.client} actions={actions} />;
 }
 
-function Workspace({ client, actions, onExit, restart, returnToSetup, suspended }: Omit<WorkspaceProps, 'session'> & {
+function Workspace({ client, actions, onExit, restart, returnToSetup, skipOpening, suspended }: Omit<WorkspaceProps, 'session'> & {
   client: VisitSession['client']; actions: ReturnType<typeof useVisitActions>;
 }) {
   const { t } = useTranslation('demo');
   const { t: setupT } = useTranslation('onboarding');
   const { state, busy, problem, decide, effect, dismissEffect } = actions;
   const [intro, setIntro] = useState<'story' | 'type' | 'ready'>(() =>
-    (!returnToSetup || actions.generation > 0) && !state.transcript.length && !Object.keys(state.decisions).length
+    (!skipOpening || actions.generation > 0) && !state.transcript.length && !Object.keys(state.decisions).length
     && state.prompts.some(item => item.id === 'train') ? 'story' : 'ready');
   const finishIntro = useCallback((animate: boolean) => setIntro(animate ? 'type' : 'ready'), []);
   const [showGuide, setShowGuide] = useState(() => intro === 'story');
+  const { visited, markRead } = useGuideProgress();
   const main = useRef<HTMLElement>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
@@ -88,8 +90,9 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, suspended 
     setSheetOpen(true);
   }
   const reader: ReaderProps = {
-    state, client, busy, decide, position,
+    state, client, busy, decide, position, markRead,
     guide: showGuide ? {
+      visited,
       hide: () => {
         main.current?.focus({ preventScroll: true });
         setShowGuide(false);

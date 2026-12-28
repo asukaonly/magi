@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
+import { SampleSetupScope } from '@/components/onboarding/SampleSetup';
 import DemoVisit from '@/components/demo/DemoVisit';
 import chineseSeven from '../../../backend/personalities/zh/qihao.json';
 import englishSeven from '../../../backend/personalities/en/qihao.json';
@@ -224,6 +225,26 @@ it('opens the other five stories once and never sends the train question on navi
   await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
 });
 
+it('offers the story once to a first-time visitor from a draft and restores the same form', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(fresh)).mockResolvedValueOnce(Response.json(fresh));
+  render(<StrictMode><SampleSetupScope>
+    <ConnectionOnboarding offerDemo initialStep="location" />
+  </SampleSetupScope></StrictMode>);
+  const open = await screen.findByRole('button', { name: '查看示例' });
+  fireEvent.click(open);
+  expect(await screen.findByRole('button', { name: '跳到今天' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: '开始我的 Magi' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
+  await waitFor(() => expect(open).toHaveFocus());
+  fireEvent.click(open);
+  expect(await screen.findByRole('button', { name: '发送' })).toHaveAccessibleDescription(train.user);
+  expect(screen.queryByText('跳到今天')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
+  expect(await screen.findByRole('menuitem', { name: '打开体验提示' })).toBeVisible();
+  expect(fetchSample.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(launch.baseUrl + '/demo/state'));
+  expect(activate).not.toHaveBeenCalled();
+});
+
 it('returns to an in-memory pairing draft after an isolated visit without activating a center', async () => {
   fetchSample.mockResolvedValueOnce(Response.json(sample))
     .mockResolvedValueOnce(Response.json({ records: evidence, revision: second }))
@@ -359,13 +380,19 @@ it('stops suggesting prompts after the quiet reply and discards the visit transc
     .mockResolvedValueOnce(Response.json(sample));
   render(<DemoVisit onExit={vi.fn()} />);
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '周五下班后' }));
+  fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开体验提示' }));
+  expect(screen.getByText('去经历里翻翻三张照片')).toBeVisible();
   fireEvent.click(screen.getByText(quiet.user));
   fireEvent.click(screen.getByText('直接看回复'));
   expect(await screen.findByText('嗯，我在。')).toBeVisible();
+  expect(screen.queryByRole('note')).toBeNull();
+  expect(screen.queryByText('去那家书店看看')).toBeNull();
   expect(screen.queryByText(turn('full').user)).toBeNull();
   expect(screen.queryByText('再聊聊这个周末')).toBeNull();
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '电车上的歌' }));
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '周五下班后' }));
+  expect(screen.queryByRole('note')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '再聊聊这个周末' }));
   expect(screen.getByText(turn('full').user)).toBeVisible();
   await resetVisit();

@@ -17,6 +17,7 @@ import type { ReaderProps } from './visit';
 import { StoryChoices, type ChatProps } from './StoryChoices';
 import { FirstQuestion, Today } from './intro/Today';
 import { GuideNote } from './GuideNote';
+import { chatHint } from './useGuideProgress';
 
 function InlineRecords({ visit, ids, children }: {
   visit: ReaderProps; ids: string[]; children?: (records: DemoOriginal[]) => ReactNode;
@@ -38,7 +39,7 @@ function InlineRecords({ visit, ids, children }: {
   </div>;
 }
 
-function TurnEvidence({ visit, turn }: { visit: ChatProps; turn: DemoTurn }) {
+function TurnEvidence({ visit, turn, guide }: { visit: ChatProps; turn: DemoTurn; guide?: ReaderProps['guide'] }) {
   const { t } = useTranslation('demo');
   const detailId = useId();
   const [expanded, setExpanded] = useState(() => visit.position?.expandedTurns?.[turn.id] ?? false);
@@ -53,8 +54,6 @@ function TurnEvidence({ visit, turn }: { visit: ChatProps; turn: DemoTurn }) {
     setExpanded(!expanded);
   }
 
-  const guide = turn.id === 'train' && !visit.state.transcript.some(item => item.id === 'count')
-    ? visit.guide : undefined;
   const disclosure = <MemoryDisclosure count={ids.length} detailId={detailId} expanded={expanded} onToggle={toggleRecords} />;
   const dayLink = <ReaderLink anchor="train-day" label={t('chat.trainDay')} onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)} />;
   return <div className="mt-2 flex flex-col text-xs">
@@ -87,8 +86,8 @@ function Question({ text }: { text: string }) {
   </div>;
 }
 
-function Turn({ visit, turn, answerRef, finish }: {
-  visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>; finish?: () => void;
+function Turn({ visit, turn, answerRef, finish, guide }: {
+  visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>; finish?: () => void; guide?: ReaderProps['guide'];
 }) {
   const { t } = useTranslation('demo');
   return <article aria-busy={finish ? true : undefined} className="mb-7">
@@ -103,7 +102,7 @@ function Turn({ visit, turn, answerRef, finish }: {
             {finish ? <StreamingReply turn={turn} finish={finish} /> : turn.parts.map((part, index) =>
               <p key={index} className={assistantTextClass}>{part.text}</p>)}
           </div>
-          {!finish && <TurnEvidence visit={visit} turn={turn} />}
+          {!finish && <TurnEvidence visit={visit} turn={turn} guide={guide} />}
         </div>
       </div>
     </div>
@@ -117,6 +116,7 @@ export function DemoChat(visit: ChatProps) {
   const typing = active?.phase === 'typing';
   const waiting = active && active.phase !== 'streaming' ? active.prompt : pending;
   const turns = state.transcript.filter(turn => story.dialogues.includes(turn.id) && turn.id !== waiting?.id);
+  const hint = chatHint(visit.guide, turns);
   const latest = turns[turns.length - 1];
   const draft = story.id === 'sky' && !latest && !active && !pending
     ? state.prompts.find(item => item.id === 'train') : undefined;
@@ -128,7 +128,7 @@ export function DemoChat(visit: ChatProps) {
       <div ref={content} className="mx-auto flex min-h-full w-full max-w-[760px] flex-col px-2 py-6">
         {draft && <Today hook={story.hook} />}
         <div aria-live="polite" aria-busy={!!active || !!pending}>
-          {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn}
+          {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn} guide={hint === 'song' ? visit.guide : undefined}
             finish={active?.prompt.id === turn.id ? finish : undefined} answerRef={turn === latest ? reply : undefined} />)}
           {waiting && !typing && <Question text={waiting.user} />}
         </div>
@@ -140,7 +140,7 @@ export function DemoChat(visit: ChatProps) {
           busy={visit.busy} send={send} /> : active || pending
           ? <PlaybackFooter intro={!!active?.intro} text={typing ? active.prompt.user : undefined}
               skip={active ? finish : undefined} />
-          : <StoryChoices key={latest?.id} visit={visit} story={story} turns={turns}
+          : <StoryChoices key={latest?.id} visit={visit} story={story} turns={turns} hint={hint}
               firstChoice={firstPrompt} send={send} revisitingQuiet={revisitingQuiet} />}
       </div>
     </footer>

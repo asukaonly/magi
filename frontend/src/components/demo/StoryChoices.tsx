@@ -6,7 +6,8 @@ import { composerFrameClass } from '@/components/chat/chat-styles';
 import type { DemoPrompt, DemoSource, DemoStory, DemoTurn } from '@/runtime/demo/contracts';
 import { CampingReview } from './CampingReview';
 import { GuideNote } from './GuideNote';
-import { ReaderLink } from './ReaderControls';
+import { ReaderLink, TRAIN_DAY, TRAIN_TRACK } from './ReaderControls';
+import type { chatHint } from './useGuideProgress';
 import { originalIds } from './readerQueries';
 import type { ReaderProps } from './visit';
 
@@ -21,7 +22,7 @@ export interface ChatProps extends ReaderProps {
 }
 
 /** Keep edition-specific navigation separate from both the answers and the send controls. */
-function StoryLinks({ visit, turns }: { visit: ChatProps; turns: DemoTurn[] }) {
+function StoryLinks({ visit, turns, hint }: Pick<ChoicesProps, 'visit' | 'turns' | 'hint'>) {
   const { t } = useTranslation('demo');
   const { actions, decisions } = visit.state;
   const seen = new Set(turns.map(turn => turn.id));
@@ -39,7 +40,7 @@ function StoryLinks({ visit, turns }: { visit: ChatProps; turns: DemoTurn[] }) {
       <ReaderLink label={t('chat.updated')} onClick={() => visit.goExperience('atlas')} />}
     {seen.has('cup') && <ReaderLink label={t('chat.history')} onClick={() => visit.goMemory('cup')} />}
     {seen.has('gear') && <CampingReview visit={visit} inChat />}
-    {seen.has('weekend') && (!visit.guide || turns.at(-1)?.id !== 'weekend') &&
+    {seen.has('weekend') && hint !== 'bookshop' &&
       <ReaderLink label={t('chat.bookshop')} onClick={() => visit.goStory('seat')} />}
   </div>;
 }
@@ -57,6 +58,7 @@ export function availableQuestions(visit: ChatProps, story: DemoStory, turns: De
 }
 
 interface ChoicesProps {
+  hint: ReturnType<typeof chatHint>;
   visit: ChatProps;
   story: DemoStory;
   turns: DemoTurn[];
@@ -65,7 +67,7 @@ interface ChoicesProps {
   revisitingQuiet: boolean;
 }
 
-export function StoryChoices({ visit, story, turns, firstChoice, send, revisitingQuiet }: ChoicesProps) {
+export function StoryChoices({ visit, story, turns, firstChoice, send, revisitingQuiet, hint }: ChoicesProps) {
   const { t } = useTranslation('demo');
   const [expanded, setExpanded] = useState(false);
   const prompts = availableQuestions(visit, story, turns);
@@ -82,12 +84,14 @@ export function StoryChoices({ visit, story, turns, firstChoice, send, revisitin
   if (!turns.length && !prompts.length) return null;
   const limit = quiet ? 0 : turns.length ? 2 : 1;
   const visible = expanded ? prompts : prompts.slice(0, limit);
-  const last = turns.at(-1)?.id;
   return <>
-    {visit.guide && last === 'weekend' && <GuideNote guide={visit.guide} text={t('guide.weekend')} className="mb-3">
+    {visit.guide && hint === 'trainDay' && <GuideNote guide={visit.guide} text={t('guide.train')} className="mb-3">
+      <ReaderLink label={t('guide.revisitDay')} onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)} />
+    </GuideNote>}
+    {visit.guide && hint === 'bookshop' && <GuideNote guide={visit.guide} text={t('guide.weekend')} className="mb-3">
       <ReaderLink label={t('guide.chair')} onClick={() => visit.goExperience('seat')} />
     </GuideNote>}
-    {visit.guide && (last === 'camp-again' || last === 'reject') && <GuideNote guide={visit.guide}
+    {visit.guide && hint === 'sources' && <GuideNote guide={visit.guide}
       text={t('guide.corrected')} className="mb-3">
       <ReaderLink label={t('guide.sources')} onClick={visit.guide.showSources} />
     </GuideNote>}
@@ -109,7 +113,7 @@ export function StoryChoices({ visit, story, turns, firstChoice, send, revisitin
               {prompt.user}<CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             </Button>)}
         </div>}
-        {(!quiet || expanded) && <StoryLinks visit={visit} turns={turns} />}
+        {(!quiet || expanded) && <StoryLinks visit={visit} turns={turns} hint={hint} />}
         {!prompts.length && !waiting && <div className="flex flex-wrap items-center gap-x-5">
           <span className="text-xs text-muted-foreground">{t('chat.other')}</span>
           {visit.state.stories.filter(item => story.related.includes(item.id)).map(item =>

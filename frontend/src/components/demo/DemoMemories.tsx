@@ -10,6 +10,7 @@ import { DemoOverview } from './DemoOverview';
 import { Originals, ReaderStatus } from './ReaderControls';
 import { storyAnchor, type MemorySection } from './memoryNavigation';
 import { useReadingPosition } from './useReadingPosition';
+import { useGuideDestination } from './useGuideProgress';
 import type { ReaderProps } from './visit';
 
 export function DemoMemoryNavigation({ section, pendingCount, onSectionChange, onSearch }: {
@@ -66,6 +67,7 @@ export function DemoMemories({ section, onSectionChange, browse, ...visit }: Rea
     queryFn: ({ signal }) => client.memories(signal),
     enabled: section !== 'sources',
   });
+  useGuideDestination(visit.markRead, section === 'sources' && 'sources');
   const viewport = useReadingPosition(visit.position, section === 'sources' || !!result.data);
   function content() {
     if (section === 'sources') return <DemoSourceList counts={state.edition.sources} browse={browse} guide={visit.guide} />;

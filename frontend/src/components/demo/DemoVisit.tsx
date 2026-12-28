@@ -10,7 +10,7 @@ import { DemoOpening } from './DemoOpening';
 import { DemoWorkspace } from './DemoWorkspace';
 import type { DemoVisitProps, Destination } from './visit';
 
-export default function DemoVisit({ onExit, onOpened, returnToSetup = false, openingScreen }: DemoVisitProps) {
+export default function DemoVisit({ onExit, onOpened, returnToSetup = false, skipOpening, openingScreen }: DemoVisitProps) {
   const { t } = useTranslation('demo');
   const { t: setupT } = useTranslation('onboarding');
   const [confirmSetup, setConfirmSetup] = useState(false);
@@ -89,7 +89,7 @@ export default function DemoVisit({ onExit, onOpened, returnToSetup = false, ope
   return <>
     {session ? (
       <QueryClientProvider client={cache}>
-        <DemoWorkspace session={session} returnToSetup={returnToSetup} suspended={confirmSetup}
+        <DemoWorkspace session={session} returnToSetup={returnToSetup} skipOpening={skipOpening} suspended={confirmSetup}
           onExit={requestExit} restart={() => leave('retry')} />
       </QueryClientProvider>
     ) : <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
