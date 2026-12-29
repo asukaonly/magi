@@ -3,6 +3,8 @@
 from dataclasses import replace
 
 import pytest
+
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
@@ -36,13 +38,20 @@ async def _exercise_outcome(store, mode, *, published=False):
 
     version = await store.get_history_version("s1")
     outcome = dict(
-        post_turn_source="conversation", turn_id="t1", messages=messages,
+        post_turn_source="conversation", messages=messages,
         attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
         ux_plan=ux_plan, response_mode=mode, started_at_ms=100, completed_at_ms=201,
     )
     wrong_owner = DeliveryPlan("s1", "u2", (EndpointRef("phone", "text", "owner"),))
     with pytest.raises(ValueError, match="owner"):
-        await commit_first_delivery(store, **outcome, delivery_plan=wrong_owner)
+        await commit_first_delivery(store, turn_id="t1", **outcome, delivery_plan=wrong_owner)
+    owner = ChatInputOwner("s1", "u1", ChatInputAttempt("t1", 0, 1))
+    for stale in (replace(owner, session_id="s2"), replace(owner, user_id="u2")):
+        assert await store.commit_user_turn_assistant_outcome(owner=stale, **outcome) is None
+        failure = await store.finalize_user_turn_delivery_failure(
+            owner=stale, user_message="failed", failure_stage="commit", error_type="RuntimeError", updated_at_ms=203,
+        )
+        assert not failure.applied
     assert (await store.get_message(original.message_id)).label is None
     if messages:
         assert (await store.get_message("partial")).is_visible
@@ -60,7 +69,7 @@ async def _exercise_outcome(store, mode, *, published=False):
             await db.commit()
         with pytest.raises(RuntimeError, match="outbound deliveries"):
             await store.commit_user_turn_assistant_outcome(
-                delivery_attempt_no=0, command_id=1, **outcome,
+                owner=owner, **outcome,
             )
         assert (await store.get_message("partial")).is_visible
         assert await store.get_message("replacement") is None
@@ -71,10 +80,10 @@ async def _exercise_outcome(store, mode, *, published=False):
         return
 
     assert await store.commit_user_turn_assistant_outcome(
-        delivery_attempt_no=0, command_id=1, **outcome,
+        owner=owner, **outcome,
     ) is not None
     assert await store.commit_user_turn_assistant_outcome(
-        delivery_attempt_no=0, command_id=1, **outcome,
+        owner=owner, **outcome,
     ) is None
     assert (await store.get_turn("t1")).status == "completed"
     assert (await store.get_user_turn_delivery(turn_id="t1")).delivery_state == "terminal"
@@ -110,7 +119,7 @@ async def _accept_controls(store, monkeypatch) -> None:
     import asyncio
 
     from magi_chat_storage import run_inputs
-    from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputControl
+    from magi_plugin_sdk.storage_models.chat_input import ChatInputControl
 
     async def admit(turn_id, command):
         await create_turn(store, turn=turn_id)

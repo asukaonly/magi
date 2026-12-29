@@ -14,6 +14,7 @@ from magi_plugin_sdk.storage_models.chat import (
     ChatAssistantMemoryProjection,
     ChatMessageRecord,
 )
+from magi_plugin_sdk.storage_models.chat_input import ChatInputOwner
 from magi_plugin_sdk.storage_models.chat_terminal import ASSISTANT_OUTCOME_STATUSES, model_context_terminal_outcome
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
@@ -55,9 +56,7 @@ class AssistantOutcomes:
         self,
         *,
         post_turn_source: PostTurnSource,
-        turn_id: str,
-        delivery_attempt_no: int,
-        command_id: int,
+        owner: ChatInputOwner,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[
             str,
@@ -84,7 +83,7 @@ class AssistantOutcomes:
         """
 
         return await self._commit_assistant_outcome(
-            turn_id=turn_id,
+            turn_id=owner.attempt.turn_id,
             messages=messages,
             attachment_payloads_by_message_id=attachment_payloads_by_message_id,
             trace_id=trace_id,
@@ -97,8 +96,7 @@ class AssistantOutcomes:
             run_id=run_id,
             run_revision=run_revision,
             run_disposition=run_disposition,
-            delivery_attempt_no=int(delivery_attempt_no),
-            command_id=int(command_id),
+            expected=owner,
             terminal_status=terminal_status,
             terminal_error=terminal_error,
             delivery_plan=delivery_plan,
@@ -145,8 +143,7 @@ class AssistantOutcomes:
             run_id=run_id,
             run_revision=run_revision,
             run_disposition=run_disposition,
-            delivery_attempt_no=None,
-            command_id=None,
+            expected=None,
             terminal_status=terminal_status,
             terminal_error=terminal_error,
             delivery_plan=delivery_plan,
@@ -172,8 +169,7 @@ class AssistantOutcomes:
         run_id: str | None,
         run_revision: int,
         run_disposition: str | None,
-        delivery_attempt_no: int | None,
-        command_id: int | None,
+        expected: ChatInputOwner | None,
         terminal_status: str,
         terminal_error: str | None,
         post_turn_source: PostTurnSource,
@@ -182,12 +178,6 @@ class AssistantOutcomes:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
-        if delivery_attempt_no is not None and delivery_attempt_no < 0:
-            raise ValueError("Delivery attempt number must be non-negative")
-        if command_id is not None and command_id <= 0:
-            raise ValueError("Runtime command ID must be positive")
-        if (delivery_attempt_no is None) != (command_id is None):
-            raise ValueError("Delivery attempt and command identity must be paired")
         if post_turn_source not in {"conversation", "bootstrap", "first_context_story"}:
             raise ValueError("Unsupported assistant outcome interaction source")
         normalized_terminal_status = str(terminal_status or "").strip().lower()
@@ -216,27 +206,21 @@ class AssistantOutcomes:
             try:
                 owner = (
                     await fetch_outcome_owner(db, turn_id=normalized_turn_id)
-                    if delivery_attempt_no is not None
+                    if expected is not None
                     else await fetch_unmanaged_outcome_owner(
                         db,
                         turn_id=normalized_turn_id,
                     )
                 )
-                if delivery_attempt_no is not None:
-                    owner_matches = outcome_owner_matches(
-                        owner,
-                        delivery_attempt_no=delivery_attempt_no,
-                        command_id=int(command_id or 0),
-                        run_id=run_id,
-                        run_revision=run_revision,
-                    )
-                else:
-                    owner_matches = unmanaged_outcome_owner_matches(
-                        owner,
-                        run_id=run_id,
-                        run_revision=run_revision,
-                    )
-                if owner is None or not owner_matches:
+                if owner is None:
+                    await db.rollback()
+                    return None
+                matches = (
+                    outcome_owner_matches(owner, expected=expected, run_id=run_id, run_revision=run_revision)
+                    if expected is not None
+                    else unmanaged_outcome_owner_matches(owner, run_id=run_id, run_revision=run_revision)
+                )
+                if not matches:
                     await db.rollback()
                     return None
 
@@ -259,7 +243,7 @@ class AssistantOutcomes:
                 if response_mode == "reaction_only":
                     emoji = ux_plan.get("reaction_emoji") if ux_plan is not None else None
                     if (
-                        delivery_attempt_no is None or normalized_terminal_status != "completed" or messages
+                        expected is None or normalized_terminal_status != "completed" or messages
                         or not isinstance(emoji, str) or not emoji.strip()
                     ):
                         raise ValueError("A reaction requires a successful user turn and only an emoji")
@@ -299,7 +283,7 @@ class AssistantOutcomes:
                     await insert_post_turn_intent(
                         db, messages=committed_messages,
                         accepted_at_ms=int(completed_at_ms), execution_mode=execution_mode,
-                        delivery_attempt_no=delivery_attempt_no,
+                        delivery_attempt_no=expected.attempt.delivery_attempt_no if expected is not None else None,
                     )
                 usage_snapshot = (
                     normalize_context_usage_snapshot(
@@ -414,7 +398,7 @@ class AssistantOutcomes:
                 if int(completed_turn.rowcount or 0) != 1:
                     await db.rollback()
                     return None
-                if delivery_attempt_no is not None:
+                if expected is not None:
                     terminal = await db.execute(
                         """
                         UPDATE chat_user_turn_delivery
@@ -429,9 +413,9 @@ class AssistantOutcomes:
                             CHAT_DELIVERY_STATE_TERMINAL,
                             int(completed_at_ms),
                             normalized_turn_id,
-                            delivery_attempt_no,
+                            expected.attempt.delivery_attempt_no,
                             CHAT_DELIVERY_STATE_ADMITTED,
-                            int(command_id or 0),
+                            expected.attempt.runtime_command_id,
                         ),
                     )
                     if int(terminal.rowcount or 0) != 1:

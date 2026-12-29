@@ -15,30 +15,20 @@ from magi_plugin_sdk.storage_models.chat_input import (
     ChatCancellation,
     ChatInputAttempt,
     ChatInputControl,
+    ChatInputOwner,
     ChatMergedInput,
 )
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
 
 from .connections import ChatWriteConnections
 from .model_context import ChatModelContextStore
-from .outcome_ownership import ACTIVE_TURN_STATUSES, outcome_owner_matches, run_identity_matches
-from .relational import AsyncChatConnection, ChatRow
+from .outcome_ownership import (
+    ACTIVE_TURN_STATUSES, attempt_matches, fetch_outcome_owner, outcome_owner_matches, run_identity_matches,
+)
+from .relational import AsyncChatConnection
 from .turns import ChatTurns
 
 _OPEN = (CHAT_DELIVERY_STATE_READY, CHAT_DELIVERY_STATE_QUEUED, CHAT_DELIVERY_STATE_ADMITTED)
-
-
-async def _owner(db: AsyncChatConnection, turn_id: str) -> ChatRow | None:
-    cursor = await db.execute(
-        """
-        SELECT turns.*, delivery.delivery_attempt_no, delivery.delivery_state, delivery.current_command_id
-        FROM chat_turns AS turns
-        JOIN chat_user_turn_delivery AS delivery ON delivery.turn_id = turns.turn_id
-        WHERE turns.turn_id = ?
-        """,
-        (turn_id,),
-    )
-    return await cursor.fetchone()
 
 
 async def _admitted_input(
@@ -46,17 +36,14 @@ async def _admitted_input(
 ) -> ChatMergedInput | None:
     if attempt.turn_id == root.turn_id:
         return None
-    row = await _owner(db, attempt.turn_id)
+    row = await fetch_outcome_owner(db, turn_id=attempt.turn_id)
     if row is None or not outcome_owner_matches(
-        row, delivery_attempt_no=attempt.delivery_attempt_no, command_id=attempt.runtime_command_id,
+        row, expected=ChatInputOwner(root.session_id, root.user_id, attempt),
         run_id=root.run_id, run_revision=root.run_revision,
     ):
         return None
     turn = ChatTurns.row_to_turn(row)
-    if (
-        (turn.user_id, turn.session_id) != (root.user_id, root.session_id)
-        or turn.run_id or (turn.run_disposition == "replace" and not replacing)
-    ):
+    if turn.run_id or (turn.run_disposition == "replace" and not replacing):
         return None
     cursor = await db.execute(
         """
@@ -130,11 +117,10 @@ class RunInputs:
         async with self._connections.session() as db:
             await db.begin_write()
             try:
-                row = await _owner(db, root.turn_id)
+                row = await fetch_outcome_owner(db, turn_id=root.turn_id)
                 if (
-                    row is None or not run_id or (row["session_id"], row["user_id"]) != (session_id, user_id)
-                    or not outcome_owner_matches(
-                        row, delivery_attempt_no=root.delivery_attempt_no, command_id=root.runtime_command_id,
+                    row is None or not run_id or not outcome_owner_matches(
+                        row, expected=ChatInputOwner(session_id, user_id, root),
                         run_id=run_id, run_revision=run_revision,
                     )
                 ):
@@ -164,15 +150,13 @@ class RunInputs:
         async with self._connections.session() as db:
             await db.begin_write()
             try:
-                row = await _owner(db, turn_id)
+                row = await fetch_outcome_owner(db, turn_id=turn_id)
                 if (
                     row is None or row["session_id"] != expected_session_id
                     or (expected_user_id is not None and row["user_id"] != expected_user_id)
                     or not run_identity_matches(row, run_id=run_id, run_revision=run_revision)
                     or (expected_attempt is not None and (
-                        expected_attempt.turn_id != turn_id
-                        or row["delivery_attempt_no"] != expected_attempt.delivery_attempt_no
-                        or row["current_command_id"] != expected_attempt.runtime_command_id
+                        not attempt_matches(row, expected_attempt)
                         or row["delivery_state"] not in (CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_TERMINAL)
                     ))
                 ):

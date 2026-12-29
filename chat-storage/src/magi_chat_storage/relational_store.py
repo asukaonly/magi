@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any, Iterable, Mapping
 
 from magi_plugin_sdk.storage_models.chat_input import (
-    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatMergedInput,
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput,
 )
 from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.storage_models.chat import (
@@ -511,17 +511,16 @@ class RelationalChatRepository:
         )
 
     async def finalize_user_turn_delivery_failure(
-        self, *, turn_id: str, delivery_attempt_no: int, command_id: int, user_message: str,
+        self, *, owner: ChatInputOwner, user_message: str,
         failure_stage: str, error_type: str, updated_at_ms: int,
     ) -> ChatDeliveryFailureFinalization:
         return await self._delivery_failures.finalize_user_turn_delivery_failure(
-            turn_id=turn_id, delivery_attempt_no=delivery_attempt_no, command_id=command_id,
-            user_message=user_message, failure_stage=failure_stage, error_type=error_type,
+            owner=owner, user_message=user_message, failure_stage=failure_stage, error_type=error_type,
             updated_at_ms=updated_at_ms,
         )
 
     async def commit_user_turn_assistant_outcome(
-        self, *, post_turn_source: PostTurnSource, turn_id: str, delivery_attempt_no: int, command_id: int,
+        self, *, post_turn_source: PostTurnSource, owner: ChatInputOwner,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
         trace_id: str | None, execution_mode: str | None, ux_plan: dict[str, Any] | None,
@@ -531,8 +530,7 @@ class RelationalChatRepository:
         terminal_error: str | None = None, delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None:
         return await self._outcomes.commit_user_turn_assistant_outcome(
-            post_turn_source=post_turn_source, turn_id=turn_id, delivery_attempt_no=delivery_attempt_no,
-            command_id=command_id,
+            post_turn_source=post_turn_source, owner=owner,
             messages=messages, attachment_payloads_by_message_id=attachment_payloads_by_message_id,
             trace_id=trace_id, execution_mode=execution_mode, ux_plan=ux_plan,
             response_mode=response_mode, started_at_ms=started_at_ms, completed_at_ms=completed_at_ms,

@@ -326,10 +326,13 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         turn_id: str,
         source_fact: FactRecord | None,
     ) -> SessionFactDecision:
+        owner = source_fact.chat_input_owner() if source_fact is not None else None
+        if owner is not None and (owner.session_id, owner.user_id) != (payload.session_id, payload.user_id):
+            raise ValueError("Admitted command does not match the active run owner")
         active_run = self._run_store.create_active_run(
             payload.session_id,
             root_turn_id=turn_id,
-            root_attempt=source_fact.chat_input_attempt() if source_fact is not None else None,
+            root_attempt=owner.attempt if owner is not None else None,
             root_user_message=payload.content,
             trigger=build_user_message_trigger(
                 source=payload.source,

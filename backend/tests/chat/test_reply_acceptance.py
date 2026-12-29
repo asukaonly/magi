@@ -22,6 +22,7 @@ from magi.delivery.routing import DeliveryPlan
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.events.events import EventTypes
 from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from magi_plugin_sdk.endpoints import EndpointRef
 from magi_plugin_sdk.persistence_errors import PersistenceConflictError
 
@@ -241,9 +242,12 @@ def _answer(message_id: str, kind: str = "assistant_final") -> ChatMessageRecord
     )
 
 
+FIRST_COMMAND = ChatInputOwner("s", "owner", ChatInputAttempt("first", 0, 101))
+
+
 def _receipt(*, kind: str = "assistant_final") -> dict:
     return dict(
-        turn_id="first", messages=[_answer("replacement", kind)], post_turn_source="conversation",
+        messages=[_answer("replacement", kind)], post_turn_source="conversation",
         attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
         ux_plan={}, response_mode="final_only", started_at_ms=1710000000001, completed_at_ms=1710000000003,
     )
@@ -258,7 +262,7 @@ async def test_unmanaged_writer_cannot_take_over_a_user_delivery(replies, runtim
             "UPDATE chat_user_turn_delivery SET delivery_state=?, current_command_id=? WHERE turn_id='first'",
             (state, None if state == "ready" else 101),
         )
-    assert await store.commit_unmanaged_assistant_outcome(**_receipt()) is None
+    assert await store.commit_unmanaged_assistant_outcome(turn_id="first", **_receipt()) is None
     assert (await store.get_turn("first")).status == "queued"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == state
     assert await store.list_ready_post_turn_outcomes() == []
@@ -271,7 +275,7 @@ async def test_acceptance_never_replaces_or_appends_to_a_visible_segment(replies
     store, *_ = replies
     await store.append_message(_answer("original", "assistant_rhythm_segment"))
     assert await store.commit_user_turn_assistant_outcome(
-        delivery_attempt_no=0, command_id=101, **_receipt(kind=kind),
+        owner=FIRST_COMMAND, **_receipt(kind=kind),
     ) is None
     messages = await store.list_messages(session_id="s")
     assert [m.message_id for m in messages if m.role == "assistant" and m.is_visible] == ["original"]
@@ -292,20 +296,20 @@ async def test_only_incomplete_unpublished_rows_can_be_retired_by_a_replacement(
             BEGIN SELECT RAISE(IGNORE); END
         """)
     with pytest.raises(RuntimeError, match="incomplete"):
-        await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+        await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
     assert (await store.get_message("partial")).is_visible
     assert await store.get_message("replacement") is None
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     with pytest.raises(RuntimeError, match="incomplete"):
         await store.finalize_user_turn_delivery_failure(
-            turn_id="first", delivery_attempt_no=0, command_id=101,
+            owner=FIRST_COMMAND,
             user_message="failed", failure_stage="commit", error_type="RuntimeError", updated_at_ms=1710000000004,
         )
     assert (await store.get_message("partial")).is_visible
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     with sqlite3.connect(db_path) as db:
         db.execute("DROP TRIGGER ignore_retirement")
-    assert await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+    assert await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
     assert not (await store.get_message("partial")).is_visible
     assert (await store.get_message("replacement")).is_visible
 
@@ -325,7 +329,7 @@ async def test_outbound_intent_prevents_rewriting_an_incomplete_reply(replies):
         )
         await db.commit()
     with pytest.raises(RuntimeError, match="incomplete"):
-        await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+        await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
     assert (await store.get_message("partial")).is_visible
     assert await store.get_message("replacement") is None
     delivery, = await store.list_outbound_deliveries(message_id="partial")
@@ -500,4 +504,4 @@ async def test_admitted_reply_rejects_cross_turn_attempt_even_with_same_command(
 
     store, _, context, _, _ = replies
     with pytest.raises(ValueError, match="admitted user turn"):
-        AdmittedReply(await store.get_turn("second"), context.latest_fact.chat_input_attempt())
+        AdmittedReply(await store.get_turn("second"), context.latest_fact.chat_input_owner())

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .chat import ChatTurnRecord
+from .chat import CHAT_DELIVERY_STATE_ADMITTED, ChatTurnRecord, ChatUserTurnDeliveryRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,10 +18,40 @@ class ChatInputAttempt:
 
     def __post_init__(self) -> None:
         if (
-            not self.turn_id.strip() or type(self.delivery_attempt_no) is not int or self.delivery_attempt_no < 0
+            not isinstance(self.turn_id, str) or not self.turn_id.strip()
+            or type(self.delivery_attempt_no) is not int or self.delivery_attempt_no < 0
             or type(self.runtime_command_id) is not int or self.runtime_command_id <= 0
         ):
             raise ValueError("Managed user-message delivery identity is invalid")
+
+    def is_admitted(self, record: ChatUserTurnDeliveryRecord) -> bool:
+        return (
+            record.turn_id == self.turn_id and record.delivery_state == CHAT_DELIVERY_STATE_ADMITTED
+            and record.delivery_attempt_no == self.delivery_attempt_no
+            and record.current_command_id == self.runtime_command_id
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ChatInputOwner:
+    """The expected user and session must still own the admitted command at settlement."""
+
+    session_id: str
+    user_id: str
+    attempt: ChatInputAttempt
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.session_id, str) or not self.session_id.strip()
+            or not isinstance(self.user_id, str) or not self.user_id.strip()
+        ):
+            raise ValueError("Managed user-message delivery requires session and user identity")
+
+    def is_admitted(self, record: ChatUserTurnDeliveryRecord) -> bool:
+        return (
+            (record.session_id, record.user_id) == (self.session_id, self.user_id)
+            and self.attempt.is_admitted(record)
+        )
 
 
 @dataclass(frozen=True, slots=True)

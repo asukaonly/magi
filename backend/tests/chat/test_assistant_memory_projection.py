@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+
 from magi.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.assistant_memory_projection import (
@@ -264,9 +266,9 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
     with pytest.raises(PersistenceConflictError, match="constraint"):
         await store.commit_user_turn_assistant_outcome(
             post_turn_source="conversation",
-            turn_id="turn-managed",
-            delivery_attempt_no=created.delivery_attempt_no,
-            command_id=41,
+            owner=ChatInputOwner(
+                message.session_id, message.user_id, ChatInputAttempt("turn-managed", created.delivery_attempt_no, 41),
+            ),
             messages=[message],
             attachment_payloads_by_message_id={},
             trace_id="trace-1",
@@ -297,9 +299,9 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         conn.execute("DROP TRIGGER fail_projection")
     committed = await store.commit_user_turn_assistant_outcome(
         post_turn_source="conversation",
-        turn_id="turn-managed",
-        delivery_attempt_no=created.delivery_attempt_no,
-        command_id=41,
+        owner=ChatInputOwner(
+            message.session_id, message.user_id, ChatInputAttempt("turn-managed", created.delivery_attempt_no, 41),
+        ),
         messages=[message],
         attachment_payloads_by_message_id={},
         trace_id="trace-1",

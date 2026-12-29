@@ -2955,8 +2955,11 @@ recovery workers, plugin ingress, projections, and memory writes may continue.
 L0 does not persist active runs or pending run input. Accepting a visible assistant
 outcome also records an eligible chat-owned post-turn intent in the same
 transaction. A runtime reply must carry its original delivery attempt and
-command ID. It never takes ownership of the latest command by looking up a
-turn ID. Before presentation it checks the selected fact, session, owner and
+command ID. Both success and failure carry a typed input owner through
+the storage boundary, including the expected user and session. Only the
+managed user command in the failed batch can write a retry surface.
+Passive events cannot borrow a root from the current session, fact history
+or the delivery ledger. Before presentation it checks the selected fact, session, owner and
 admission. The chat coordinator owns both the synchronous live-run check
 and the single transfer of unconsumed inputs. Reply planning and acceptance
 must refer to the same live root command. Only the durable release of those

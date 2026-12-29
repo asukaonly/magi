@@ -12,7 +12,6 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import FactQueue
 from magi.agent.trace import now_wall_ms
 from magi.chat.contracts import (
-    CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_READY,
 )
 from magi.core.logger import get_logger
@@ -476,11 +475,7 @@ class ChatSessionControlMixin:
                 )
             if record.session_id != normalized_session_id:
                 raise ValueError("Pending turn belongs to another session")
-            if (
-                record.delivery_state != CHAT_DELIVERY_STATE_ADMITTED
-                or record.delivery_attempt_no != pending_turn.attempt.delivery_attempt_no
-                or record.current_command_id != pending_turn.attempt.runtime_command_id
-            ):
+            if not pending_turn.attempt.is_admitted(record):
                 continue
             prepared = await chat_store.prepare_user_turn_delivery_attempt(
                 turn_id=record.turn_id, expected_attempt_no=record.delivery_attempt_no, updated_at_ms=now_wall_ms(),

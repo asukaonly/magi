@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+
 from _shared.chat_stores import build_chat_asset_gc as ChatAssetGC
 from magi.core.chat_assets.mutations import (
     chat_asset_mutation,
@@ -488,9 +490,9 @@ async def test_each_owner_write_path_claims_managed_assets(
     )
     committed = await store.commit_user_turn_assistant_outcome(
         post_turn_source="conversation",
-        turn_id="turn-outcome-owner",
-        delivery_attempt_no=0,
-        command_id=7,
+        owner=ChatInputOwner(
+            outcome_message.session_id, outcome_message.user_id, ChatInputAttempt("turn-outcome-owner", 0, 7),
+        ),
         messages=[outcome_message],
         attachment_payloads_by_message_id={
             outcome_message.message_id: [outcome_attachment],
@@ -702,9 +704,9 @@ async def test_explicit_empty_outcome_attachment_map_uses_asset_boundary(
     commit = asyncio.create_task(
         store.commit_user_turn_assistant_outcome(
             post_turn_source="conversation",
-            turn_id="turn-empty-outcome",
-            delivery_attempt_no=0,
-            command_id=17,
+            owner=ChatInputOwner(
+                outcome.session_id, outcome.user_id, ChatInputAttempt("turn-empty-outcome", 0, 17),
+            ),
             messages=[outcome],
             attachment_payloads_by_message_id={outcome.message_id: []},
             trace_id=None,
@@ -775,9 +777,9 @@ async def test_no_attachment_outcome_is_not_serialized_by_asset_boundary(
     committed = await asyncio.wait_for(
         store.commit_user_turn_assistant_outcome(
             post_turn_source="conversation",
-            turn_id="turn-plain-outcome",
-            delivery_attempt_no=0,
-            command_id=18,
+            owner=ChatInputOwner(
+                outcome.session_id, outcome.user_id, ChatInputAttempt("turn-plain-outcome", 0, 18),
+            ),
             messages=[outcome],
             attachment_payloads_by_message_id={outcome.message_id: None},
             trace_id=None,

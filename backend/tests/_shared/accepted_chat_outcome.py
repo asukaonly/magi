@@ -9,6 +9,7 @@ from multiprocessing.connection import Connection
 from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 
 if TYPE_CHECKING:
     from magi.chat.ports import ChatRepository
@@ -26,8 +27,11 @@ async def commit_first_delivery(
         assert await transition(
             turn_id=turn_id, delivery_attempt_no=0, command_id=1, updated_at_ms=started_at_ms,
         )
+    turn = await store.get_turn(turn_id)
+    assert turn is not None
     return await store.commit_user_turn_assistant_outcome(
-        turn_id=turn_id, delivery_attempt_no=0, command_id=1, started_at_ms=started_at_ms, **outcome,
+        owner=ChatInputOwner(turn.session_id, turn.user_id, ChatInputAttempt(turn_id, 0, 1)),
+        started_at_ms=started_at_ms, **outcome,
     )
 
 
@@ -64,7 +68,7 @@ async def accept_chat_outcome(
     )
     result = await store.commit_user_turn_assistant_outcome(
         post_turn_source="conversation",
-        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1,
+        owner=ChatInputOwner("session", "user", ChatInputAttempt(turn_id, created.delivery_attempt_no, 1)),
         messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
         execution_mode=execution_mode, ux_plan={}, response_mode="final_only", started_at_ms=now,
         completed_at_ms=now + 1, run_id=None, run_revision=0, run_disposition=None,

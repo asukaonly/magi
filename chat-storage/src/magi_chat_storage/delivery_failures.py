@@ -10,12 +10,14 @@ from magi_plugin_sdk.storage_models.chat import (
     CHAT_DELIVERY_STATE_TERMINAL,
     ChatDeliveryFailureFinalization,
 )
+from magi_plugin_sdk.storage_models.chat_input import ChatInputOwner
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
 
 from magi_chat_storage.connections import ChatWriteConnections
 from magi_chat_storage.model_context import ChatModelContextStore
 from magi_chat_storage.outcome_surface import inspect_reply
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow
+from magi_chat_storage.outcome_ownership import command_owner_matches, fetch_outcome_owner
+from magi_chat_storage.relational import AsyncChatConnection
 from magi_chat_storage.statements import statement
 
 
@@ -29,9 +31,7 @@ class DeliveryFailures:
     async def finalize_user_turn_delivery_failure(
         self,
         *,
-        turn_id: str,
-        delivery_attempt_no: int,
-        command_id: int,
+        owner: ChatInputOwner,
         user_message: str,
         failure_stage: str,
         error_type: str,
@@ -39,20 +39,12 @@ class DeliveryFailures:
     ) -> ChatDeliveryFailureFinalization:
         """Close one exact admitted attempt without affecting a successor."""
 
-        normalized_turn_id = str(turn_id or "").strip()
+        attempt = owner.attempt
         normalized_user_message = str(user_message or "").strip()
         normalized_stage = str(failure_stage or "").strip() or "unknown"
         normalized_error_type = str(error_type or "").strip() or "Exception"
-        if not normalized_turn_id:
-            raise ValueError("Turn ID is required")
         if not normalized_user_message:
             raise ValueError("Delivery failure message is required")
-        if isinstance(delivery_attempt_no, bool) or int(delivery_attempt_no) < 0:
-            raise ValueError("Delivery attempt number must be non-negative")
-        if isinstance(command_id, bool) or int(command_id) <= 0:
-            raise ValueError("Runtime command ID must be positive")
-        normalized_attempt_no = int(delivery_attempt_no)
-        normalized_command_id = int(command_id)
         now_ms = int(updated_at_ms)
 
         await self._connections.initialize()
@@ -60,22 +52,8 @@ class DeliveryFailures:
 
             await db.begin_write()
             try:
-                delivery_row = await self._fetch_delivery_failure_owner(
-                    db,
-                    turn_id=normalized_turn_id,
-                )
-                if delivery_row is None:
-                    await db.rollback()
-                    return ChatDeliveryFailureFinalization(applied=False)
-                if (
-                    int(delivery_row["delivery_attempt_no"] or 0) != normalized_attempt_no
-                    or (
-                        int(delivery_row["current_command_id"])
-                        if delivery_row["current_command_id"] is not None
-                        else None
-                    )
-                    != normalized_command_id
-                ):
+                delivery_row = await fetch_outcome_owner(db, turn_id=attempt.turn_id)
+                if delivery_row is None or not command_owner_matches(delivery_row, owner):
                     await db.rollback()
                     return ChatDeliveryFailureFinalization(applied=False)
 
@@ -87,16 +65,16 @@ class DeliveryFailures:
                     await db.rollback()
                     return ChatDeliveryFailureFinalization(applied=False)
 
-                existing = await inspect_reply(db, turn_id=normalized_turn_id)
+                existing = await inspect_reply(db, turn_id=attempt.turn_id)
                 visible_final, complete_rhythm = existing.final, existing.rhythm
                 message_id = visible_final.message_id if visible_final is not None else None
                 wrote_failure = False
                 transcript_changed = False
                 if not existing.complete:
                     message_id = self._failure_message_id(
-                        turn_id=normalized_turn_id,
-                        delivery_attempt_no=normalized_attempt_no,
-                        command_id=normalized_command_id,
+                        turn_id=attempt.turn_id,
+                        delivery_attempt_no=attempt.delivery_attempt_no,
+                        command_id=attempt.runtime_command_id,
                     )
                     await existing.retire_incomplete(db)
                     transcript_changed = bool(existing.count)
@@ -104,11 +82,11 @@ class DeliveryFailures:
                         db,
                         message_id=message_id,
                         session_id=str(delivery_row["session_id"]),
-                        turn_id=normalized_turn_id,
+                        turn_id=attempt.turn_id,
                         user_id=str(delivery_row["user_id"]),
                         content=normalized_user_message,
-                        delivery_attempt_no=normalized_attempt_no,
-                        command_id=normalized_command_id,
+                        delivery_attempt_no=attempt.delivery_attempt_no,
+                        command_id=attempt.runtime_command_id,
                         failure_stage=normalized_stage,
                         created_at_ms=now_ms,
                     )
@@ -143,7 +121,7 @@ class DeliveryFailures:
                         now_ms,
                         now_ms,
                         terminal_error,
-                        normalized_turn_id,
+                        attempt.turn_id,
                     ),
                 )
                 terminal = await db.execute(
@@ -159,10 +137,10 @@ class DeliveryFailures:
                     (
                         CHAT_DELIVERY_STATE_TERMINAL,
                         now_ms,
-                        normalized_turn_id,
-                        normalized_attempt_no,
+                        attempt.turn_id,
+                        attempt.delivery_attempt_no,
                         CHAT_DELIVERY_STATE_ADMITTED,
-                        normalized_command_id,
+                        attempt.runtime_command_id,
                     ),
                 )
                 if int(terminal.rowcount or 0) != 1:
@@ -190,7 +168,7 @@ class DeliveryFailures:
                         db,
                         session_id=str(delivery_row["session_id"]),
                         run_id=effective_run_id,
-                        turn_id=normalized_turn_id,
+                        turn_id=attempt.turn_id,
                         outcome_text=outcome_text,
                         outcome_kind=outcome_kind,
                         persona_id=(
@@ -225,29 +203,6 @@ class DeliveryFailures:
             except BaseException:
                 await db.rollback()
                 raise
-
-    @staticmethod
-    async def _fetch_delivery_failure_owner(
-        db: AsyncChatConnection,
-        *,
-        turn_id: str,
-    ) -> ChatRow | None:
-        cursor = await db.execute(
-            """
-            SELECT delivery.delivery_attempt_no,
-                   delivery.delivery_state,
-                   delivery.current_command_id,
-                   turns.session_id,
-                   turns.user_id,
-                   turns.run_id
-            FROM chat_user_turn_delivery AS delivery
-            JOIN chat_turns AS turns
-              ON turns.turn_id = delivery.turn_id
-            WHERE delivery.turn_id = ?
-            """,
-            (turn_id,),
-        )
-        return await cursor.fetchone()
 
     @staticmethod
     async def _insert_delivery_failure_message(

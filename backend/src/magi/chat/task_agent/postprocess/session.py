@@ -74,9 +74,12 @@ class ChatPostprocessSessionMixin:
         if source is None:
             return None
         try:
-            return run if source.chat_input_attempt() == run.root_attempt else None
+            owner = source.chat_input_owner()
         except ValueError:
             return None
+        if owner is None or (owner.session_id, owner.user_id) != (context.session_id, context.user_id):
+            return None
+        return run if owner.attempt == run.root_attempt else None
 
     async def _finalize_session_run(self, context: ChatRuntimeContext, *, stopped: bool = False) -> None:
         host = cast(_SessionPostprocessHostProtocol, self)

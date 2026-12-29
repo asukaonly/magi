@@ -434,8 +434,8 @@ class TaskAgentManager:
                             )
                             return False
                         agent = await self._ensure_agent_unlocked(agent_type, agent_id)
-                        delivery_identity = fact.chat_input_attempt()
-                        if delivery_identity is None:
+                        owner = fact.chat_input_owner()
+                        if owner is None:
                             result = await agent.add_fact(fact)
                         else:
                             admit_delivery = self._user_message_delivery_admitter
@@ -448,13 +448,13 @@ class TaskAgentManager:
                                 )
                             admission = await agent.add_fact_with_admission(
                                 fact,
-                                admit=partial(_admit_user_message, admit_delivery, delivery_identity),
+                                admit=partial(_admit_user_message, admit_delivery, owner.attempt),
                             )
                             if admission.superseded:
                                 self._superseded_user_message_count += 1
                             if admission.queued or admission.superseded:
                                 await self._runtime_command_acknowledger(
-                                    delivery_identity.runtime_command_id
+                                    owner.attempt.runtime_command_id
                                 )
                             result = admission.queued or admission.superseded
                         break

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 import time
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from magi.events.events import EventTypes
 
 
@@ -25,7 +25,7 @@ class FactRecord:
     delivery_attempt_no: Optional[int] = None
     runtime_command_id: Optional[int] = None
 
-    def chat_input_attempt(self) -> ChatInputAttempt | None:
+    def chat_input_owner(self) -> ChatInputOwner | None:
         """Validate the physical command identity before admitting chat input."""
         if self.event_type != EventTypes.USER_MESSAGE:
             return None
@@ -37,4 +37,10 @@ class FactRecord:
             or self.delivery_attempt_no is None or self.runtime_command_id is None
         ):
             raise ValueError("Managed user message requires turn, attempt, and command identity")
-        return ChatInputAttempt(turn_id.strip(), self.delivery_attempt_no, self.runtime_command_id)
+        session_id, user_id = self.payload.get("session_id"), self.payload.get("user_id")
+        if not isinstance(session_id, str) or not isinstance(user_id, str):
+            raise ValueError("Managed user message requires session and user identity")
+        return ChatInputOwner(
+            session_id=session_id, user_id=user_id,
+            attempt=ChatInputAttempt(turn_id, self.delivery_attempt_no, self.runtime_command_id),
+        )

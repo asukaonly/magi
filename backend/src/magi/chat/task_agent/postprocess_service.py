@@ -145,24 +145,17 @@ class ChatPostProcessService(
 
         if self._chat_store is None or source_fact.event_type != EventTypes.USER_MESSAGE:
             return False
-        payload = source_fact.payload if isinstance(source_fact.payload, dict) else {}
-        user_id = str(payload.get("user_id") or "").strip()
-        session_id = str(payload.get("session_id") or "").strip()
-        turn_id = str(payload.get("turn_id") or "").strip()
-        if (
-            not user_id
-            or not session_id
-            or not turn_id
-            or source_fact.delivery_attempt_no is None
-            or source_fact.runtime_command_id is None
-        ):
+        try:
+            owner = source_fact.chat_input_owner()
+        except ValueError:
             return False
+        if owner is None:
+            return False
+        session_id, user_id, turn_id = owner.session_id, owner.user_id, owner.attempt.turn_id
 
         failure_message = failure_notice(execution_failure_code(error))
         result = await self._chat_store.finalize_user_turn_delivery_failure(
-            turn_id=turn_id,
-            delivery_attempt_no=int(source_fact.delivery_attempt_no),
-            command_id=int(source_fact.runtime_command_id),
+            owner=owner,
             user_message=failure_message,
             failure_stage=stage,
             error_type=type(error).__name__,
@@ -172,8 +165,8 @@ class ChatPostProcessService(
             logger.info(
                 "Chat pipeline failure finalization was superseded",
                 turn_id=turn_id,
-                delivery_attempt_no=int(source_fact.delivery_attempt_no),
-                runtime_command_id=int(source_fact.runtime_command_id),
+                delivery_attempt_no=owner.attempt.delivery_attempt_no,
+                runtime_command_id=owner.attempt.runtime_command_id,
             )
             return False
         if self._runtime_trace_store is not None:
@@ -435,7 +428,7 @@ class ChatPostProcessService(
         async def commit() -> list[ChatMessageRecord] | None:
             if self._session_runs is not None:
                 owner = self._current_owner(context)
-                if owner is None or owner.status != "running" or owner.root_attempt != prepared.admission.attempt:
+                if owner is None or owner.status != "running" or owner.root_attempt != prepared.admission.owner.attempt:
                     return None
             return await self._chat_outcome_writer.commit(
                 admission=prepared.admission,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_ADMITTED
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from magi_chat_storage.relational import AsyncChatConnection, ChatRow
 
 ACTIVE_TURN_STATUSES = ("queued", "running")
@@ -16,11 +17,7 @@ async def fetch_outcome_owner(
 ) -> ChatRow | None:
     cursor = await db.execute(
         """
-        SELECT turns.session_id,
-               turns.user_id,
-               turns.status,
-               turns.run_id,
-               turns.run_revision,
+        SELECT turns.*,
                delivery.delivery_attempt_no,
                delivery.delivery_state,
                delivery.current_command_id
@@ -54,31 +51,29 @@ async def fetch_unmanaged_outcome_owner(
     return await cursor.fetchone()
 
 
-def outcome_owner_matches(
-    owner: ChatRow | None,
-    *,
-    delivery_attempt_no: int,
-    command_id: int,
-    run_id: str | None,
-    run_revision: int,
-) -> bool:
-    if owner is None:
-        return False
+def attempt_matches(row: ChatRow, attempt: ChatInputAttempt) -> bool:
     return (
-        str(owner["status"]) in ACTIVE_TURN_STATUSES
-        and str(owner["delivery_state"]) == CHAT_DELIVERY_STATE_ADMITTED
-        and int(owner["delivery_attempt_no"] or 0) == delivery_attempt_no
-        and (
-            int(owner["current_command_id"])
-            if owner["current_command_id"] is not None
-            else None
-        )
-        == command_id
-        and run_identity_matches(
-            owner,
-            run_id=run_id,
-            run_revision=run_revision,
-        )
+        row["turn_id"] == attempt.turn_id
+        and row["delivery_attempt_no"] == attempt.delivery_attempt_no
+        and row["current_command_id"] == attempt.runtime_command_id
+    )
+
+
+def command_owner_matches(row: ChatRow, expected: ChatInputOwner) -> bool:
+    return (
+        (row["session_id"], row["user_id"]) == (expected.session_id, expected.user_id)
+        and attempt_matches(row, expected.attempt)
+    )
+
+
+def outcome_owner_matches(
+    row: ChatRow, *, expected: ChatInputOwner, run_id: str | None, run_revision: int,
+) -> bool:
+    return (
+        command_owner_matches(row, expected)
+        and row["status"] in ACTIVE_TURN_STATUSES
+        and row["delivery_state"] == CHAT_DELIVERY_STATE_ADMITTED
+        and run_identity_matches(row, run_id=run_id, run_revision=run_revision)
     )
 
 

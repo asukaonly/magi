@@ -597,10 +597,7 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
 ) -> None:
     """A failed first turn must not leave the active run open for turn two.
 
-    Regression: when request execution re-raised, `TaskAgent._run_loop`
-    swallowed the exception before finalization, so `ChatPostProcessService` never
-    called `complete_session_run(...)`. The next user message then revised the
-    old run instead of starting a fresh one.
+    A failure must close its run and release pending inputs for fresh admission.
     """
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await _create_admitted_turn(
@@ -1914,23 +1911,19 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
 
 
 @pytest.mark.asyncio
-async def test_pending_message_delete_keeps_root_run_and_discards_only_target(
-    runtime_paths_with_schema,
-) -> None:
-    _ = runtime_paths_with_schema
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+async def test_pending_message_delete_keeps_root_run_and_discards_only_target(control_store) -> None:
+    await _admit_inputs(control_store, "turn-root", "turn-delete", "turn-keep")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     run_store = agent._session_run_coordinator._run_store
     run_store.create_active_run(
         "s-chat",
-        root_turn_id="turn-root",
+        root_turn_id="turn-root", root_attempt=ChatInputAttempt("turn-root", 0, 301),
         root_user_message="Finish the root task",
         run_id="run-root",
         trigger=build_user_message_trigger(
             source="api", requester="u-chat", content="Finish the root task", turn_id="turn-root",
         ),
     )
-    run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-delete", 0, 302))
-    run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-keep", 0, 303))
     deleted_fact = _admitted_follow_up(
         "Delete this pending follow-up",
         turn_id="turn-delete",
@@ -1941,6 +1934,12 @@ async def test_pending_message_delete_keeps_root_run_and_discards_only_target(
     ]
     agent._last_batch_facts = [deleted_fact]
     assert await agent.add_fact(deleted_fact)
+    kept = _admitted_follow_up("Keep this follow-up", turn_id="turn-keep")
+    kept.runtime_command_id = 303
+    assert await agent.add_fact(kept)
+    assert agent._fact_queue.empty()
+    before = run_store.get_active_run("s-chat")
+    assert [item.turn_id for item in before.pending_turns] == ["turn-delete", "turn-keep"]
 
     assert await agent.plan_message_delete_terminal_turn_ids(
         session_id="s-chat",
@@ -2023,12 +2022,13 @@ async def test_pending_delete_linearizes_before_checkpoint_consumption() -> None
 
 
 @pytest.mark.asyncio
-async def test_queued_message_delete_does_not_interrupt_active_root() -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+async def test_queued_message_delete_does_not_interrupt_active_root(control_store) -> None:
+    await _admit_inputs(control_store, "turn-root", "turn-delete")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     run_store = agent._session_run_coordinator._run_store
     run_store.create_active_run(
         "s-chat",
-        root_turn_id="turn-root",
+        root_turn_id="turn-root", root_attempt=ChatInputAttempt("turn-root", 0, 301),
         root_user_message="Finish the root task",
         revision=1,
         run_id="run-root",
@@ -2039,9 +2039,12 @@ async def test_queued_message_delete_does_not_interrupt_active_root() -> None:
 
     root_fact = _user_fact("Finish the root task", turn_id="turn-root")
     deleted_fact = _admitted_follow_up("Delete this queued follow-up", turn_id="turn-delete")
+    deleted_fact.payload["reply_to_message_id"] = "prior-message"
     agent._active_batch_facts = [root_fact]
     agent._fact_memory = [root_fact]
     assert await agent.add_fact(deleted_fact)
+    assert agent._fact_queue.qsize() == 1
+    assert not run_store.get_active_run("s-chat").pending_turns
 
     try:
         assert await agent.plan_message_delete_terminal_turn_ids(

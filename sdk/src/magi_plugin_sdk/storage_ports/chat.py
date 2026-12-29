@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
 from magi_plugin_sdk.storage_models.chat_input import (
-    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatMergedInput,
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput,
 )
 from magi_plugin_sdk.storage_models.chat_ownership import ChatConsumedEventsRepository, ChatArtifactRepository
 
@@ -191,9 +191,7 @@ class ChatOutcomeRepository(Protocol):
         self,
         *,
         post_turn_source: PostTurnSource,
-        turn_id: str,
-        delivery_attempt_no: int,
-        command_id: int,
+        owner: ChatInputOwner,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
         trace_id: str | None,
@@ -247,9 +245,7 @@ class ChatOutcomeRepository(Protocol):
     async def finalize_user_turn_delivery_failure(
         self,
         *,
-        turn_id: str,
-        delivery_attempt_no: int,
-        command_id: int,
+        owner: ChatInputOwner,
         user_message: str,
         failure_stage: str,
         error_type: str,

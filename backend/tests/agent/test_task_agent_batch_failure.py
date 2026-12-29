@@ -53,10 +53,13 @@ class _FakeEventEmitter:
         return None
 
 
-def _start_user_run(agent: ChatTaskAgent, session_id: str, turn_id: str, run_id: str) -> None:
+def _start_user_run(
+    agent: ChatTaskAgent, session_id: str, turn_id: str, run_id: str, *, attempt: ChatInputAttempt | None = None,
+) -> None:
     content = f"message for {turn_id}"
     agent._session_run_coordinator._run_store.create_active_run(
         session_id, root_turn_id=turn_id, root_user_message=content, run_id=run_id,
+        root_attempt=attempt or ChatInputAttempt(turn_id, 0, 101),
         trigger=build_user_message_trigger(source="api", requester="user-1", content=content, turn_id=turn_id),
     )
 
@@ -722,7 +725,7 @@ async def test_old_failed_attempt_cannot_write_surface_or_close_new_attempt(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    _start_user_run(agent, "session-failure", turn_id, "run-new-attempt")
+    _start_user_run(agent, "session-failure", turn_id, "run-new-attempt", attempt=ChatInputAttempt(turn_id, 1, 202))
 
     await agent.handle_batch_failure(
         [_fact(session_id="session-failure", turn_id=turn_id)],
@@ -1019,3 +1022,36 @@ async def test_filtered_batch_is_counted_exactly_once() -> None:
     assert agent.get_stats()["processed"] == 2
     assert agent.get_stats()["failed"] == 0
     assert parsed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["event", "cached", "user_id", "session_id", "attempt", "command"])
+async def test_unowned_failure_cannot_take_the_active_user_command(runtime_paths_with_schema, case):
+    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await store.initialize()
+    try:
+        session, turn = "failure-fence", "live-turn"
+        await _create_admitted_turn(store, session_id=session, turn_id=turn)
+        agent = ChatTaskAgent(agent_id=session, llm_adapter=_FakeLLMAdapter(), chat_store=store)
+        _start_user_run(agent, session, turn, "live")
+        fact = _fact(session_id=session, turn_id=turn)
+        if case in {"event", "cached"}:
+            if case == "cached":
+                agent._fact_memory = [fact]
+            fact = FactRecord(agent_id=agent.agent_id, event_type="tool_observed", payload={"session_id": session})
+        elif case == "attempt":
+            fact.delivery_attempt_no = False
+        elif case == "command":
+            fact.runtime_command_id = 101.5
+        else:
+            fact.payload[case] = "unrelated"
+        before = await store.get_turn(turn)
+        await asyncio.wait_for(agent.handle_batch_failure(
+            [fact], error=RuntimeError("unrelated event failed"), stage="build_context", context=None,
+        ), timeout=3)
+        assert await store.get_turn(turn) == before
+        assert (await store.get_user_turn_delivery(turn_id=turn)).delivery_state == CHAT_DELIVERY_STATE_ADMITTED
+        assert agent._session_run_coordinator.get_active_run(session).run_id == "live"
+        assert all(item.role == "user" for item in await store.list_messages(session_id=session))
+    finally:
+        await store.shutdown()

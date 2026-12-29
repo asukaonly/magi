@@ -4,13 +4,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputOwner
 from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.task_agents.common import AssistantResponsePlan, ExecutionResult, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatRuntimeContext
-from magi.chat.contracts import CHAT_DELIVERY_STATE_ADMITTED, ChatMessageRecord, ChatTurnRecord
+from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.delivery.routing import DeliveryPlan
 from magi.events.events import EventTypes
@@ -25,10 +25,12 @@ class AdmittedReply:
     """Exact source command retained across presentation planning and acceptance."""
 
     turn: ChatTurnRecord
-    attempt: ChatInputAttempt
+    owner: ChatInputOwner
 
     def __post_init__(self) -> None:
-        if self.turn.turn_id != self.attempt.turn_id:
+        if (self.turn.session_id, self.turn.user_id, self.turn.turn_id) != (
+            self.owner.session_id, self.owner.user_id, self.owner.attempt.turn_id,
+        ):
             raise ValueError("Reply does not match its admitted user turn")
 
 
@@ -57,10 +59,10 @@ class ChatOutcomeWriter:
         if self._chat_store is None:
             raise RuntimeError("Chat outcome acceptance requires a repository")
         try:
-            attempt = source.chat_input_attempt()
+            owner = source.chat_input_owner()
         except ValueError:
             return None
-        if attempt is None or attempt.turn_id != payload.turn_id:
+        if owner is None:
             return None
         target = (payload.user_id, payload.session_id, payload.turn_id)
         turn = await self._chat_store.get_turn(payload.turn_id)
@@ -69,14 +71,9 @@ class ChatOutcomeWriter:
         if (turn.user_id, turn.session_id, turn.turn_id) != target:
             raise ValueError("Stored owner does not match the admitted user turn")
         delivery = await self._chat_store.get_user_turn_delivery(turn_id=turn.turn_id)
-        if (
-            delivery is None or delivery.delivery_state != CHAT_DELIVERY_STATE_ADMITTED
-            or (delivery.user_id, delivery.session_id, delivery.turn_id) != target
-            or delivery.delivery_attempt_no != attempt.delivery_attempt_no
-            or delivery.current_command_id != attempt.runtime_command_id
-        ):
+        if delivery is None or not owner.is_admitted(delivery):
             return None
-        return AdmittedReply(turn, attempt)
+        return AdmittedReply(turn, owner)
 
     async def commit(
         self,
@@ -122,9 +119,7 @@ class ChatOutcomeWriter:
                     persona_id=persona_id,
                 )]
         committed: list[ChatMessageRecord] | None = await self._chat_store.commit_user_turn_assistant_outcome(
-            delivery_attempt_no=admission.attempt.delivery_attempt_no,
-            command_id=admission.attempt.runtime_command_id,
-            post_turn_source=post_turn_source, turn_id=turn.turn_id, messages=messages,
+            owner=admission.owner, post_turn_source=post_turn_source, messages=messages,
             attachment_payloads_by_message_id={
                 message.message_id: (attachments or None) if index == len(messages) - 1 else None
                 for index, message in enumerate(messages)

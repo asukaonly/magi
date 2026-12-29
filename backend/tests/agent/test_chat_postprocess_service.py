@@ -6,7 +6,7 @@ import json
 import time
 import pytest
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -201,6 +201,12 @@ class _FakeEventEmitter:
                 "success": success,
             }
         )
+
+
+async def _admitted_reply(store: ChatStore, turn_id: str) -> AdmittedReply:
+    turn = await store.get_turn(turn_id)
+    assert turn is not None
+    return AdmittedReply(turn, ChatInputOwner(turn.session_id, turn.user_id, ChatInputAttempt(turn_id, 0, 101)))
 
 
 def _admitted_sessions(
@@ -1117,7 +1123,7 @@ async def test_accepted_final_replaces_visible_interim_only_once(chat_store: Cha
     ))
     await writer.commit(
         post_turn_source="conversation",
-        admission=AdmittedReply(await chat_store.get_turn("turn-1"), ChatInputAttempt("turn-1", 0, 101)),
+        admission=await _admitted_reply(chat_store, "turn-1"),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_text="final answer",
@@ -1160,7 +1166,7 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
     with pytest.raises(RuntimeError, match="simulated message write failure"):
         await writer.commit(
             post_turn_source="conversation",
-            admission=AdmittedReply(await chat_store.get_turn("turn-write-order"), ChatInputAttempt("turn-write-order", 0, 101)),
+            admission=await _admitted_reply(chat_store, "turn-write-order"),
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_text="final answer",
@@ -1202,7 +1208,7 @@ async def test_outcome_writer_persists_assistant_message_payload(
     before_version = await chat_store.get_history_version("session-1")
     await writer.commit(
         post_turn_source="conversation",
-        admission=AdmittedReply(await chat_store.get_turn("turn-asset-refs"), ChatInputAttempt("turn-asset-refs", 0, 101)),
+        admission=await _admitted_reply(chat_store, "turn-asset-refs"),
         execution_mode="function_calling",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_text="Here are the candidate assets.",
@@ -1252,7 +1258,7 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
 
     records = await writer.commit(
         post_turn_source="conversation", response_text="",
-        admission=AdmittedReply(await chat_store.get_turn("turn-rhythm"), ChatInputAttempt("turn-rhythm", 0, 101)),
+        admission=await _admitted_reply(chat_store, "turn-rhythm"),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(
@@ -1404,7 +1410,7 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
 
     records = await writer.commit(
         post_turn_source="conversation", response_text="",
-        admission=AdmittedReply(await chat_store.get_turn("turn-partial-rhythm"), ChatInputAttempt("turn-partial-rhythm", 0, 101)),
+        admission=await _admitted_reply(chat_store, "turn-partial-rhythm"),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=plan,
@@ -1476,7 +1482,7 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
     with pytest.raises(ValueError, match=error_text):
         await writer.commit(
             post_turn_source="conversation", response_text="",
-            admission=AdmittedReply(await chat_store.get_turn(turn_id), ChatInputAttempt(turn_id, 0, 101)),
+            admission=await _admitted_reply(chat_store, turn_id),
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_plan=plan,
@@ -1499,7 +1505,7 @@ async def test_outcome_writer_uses_cumulative_segment_timestamps(chat_store: Cha
 
     await writer.commit(
         post_turn_source="conversation", response_text="",
-        admission=AdmittedReply(await chat_store.get_turn("turn-rhythm-time"), ChatInputAttempt("turn-rhythm-time", 0, 101)),
+        admission=await _admitted_reply(chat_store, "turn-rhythm-time"),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(

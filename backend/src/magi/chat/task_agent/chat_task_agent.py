@@ -16,14 +16,9 @@ from magi.agent.execution.task_budget import (
     task_execution_budget_scope,
 )
 from magi.chat import ChatReadRepository, ChatRepository
-from magi.chat.contracts import (
-    CHAT_DELIVERY_STATE_ADMITTED,
-    CHAT_DELIVERY_STATE_TERMINAL,
-)
 from magi.chat.stickers import ChatStickerLibrary
 from magi.chat.rhythm_completion import complete_visible_rhythm_segments
 from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
-from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
 from magi.config.models import RuntimeSettings
@@ -288,10 +283,10 @@ class ChatTaskAgent(
                 return FactAdmissionResult(queued=False, superseded=True)
             if not await self._fact_delivery_is_executable(fact):
                 return FactAdmissionResult(queued=False, superseded=admit is not None)
-            attempt = fact.chat_input_attempt()
-            if attempt is None:
+            owner = fact.chat_input_owner()
+            if owner is None:
                 return FactAdmissionResult(queued=False)
-            if await self._admit_run_input(payload, active, attempt):
+            if await self._admit_run_input(payload, active, owner.attempt):
                 return FactAdmissionResult(queued=True)
             return await super()._enqueue_fact(fact)
 
@@ -324,46 +319,23 @@ class ChatTaskAgent(
     async def _fact_delivery_is_executable(self, fact: FactRecord) -> bool:
         """Reject a cancelled or superseded admitted fact before execution."""
 
-        if (
-            fact.event_type != EventTypes.USER_MESSAGE
-            or fact.delivery_attempt_no is None
-            or fact.runtime_command_id is None
-            or self._chat_store is None
-        ):
+        try:
+            owner = fact.chat_input_owner()
+        except ValueError:
+            return False
+        if owner is None:
             return True
-        payload = fact.payload if isinstance(fact.payload, dict) else {}
-        turn_id = str(payload.get("turn_id") or "").strip()
-        if not turn_id:
-            logger.warning(
-                "Discarding managed chat fact without a turn identity",
-                runtime_command_id=fact.runtime_command_id,
-            )
+        if self._chat_store is None:
             return False
-        delivery = await self._chat_store.get_user_turn_delivery(turn_id=turn_id)
-        if delivery is None:
-            logger.warning(
-                "Discarding managed chat fact without a delivery record",
-                session_id=str(payload.get("session_id") or ""),
-                turn_id=turn_id,
-                runtime_command_id=fact.runtime_command_id,
-            )
-            return False
-        executable = (
-            delivery.delivery_state == CHAT_DELIVERY_STATE_ADMITTED
-            and delivery.session_id == payload.get("session_id")
-            and delivery.user_id == payload.get("user_id")
-            and delivery.delivery_attempt_no == int(fact.delivery_attempt_no)
-            and delivery.current_command_id == int(fact.runtime_command_id)
-        )
-        if not executable:
+        delivery = await self._chat_store.get_user_turn_delivery(turn_id=owner.attempt.turn_id)
+        if delivery is None or not owner.is_admitted(delivery):
             logger.info(
                 "Discarding non-executable admitted chat fact",
-                session_id=str(payload.get("session_id") or ""),
-                turn_id=turn_id,
-                delivery_state=delivery.delivery_state,
-                terminal=(delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL),
+                session_id=owner.session_id, turn_id=owner.attempt.turn_id,
+                delivery_state=delivery.delivery_state if delivery is not None else None,
             )
-        return executable
+            return False
+        return True
 
     async def build_context(self, merged_facts: list[FactRecord]) -> ChatRuntimeContext:
         async with self._execution_admission_lock:
@@ -843,16 +815,13 @@ class ChatTaskAgent(
     ) -> None:
         """Close one failed admitted chat turn without replaying its work."""
 
-        _ = context
+        users = [fact for fact in batch if fact.event_type == EventTypes.USER_MESSAGE]
+        if len(users) != 1:
+            return
+        source_fact = users[0]
         delay_seconds = _PIPELINE_FAILURE_RETRY_INITIAL_SECONDS
         while True:
             try:
-                source_fact = await self._resolve_pipeline_failure_source_fact(
-                    batch=batch,
-                    context=context,
-                )
-                if source_fact is None:
-                    return
                 await self._finalize_failed_batch_once(
                     source_fact=source_fact,
                     error=error,
@@ -876,101 +845,6 @@ class ChatTaskAgent(
                     _PIPELINE_FAILURE_RETRY_MAX_SECONDS,
                 )
 
-    async def _resolve_pipeline_failure_source_fact(
-        self,
-        *,
-        batch: list[FactRecord],
-        context: ChatRuntimeContext | None,
-    ) -> FactRecord | None:
-        """Resolve the admitted root turn owned by a failed continuation fact."""
-
-        def _managed_user_fact(fact: FactRecord) -> bool:
-            return (
-                fact.event_type == EventTypes.USER_MESSAGE
-                and fact.delivery_attempt_no is not None
-                and fact.runtime_command_id is not None
-            )
-
-        source_fact = next(
-            (fact for fact in reversed(batch) if _managed_user_fact(fact)),
-            None,
-        )
-        if source_fact is not None:
-            return source_fact
-
-        session_id = str(context.session_id if context is not None else "").strip()
-        if not session_id:
-            for fact in reversed(batch):
-                payload = fact.payload if isinstance(fact.payload, dict) else {}
-                session_id = str(payload.get("session_id") or "").strip()
-                if session_id:
-                    break
-        if not session_id:
-            return None
-        active_run = self._session_run_coordinator.get_active_run(session_id)
-        if active_run is None:
-            return None
-        root_turn_id = str(active_run.root_turn_id or "").strip()
-        if not root_turn_id:
-            return None
-
-        for fact in reversed(self._fact_memory):
-            if not _managed_user_fact(fact):
-                continue
-            payload = fact.payload if isinstance(fact.payload, dict) else {}
-            if (
-                str(payload.get("session_id") or "").strip() == session_id
-                and str(payload.get("turn_id") or "").strip() == root_turn_id
-            ):
-                return fact
-
-        if self._chat_store is None:
-            return None
-        delivery = await self._chat_store.get_user_turn_delivery(
-            turn_id=root_turn_id,
-        )
-        if (
-            delivery is None
-            or delivery.current_command_id is None
-            or delivery.delivery_attempt_no < 0
-        ):
-            return None
-        try:
-            envelope = parse_user_turn_runtime_envelope(delivery)
-        except ValueError:
-            logger.warning(
-                "Cannot reconstruct failed chat root from its delivery envelope",
-                session_id=session_id,
-                turn_id=root_turn_id,
-                exc_info=True,
-            )
-            return None
-        return FactRecord(
-            agent_id=self.runtime_key,
-            agent_type=TaskAgentType.CHAT.value,
-            agent_instance_id=session_id,
-            event_type=EventTypes.USER_MESSAGE,
-            payload={
-                "content": envelope.message,
-                "attachments": list(envelope.attachments),
-                "author_type": "user",
-                "content_type": "text",
-                "user_id": envelope.user_id,
-                "runtime_namespace": envelope.runtime_namespace,
-                "session_id": envelope.session_id,
-                "turn_id": envelope.turn_id,
-                "workspace_path": envelope.workspace_path,
-                "timestamp": float(delivery.created_at_ms) / 1000.0,
-                "metadata": dict(envelope.metadata),
-                "source": envelope.source,
-                "interaction_kind": envelope.interaction_kind,
-            },
-            timestamp=float(delivery.created_at_ms) / 1000.0,
-            correlation_id=f"user_message:{delivery.message_id}",
-            delivery_attempt_no=delivery.delivery_attempt_no,
-            runtime_command_id=delivery.current_command_id,
-        )
-
     async def _finalize_failed_batch_once(
         self,
         *,
@@ -988,13 +862,12 @@ class ChatTaskAgent(
         if not finalized:
             return
 
-        payload = source_fact.payload if isinstance(source_fact.payload, dict) else {}
-        session_id = str(payload.get("session_id") or "").strip()
-        turn_id = str(payload.get("turn_id") or "").strip()
-        if not session_id or not turn_id:
+        owner = source_fact.chat_input_owner()
+        if owner is None:
             return
+        session_id = owner.session_id
         active_run = self._session_run_coordinator.get_active_run(session_id)
-        if active_run is None or active_run.root_turn_id != turn_id:
+        if active_run is None or active_run.root_attempt != owner.attempt:
             return
         completed, pending_inputs = self._session_run_coordinator.complete_run_with_pending_inputs(
             session_id=session_id,
