@@ -1875,6 +1875,10 @@ and pass the argument vector verbatim, including empty string arguments.
 Managed subprocess orphan cleanup requires a live matching process identity.
 If the operating system cannot provide that identity, the SDK keeps the registry
 entry for a later check and does not terminate the process.
+One-shot commands accept optional `input_bytes` over a private pipe, including
+empty input for immediate EOF. Input transfer shares the deadline, cancellation
+and process-tree cleanup with both output drains. Set `max_spill_bytes=0` for
+sensitive exchanges and reject truncated output before decoding a reply.
 One-shot subprocess completion receives the event loop's process-exit signal
 independently of output pipe closure, then terminates remaining descendants before returning. A child
 retaining stdout cannot turn a successful root exit into a command timeout.

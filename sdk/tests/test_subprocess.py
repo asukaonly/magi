@@ -708,3 +708,35 @@ async def test_missing_executable_or_null_argument_fails_before_spawn(argv):
         await managed_subprocess.ManagedSubprocess.spawn(argv, label="test.invalid")
     with pytest.raises(ValueError):
         await managed_subprocess.run_bounded_subprocess(argv, shell=False, timeout=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [0, 1_000_000])
+async def test_private_input_and_both_output_streams_make_progress(size: int) -> None:
+    script = (
+        "import sys; "
+        "sys.stdout.buffer.write(b'a' * 200000); sys.stdout.flush(); "
+        "sys.stderr.buffer.write(b'b' * 200000); sys.stderr.flush(); "
+        "print(len(sys.stdin.buffer.read()))"
+    )
+    result = await managed_subprocess.run_bounded_subprocess(
+        [sys.executable, "-c", script], shell=False, timeout=10, input_bytes=b"x" * size,
+        max_spill_bytes=0, max_output_bytes=32,
+    )
+    assert result.returncode == 0 and not result.timed_out
+    assert result.stdout.tail.strip().endswith(str(size).encode())
+    assert result.stdout.truncated and result.stderr.truncated
+    assert result.stdout.spill_path is None and result.stderr.spill_path is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expires", [False, True])
+async def test_private_input_is_reaped_if_child_never_reads(expires: bool) -> None:
+    script = "import time; time.sleep(60)" if expires else "print('done')"
+    result = await asyncio.wait_for(managed_subprocess.run_bounded_subprocess(
+        [sys.executable, "-c", script], shell=False, timeout=0.25 if expires else 5,
+        input_bytes=b"x" * 1_000_000, terminate_grace_seconds=0.2,
+    ), timeout=8)
+    assert result.timed_out == expires
+    if not expires:
+        assert result.returncode == 0 and result.stdout.tail.strip() == b"done"

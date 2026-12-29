@@ -689,10 +689,24 @@ class _BoundedProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
         self.root_exited.set()
 
 
+async def _feed_input(writer: asyncio.StreamWriter, data: bytes) -> None:
+    """Feed the child concurrently with both output drains under the same deadline."""
+    try:
+        for offset in range(0, len(data), 64 * 1024):
+            writer.write(data[offset:offset + 64 * 1024])
+            await writer.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        # A child may decide before consuming the whole request.
+        pass
+    finally:
+        writer.close()
+
+
 async def _collect_bounded_subprocess(
     process: asyncio.subprocess.Process,
     root_exited: asyncio.Event,
     *,
+    input_bytes: bytes | None,
     max_output_bytes: int,
     max_spill_bytes: int,
     timeout: float | None,
@@ -721,7 +735,10 @@ async def _collect_bounded_subprocess(
     wait_task = asyncio.create_task(root_exited.wait())
     stdout_task = asyncio.create_task(_drain_stream(process.stdout, stdout_capture))
     stderr_task = asyncio.create_task(_drain_stream(process.stderr, stderr_capture))
-    component_tasks = (wait_task, stdout_task, stderr_task)
+    component_tasks: list[asyncio.Task[Any]] = [wait_task, stdout_task, stderr_task]
+    if input_bytes is not None:
+        assert process.stdin is not None
+        component_tasks.append(asyncio.create_task(_feed_input(process.stdin, input_bytes)))
     completion = asyncio.gather(*component_tasks)
     finalized = False
 
@@ -799,6 +816,7 @@ async def run_bounded_subprocess(
     *,
     shell: bool,
     timeout: float | None,
+    input_bytes: bytes | None = None,
     cwd: str | os.PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
     max_output_bytes: int = DEFAULT_OUTPUT_TAIL_BYTES,
@@ -810,6 +828,7 @@ async def run_bounded_subprocess(
 ) -> BoundedSubprocessResult:
     """Run a one-shot command with bounded output and process-tree cleanup.
 
+    With input_bytes, stdin is a private pipe closed after the last byte.
     Root completion and timeout both terminate remaining descendants. Timeout
     returns a structured partial result. Caller cancellation is re-raised only
     after the process tree has been terminated and capture tasks have settled.
@@ -821,6 +840,8 @@ async def run_bounded_subprocess(
     callback failures are logged without interrupting capture. A label registers
     the process for crash recovery until tree cleanup completes.
     """
+    if input_bytes is not None and not isinstance(input_bytes, bytes):
+        raise TypeError("input_bytes must be bytes or None")
     process_launch.validate_bounded_launch(
         command=command,
         shell=shell,
@@ -831,6 +852,7 @@ async def run_bounded_subprocess(
     )
 
     spawn_kwargs: dict[str, Any] = {
+        "stdin": asyncio.subprocess.PIPE if input_bytes is not None else None,
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
         "cwd": cwd,
@@ -847,9 +869,9 @@ async def run_bounded_subprocess(
     loop = asyncio.get_running_loop()
     protocol = _BoundedProcessProtocol(loop)
     if shell:
-        transport, _ = await loop.subprocess_shell(lambda: protocol, str(command), stdin=None, **spawn_kwargs)
+        transport, _ = await loop.subprocess_shell(lambda: protocol, str(command), **spawn_kwargs)
     else:
-        transport, _ = await loop.subprocess_exec(lambda: protocol, *command, stdin=None, **spawn_kwargs)
+        transport, _ = await loop.subprocess_exec(lambda: protocol, *command, **spawn_kwargs)
     process = asyncio.subprocess.Process(transport, protocol, loop)
 
     windows_job: _WindowsJob | None = None
@@ -879,6 +901,7 @@ async def run_bounded_subprocess(
     try:
         return await _collect_bounded_subprocess(
             process, protocol.root_exited,
+            input_bytes=input_bytes,
             max_output_bytes=max_output_bytes,
             max_spill_bytes=max_spill_bytes,
             timeout=timeout,
