@@ -4,16 +4,19 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import sys
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 
-try:
+from pydantic import BaseModel, ConfigDict, Field
+
+if sys.version_info >= (3, 11):
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover
-    import tomli as tomllib  # type: ignore[no-redef]
+else:
+    import tomli as tomllib
 
 from .contracts import ExtensionFieldSpec
 from .i18n import PluginI18n, get_current_language
@@ -302,9 +305,10 @@ class PullSource(Protocol):
         """Return changes; only the host may acknowledge cursor progression."""
 
 
-@dataclass(slots=True)
-class L2BatchPolicy:
+class L2BatchPolicy(BaseModel):
     """Plugin-suggested L2 batching policy for one source output."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     owner: str | None = None
     catch_up_owner: str | None = None
@@ -312,6 +316,18 @@ class L2BatchPolicy:
     min_ready_events: int | None = None
     max_estimated_tokens: int | None = None
     max_wait_seconds: int | None = None
+
+
+class SourceIngestionMetadata(BaseModel):
+    """One source's ingestion decisions and localized labels for a single output."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    source_fingerprint: str = Field(pattern=r"\S")
+    idempotency_key: str | None = Field(pattern=r"\S")
+    l2_batch_policy: L2BatchPolicy | None
+    source_label: str = Field(pattern=r"\S")
+    action_label: str = Field(pattern=r"\S")
 
 
 def _validate_identity_value(value: Any) -> None:
@@ -570,48 +586,27 @@ class Source(ABC):
         value = str(output.source_item_id or "").strip()
         return value or None
 
-    def prepare_ingestion_metadata(
+    async def prepare_ingestion_metadata(
         self,
         output: SourceOutput,
         *,
         language: str | None = None,
         include_idempotency_key: bool = True,
-    ) -> dict[str, Any]:
+    ) -> SourceIngestionMetadata:
         """Bundle ingestion metadata (fingerprint, policy, labels) into one call."""
         output_dict = output.to_dict()
         effective_language = language or get_current_language()
-        source_label = self.t(
-            output.activity.source.i18n_key,
-            language=effective_language,
-            fallback=output.activity.source.fallback or output.activity.source.code,
-        ).strip()
-        action_label = self.t(
-            output.activity.action.i18n_key,
-            language=effective_language,
-            fallback=output.activity.action.fallback or output.activity.action.code,
-        ).strip()
-        policy = self.l2_batch_policy(output)
-        policy_dict = (
-            {
-                "owner": policy.owner,
-                "catch_up_owner": policy.catch_up_owner,
-                "max_events": policy.max_events,
-                "min_ready_events": policy.min_ready_events,
-                "max_estimated_tokens": policy.max_estimated_tokens,
-                "max_wait_seconds": policy.max_wait_seconds,
-            }
-            if policy is not None
-            else None
+
+        def label(facet: ActivityFacet) -> str:
+            return self.t(facet.i18n_key, language=effective_language, fallback=facet.fallback or facet.code).strip()
+
+        return SourceIngestionMetadata(
+            source_fingerprint=self.source_item_version_fingerprint(output_dict),
+            idempotency_key=self.idempotency_key(output) if include_idempotency_key else None,
+            l2_batch_policy=self.l2_batch_policy(output),
+            source_label=label(output.activity.source),
+            action_label=label(output.activity.action),
         )
-        return {
-            "source_fingerprint": self.source_item_version_fingerprint(output_dict),
-            "idempotency_key": self.idempotency_key(output) if include_idempotency_key else None,
-            "l2_batch_policy": policy_dict,
-            "display_labels": {
-                "source": source_label,
-                "action": action_label,
-            },
-        }
 
     def _build_activity_facet(
         self,
@@ -742,6 +737,7 @@ __all__ = [
     "SourceActivity",
     "SourceMemoryPolicy",
     "SourceNarration",
+    "SourceIngestionMetadata",
     "SourceOutput",
     "SourceOutputMetadata",
     "SourceRecall",

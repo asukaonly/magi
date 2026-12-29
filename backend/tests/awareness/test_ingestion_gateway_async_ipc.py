@@ -26,7 +26,7 @@ from magi.memory.source_ingestion import (
 )
 from magi.plugins.process_proxies import SourceProxy
 from magi.plugins.projections import PluginProjectionService
-from magi_plugin_sdk.sources import Source
+from magi_plugin_sdk.sources import Source, SourceIngestionMetadata
 from magi_plugin_sdk.worker_catalog import SOURCE_METHODS
 
 
@@ -66,12 +66,13 @@ def _make_proxy(tmp_path: Path, *, ipc_delay_seconds: float = 0.0) -> tuple[Sour
         if method == "prepare_ingestion_metadata":
             output = args[0]
             include_idempotency = kwargs.get("include_idempotency_key", True)
-            return {
-                "source_fingerprint": f"fp:{output.source_item_id}",
-                "idempotency_key": f"worker-key:{output.source_item_id}" if include_idempotency else None,
-                "l2_batch_policy": None,
-                "display_labels": {"source": "Chrome", "action": "visited"},
-            }
+            return SourceIngestionMetadata(
+                source_fingerprint=f"fp:{output.source_item_id}",
+                idempotency_key=f"worker-key:{output.source_item_id}" if include_idempotency else None,
+                l2_batch_policy=None,
+                source_label="Chrome",
+                action_label="visited",
+            )
         raise AssertionError(f"Unexpected IPC method: {method}")
 
     owner.invoke = AsyncMock(side_effect=_fake_invoke)
@@ -82,9 +83,6 @@ def _make_proxy(tmp_path: Path, *, ipc_delay_seconds: float = 0.0) -> tuple[Sour
             "collect_items",
             "build_output",
             "extract_metadata",
-            "source_item_version_fingerprint",
-            "idempotency_key",
-            "l2_batch_policy",
             "prepare_ingestion_metadata",
             "t",
         ],
@@ -215,7 +213,8 @@ async def test_plugin_projection_service_awaits_async_temporal_summary_features(
     assert result["conn-1:chrome"]["summary_lines"] == ["Read Rust docs"]
 
 
-def test_sdk_source_prepare_ingestion_metadata_is_allowlisted_and_bundled():
+@pytest.mark.asyncio
+async def test_sdk_source_prepare_ingestion_metadata_is_allowlisted_and_bundled():
     assert "prepare_ingestion_metadata" in SOURCE_METHODS
 
     class _DummySource(Source):
@@ -227,8 +226,28 @@ def test_sdk_source_prepare_ingestion_metadata_is_allowlisted_and_bundled():
 
     src = _DummySource()
     out = _make_output(7)
-    bundled = src.prepare_ingestion_metadata(out, language="en", include_idempotency_key=False)
-    assert bundled["idempotency_key"] is None
-    assert bundled["source_fingerprint"] == src.source_item_version_fingerprint(out.to_dict())
-    assert bundled["display_labels"] == {"source": "Chrome", "action": "visited"}
-    assert bundled["l2_batch_policy"] is None
+    bundled = await src.prepare_ingestion_metadata(out, language="en", include_idempotency_key=False)
+    assert bundled.idempotency_key is None
+    assert bundled.source_fingerprint == src.source_item_version_fingerprint(out.to_dict())
+    assert (bundled.source_label, bundled.action_label) == ("Chrome", "visited")
+    assert bundled.l2_batch_policy is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_result", [None, {"source_fingerprint": "partial"}])
+async def test_invalid_bundle_never_reconstructs_commits_or_publishes(tmp_path, invalid_result):
+    proxy, owner = _make_proxy(tmp_path)
+    owner.invoke = AsyncMock(return_value=invalid_result)
+    bus = SimpleNamespace(publish=AsyncMock())
+    committer = _FakeCommitter()
+    committer.commit = AsyncMock()
+    gateway = SourceIngestionGateway(event_bus=bus, memory_committer=committer)
+
+    with pytest.raises(TypeError, match="SourceIngestionMetadata"):
+        await gateway.ingest(proxy, _make_output(1))
+
+    owner.invoke.assert_awaited_once()
+    assert owner.invoke.await_args.args[1] == "prepare_ingestion_metadata"
+    owner.invoke_sync.assert_not_called()
+    committer.commit.assert_not_awaited()
+    bus.publish.assert_not_awaited()

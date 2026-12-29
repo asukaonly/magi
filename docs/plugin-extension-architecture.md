@@ -636,6 +636,14 @@ tuples. Sources are registered into `SourceRegistry` with:
 The host resolves contributions from `SourceRegistry` for source status and
 scheduling. Timeline builds its views from retained memory events.
 
+For each output the ingestion gateway awaits one
+`Source.prepare_ingestion_metadata` call, both in process and across the
+worker boundary. The frozen `SourceIngestionMetadata` carries the version
+fingerprint, optional idempotency key and L2 policy, and both localized labels.
+A host reservation supplies its own key. Identity and policy helpers run
+inside the source. The projection renderer uses only resolved data. A missing
+or malformed result fails before memory commit and event publication.
+
 An enabled connection publishes its source catalog even when an individual source's `enabled` switch is off. Connection enablement controls all registered contributions; a source switch controls only that source, preserving sibling sources in the same connection.
 
 The authoring contracts and host registry live in:

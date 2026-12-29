@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .source_base import Source
 from .source_clues import bounded_terms, recall_metadata, source_clues
 from .source_output import (
     ActivityFacet,
@@ -57,21 +56,24 @@ class _SourceProjectionText:
 
 
 def build_source_projection(
-    source: Source,
     output: SourceOutput,
     metadata: SourceOutputMetadata | None = None,
     *,
-    display_labels: dict[str, str] | None = None,
+    plugin_id: str,
+    source_id: str,
+    source_label: str,
+    action_label: str,
 ) -> SourceProjection:
     """Render canonical display and embedding projections for one source output."""
     _validate_output_contract(output)
     text = _build_projection_text(
-        source=source,
         output=output,
-        display_labels=display_labels,
+        source_label=source_label,
+        action_label=action_label,
     )
     projection_metadata = _build_projection_metadata(
-        source=source,
+        plugin_id=plugin_id,
+        source_id=source_id,
         output=output,
         metadata=metadata,
         embedding_head=text.embedding_head,
@@ -87,45 +89,12 @@ def build_source_projection(
     )
 
 
-async def build_source_projection_async(
-    source: Source,
-    output: SourceOutput,
-    metadata: SourceOutputMetadata | None = None,
-    *,
-    display_labels: dict[str, str] | None = None,
-) -> SourceProjection:
-    """Async projection builder avoiding synchronous cross-process i18n IPC."""
-    resolved_labels = display_labels
-    if resolved_labels is None:
-        preparer = getattr(source, "prepare_ingestion_metadata_async", None)
-        if callable(preparer):
-            prepared = await preparer(output, include_idempotency_key=False)
-            if isinstance(prepared, dict) and isinstance(prepared.get("display_labels"), dict):
-                resolved_labels = prepared["display_labels"]
-    return build_source_projection(
-        source,
-        output,
-        metadata,
-        display_labels=resolved_labels,
-    )
-
-
 def _build_projection_text(
     *,
-    source: Source,
     output: SourceOutput,
-    display_labels: dict[str, str] | None = None,
+    source_label: str,
+    action_label: str,
 ) -> _SourceProjectionText:
-    source_label = (
-        str(display_labels["source"]).strip()
-        if isinstance(display_labels, dict) and "source" in display_labels
-        else _display_label(source, output.activity.source)
-    )
-    action_label = (
-        str(display_labels["action"]).strip()
-        if isinstance(display_labels, dict) and "action" in display_labels
-        else _display_label(source, output.activity.action)
-    )
     display_prefix = _join_with_space(source_label, action_label)
     embedding_head = _join_embedding_head(
         _embedding_label(output.activity.source),
@@ -175,15 +144,16 @@ def _build_projection_text(
 
 def _build_projection_metadata(
     *,
-    source: Source,
+    plugin_id: str,
+    source_id: str,
     output: SourceOutput,
     metadata: SourceOutputMetadata | None,
     embedding_head: str,
     summary: str,
 ) -> dict[str, Any]:
     projection_metadata: dict[str, Any] = {
-        "plugin_id": source.plugin_id,
-        "source_id": source.source_id,
+        "plugin_id": plugin_id,
+        "source_id": source_id,
         "activity": {
             "source_code": output.activity.source.code,
             "action_code": output.activity.action.code,
@@ -246,11 +216,6 @@ def _validate_output_contract(output: SourceOutput) -> None:
         raise ValueError("Source narration must define a non-empty body or text content block")
 
 
-def _display_label(source: Source, facet: ActivityFacet) -> str:
-    fallback = facet.fallback or facet.code
-    return source.t(facet.i18n_key, fallback=fallback).strip()
-
-
 def _embedding_label(facet: ActivityFacet) -> str:
     return str(facet.embedding_fallback or facet.fallback or facet.code).strip()
 
@@ -308,5 +273,4 @@ def _join_embedding_head(*parts: str) -> str:
 __all__ = [
     "SourceProjection",
     "build_source_projection",
-    "build_source_projection_async",
 ]

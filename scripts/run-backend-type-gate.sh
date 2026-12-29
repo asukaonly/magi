@@ -370,6 +370,8 @@ BOUNDARY_TARGETS=(
   magi/plugins/history_importers.py magi/plugins/i18n.py magi/plugins/icon_assets.py
   magi/plugins/install_admission.py magi/plugins/library_upgrade_plan.py
   magi/plugins/operations.py magi/plugins/operation_authorization.py magi/core/json_schema.py
+  magi/plugins/process_proxies.py magi/awareness/ingestion_gateway.py magi/awareness/source_projection.py
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
   magi/plugins/operation_progress.py magi/plugins/package_integrity.py
   magi/plugins/process_confinement.py magi/plugins/process_invocation.py magi/plugins/provider.py
   magi/plugins/provisional_dependencies.py magi/plugins/registry_provenance.py

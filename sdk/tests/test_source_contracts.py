@@ -148,3 +148,41 @@ def test_source_binding_rejects_mismatched_host_identity(tmp_path):
 async def test_activity_hint_scalars_survive_worker_serialization():
     output = await NotesSource().build_output({"id": "one"})
     assert SourceOutput.from_dict(output.to_dict()).activity.qualifiers == {"count": 3, "duration": 1.5, "active": True}
+
+
+@pytest.mark.asyncio
+async def test_source_ingestion_is_one_typed_worker_value():
+    from magi_plugin_sdk import L2BatchPolicy, SourceIngestionMetadata
+    from magi_plugin_sdk.transport import decode, encode
+    from magi_plugin_sdk.worker_catalog import SOURCE_METHODS
+
+    class BatchedNotes(NotesSource):
+        def l2_batch_policy(self, output):
+            return L2BatchPolicy(owner="user", max_events=10, min_ready_events=1)
+
+        def idempotency_key(self, output):
+            return " opaque-key "
+
+    source = BatchedNotes()
+    output = await source.build_output({"id": "record"})
+    prepared = await source.prepare_ingestion_metadata(output)
+    assert decode(encode(prepared)) == prepared
+    assert isinstance(prepared, SourceIngestionMetadata)
+    assert prepared.idempotency_key == " opaque-key "
+    assert prepared.l2_batch_policy.max_events == 10
+    assert not SOURCE_METHODS.intersection({
+        "source_item_identity", "source_item_version_fingerprint", "idempotency_key", "l2_batch_policy",
+    })
+
+    with pytest.raises(ValueError):
+        prepared.source_label = "changed"
+    with pytest.raises(ValueError):
+        prepared.l2_batch_policy.max_events = 2
+    for name in type(prepared).model_fields:
+        raw = prepared.model_dump(exclude={name})
+        with pytest.raises(ValueError, match=name):
+            SourceIngestionMetadata.model_validate(raw)
+    for invalid in (False, None, "   "):
+        raw = {**prepared.model_dump(), "source_fingerprint": invalid}
+        with pytest.raises(ValueError, match="source_fingerprint"):
+            SourceIngestionMetadata.model_validate(raw)

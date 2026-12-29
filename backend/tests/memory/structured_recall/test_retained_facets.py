@@ -39,7 +39,6 @@ async def test_aggregate_observer_sees_authorized_active_shadow_free_matches_onl
 
 
 def _source_event(key, days, count, *, source="custom_reader", owner="u1", private=False):
-    from types import SimpleNamespace
 
     from magi.awareness.source_projection import build_source_projection
     from magi.events.domain_payloads import SourceEventEmitted, TaskContext
@@ -47,7 +46,6 @@ def _source_event(key, days, count, *, source="custom_reader", owner="u1", priva
     from magi_plugin_sdk.sources import ActivityFacet, SourceActivity, SourceNarration, SourceOutput, SourceRecall
 
     ts = time.time() - days * 86400
-    sensor = SimpleNamespace(plugin_id="reader", source_id=source, t=lambda key, fallback: fallback)
     output = SourceOutput(
         source_type=source, source_item_id=key, occurred_at=ts, captured_at=ts,
         activity=SourceActivity(
@@ -61,7 +59,9 @@ def _source_event(key, days, count, *, source="custom_reader", owner="u1", priva
         ], "exclude_from_llm": private},
         recall=SourceRecall(detail_fields=("domain",)), provenance={"domain": "example.com"},
     )
-    projection = build_source_projection(sensor, output)
+    projection = build_source_projection(
+        output, plugin_id="reader", source_id=source, source_label="Reader", action_label="Read",
+    )
     return build_source_memory_event(SourceEventEmitted(
         source_name=source, source_id=source, output_dict=output.to_dict(), payload={},
         context=TaskContext(session_id=None, turn_id=None, task_id=None, user_id=owner),

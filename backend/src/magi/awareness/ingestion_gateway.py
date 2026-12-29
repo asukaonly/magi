@@ -163,48 +163,19 @@ class SourceIngestionGateway:
     ) -> SourceEventEmitted:
         owner_user_id = self._resolve_memory_owner_user_id(output)
         output_dict = output.to_dict()
-        need_source_idempotency_key = host_idempotency_key is None
-        async_preparer = getattr(source, "prepare_ingestion_metadata_async", None)
-        if callable(async_preparer):
-            prepared = await async_preparer(
-                output,
-                include_idempotency_key=need_source_idempotency_key,
-            )
-            display_labels = (
-                prepared.get("display_labels")
-                if isinstance(prepared, dict)
-                else None
-            )
-            projection = build_source_projection(
-                source,
-                output,
-                metadata,
-                display_labels=display_labels if isinstance(display_labels, dict) else None,
-            )
-            source_fingerprint = (
-                prepared.get("source_fingerprint")
-                if isinstance(prepared, dict)
-                else None
-            )
-            idempotency_key = (
-                host_idempotency_key
-                if host_idempotency_key is not None
-                else (prepared.get("idempotency_key") if isinstance(prepared, dict) else None)
-            )
-            l2_batch_policy_dict = (
-                prepared.get("l2_batch_policy")
-                if isinstance(prepared, dict)
-                else None
-            )
-        else:
-            projection = build_source_projection(source, output, metadata)
-            source_fingerprint = source.source_item_version_fingerprint(output_dict)
-            idempotency_key = (
-                host_idempotency_key
-                if host_idempotency_key is not None
-                else source.idempotency_key(output)
-            )
-            l2_batch_policy_dict = self._l2_batch_policy_dict(source, output)
+        prepared = await source.prepare_ingestion_metadata(
+            output,
+            include_idempotency_key=host_idempotency_key is None,
+        )
+        projection = build_source_projection(
+            output,
+            metadata,
+            plugin_id=source.plugin_id,
+            source_id=source.source_id,
+            source_label=prepared.source_label,
+            action_label=prepared.action_label,
+        )
+        policy = prepared.l2_batch_policy
         return SourceEventEmitted(
             source_name=source.source_id,
             payload=output_dict,
@@ -223,10 +194,10 @@ class SourceIngestionGateway:
             owner_user_id=owner_user_id,
             relation_candidates=self._relation_candidates(metadata),
             allowed_edge_whitelist=tuple(allowed_edge_whitelist or ()),
-            source_fingerprint=source_fingerprint,
-            idempotency_key=idempotency_key,
+            source_fingerprint=prepared.source_fingerprint,
+            idempotency_key=host_idempotency_key if host_idempotency_key is not None else prepared.idempotency_key,
             memory_event_type=str(getattr(source, "memory_event_type", "SOURCE_EVENT")),
-            l2_batch_policy_dict=l2_batch_policy_dict,
+            l2_batch_policy_dict=policy.model_dump() if policy is not None else None,
         )
 
     @staticmethod
@@ -290,23 +261,6 @@ class SourceIngestionGateway:
         if metadata is not None and metadata.relation_candidates:
             return tuple(metadata.relation_candidates)
         return ()
-
-    @staticmethod
-    def _l2_batch_policy_dict(
-        source: Source,
-        output: SourceOutput,
-    ) -> dict[str, Any] | None:
-        policy = source.l2_batch_policy(output)
-        if policy is None:
-            return None
-        return {
-            "owner": policy.owner,
-            "catch_up_owner": policy.catch_up_owner,
-            "max_events": policy.max_events,
-            "min_ready_events": policy.min_ready_events,
-            "max_estimated_tokens": policy.max_estimated_tokens,
-            "max_wait_seconds": policy.max_wait_seconds,
-        }
 
     async def _publish_source_event(
         self,

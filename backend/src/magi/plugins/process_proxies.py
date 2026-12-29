@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from dataclasses import replace
-import asyncio
 from typing import Any
 import uuid
 
@@ -12,7 +11,7 @@ from magi_plugin_sdk.channels import Channel
 from magi_plugin_sdk.audio import (
     AudioClip, AudioOutputChannel, AudioOutputTarget, AudioPlaybackReceipt, AudioTargetInfo,
 )
-from magi_plugin_sdk.sources import Source
+from magi_plugin_sdk.sources import Source, SourceIngestionMetadata, SourceOutput
 from magi_plugin_sdk.providers import WebSearchRequest, WebSearchResult
 from magi_plugin_sdk.tools import Tool, ToolExecutionContext, ToolResult
 from magi_plugin_sdk.runtime import InvocationIdentity
@@ -82,97 +81,35 @@ class SourceProxy(Source):
         await self.stop_watch()
         await self.owner.invoke(self.target, "clear_user_content", context)
 
-    def source_item_identity(self, item: dict[str, Any]) -> str:
-        return self.owner.invoke_sync(self.target, "source_item_identity", item)
-
-    def source_item_version_fingerprint(self, item: dict[str, Any]) -> str:
-        return self.owner.invoke_sync(self.target, "source_item_version_fingerprint", item)
-
-    def idempotency_key(self, output: Any) -> str | None:
-        return self.owner.invoke_sync(self.target, "idempotency_key", output)
-
-    def l2_batch_policy(self, output: Any) -> Any:
-        return self.owner.invoke_sync(self.target, "l2_batch_policy", output)
-
     def t(self, key: str, *args: Any, **kwargs: Any) -> str:
         if "language" not in kwargs and not args:
             from .i18n import resolve_host_plugin_language
 
             kwargs["language"] = resolve_host_plugin_language()
-        return self.owner.invoke_sync(self.target, "t", key, *args, **kwargs)
+        result = self.owner.invoke_sync(self.target, "t", key, *args, **kwargs)
+        if not isinstance(result, str):
+            raise TypeError("Source translation must be a string")
+        return result
 
-    async def source_item_identity_async(self, item: dict[str, Any]) -> str:
-        return await self.owner.invoke(self.target, "source_item_identity", item)
-
-    async def prepare_ingestion_metadata_async(
+    async def prepare_ingestion_metadata(
         self,
-        output: Any,
+        output: SourceOutput,
         *,
         language: str | None = None,
         include_idempotency_key: bool = True,
-    ) -> dict[str, Any]:
-        """Resolve all ingestion metadata over non-blocking async IPC (0 invoke_sync calls)."""
+    ) -> SourceIngestionMetadata:
         from .i18n import resolve_host_plugin_language
 
-        effective_language = language or resolve_host_plugin_language()
-        if "prepare_ingestion_metadata" in self._methods:
-            result = await self.owner.invoke(
-                self.target,
-                "prepare_ingestion_metadata",
-                output,
-                language=effective_language,
-                include_idempotency_key=include_idempotency_key,
-            )
-            if isinstance(result, dict):
-                return result
-
-        output_dict = output.to_dict()
-        source_facet = output.activity.source
-        action_facet = output.activity.action
-        calls: list[Any] = [
-            self.owner.invoke(self.target, "source_item_version_fingerprint", output_dict),
-            self.owner.invoke(self.target, "l2_batch_policy", output),
-            self.owner.invoke(
-                self.target,
-                "t",
-                source_facet.i18n_key,
-                language=effective_language,
-                fallback=source_facet.fallback or source_facet.code,
-            ),
-            self.owner.invoke(
-                self.target,
-                "t",
-                action_facet.i18n_key,
-                language=effective_language,
-                fallback=action_facet.fallback or action_facet.code,
-            ),
-        ]
-        if include_idempotency_key:
-            calls.append(self.owner.invoke(self.target, "idempotency_key", output))
-        results = await asyncio.gather(*calls)
-        fingerprint, policy, source_label, action_label = results[:4]
-        idempotency_key = results[4] if include_idempotency_key else None
-        policy_dict = (
-            {
-                "owner": policy.owner,
-                "catch_up_owner": policy.catch_up_owner,
-                "max_events": policy.max_events,
-                "min_ready_events": policy.min_ready_events,
-                "max_estimated_tokens": policy.max_estimated_tokens,
-                "max_wait_seconds": policy.max_wait_seconds,
-            }
-            if policy is not None
-            else None
+        result = await self.owner.invoke(
+            self.target,
+            "prepare_ingestion_metadata",
+            output,
+            language=language or resolve_host_plugin_language(),
+            include_idempotency_key=include_idempotency_key,
         )
-        return {
-            "source_fingerprint": fingerprint,
-            "idempotency_key": idempotency_key,
-            "l2_batch_policy": policy_dict,
-            "display_labels": {
-                "source": str(source_label or "").strip(),
-                "action": str(action_label or "").strip(),
-            },
-        }
+        if not isinstance(result, SourceIngestionMetadata):
+            raise TypeError("Source must return SourceIngestionMetadata")
+        return result
 
     def __getattr__(self, name: str) -> Any:
         if name not in SOURCE_METHODS or name not in self._methods:

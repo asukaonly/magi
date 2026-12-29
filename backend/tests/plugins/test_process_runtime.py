@@ -16,7 +16,9 @@ import pytest
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.contracts import PluginManifest
 from magi_plugin_sdk.runtime import CapabilityGrant, InvocationIdentity, PluginConnection, SourceChangeBatch
-from magi_plugin_sdk.sources import SourceSyncContext
+from magi_plugin_sdk.sources import (
+    ActivityFacet, SourceActivity, SourceIngestionMetadata, SourceNarration, SourceOutput, SourceSyncContext,
+)
 from magi_plugin_sdk.tools import ToolExecutionContext
 from magi_plugin_sdk.transport import ProtocolError, decode, encode, pack, read_frame
 from magi.plugins.process_broker import CapabilityBroker
@@ -1200,3 +1202,24 @@ class EchoTool(EchoTool):
         assert observations == [(caller, phase) for phase in ("validate", "execute", "result")]
     finally:
         await proxy.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_ingestion_metadata_crosses_real_worker_in_one_result(proxy):
+    _, source, _ = (await asyncio.to_thread(proxy.get_sources))[0]
+    output = SourceOutput(
+        source_type="process_test",
+        source_item_id="entry-1",
+        occurred_at=1000,
+        captured_at=1001,
+        activity=SourceActivity(
+            source=ActivityFacet(code="book", i18n_key="source.book", fallback="Book"),
+            action=ActivityFacet(code="read", i18n_key="action.read", fallback="Read"),
+        ),
+        narration=SourceNarration(body="A chapter"),
+    )
+    metadata = await source.prepare_ingestion_metadata(output, language="en")
+    assert isinstance(metadata, SourceIngestionMetadata)
+    assert (metadata.source_label, metadata.action_label) == ("Book", "Read")
+    assert metadata.idempotency_key == "entry-1"
+    assert metadata.source_fingerprint

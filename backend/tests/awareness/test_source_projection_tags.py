@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 
-from magi.awareness.source_base import Source
 from magi.awareness.source_output import (
     SourceActivity,
     SourceNarration,
@@ -23,20 +22,15 @@ from magi.awareness.source_projection import build_source_projection
 from magi_plugin_sdk.sources import ActivityFacet, ContentBlock, SourceRecall
 
 
-class _FakeSource(Source):
-    """Minimal concrete source; build_source_projection only reads metadata."""
-
-    source_id = "test.fake"
-    source_type = "fake"
-    plugin_id = "test_plugin"
-    display_name = "Fake"
-    memory_event_type = "FAKE_EVENT"
-
-    async def collect_items(self, context):  # pragma: no cover - unused here
-        raise NotImplementedError
-
-    async def build_output(self, item):  # pragma: no cover - unused here
-        raise NotImplementedError
+def _project(output: SourceOutput, metadata: SourceOutputMetadata | None = None):
+    return build_source_projection(
+        output,
+        metadata,
+        plugin_id="test_plugin",
+        source_id="test.fake",
+        source_label="Wuthering Waves",
+        action_label="Usage",
+    )
 
 
 def _build_output(*, tags: list[str]) -> SourceOutput:
@@ -81,7 +75,7 @@ def _retrieval_terms(projection_metadata: dict) -> list[str]:
     ],
 )
 def test_source_tags_project_as_distinct_retrieval_terms(tags, expected):
-    projection = build_source_projection(_FakeSource(), _build_output(tags=tags), metadata=None)
+    projection = _project(_build_output(tags=tags), metadata=None)
     terms = _retrieval_terms(projection.metadata)
     assert [term.casefold() for term in terms] == [term.casefold() for term in expected]
     if not expected:
@@ -98,7 +92,7 @@ def test_metadata_tags_merge_with_output_tags() -> None:
         fact_hints=[],
     )
 
-    projection = build_source_projection(_FakeSource(), output, metadata=metadata)
+    projection = _project(output, metadata=metadata)
 
     terms = _retrieval_terms(projection.metadata)
     assert "app_category:gaming" in terms
@@ -137,7 +131,7 @@ def test_timeline_presentation_keeps_evidence_text_out_of_summary() -> None:
         ),
     )
 
-    projection = build_source_projection(_FakeSource(), output, metadata=None)
+    projection = _project(output, metadata=None)
 
     assert "Magi: 调度记录" in projection.summary
     assert full_ocr_text not in projection.summary
@@ -162,7 +156,7 @@ async def test_short_source_narration_preserves_authorized_facts_on_disk(tmp_pat
     output.recall = SourceRecall(detail_fields=tuple(provenance))
     output.provenance = {**provenance, "private_path": "/home/ignoredneedle"}
     output.content_blocks = [ContentBlock(kind="text", value="privateblockneedle")]
-    projection = build_source_projection(_FakeSource(), output)
+    projection = _project(output)
     assert needle in _retrieval_terms(projection.metadata)
     assert needle not in projection.summary
     event = build_source_memory_event(SourceEventEmitted(
@@ -201,10 +195,10 @@ def test_clues_bound_noisy_labels_and_never_expand_arbitrary_blocks():
         ContentBlock(kind="retrieval_term", value="token=secretmarker"),
         ContentBlock(kind="text", value="a full diff with secretmarker"),
     ]
-    terms = _retrieval_terms(build_source_projection(_FakeSource(), output).metadata)
+    terms = _retrieval_terms(_project(output).metadata)
     assert terms == ["x" * 160, "build graph", "specific detail", "news"]
     output.provenance["sensitive_redacted"] = True
-    assert "build graph" not in _retrieval_terms(build_source_projection(_FakeSource(), output).metadata)
+    assert "build graph" not in _retrieval_terms(_project(output).metadata)
 
 
 def test_unregistered_source_can_declare_scoped_lexical_clues_through_ipc():
@@ -224,7 +218,7 @@ def test_unregistered_source_can_declare_scoped_lexical_clues_through_ipc():
     )
     parsed = SourceOutput.from_dict(json.loads(json.dumps(output.to_dict())))
     assert parsed == decode(encode(output)) == output
-    projected = build_source_projection(_FakeSource(), parsed).metadata["projection"]
+    projected = _project(parsed).metadata["projection"]
     assert projected["retrieval_terms"] == ["Eastern winter", "tag"]
     assert "Eastern winter" not in build_l1_projection_text("Borrowed", projected)
     assert projected["recall"]["kind"] == "object"
@@ -233,7 +227,7 @@ def test_unregistered_source_can_declare_scoped_lexical_clues_through_ipc():
     output.recall = None
     output.source_type = "git_activity"
     output.provenance = {"repo_name": "not declared"}
-    assert _retrieval_terms(build_source_projection(_FakeSource(), output).metadata) == ["tag"]
+    assert _retrieval_terms(_project(output).metadata) == ["tag"]
 
 
 @pytest.mark.parametrize("values", [
