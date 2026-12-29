@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PermissionModal } from '@/components/control/PermissionModal';
 import { AskDialog } from '@/components/control/AskDialog';
 import { PermissionModalHost } from '@/components/control/PermissionModalHost';
-import { dispatchAppEvent } from '@/constants/events';
+import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
 import { RealtimeProvider } from '@/realtime/provider';
 import type { AskStateDTO, PendingPermissionDTO } from '@/api/modules/control';
 import { useConversationStore } from '@/stores';
@@ -238,7 +238,7 @@ describe('PermissionModalHost', () => {
     const controlApi = await import('@/api/modules/control');
     vi.mocked(controlApi.listPendingPermissions).mockResolvedValue([baseRequest]);
 
-    render(<PermissionModalHost sessionId="sid-1" intervalMs={0} />);
+    render(<PermissionModalHost sessionId="sid-1" />);
 
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
@@ -254,7 +254,7 @@ describe('PermissionModalHost', () => {
 
     render(
       <RealtimeProvider>
-        <PermissionModalHost sessionId="sid-1" intervalMs={0} />
+        <PermissionModalHost sessionId="sid-1" />
       </RealtimeProvider>,
     );
 
@@ -324,14 +324,14 @@ describe('PermissionModalHost', () => {
     ], 'sid-1');
 
     const view = render(
-      <PermissionModalHost sessionId="sid-1" intervalMs={0} />,
+      <PermissionModalHost sessionId="sid-1" />,
     );
     await waitFor(() => {
       expect(controlApi.listPendingPermissions).toHaveBeenCalledWith('sid-1');
     });
 
     view.rerender(
-      <PermissionModalHost sessionId="sid-2" intervalMs={0} />,
+      <PermissionModalHost sessionId="sid-2" />,
     );
     await waitFor(() => {
       expect(controlApi.listPendingPermissions).toHaveBeenCalledWith('sid-2');
@@ -357,7 +357,7 @@ describe('PermissionModalHost', () => {
       response.promise,
     );
 
-    render(<PermissionModalHost sessionId="sid-1" intervalMs={0} />);
+    render(<PermissionModalHost sessionId="sid-1" />);
     await waitFor(() => {
       expect(controlApi.listPendingPermissions).toHaveBeenCalledWith('sid-1');
     });
@@ -398,7 +398,7 @@ describe('AskDialog', () => {
     const controlApi = await import('@/api/modules/control');
     vi.mocked(controlApi.getAskState).mockResolvedValue(baseAsk);
 
-    render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    render(<AskDialog sessionId="sid-1" />);
 
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
@@ -407,12 +407,12 @@ describe('AskDialog', () => {
     expect(screen.queryByTestId('ask-dialog')).not.toBeInTheDocument();
   });
 
-  it('does not continuously poll ask state when polling is disabled', async () => {
+  it('does not run a separate ask polling clock', async () => {
     const controlApi = await import('@/api/modules/control');
     vi.useFakeTimers();
     vi.mocked(controlApi.getAskState).mockResolvedValue(null);
 
-    render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    render(<AskDialog sessionId="sid-1" />);
 
     await act(async () => {
       await Promise.resolve();
@@ -427,69 +427,55 @@ describe('AskDialog', () => {
     expect(vi.mocked(controlApi.getAskState)).toHaveBeenCalledTimes(1);
   });
 
-  it('recovers a pending ask through polling when the realtime wake-up is missed', async () => {
+  it('reconciles pending asks and permissions on session sync after a missed event', async () => {
     const controlApi = await import('@/api/modules/control');
     vi.useFakeTimers();
-    vi.mocked(controlApi.getAskState)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(baseAsk);
+    vi.mocked(controlApi.getAskState).mockResolvedValueOnce(null).mockResolvedValueOnce(baseAsk);
+    vi.mocked(controlApi.listPendingPermissions).mockResolvedValueOnce([]).mockResolvedValueOnce([baseRequest]);
 
-    try {
-      render(<AskDialog sessionId="sid-1" intervalMs={50} />);
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60);
-      });
-
-      expect(vi.mocked(controlApi.getAskState)).toHaveBeenCalledTimes(2);
-      const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
-      expect(messages.some((message) => message.messageKind === 'ask_request')).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
+    render(<><AskDialog sessionId="sid-1" /><PermissionModalHost sessionId="sid-1" /></>);
+    await act(async () => { await Promise.resolve(); });
+    expect(controlApi.getAskState).toHaveBeenCalledTimes(1);
+    expect(controlApi.listPendingPermissions).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event(APP_EVENTS.SESSION_SYNC));
+      window.dispatchEvent(new Event(APP_EVENTS.SESSION_SYNC));
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(controlApi.getAskState).toHaveBeenCalledTimes(2);
+    expect(controlApi.listPendingPermissions).toHaveBeenCalledTimes(2);
+    const kinds = useConversationStore.getState().messagesBySession['sid-1'].map((item) => item.messageKind);
+    expect(kinds).toContain('ask_request');
+    expect(kinds).toContain('permission_request');
   });
 
-  it('wakes a pending ask from ask_user_question tool-call chunks when the control wake-up is missed', async () => {
+  it('uses only the active session control pointer to open an authoritative question immediately', async () => {
     const controlApi = await import('@/api/modules/control');
-    vi.mocked(controlApi.getAskState)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(baseAsk);
-
-    render(
-      <RealtimeProvider>
-        <AskDialog sessionId="sid-1" intervalMs={0} />
-      </RealtimeProvider>,
-    );
-
-    await waitFor(() => {
-      expect(vi.mocked(controlApi.getAskState)).toHaveBeenCalledTimes(1);
-    });
+    vi.mocked(controlApi.getAskState).mockResolvedValueOnce(null).mockResolvedValueOnce(baseAsk);
+    render(<RealtimeProvider><AskDialog sessionId="sid-1" /></RealtimeProvider>);
+    await waitFor(() => { expect(controlApi.getAskState).toHaveBeenCalledTimes(1); });
 
     act(() => {
+      for (const session of ['other', '']) {
+        bridgeListener?.({ event: 'control.ask.requested', data: { session_id: session, request_id: 'ask-1' } });
+      }
       bridgeListener?.({
         event: 'agent_response_chunk',
         data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-ask-chunk',
-          event: {
-            kind: 'tool_call_end',
-            tool_name: 'ask_user_question',
-            tool_arguments: {
-              question: baseAsk.question,
-              options: baseAsk.options,
-              allow_free_text: baseAsk.allow_free_text,
-            },
-          },
+          session_id: 'sid-1', turn_id: 'turn-ask-chunk',
+          event: { kind: 'tool_call_end', tool_name: 'ask_user_question', tool_arguments: { question: 'spoof' } },
         },
       });
     });
-
-    await waitFor(() => {
-      expect(vi.mocked(controlApi.getAskState)).toHaveBeenCalledTimes(2);
+    expect(controlApi.getAskState).toHaveBeenCalledTimes(1);
+    act(() => {
+      bridgeListener?.({ event: 'control.ask.requested', data: { session_id: 'sid-1', request_id: 'ask-1' } });
     });
-
-    const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
-    expect(messages.some((message) => message.messageKind === 'ask_request')).toBe(true);
+    await waitFor(() => {
+      const messages = useConversationStore.getState().messagesBySession['sid-1'];
+      expect(messages.some((message) => message.messageKind === 'ask_request' && message.content === baseAsk.question)).toBe(true);
+    });
+    expect(controlApi.getAskState).toHaveBeenCalledTimes(2);
   });
 
   it('preserves existing ask transcript messages when no ask is currently pending', async () => {
@@ -511,7 +497,7 @@ describe('AskDialog', () => {
       },
     });
 
-    render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    render(<AskDialog sessionId="sid-1" />);
 
     await waitFor(() => {
       expect(vi.mocked(controlApi.getAskState)).toHaveBeenCalled();
@@ -541,7 +527,7 @@ describe('AskDialog', () => {
       },
     });
 
-    render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    render(<AskDialog sessionId="sid-1" />);
 
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
@@ -586,12 +572,12 @@ describe('AskDialog', () => {
       },
     ], 'sid-1');
 
-    const view = render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    const view = render(<AskDialog sessionId="sid-1" />);
     await waitFor(() => {
       expect(controlApi.getAskState).toHaveBeenCalledWith('sid-1');
     });
 
-    view.rerender(<AskDialog sessionId="sid-2" intervalMs={0} />);
+    view.rerender(<AskDialog sessionId="sid-2" />);
     await waitFor(() => {
       expect(controlApi.getAskState).toHaveBeenCalledWith('sid-2');
     });
@@ -614,7 +600,7 @@ describe('AskDialog', () => {
     const response = createDeferred<AskStateDTO | null>();
     vi.mocked(controlApi.getAskState).mockReturnValue(response.promise);
 
-    render(<AskDialog sessionId="sid-1" intervalMs={0} />);
+    render(<AskDialog sessionId="sid-1" />);
     await waitFor(() => {
       expect(controlApi.getAskState).toHaveBeenCalledWith('sid-1');
     });

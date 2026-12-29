@@ -8,17 +8,12 @@ import {
   captureChatHistoryGuard,
   isChatHistoryGuardCurrent,
 } from '@/hooks/chatRetryInvalidation';
-import { useControlEvents } from '@/realtime/useControlEvents';
+import { useControlRefresh } from '@/realtime/useControlRefresh';
 import { useConversationStore } from '@/stores';
-import { OPEN_ASK_REQUEST_EVENT } from './ui-events';
 import { isInteractionExpired } from './interaction-expiry';
 
 export interface AskDialogProps {
   sessionId: string | null | undefined;
-  /** Poll interval in ms; set to 0 to disable polling. */
-  intervalMs?: number;
-  /** Called after a successful answer. */
-  onAnswered?: (requestId: string, answer: string) => void;
   /** Optional flag to indicate this ask is from a suspended background task. */
   background?: boolean;
 }
@@ -30,7 +25,6 @@ type SessionAskSnapshot = {
 
 export function AskDialog({
   sessionId,
-  intervalMs = 0,
   background = false,
 }: AskDialogProps) {
   const upsertMessage = useConversationStore((state) => state.upsertMessage);
@@ -87,18 +81,10 @@ export function AskDialog({
       };
     }
     void pull();
-    const handle = intervalMs > 0
-      ? setInterval(() => {
-        void pull();
-      }, intervalMs)
-      : null;
     return () => {
-      if (handle !== null) {
-        clearInterval(handle);
-      }
       requestIdRef.current += 1;
     };
-  }, [normalizedSessionId, intervalMs, pull]);
+  }, [normalizedSessionId, pull]);
 
   useEffect(() => {
     const clearCurrentSession = () => {
@@ -155,23 +141,7 @@ export function AskDialog({
     };
   }, [ask?.request_id, ask?.expires_at_ms, normalizedSessionId, pull]);
 
-  useControlEvents({
-    sessionId: normalizedSessionId || null,
-    onAskRequested: () => {
-      void pull();
-    },
-  });
-
-  useEffect(() => {
-    const handleOpenAsk = () => {
-      void pull();
-    };
-
-    window.addEventListener(OPEN_ASK_REQUEST_EVENT, handleOpenAsk);
-    return () => {
-      window.removeEventListener(OPEN_ASK_REQUEST_EVENT, handleOpenAsk);
-    };
-  }, [pull]);
+  useControlRefresh('ask', normalizedSessionId, pull);
 
   useEffect(() => {
     if (!normalizedSessionId || !ask) {

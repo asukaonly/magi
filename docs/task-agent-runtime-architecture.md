@@ -291,6 +291,11 @@ notification snapshot, including read-state changes made on another device. Hint
 arriving during a read coalesce into one trailing read; stale-center responses
 remain guarded by the runtime generation.
 
+The desktop reads pending questions and permissions from the active session.
+Matching control events wake those readers. Center synchronization, focus and
+the shared refresh clock reconcile missed events. Preview chunks cannot create
+an interaction or trigger an interaction read from model-supplied arguments.
+
 Plugin connection creation and settings-action start additionally retain durable
 RPC receipts before invoking their existing lifecycle/operation paths. The receipt
 owner survives an HTTP timeout, scopes identities by authenticated device and data

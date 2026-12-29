@@ -21,7 +21,6 @@ import {
   notifyForUnreadChatMessage,
   syncUnreadBadgeCount,
 } from '@/runtime/desktop-notifications';
-import { OPEN_ASK_REQUEST_EVENT } from '@/components/control/ui-events';
 import { APP_EVENTS } from '@/constants/events';
 import { resetChatReadMemory } from '@/runtime/chat-read-cache';
 import { requestRuntimeReconnect } from '@/runtime/config';
@@ -47,22 +46,6 @@ type RealtimeContextValue = {
 };
 
 export const RealtimeContext = createContext<RealtimeContextValue | null>(null);
-
-const shouldWakeAskDialogFromChunk = (streamEvent: RealtimeStreamEvent | null | undefined): boolean => {
-  if (streamEvent?.kind !== 'tool_call_end') {
-    return false;
-  }
-
-  if (streamEvent.toolName !== 'ask_user_question') {
-    return false;
-  }
-
-  if (!streamEvent.toolArguments) {
-    return false;
-  }
-
-  return Boolean(String(streamEvent.toolArguments.question || '').trim());
-};
 
 function retireMemoryCitations(event: Event): void {
   const detail: unknown = event instanceof CustomEvent ? event.detail : null;
@@ -147,26 +130,6 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
         normalizedMessage,
         conversationStore.currentSessionId,
       );
-      if (
-        eventName === 'agent_response_chunk'
-        && normalizedData
-      ) {
-        const sessionId = String(normalizedData.session_id || '').trim();
-        const turnId = String(normalizedData.turn_id || '').trim();
-        if (
-          sessionId
-          && sessionId === conversationStore.currentSessionId
-          && shouldWakeAskDialogFromChunk(normalizedMessage.streamEvent)
-        ) {
-          window.dispatchEvent(new CustomEvent(OPEN_ASK_REQUEST_EVENT, {
-            detail: {
-              sessionId,
-              turnId,
-              source: 'agent_response_chunk',
-            },
-          }));
-        }
-      }
       if (notificationRequest) {
         void notifyForUnreadChatMessage({
           ...notificationRequest,

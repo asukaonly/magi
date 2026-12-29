@@ -177,8 +177,8 @@ const MainLayout: React.FC = () => {
       </ChatWorkspaceProvider>
       <ErrorBoundary resetKey={currentSessionId} fallback={null}>
         {/* Control-plane hosts mirror pending interactions into the active chat. */}
-        <PermissionModalHost sessionId={currentSessionId} intervalMs={0} />
-        <AskDialog sessionId={currentSessionId} intervalMs={0} />
+        <PermissionModalHost sessionId={currentSessionId} />
+        <AskDialog sessionId={currentSessionId} />
       </ErrorBoundary>
       {/* Single mounted plugin-connect panel; opened from first-run prompt/empty-state/side-card
           via usePluginInstallPanelStore. Renders null until a plugin is selected. */}

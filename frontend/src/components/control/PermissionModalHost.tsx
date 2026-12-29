@@ -1,8 +1,4 @@
-/**
- * Convenience orchestrator: given a session id, polls pending
- * permissions, mirrors them into chat status cards, and opens the
- * full permission prompt only when the user requests more options.
- */
+/** Mirror pending permissions into chat cards and open details on demand. */
 import { useEffect, useMemo, useState } from 'react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,21 +11,15 @@ import { isInteractionExpired } from './interaction-expiry';
 
 export interface PermissionModalHostProps {
   sessionId: string | null | undefined;
-  intervalMs?: number;
 }
 
 export function PermissionModalHost({
   sessionId,
-  intervalMs = 1500,
 }: PermissionModalHostProps) {
   const { t } = useTranslation('control');
   const upsertMessage = useConversationStore((state) => state.upsertMessage);
   const removeMessage = useConversationStore((state) => state.removeMessage);
-  const { items, refresh } = usePendingPermissions({
-    sessionId,
-    intervalMs,
-    enabled: Boolean(sessionId),
-  });
+  const { items, refresh } = usePendingPermissions({ sessionId });
   const [focusedRequestId, setFocusedRequestId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const previousFocusedRequestIdRef = useRef<string | null>(null);
