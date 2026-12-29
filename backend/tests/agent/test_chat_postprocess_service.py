@@ -1987,9 +1987,10 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
     from magi.runtime_trace import span_publisher
 
+    from magi.llm.provider_bridge import ProviderUsage
+
     class Provider(ProviderBridgeResponseMixin):
         llm = SimpleNamespace(model_name="gpt-test")
-        _usage_event_publisher = None
 
         def _provider_name(self):
             return "openai"
@@ -1998,7 +1999,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     await Provider()._emit_usage_event(
         success=True,
         latency_ms=920,
-        usage=SimpleNamespace(prompt_tokens=64, completion_tokens=18, total_tokens=82),
+        usage=ProviderUsage(prompt_tokens=64, completion_tokens=18, total_tokens=82),
         event_context={
             "request_id": "provider-call-1",
             "request_kind": "chat",

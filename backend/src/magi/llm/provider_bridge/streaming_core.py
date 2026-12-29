@@ -117,7 +117,7 @@ class ProviderBridgeStreamingHostProtocol(Protocol):
         *,
         success: bool,
         latency_ms: int,
-        usage: Any,
+        usage: ProviderUsage | None,
         event_context: dict[str, Any] | None,
         error: str | None = None,
     ) -> None: ...

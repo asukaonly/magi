@@ -72,8 +72,8 @@ async def test_records_llm_call_with_full_payload(fake_bus, fake_store, request_
             "provider": "anthropic",
             "model": "claude-opus-4",
             "request_kind": "chat",
-            "prompt_tokens": 100,
-            "completion_tokens": 50,
+            "input_tokens": 100,
+            "output_tokens": 50,
             "total_tokens": 150,
             "cache_read_tokens": 70,
             "cache_write_tokens": 12,
@@ -132,8 +132,8 @@ async def test_records_cache_observation_when_span_contains_diagnostics(fake_bus
             "provider": "openai",
             "model": "gpt-5",
             "request_kind": "function_calling:chat_tools",
-            "prompt_tokens": 100,
-            "completion_tokens": 20,
+            "input_tokens": 100,
+            "output_tokens": 20,
             "cache_read_tokens": 70,
             "cache_write_tokens": 5,
             "cache_write_1h_tokens": 0,
@@ -181,8 +181,8 @@ async def test_calculates_cost_from_registry_pricing(fake_bus, fake_store):
             "provider": "openai",
             "model": "gpt-6.1-sol",
             "request_kind": "chat",
-            "prompt_tokens": 1000,
-            "completion_tokens": 500,
+            "input_tokens": 1000,
+            "output_tokens": 500,
             "total_tokens": 1500,
             "cache_read_tokens": 200,
             "usage_available": True,
@@ -205,8 +205,8 @@ async def test_records_native_currency_for_non_usd_model(fake_bus, fake_store):
             "provider": "dashscope",
             "model": "qwen3.6-plus",  # priced in CNY in the shipped registry
             "request_kind": "chat",
-            "prompt_tokens": 1_000_000,
-            "completion_tokens": 0,
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
             "usage_available": True,
         },
     )
@@ -229,8 +229,8 @@ async def test_embedding_cost_fallback_when_not_a_chat_model(fake_bus, fake_stor
             "provider": "dashscope",
             "model": "text-embedding-v3",  # CNY 0.5 / million tokens, input-only
             "request_kind": "embedding",
-            "prompt_tokens": 1_000_000,
-            "completion_tokens": 0,
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
             "total_tokens": 1_000_000,
             "usage_available": True,
         },
@@ -471,15 +471,15 @@ async def test_billing_uses_request_time_and_exclusive_ttl_buckets(fake_bus, fak
     sub = LLMUsageSubscriber(event_bus=fake_bus, llm_usage_store=fake_store)
     sent_at = datetime.fromisoformat('2026-11-06T01:00:00+00:00').timestamp()
     payload = _payload(attrs={'provider': 'deepseek', 'model': 'deepseek-flash',
-                             'prompt_tokens': 1000, 'completion_tokens': 100, 'usage_available': True,
+                             'input_tokens': 1000, 'output_tokens': 100, 'usage_available': True,
                              'billing': {'requested_at': sent_at}})
     await sub._on_event(Event(type=EventTypes.SPAN_COMPLETED, data=payload))
     await sub.drain()
     assert fake_store.record_call.await_args.args[0]['cost_usd'] == pytest.approx(.00042)
 
     payload = _payload(attrs={'provider': 'openai', 'model': 'gpt-6.1-sol',
-        'prompt_tokens': 1000, 'cache_read_tokens': 200, 'cache_write_tokens': 700,
-        'cache_write_12h_tokens': 400, 'completion_tokens': 100, 'usage_available': True})
+        'input_tokens': 1000, 'cache_read_tokens': 200, 'cache_write_tokens': 700,
+        'cache_write_12h_tokens': 400, 'output_tokens': 100, 'usage_available': True})
     await sub._on_event(Event(type=EventTypes.SPAN_COMPLETED, data=payload))
     await sub.drain()
     assert fake_store.record_call.await_args.args[0]['cost_usd'] == pytest.approx(.00397)
@@ -489,7 +489,7 @@ async def test_billing_uses_request_time_and_exclusive_ttl_buckets(fake_bus, fak
 async def test_custom_price_snapshot_is_used_without_a_catalog_model(fake_bus, fake_store):
     sub = LLMUsageSubscriber(event_bus=fake_bus, llm_usage_store=fake_store)
     payload = _payload(attrs={'provider': 'custom', 'model': 'account-model',
-        'prompt_tokens': 1000, 'completion_tokens': 100, 'usage_available': True,
+        'input_tokens': 1000, 'output_tokens': 100, 'usage_available': True,
         'cost_override': {'currency': 'CNY', 'input_per_million_tokens': 3, 'output_per_million_tokens': 6}})
     await sub._on_event(Event(type=EventTypes.SPAN_COMPLETED, data=payload))
     await sub.drain()

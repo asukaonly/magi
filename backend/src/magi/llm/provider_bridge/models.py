@@ -43,6 +43,10 @@ class ProviderUsage:
     # report cache fields", which is essential for cache diagnostics.
     cache_fields_seen: bool = False
 
+    def __post_init__(self) -> None:
+        if not self.total_tokens:
+            self.total_tokens = self.prompt_tokens + self.completion_tokens
+
     def stream_counts(self) -> dict[str, int]:
         """Pass normalized counts to streaming consumers without provider payloads."""
         return {

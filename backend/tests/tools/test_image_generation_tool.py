@@ -183,8 +183,8 @@ async def test_image_generation_tool_saves_and_returns_chat_attachment(
     assert span["success"] is True
     assert span["request_kind"] == "image_generation"
     assert span["image_count"] == 1
-    assert span["prompt_tokens"] == 100
-    assert span["completion_tokens"] == 1000
+    assert span["input_tokens"] == 100
+    assert span["output_tokens"] == 1000
     assert span["billing"]["media_usage"] == usage
     assert span["billing"]["image_size"] == "1024x1024"
     assert "draw a small desk" not in str(span["billing"])

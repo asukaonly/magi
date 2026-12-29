@@ -17,8 +17,8 @@ async def publish_llm_usage_span(
     request_kind: str,
     success: bool,
     dispatch: AuxiliaryDispatch,
-    prompt_tokens: int = 0,
-    completion_tokens: int = 0,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
     total_tokens: int = 0,
     image_count: int = 0,
     usage_available: bool = False,
@@ -38,7 +38,7 @@ async def publish_llm_usage_span(
     ended_at_ms = int(ended_at * 1000)
     normalized_model = str(model or "unknown")
     normalized_provider = str(provider or "unknown")
-    normalized_total_tokens = int(total_tokens or prompt_tokens + completion_tokens)
+    normalized_total_tokens = int(total_tokens or input_tokens + output_tokens)
     ctx = current_trace_context()
     trace_id = ctx.trace_id if ctx is not None else str(context.get("trace_id") or "")
     parent_span_id = (
@@ -71,10 +71,8 @@ async def publish_llm_usage_span(
             "provider": normalized_provider,
             "model": normalized_model,
             "request_kind": str(request_kind or "unknown"),
-            "prompt_tokens": int(prompt_tokens or 0),
-            "completion_tokens": int(completion_tokens or 0),
-            "input_tokens": int(prompt_tokens or 0),
-            "output_tokens": int(completion_tokens or 0),
+            "input_tokens": int(input_tokens or 0),
+            "output_tokens": int(output_tokens or 0),
             "total_tokens": normalized_total_tokens,
             "image_count": int(image_count or 0),
             "usage_available": bool(usage_available),

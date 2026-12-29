@@ -56,16 +56,14 @@ class RuntimeTraceWriter:
         await self._store.upsert_tool_call(record)
 
     @staticmethod
-    def _int_attr(attrs: Mapping[str, Any], *keys: str, default: int = 0) -> int:
-        for key in keys:
-            value = attrs.get(key)
-            if value is None:
-                continue
-            try:
-                return int(value)
-            except (TypeError, ValueError):
-                continue
-        return default
+    def _int_attr(attrs: Mapping[str, Any], key: str, default: int = 0) -> int:
+        value = attrs.get(key)
+        if value is None:
+            return default
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
 
     @staticmethod
     def _bool_attr(attrs: Mapping[str, Any], *keys: str, default: bool = False) -> bool:
@@ -161,8 +159,8 @@ class RuntimeTraceWriter:
                 turn_id=payload.turn_id or "",
                 provider=str(attrs.get("provider") or ""),
                 model=str(attrs.get("model") or payload.name),
-                input_tokens=self._int_attr(attrs, "input_tokens", "prompt_tokens"),
-                output_tokens=self._int_attr(attrs, "output_tokens", "completion_tokens"),
+                input_tokens=self._int_attr(attrs, "input_tokens"),
+                output_tokens=self._int_attr(attrs, "output_tokens"),
                 reasoning_tokens=self._int_attr(attrs, "reasoning_tokens"),
                 cache_read_tokens=self._int_attr(attrs, "cache_read_tokens"),
                 cache_write_tokens=self._int_attr(attrs, "cache_write_tokens"),

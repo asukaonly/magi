@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from magi.events.events import Event, EventTypes
 from magi.events.domain_payloads import SpanCompleted
+from magi.llm.provider_bridge import ProviderUsage
 
 
 def _build_handler():
@@ -13,7 +14,6 @@ def _build_handler():
 
     class Handler(ProviderBridgeResponseMixin):
         llm = MagicMock(model_name="claude-opus-4-7")
-        _usage_event_publisher = None
 
         def _provider_name(self) -> str:
             return "anthropic"
@@ -35,7 +35,7 @@ async def test_publishes_span_completed_with_llm_call_node_type(fake_bus):
         await handler._emit_usage_event(
             success=True,
             latency_ms=1500,
-            usage=MagicMock(prompt_tokens=100, completion_tokens=50, total_tokens=150),
+            usage=ProviderUsage(prompt_tokens=100, completion_tokens=50),
             event_context={
                 "request_id": "req-abc",
                 "request_kind": "chat",
@@ -63,8 +63,7 @@ async def test_publishes_span_completed_with_llm_call_node_type(fake_bus):
     assert attrs["request_id"] == "req-abc"
     assert attrs["provider"] == "anthropic"
     assert attrs["request_kind"] == "chat"
-    assert attrs["prompt_tokens"] == 100
-    assert attrs["completion_tokens"] == 50
+    assert "prompt_tokens" not in attrs and "completion_tokens" not in attrs
     assert attrs["input_tokens"] == 100
     assert attrs["output_tokens"] == 50
     assert attrs["total_tokens"] == 150
@@ -90,7 +89,7 @@ async def test_publishes_error_status_on_failure(fake_bus):
     assert payload.error is not None
     assert payload.error.message == "rate limit"
     assert payload.attributes["usage_available"] is False
-    assert payload.attributes["prompt_tokens"] == 0
+    assert payload.attributes["input_tokens"] == 0
     assert payload.attributes["total_tokens"] == 0
 
 
@@ -138,5 +137,5 @@ def test_attempt_attribution_does_not_copy_unowned_fields() -> None:
     )
     assert fields.items() <= result.items()
     assert "private" not in str(result) and not result["usage_available"]
-    reported_zero = handler._usage_event_attributes(context=fields, usage={"total_tokens": 0})
+    reported_zero = handler._usage_event_attributes(context=fields, usage=ProviderUsage())
     assert reported_zero["usage_available"] and reported_zero["total_tokens"] == 0

@@ -146,8 +146,8 @@ class LLMUsageSubscriber:
     ) -> dict[str, Any]:
         provider = str(attrs.get("provider") or "")
         model = str(attrs.get("model") or payload.name)
-        prompt_tokens = int(attrs.get("prompt_tokens", 0))
-        completion_tokens = int(attrs.get("completion_tokens", 0))
+        prompt_tokens = int(attrs.get("input_tokens", 0))
+        completion_tokens = int(attrs.get("output_tokens", 0))
         cost_amount, cost_currency = self._resolve_cost(
             attrs=attrs,
             payload=payload,

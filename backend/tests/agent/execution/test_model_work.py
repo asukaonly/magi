@@ -1,7 +1,9 @@
 """Join auxiliary model work to the same durable scope as logical decisions."""
 
 import asyncio
+from contextlib import closing
 import json
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -17,7 +19,9 @@ from magi.agent.execution.task_budget import (
 )
 from magi.llm import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.runtime_trace import RuntimeTraceStore
 from magi.runtime_trace.ids import model_span_id
+from magi.runtime_trace.writer import RuntimeTraceWriter
 from magi.llm.request_budget import ModelWaitExpired, interactive_model_budget
 from magi.llm.subscribers.llm_usage_subscriber import LLMUsageSubscriber
 from magi.llm.usage_store import LLMUsageStore
@@ -107,6 +111,30 @@ async def test_real_query_expansion_and_retries_have_one_billable_identity_per_d
     assert report.dispatches == 5 and report.auxiliary == 3
     assert report.observed_decisions == 1 and report.retries == 1
     assert report.unmetered == 2 and report.known_tokens == 45
+
+    traces = RuntimeTraceStore(db_path=str(path.with_name("runtime_trace.db")))
+    await traces.initialize()
+    try:
+        writer = RuntimeTraceWriter(traces)
+        for span in spans:
+            await writer.project_span_completed(span.data)
+        with closing(sqlite3.connect(path)) as db:
+            rows = db.execute("SELECT dispatch_id, prompt_tokens, completion_tokens FROM llm_usage").fetchall()
+    finally:
+        await traces.shutdown()
+    counts = {dispatch: (prompt, completion) for dispatch, prompt, completion in rows}
+    assert sorted(counts.values()) == [(0, 0)] * 2 + [(12, 3)] * 3
+    traces = RuntimeTraceStore(db_path=str(path.with_name("runtime_trace.db")))
+    await traces.initialize()
+    try:
+        for span in spans:
+            attrs = span.data.attributes
+            call = await traces.get_llm_call(span.data.span_id)
+            assert call is not None
+            assert (call.input_tokens, call.output_tokens) == counts[attrs["dispatch_id"]]
+            assert not {"prompt_tokens", "completion_tokens"}.intersection(attrs)
+    finally:
+        await traces.shutdown()
     assert {row.branch_id for row in report.groups} == {"parent", "one", "two"}
     assert all(row.request_kind == "memory:hybrid_query_expansion"
                for row in report.groups if row.auxiliary)
@@ -170,6 +198,9 @@ async def test_embedding_only_attributes_actual_admitted_requests(ledger, monkey
     assert len(report.groups) == 1 and report.groups[0].branch_id == "search"
     assert report.dispatches == report.auxiliary == bus.publish.await_count == 3
     assert report.unmetered == 1 and report.known_tokens == 10
+    spans = [call.args[0].data.attributes for call in bus.publish.await_args_list]
+    assert [s["input_tokens"] for s in spans] == [7, 3, 0]
+    assert all("prompt_tokens" not in span and "completion_tokens" not in span for span in spans)
 
 
 @pytest.mark.asyncio
@@ -193,7 +224,7 @@ async def test_media_dispatch_is_bound_before_publication_and_private_calls_stay
             await publish_llm_usage_span(
                 dispatch=dispatch, provider="test", request_kind="image_generation", model="image",
                 success=dispatch is second, usage_available=dispatch is second,
-                image_count=int(dispatch is second), prompt_tokens=10 if dispatch is second else 0,
+                image_count=int(dispatch is second), input_tokens=10 if dispatch is second else 0,
             )
     await subscriber.drain()
     report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
@@ -201,4 +232,7 @@ async def test_media_dispatch_is_bound_before_publication_and_private_calls_stay
     assert report.dispatches == report.auxiliary == 2
     assert report.observed_decisions == 0 and report.retries == 1
     assert report.unmetered == 1 and report.known_tokens == 10
+    spans = [call.args[0].data.attributes for call in bus.publish.await_args_list]
+    assert [s["input_tokens"] for s in spans] == [0, 0, 10, 10]
+    assert all("prompt_tokens" not in span and "completion_tokens" not in span for span in spans)
     assert {row.branch_id for row in report.groups} == {"draw"}

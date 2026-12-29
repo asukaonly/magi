@@ -2470,6 +2470,9 @@ context-window measurements from the returned `ProviderUsage`. Missing usage
 leaves the measurement unknown. The decision records the enabled depth resolved
 by the request dialect and elapsed time including retry waits. Each dispatch
 records its own latency. Metadata cannot override these values.
+A model span has one token breakdown, `input_tokens` and `output_tokens`.
+The trace writer and cost projection read the same fields. The cost projection
+owns translation into the usage ledger's prompt and completion columns.
 Neither the preview nor the run-event projection is an archive of the
 original SDK response. For provider-format diagnosis, full-content diagnostic
 logging records `LLM_RAW_RESPONSE` / `LLM_RAW_CHUNK` before normalization in

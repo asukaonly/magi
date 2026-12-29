@@ -469,7 +469,7 @@ class MemoryEmbeddingService:
                     provider=str(getattr(adapter, "provider_name", "unknown") or "unknown"),
                     model=str(getattr(adapter, "model_name", "embedding") or "embedding"),
                     request_kind="embedding", success=success, dispatch=dispatch,
-                    error=error, prompt_tokens=prompt_tokens, total_tokens=prompt_tokens,
+                    error=error, input_tokens=prompt_tokens, total_tokens=prompt_tokens,
                     usage_available=prompt_tokens > 0, event_context=embedding_event_context(),
                 )
             except Exception:

@@ -292,7 +292,7 @@ class TTSEngine:
             try:
                 await publish_llm_usage_span(provider=billing.pop("provider", options.protocol), model=options.model,
                     request_kind="tts", success=success, dispatch=dispatch,
-                    prompt_tokens=usage.get("input_tokens", 0), completion_tokens=usage.get("output_tokens", 0),
+                    input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0),
                     usage_available=bool(usage) or billing.get("characters") is not None, billing=billing, error=error)
             except Exception:
                 logging.getLogger(__name__).debug("Speech usage publication failed", exc_info=True)

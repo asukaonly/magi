@@ -237,7 +237,7 @@ async def test_remote_speech_publishes_provider_billing_counters(tmp_path, monke
     assert event['billing']['endpoint_host'] == 'workspace.cn-beijing.maas.aliyuncs.com'
     if model.endswith('flash'):
         assert event['billing']['media_usage']['audio_output_tokens'] == 200
-        assert event['prompt_tokens'] == 100
+        assert event['input_tokens'] == 100
     else:
         assert event['billing']['characters'] == 123
     assert 'Private speech' not in str(event)

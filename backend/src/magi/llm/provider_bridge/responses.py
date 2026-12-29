@@ -139,12 +139,6 @@ def _usage_event_previews(context: dict[str, Any]) -> tuple[str | None, str | No
     return request_preview, response_preview
 
 
-def _usage_cache_fields_seen(usage: ProviderUsage | dict[str, Any] | None) -> bool:
-    if isinstance(usage, dict):
-        return bool(usage.get("cache_fields_seen"))
-    return bool(getattr(usage, "cache_fields_seen", False))
-
-
 class ProviderBridgeResponseMixin:
     """Normalize provider responses, content blocks, metadata, and usage events."""
 
@@ -435,28 +429,12 @@ class ProviderBridgeResponseMixin:
             cache_fields_seen=_anthropic_cache_fields_seen(usage),
         )
 
-    @staticmethod
-    def _usage_int(usage: ProviderUsage | dict[str, Any] | None, *keys: str) -> int:
-        if usage is None:
-            return 0
-        for key in keys:
-            value = usage.get(key) if isinstance(usage, dict) else getattr(usage, key, None)
-            if value is None:
-                continue
-            if not isinstance(value, (int, float, str)):
-                continue
-            try:
-                return int(value)
-            except (TypeError, ValueError):
-                continue
-        return 0
-
     async def _emit_usage_event(
         self,
         *,
         success: bool,
         latency_ms: int,
-        usage: ProviderUsage | dict[str, Any] | None,
+        usage: ProviderUsage | None,
         event_context: dict[str, Any] | None,
         error: str | None = None,
     ) -> None:
@@ -507,10 +485,10 @@ class ProviderBridgeResponseMixin:
         self,
         *,
         context: dict[str, Any],
-        usage: ProviderUsage | dict[str, Any] | None,
+        usage: ProviderUsage | None,
     ) -> dict[str, Any]:
         request_preview, response_preview = _usage_event_previews(context)
-        tokens = self._usage_token_attributes(usage)
+        tokens = (usage or ProviderUsage()).trace_counts()
         if self._provider_name() == "kimi" and (context.get("billing") or {}).get("cache_ttl") == "1h":
             tokens["cache_write_1h_tokens"] = tokens["cache_write_tokens"]
         return {
@@ -551,25 +529,4 @@ class ProviderBridgeResponseMixin:
                     "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved",
                 ) if key in context
             },
-        }
-
-    def _usage_token_attributes(
-        self,
-        usage: ProviderUsage | dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        prompt_tokens = self._usage_int(usage, "prompt_tokens", "input_tokens")
-        completion_tokens = self._usage_int(usage, "completion_tokens", "output_tokens")
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "input_tokens": prompt_tokens,
-            "output_tokens": completion_tokens,
-            "total_tokens": self._usage_int(usage, "total_tokens")
-            or prompt_tokens + completion_tokens,
-            "reasoning_tokens": self._usage_int(usage, "reasoning_tokens"),
-            "cache_read_tokens": self._usage_int(usage, "cache_read_tokens"),
-            "cache_write_tokens": self._usage_int(usage, "cache_write_tokens"),
-            "cache_write_1h_tokens": self._usage_int(usage, "cache_write_1h_tokens"),
-            "cache_write_12h_tokens": self._usage_int(usage, "cache_write_12h_tokens"),
-            "cache_fields_seen": _usage_cache_fields_seen(usage),
         }

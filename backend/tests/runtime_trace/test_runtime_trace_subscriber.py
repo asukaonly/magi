@@ -115,14 +115,14 @@ async def test_tool_invocation_parses_string_false_success(fake_bus, fake_store)
     "usage,expected",
     [
         ({"input_tokens": 100}, (100, 0)),
-        ({"prompt_tokens": 120, "completion_tokens": 45}, (120, 45)),
+        ({"prompt_tokens": 120, "completion_tokens": 45}, (0, 0)),
         (
             {"input_tokens": 0, "output_tokens": 12, "prompt_tokens": 120, "completion_tokens": 45},
             (0, 12),
         ),
     ],
 )
-async def test_registered_llm_handler_preserves_identity_and_token_precedence(
+async def test_registered_llm_handler_reads_only_normalized_span_counts(
     fake_bus, fake_store, usage, expected
 ):
     sub = RuntimeTraceSubscriber(event_bus=fake_bus, trace_store=fake_store)

@@ -89,8 +89,8 @@ async def test_realtime_usage_reaches_trace_bus_on_success_and_failure(tmp_path,
     assert span.attributes["model"] == OPTIONS.model
     assert span.attributes["request_kind"] == "tts"
     assert span.attributes["usage_available"] is True
-    assert span.attributes["prompt_tokens"] == 120
-    assert span.attributes["completion_tokens"] == 110
+    assert span.attributes["input_tokens"] == 120
+    assert span.attributes["output_tokens"] == 110
     assert span.attributes["total_tokens"] == 230
     usage = span.attributes["billing"]["media_usage"]
     assert usage["cached_text_input_tokens"] == 50
