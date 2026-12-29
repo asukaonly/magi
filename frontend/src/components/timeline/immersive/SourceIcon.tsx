@@ -37,6 +37,7 @@ export const SourceIcon: React.FC<SourceIconProps> = ({ sourceType, className })
     case "chrome":
       return <Globe className={cls} aria-hidden="true" />;
     case "manual_entry":
+    case "note":
       return <Feather className={cls} aria-hidden="true" />;
     case "screen_time":
     case "screen":
@@ -88,6 +89,7 @@ export function labelForSource(
   const key = sourceType.toLowerCase().replace(/-/g, "_");
   const labels: Record<string, { i18nKey?: string; fallback: string }> = {
     manual_entry: { i18nKey: "timeline.manualEntry.groupLabel", fallback: "你的记录" },
+    note: { i18nKey: "timeline.manualEntry.groupLabel", fallback: "你的记录" },
     chrome_history: { i18nKey: "timeline.sources.chrome_history", fallback: "Chrome" },
     chrome: { i18nKey: "timeline.sources.chrome_history", fallback: "Chrome" },
     screen_time: { i18nKey: "timeline.sources.screen_time", fallback: "屏幕" },
