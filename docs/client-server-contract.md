@@ -233,7 +233,9 @@ schemas and the active account before changing the transcript, retiring a
 message, or settling a pending request. Message and session identities must
 also agree inside the event. An invalid update can trigger a history refresh
 but cannot complete a pending turn. An accepted reply updates the same row
-by message ID on both the live and history paths. Only the owning turn can
+by message ID on both the live and history paths. History rows and upserted
+rows always include `attachments` as an array, empty for a text-only
+message or status card. Only the owning turn can
 settle. Durable history and session timestamps are milliseconds. The client
 converts event timestamps from seconds at the boundary and preserves the
 server's total message count across partial pages.

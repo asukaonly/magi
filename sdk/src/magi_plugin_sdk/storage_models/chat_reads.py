@@ -132,7 +132,7 @@ class ChatDisplayMessage:
     content: str
     timestamp: int
     kind: str
-    attachments: list[dict[str, Any]] | None = None
+    attachments: list[dict[str, Any]]
     message_id: str | None = None
     message_kind: str | None = None
     persona_id: str | None = None
@@ -156,7 +156,7 @@ class ChatDisplayMessage:
             "persona_id": self.persona_id,
             "turn_id": self.turn_id,
             "kind": self.kind,
-            "attachments": list(self.attachments or []),
+            "attachments": list(self.attachments),
             "trace_display_mode": self.trace_display_mode,
             "allow_trace_collapse": self.allow_trace_collapse,
             "trace_summary": self.trace_summary,
@@ -173,7 +173,7 @@ class ChatDisplayMessage:
 
     def to_prompt_message(self) -> dict[str, str]:
         content = str(self.content or "").strip()
-        attachment_references = _format_prompt_attachment_references(self.attachments or [])
+        attachment_references = _format_prompt_attachment_references(self.attachments)
         if attachment_references:
             content = f"{content}\n\n{attachment_references}" if content else attachment_references
         return {

@@ -10,20 +10,12 @@
             "type": "boolean"
           },
           "attachments": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Attachments"
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Attachments",
+            "type": "array"
           },
           "content": {
             "title": "Content",
@@ -176,7 +168,8 @@
           "role",
           "content",
           "timestamp",
-          "kind"
+          "kind",
+          "attachments"
         ],
         "title": "ChatDisplayMessage",
         "type": "object"

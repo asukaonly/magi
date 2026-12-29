@@ -61,3 +61,16 @@ def test_invalid_live_identity_or_reply_phase_is_rejected(event_type, fixture, i
     ProductEvent.model_validate(envelope)
     with pytest.raises(ValidationError):
         ProductEvent.model_validate({**envelope, "data": {**data, **invalid}})
+
+
+def test_history_and_event_messages_share_a_required_attachment_list() -> None:
+    from magi.api.routers.messages_models import HistoryPageResponse
+
+    fixtures = json.loads((CONTRACTS / "frontend-events-examples.json").read_text())
+    page = fixtures["historyPage"]
+    message = fixtures["upsert"]["message"]
+    assert page["messages"] == [message]
+    assert message["attachments"] == []
+    for invalid in ({k: v for k, v in message.items() if k != "attachments"}, {**message, "attachments": None}):
+        with pytest.raises(ValidationError):
+            HistoryPageResponse.model_validate({**page, "messages": [invalid]})

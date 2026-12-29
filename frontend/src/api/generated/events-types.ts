@@ -144,13 +144,10 @@ export interface components {
              * @default false
              */
             allow_trace_collapse: boolean;
-            /**
-             * Attachments
-             * @default null
-             */
+            /** Attachments */
             attachments: {
                 [key: string]: unknown;
-            }[] | null;
+            }[];
             /** Content */
             content: string;
             /** Kind */

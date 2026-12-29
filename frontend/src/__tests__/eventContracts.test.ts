@@ -62,9 +62,12 @@ describe('production chat and task serialization contracts', () => {
   it('reads owner-serialized session and notification fixtures through the real clients', async () => {
     expect(validateProductEvent(nativeNotification)).toBe(true);
     get.mockResolvedValueOnce(examples.sessionPage);
-    await expect(messagesApi.listSessions()).resolves.toEqual(examples.sessionPage);
+    await expect(messagesApi.listSessions('fixture-user')).resolves.toEqual(examples.sessionPage);
+    get.mockResolvedValueOnce(examples.historyPage);
+    await expect(messagesApi.getHistory('fixture-user', 'fixture-session')).resolves.toEqual(examples.historyPage);
+    expect(examples.historyPage.messages).toEqual([examples.upsert.message]);
     get.mockResolvedValueOnce({ ...examples.sessionPage, sessions: [{ ...examples.sessionPage.sessions[0], history_version: '7' }] });
-    await expect(messagesApi.listSessions()).rejects.toThrow();
+    await expect(messagesApi.listSessions('fixture-user')).rejects.toThrow();
   });
 
   it('accepts only a scoped, content-free chat projection hint', () => {
@@ -81,7 +84,7 @@ describe('production chat and task serialization contracts', () => {
       { not_modified: true },
     ]) {
       get.mockResolvedValueOnce({ ...examples.sessionPage, ...metadata });
-      await expect(messagesApi.listSessions()).rejects.toThrow();
+      await expect(messagesApi.listSessions('fixture-user')).rejects.toThrow();
     }
     get.mockResolvedValueOnce(examples.sessionPage.sessions[0]);
     await expect(messagesApi.getSession('fixture-user', examples.sessionPage.sessions[0].session_id)).resolves.toEqual(examples.sessionPage.sessions[0]);

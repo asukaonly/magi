@@ -69,7 +69,7 @@
     "messages": [
       {
         "allow_trace_collapse": false,
-        "attachments": null,
+        "attachments": [],
         "content": "Hello",
         "kind": "assistant",
         "label": null,

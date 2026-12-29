@@ -368,7 +368,7 @@ async def test_get_conversation_history_uses_async_read_service(
         async def aget_history_page(self, user_id, session_id, limit, before, known_revision, turn_id):
             assert (user_id, session_id, limit, before, known_revision, turn_id) == ("u1", "s1", 50, None, None, None)
             message = ChatDisplayMessage(
-                role="assistant", content="hello", timestamp=1, kind="assistant",
+                role="assistant", content="hello", timestamp=1, kind="assistant", attachments=[],
                 reply_to={"message_id": "msg-root", "role": "user", "message_kind": "user_text", "content_excerpt": "Need the release plan"},
             )
             return {

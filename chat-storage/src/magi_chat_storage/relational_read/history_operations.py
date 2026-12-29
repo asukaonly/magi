@@ -314,6 +314,7 @@ def _build_trace_status_message(
     return ChatDisplayMessage(
         role="assistant",
         kind="status",
+        attachments=[],
         content=str((summary or {}).get("headline") or "Thinking"),
         timestamp=_trace_status_timestamp(turn, turn_messages),
         turn_id=turn_id,

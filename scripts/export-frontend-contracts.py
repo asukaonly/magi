@@ -498,7 +498,7 @@ def build_event_examples() -> dict:
     from magi.tools.code_agent.contracts import DelegateResult, DiffStats, RunEvent
 
     message = ChatDisplayMessage(
-        role="assistant", content="Hello", timestamp=1000, kind="assistant",
+        role="assistant", content="Hello", timestamp=1000, kind="assistant", attachments=[],
         message_id="fixture-message", message_kind="assistant_final", turn_id="fixture-turn",
     )
     session = ChatSessionSummary(
