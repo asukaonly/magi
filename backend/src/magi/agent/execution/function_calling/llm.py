@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, Dict, List, NamedTuple, Optional, Protocol, TypeVar, cast
 
 import httpx
@@ -413,7 +414,7 @@ async def _call_with_generation_recovery(
                 request_id=request.request_id, number=attempt + 1, retry_reason=retry_reason,
             ) as fields:
                 attempt_request = replace(request, attribution=fields)
-                result: _Result = await run_interruptible(control, lambda req=attempt_request: invoke(req))
+                result: _Result = await run_interruptible(control, partial(invoke, attempt_request))
                 attach_usage(fields, getattr(getattr(result, "provider_response", None), "usage", None))
                 if prepared.host.dispatch_check:
                     await prepared.host.dispatch_check()

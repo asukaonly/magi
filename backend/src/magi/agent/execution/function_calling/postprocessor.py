@@ -70,7 +70,7 @@ class FunctionCallingPostprocessor:
         """Separate model observation text from replayable execution status."""
         success = bool(getattr(result, "success", False))
         data = getattr(result, "data", None)
-        content = None
+        content: str | ObservedPage | None = None
         model_text = getattr(result, "model_text", None)
         if success and isinstance(model_text, str) and model_text.strip() and not has_reviewed_recall(tool_name, data):
             content = clip_text(model_text, self.max_payload_chars)

@@ -9,6 +9,7 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 from ...core.logger import get_logger
+from ...llm.model_context import ResolvedModel
 from ...runtime_trace import RuntimeTraceStore
 from ...tools.registry import ToolRegistry, tool_registry
 from .worker_actions import WorkerActionMixin
@@ -35,7 +36,7 @@ class ChildRunCoordinator(
     def __init__(self) -> None:
         self._llm_adapter = None
         self._scenario_llm_pool = None
-        self._active_model_provider = None
+        self._active_model_provider: Callable[[], ResolvedModel] | None = None
         self._tool_registry: ToolRegistry = tool_registry
         self._task_agent_manager = None
         self._message_bus = None
@@ -56,7 +57,7 @@ class ChildRunCoordinator(
         message_bus=None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         scenario_llm_pool=None,
-        active_model_provider=None,
+        active_model_provider: Callable[[], ResolvedModel] | None = None,
         permission_gateway_provider: Callable[[], Any] | None = None,
         background_task_manager: Any | None = None,
     ) -> None:

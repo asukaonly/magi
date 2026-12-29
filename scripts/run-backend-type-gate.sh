@@ -204,8 +204,8 @@ BOUNDARY_TARGETS=(
   magi/agent/execution/local_tool_rendering.py magi/agent/execution/model_capabilities.py
   magi/agent/execution/model_context_port.py magi/agent/execution/reasoning.py
   magi/agent/execution/task_budget.py magi/agent/execution/tool_invocation_service.py
-  magi/agent/execution/plugin_operation_invoker.py magi/agent/execution/function_calling/_registered_tool_execution.py
-  magi/agent/execution/function_calling/_tool_execution_contracts.py magi/agent/execution/function_calling/tool_execution.py
+  magi/agent/execution/plugin_operation_invoker.py magi/agent/execution/function_calling
+  magi/agent/workers/worker_manager.py
   magi/agent/execution/tool_metadata.py magi/agent/execution/tool_output_text.py
   magi/agent/execution/web_tool_rendering.py magi/agent/message_utils.py
   magi/agent/response_rhythm.py magi/agent/runtime magi/agent/scheduled_agent_task.py

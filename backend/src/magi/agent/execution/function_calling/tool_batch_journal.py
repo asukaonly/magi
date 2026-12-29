@@ -215,8 +215,9 @@ class FunctionCallingToolBatchJournal:
                     "effect_state": result.effect_state.value if result.effect_state is not None else None,
                 },
             )
-            if stopped:
-                return
+        if stopped:
+            return evidence
+        if state.journal is not None:
             if (
                 record.tool_call.name == "todo_write"
                 and result.success
@@ -244,8 +245,6 @@ class FunctionCallingToolBatchJournal:
                         "evidence": evidence.to_ref().to_dict(),
                     },
                 )
-        if stopped:
-            return evidence
         await self._driver._emit_loop_event(
             {
                 "stage": "tool_executed",

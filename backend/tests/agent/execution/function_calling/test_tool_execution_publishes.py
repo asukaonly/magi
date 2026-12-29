@@ -197,6 +197,15 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
     )
     state.journal = AgentRunJournal(run_id="run-1", user_id="user-1", session_id="session-1", turn_id="turn-1")
     batch = FunctionCallingToolBatchExecutor(host)
+    returned = []
+    record_execution = batch._journal.record_execution
+
+    async def observe_record(**kwargs):
+        result = await record_execution(**kwargs)
+        returned.append(result)
+        return result
+
+    monkeypatch.setattr(batch._journal, "record_execution", observe_record)
     execution = asyncio.create_task(batch._execute_tool_batch(
         state=state, iteration=1, iteration_started_at_ms=None, cancel_token=control.abort_token,
         tool_calls=[ToolCall(id=str(i), name="echo", arguments={"text": str(i)}) for i in range(2)],
@@ -213,6 +222,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
     assert terminal.status == "cancelled"
     assert dispatched == ([] if when == "admission" else ["0"])
     assert len(state.tool_evidence) == len(dispatched)
+    assert returned == state.tool_evidence
     assert state.messages == []
     final = await FunctionCallingRunJournal(host).record_terminal(
         state, ExecutionOutcome(status="retracted", content=""),
