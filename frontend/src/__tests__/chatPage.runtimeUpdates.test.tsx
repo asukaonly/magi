@@ -871,7 +871,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     });
   });
 
-  it('renders tool-call runtime details inside the assistant bubble', async () => {
+  it('keeps earlier progress in the assistant activity panel', async () => {
     useConversationStore.getState().hydrateSessions([
       {
         session_id: 'session-1',
@@ -892,13 +892,9 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       timestamp: 1000,
       turnId: 'turn-tool-runtime',
       streaming: true,
-      toolCalls: [
-        {
-          toolCallId: 'call-1',
-          toolName: 'web-search',
-          status: 'running',
-          toolArgsText: '{"query":"magi memory architecture"}',
-        },
+      runtimeStatuses: [
+        { source: 'assistant', content: 'Checking sources' },
+        { source: 'assistant_tool_call', stepLabel: 'tool_call_narration', content: 'Checking the dates' },
       ],
     });
 
@@ -906,17 +902,12 @@ defineChatPageSuite('ChatPage runtime updates', () => {
 
     const panels = await screen.findAllByTestId('chat-assistant-runtime-panel');
     const panel = panels[0];
-    expect(screen.queryByText('web-search')).not.toBeInTheDocument();
+    expect(within(panel).getByRole('status')).toHaveTextContent('Checking the dates');
+    expect(screen.queryByText('Checking sources')).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: 'chat.runtime.expand' }));
-    expect(panel).toBeDefined();
-    if (!panel) {
-      throw new Error('Expected a runtime panel containing the tool-call details.');
-    }
-    expect(within(panel).getByText('chat.runtime.label')).toBeInTheDocument();
-    expect(within(panel).getByText('chat.toolCalls.label')).toBeInTheDocument();
-    expect(within(panel).getByText('web-search')).toBeInTheDocument();
-    expect(within(panel).getByText('chat.toolCalls.running')).toBeInTheDocument();
-    expect(within(panel).getByText('{"query":"magi memory architecture"}')).toBeInTheDocument();
+    expect(within(panel).getByText('chat.runtime.status')).toBeInTheDocument();
+    expect(within(panel).getByText('Checking sources')).toBeInTheDocument();
+    expect(within(panel).getByText('Checking the dates')).toBeInTheDocument();
   });
 
   it('renders tool-call assistant narration inside runtime activity', async () => {
@@ -962,7 +953,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     expect(within(panel).getByText('工作区是空的，附件解析也失败了。我先试试提取它们。')).toBeInTheDocument();
   });
 
-  it('renders streamed reasoning details inside the assistant bubble', async () => {
+  it('keeps progress details accessible after reply text starts', async () => {
     useConversationStore.getState().hydrateSessions([
       {
         session_id: 'session-1',
@@ -976,17 +967,16 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       },
     ], 'session-1');
     useConversationStore.getState().upsertMessage('session-1', {
-      id: 'msg-reasoning-runtime',
+      id: 'msg-activity-runtime',
       role: 'assistant',
       kind: 'assistant',
       content: '先看一下代码路径。',
       timestamp: 1001,
-      turnId: 'turn-reasoning-runtime',
+      turnId: 'turn-activity-runtime',
       streaming: true,
-      reasoning: [
+      runtimeStatuses: [
         {
-          source: 'planner',
-          stepLabel: 'Plan',
+          source: 'assistant',
           content: 'Inspecting the execution path',
         },
       ],
@@ -1001,10 +991,10 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'chat.runtime.expand' }));
     expect(panel).toBeDefined();
     if (!panel) {
-      throw new Error('Expected a runtime panel containing the reasoning details.');
+      throw new Error('Expected a runtime panel containing the status updates.');
     }
     expect(within(panel).getByText('chat.runtime.label')).toBeInTheDocument();
-    expect(within(panel).getByText('chat.trace.thinkingContent')).toBeInTheDocument();
+    expect(within(panel).getByText('chat.runtime.status')).toBeInTheDocument();
     expect(within(panel).getByText('Inspecting the execution path')).toBeInTheDocument();
     expect(screen.getByText('先看一下代码路径。')).toBeInTheDocument();
   });

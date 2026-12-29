@@ -19,11 +19,8 @@ export function useChatHistoryViewport({
   const timelineContentRef = useRef<HTMLDivElement>(null);
   const lastTimelineScrollKeyRef = useRef<string | null>(null);
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-  const lastReasoningFootprint = (lastMessage?.reasoning || [])
+  const lastStatusFootprint = (lastMessage?.runtimeStatuses || [])
     .map((item) => `${item.source}:${item.content.length}`)
-    .join('|');
-  const lastToolFootprint = (lastMessage?.toolCalls || [])
-    .map((item) => `${item.toolCallId || ''}:${item.status}:${item.toolArgsText?.length || 0}`)
     .join('|');
   const timelineScrollKey = [
     currentSessionId || 'none',
@@ -36,8 +33,7 @@ export function useChatHistoryViewport({
     lastMessage?.content?.length || 0,
     lastMessage?.streaming ? 'streaming' : 'settled',
     waitingForReply ? 'waiting' : 'ready',
-    lastReasoningFootprint,
-    lastToolFootprint,
+    lastStatusFootprint,
   ].join('::');
 
   const previousScrollSessionRef = useRef(currentSessionId);

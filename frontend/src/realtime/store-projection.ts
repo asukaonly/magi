@@ -14,8 +14,7 @@ import { useChatTraceStore } from '@/stores/chat-trace';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useContextUsageStore } from '@/stores/context-usage';
 import { useDelegationsStore } from '@/stores/delegations-store';
-import type { RealtimeStreamEvent } from './stream-events';
-import { normalizeRealtimeStreamEvent } from './stream-events';
+import { validateProductResponsePreview } from '@/api/generated/product-events-validators';
 import {
   canApplyRealtimeChatProjection,
   isRealtimeChatSessionProjectionAllowed,
@@ -26,7 +25,6 @@ export interface RealtimeStoreProjectionMessage {
   type?: string;
   data?: unknown;
   event?: string;
-  streamEvent?: RealtimeStreamEvent | null;
 }
 
 const normalizeOptionalString = (value: unknown): string | undefined => {
@@ -77,91 +75,37 @@ export const applyRealtimeStoreProjection = (
     return true;
   }
 
-  if (eventName === 'agent_response_chunk' && isRecord(message.data)) {
-    const payload = message.data;
-    const sessionId = normalizeOptionalString(payload.session_id) || '';
-    const turnId = normalizeOptionalString(payload.turn_id) || '';
-    const personaId = normalizeOptionalString(payload.persona_id);
-    const streamEvent = message.streamEvent ?? normalizeRealtimeStreamEvent(payload);
-
-    if (!sessionId || !turnId) {
-      return false;
+  if (eventName === 'agent_response_chunk') {
+    if (!validateProductResponsePreview(message.data)) return false;
+    const { session_id: sessionId, turn_id: turnId, persona_id: personaId, event, is_final: final } = message.data;
+    if (!sessionId.trim() || !turnId.trim() || final !== (event.kind === 'done')) return false;
+    const target = { sessionId, turnId, personaId };
+    switch (event.kind) {
+      case 'text_delta':
+        if (!event.text) return false;
+        conversationStore.appendStreamTextDelta({ ...target, textDelta: event.text });
+        break;
+      case 'text_flush':
+      case 'done':
+        conversationStore.appendStreamTextFlush(target);
+        break;
+      case 'text_reset':
+        conversationStore.appendStreamTextReset(target);
+        break;
+      case 'status_update':
+        if (!event.text) return false;
+        conversationStore.appendStreamStatusUpdate({
+          ...target,
+          source: event.step_label === 'tool_call_narration' ? 'assistant_tool_call' : 'assistant',
+          stepLabel: event.step_label,
+          content: event.text,
+        });
+        break;
+      case 'error':
+        // Only the committed turn state can report a terminal failure.
+        break;
     }
-
-    if (
-      streamEvent
-      && ['tool_call_start', 'tool_call_args', 'tool_call_end'].includes(streamEvent.kind)
-    ) {
-      conversationStore.appendStreamToolCall({
-        sessionId,
-        turnId,
-        personaId,
-        toolCallId: streamEvent.toolCallId,
-        toolName: streamEvent.toolName,
-        toolArgsDelta: streamEvent.toolArgsDelta,
-        toolArguments: streamEvent.toolArguments,
-        status: streamEvent.kind === 'tool_call_end' ? 'completed' : 'running',
-      });
-      return true;
-    }
-
-    if (streamEvent?.kind === 'text_delta' && streamEvent.text) {
-      conversationStore.appendStreamTextDelta({
-        sessionId,
-        turnId,
-        personaId,
-        textDelta: streamEvent.text,
-      });
-      return true;
-    }
-
-    if (streamEvent?.kind === 'text_flush') {
-      conversationStore.appendStreamTextFlush({
-        sessionId,
-        turnId,
-        personaId,
-      });
-      return true;
-    }
-
-    if (streamEvent?.kind === 'text_reset') {
-      conversationStore.appendStreamTextReset({
-        sessionId,
-        turnId,
-        personaId,
-      });
-      return true;
-    }
-
-    if (streamEvent?.kind === 'reasoning_delta' && streamEvent.text) {
-      conversationStore.appendStreamReasoningDelta({
-        sessionId,
-        turnId,
-        personaId,
-        source: streamEvent.source || 'unknown',
-        stepLabel: streamEvent.stepLabel,
-        textDelta: streamEvent.text,
-      });
-      return true;
-    }
-
-    if (streamEvent?.kind === 'status_update' && streamEvent.text) {
-      conversationStore.appendStreamStatusUpdate({
-        sessionId,
-        turnId,
-        personaId,
-        source: streamEvent.source || 'assistant',
-        stepLabel: streamEvent.stepLabel,
-        content: streamEvent.text,
-      });
-      return true;
-    }
-
-    if (payload.is_final === true) {
-      conversationStore.appendStreamTextFlush({ sessionId, turnId, personaId });
-      return true;
-    }
-    return streamEvent !== null;
+    return true;
   }
 
   if (eventName === 'chat_message_upserted' && isRecord(message.data)) {

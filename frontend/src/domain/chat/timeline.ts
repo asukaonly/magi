@@ -105,8 +105,6 @@ const mergeTimelineMessage = (
     : Boolean(existing.traceAvailable),
   personaId: incoming.personaId ?? existing.personaId ?? null,
   runtimeStatuses: incoming.runtimeStatuses ?? existing.runtimeStatuses,
-  reasoning: incoming.reasoning ?? existing.reasoning,
-  toolCalls: incoming.toolCalls ?? existing.toolCalls,
 });
 
 export const upsertTimelineMessage = (

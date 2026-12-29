@@ -26,19 +26,15 @@ import {
   upsertTimelineMessage,
 } from '@/domain/chat/timeline';
 import {
-  applyStreamReasoningDelta,
   applyStreamStatusUpdate,
   applyStreamTextDelta,
   applyStreamTextFlush,
   applyStreamTextReset,
-  applyStreamToolCall,
   type StreamMessageUpdate,
-  type StreamReasoningDeltaPayload,
   type StreamStatusUpdatePayload,
   type StreamTextDeltaPayload,
   type StreamTextFlushPayload,
   type StreamTextResetPayload,
-  type StreamToolCallPayload,
 } from '@/stores/conversation-streaming';
 
 type AgentResponsePayload = {
@@ -91,9 +87,7 @@ type ConversationState = {
   appendStreamTextDelta: (payload: StreamTextDeltaPayload & { sessionId: string }) => void;
   appendStreamTextFlush: (payload: StreamTextFlushPayload & { sessionId: string }) => void;
   appendStreamTextReset: (payload: StreamTextResetPayload & { sessionId: string }) => void;
-  appendStreamReasoningDelta: (payload: StreamReasoningDeltaPayload & { sessionId: string }) => void;
   appendStreamStatusUpdate: (payload: StreamStatusUpdatePayload & { sessionId: string }) => void;
-  appendStreamToolCall: (payload: StreamToolCallPayload & { sessionId: string }) => void;
   applyMessageLabel: (sessionId: string, messageId: string, label: ChatTimelineMessageLabel) => void;
   removeMessage: (sessionId: string, messageId: string) => void;
   clearSessionHistory: (sessionId: string) => void;
@@ -504,16 +498,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
       applyStreamTextReset(state.messagesBySession[sessionId] || [], payload),
     );
   }),
-  appendStreamReasoningDelta: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamReasoningDelta(state.messagesBySession[sessionId] || [], payload),
-    );
-  }),
   appendStreamStatusUpdate: ({ sessionId, ...payload }) => set((state) => {
     if (!sessionId) {
       return state;
@@ -522,16 +506,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
       state,
       sessionId,
       applyStreamStatusUpdate(state.messagesBySession[sessionId] || [], payload),
-    );
-  }),
-  appendStreamToolCall: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamToolCall(state.messagesBySession[sessionId] || [], payload),
     );
   }),
   applyMessageLabel: (sessionId, messageId, label) => set((state) => {

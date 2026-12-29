@@ -69,8 +69,6 @@ export interface ChatTimelineMessage {
   runState?: ChatRunState | null;
   streaming?: boolean;
   runtimeStatuses?: RuntimeStatusTrace[];
-  reasoning?: ReasoningTrace[];
-  toolCalls?: ToolCallTrace[];
   recalledMemories?: RecalledMemory[];
   recalledMemorySummary?: RecalledMemorySummary;
   payload?: Record<string, unknown> | null;
@@ -172,20 +170,6 @@ export interface RuntimeStatusTrace {
   source: string;
   stepLabel?: string | null;
   content: string;
-}
-
-export interface ReasoningTrace {
-  source: string;
-  stepLabel?: string | null;
-  content: string;
-}
-
-export interface ToolCallTrace {
-  toolCallId?: string | null;
-  toolName: string;
-  status: 'running' | 'completed';
-  toolArgsText?: string;
-  toolArguments?: Record<string, unknown> | null;
 }
 
 export interface ChatTimelineReplyPreview {

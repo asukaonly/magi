@@ -84,7 +84,7 @@ export const projectChatTimelineMessage = (
     surface: 'transcript',
     transcript: {
       showHeaderTraceEntry: message.role === 'assistant' && !isAskRequest && !isAssistantInterim && !isSecondaryRhythmSegment
-        && !message.streaming && !message.runtimeStatuses?.length && !message.reasoning?.length && !message.toolCalls?.length,
+        && !message.streaming && !message.runtimeStatuses?.length,
       showExecutionBubbleFooter: isAssistantInterim,
       showRecalledMemories: hasRecalledMemories && !isNonTerminalRhythmSegment,
       bubbleTop: {

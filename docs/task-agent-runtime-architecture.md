@@ -2098,6 +2098,11 @@ its preview stream and does not prove completion of a turn or an action.
 Execution failure replaces provisional text with the same safe notice used
 for the durable reply. Closing the stream drains a current write and rejects
 late events from tasks that inherited its execution context.
+The desktop validates the generated product preview before updating the
+transcript or notifying subscribers. It identifies narrated progress by the
+public `tool_call_narration` step label. Tool inspection uses the execution
+trace. The live transcript holds neither private reasoning nor streamed
+call arguments.
 Receiving the same message twice does not increase the unread count. A reply
 cannot supply another turn's trace or replace a question, a plan, or a
 different accepted answer. Frontend turn completion and execution
@@ -2358,10 +2363,9 @@ returned. The main loop retries only that model generation at most twice with
 an expanded explicit cap, clamped by model capacity and remaining prompt space
 with a 1,024-token estimation margin. Each retry checks cancellation, consumes
 another task LLM call and gets a fresh trace request ID. Streaming preview text
-and pending tool previews are reset before regeneration. A streamed tool call
-is announced as complete only after the provider finishes successfully; this
-prevents an incomplete question tool from opening a dialog. Previous tool results
-stay in the unchanged request history. Truncated attempts retain usage in failed trace spans. Other
+is reset before regeneration. Partial tool calls stay in the provider bridge.
+A question appears only after the control plane admits the interaction.
+Previous tool results stay in the unchanged request history. Truncated attempts retain usage in failed trace spans. Other
 provider errors are not treated as output exhaustion, and exhausted recovery
 must not be accepted as a completed answer.
 

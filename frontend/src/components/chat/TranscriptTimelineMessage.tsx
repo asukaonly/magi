@@ -142,7 +142,7 @@ export const TranscriptTimelineMessage = ({
           {message.role === 'assistant' ? (
             <div className={assistantTextClass}>
               {runtimePanel === undefined ? (
-                <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} reasoning={message.reasoning} toolCalls={message.toolCalls} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
+                <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
               ) : runtimePanel}
               {!isInterim && (
                 <AssistantMarkdown content={displayContent} />

@@ -24,8 +24,6 @@ import {
 import { APP_EVENTS } from '@/constants/events';
 import { resetChatReadMemory } from '@/runtime/chat-read-cache';
 import { requestRuntimeReconnect } from '@/runtime/config';
-import type { RealtimeStreamEvent } from './stream-events';
-import { normalizeRealtimeStreamEvent } from './stream-events';
 import { isRealtimeChatContentEvent } from './chat-projection-retirement';
 import { applyRealtimeStoreProjection } from './store-projection';
 import { createDesktopEventClient } from './desktop-client';
@@ -37,7 +35,6 @@ export interface RealtimeMessage {
   channel?: string;
   sid?: string;
   message?: string;
-  streamEvent?: RealtimeStreamEvent | null;
   [key: string]: unknown;
 }
 
@@ -105,17 +102,8 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
         window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: message.data }));
         if (message.event === 'resync_required') window.dispatchEvent(new Event(APP_EVENTS.SESSION_SYNC));
       }
-      const normalizedData = message.data && typeof message.data === 'object'
-        ? message.data as Record<string, unknown>
-        : null;
-      const normalizedMessage = {
-        ...message,
-        streamEvent: message.streamEvent ?? (normalizedData ? normalizeRealtimeStreamEvent(normalizedData) : null),
-      };
-      const eventName = String(
-        normalizedMessage.event || normalizedMessage.type || '',
-      ).trim();
-      const projectionAccepted = applyRealtimeStoreProjection(normalizedMessage);
+      const eventName = String(message.event || message.type || '').trim();
+      const projectionAccepted = applyRealtimeStoreProjection(message);
       if (isRealtimeChatContentEvent(eventName) && !projectionAccepted) {
         const now = Date.now();
         if (now - lastRejectedProjectionSyncAt >= 1_000) {
@@ -127,7 +115,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
 
       const conversationStore = useConversationStore.getState();
       const notificationRequest = buildUnreadChatNotificationRequest(
-        normalizedMessage,
+        message,
         conversationStore.currentSessionId,
       );
       if (notificationRequest) {
@@ -136,7 +124,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
           ...getDesktopNotificationPreferences(),
         });
       }
-      dispatcher.dispatch(normalizedMessage);
+      dispatcher.dispatch(message);
     });
     let cancelled = false;
     setAccessDenied(false);

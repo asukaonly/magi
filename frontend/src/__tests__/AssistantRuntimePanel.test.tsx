@@ -9,40 +9,33 @@ const statuses = [
   { source: 'assistant_tool_call', content: 'I will check the sources.' },
   { source: 'assistant_tool_call', content: 'The dates differ. I will check the original.' },
 ];
-const reasoning = [{ source: 'chat', content: 'Compare the publication dates.' }];
 
 describe('AssistantRuntimePanel', () => {
-  it('shows only the latest narration and keeps reasoning and tools collapsed', async () => {
-    render(<AssistantRuntimePanel streaming runtimeStatuses={statuses} reasoning={reasoning}
-      toolCalls={[{ toolName: 'web-search', status: 'running', toolArgsText: 'private query' }]} />);
+  it('shows the latest narration and keeps earlier updates collapsed', async () => {
+    render(<AssistantRuntimePanel streaming runtimeStatuses={statuses} />);
 
     expect(screen.getByRole('status')).toHaveTextContent(statuses[1].content);
     expect(screen.queryByText(statuses[0].content)).not.toBeInTheDocument();
-    expect(screen.queryByText(reasoning[0].content)).not.toBeInTheDocument();
-    expect(screen.queryByText('private query')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'chat.runtime.expand' }));
     expect(screen.getAllByText(statuses[1].content)).toHaveLength(1);
     expect(screen.getByText(statuses[0].content)).toBeInTheDocument();
-    expect(screen.getByText(reasoning[0].content)).toBeInTheDocument();
-    expect(screen.getByText('private query')).toBeInTheDocument();
   });
 
-  it('uses dots for reasoning or internal status without promoting either to a progress note', () => {
-    render(<AssistantRuntimePanel streaming reasoning={reasoning}
+  it('uses dots for ordinary status without promoting it to a progress note', () => {
+    render(<AssistantRuntimePanel streaming
       runtimeStatuses={[{ source: 'completion_repair', content: 'Internal completion check' }]} shouldReduceMotion />);
     expect(screen.getByRole('status', { name: 'chat.runtime.preparing' })).toBeInTheDocument();
-    expect(screen.queryByText(reasoning[0].content)).not.toBeInTheDocument();
     expect(screen.queryByText('Internal completion check')).not.toBeInTheDocument();
   });
 
   it('does not reopen manually collapsed details on incoming events and collapses on completion', async () => {
-    const { rerender } = render(<AssistantRuntimePanel streaming runtimeStatuses={statuses} reasoning={reasoning} />);
+    const { rerender } = render(<AssistantRuntimePanel streaming runtimeStatuses={statuses} />);
     await userEvent.click(screen.getByRole('button', { name: 'chat.runtime.expand' }));
     await userEvent.click(screen.getByRole('button', { name: 'chat.runtime.collapse' }));
-    rerender(<AssistantRuntimePanel streaming runtimeStatuses={statuses} reasoning={[...reasoning, { source: 'chat', content: 'More reasoning' }]} />);
+    rerender(<AssistantRuntimePanel streaming runtimeStatuses={[...statuses, { source: 'assistant', content: 'More status updates' }]} />);
     expect(screen.getByRole('button', { name: 'chat.runtime.expand' })).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(screen.getByRole('button', { name: 'chat.runtime.expand' }));
-    rerender(<AssistantRuntimePanel streaming={false} runtimeStatuses={statuses} reasoning={reasoning} />);
+    rerender(<AssistantRuntimePanel streaming={false} runtimeStatuses={statuses} />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByText(statuses[1].content)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'chat.runtime.expand' })).toHaveAttribute('aria-expanded', 'false');

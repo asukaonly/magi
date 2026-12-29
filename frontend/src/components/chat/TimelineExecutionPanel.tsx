@@ -30,7 +30,7 @@ export const TimelineExecutionPanel = ({
   const runtimeStatuses = isInterim && message.content.trim()
     ? [{ source: 'assistant_interim', content: message.content }, ...(message.runtimeStatuses ?? [])]
     : message.runtimeStatuses;
-  const hasRuntime = Boolean(runtimeStatuses?.length || message.reasoning?.length || message.toolCalls?.length);
+  const hasRuntime = Boolean(runtimeStatuses?.length);
   const hasDetails = hasRuntime || ((active || isInterim || variant === 'card') && Boolean(message.traceSummary || executionProgress.traceEntry.canOpen));
   const traceEntry = executionProgress.traceEntry.canOpen ? (
     <TraceEntryButton traceEntry={executionProgress.traceEntry} label={t('chat.trace.view')} onOpenTraceDrawer={execution.onOpenTraceDrawer} />
@@ -58,8 +58,6 @@ export const TimelineExecutionPanel = ({
       )}
       <AssistantRuntimePanel
         runtimeStatuses={runtimeStatuses}
-        reasoning={message.reasoning}
-        toolCalls={message.toolCalls}
         streaming={active}
         showProgress={showProgress && !needsAttention}
         progressText={turnId === 'bootstrap-init-pending' ? message.content : undefined}

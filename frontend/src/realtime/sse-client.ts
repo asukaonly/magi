@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { RealtimeMessage } from './provider';
-import { normalizeRealtimeStreamEvent } from './stream-events';
 import { validateProductEvent } from '@/api/generated/product-events-validators';
 
 const envelopeSchema = z.object({
@@ -165,8 +164,7 @@ export class SseClient {
       return;
     }
     const payload = z.record(z.string(), z.unknown()).parse(event.data);
-    this.emit({ event: event.event_type, data: payload,
-      streamEvent: event.event_type === 'agent_response_chunk' ? normalizeRealtimeStreamEvent(payload) : null });
+    this.emit({ event: event.event_type, data: payload });
   }
 
   private emit(message: RealtimeMessage): void {

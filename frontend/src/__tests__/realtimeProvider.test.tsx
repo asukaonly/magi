@@ -238,179 +238,51 @@ describe('RealtimeProvider', () => {
     });
   });
 
-  it('normalizes tool-call chunk events for realtime subscribers', async () => {
+  const preview = {
+    user_id: 'u', session_id: 'sid-1', turn_id: 'turn-stream', timestamp: 100, seq: 1, is_final: false,
+  };
+
+  it('rejects private model events and malformed previews before projection or fanout', () => {
     const onMessage = vi.fn();
-
-    render(
-      <RealtimeProvider>
-        <RealtimeProbe onMessage={onMessage} />
-      </RealtimeProvider>,
-    );
-
-    act(() => {
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-call',
-          event: {
-            kind: 'tool_call_start',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-          },
-        },
+    const sync = vi.fn();
+    render(<RealtimeProvider><RealtimeProbe onMessage={onMessage} /></RealtimeProvider>);
+    window.addEventListener(APP_EVENTS.SESSION_SYNC, sync);
+    try {
+      const before = useConversationStore.getState().messagesBySession;
+      act(() => {
+        for (const event of [
+          { kind: 'tool_call_start', tool_name: 'web-search' },
+          { kind: 'tool_call_args', tool_args_delta: 'private' },
+          { kind: 'tool_call_end', tool_arguments: { query: 'private' } },
+          { kind: 'reasoning_delta', text: 'private' },
+          { kind: 'status_update', text: 'visible', tool_arguments: { query: 'private' } },
+        ]) {
+          bridgeListener?.({ event: 'agent_response_chunk', data: { ...preview, event } });
+        }
+        bridgeListener?.({
+          event: 'agent_response_chunk',
+          data: { ...preview, seq: undefined, event: { kind: 'text_delta', text: 'no sequence' } },
+        });
       });
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-call',
-          event: {
-            kind: 'tool_call_args',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-            tool_args_delta: '{"query":"magi"}',
-          },
-        },
-      });
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-call',
-          event: {
-            kind: 'tool_call_end',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-            tool_arguments: {
-              query: 'magi',
-            },
-          },
-        },
-      });
-    });
-
-    await waitFor(() => {
-      expect(onMessage).toHaveBeenCalledTimes(3);
-    });
-
-    expect(onMessage.mock.calls[0][0].streamEvent).toMatchObject({
-      kind: 'tool_call_start',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-    });
-    expect(onMessage.mock.calls[1][0].streamEvent).toMatchObject({
-      kind: 'tool_call_args',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-      toolArgsDelta: '{"query":"magi"}',
-    });
-    expect(onMessage.mock.calls[2][0].streamEvent).toMatchObject({
-      kind: 'tool_call_end',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-      toolArguments: {
-        query: 'magi',
-      },
-    });
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(sync).toHaveBeenCalledTimes(1);
+      expect(useConversationStore.getState().messagesBySession).toBe(before);
+    } finally {
+      window.removeEventListener(APP_EVENTS.SESSION_SYNC, sync);
+    }
   });
 
-  it('routes reasoning deltas from normalized stream events into the conversation store', async () => {
-    render(
-      <RealtimeProvider>
-        <div />
-      </RealtimeProvider>,
-    );
-
-    act(() => {
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-reasoning',
-          event: {
-            kind: 'reasoning_delta',
-            text: 'Inspecting the workspace',
-            source: 'planner',
-            step_label: 'Plan',
-          },
-        },
-      });
-    });
-
-    await waitFor(() => {
-      const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
-      const reasoningMessage = messages.find((message) => message.turnId === 'turn-reasoning');
-      expect(reasoningMessage).toBeDefined();
-      expect(reasoningMessage?.reasoning?.[0]).toMatchObject({
-        source: 'planner',
-        stepLabel: 'Plan',
-        content: 'Inspecting the workspace',
-      });
-    });
-  });
-
-  it('routes tool-call chunk events into the conversation store', async () => {
-    render(
-      <RealtimeProvider>
-        <div />
-      </RealtimeProvider>,
-    );
-
-    act(() => {
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-store',
-          event: {
-            kind: 'tool_call_start',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-          },
-        },
-      });
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-store',
-          event: {
-            kind: 'tool_call_args',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-            tool_args_delta: '{"query":"magi"}',
-          },
-        },
-      });
-      bridgeListener?.({
-        event: 'agent_response_chunk',
-        data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-tool-store',
-          event: {
-            kind: 'tool_call_end',
-            tool_call_id: 'call-1',
-            tool_name: 'web-search',
-            tool_arguments: {
-              query: 'magi',
-            },
-          },
-        },
-      });
-    });
-
-    await waitFor(() => {
-      const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
-      expect(messages.some((message) => (
-        message.turnId === 'turn-tool-store'
-        && message.toolCalls?.some((toolCall) => (
-          toolCall.toolCallId === 'call-1'
-          && toolCall.toolName === 'web-search'
-          && toolCall.status === 'completed'
-        ))
-      ))).toBe(true);
-    });
+  it('delivers exactly the product narration and keeps it separate from reply text', () => {
+    const onMessage = vi.fn();
+    render(<RealtimeProvider><RealtimeProbe onMessage={onMessage} /></RealtimeProvider>);
+    const event = { kind: 'status_update', text: 'Checking the sources', step_label: 'tool_call_narration' };
+    const chunk = { event: 'agent_response_chunk', data: { ...preview, event } };
+    act(() => { bridgeListener?.(chunk); });
+    expect(onMessage).toHaveBeenCalledWith(chunk);
+    expect(useConversationStore.getState().messagesBySession['sid-1']).toMatchObject([{
+      content: '', streaming: true, turnId: preview.turn_id,
+      runtimeStatuses: [{ source: 'assistant_tool_call', stepLabel: event.step_label, content: event.text }],
+    }]);
   });
 
   it('projects structured text chunks and flushes on the final boundary', async () => {
@@ -424,8 +296,7 @@ describe('RealtimeProvider', () => {
       bridgeListener?.({
         event: 'agent_response_chunk',
         data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-legacy-stream',
+          ...preview,
           event: { kind: 'text_delta', text: 'Hello' },
           is_final: false,
         },
@@ -433,8 +304,8 @@ describe('RealtimeProvider', () => {
       bridgeListener?.({
         event: 'agent_response_chunk',
         data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-legacy-stream',
+          ...preview,
+          seq: 2,
           event: { kind: 'done' },
           is_final: true,
         },
@@ -444,7 +315,7 @@ describe('RealtimeProvider', () => {
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['sid-1'] || [];
       expect(messages.some((message) => (
-        message.turnId === 'turn-legacy-stream'
+        message.turnId === preview.turn_id
         && message.content === 'Hello'
         && message.streaming === false
       ))).toBe(true);

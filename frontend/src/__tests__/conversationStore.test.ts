@@ -56,7 +56,7 @@ describe('conversation store', () => {
     const before = useConversationStore.getState().messagesBySession.s;
     store.appendStreamTextReset({ sessionId: 's', turnId: 't' });
     store.appendStreamTextDelta({ sessionId: 's', turnId: 't', textDelta: 'late' });
-    store.appendStreamReasoningDelta({ sessionId: 's', turnId: 't', textDelta: 'late', source: 'reasoning' });
+    store.appendStreamStatusUpdate({ sessionId: 's', turnId: 't', content: 'late', source: 'assistant' });
     expect(useConversationStore.getState().messagesBySession.s).toBe(before);
   });
 
@@ -949,49 +949,16 @@ describe('conversation store', () => {
     }));
   });
 
-  it('tracks tool-call progress on the streaming assistant message for a turn', () => {
+  it('keeps progress on the same turn without duplicating repeated status text', () => {
     const store = useConversationStore.getState();
-
-    store.appendStreamToolCall({
-      sessionId: 'session-a',
-      turnId: 'turn-tools',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-      status: 'running',
-    });
-    store.appendStreamToolCall({
-      sessionId: 'session-a',
-      turnId: 'turn-tools',
-      toolCallId: 'call-1',
-      toolArgsDelta: '{"query":"magi"}',
-      status: 'running',
-    });
-    store.appendStreamToolCall({
-      sessionId: 'session-a',
-      turnId: 'turn-tools',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-      toolArguments: { query: 'magi' },
-      status: 'completed',
-    });
-
-    const toolMessage = (useConversationStore.getState().messagesBySession['session-a'] || [])
-      .find((message) => message.turnId === 'turn-tools' && message.role === 'assistant');
-
-    expect(toolMessage).toEqual(expect.objectContaining({
-      turnId: 'turn-tools',
-      role: 'assistant',
-      streaming: true,
-      toolCalls: [
-        expect.objectContaining({
-          toolCallId: 'call-1',
-          toolName: 'web-search',
-          status: 'completed',
-          toolArgsText: '{"query":"magi"}',
-          toolArguments: { query: 'magi' },
-        }),
-      ],
-    }));
+    const input = { sessionId: 'session-a', turnId: 'turn-tools', source: 'assistant' };
+    for (const content of ['Searching', 'Searching', 'Sources found']) {
+      store.appendStreamStatusUpdate({ ...input, content });
+    }
+    expect(useConversationStore.getState().messagesBySession['session-a']).toMatchObject([{
+      turnId: 'turn-tools', role: 'assistant', streaming: true, content: '',
+      runtimeStatuses: [{ content: 'Searching' }, { content: 'Sources found' }],
+    }]);
   });
 
   it('routes tool-call assistant narration into runtime status updates', () => {
@@ -999,12 +966,11 @@ describe('conversation store', () => {
       event: 'agent_response_chunk',
       data: {
         session_id: 'session-a',
-        turn_id: 'turn-status',
+        turn_id: 'turn-status', user_id: 'u', seq: 1, timestamp: 100, is_final: false,
         persona_id: 'persona-seven',
         event: {
           kind: 'status_update',
           text: '附件解析失败了，我先尝试其它提取方式。',
-          source: 'assistant_tool_call',
           step_label: 'tool_call_narration',
         },
       },
@@ -1031,12 +997,11 @@ describe('conversation store', () => {
   it('does not merge streaming runtime placeholders into plan state messages', () => {
     const store = useConversationStore.getState();
 
-    store.appendStreamToolCall({
+    store.appendStreamStatusUpdate({
       sessionId: 'session-a',
       turnId: 'turn-tools',
-      toolCallId: 'call-1',
-      toolName: 'web-search',
-      status: 'running',
+      source: 'assistant',
+      content: 'Checking sources',
     });
 
     store.receiveHistory('session-a', [
@@ -1064,7 +1029,7 @@ describe('conversation store', () => {
 
     expect(runtimeMessage).toEqual(expect.objectContaining({
       streaming: true,
-      toolCalls: [expect.objectContaining({ toolName: 'web-search' })],
+      runtimeStatuses: [expect.objectContaining({ content: 'Checking sources' })],
     }));
     expect(planMessage).toEqual(expect.objectContaining({
       messageId: 'msg-plan',

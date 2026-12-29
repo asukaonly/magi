@@ -1559,15 +1559,6 @@
       "collapse": "Collapse activity details",
       "status": "Process updates"
     },
-    "toolCalls": {
-      "label_one": "{{count}} tool call",
-      "label_other": "{{count}} tool calls",
-      "expand": "Expand tool activity",
-      "collapse": "Collapse tool activity",
-      "running": "Running",
-      "completed": "Done",
-      "arguments": "Arguments"
-    },
     "backgroundTask": {
       "startedMessage": "Started background task: {{title}}. I'll let you know when it finishes."
     },
@@ -1749,7 +1740,6 @@
       "toolResult": "Result",
       "requestPreview": "Request",
       "responsePreview": "Response",
-      "thinkingContent": "Thinking Process",
       "executionMode": "Execution Mode",
       "taskOperation": "Task Operation",
       "selectedTools": "Final Tool Order",

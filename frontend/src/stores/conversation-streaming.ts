@@ -1,8 +1,6 @@
 import type {
   ChatTimelineMessage,
-  ReasoningTrace,
   RuntimeStatusTrace,
-  ToolCallTrace,
 } from '@/domain/chat/state';
 import { isTerminalRunState } from '@/domain/chat/run-state';
 import { insertTimelineMessageForTurn, isReply, isTurnPlaceholder } from '@/domain/chat/timeline';
@@ -23,14 +21,6 @@ export type StreamTextResetPayload = {
   personaId?: string | null;
 };
 
-export type StreamReasoningDeltaPayload = {
-  turnId: string;
-  source: string;
-  stepLabel?: string | null;
-  personaId?: string | null;
-  textDelta: string;
-};
-
 export type StreamStatusUpdatePayload = {
   turnId: string;
   source: string;
@@ -39,40 +29,10 @@ export type StreamStatusUpdatePayload = {
   content: string;
 };
 
-export type StreamToolCallPayload = {
-  turnId: string;
-  toolCallId?: string | null;
-  toolName?: string | null;
-  toolArgsDelta?: string;
-  toolArguments?: Record<string, unknown> | null;
-  personaId?: string | null;
-  status: 'running' | 'completed';
-};
-
 export type StreamMessageUpdate = {
   messages: ChatTimelineMessage[];
   changed: boolean;
   needsSession: boolean;
-};
-
-const appendReasoning = (
-  prev: ReasoningTrace[] | undefined,
-  source: string,
-  stepLabel: string | null | undefined,
-  textDelta: string,
-): ReasoningTrace[] => {
-  const list = prev ? [...prev] : [];
-  const normalizedLabel = stepLabel ?? null;
-  const lastIdx = list.length - 1;
-  if (lastIdx >= 0) {
-    const last = list[lastIdx];
-    if (last.source === source && (last.stepLabel ?? null) === normalizedLabel) {
-      list[lastIdx] = { ...last, content: last.content + textDelta };
-      return list;
-    }
-  }
-  list.push({ source, stepLabel: normalizedLabel, content: textDelta });
-  return list;
 };
 
 const appendRuntimeStatus = (
@@ -98,46 +58,6 @@ const appendRuntimeStatus = (
     return list;
   }
   list.push({ source: normalizedSource, stepLabel: normalizedLabel, content: normalizedContent });
-  return list;
-};
-
-const appendToolCall = (
-  prev: ToolCallTrace[] | undefined,
-  payload: StreamToolCallPayload,
-): ToolCallTrace[] => {
-  const list = prev ? [...prev] : [];
-  const normalizedToolName = String(payload.toolName || '').trim() || 'Tool';
-  const normalizedArgsDelta = typeof payload.toolArgsDelta === 'string' ? payload.toolArgsDelta : '';
-  const nextArguments = payload.toolArguments ?? undefined;
-  const index = list.findIndex((item) => {
-    if (payload.toolCallId && item.toolCallId) {
-      return item.toolCallId === payload.toolCallId;
-    }
-    return item.toolName === normalizedToolName;
-  });
-
-  if (index >= 0) {
-    const current = list[index];
-    list[index] = {
-      ...current,
-      toolCallId: payload.toolCallId ?? current.toolCallId,
-      toolName: payload.toolName ? normalizedToolName : current.toolName,
-      status: payload.status,
-      toolArgsText: normalizedArgsDelta
-        ? `${current.toolArgsText || ''}${normalizedArgsDelta}`
-        : current.toolArgsText,
-      toolArguments: nextArguments ?? current.toolArguments,
-    };
-    return list;
-  }
-
-  list.push({
-    toolCallId: payload.toolCallId ?? null,
-    toolName: normalizedToolName,
-    status: payload.status,
-    toolArgsText: normalizedArgsDelta || undefined,
-    toolArguments: nextArguments ?? null,
-  });
   return list;
 };
 
@@ -252,40 +172,8 @@ export const applyStreamTextReset = (
   nextMessages[existingIndex] = {
     ...existing,
     content: '',
-    toolCalls: existing.toolCalls?.filter((call) => call.status === 'completed'),
     personaId: personaId ?? existing.personaId ?? null,
     streaming: true,
-  };
-  return { messages: nextMessages, changed: true, needsSession: false };
-};
-
-export const applyStreamReasoningDelta = (
-  previousMessages: ChatTimelineMessage[],
-  payload: StreamReasoningDeltaPayload,
-): StreamMessageUpdate => {
-  const { turnId, source, stepLabel, personaId, textDelta } = payload;
-  if (!turnId || !textDelta) {
-    return unchanged(previousMessages);
-  }
-  const existingIndex = streamSlot(previousMessages, turnId);
-  if (existingIndex === null) return unchanged(previousMessages);
-  if (existingIndex < 0) {
-    const placeholder = buildStreamPlaceholder(turnId, personaId, {
-      reasoning: appendReasoning([], source, stepLabel, textDelta),
-    });
-    return {
-      messages: insertTimelineMessageForTurn(previousMessages, placeholder),
-      changed: true,
-      needsSession: true,
-    };
-  }
-
-  const target = previousMessages[existingIndex];
-  const nextMessages = [...previousMessages];
-  nextMessages[existingIndex] = {
-    ...target,
-    personaId: personaId ?? target.personaId ?? null,
-    reasoning: appendReasoning(target.reasoning, source, stepLabel, textDelta),
   };
   return { messages: nextMessages, changed: true, needsSession: false };
 };
@@ -317,37 +205,6 @@ export const applyStreamStatusUpdate = (
     ...target,
     personaId: personaId ?? target.personaId ?? null,
     runtimeStatuses: appendRuntimeStatus(target.runtimeStatuses, source, stepLabel, content),
-  };
-  return { messages: nextMessages, changed: true, needsSession: false };
-};
-
-export const applyStreamToolCall = (
-  previousMessages: ChatTimelineMessage[],
-  payload: StreamToolCallPayload,
-): StreamMessageUpdate => {
-  const { turnId, personaId } = payload;
-  if (!turnId) {
-    return unchanged(previousMessages);
-  }
-  const existingIndex = streamSlot(previousMessages, turnId);
-  if (existingIndex === null) return unchanged(previousMessages);
-  if (existingIndex < 0) {
-    const placeholder = buildStreamPlaceholder(turnId, personaId, {
-      toolCalls: appendToolCall([], payload),
-    });
-    return {
-      messages: insertTimelineMessageForTurn(previousMessages, placeholder),
-      changed: true,
-      needsSession: true,
-    };
-  }
-
-  const target = previousMessages[existingIndex];
-  const nextMessages = [...previousMessages];
-  nextMessages[existingIndex] = {
-    ...target,
-    personaId: personaId ?? target.personaId ?? null,
-    toolCalls: appendToolCall(target.toolCalls, payload),
   };
   return { messages: nextMessages, changed: true, needsSession: false };
 };
