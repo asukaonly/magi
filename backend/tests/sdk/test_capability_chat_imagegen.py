@@ -21,15 +21,14 @@ from unittest.mock import AsyncMock, Mock
         "ImageGenTimeoutError",
     ],
 )
-def test_image_contract_exports_share_types_across_host_and_plugin(name):
-    import magi.llm.image_generation as host
+def test_image_contract_is_available_from_sdk(name):
     import magi_plugin_sdk.image_generation as sdk
 
     assert name in sdk.__all__
-    assert getattr(host, name) is getattr(sdk, name)
+    assert getattr(sdk, name).__module__.startswith("magi_plugin_sdk.image_generation.")
     if name.startswith("ImageGen") and name.endswith("Error"):
         with pytest.raises(sdk.ImageGenProviderError, match="provider failed"):
-            raise getattr(host, name)("provider failed")
+            raise getattr(sdk, name)("provider failed")
 
 
 @pytest.fixture

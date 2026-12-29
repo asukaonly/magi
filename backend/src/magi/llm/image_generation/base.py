@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from .errors import ImageGenInvalidParameterError
-from .types import (
+from magi_plugin_sdk.image_generation.errors import ImageGenInvalidParameterError
+from magi_plugin_sdk.image_generation.types import (
     ImageGenerationCapability,
     ImageGenerationRequest,
     ImageGenerationResponse,

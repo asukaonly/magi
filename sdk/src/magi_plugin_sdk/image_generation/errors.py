@@ -1,9 +1,4 @@
-"""Structured image generation error taxonomy.
-
-Promoted to the SDK so plugins and tools can catch these errors without
-importing host internals. The host re-exports these from
-magi.llm.image_generation.errors (shim) to preserve class identity.
-"""
+"""Structured image generation error taxonomy."""
 
 from __future__ import annotations
 

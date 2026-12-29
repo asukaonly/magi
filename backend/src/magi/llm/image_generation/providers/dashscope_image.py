@@ -8,8 +8,8 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 from ..base import ImageGenerationAdapter
-from ..errors import ImageGenInvalidParameterError
-from ..types import (
+from magi_plugin_sdk.image_generation.errors import ImageGenInvalidParameterError
+from magi_plugin_sdk.image_generation.types import (
     ImageArtifact,
     ImageGenerationCapability,
     ImageGenerationRequest,

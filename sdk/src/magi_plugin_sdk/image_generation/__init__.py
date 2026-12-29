@@ -1,9 +1,4 @@
-"""Image generation contract types promoted to the SDK.
-
-Pure types only — no host imports. Plugins and tools import from here.
-The host magi.llm.image_generation.{types,errors,base} modules re-export
-from this package to preserve class identity.
-"""
+"""Shared contract for provider-native image generation."""
 
 from __future__ import annotations
 

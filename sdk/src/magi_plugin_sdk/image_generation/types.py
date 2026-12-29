@@ -1,9 +1,4 @@
-"""Typed contracts for provider-native image generation.
-
-Promoted to the SDK so plugins and tools can depend on these pure types
-without importing host internals. The host re-exports these from
-magi.llm.image_generation.types (shim) to preserve class identity.
-"""
+"""Typed contracts for provider-native image generation."""
 
 from __future__ import annotations
 

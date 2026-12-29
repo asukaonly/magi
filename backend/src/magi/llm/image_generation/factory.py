@@ -14,13 +14,13 @@ from ...config.llm_registry_models import (
     LLMProviderRegistryModel,
 )
 from ...config.models import LLMProviderSettings
-from .errors import ImageGenInvalidParameterError
+from magi_plugin_sdk.image_generation.errors import ImageGenInvalidParameterError
 from .registry import (
     get_image_generation_adapter_class,
     is_registered_image_generation_protocol,
     registered_image_generation_protocols,
 )
-from .types import ImageGenerationCapability
+from magi_plugin_sdk.image_generation.types import ImageGenerationCapability
 
 
 def _coerce_provider_type(provider_settings: LLMProviderSettings) -> str:

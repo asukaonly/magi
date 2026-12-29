@@ -8,8 +8,8 @@ import httpx
 from magi.runtime_trace.media_usage import gemini_image_usage
 
 from ..base import ImageGenerationAdapter
-from ..errors import ImageGenInvalidParameterError
-from ..types import (
+from magi_plugin_sdk.image_generation.errors import ImageGenInvalidParameterError
+from magi_plugin_sdk.image_generation.types import (
     ImageArtifact,
     ImageGenerationCapability,
     ImageGenerationRequest,

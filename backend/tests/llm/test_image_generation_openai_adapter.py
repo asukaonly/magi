@@ -8,11 +8,13 @@ from types import SimpleNamespace
 import pytest
 from openai.types.images_response import ImagesResponse
 
-from magi.llm.image_generation import (
+from magi_plugin_sdk.image_generation import (
     ImageGenInvalidParameterError,
     ImageGenRateLimitError,
     ImageGenerationCapability,
     ImageGenerationRequest,
+    ImageGenerationResponse,
+    ImageArtifact,
 )
 from magi.llm.image_generation.factory import create_image_generation_adapter
 from magi.llm.image_generation.providers.openai_images import OpenAIImagesAdapter
@@ -146,6 +148,8 @@ async def test_openai_images_adapter_sends_unified_payload() -> None:
         "size": "1536x1024",
         "quality": "high",
     }
+    assert isinstance(response, ImageGenerationResponse)
+    assert isinstance(response.images[0], ImageArtifact)
     assert response.images[0].b64 == image_data
     assert response.images[0].revised_prompt == "a brighter prompt"
     assert response.raw_metadata["usage"]["text_input_tokens"] == 80

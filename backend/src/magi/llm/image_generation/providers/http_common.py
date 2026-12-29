@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 import httpx
 
 from ...error_classifier import LLMErrorKind, classify_provider_payload
-from ..errors import (
+from magi_plugin_sdk.image_generation.errors import (
     ImageGenAuthError,
     ImageGenContentFilteredError,
     ImageGenInvalidParameterError,

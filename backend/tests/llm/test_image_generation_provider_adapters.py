@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 import httpx
 
-from magi.llm.image_generation import ImageGenerationCapability, ImageGenerationRequest
-from magi.llm.image_generation.errors import ImageGenInvalidParameterError
+from magi_plugin_sdk.image_generation import ImageGenerationCapability, ImageGenerationRequest
+from magi_plugin_sdk.image_generation.errors import ImageGenInvalidParameterError
 from magi.llm.image_generation.providers.dashscope_image import DashScopeImageAdapter
 from magi.llm.image_generation.providers.gemini_image import GeminiImageAdapter
 from magi.llm.image_generation.providers.http_common import parse_json_response
