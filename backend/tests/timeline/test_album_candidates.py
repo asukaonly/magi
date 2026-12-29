@@ -13,6 +13,7 @@ from magi.demo.experiences import DemoExperiences
 from magi.demo.history import open_history
 from magi.memory.l2.experiences.organization import OrganizationStore
 from magi.memory.personal_history import HistoryChanged, PersonalHistory
+from magi.memory.seal_store import SealStore
 from magi.timeline.album import candidates
 from magi.timeline.album.candidates import Month, build_pool
 from magi.timeline.album.coverage import check_coverage
@@ -134,6 +135,13 @@ async def test_source_budget_does_not_sacrifice_first_utterance_or_leak_partial(
         pool = await build_pool(history, month, now=month.end, include_chat=True)
         assert len(pool.items) == 250 and not pool.partial and len(pool.sampled) <= 3
         assert len(for_model(pool.items)) == 0
+        seals = SealStore(history)
+        handle = await seals.seal("row-0")
+        hidden = await build_pool(
+            history, month, now=month.end, include_chat=True, saved=frozenset({"row-0"})
+        )
+        assert len(hidden.items) == 249 and all(p.event_id != "row-0" for p in hidden.items)
+        await seals.release(handle)
         monkeypatch.setattr(candidates, "_SOURCE_PAGES", 1)
         limited = await build_pool(
             history, month, now=month.end, include_chat=True, saved=frozenset(["row-0"])

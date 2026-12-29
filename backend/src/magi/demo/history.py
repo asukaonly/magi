@@ -172,6 +172,10 @@ class _HistoryOwner:
         # Workspace.access holds the generation lock for the entire request.
         return nullcontext()
 
+    def governed_l1_write_guard(self) -> AbstractAsyncContextManager[None]:
+        """The edition has immutable L1 originals and serializes shared curation per workspace."""
+        return self.memory_operation_guard()
+
 
 def _create_shared_store(path: Path) -> None:
     with path.open("xb"):
