@@ -6,7 +6,7 @@ agent layer (e.g. spawning sub-agents via ``magi.agent.workers``) — something 
 plugin must never do recursively.
 
 Because this package sits above the tool registry, the L8 tool plumbing
-(``magi.tools.core_tools`` / ``magi.tools.lifecycle``) cannot import it. These
+(``magi.tools.builtin.catalog`` / ``magi.tools.lifecycle``) cannot import it. These
 classes are registered into the runtime ``tool_registry`` from the composition
 root instead — see ``magi.bootstrap.runtime_tools``.
 """

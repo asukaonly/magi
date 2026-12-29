@@ -27,7 +27,7 @@ from ..agent.batch.store import default_batch_store
 from ..agent.execution.task_budget import TaskExecutionBudgetStore
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
 from ..agent.scheduled_agent_task import ScheduleReader, verify_scheduled_scope
-from ..tools import tool_registry
+from ..tools.registry import tool_registry
 
 
 @dataclass(slots=True)

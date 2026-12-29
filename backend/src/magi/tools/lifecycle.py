@@ -11,8 +11,8 @@ logger = get_logger(__name__)
 
 async def clear_session_shell_jobs(user_id: str, session_id: str) -> None:
     """Stop shell processes and forget receipts owned by a deleted conversation."""
-    from . import tool_registry
-    from .platform_tools import native_shell_tool_name
+    from .registry import tool_registry
+    from .builtin._platform import native_shell_tool_name
 
     shell = tool_registry.get_tool(native_shell_tool_name())
     if shell is not None:
@@ -42,7 +42,7 @@ class ToolsModule(LifecycleModule):
             return
         llm_adapter = require_initialized(self._context.llm.llm_adapter, "llm adapter")
 
-        from . import tool_registry
+        from .registry import tool_registry
 
         agent_tool = tool_registry.get_tool("agent")
         if agent_tool and hasattr(agent_tool, "configure"):
@@ -50,8 +50,8 @@ class ToolsModule(LifecycleModule):
             logger.info("Agent tool configured with runtime LLM adapter")
 
     async def shutdown(self) -> None:
-        from . import tool_registry
-        from .platform_tools import native_shell_tool_name
+        from .registry import tool_registry
+        from .builtin._platform import native_shell_tool_name
 
         shell = tool_registry.get_tool(native_shell_tool_name())
         if shell is not None:

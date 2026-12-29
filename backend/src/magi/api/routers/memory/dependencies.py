@@ -92,7 +92,7 @@ def _resolve_mcp_resource_cache():
 
 
 def _resolve_tool_registry():
-    from magi.tools import tool_registry
+    from magi.tools.registry import tool_registry
     return tool_registry
 
 

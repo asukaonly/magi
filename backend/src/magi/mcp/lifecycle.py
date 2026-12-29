@@ -52,7 +52,7 @@ class MCPModule(LifecycleModule):
         if self._context.runtime_commands.full_clear_recovery_pending:
             logger.warning("MCP runtime held for full-clear recovery")
             return
-        from ..tools import tool_registry
+        from ..tools.registry import tool_registry
 
         paths = get_runtime_paths()
         config_dir = paths.mcp_config_dir

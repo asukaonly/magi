@@ -55,7 +55,9 @@ Capabilities the host chooses to share with plugins are exposed as **SDK ports o
 
 ### 4. Enforcement (plugin-isolation contract)
 
-- Forbid the plugin source scope (`tools.builtin`, `tools.code_agent`, `skills`, external) from importing **any** `magi.*` host package, including `magi.control` — uniform, not a special case for control.
+- Forbid capability implementations (`tools.builtin`, `tools.code_agent`, the bundled catalog and external packages) from importing **any** `magi.*` host package, including `magi.control` — uniform, not a special case for control.
+- The skill execution engine is a host integration. Plugin skill content is loaded through the skill loader and receives no control-plane import rights.
+- The bundled plugin registers only the capability catalog. Runtime control tools register as one reversible group at service startup and are retired at shutdown. Plugin reload never owns those registrations.
 - Capability tools (incl. `ask_user`, `detach`) stay in the plugin scope and use SDK ports only.
 - Runtime-control tools live in `magi.control.tools` (outside the plugin source scope) and legally import the control plane.
 

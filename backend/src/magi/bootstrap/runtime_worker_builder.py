@@ -93,7 +93,7 @@ from ..skills.lifecycle import SkillsModule
 from ..timeline.handler import build_timeline_handler
 from ..timeline.lifecycle import TimelineModule, TimelineOrganizationModule, TimelineSchedulersModule
 from .user_projections import configure_user_projection_runtime
-from ..tools import tool_registry
+from ..tools.registry import tool_registry
 from ..tools.lifecycle import ToolsModule
 from ..user_profile.portrait_projection_scheduler import (
     schedule_portrait_projection_refresh,

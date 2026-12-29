@@ -38,9 +38,7 @@ def test_contextual_and_deferred_tools_are_not_in_stable_core() -> None:
 
 
 def test_core_exports_registration_aliases_and_exposure_share_one_inventory(tmp_path, monkeypatch):
-    import magi.tools as tools
-    import magi.tools.builtin as builtin
-    from magi.tools.core_tools import CORE_TOOL_CLASSES
+    from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
     from magi.tools.registry import ToolRegistry
     from magi.tools.system_tools import resolve_runtime_fact_tools
     rows = [
@@ -57,8 +55,7 @@ def test_core_exports_registration_aliases_and_exposure_share_one_inventory(tmp_
     registry = ToolRegistry()
     for exported, name, exposure in rows:
         cls = next(cls for cls in CORE_TOOL_CLASSES if cls.__name__ == exported)
-        if exported in {"FileDiffTool", "FileRollbackTool", "VerifyTool", "DelegateToExternalCoderTool"}:
-            assert getattr(builtin, exported) is getattr(tools, exported) is cls
+        assert cls.__module__.startswith("magi.tools.builtin.")
         registry.register(cls)
         assert isinstance(registry.get_tool(name), cls)
         assert registry.get_tool(name).schema.name == name

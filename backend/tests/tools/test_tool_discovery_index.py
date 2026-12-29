@@ -291,7 +291,7 @@ def test_discovery_index_keeps_photo_resolution_ahead_of_generic_chat_attachment
 def test_unsegmented_search_uses_local_terms_without_changing_provider_schemas(tmp_path) -> None:
     from magi.agent.execution.function_calling.tools import build_tools_parameter
     from magi.bootstrap.runtime_tools import register_runtime_tools
-    from magi.tools.core_tools import CORE_TOOL_CLASSES
+    from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
 
     registry = ToolRegistry()
     for cls in CORE_TOOL_CLASSES:
@@ -335,7 +335,7 @@ def test_local_search_terms_do_not_change_unrelated_scores_or_visibility():
 
 def test_chinese_file_capabilities_are_discoverable_without_tool_schema_hints():
     from magi.agent.execution.function_calling.tools import build_tools_parameter
-    from magi.tools.core_tools import CORE_TOOL_CLASSES
+    from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
 
     registry = ToolRegistry()
     for cls in CORE_TOOL_CLASSES:

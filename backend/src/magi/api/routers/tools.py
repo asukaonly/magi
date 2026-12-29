@@ -101,8 +101,8 @@ def _get_tool_display_name(tool_name: str) -> str:
 
 
 def _resolve_tool_instance(tool_name: str):
-    from ...tools import tool_registry
-    from ...tools.core_tools import CORE_TOOL_CLASSES
+    from ...tools.registry import tool_registry
+    from ...tools.builtin.catalog import CORE_TOOL_CLASSES
 
     tool = tool_registry.get_tool(tool_name)
     if tool is not None:
@@ -270,8 +270,8 @@ async def list_tools_with_config():
     Returns:
         List of tools with config specs and current values
     """
-    from ...tools import tool_registry
-    from ...tools.core_tools import CORE_TOOL_CLASSES
+    from ...tools.registry import tool_registry
+    from ...tools.builtin.catalog import CORE_TOOL_CLASSES
     _ensure_plugins_loaded()
 
     tools_response = []

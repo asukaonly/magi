@@ -66,6 +66,11 @@ and conflicts shared by these layers. `commands` owns invocation and approval,
 `chat/command_transcript.py` owns durable input and outcome rows, and
 `chat/surface_writes.py` owns background placeholders and opening messages.
 
+The runtime tool registrar owns plan mode, todo, reasoning depth, agent,
+batch, personal tasks and watches. Unloading a capability plugin leaves these
+tools in place. Startup rollback and shutdown use per-registration identities
+to release only entries still owned by that registration.
+
 ## Current Package Mapping
 
 The current codebase maps to the layered model like this.

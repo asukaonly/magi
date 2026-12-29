@@ -298,14 +298,12 @@ async def test_ask_user_question_resumes_background_on_timeout() -> None:
 
 @pytest.mark.asyncio
 async def test_plan_mode_journey_persists_state_and_publishes_events():
-    from magi.tools.core_tools import CORE_TOOL_CLASSES
     from magi.control.tools import CONTROL_TOOL_CLASSES
     from magi.tools.registry import ToolRegistry
 
     registry = ToolRegistry()
-    for tool_class in CORE_TOOL_CLASSES:
-        if tool_class in CONTROL_TOOL_CLASSES:
-            registry.register(tool_class)
+    for tool_class in CONTROL_TOOL_CLASSES:
+        registry.register(tool_class)
     assert set(registry.list_tools()) == {
         "enter_plan_mode",
         "exit_plan_mode",

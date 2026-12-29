@@ -396,6 +396,9 @@ def test_core_tools_plugin_registers_memory_query_tool(monkeypatch: pytest.Monke
     manager.activate_enabled_plugins()
 
     assert "memory_query" in tool_registry.list_tools()
+    assert not {"todo_write", "enter_plan_mode", "exit_plan_mode", "request_reasoning_depth"}.intersection(
+        tool_registry.list_tools()
+    )
 
 
 def test_plugin_manager_reload_clears_cached_plugin_submodules(
@@ -1833,7 +1836,7 @@ async def test_core_tools_unload_cleans_exact_registered_instances_after_removal
     from unittest.mock import AsyncMock
     from magi.tools.builtin.bash_tool import BashTool
     from magi.tools.builtin.powershell_tool import PowerShellTool
-    from magi.tools.platform_tools import native_shell_tool_name
+    from magi.tools.builtin._platform import native_shell_tool_name
 
     config = AppConfig()
     config.plugins.packages["core-tools"] = PluginSettings(trusted=True, source="builtin")

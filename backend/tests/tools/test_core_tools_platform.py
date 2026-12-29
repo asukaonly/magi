@@ -3,8 +3,8 @@ from __future__ import annotations
 from magi.agent.execution.tool_context_formatters import ToolContextFormatterRegistry
 from magi.tools.builtin.bash_tool import BashTool
 from magi.tools.builtin.powershell_tool import PowerShellTool
-from magi.tools.core_tools import core_tool_classes_for_os
-from magi.tools.platform_tools import native_shell_tool_name
+from magi.tools.builtin.catalog import core_tool_classes_for_os
+from magi.tools.builtin._platform import native_shell_tool_name
 
 
 def test_core_inventory_exposes_exactly_the_native_shell_for_each_platform():

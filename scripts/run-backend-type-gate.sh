@@ -379,7 +379,7 @@ BOUNDARY_TARGETS=(
   magi/timeline/experiences/suggestions.py magi/timeline/lifecycle.py
   # tools
   magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
-  magi/tools/core_tools.py magi/tools/discovery_index.py magi/tools/platform_tools.py
+  magi/tools/builtin/catalog.py magi/tools/discovery_index.py magi/tools/builtin/_platform.py
   magi/tools/providers magi/tools/registry_stats.py magi/tools/system_tools.py
   magi/tools/tool_advisory_reranker.py magi/tools/utils
   # user_profile

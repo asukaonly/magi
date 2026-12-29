@@ -2,7 +2,7 @@
 
 These tools require direct access to the control plane and therefore live
 at L4 (magi.control) rather than in the plugin-isolation scope (magi.tools.builtin).
-They are registered via CORE_TOOL_CLASSES in magi.tools.core_tools.
+The runtime registers them in magi.bootstrap.runtime_tools.
 """
 
 from __future__ import annotations

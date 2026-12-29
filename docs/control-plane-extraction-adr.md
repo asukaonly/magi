@@ -103,7 +103,7 @@ The tools dichotomy (capability vs runtime-actuator) is the connective insight: 
 **Harder / behavior-bearing**
 - The `chat_state_persister` → chat-subscriber inversion changes *where* transcript state messages are produced; must be verified to produce identical messages (event-driven instead of direct-call).
 - Interaction-answer delivery becomes transport→control; the broker's await/resolve path must preserve timeout semantics (`InteractionTimeoutError`).
-- Tool registration: relocated first-party tools must be registered without the registry (L7) importing agent/control (L11/L4) upward — registration happens at the composition root / agent layer, not via `magi.tools.core_tools`.
+- Tool registration: relocated first-party tools must be registered without the registry (L7) importing agent/control (L11/L4) upward — registration happens at the composition root / agent layer, not via `magi.tools.builtin.catalog`.
 
 **Resolved during implementation**
 - `magi.skills` is a host execution engine rather than plugin implementation code; its agent execution dependency is injected, and third-party skill content remains runtime-guarded.

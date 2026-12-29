@@ -26,7 +26,8 @@ from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
 from magi.agent.turn_input import UserTurnInput
 from magi.config.models import ThinkingDepth
 from magi.control.session_store import ControlSessionStore
-from magi.tools.core_tools import CORE_TOOL_CLASSES
+from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
+from magi.bootstrap.runtime_tools import register_runtime_tools
 from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolExecutionContext
 
@@ -36,6 +37,7 @@ def runtime(monkeypatch, runtime_paths_with_schema):
     registry = ToolRegistry()
     for tool_class in CORE_TOOL_CLASSES:
         registry.register(tool_class)
+    register_runtime_tools(registry)
     control_store = ControlSessionStore()
     task_store = BackgroundTaskStore(
         db_path=str(runtime_paths_with_schema.background_tasks_db_path)
@@ -376,7 +378,7 @@ async def test_deferred_tools_can_be_discovered_sequentially_in_one_run(runtime,
     from magi.agent.batch.tools.batch_create_tool import BatchCreateTool
 
     host, _, _ = runtime
-    host.tool_registry.register(BatchCreateTool)
+    assert isinstance(host.tool_registry.get_tool("batch_create"), BatchCreateTool)
     orchestrator = FunctionCallingOrchestrator(
         tool_registry=host.tool_registry,
         llm_adapter=SimpleNamespace(model_name="fake-model", provider_name="fake-provider"),

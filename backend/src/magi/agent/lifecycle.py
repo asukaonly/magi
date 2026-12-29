@@ -18,7 +18,7 @@ from ..core.logger import get_logger
 from ..memory.chat_turn_links import ExchangeVerifier
 from ..control.permission.provider import get_permission_gateway
 from ..control.provider import resolve_control_session_store
-from ..tools import tool_registry
+from ..tools.registry import tool_registry
 from .background.notifications import broadcast_background_task_state_changed
 from .post_turn_understanding import (
     AcceptedBackgroundAttempt,
@@ -191,7 +191,7 @@ class AgentRuntimeModule(LifecycleModule):
     @staticmethod
     def _register_batch_driver(background_wiring: BackgroundTaskWiring) -> None:
         from .batch.driver import BatchDriver
-        from ..tools import tool_registry
+        from ..tools.registry import tool_registry
 
         BatchDriver(background_wiring.manager, tool_registry=tool_registry).attach()
 
@@ -361,7 +361,7 @@ class AgentRuntimeModule(LifecycleModule):
     ) -> None:
         from .batch.driver import BatchDriver
         from .batch.store import default_batch_store
-        from ..tools import tool_registry
+        from ..tools.registry import tool_registry
 
         if await global_clear_pending():
             cleared = await default_batch_store().clear_all()

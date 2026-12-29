@@ -15,7 +15,7 @@ from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator
 from magi.bootstrap.runtime_tools import register_runtime_tools
-from magi.tools.core_tools import CORE_TOOL_CLASSES
+from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
 from magi.tools.registry import ToolRegistry
 from magi.agent.background import (
     BackgroundTaskManager,

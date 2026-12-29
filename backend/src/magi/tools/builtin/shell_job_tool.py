@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..platform_tools import native_shell_tool_name
+from ._platform import native_shell_tool_name
 from ..schema import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
 
 

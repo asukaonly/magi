@@ -232,9 +232,6 @@ import pytest
             "magi_plugin_sdk.logging",
             "configure_basic_logging",
         ),
-        ("magi.tools", "Tool", "magi_plugin_sdk.tools", "Tool"),
-        ("magi.tools", "ToolSchema", "magi_plugin_sdk.tools", "ToolSchema"),
-        ("magi.tools", "ToolResult", "magi_plugin_sdk.tools", "ToolResult"),
         ("magi.tools.schema", "MultiProviderTool", "magi_plugin_sdk.tools", "MultiProviderTool"),
     ],
 )
@@ -247,8 +244,19 @@ def test_backend_and_sdk_exports_have_one_symbol_owner(
 
 
 def test_host_tool_context_extends_sdk_context():
-    from magi.tools import ToolExecutionContext as HostContext
+    from magi.core.tool_context import ToolExecutionContext as HostContext
     from magi_plugin_sdk.tools import ToolExecutionContext as SdkContext
 
     assert HostContext is not SdkContext
     assert issubclass(HostContext, SdkContext)
+
+
+def test_capability_inventory_and_tool_contracts_have_no_second_export_surface():
+    import magi.tools
+    import magi.tools.builtin
+    from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
+
+    symbols = {"Tool", "ToolResult", "ToolSchema", "ToolExecutionContext", "SkillsCreatorTool",
+               "DynamicTool", "create_dynamic_tool", *(tool.__name__ for tool in CORE_TOOL_CLASSES)}
+    assert symbols.isdisjoint(vars(magi.tools))
+    assert symbols.isdisjoint(vars(magi.tools.builtin))

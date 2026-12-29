@@ -168,7 +168,7 @@ def test_public_tool_schema_exposes_only_applicable_provider_settings(client, mo
 
     registry = ToolRegistry()
     registry.register(PowerShellTool)
-    monkeypatch.setattr("magi.tools.tool_registry", registry)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
     shell = client.get("/api/tools/powershell/config")
     assert shell.status_code == 200
     assert shell.json()["display_name"] == "PowerShell"
@@ -244,7 +244,7 @@ def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypat
     shell = registry.get_tool(name)
     execute = AsyncMock(return_value=ToolResult(success=True, data={}))
     monkeypatch.setattr(shell, "execute", execute)
-    monkeypatch.setattr("magi.tools.tool_registry", registry)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
     endpoint = f"/api/tools/{name}/config"
     initial = client.get(endpoint).json()
     assert initial["configurable"] and not initial["enabled"]

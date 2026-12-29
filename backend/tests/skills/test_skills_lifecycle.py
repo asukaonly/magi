@@ -84,7 +84,7 @@ async def test_skills_module_populates_shared_runtime(monkeypatch: pytest.Monkey
 
     agent_tool = SimpleNamespace(configure=Mock())
     registry = SimpleNamespace(get_tool=Mock(return_value=agent_tool))
-    monkeypatch.setattr("magi.tools.tool_registry", registry)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
     await ToolsModule(context).init()
     registry.get_tool.assert_called_once_with("agent")
     agent_tool.configure.assert_called_once_with(

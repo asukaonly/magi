@@ -22,7 +22,7 @@ async def test_forgetting_stops_completed_turn_jobs_only_in_target_session(
     monkeypatch.setenv("MAGI_CHILD_PROCESS_REGISTRY", str(tmp_path / "children.json"))
     registry = ToolRegistry()
     registry.register(BashTool)
-    monkeypatch.setattr("magi.tools.tool_registry", registry)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
     shell = registry.get_tool("bash")
 
     @asynccontextmanager
