@@ -16,7 +16,13 @@ for line in sys.stdin:
     if not line:
         continue
     msg = json.loads(line)
-    if msg.get("method") == "echo":
+    if msg.get("method") == "bidirectional":
+        write({"jsonrpc":"2.0","id":msg["id"],"method":"ping"})
+        ping = json.loads(sys.stdin.readline())
+        write({"jsonrpc":"2.0","id":"client","method":"roots/list","params":{"key":"private"}})
+        roots = json.loads(sys.stdin.readline())
+        write({"jsonrpc":"2.0","id":msg["id"],"result":[ping, roots]})
+    elif msg.get("method") == "echo":
         write({"jsonrpc":"2.0","id":msg["id"],"result":msg["params"]})
     elif msg.get("method") == "environment":
         write({"jsonrpc":"2.0","id":msg["id"],"result":[os.getenv("MCP_EXPLICIT"), os.getenv("MAGI_TEST_TOKEN")]})
@@ -108,5 +114,19 @@ async def test_stdio_redacts_arbitrary_configured_env_values_from_stderr(
         rendered = "\n".join(conn.stderr_tail)
         assert secret not in rendered
         assert "[REDACTED]" in rendered
+    finally:
+        await conn.stop()
+
+
+@pytest.mark.asyncio
+async def test_stdio_peer_waits_for_reply_before_finishing_original_call(fake_server_script):
+    conn = StdioConnection(StdioTransport(command=sys.executable, args=[str(fake_server_script)]))
+    await conn.start()
+    try:
+        assert await conn.request("bidirectional", {}, timeout=3) == [
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": "client", "error": {"code": -32601, "message": "Method not found"}},
+        ]
+        assert await conn.request("echo", {"still": "connected"}, timeout=3) == {"still": "connected"}
     finally:
         await conn.stop()

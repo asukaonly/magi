@@ -55,7 +55,7 @@ class StubConnection:
         self.calls.append(("request", method, params))
         if method == "initialize":
             return {
-                "protocolVersion": "2024-11-05",
+                "protocolVersion": "2025-11-25",
                 "capabilities": {
                     "tools": {},
                     "resources": {},
@@ -145,9 +145,13 @@ async def test_manager_registers_tools_after_handshake():
     assert registry.get_tool("mcp__demo__echo") is not None
     methods = [c[1] for c in h["conn"].calls if c[0] == "request"]
     assert "initialize" in methods
+    initialization = next(item[2] for item in h["conn"].calls if item[1] == "initialize")
+    assert initialization["capabilities"] == {}
+    assert initialization["protocolVersion"] == "2025-11-25"
     assert "tools/list" in methods
     notifications = [c[1] for c in h["conn"].calls if c[0] == "notify"]
     assert "notifications/initialized" in notifications
+    await mgr.stop_all()
 
 
 @pytest.mark.asyncio
@@ -470,4 +474,26 @@ async def test_environment_cannot_select_a_connection_target(monkeypatch, target
     manager.add_config(cfg)
     with pytest.raises(ValueError, match="environment references"):
         await manager.start_server("demo")
+    assert not manager.is_running("demo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {"protocolVersion": "2024-11-05", "capabilities": {}},
+    {"protocolVersion": "2025-11-25", "capabilities": []},
+    None,
+])
+async def test_invalid_handshake_stops_before_discovery(payload):
+    class Invalid(StubConnection):
+        async def request(self, method, params, *, timeout):
+            assert method == "initialize"
+            return payload
+
+    invalid = Invalid([])
+    manager = MCPManager(registry=ToolRegistry(), connection_factory=lambda _: invalid)
+    manager.add_config(CFG)
+    with pytest.raises(RuntimeError, match="MCP"):
+        await manager.start_server("demo")
+    assert invalid.state == ConnectionState.DISCONNECTED
+    assert invalid.calls == []
     assert not manager.is_running("demo")

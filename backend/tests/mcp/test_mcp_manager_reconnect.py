@@ -35,7 +35,7 @@ class _ControllableConn(MCPConnection):
                 JsonRpcResponse(
                     id=msg.id,
                     result={
-                        "protocolVersion": "x",
+                        "protocolVersion": "2025-11-25",
                         "capabilities": {
                             "tools": {},
                             "resources": {},

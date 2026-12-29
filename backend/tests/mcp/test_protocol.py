@@ -1,3 +1,5 @@
+import pytest
+
 from magi.mcp.protocol import (
     encode_message,
     FrameDecoder,
@@ -78,3 +80,18 @@ def test_parse_success_response():
     assert isinstance(msg, JsonRpcResponse)
     assert msg.result == {"ok": True}
     assert msg.error is None
+
+
+@pytest.mark.parametrize("frame", [
+    b'{"jsonrpc":"2.0","id":true,"result":{}}',
+    b'{"jsonrpc":"2.0","id":null,"method":"ping"}',
+    b'{"jsonrpc":"2.0","id":1.0,"result":{}}',
+    b'{"jsonrpc":"2.0","id":1}',
+    b'{"jsonrpc":"2.0","id":1,"method":"ping","result":{}}',
+    b'{"jsonrpc":"2.0","id":1,"result":{},"error":{}}',
+    b'{"jsonrpc":"2.0","id":1,"error":{"code":"-1","message":"error"}}',
+    b'{"id":1,"method":"ping"}',
+])
+def test_invalid_or_ambiguous_message_cannot_resolve_a_pending_call(frame):
+    with pytest.raises(ValueError):
+        parse_message(frame)

@@ -1,7 +1,7 @@
 import asyncio
 import pytest
 from magi.mcp.connection import MCPConnection, ConnectionState
-from magi.mcp.protocol import JsonRpcResponse, JsonRpcNotification, JsonRpcError
+from magi.mcp.protocol import JsonRpcRequest, JsonRpcResponse, JsonRpcNotification, JsonRpcError
 
 
 class FakeTransport(MCPConnection):
@@ -103,3 +103,45 @@ async def test_send_is_owned_by_the_request_and_cleanup_precedes_return(failure)
     with pytest.raises({"timeout": asyncio.TimeoutError, "cancel": asyncio.CancelledError, "error": ConnectionError}[failure]):
         await asyncio.wait_for(request, timeout=1)
     assert closed.is_set() and not conn._pending
+
+
+@pytest.mark.asyncio
+async def test_inbound_requests_have_independent_ids_without_client_capabilities():
+    transport = FakeTransport()
+    await transport.start()
+    task = asyncio.create_task(transport.request("tools/call", {}, timeout=1))
+    await asyncio.sleep(0)
+    rid = transport.outbox[0].id
+    await transport.deliver(JsonRpcRequest(id=rid, method="ping"))
+    for method in ["roots/list", "sampling/createMessage", "elicitation/create", "tools/call"]:
+        await transport.deliver(JsonRpcRequest(id=rid, method=method, params={"raw": "private"}))
+    assert transport.outbox[1] == JsonRpcResponse(id=rid, result={})
+    assert transport.outbox[2:] == [
+        JsonRpcResponse(id=rid, error=JsonRpcError(code=-32601, message="Method not found"))
+    ] * 4
+    assert not transport._pending[rid].done()
+    await transport.deliver(JsonRpcNotification(method="ping"))
+    assert len(transport.outbox) == 6
+    await transport.deliver(JsonRpcResponse(id=rid, result={"answer": "from server"}))
+    assert await task == {"answer": "from server"}
+    await transport.stop()
+
+
+@pytest.mark.asyncio
+async def test_reply_has_its_own_deadline_and_awaits_send_cleanup():
+    from magi.mcp.config import RuntimeSection
+
+    closed = asyncio.Event()
+
+    class Blocked(MCPConnection):
+        async def _send_raw(self, msg):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    conn = Blocked(runtime=RuntimeSection(call_timeout_ms=40))
+    with pytest.raises(asyncio.TimeoutError):
+        await conn._dispatch(JsonRpcRequest(id="server", method="ping"))
+    assert closed.is_set()
+    assert not conn._pending

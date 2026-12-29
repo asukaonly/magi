@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Optional, Union
 
+PROTOCOL_VERSION = "2025-11-25"
+
 
 @dataclass
 class JsonRpcError:
@@ -66,24 +68,37 @@ def encode_message(msg: Message) -> bytes:
 
 def parse_message(raw: bytes) -> Message:
     obj = json.loads(raw.decode("utf-8"))
-    if "method" in obj and "id" in obj:
-        return JsonRpcRequest(
-            id=obj["id"], method=obj["method"], params=obj.get("params")
-        )
+    if not isinstance(obj, dict) or obj.get("jsonrpc") != "2.0":
+        raise ValueError("Invalid JSON-RPC envelope")
+    if "id" in obj and type(obj["id"]) not in (int, str):
+        raise ValueError("Invalid MCP message ID")
     if "method" in obj:
-        return JsonRpcNotification(method=obj["method"], params=obj.get("params"))
-    if "id" in obj:
-        err = obj.get("error")
-        return JsonRpcResponse(
-            id=obj["id"],
-            result=obj.get("result"),
-            error=JsonRpcError(
-                code=err["code"], message=err["message"], data=err.get("data")
-            )
-            if err is not None
-            else None,
-        )
-    raise ValueError("not a JSON-RPC message")
+        method, params = obj["method"], obj.get("params")
+        if not isinstance(method, str) or not method or "result" in obj or "error" in obj:
+            raise ValueError("Invalid JSON-RPC request")
+        if params is not None and not isinstance(params, (list, dict)):
+            raise ValueError("Invalid JSON-RPC parameters")
+        if "id" in obj:
+            return JsonRpcRequest(id=obj["id"], method=method, params=params)
+        return JsonRpcNotification(method=method, params=params)
+    if "id" not in obj or ("error" in obj) == ("result" in obj):
+        raise ValueError("Invalid JSON-RPC response")
+    if "result" in obj:
+        return JsonRpcResponse(id=obj["id"], result=obj["result"])
+    err = obj["error"]
+    if not isinstance(err, dict) or type(err.get("code")) is not int or not isinstance(err.get("message"), str):
+        raise ValueError("Invalid JSON-RPC error")
+    return JsonRpcResponse(
+        id=obj["id"],
+        error=JsonRpcError(code=err["code"], message=err["message"], data=err.get("data")),
+    )
+
+
+def answer_server_request(request: JsonRpcRequest) -> JsonRpcResponse:
+    """Ping is the only inbound request supported by this client."""
+    if request.method == "ping":
+        return JsonRpcResponse(id=request.id, result={})
+    return JsonRpcResponse(id=request.id, error=JsonRpcError(code=-32601, message="Method not found"))
 
 
 class FrameDecoder:

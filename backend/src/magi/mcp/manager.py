@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Callable
 
 from magi.core.deadline import remaining_seconds
+from .protocol import PROTOCOL_VERSION
 from .config import HttpTransport, MCPServerConfig, StdioTransport
 from .connection import HttpConnection, MCPConnection, StdioConnection
 from .log_security import redact_mcp_log_text, register_mcp_transport_secrets
@@ -17,9 +18,9 @@ logger = logging.getLogger(__name__)
 
 def _default_factory(cfg: MCPServerConfig) -> MCPConnection:
     if isinstance(cfg.transport, StdioTransport):
-        return StdioConnection(cfg.transport, label=f"mcp.{cfg.server.id}")
+        return StdioConnection(cfg.transport, label=f"mcp.{cfg.server.id}", runtime=cfg.runtime)
     if isinstance(cfg.transport, HttpTransport):
-        return HttpConnection(cfg.transport)
+        return HttpConnection(cfg.transport, runtime=cfg.runtime)
     raise ValueError(f"unknown transport {cfg.transport!r}")
 
 
@@ -195,13 +196,17 @@ class MCPManager:
         result = await rt.conn.request(
             "initialize",
             {
-                "protocolVersion": "2024-11-05",
+                "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": {"name": "magi", "version": "0.1.0"},
             },
             timeout=timeout,
         )
-        rt.server_capabilities = (result or {}).get("capabilities") or {}
+        if not isinstance(result, dict) or result.get("protocolVersion") != PROTOCOL_VERSION:
+            raise RuntimeError(f"Expected MCP protocol version {PROTOCOL_VERSION}")
+        if not isinstance(result.get("capabilities"), dict):
+            raise RuntimeError("Invalid MCP server capabilities")
+        rt.server_capabilities = result["capabilities"]
         await rt.conn.notify("notifications/initialized")
 
     async def _reconcile_tools(self, rt: _ServerRuntime) -> None:

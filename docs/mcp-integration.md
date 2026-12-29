@@ -8,7 +8,7 @@ This document is the maintainer-facing reference.
 
 - **Backend module** — `backend/src/magi/mcp/`
   - `protocol.py` — JSON-RPC types + newline-delimited frame decoder
-  - `connection.py` — `MCPConnection` base, `StdioConnection`, `HttpConnection` (Streamable HTTP, MCP 2025-03-26)
+  - `connection.py` — `MCPConnection` base, `StdioConnection`, `HttpConnection` (Streamable HTTP, MCP 2025-11-25)
   - `config.py` — pydantic models (`MCPServerConfig`, transports, runtime, `ToolOverride`)
   - `loader.py` — TOML loader for `~/.magi/config/mcp/<id>.toml` with literal references
   - `tool_adapter.py` — `build_adapter_class` wraps a remote tool into a `Tool` subclass named `mcp__<server>__<tool>`
@@ -147,6 +147,19 @@ The file is hot-reloaded on `mtime` change; no restart needed. A missing or unre
 
 Direct commands and model requests use the same approval rule.
 
+## Client capabilities and server requests
+
+The client negotiates [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+and advertises no optional client capabilities. A different handshake version
+or malformed capabilities stops registration. On either transport a server
+[ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping)
+receives an empty result. Other peer requests, including roots, sampling and
+elicitation, receive [JSON-RPC error -32601](https://www.jsonrpc.org/specification).
+The response preserves the peer ID and carries no request arguments. IDs in
+the two directions are independent. No reply is sent to a notification.
+Peer replies use the shorter of the configured initialization and call timeouts.
+An enclosing HTTP request still owns its deadline and cancellation.
+
 ## Transports
 
 ### stdio
@@ -155,6 +168,11 @@ Per the MCP spec, every message is a single line of UTF-8 JSON terminated by `\n
 
 ### Streamable HTTP
 
+After initialization, [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+uses the negotiated protocol header and the server-issued session ID. A listener
+opens only after the initialized notification is acknowledged. HTTP 202 closes
+a notification or a peer reply. A reply's acknowledgment cannot dispatch more
+messages. Session expiration closes the runtime binding for normal reconnect.
 A single `POST <url>` carries each request with `Accept: application/json, text/event-stream`. The server may answer with either inline JSON or an SSE stream — both are supported. `Mcp-Session-Id` returned during `initialize` is propagated on every subsequent request. A best-effort `GET <url>` SSE listener is opened for server-initiated messages; HTTP 405 is treated as "no listen channel" and the client keeps working in request/response mode.
 
 ## Reconnect behavior

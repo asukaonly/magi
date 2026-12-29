@@ -43,7 +43,7 @@ class _StubConn(MCPConnection):
             await self._dispatch(JsonRpcResponse(
                 id=msg.id,
                 result={
-                    "protocolVersion": "x",
+                    "protocolVersion": "2025-11-25",
                     "capabilities": {"tools": {}, "resources": {}},
                 },
             ))
