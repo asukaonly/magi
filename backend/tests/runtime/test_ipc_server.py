@@ -518,7 +518,7 @@ async def test_disconnect_cancels_reads_but_keeps_accepted_writes():
 
     server.register("api.forward", forward)
     reader, writer, connection = await memory_connection(server)
-    reads = [("GET", "/api/config"), ("POST", "/api/memory/search"), ("POST", "/api/memory/search/preview")]
+    reads = [("GET", "/api/config"), *(("POST", path) for path in server_module.CANCELLABLE_READ_POSTS)]
     write = "/api/memory/manual-entries"
     for method, path in [*reads, ("POST", write)]:
         feed(reader, {"id": path, "method": "api.forward", "params": {"method": method, "path": path}})
@@ -541,6 +541,11 @@ async def test_disconnect_cancels_reads_but_keeps_accepted_writes():
         ("GET", "/api/config", -32002),
         ("POST", "/api/memory/search", -32002),
         ("POST", "/api/memory/search/preview", -32002),
+        ("POST", "/api/timeline/album", -32002),
+        ("POST", "/api/timeline/album/imports", -32002),
+        ("POST", "/api/timeline/seals", -32003),
+        ("POST", "/api/timeline/keeps", -32003),
+        ("POST", "/api/timeline/reflections", -32003),
         ("POST", "/api/memory/manual-entries", -32003),
         ("PUT", "/api/memory/search", -32003),
         ("POST", "/api/memory/search/preview/delete", -32003),

@@ -31,7 +31,7 @@ describe('keep one native chat message', () => {
     fireEvent.click(screen.getByText(label));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(post.mock.calls.map(args => args.slice(0, 2))).toEqual([
-      ['/timeline/keeps', {session_id: 's', message_id: 'm'}],
+      ['/timeline/keeps/read', {session_id: 's', message_id: 'm'}],
       ['/timeline/keeps', {session_id: 's', message_id: 'm', keep: !kept}],
     ]);
     expect(toast.success).toHaveBeenCalledOnce();

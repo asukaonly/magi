@@ -44,7 +44,7 @@ async def test_seal_suppresses_a_turn_but_preserves_the_underlying_original_and_
     handle = await _seal(client)
     assert await _seal(client) == handle
     assert (await client.post("find", json={"limit": 1, "cursor": cursor})).status_code == 409
-    assert (await client.post("keeps", json=MESSAGE)).status_code == 404
+    assert (await client.post("keeps/read", json=MESSAGE)).status_code == 404
     assert not (await client.post("find", json={"query": "coffee"})).json()["events"]
     for key in ("first", "echo"):
         assert (await client.get(f"events/{key}/around")).status_code == 404
@@ -63,7 +63,7 @@ async def test_seal_suppresses_a_turn_but_preserves_the_underlying_original_and_
     assert (await client.get("events/first/around")).status_code == 404
     assert (await client.post("seals/release", json=handle)).json() == {"ok": True}
     assert (await client.post("seals/open", json=handle)).status_code == 404
-    assert (await client.post("keeps", json=MESSAGE)).json()["kept"]
+    assert (await client.post("keeps/read", json=MESSAGE)).json()["kept"]
     assert "coffee" in (await client.post("album", json=CHAT)).text
     assert (await client.get("events/echo/around")).status_code == 200
     assert revision != await governance_revision(memory)

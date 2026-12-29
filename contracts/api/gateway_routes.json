@@ -7,7 +7,9 @@
   "cancellable_read_posts": [
     "/api/memory/search",
     "/api/memory/search/preview",
-    "/api/timeline/discover"
+    "/api/timeline/discover",
+    "/api/timeline/album",
+    "/api/timeline/album/imports"
   ],
   "access_policy": {
     "default": "client-session",

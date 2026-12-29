@@ -109,6 +109,8 @@ async fn cancelled_request_releases_its_pending_slot() {
 async fn abandoned_read_sends_cancellation_to_worker() {
     check_read_cancellation("GET", "/api/config").await;
     check_read_cancellation("POST", "/api/timeline/discover").await;
+    check_read_cancellation("POST", "/api/timeline/album").await;
+    check_read_cancellation("POST", "/api/timeline/album/imports").await;
     check_read_cancellation("POST", "/api/memory/search").await;
     check_read_cancellation("POST", "/api/memory/search/preview").await;
 }
@@ -156,6 +158,8 @@ fn only_read_operations_are_cancellable() {
     ));
     for path in [
         "/api/timeline/discover",
+        "/api/timeline/album",
+        "/api/timeline/album/imports",
         "/api/memory/search",
         "/api/memory/search/preview",
     ] {
@@ -165,6 +169,9 @@ fn only_read_operations_are_cancellable() {
     }
     for (method, path) in [
         ("POST", "/api/timeline/revisit-feedback"),
+        ("POST", "/api/timeline/keeps"),
+        ("POST", "/api/timeline/reflections"),
+        ("POST", "/api/timeline/seals"),
         ("POST", "/api/memory/search/preview/delete"),
         ("POST", "/api/memory/forget/source/preview"),
         ("PUT", "/api/memory/search"),

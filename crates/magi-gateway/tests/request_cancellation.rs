@@ -136,6 +136,8 @@ async fn disconnecting_a_search_client_cancels_only_its_forwarded_read() {
         "/api/memory/search",
         "/api/memory/search/preview",
         "/api/timeline/discover",
+        "/api/timeline/album",
+        "/api/timeline/album/imports",
     ] {
         let mut caller = tokio::net::TcpStream::connect(address).await.unwrap();
         let post = format!(

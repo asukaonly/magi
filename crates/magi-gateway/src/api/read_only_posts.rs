@@ -12,11 +12,26 @@ const READ_ONLY_POSTS: &[&str] = &[
     "/api/memory/history-imports/markdown/preview",
     "/api/timeline/context",
     "/api/timeline/find",
+    "/api/timeline/keeps/read",
+    "/api/timeline/reflections/read",
+    "/api/timeline/seals/list",
+    "/api/timeline/seals/open",
     "/api/mcp/resources/read",
     "/api/chat/preview",
     "/api/system-suggestions/check",
     "/api/plugins/install/registry/plan",
 ];
+
+/// Seal changes also withdraw previously read memory and search evidence.
+pub(super) fn change_resource(path: &str) -> &str {
+    match path {
+        "/api/timeline/seals" | "/api/timeline/seals/release" | "/api/timeline/keeps" => "memory",
+        _ => path
+            .strip_prefix("/api/")
+            .and_then(|rest| rest.split('/').next())
+            .unwrap_or(""),
+    }
+}
 
 pub(super) fn is_read_only_post_path(path: &str) -> bool {
     if crate::ipc::is_long_read_post_path(path) || READ_ONLY_POSTS.contains(&path) {
@@ -40,6 +55,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn seal_and_keep_writes_refresh_memory_readers() {
+        for path in [
+            "/api/timeline/seals",
+            "/api/timeline/seals/release",
+            "/api/timeline/keeps",
+        ] {
+            assert_eq!(change_resource(path), "memory");
+            assert!(!is_read_only_post_path(path));
+        }
+        assert_eq!(change_resource("/api/timeline/cover"), "timeline");
+        assert_eq!(change_resource("/api/chat"), "chat");
+        assert_eq!(change_resource("/other"), "");
+    }
+
+    #[test]
     fn query_routes_skip_mutation_hints() {
         for path in READ_ONLY_POSTS {
             assert!(is_read_only_post_path(path));
@@ -48,6 +78,8 @@ mod tests {
             "/api/memory/search",
             "/api/memory/search/preview",
             "/api/timeline/discover",
+            "/api/timeline/album",
+            "/api/timeline/album/imports",
             "/api/memory/history-imports/importers/plugin/importer/preview",
             "/api/memory/l2/episodes/id/split-preview",
         ] {
@@ -59,6 +91,8 @@ mod tests {
             "/api/memory/manual-entries",
             "/api/memory/search/preview/delete",
             "/api/timeline/cover",
+            "/api/timeline/reflections",
+            "/api/timeline/reflections/unlink",
             "/api/memory/history-imports/importers/a/b/import",
             "/api/memory/history-imports/importers/a/b/c/preview",
             "/api/memory/l2/episodes/a/b/split-preview",

@@ -208,6 +208,12 @@ both streams. Gaps, expired cursors or malformed product data require re-reading
 authoritative snapshots. The stream is a wake-up/display mechanism, never a
 durable acceptance receipt. The gateway emits mutation hints after successful writes. Query and preview POSTs, including confirmation, embedding preflight and provider catalog reads, complete without broadcasting a state change.
 
+Timeline album reads, import month lookup, keep status, reflection lookup
+and the sealed shelf are read-only POSTs. The two album paths also support
+caller cancellation. Only an explicit boolean on `POST /api/timeline/keeps`
+writes a mark. Successful keep, seal and release actions publish a memory
+change so connected readers can withdraw stale selections.
+
 `frontend/src/client/http.ts` owns host-independent authenticated HTTP dispatch:
 origin confinement, connection cancellation and read-only replay after session
 renewal. The credential owner is injected. `SseClient` takes the service identity,

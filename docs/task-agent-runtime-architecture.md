@@ -92,8 +92,9 @@ the lifecycle owner, not to individual HTTP requests.
 HTTP caller cancellation reaches Python-backed reads through a request lifetime
 signal. Dropping the proxy's pending IPC read sends a best-effort `ipc.cancel`
 for its request ID. The exact POST paths under `cancellable_read_posts` in
-`contracts/api/gateway_routes.json` are memory search, memory search preview and
-timeline discovery. These reads retain the long scan deadline and publish no
+`contracts/api/gateway_routes.json` cover memory search, memory search preview,
+timeline discovery, month selection and import month lookup. These reads
+retain the long scan deadline and publish no
 mutation notifications. Suppressing notifications alone does not authorize
 cancellation. Writes are never cancelled or replayed merely because the caller
 disconnects. Native blocking work

@@ -104,7 +104,7 @@ pub fn build_router(state: ApiState) -> Router {
         .layer(middleware::from_fn(move |request: axum::extract::Request, next: middleware::Next| {
             let events = Arc::clone(&events);
             async move {
-                let resource = request.uri().path().strip_prefix("/api/").and_then(|path| path.split('/').next()).unwrap_or("").to_owned();
+                let resource = read_only_posts::change_resource(request.uri().path()).to_owned();
                 let mutation = !(request.method() == axum::http::Method::POST && read_only_posts::is_read_only_post_path(request.uri().path()))
                     && !matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS)
                     && !matches!(resource.as_str(), "" | "auth" | "server" | "private-resource-tickets");

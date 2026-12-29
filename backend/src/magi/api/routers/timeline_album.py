@@ -19,12 +19,30 @@ from .timeline_experiences import _history, _result
 timeline_album_router = APIRouter()
 
 
-class ChatKeep(BaseModel):
+class ChatReference(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     session_id: str = Field(min_length=1, max_length=512)
     message_id: str = Field(min_length=1, max_length=512)
-    keep: bool | None = None
+
+
+class ChatKeep(ChatReference):
+    keep: bool
+
+
+@timeline_album_router.post("/keeps/read", dependencies=[Depends(memory_operation_boundary)])
+async def keep_status(request: Request, response: Response, body: ChatReference) -> dict[str, bool]:
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "kept": await _result(
+            chat_keep(
+                _history(request),
+                session_id=body.session_id,
+                message_id=body.message_id,
+                keep=None,
+            )
+        )
+    }
 
 
 @timeline_album_router.post("/keeps", dependencies=[Depends(memory_operation_boundary)])

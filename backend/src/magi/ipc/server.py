@@ -36,6 +36,8 @@ CANCELLABLE_READ_POSTS = (
     "/api/memory/search",
     "/api/memory/search/preview",
     "/api/timeline/discover",
+    "/api/timeline/album",
+    "/api/timeline/album/imports",
 )
 
 

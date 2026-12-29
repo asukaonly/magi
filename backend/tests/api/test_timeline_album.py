@@ -109,11 +109,14 @@ async def test_reflection_rolls_back_note_when_source_changes(album, note_servic
 
 async def test_keep_is_idempotent_content_free_and_separate_from_model_consent(album):
     client, memory = album
-    assert (await client.post("keeps", json=MESSAGE)).json() == {"kept": False}
-    for keep in (True, True, None):
-        result = await client.post("keeps", json=dict(MESSAGE, keep=keep))
+    assert (await client.post("keeps/read", json=MESSAGE)).json() == {"kept": False}
+    assert (await client.post("keeps/read", json=dict(MESSAGE, keep=True))).status_code == 422
+    assert (await client.post("keeps", json=MESSAGE)).status_code == 422
+    for _ in range(2):
+        result = await client.post("keeps", json=dict(MESSAGE, keep=True))
         assert result.status_code == 200, result.text
         assert result.json() == {"kept": True}
+        assert (await client.post("keeps/read", json=MESSAGE)).json() == {"kept": True}
     async with sqlite_connection_async(memory.memory_db_path) as db:
         assert [
             tuple(row) for row in await db.execute_fetchall("SELECT * FROM timeline_keeps")
@@ -150,9 +153,11 @@ async def test_keep_requires_exact_owner_projection_and_visible_device(album):
         result = await client.post("keeps", json={**MESSAGE, **update, "keep": True})
         assert result.status_code == 404
     for update in ({"text": "injected"}, {"message_id": " "}, {"keep": 1}, {"user_id": "x"}):
-        assert (await client.post("keeps", json={**MESSAGE, **update})).status_code == 422
+        assert (
+            await client.post("keeps", json={**MESSAGE, "keep": True, **update})
+        ).status_code == 422
     client.headers.clear()
-    assert (await client.post("keeps", json=MESSAGE)).status_code == 403
+    assert (await client.post("keeps/read", json=MESSAGE)).status_code == 403
 
 
 @pytest.mark.parametrize("withdraw", ["tombstone", "clear"])
@@ -167,7 +172,7 @@ async def test_keep_released_with_original(album, withdraw):
                 "INSERT INTO memory_source_event_tombstones VALUES ('first','forget',1)"
             )
             await db.commit()
-        assert (await client.post("keeps", json=MESSAGE)).status_code == 404
+        assert (await client.post("keeps/read", json=MESSAGE)).status_code == 404
         assert not (await client.post("album", json=MONTH)).json()["items"]
     async with sqlite_connection_async(memory.memory_db_path) as db:
         assert not await db.execute_fetchall("SELECT 1 FROM timeline_keeps")
