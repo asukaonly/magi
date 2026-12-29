@@ -26,7 +26,6 @@ def chat_owners(tmp_path):
 
 async def assert_retirement(store, reader, operation):
     accepted = await create_turn(store)
-    old_turn = await store.get_turn("t1")
     if operation == "history":
         await reader.aclear_conversation_history("u1", "s1")
     elif operation == "message":
@@ -41,7 +40,9 @@ async def assert_retirement(store, reader, operation):
     with pytest.raises(ChatTurnConflictError):
         await create_turn(store)
     with pytest.raises(ChatTurnConflictError, match="permanently cleared"):
-        await store.upsert_turn(old_turn)
+        await store.commit_bootstrap_opening(
+            session_id="s1", user_id="u1", turn_id="t1", message_id="opening", content="Hello", created_at_ms=201,
+        )
     with pytest.raises(ChatTurnConflictError, match="permanently cleared"):
         await store.append_message(replace(accepted.message, message_id="new-id-after-clear"))
     assert (await create_turn(store, session="fresh-session", turn="fresh-turn")).created

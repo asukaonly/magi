@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.stored_chat_turns import overwrite_stored_turn
 from _shared.chat_stores import build_chat_reader
 
 from _shared.memory_stores import build_l1_store, build_memory_store
@@ -435,7 +436,7 @@ async def test_startup_requires_visible_result_except_for_no_reply_turns(
             turn.response_mode = "none"
         turn.updated_at_ms += 10
         turn.completed_at_ms = turn.updated_at_ms
-        await store.upsert_turn(turn)
+        await overwrite_stored_turn(store, turn)
 
     queue = SQLiteRuntimeCommandQueue(
         db_path=str(runtime_paths_with_schema.message_queue_db_path)

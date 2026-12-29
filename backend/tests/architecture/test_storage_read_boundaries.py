@@ -420,3 +420,12 @@ def test_host_uses_public_shared_storage_symbols() -> None:
                 assert not (symbol.name.startswith("_") and symbol.name != "__all__"), (
                     path.relative_to(backend), node.module, symbol.name
                 )
+
+
+def test_chat_reply_writes_are_bound_to_admitted_turns_or_a_new_opening() -> None:
+    from magi_plugin_sdk.storage_ports.chat import ChatRepository
+    from magi_chat_storage.relational_store import RelationalChatRepository
+
+    for contract in (ChatRepository, RelationalChatRepository):
+        assert not hasattr(contract, "upsert_turn")
+        assert not hasattr(contract, "commit_unmanaged_assistant_outcome")

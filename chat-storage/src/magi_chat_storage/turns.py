@@ -6,7 +6,6 @@ from magi_plugin_sdk.storage_models.chat import ChatTurnRecord
 
 from magi_chat_storage.connections import ChatWriteConnections
 from magi_chat_storage.relational import ChatRow
-from magi_chat_storage.retired_turns import require_active_turn
 from magi_chat_storage.statements import statement
 
 TURN_SELECT_COLUMNS = """
@@ -19,118 +18,10 @@ TURN_SELECT_COLUMNS = """
 
 
 class ChatTurns:
-    """Persist chat turn records and supersession lookups."""
+    """Read stored turns and their supersession links."""
 
     def __init__(self, connections: ChatWriteConnections) -> None:
         self._connections = connections
-
-    async def upsert_turn(self, record: ChatTurnRecord) -> None:
-        """Insert or update one chat turn row."""
-        await self._connections.initialize()
-        async with self._connections.session() as db:
-            await require_active_turn(db, record.turn_id)
-            await db.execute(
-                statement("""
-                INSERT INTO chat_turns (
-                    turn_id,
-                    session_id,
-                    user_id,
-                    trace_id,
-                    status,
-                    response_mode,
-                    execution_mode,
-                    ux_plan_json,
-                    created_at_ms,
-                    updated_at_ms,
-                    completed_at_ms,
-                    error_text,
-                    run_id,
-                    run_revision,
-                    run_disposition,
-                    response_anchor_turn_id,
-                    superseded_by_turn_id,
-                    supersession_reason
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(turn_id) DO UPDATE SET
-                    session_id = excluded.session_id,
-                    user_id = excluded.user_id,
-                    trace_id = excluded.trace_id,
-                    status = excluded.status,
-                    response_mode = excluded.response_mode,
-                    execution_mode = excluded.execution_mode,
-                    ux_plan_json = excluded.ux_plan_json,
-                    updated_at_ms = excluded.updated_at_ms,
-                    completed_at_ms = excluded.completed_at_ms,
-                    error_text = excluded.error_text,
-                    run_id = excluded.run_id,
-                    run_revision = excluded.run_revision,
-                    run_disposition = excluded.run_disposition,
-                    response_anchor_turn_id = excluded.response_anchor_turn_id,
-                    superseded_by_turn_id = excluded.superseded_by_turn_id,
-                    supersession_reason = excluded.supersession_reason
-                """, mysql="""
-                INSERT INTO chat_turns (
-                    turn_id,
-                    session_id,
-                    user_id,
-                    trace_id,
-                    status,
-                    response_mode,
-                    execution_mode,
-                    ux_plan_json,
-                    created_at_ms,
-                    updated_at_ms,
-                    completed_at_ms,
-                    error_text,
-                    run_id,
-                    run_revision,
-                    run_disposition,
-                    response_anchor_turn_id,
-                    superseded_by_turn_id,
-                    supersession_reason
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                AS incoming ON DUPLICATE KEY UPDATE
-                    session_id = incoming.session_id,
-                    user_id = incoming.user_id,
-                    trace_id = incoming.trace_id,
-                    status = incoming.status,
-                    response_mode = incoming.response_mode,
-                    execution_mode = incoming.execution_mode,
-                    ux_plan_json = incoming.ux_plan_json,
-                    updated_at_ms = incoming.updated_at_ms,
-                    completed_at_ms = incoming.completed_at_ms,
-                    error_text = incoming.error_text,
-                    run_id = incoming.run_id,
-                    run_revision = incoming.run_revision,
-                    run_disposition = incoming.run_disposition,
-                    response_anchor_turn_id = incoming.response_anchor_turn_id,
-                    superseded_by_turn_id = incoming.superseded_by_turn_id,
-                    supersession_reason = incoming.supersession_reason
-                """),
-                (
-                    record.turn_id,
-                    record.session_id,
-                    record.user_id,
-                    record.trace_id,
-                    record.status,
-                    record.response_mode,
-                    record.execution_mode,
-                    record.ux_plan_json,
-                    record.created_at_ms,
-                    record.updated_at_ms,
-                    record.completed_at_ms,
-                    record.error_text,
-                    record.run_id,
-                    record.run_revision,
-                    record.run_disposition,
-                    record.response_anchor_turn_id,
-                    record.superseded_by_turn_id,
-                    record.supersession_reason,
-                ),
-            )
-            await db.commit()
 
     async def get_turn(self, turn_id: str) -> ChatTurnRecord | None:
         """Return one chat turn by ID."""

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 import asyncio
 import json
 
@@ -793,7 +794,7 @@ async def test_reconcile_finished_active_run_clears_unsuccessful_terminal_turn(
     turn = await store.get_turn(turn_id)
     assert turn is not None
     turn.status = status
-    await store.upsert_turn(turn)
+    await overwrite_stored_turn(store, turn)
     agent = ChatTaskAgent(
         agent_id=session_id,
         llm_adapter=_FakeLLMAdapter(),

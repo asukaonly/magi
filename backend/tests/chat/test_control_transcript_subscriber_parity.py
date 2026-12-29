@@ -5,6 +5,7 @@ Payload dictionaries are compared semantically; JSON formatting is not a wire co
 
 from __future__ import annotations
 
+from _shared.stored_chat_turns import seed_historical_turn
 import asyncio
 import contextlib
 import dataclasses
@@ -109,7 +110,8 @@ async def _new_store(tmp_path) -> ChatStore:
             deleted_at_ms=None,
         )
     )
-    await store.upsert_turn(
+    await seed_historical_turn(
+        store,
         ChatTurnRecord(
             turn_id="turn-1",
             session_id="session-1",

@@ -1,6 +1,7 @@
 """Every reply surface belongs to exactly one admitted user turn."""
 from __future__ import annotations
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 from dataclasses import replace
 import sqlite3
 from types import SimpleNamespace
@@ -551,13 +552,13 @@ async def test_changed_run_cannot_publish_a_prepared_reply(replies, monkeypatch,
 
     async def rotate(**kwargs):
         assert kwargs["claim"] == FIRST_CLAIM
-        await store.upsert_turn(changed)
+        await overwrite_stored_turn(store, changed)
         return await write(**kwargs)
 
     commit = AsyncMock(side_effect=rotate)
     monkeypatch.setattr(store, "commit_user_turn_assistant_outcome", commit)
     if when == "prepare":
-        await store.upsert_turn(changed)
+        await overwrite_stored_turn(store, changed)
 
     outcome = await service.handle(context, ExecutionResult(mode=None, response_text="private draft", turn_id="first"))
     assert not outcome.emitted

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -1731,7 +1732,8 @@ async def test_completed_turn_wins_before_pre_admission_cancel(
     )
     original_turn = await chat_store.get_turn("turn-completed")
     assert original_turn is not None
-    await chat_store.upsert_turn(
+    await overwrite_stored_turn(
+        chat_store,
         replace(
             original_turn,
             status="completed",

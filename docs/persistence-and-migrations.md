@@ -736,7 +736,9 @@ reaction, memory outbox or channel delivery. The dedicated bootstrap write
 reserves version zero of an active, empty session for its owner. It inserts
 a new completed turn, first message and assistant projection in one transaction.
 An existing turn or delivery cannot be rebound by an opening. A failed insert
-rolls back the reservation as well as the new rows.
+rolls back the reservation as well as the new rows. The host and storage
+worker expose no generic turn replacement. Run claims, merges, cancellation,
+admission recovery and reply acceptance each own their state transitions.
 
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission

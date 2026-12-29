@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.stored_chat_turns import seed_historical_turn
 from contextlib import closing
 from copy import deepcopy
 from functools import partial
@@ -55,7 +56,7 @@ async def _seed_chat(chat, memory, pid):
     projector = ChatProjector(event_bus=bus)
     for index, (question, answer) in enumerate([(ORIGINAL, REPLY), (NORM, "好。")], start=1):
         turn = f"turn-{index}"
-        await chat.upsert_turn(ChatTurnRecord(
+        await seed_historical_turn(chat, ChatTurnRecord(
             turn_id=turn, session_id="old", user_id=OWNER, status="completed", trace_id=None,
             response_mode="final_only", execution_mode="agent_run", ux_plan_json="{}",
             created_at_ms=index, updated_at_ms=index, completed_at_ms=index, error_text=None,

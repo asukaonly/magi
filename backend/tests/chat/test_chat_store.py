@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.stored_chat_turns import overwrite_stored_turn, seed_historical_turn
 from _shared.chat_inputs import accept_chat_input, delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
@@ -811,7 +812,7 @@ async def test_survivor_bump_scopes_reconciliation_and_requires_complete_visible
     other_turn.response_mode = "none"
     other_turn.updated_at_ms = 180
     other_turn.completed_at_ms = 180
-    await store.upsert_turn(other_turn)
+    await overwrite_stored_turn(store, other_turn)
 
     read_service = build_chat_reader()
     read_service.repository.database.path = runtime_paths_with_schema.chat_db_path
@@ -848,7 +849,7 @@ async def test_survivor_bump_scopes_reconciliation_and_requires_complete_visible
 
 @pytest.mark.asyncio
 async def test_chat_store_persists_turn_and_message_records(runtime_paths_with_schema) -> None:
-    from magi.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
+    from magi.chat import ChatMessageRecord, ChatSessionRecord
     from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 
     db_path = runtime_paths_with_schema.chat_db_path
@@ -875,40 +876,9 @@ async def test_chat_store_persists_turn_and_message_records(runtime_paths_with_s
                 deleted_at_ms=None,
             )
         )
-        await store.upsert_turn(
-            ChatTurnRecord(
-                turn_id="turn-1",
-                session_id="session-1",
-                user_id="user-1",
-                trace_id=None,
-                status="queued",
-                response_mode="final_only",
-                execution_mode=None,
-                ux_plan_json="{}",
-                created_at_ms=100,
-                updated_at_ms=100,
-                completed_at_ms=None,
-                error_text=None,
-            )
-        )
-        await store.append_message(
-            ChatMessageRecord(
-                message_id="msg-user-1",
-                session_id="session-1",
-                turn_id="turn-1",
-                user_id="user-1",
-                role="user",
-                message_kind="user_text",
-                content_text="hello",
-                payload_json="{}",
-                is_final=True,
-                is_visible=True,
-                created_at_ms=100,
-                sequence_no=1,
-                replaces_message_id=None,
-                replaced_by_message_id=None,
-                persona_id="persona-a",
-            )
+        submitted = await accept_chat_input(
+            store, session_id="session-1", user_id="user-1", turn_id="turn-1",
+            message_text="hello", created_at_ms=100, persona_id="persona-a",
         )
         await store.append_message(
             ChatMessageRecord(
@@ -948,7 +918,7 @@ async def test_chat_store_persists_turn_and_message_records(runtime_paths_with_s
         assert [message.persona_id for message in messages] == ["persona-a", "persona-a"]
         assert [message.message_id for message in tail] == ["msg-assistant-1"]
         assert [message.message_id for message in missing_frontier] == [
-            "msg-user-1",
+            submitted.message.message_id,
             "msg-assistant-1",
         ]
         assert _read_session_workspace_path(db_path, "session-1") == "/tmp/magi"
@@ -1401,7 +1371,8 @@ async def test_chat_store_marks_interim_messages_replaced_by_final(runtime_paths
                 deleted_at_ms=None,
             )
         )
-        await store.upsert_turn(
+        await seed_historical_turn(
+            store,
             ChatTurnRecord(
                 turn_id="turn-2",
                 session_id="session-1",

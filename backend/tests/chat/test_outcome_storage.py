@@ -1,5 +1,6 @@
 """The selected chat store owns the visible response and admission together."""
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 import asyncio
 from dataclasses import replace
 
@@ -151,10 +152,10 @@ async def _accept_controls(store, monkeypatch) -> None:
     assert await store.claim_admitted_run(claim=claim, updated_at_ms=200)
     claimed = await store.get_turn("root")
     for forged in (replace(claimed, run_disposition="message"), replace(claimed, status="queued")):
-        await store.upsert_turn(forged)
+        await overwrite_stored_turn(store, forged)
         assert not await store.claim_admitted_run(claim=claim, updated_at_ms=200)
         assert await store.merge_admitted_run_inputs(**run, inputs=(first,)) is None
-    await store.upsert_turn(claimed)
+    await overwrite_stored_turn(store, claimed)
     for mismatch in (
         replace(claim, owner=replace(claim.owner, attempt=replace(root, runtime_command_id=21))),
         replace(claim, owner=replace(claim.owner, user_id="u2")),
@@ -199,6 +200,9 @@ async def _accept_controls(store, monkeypatch) -> None:
         assert item.content == "Turn on the living room light"
         assert item.turn.status == "merged" and item.turn.response_anchor_turn_id == "root"
         assert item.turn == await store.get_turn(item.turn.turn_id)
+        assert item.turn.superseded_by_turn_id == "root"
+        assert item.turn.supersession_reason == "merged"
+        assert item.turn.completed_at_ms == 201
         assert (await store.get_user_turn_delivery(turn_id=item.turn.turn_id)).delivery_state == "terminal"
 
     outcome = await store.cancel_user_turn_delivery_if_active(**cancel, control=ChatInputControl(stop, "stop"))

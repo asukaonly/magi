@@ -1,5 +1,6 @@
 """Synthetic original chats through the user-partitioned sqlite-vec index."""
 
+from _shared.stored_chat_turns import overwrite_stored_turn, seed_historical_turn
 import asyncio
 from dataclasses import replace
 from datetime import datetime
@@ -314,7 +315,7 @@ async def previous_chat(tmp_path, ensure_db_schema):
         last_message_preview="", last_user_message_preview="", message_count=0, archived_at_ms=None,
         deleted_at_ms=None,
     ))
-    await chat.upsert_turn(ChatTurnRecord(
+    await seed_historical_turn(chat, ChatTurnRecord(
         turn_id="1", session_id="old", user_id="u", status="completed", trace_id=None, response_mode="final_only",
         execution_mode="agent_run", ux_plan_json="{}", created_at_ms=1, updated_at_ms=2, completed_at_ms=2,
         error_text=None,
@@ -610,7 +611,7 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
 
 async def _continue_chat(memory, chat, index, text, *bubbles, persona="one", earlier=None, private=False):
     await _turn(memory, index, text, reply="\n".join(bubbles), private=private)
-    await chat.upsert_turn(ChatTurnRecord(
+    await seed_historical_turn(chat, ChatTurnRecord(
         turn_id=str(index), session_id="old", user_id="u", status="completed", trace_id=None,
         response_mode="final_only", execution_mode="agent_run", ux_plan_json="{}",
         created_at_ms=index * 10, updated_at_ms=index * 10 + 9, completed_at_ms=index * 10 + 9,
@@ -704,7 +705,7 @@ async def test_journal_checks_both_speakers_in_one_session_read_and_reloads_on_r
                 source_item_id="m-1-0", content=_FIRST, author_type="user")
     reply = dict(user, event_id="a1", source_item_id="m-1-1", author_type="assistant", content="不可靠的助手假设。")
     original = await previous_chat.get_turn("1")
-    await previous_chat.upsert_turn(replace(original, turn_id="2"))
+    await seed_historical_turn(previous_chat, replace(original, turn_id="2"))
     await previous_chat.append_message(replace(
         await previous_chat.get_message("m-1-0"), turn_id="2", sequence_no=3,
         message_id="m-2-0", content_text=_LATER,
@@ -804,7 +805,7 @@ async def test_transcript_read_filters_turn_and_session_before_returning_any_row
     rows = await read(user_id="u", session_id="old", turn_ids=("absent", "1", "1"))
     assert [row.message_id for row in rows["1"]] == ["m-1-0", "m-1-1"]
     original = await previous_chat.get_turn("1")
-    await previous_chat.upsert_turn(replace(original, status=status, superseded_by_turn_id=superseded_by))
+    await overwrite_stored_turn(previous_chat, replace(original, status=status, superseded_by_turn_id=superseded_by))
     assert await read(user_id="u", session_id="old", turn_ids=("1",)) == {}
 
 

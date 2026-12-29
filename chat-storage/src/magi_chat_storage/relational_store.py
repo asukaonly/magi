@@ -174,9 +174,6 @@ class RelationalChatRepository:
     async def is_session_available(self, *, user_id: str, session_id: str) -> bool:
         return await self._sessions.is_session_available(user_id=user_id, session_id=session_id)
 
-    async def upsert_turn(self, record: ChatTurnRecord) -> None:
-        return await self._turns.upsert_turn(record)
-
     async def get_turn(self, turn_id: str) -> ChatTurnRecord | None:
         return await self._turns.get_turn(turn_id)
 

@@ -1,5 +1,6 @@
 """Root controls must match both the live and admitted owner before changing either."""
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -78,7 +79,7 @@ def _assert_unchanged(agent):
 async def test_stale_run_cannot_cancel_a_new_owner(running, chat_store, mismatch, entry):
     agent, context = running
     turn = await chat_store.get_turn("turn-1")
-    await chat_store.upsert_turn(replace(
+    await overwrite_stored_turn(chat_store, replace(
         turn, run_id="other" if mismatch in {"run", "cancelled"} else context.active_run.run_id,
         run_revision=1 if mismatch == "revision" else 0,
         user_id="other" if mismatch == "foreign" else turn.user_id,
@@ -138,7 +139,7 @@ async def test_only_the_current_admitted_sender_may_steer(running, chat_store, t
 async def test_late_replacement_is_queued_as_an_independent_fact(running, chat_store, text, disposition):
     agent, _ = running
     turn = await chat_store.get_turn("turn-1")
-    await chat_store.upsert_turn(replace(turn, status="completed", response_mode="none"))
+    await overwrite_stored_turn(chat_store, replace(turn, status="completed", response_mode="none"))
     fact = await _follow_up(chat_store, text=text, disposition=disposition)
     assert await agent.add_fact(fact)
     _assert_unchanged(agent)
@@ -215,7 +216,8 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
         await _redrive(chat_store, "next")
     if issue in {"foreign", "recreated"}:
         next_turn = await chat_store.get_turn("next")
-        await chat_store.upsert_turn(
+        await overwrite_stored_turn(
+            chat_store,
             replace(next_turn, user_id="other") if issue == "foreign" else replace(next_turn, run_id="another")
         )
     before = await chat_store.get_turn("next")
@@ -322,7 +324,7 @@ async def test_reconciliation_transfers_unconsumed_commands_only_when_the_root_h
         )
     elif status == "partial":
         turn = await chat_store.get_turn("turn-1")
-        await chat_store.upsert_turn(replace(turn, status="partial"))
+        await overwrite_stored_turn(chat_store, replace(turn, status="partial"))
     for _ in range(2):
         await agent._reconcile_finished_active_run("session-1")
     run = agent._session_run_coordinator.get_active_run("session-1")

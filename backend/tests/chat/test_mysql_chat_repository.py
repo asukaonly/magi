@@ -1,5 +1,6 @@
 """Atomic chat behavior against an isolated real MySQL database."""
 
+from _shared.stored_chat_turns import overwrite_stored_turn
 import asyncio
 import os
 from dataclasses import replace
@@ -573,11 +574,11 @@ async def test_completed_transcripts_require_the_exact_owner_and_active_turn(mys
     read = store.load_completed_transcripts
     assert await read(user_id="u1", session_id="s1", turn_ids=("t1",)) == {}
     turn = await store.get_turn("t1")
-    await store.upsert_turn(replace(turn, status="completed"))
+    await overwrite_stored_turn(store, replace(turn, status="completed"))
     rows = await read(user_id="u1", session_id="s1", turn_ids=("t1", "missing"))
     assert len(rows["t1"]) == 1 and rows["t1"][0].user_id == "u1"
     assert await read(user_id="u2", session_id="s1", turn_ids=("t1",)) == {}
-    await store.upsert_turn(replace(turn, status="completed", superseded_by_turn_id="new"))
+    await overwrite_stored_turn(store, replace(turn, status="completed", superseded_by_turn_id="new"))
     assert await read(user_id="u1", session_id="s1", turn_ids=("t1",)) == {}
 
 @pytest.mark.asyncio
