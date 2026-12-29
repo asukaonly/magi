@@ -59,14 +59,16 @@ class CodeAgentSettingsResponse(BaseModel):
 
 @code_agent_router.get("/probe", response_model=CodeAgentProbeResponse)
 def get_probe(force: bool = False) -> dict[str, Any]:
-    results = probe_all(force=force, run_version=force or load_settings().enabled)
+    try:
+        results = probe_all(load_settings(), force=force)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid code tool settings") from exc
     return {"results": {name: r.model_dump() for name, r in results.items()}}
 
 
 @code_agent_router.post("/rescan", response_model=CodeAgentProbeResponse)
 def post_rescan() -> dict[str, Any]:
-    results = probe_all(force=True)
-    return {"results": {name: r.model_dump() for name, r in results.items()}}
+    return get_probe(force=True)
 
 
 @code_agent_router.get("/settings", response_model=CodeAgentSettingsResponse)

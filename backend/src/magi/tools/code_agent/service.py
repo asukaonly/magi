@@ -36,7 +36,7 @@ from .contracts import (
 )
 from .diff_collector import collect_diff
 from .errors import NotAGitRepoError
-from .probe import probe_all
+from .probe import binary_paths_from_settings
 from .settings import load_settings
 from .workspace import assert_git_repo, create_worktree, remove_worktree
 
@@ -45,14 +45,6 @@ def _default_adapters_factory() -> dict[AdapterName, CodeAgentAdapter]:
     return {
         "claude_code": ClaudeCodeAdapter(),
         "codex": CodexAdapter(),
-    }
-
-
-def _default_binary_paths() -> dict[AdapterName, Optional[str]]:
-    probes = probe_all(force=False)
-    return {
-        "claude_code": probes["claude_code"].binary_path,
-        "codex": probes["codex"].binary_path,
     }
 
 
@@ -370,7 +362,7 @@ class CodeAgentService:
         binary_paths = (
             self.binary_paths
             if self.binary_paths is not None
-            else _default_binary_paths()
+            else binary_paths_from_settings(req.settings)
         )
         binary_path = binary_paths.get(req.adapter)
         if not binary_path:

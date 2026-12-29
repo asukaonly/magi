@@ -175,7 +175,11 @@ Expected behavior:
   delegation, change executable paths, set tool rules, set approval policy or
   grant automatic application. Invalid project options are rejected before use.
   Passive detection while disabled does not execute a CLI. An explicit rescan
-  can run the version probe. Project settings cannot point to a different owner.
+  can run the version probe. An explicit path must resolve to an executable
+  at the configured absolute location. Changing either path invalidates cached
+  availability. Dispatch resolves current paths independently of the display
+  cache and never starts an unrelated version probe. Project settings cannot
+  point to a different owner.
   The registry checks user enablement for discovery and again at execution.
   The service checks before registering work and after asynchronous admission,
   and rechecks the current user preference before automatically applying a diff.

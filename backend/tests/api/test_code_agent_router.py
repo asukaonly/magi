@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.api.routers.code_agent import code_agent_router
 from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
 
@@ -38,14 +39,14 @@ def test_probe_routes_reuse_cache_until_explicit_refresh(client, monkeypatch, re
         name: ProbeResult(name=name, installed=False, binary_path=None, version=None, detected_at=now, error="Not installed")
         for name in ("claude_code", "codex")
     }
-    probe.save_probe_cache(stale_detection)
+    probe.save_probe_cache(stale_detection, CodeAgentSettings())
     fresh_detection = {
         "claude_code": ProbeResult(
             name="claude_code",
             installed=True,
             binary_path="/test/claude",
             version=None,
-            detected_at=now + 1,
+            detected_at=now,
             error="Version probe timed out",
         ),
         "codex": ProbeResult(
@@ -54,10 +55,10 @@ def test_probe_routes_reuse_cache_until_explicit_refresh(client, monkeypatch, re
             binary_path="/test/codex",
             version="1.2.3",
             error=None,
-            detected_at=now + 1,
+            detected_at=now,
         ),
     }
-    detect = Mock(side_effect=lambda name: fresh_detection[name])
+    detect = Mock(side_effect=lambda name, **kwargs: fresh_detection[name])
     monkeypatch.setattr(probe, "probe_one", detect)
     cached = client.get("/api/code_agent/probe")
     assert cached.status_code == 200
@@ -76,7 +77,7 @@ def test_probe_routes_reuse_cache_until_explicit_refresh(client, monkeypatch, re
     assert [call.args for call in detect.call_args_list] == [("claude_code",), ("codex",)]
     assert client.get("/api/code_agent/probe").json() == expected
     assert detect.call_count == 2
-    assert probe.load_probe_cache() == fresh_detection
+    assert probe.load_probe_cache(CodeAgentSettings()) == fresh_detection
 
 
 def test_settings_require_revision_and_concurrent_edits_have_one_winner(client: TestClient) -> None:
@@ -441,7 +442,7 @@ def test_disabled_settings_discovery_does_not_execute_cli(client, monkeypatch):
     response = client.get("/api/code_agent/probe")
     assert response.status_code == 200
     assert response.json()["results"]["codex"]["installed"]
-    assert probe.load_probe_cache() is None
+    assert probe.load_probe_cache(CodeAgentSettings()) is None
 
 
 def test_project_cannot_write_through_a_settings_symlink(client, tmp_path):
@@ -456,3 +457,30 @@ def test_project_cannot_write_through_a_settings_symlink(client, tmp_path):
     })
     assert response.status_code == 422
     assert client.get("/api/code_agent/settings").json() == baseline
+
+
+def test_probe_honors_saved_paths_and_never_substitutes_a_path_hit(client, isolated_magi_home, monkeypatch):
+    import json
+    import sys
+
+    from magi.tools.code_agent import probe
+
+    binary = Path(sys.executable).resolve()
+    monkeypatch.setattr(probe, "_which_with_fallback", lambda name: binary)
+    settings = isolated_magi_home / "code_agent.toml"
+    probe.save_probe_cache({
+        name: probe.ProbeResult(
+            name=name, installed=True, binary_path="/cached", version="cached",
+            detected_at=int(probe.time.time() * 1000), error=None,
+        ) for name in ("claude_code", "codex")
+    }, CodeAgentSettings())
+    settings.write_text(f"[codex]\nbinary_path = {json.dumps(str(isolated_magi_home / 'gone'))}\n")
+    response = client.get("/api/code_agent/probe")
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert results["claude_code"]["binary_path"] == str(binary)
+    assert not results["codex"]["installed"] and results["codex"]["binary_path"] is None
+    settings.write_text(f"[codex]\nbinary_path = {json.dumps(str(binary))}\n")
+    entry = client.get("/api/code_agent/probe").json()["results"]["codex"]
+    assert entry["installed"] and entry["binary_path"] == str(binary)
+    assert entry["version"] is None

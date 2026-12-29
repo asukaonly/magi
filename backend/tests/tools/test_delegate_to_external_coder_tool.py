@@ -16,10 +16,9 @@ from magi.plugins.providers import PluginProviderRegistry
 from magi.tools.builtin import delegate_to_external_coder_tool as module
 from magi.tools.builtin.delegate_to_external_coder_tool import (
     DelegateToExternalCoderTool,
-    _binary_paths_from_settings,
     _resolve_adapter,
 )
-from magi.tools.code_agent.contracts import ProbeResult
+from magi.tools.code_agent.probe import binary_paths_from_settings
 from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.schema import ToolExecutionContext
 from magi.tools.registry import ToolRegistry
@@ -308,7 +307,7 @@ async def test_live_provider_passes_real_validation_and_execution_then_revocatio
     assert await tool.validate_parameters(parameters) == (True, None)
     assert (await tool.validate_parameters({**parameters, "timeout_s": 1}))[0] is False
     assert (await tool.validate_parameters({**parameters, "adapter": 123}))[0] is False
-    monkeypatch.setattr(module, "_binary_paths_from_settings", lambda settings: {})
+    monkeypatch.setattr(module, "binary_paths_from_settings", lambda settings: {})
     monkeypatch.setattr(
         module, "load_settings", lambda workspace_root: CodeAgentSettings(enabled=True)
     )
@@ -353,40 +352,18 @@ def test_auto_default_adapter_picks_first_available_binary() -> None:
     assert resolved == "codex"
 
 
-def test_configured_binary_path_overrides_detected_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        module,
-        "probe_all",
-        lambda force=False: {
-            "claude_code": ProbeResult(
-                name="claude_code",
-                installed=True,
-                binary_path="/detected/claude",
-                version="1.0.0",
-                detected_at=1,
-                error=None,
-                extras={},
-            ),
-            "codex": ProbeResult(
-                name="codex",
-                installed=True,
-                binary_path="/detected/codex",
-                version="1.0.0",
-                detected_at=1,
-                error=None,
-                extras={},
-            ),
-        },
-    )
+def test_delegation_resolves_configured_path_without_launching_binary(tmp_path, monkeypatch):
+    import sys
 
-    paths = _binary_paths_from_settings(
-        CodeAgentSettings(claude_code={"binary_path": "/custom/claude"})
-    )
-
-    assert paths["claude_code"] == "/custom/claude"
-    assert paths["codex"] == "/detected/codex"
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("Unexpected version probe"))
+    monkeypatch.setattr("magi.tools.code_agent.probe._which_with_fallback", lambda name: tmp_path / name)
+    binary = Path(sys.executable)
+    settings = CodeAgentSettings(claude_code={"binary_path": str(binary)})
+    paths = binary_paths_from_settings(settings)
+    assert paths["claude_code"] == str(binary.resolve())
+    assert paths["codex"] == str(tmp_path / "codex")
+    missing = CodeAgentSettings(claude_code={"binary_path": str(tmp_path / "missing")})
+    assert binary_paths_from_settings(missing)["claude_code"] is None
 
 
 @pytest.mark.asyncio
@@ -457,7 +434,7 @@ async def test_public_saved_settings_reach_each_actual_process_boundary(tmp_path
         attempts.append((req, argv))
         raise RuntimeError("Stopped at spawn")
 
-    monkeypatch.setattr(module, "_binary_paths_from_settings", lambda _: {"codex": "codex", "claude_code": "claude"})
+    monkeypatch.setattr(module, "binary_paths_from_settings", lambda _: {"codex": "codex", "claude_code": "claude"})
     for cls in (ClaudeCodeAdapter, CodexAdapter):
         monkeypatch.setattr(cls, "_spawn_process", capture)
     for adapter, params, model in (

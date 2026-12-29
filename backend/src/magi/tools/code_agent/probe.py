@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Optional
 
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
-from .contracts import AdapterName, ProbeResult
+from .contracts import AdapterName, LocalAdapterName, ProbeResult
+from .settings import CodeAgentSettings
 from ._user_paths import code_agent_probe_cache_path
 from .runtime_env import build_exec_env
 from magi_plugin_sdk.fs import atomic_write_text
@@ -31,7 +32,7 @@ PROBE_TIMEOUT_S = 5
 PROBE_CACHE_TTL_S = 24 * 60 * 60
 
 
-_BINARY_NAME: dict[AdapterName, str] = {
+_BINARY_NAME: dict[LocalAdapterName, str] = {
     "claude_code": "claude",
     "codex": "codex",
 }
@@ -68,13 +69,13 @@ def _which_with_fallback(name: str) -> Optional[Path]:
     for d in _fallback_dirs():
         for suf in suffixes:
             cand = d / (name + suf)
-            if cand.is_file():
+            if cand.is_file() and os.access(cand, os.X_OK):
                 return cand.resolve()
     return None
 
 
 def probe_one(
-    adapter: AdapterName,
+    adapter: LocalAdapterName,
     *,
     binary_path_override: Optional[str] = None,
     run_version: bool = True,
@@ -84,9 +85,9 @@ def probe_one(
     binary: Optional[Path] = None
     if binary_path_override:
         cand = Path(binary_path_override).expanduser()
-        if cand.is_file():
+        if cand.is_absolute() and cand.is_file() and os.access(cand, os.X_OK):
             binary = cand.resolve()
-    if binary is None:
+    else:
         binary = _which_with_fallback(binary_name)
     if binary is None:
         return ProbeResult(
@@ -95,7 +96,10 @@ def probe_one(
             binary_path=None,
             version=None,
             detected_at=detected_at,
-            error=f"{binary_name} not found on PATH or fallback locations",
+            error=(
+                f"The configured {binary_name} path is not an executable file"
+                if binary_path_override else f"{binary_name} not found on PATH or fallback locations"
+            ),
             extras={},
         )
 
@@ -145,55 +149,74 @@ def probe_one(
     )
 
 
-def save_probe_cache(results: dict[AdapterName, ProbeResult]) -> None:
-    payload = {name: r.model_dump() for name, r in results.items()}
+def _overrides(settings: CodeAgentSettings) -> dict[LocalAdapterName, str]:
+    return {
+        "claude_code": settings.claude_code.binary_path.strip(),
+        "codex": settings.codex.binary_path.strip(),
+    }
+
+
+def binary_paths_from_settings(settings: CodeAgentSettings) -> dict[AdapterName, str | None]:
+    """Resolve executables at dispatch without launching probes or trusting a cache."""
+    return {
+        name: probe_one(name, binary_path_override=path, run_version=False).binary_path
+        for name, path in _overrides(settings).items()
+    }
+
+
+def save_probe_cache(results: dict[LocalAdapterName, ProbeResult], settings: CodeAgentSettings) -> None:
+    payload = {
+        "paths": _overrides(settings),
+        "results": {name: result.model_dump() for name, result in results.items()},
+    }
     atomic_write_text(code_agent_probe_cache_path(), json.dumps(payload))
 
 
-def load_probe_cache() -> Optional[dict[AdapterName, ProbeResult]]:
-    path = code_agent_probe_cache_path()
-    if not path.is_file():
-        return None
+def load_probe_cache(settings: CodeAgentSettings) -> dict[LocalAdapterName, ProbeResult] | None:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        raw = json.loads(code_agent_probe_cache_path().read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("paths") != _overrides(settings):
+            return None
+        rows = raw.get("results")
+        if not isinstance(rows, dict):
+            return None
+        out = {}
+        for name in _BINARY_NAME:
+            row = ProbeResult.model_validate(rows.get(name))
+            if row.name != name:
+                return None
+            out[name] = row
+        return out
+    except (OSError, ValueError):
         return None
-    out: dict[AdapterName, ProbeResult] = {}
-    for name in ("claude_code", "codex"):
-        entry = raw.get(name)
-        if not isinstance(entry, dict):
-            return None
-        try:
-            out[name] = ProbeResult.model_validate(entry)
-        except Exception:
-            return None
-    return out
 
 
-def _cache_is_fresh(results: dict[AdapterName, ProbeResult]) -> bool:
+def _cache_is_fresh(results: dict[LocalAdapterName, ProbeResult]) -> bool:
     now_ms = int(time.time() * 1000)
     ttl_ms = PROBE_CACHE_TTL_S * 1000
-    return all(now_ms - r.detected_at <= ttl_ms for r in results.values())
+    return all(0 <= now_ms - r.detected_at <= ttl_ms for r in results.values())
 
 
-def probe_all(*, force: bool = False, run_version: bool = True) -> dict[AdapterName, ProbeResult]:
+def probe_all(settings: CodeAgentSettings, *, force: bool = False) -> dict[LocalAdapterName, ProbeResult]:
+    """Inspect saved user overrides, keeping passive discovery inert while disabled."""
     if not force:
-        cached = load_probe_cache()
+        cached = load_probe_cache(settings)
         if cached is not None and _cache_is_fresh(cached):
             return cached
-    if not run_version:
-        return {name: probe_one(name, run_version=False) for name in _BINARY_NAME}
-    out: dict[AdapterName, ProbeResult] = {
-        "claude_code": probe_one("claude_code"),
-        "codex": probe_one("codex"),
+    run_version = force or settings.enabled
+    out = {
+        name: probe_one(name, binary_path_override=path, run_version=run_version)
+        for name, path in _overrides(settings).items()
     }
-    save_probe_cache(out)
+    if run_version:
+        save_probe_cache(out, settings)
     return out
 
 
 __all__ = [
     "PROBE_TIMEOUT_S",
     "PROBE_CACHE_TTL_S",
+    "binary_paths_from_settings",
     "probe_one",
     "probe_all",
     "load_probe_cache",

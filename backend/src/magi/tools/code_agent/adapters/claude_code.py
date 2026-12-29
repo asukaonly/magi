@@ -19,13 +19,10 @@ from typing import Any, Optional
 from magi_plugin_sdk.subprocess import ManagedSubprocess
 
 from ..contracts import (
-    AdapterName,
     CostInfo,
     DelegateRequest,
-    ProbeResult,
     RunEvent,
 )
-from ..probe import probe_one
 from ..runtime_env import build_exec_env
 from ..context_bundle import ContextBundle
 from .base import (
@@ -56,12 +53,6 @@ class _ClaudeRunState:
 
 
 class ClaudeCodeAdapter:
-    name: AdapterName = "claude_code"
-    display_name: str = "Claude Code"
-
-    @classmethod
-    async def detect(cls) -> ProbeResult:
-        return probe_one(cls.name)
 
     async def run(
         self,

@@ -15,7 +15,7 @@ from ..code_agent.contracts import (
     AdapterName,
     DelegateRequest,
 )
-from ..code_agent.probe import probe_all
+from ..code_agent.probe import binary_paths_from_settings
 from ..code_agent.service import CodeAgentService
 from ..code_agent.settings import CodeAgentSettings, load_settings
 from ..schema import (
@@ -38,17 +38,6 @@ class _DelegateInput:
     adapter_param: str
     session_id: str
     workspace: str
-
-
-def _binary_paths_from_settings(
-    settings: CodeAgentSettings,
-) -> dict[AdapterName, str | None]:
-    probes = probe_all(force=False)
-    return {
-        "claude_code": settings.claude_code.binary_path.strip()
-        or probes["claude_code"].binary_path,
-        "codex": settings.codex.binary_path.strip() or probes["codex"].binary_path,
-    }
 
 
 def _resolve_adapter(
@@ -285,7 +274,7 @@ class DelegateToExternalCoderTool(Tool):
                 "External code tools are disabled in settings"
             )
 
-        binary_paths = _binary_paths_from_settings(settings)
+        binary_paths = await asyncio.to_thread(binary_paths_from_settings, settings)
         resolved_adapter = _resolve_adapter(
             delegate_input.adapter_param,
             settings,

@@ -10,10 +10,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol, TypeVar, runtime_checkable
 
 from ..contracts import (
-    AdapterName,
     CostInfo,
     DelegateRequest,
-    ProbeResult,
     RunEvent,
 )
 
@@ -168,12 +166,6 @@ OnEvent = Callable[[RunEvent], Awaitable[None]]
 @runtime_checkable
 class CodeAgentAdapter(Protocol):
     """Run an external coding CLI for one ``DelegateRequest``."""
-
-    name: AdapterName
-    display_name: str
-
-    @classmethod
-    async def detect(cls) -> ProbeResult: ...
 
     async def run(
         self,

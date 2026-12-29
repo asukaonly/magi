@@ -19,7 +19,6 @@ from magi.tools.code_agent.settings import load_settings
 from magi.tools.code_agent.contracts import (
     AdapterName,
     DelegateRequest,
-    ProbeResult,
     RunEvent,
 )
 from magi.tools.code_agent.service import CodeAgentService
@@ -46,10 +45,6 @@ class _FakeAdapter:
         self.display_name = f"Fake {name}"
         self._edit = edit
         self._outcome_kwargs = outcome_kwargs or {}
-
-    @classmethod
-    async def detect(cls) -> ProbeResult:
-        raise NotImplementedError
 
     async def run(
         self,
@@ -561,10 +556,6 @@ async def test_service_cancel_signals_active_delegation(
         name = "claude_code"
         display_name = "Slow"
 
-        @classmethod
-        async def detect(cls):
-            raise NotImplementedError
-
         async def run(
             self,
             req,
@@ -620,10 +611,6 @@ async def test_service_bridges_runtime_cancellation_and_broadcasts_cancelled(
     class _WaitingAdapter:
         name = "claude_code"
         display_name = "Waiting"
-
-        @classmethod
-        async def detect(cls):
-            raise NotImplementedError
 
         async def run(
             self,
@@ -716,7 +703,6 @@ async def test_revocation_during_admission_stops_before_worktree(isolated_magi_h
     result = await service.delegate(_request(_make_repo(tmp_path / "repo")), artifact_registry=Registry())
     assert not result.success and "disabled" in result.error
     service._create_worktree_or_failure.assert_not_called()
-
 
 
 @pytest.mark.asyncio

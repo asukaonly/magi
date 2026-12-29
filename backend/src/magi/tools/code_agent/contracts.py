@@ -34,8 +34,11 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+LocalAdapterName = Literal["claude_code", "codex"]
+
+
 class ProbeResult(_Frozen):
-    name: Literal["claude_code", "codex"]
+    name: LocalAdapterName
     installed: bool
     binary_path: Optional[str]
     version: Optional[str]
@@ -160,6 +163,7 @@ class DelegateResult(_Frozen):
 
 __all__ = [
     "AdapterName",
+    "LocalAdapterName",
     "RunEventKind",
     "ProbeResult",
     "DelegateConstraints",

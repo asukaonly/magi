@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.code_agent.contracts import ProbeResult
 from magi.tools.code_agent.probe import (
     load_probe_cache,
@@ -133,7 +134,7 @@ def test_probe_one_supports_env_node_launcher_with_ancestor_runtime_bin(
 
 
 def test_probe_cache_round_trip(isolated_magi_home: Path) -> None:
-    assert load_probe_cache() is None
+    assert load_probe_cache(CodeAgentSettings()) is None
     payload = {
         "claude_code": ProbeResult(
             name="claude_code",
@@ -154,8 +155,8 @@ def test_probe_cache_round_trip(isolated_magi_home: Path) -> None:
             extras={},
         ),
     }
-    save_probe_cache(payload)
-    loaded = load_probe_cache()
+    save_probe_cache(payload, CodeAgentSettings())
+    loaded = load_probe_cache(CodeAgentSettings())
     assert loaded == payload
 
 
@@ -174,9 +175,9 @@ def test_probe_all_uses_cache_when_fresh(
             name="codex", installed=True, binary_path="/cached/codex",
             version="cached", detected_at=fresh_at, error=None, extras={},
         ),
-    })
+    }, CodeAgentSettings())
     monkeypatch.setenv("PATH", "/nope")
-    out = probe_all(force=False)
+    out = probe_all(CodeAgentSettings(), force=False)
     assert out["claude_code"].binary_path == "/cached/claude"
     assert out["codex"].version == "cached"
 
@@ -207,13 +208,13 @@ def test_probe_all_force_bypasses_cache(
                 error=None,
                 extras={},
             ),
-        }
+        }, CodeAgentSettings(),
     )
     monkeypatch.setenv("PATH", "/nope")
-    out = probe_all(force=True)
+    out = probe_all(CodeAgentSettings(), force=True)
     assert set(out) == {"claude_code", "codex"}
     assert all(isinstance(value, ProbeResult) for value in out.values())
     assert not out["claude_code"].installed
     assert not out["codex"].installed
 
-    assert load_probe_cache() == out
+    assert load_probe_cache(CodeAgentSettings()) == out
