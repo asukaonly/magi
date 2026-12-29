@@ -256,7 +256,7 @@ owned resources before plugin shutdown; a cleanup failure blocks replacement.
 External process connections release resources through their worker lifetime,
 without requiring an RPC to an already exited worker.
 
-The public SDK is version `0.2.11`, with plugin protocol `2`. Disk manifests
+The public SDK is version `0.2.12`, with plugin protocol `2`. Disk manifests
 declare `protocol_version = 2`, `min_sdk_version`, and an execution mode
 (`restricted_process` or `trusted_process`). A package is distinct from its
 host-issued connection instances. The SDK wire contracts in
@@ -269,6 +269,9 @@ conversion is part of the redesign.
 Both manager and worker apply the same numeric minimum-SDK validator. A
 protocol-2 package is admitted when the runtime SDK meets `min_sdk_version`;
 host and worker still require exact SDK agreement with each other at handshake.
+The host dependency floor covers the scoped channel and effect contracts,
+authoritative source metadata, strict hook decisions and chat storage ports.
+Use the shared chat workflows from version `0.1.2` with this SDK.
 The handshake version field is not restricted to one patch release. This does
 not admit protocol 1. Default Source identities hash canonical named JSON keys,
 preserving value types and field boundaries; missing or empty identity keys

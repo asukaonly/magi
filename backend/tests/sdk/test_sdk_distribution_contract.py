@@ -20,7 +20,8 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SDK_DISTRIBUTION_NAME = "magi-plugin-sdk"
-SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.11")
+SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.12")
+CHAT_WORKFLOWS_VERSION = Version("0.1.2")
 
 
 def _project_metadata(project_dir: str) -> dict[str, object]:
@@ -56,17 +57,8 @@ def test_backend_requires_the_current_plugin_sdk_contract() -> None:
     assert requirement.marker is None
     assert not requirement.extras
     assert requirement.specifier.contains(SDK_PLUGIN_CONTRACT_VERSION)
-    assert not requirement.specifier.contains(Version("0.2.0"))
-    assert not requirement.specifier.contains(Version("0.2.1"))
-    assert not requirement.specifier.contains(Version("0.2.2"))
-    assert not requirement.specifier.contains(Version("0.2.3"))
-    assert not requirement.specifier.contains(Version("0.2.4"))
-    assert not requirement.specifier.contains(Version("0.2.5"))
-    assert not requirement.specifier.contains(Version("0.2.6"))
-    assert not requirement.specifier.contains(Version("0.2.7"))
-    assert not requirement.specifier.contains(Version("0.2.8"))
-    assert not requirement.specifier.contains(Version("0.2.9"))
-    assert not requirement.specifier.contains(Version("0.2.10"))
+    for patch in range(SDK_PLUGIN_CONTRACT_VERSION.micro):
+        assert not requirement.specifier.contains(Version(f"0.2.{patch}"))
     assert not requirement.specifier.contains(Version("0.3.0"))
     assert requirement.specifier.contains(sdk_version)
     audit_requirement = (REPO_ROOT / "scripts/security-audit-requirements.txt").read_text().strip()
@@ -87,9 +79,10 @@ def test_relational_chat_workflows_are_a_separate_provider_dependency() -> None:
     assert library["name"] == "magi-chat-storage"
     assert "magi-chat-storage" not in requirements("sdk")
     assert SDK_PLUGIN_CONTRACT_VERSION in requirements("chat-storage")[SDK_DISTRIBUTION_NAME].specifier
-    assert Version("0.2.10") not in requirements("chat-storage")[SDK_DISTRIBUTION_NAME].specifier
+    assert Version("0.2.11") not in requirements("chat-storage")[SDK_DISTRIBUTION_NAME].specifier
+    assert Version(str(library["version"])) == CHAT_WORKFLOWS_VERSION
     assert Version(str(library["version"])) in requirements("backend")["magi-chat-storage"].specifier
-    assert Version("0.1.0") not in requirements("backend")["magi-chat-storage"].specifier
+    assert Version("0.1.1") not in requirements("backend")["magi-chat-storage"].specifier
     with pytest.raises(ValueError, match="Invalid library import namespace"):
         LibraryPackageFinder([REPO_ROOT / "chat-storage/src/magi_chat_storage"])
     with pytest.raises(ModuleNotFoundError):

@@ -1,10 +1,17 @@
 # magi-plugin-sdk
 
-Magi's standalone Python SDK, version **0.2.11**, protocol **2**. External plugins
+Magi's standalone Python SDK, version **0.2.12**, protocol **2**. External plugins
 use `magi_plugin_sdk` for host and worker contracts. Relational storage providers
 can also import `magi_chat_storage`, which ships shared chat persistence workflows
 as a separate distribution. Both packages run without the Magi backend.
 The SDK requires Python 3.10+ and Pydantic 2.5+.
+
+This revision requires a matching host and worker. Channel plugins implement
+`deliver` with `OutboundContent` and return a receipt for the actual target,
+session and delivery. Tool authors declare effects in `ToolSchema`. Source
+ingestion uses `prepare_ingestion_metadata`. Plugins using these contracts
+must declare `min_sdk_version = "0.2.12"`. Relational chat providers use
+`magi-chat-storage` version 0.1.2 with this SDK.
 
 ## Package and connection
 

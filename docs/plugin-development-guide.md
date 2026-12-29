@@ -41,7 +41,7 @@ This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 Import host and worker contracts from `magi_plugin_sdk`. Relational storage
 providers can also import the separately packaged `magi_chat_storage` workflows.
 Both libraries run without the host backend. The current contract is SDK
-`0.2.11`, protocol `2`. The Source naming and host-service
+`0.2.12`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -1566,8 +1566,9 @@ handler runs. Operations without this policy keep their existing behavior.
 
 The bundled worker includes the independent `magi-chat-storage` package for
 relational providers. Its SQL and transaction logic is shared by SQLite and MySQL.
-Version `0.1.1` of the shared workflows requires SDK `0.2.11` for the
-`search_messages` and `asearch_messages` read operations. Storage providers
+Version `0.1.2` of the shared workflows requires SDK `0.2.12`. The ports
+include message search, session-scoped attachment paging, idempotent
+command transcript writes and atomic outcome commits. Storage providers
 declare `contribution_types = ["storage"]`. A package
 returns `(StorageProviderSpec, provider)` pairs from `get_storage_providers()`.
 Each provider declares supported domains, a credential-free stable target identity
