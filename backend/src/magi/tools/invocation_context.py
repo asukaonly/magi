@@ -75,6 +75,8 @@ def capability_context(
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
     from .builtin.task_query_tool import TaskQueryTool
+    from .builtin.memory_query_tool import MemoryQueryTool
+    from .memory_context import memory_service
     from .builtin.trace_query_tool import TraceQueryTool
     from .query_context import task_service, trace_service
     from .shell_context import shell_context
@@ -94,6 +96,8 @@ def capability_context(
             return
         if type(tool) is TaskQueryTool:
             services = task_service(scope, host, parameters)
+        elif type(tool) is MemoryQueryTool:
+            services = memory_service(scope, host, parameters)
         elif type(tool) is TraceQueryTool:
             services = trace_service(scope, host, parameters)
         elif type(tool) is AskUserQuestionTool:

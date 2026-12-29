@@ -20,6 +20,7 @@ import aiosqlite
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
 from _shared.personal_retrieval import personal_port
 
@@ -103,7 +104,7 @@ async def test_e2e_entity_card_entity_id_resolved_via_real_catalog(tmp_path):
     )
     fake_mq = _make_fake_mq_with_real_db(fake_payload, db_path)
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         parameters={"query": "who am I interested in"},
         context=_make_context(
             fake_mq,
@@ -168,7 +169,7 @@ async def test_e2e_unresolved_entity_card_is_dropped_not_leaked(tmp_path):
     )
     fake_mq = _make_fake_mq_with_real_db(fake_payload, db_path)
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         parameters={"query": "test"},
         context=_make_context(
             fake_mq,

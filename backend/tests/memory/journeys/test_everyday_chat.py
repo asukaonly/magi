@@ -17,6 +17,7 @@ from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_memory_store
 from _shared.personal_retrieval import personal_port
 from _shared.user_projections import build_user_projection_repositories
+from _shared.capability_tools import invoke_tool
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
     ChatRuntimeContext,
@@ -100,16 +101,16 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
     service = HybridRetrievalService(memory)
     calls = []
 
-    class ObservedMemoryQuery(MemoryQueryTool):
-        async def execute(self, parameters, context):
-            result = await super().execute(parameters, context)
+    class ObservedRegistry(ToolRegistry):
+        async def execute(self, tool_name: str, parameters, context):
+            result = await super().execute(tool_name, parameters, context)
             calls.append({"args": parameters, "ok": result.success})
             return result
 
     config = PersonalityConfig.from_dict(json.loads(await asyncio.to_thread(PERSONA_PATH.read_text, encoding="utf-8")))
     persona = _PromptPersonaMemory(persona_id="xiaoman", persona_name=config.name, config=config)
-    registry = ToolRegistry()
-    registry.register(ObservedMemoryQuery)
+    registry = ObservedRegistry()
+    registry.register(MemoryQueryTool)
     with patch("magi.chat.task_agent.runtime_execution_builder.tool_registry", registry):
         agent = ChatTaskAgent(
             agent_id=USER,
@@ -152,7 +153,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         env_vars={"user_id": USER, "session_id": session},
         capabilities=capabilities,
     )
-    result = await MemoryQueryTool().execute({"query": question, "limit": 5}, tool_context)
+    result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": 5}, tool_context)
     assert result.success, result.error
     recall = result.data["recall"]
     findings = recall["findings"]
@@ -173,7 +174,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
     }
     if session == "diet-new-session":
         assert not recall["insufficient_evidence"] and "不吃香菜" in findings[0]["statement"]
-        retry = await MemoryQueryTool().execute({"query": "明确记忆", "limit": 5}, tool_context)
+        retry = await invoke_tool(MemoryQueryTool(), {"query": "明确记忆", "limit": 5}, tool_context)
         assert retry.success, retry.error
         row["saved_lookup_found_original"] = any(
             f["memory_ref"] in expected and expected[f["memory_ref"]] in f["statement"]

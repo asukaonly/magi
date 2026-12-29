@@ -104,9 +104,6 @@ class ToolRegistry(
         temp_instance = tool_instance if tool_instance is not None else tool_class()
         schema = temp_instance.get_schema()
 
-        if not schema:
-            raise ValueError(f"Tool {tool_class.__name__} must define a schema")
-
         if registered_name is not None:
             schema = schema.model_copy(update={"name": registered_name})
             temp_instance.schema = schema

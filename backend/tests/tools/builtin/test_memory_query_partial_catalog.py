@@ -14,6 +14,7 @@ import aiosqlite
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
 from _shared.personal_retrieval import personal_port
 
@@ -86,7 +87,7 @@ async def test_empty_catalog_still_renders_findings_via_slug_fallback(tmp_path):
     )
     fake_mq = _make_fake_mq_with_db(fake_payload, db_path)
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         parameters={"query": "what do I like"},
         context=_make_context(
             fake_mq,
@@ -131,7 +132,7 @@ async def test_empty_catalog_hash_object_renders_unnamed(tmp_path):
     )
     fake_mq = _make_fake_mq_with_db(fake_payload, db_path)
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         parameters={"query": "what am I interested in"},
         context=_make_context(
             fake_mq,

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.memory.archives.progress import ArchiveCursorExpired, ArchiveScan
 from magi.memory.archives.reader import ArchiveReader
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
@@ -91,7 +92,7 @@ async def test_chat_tool_continues_beyond_first_archive_window_with_model_visibl
     )
     tool = MemoryQueryTool()
     params = {"query": "ferry boarding", "query_mode": "exact_fact"}
-    first = await tool.execute(params, context)
+    first = await invoke_tool(tool, params, context)
     assert first.success
     recall = first.data["recall"]
     token = recall["pagination"]["next_archive_cursor"]
@@ -99,13 +100,13 @@ async def test_chat_tool_continues_beyond_first_archive_window_with_model_visibl
     assert "next_cursor" not in recall["coverage"]["archive_coverage"]
     model_text = compact_historical_recall(recall, max_items=5, max_text_chars=500, max_encoded_chars=4096)
     assert token in model_text and "next_archive_cursor" in model_text
-    second = await tool.execute({**params, "archive_cursor": token}, context)
+    second = await invoke_tool(tool, {**params, "archive_cursor": token}, context)
     assert second.success
     resumed = second.data["recall"]
     assert "next_archive_cursor" not in resumed["pagination"]
     assert resumed["coverage"]["archive_coverage"]["status"] == "complete"
     assert any(item.get("memory_ref") == "archive-8" for item in resumed["findings"])
-    stale = await tool.execute({**params, "query": "other", "archive_cursor": token}, context)
+    stale = await invoke_tool(tool, {**params, "query": "other", "archive_cursor": token}, context)
     assert stale.data["recall"]["coverage"]["archive_coverage"]["status"] == "stale"
 
 

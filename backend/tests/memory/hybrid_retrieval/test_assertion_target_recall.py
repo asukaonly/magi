@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.core.sqlite import sqlite_connection_async
 from magi.events.events import EventLevel, EventTypes
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
@@ -112,11 +113,11 @@ async def test_literal_target_survives_real_memory_query_tool_contract(tmp_path)
             async def get_canonical_names(_ids):
                 return {"user:u1": "用户"}
         context = ToolExecutionContext(agent_id="probe", capabilities=ToolCapabilities(memory_query=Port(), personal_retrieval=personal_port(Port())), env_vars={"user_id": "u1"})
-        result = await MemoryQueryTool().execute({"query": "安静的地方", "query_mode": "exact_fact"}, context)
+        result = await invoke_tool(MemoryQueryTool(), {"query": "安静的地方", "query_mode": "exact_fact"}, context)
         assert result.success
         assert result.data["recall"]["status"] == "found", result.data
         assert "安静的地方" in compact_historical_recall(result.data["recall"], max_items=10, max_text_chars=1000)
-        missing = await MemoryQueryTool().execute({"query": "我喜欢什么音乐", "query_mode": "exact_fact"}, context)
+        missing = await invoke_tool(MemoryQueryTool(), {"query": "我喜欢什么音乐", "query_mode": "exact_fact"}, context)
         assert missing.data["recall"]["status"] == "not_found", missing.data
     finally:
         await store.shutdown()

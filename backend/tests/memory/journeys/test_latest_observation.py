@@ -14,6 +14,7 @@ import pytest_asyncio
 
 from _shared.memory_stores import build_memory_store
 from _shared.personal_retrieval import personal_port
+from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.events.events import Event, EventLevel
 from magi.memory.event_contracts import normalize_runtime_event
@@ -136,7 +137,7 @@ async def query_memory(tmp_path, question, observations, bridge, *, source="fiel
                 memory_query=port, personal_retrieval=personal_port(port)
             ),
         )
-        result = await MemoryQueryTool().execute({"query": question, "limit": 2}, context)
+        result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": 2}, context)
         assert result.success, result.error
         return result.data
     finally:

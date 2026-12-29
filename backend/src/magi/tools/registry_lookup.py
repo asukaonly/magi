@@ -132,7 +132,9 @@ class ToolRegistryLookupMixin:
         if not tool or not self._is_tool_enabled(canonical_name):
             return None
 
-        info = tool.get_info()
+        from .catalog_context import describe_tool
+
+        info = describe_tool(tool)
         info["stats"] = self._stats[canonical_name].get_stats()
 
         return info

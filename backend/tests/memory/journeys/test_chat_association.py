@@ -14,6 +14,7 @@ import aiosqlite
 import pytest
 
 from _shared.memory_stores import build_memory_store
+from _shared.capability_tools import invoke_tool
 from magi.chat.projector import ChatProjector
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.previous_exchange import owns_exchange, verified_original
@@ -573,7 +574,7 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
                 use = UseContext.capture(owner_id=user_id, sender_ref=user_id, persona_id="q", purpose="chat",
                                          visibility_scope=OWNER_PRIVATE, explicit_lookup=explicit)
                 with bind_use(use):
-                    result = await MemoryQueryTool().execute({"query": "我小时候在店里坐什么？"}, ctx)
+                    result = await invoke_tool(MemoryQueryTool(), {"query": "我小时候在店里坐什么？"}, ctx)
                     assert result.success, result.error
                     assert ("矮凳" in str(result.data["recall"]["findings"])) == explicit, result.data
         before = await prompt(question, "q")

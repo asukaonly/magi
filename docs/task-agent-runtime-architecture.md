@@ -3187,7 +3187,11 @@ turns guide retrieval routing. Answer evidence comes from governed records.
 Only the private host context carries these anchors. The tool schema rejects
 undeclared selectors including caller-supplied conversation turns and identities.
 Hooks, permissions and traces receive the requested arguments without an
-injected copy of the prior conversation.
+injected copy of the prior conversation. The registered capability can only
+execute one pre-bound lookup. The host pins the owner, validated selectors,
+source restrictions, policy and context before dispatch. Discovery renders
+summary categories from the live plugin projection without mutating or
+caching a deployment-specific schema on the registered instance.
 
 
 Operations can declare `max_request_age_seconds` independently of their execution

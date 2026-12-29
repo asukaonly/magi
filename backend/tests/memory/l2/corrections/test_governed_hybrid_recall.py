@@ -11,6 +11,7 @@ import pytest
 from _shared.personal_retrieval import personal_port
 
 from _shared.context_scope import context_scope
+from _shared.capability_tools import invoke_tool
 from magi.memory.l2.retrieval import relationship_history
 from magi.memory.l2.retrieval.common import bounded_scoped_candidate_limit
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
@@ -1401,11 +1402,11 @@ async def test_memory_callers_resolve_trusted_workspace_through_real_hybrid_reca
         }
     )
 
-    hidden = await tool.execute(
+    hidden = await invoke_tool(tool,
         {"query": "Shanghai", "query_mode": "exact_fact"},
         hidden_context,
     )
-    visible = await tool.execute(
+    visible = await invoke_tool(tool,
         {
             "query": "Shanghai",
             "query_mode": "exact_fact",

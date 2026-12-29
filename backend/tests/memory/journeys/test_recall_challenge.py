@@ -18,6 +18,7 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_memory_store
+from _shared.capability_tools import invoke_tool
 from magi.awareness.source_store import SourceStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.config.local_embedding_registry import get_local_embedding_registry
@@ -177,7 +178,7 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                     owner_id="local_user", sender_ref="local_user", persona_id=None, purpose="chat",
                     visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
                 )):
-                    result = await MemoryQueryTool().execute({"query": question, "limit": _LIMIT}, context)
+                    result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": _LIMIT}, context)
                 elapsed = (time.perf_counter() - start) * 1000
                 assert result.success, (qid, result.error)
                 recall = result.data["recall"]

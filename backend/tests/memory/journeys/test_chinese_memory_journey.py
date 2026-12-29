@@ -26,6 +26,7 @@ from _shared.personal_retrieval import personal_port
 from fastapi import FastAPI
 
 from _shared.memory_schema import apply_memory_shared_schema
+from _shared.capability_tools import invoke_tool
 from magi.config.models import ThinkingDepth
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers.memory.router import memory_router
@@ -204,7 +205,7 @@ async def recalled(memory, query, *, adapter):
         ) if scripted else RetrievalConfig()),
     )
     tool = MemoryQueryTool()
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         {"query": query, **({"query_mode": "episode_recall"} if scripted else {})},
         ToolExecutionContext(
             agent_id="journey",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.utils.model_context_messages import (
     build_launch_context_message,
@@ -98,7 +99,6 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", ["conversation_context", "recall_dialogue", "user_id", "session_id", "domains"])
 async def test_memory_query_rejects_undeclared_selectors(field):
-    from _shared.capability_tools import invoke_tool
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
     mq = _make_fake_mq()
@@ -292,7 +292,7 @@ async def test_memory_query_executes_without_query_mode():
             l2_assertions=[], l3_reflections=[], l4_procedures=[], trace={},
         )
     )
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         parameters={"query": "who is asuka"},  # NO query_mode
         context=_make_context(
             fake_mq2,

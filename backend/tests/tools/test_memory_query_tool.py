@@ -3,6 +3,7 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
 from _shared.personal_retrieval import personal_port
 
@@ -47,12 +48,19 @@ def _make_context(fake_mq=None, **kwargs):
 class TestMemoryQueryTool:
     """Tests for MemoryQueryTool."""
 
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("params", [{"page_offset": 20}, {"archive_cursor": "a" * 32},
                                         {"read_event_id": "returned-event", "read_offset": 6000}])
-    def test_continuation_parameters_reach_the_scoped_request(self, params):
+    async def test_continuation_parameters_reach_the_scoped_request(self, params):
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+        from magi.memory.hybrid_retrieval.models import RetrievalPayload
+
         mq = _make_fake_mq()
-        request = MemoryQueryTool()._build_memory_query_request(mq, {"query": "original question", **params}, _make_context(mq, env_vars={"user_id": "owner"}))
+        mq._fake_service.query = AsyncMock(return_value=RetrievalPayload())
+        context = _make_context(mq, env_vars={"user_id": "owner"})
+        result = await invoke_tool(MemoryQueryTool(), {"query": "original question", **params}, context)
+        assert result.success, result.error
+        request = mq.query.await_args.args[0]
         assert request.user_id == "owner"
         for key, value in params.items():
             assert getattr(request, key) == value
@@ -105,32 +113,28 @@ class TestMemoryQueryTool:
             "strategy",
         }
 
-    @pytest.mark.parametrize("categories", [None, [], ["browser_activity", "browser_activity"]])
-    def test_schema_advertises_only_registered_summary_categories(self, monkeypatch, categories):
+    def test_summary_categories_follow_plugin_lifecycle_without_mutating_registration(self, monkeypatch):
         from types import SimpleNamespace
-        from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        service = (
-            None
-            if categories is None
-            else SimpleNamespace(
-                iter_merged_summary_profiles=lambda: [
-                    SimpleNamespace(summary_category=c) for c in categories
-                ]
-            )
-        )
-        monkeypatch.setattr("magi.tools.builtin.memory_query_tool.resolve_plugin_projection_service", lambda: service)
         from magi.agent.execution.function_calling import FunctionCallingOrchestrator
+        from magi.tools.builtin.memory_query_tool import MemoryQueryTool
         from magi.tools.registry import ToolRegistry
+
+        profiles = []
+        service = SimpleNamespace(iter_merged_summary_profiles=lambda: profiles)
+        monkeypatch.setattr("magi.tools.catalog_context.resolve_plugin_projection_service", lambda: service)
         registry = ToolRegistry()
         registry.register(MemoryQueryTool)
-        schema = FunctionCallingOrchestrator(tool_registry=registry)._build_tools_parameter(["memory_query"])[0]["function"]["parameters"]
-        description = schema["properties"]["summary_categories"]["description"]
-        assert description.count("browser_activity") == (1 if categories else 0)
-        assert "media_listening" not in description
-        assert "coding_activity" not in description
-        if not categories:
-            assert "Omit this field" in description
+        registration = registry.get_tool("memory_query").get_schema()
+        runtime = FunctionCallingOrchestrator(tool_registry=registry)
+        for categories in ([], ["browser_activity", "browser_activity"], ["media_listening"], []):
+            profiles[:] = [SimpleNamespace(summary_category=name) for name in categories]
+            item, = runtime._build_tools_parameter(["memory_query"])
+            description = item["function"]["parameters"]["properties"]["summary_categories"]["description"]
+            for name in ("browser_activity", "media_listening"):
+                assert description.count(name) == int(name in categories)
+            assert ("No category profiles" in description) == (not categories)
+            assert registry.get_tool("memory_query").get_schema() is registration
 
 
     @pytest.mark.asyncio
@@ -176,7 +180,7 @@ class TestMemoryQueryTool:
         tool = MemoryQueryTool()
         context = _make_context(fake_mq=fake_mq, task_id="test-task", env_vars={"user_id": "local_user"})
 
-        result = await tool.execute({"query": "test query", "query_mode": "exact_fact"}, context)
+        result = await invoke_tool(tool, {"query": "test query", "query_mode": "exact_fact"}, context)
 
         assert result.success is True
         assert result.data["recall"]["summary"] == "你讨厌潮湿天气。"
@@ -216,7 +220,7 @@ class TestMemoryQueryTool:
             env_vars={"user_id": "local_user", "session_id": "session-123"},
         )
 
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"query": "我喜欢什么天气", "query_mode": "exact_fact"}, context
         )
 
@@ -246,7 +250,7 @@ class TestMemoryQueryTool:
         fake_mq = _make_fake_mq(fake_service)
         tool = MemoryQueryTool()
 
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {
                 "query": "当时在 Magi 项目里我住在哪里",
                 "query_mode": "exact_fact",
@@ -284,7 +288,7 @@ class TestMemoryQueryTool:
         fake_service.query = AsyncMock(return_value=RetrievalPayload())
         fake_mq = _make_fake_mq(fake_service)
 
-        result = await MemoryQueryTool().execute(
+        result = await invoke_tool(MemoryQueryTool(),
             {"query": "what did we decide?"},
             _make_context(
                 fake_mq=fake_mq,
@@ -322,7 +326,7 @@ class TestMemoryQueryTool:
             env_vars={"user_id": "local_user", "session_id": "session-ignored"},
         )
 
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {
                 "query": "这一轮我刚刚说了什么",
                 "query_mode": "episode_recall",
@@ -345,6 +349,78 @@ class TestMemoryQueryTool:
         # context with no capabilities
         context = ToolExecutionContext(agent_id="test")
 
-        result = await tool.execute({"query": "test"}, context)
+        result = await invoke_tool(tool, {"query": "test"}, context)
         assert result.success is False
         assert "memory_query" in result.error
+
+
+@pytest.mark.asyncio
+async def test_lookup_is_single_use_and_cannot_change_authority_or_selectors(monkeypatch):
+    from types import SimpleNamespace
+
+    from magi_plugin_sdk.runtime import InvocationIdentity
+    from magi.core.recall_dialogue import ConversationTurn
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+
+    lookup = AsyncMock(return_value={"recall": {}})
+    host = ToolExecutionContext(
+        agent_id="chat",
+        invocation=InvocationIdentity(
+            principal_id="owner", session_id="active", trigger="model",
+            invocation_id="test", plugin_id="core-tools", connection_id="core",
+        ),
+        capabilities=ToolCapabilities(
+            memory_query=SimpleNamespace(build_query=SimpleNamespace),
+            personal_retrieval=SimpleNamespace(retrieve=lookup),
+        ),
+        env_vars={"user_id": "other", "current_user_text": "current question"},
+        recall_dialogue=(ConversationTurn("user", "private anchor", 1.0),),
+    )
+    assert "private anchor" not in host.model_dump_json() and "private anchor" not in repr(host)
+    observed = []
+    perform = MemoryQueryTool.perform
+
+    async def inspect(self, parameters, context):
+        observed.append(context)
+        parameters["source_scope"]["account"] = "other"
+        parameters["retrieval_policy"] = "verify_source"
+        return await perform(self, parameters, context)
+
+    monkeypatch.setattr(MemoryQueryTool, "perform", inspect)
+    result = await invoke_tool(
+        MemoryQueryTool(),
+        {"query": "question", "source_scope": {"account": "work"}, "retrieval_policy": "memory_only"},
+        host,
+    )
+    assert result.success
+    sdk_context, = observed
+    assert not sdk_context.env_vars and not hasattr(sdk_context, "recall_dialogue")
+    assert not hasattr(sdk_context, "capabilities")
+    request, = lookup.await_args.args
+    assert request.user_id == "owner" and request.session_id is None
+    assert request.exclude_user_text == "current question"
+    assert request.conversation_context == list(host.recall_dialogue)
+    assert lookup.await_args.kwargs == {
+        "context": host, "source_scope": {"account": "work"}, "retrieval_policy": "memory_only",
+    }
+    with pytest.raises(PermissionError):
+        await sdk_context.services.lookup()
+    lookup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [
+    {"summary_categories": [False]},
+    {"source_scope": {"session_id": "other"}},
+    {"source_scope": {"object_id": "one", "thread_id": "two"}},
+])
+async def test_memory_query_rejects_invalid_filters_before_host_access(params):
+    from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+
+    mq = _make_fake_mq()
+    result = await invoke_tool(
+        MemoryQueryTool(), {"query": "question", **params}, _make_context(mq, env_vars={"user_id": "u1"}),
+    )
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"
+    mq.build_query.assert_not_called()

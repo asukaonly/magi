@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 
-from ...plugins.provider import resolve_plugin_projection_service
-from ..schema import (
-    Tool,
-    ToolExecutionContext,
+from pydantic import ValidationError
+
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.source_query import SourceScope
+from magi_plugin_sdk.tools import (
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -30,28 +31,7 @@ _QUERY_MODE_DESCRIPTION = (
 )
 
 
-def _build_summary_categories_description(plugin_projection_service: Optional[Any]) -> str:
-    """Compose the ``summary_categories`` parameter description.
-
-    The catalog is always derived from the live plugin projection service so the LLM
-    never sees categories that are not actually registered by a loaded
-    plugin. When no categories are available (early boot, no plugins
-    contribute summary profiles), the description tells the model to omit
-    the field rather than guess from a stale hint.
-    """
-
-    categories: list[str] = []
-    if plugin_projection_service is not None:
-        getter = getattr(plugin_projection_service, "iter_merged_summary_profiles", None)
-        if callable(getter):
-            try:
-                merged = list(getter())
-            except Exception:  # pragma: no cover - defensive
-                merged = []
-            for profile in merged:
-                category = getattr(profile, "summary_category", None)
-                if isinstance(category, str) and category and category not in categories:
-                    categories.append(category)
+def _build_summary_categories_description(categories: tuple[str, ...]) -> str:
     if categories:
         catalog = ", ".join(categories)
         return (
@@ -135,12 +115,12 @@ def _query_mode_parameter() -> ToolParameter:
     )
 
 
-def _summary_categories_parameter(plugin_projection_service: Optional[Any]) -> ToolParameter:
+def _summary_categories_parameter(categories: tuple[str, ...]) -> ToolParameter:
     return ToolParameter(
         name="summary_categories",
         type=ParameterType.ARRAY,
         array_item_type=ParameterType.STRING,
-        description=_build_summary_categories_description(plugin_projection_service),
+        description=_build_summary_categories_description(categories),
         required=False,
     )
 
@@ -158,7 +138,7 @@ def _limit_parameter() -> ToolParameter:
 
 
 def _memory_query_parameters(
-    plugin_projection_service: Optional[Any],
+    categories: tuple[str, ...],
 ) -> list[ToolParameter]:
     # Account selectors are resolved and authorized by the host coordinator.
     return [
@@ -170,7 +150,7 @@ def _memory_query_parameters(
             description="auto recalls memory and checks relevant connected sources when needed; memory_only never queries sources; verify_source explicitly verifies the source now."),
         _time_range_parameter(),
         _query_mode_parameter(),
-        _summary_categories_parameter(plugin_projection_service),
+        _summary_categories_parameter(categories),
         _limit_parameter(),
         ToolParameter(name="page_offset", type=ParameterType.INTEGER, required=False, default=0,
             min_value=0, max_value=99,
@@ -184,7 +164,7 @@ def _memory_query_parameters(
     ]
 
 
-def _memory_query_metadata() -> Dict[str, Any]:
+def _memory_query_metadata() -> dict[str, Any]:
     return {
         "task_intents": ["recall_context"],
         "domains": ["memory"],
@@ -194,22 +174,21 @@ def _memory_query_metadata() -> Dict[str, Any]:
     }
 
 
-class MemoryQueryTool(Tool):
+class MemoryQueryTool(CapabilityTool):
     """Tool for querying memories across L0-L4."""
 
     def _init_schema(self) -> None:
-        """Initialize tool schema with a static fallback description.
+        self.schema = self._build_schema("memory_query", ())
 
-        The schema is rebuilt lazily inside :meth:`get_schema` / :meth:`get_info`
-        once the plugin projection service binding is available so the
-        ``summary_categories`` description reflects the live catalog.
-        """
-        self._schema_built_with_plugin_projection_service = False
-        self.schema = self._build_schema(plugin_projection_service=None)
+    def catalog_schema(self, categories: tuple[str, ...]) -> ToolSchema:
+        """Expose the currently registered categories without caching deployment state."""
+        schema = self.get_schema()
+        return self._build_schema(schema.name, categories) if categories else schema
 
-    def _build_schema(self, *, plugin_projection_service: Optional[Any]) -> ToolSchema:
+    @staticmethod
+    def _build_schema(name: str, categories: tuple[str, ...]) -> ToolSchema:
         schema = ToolSchema(
-            name="memory_query",
+            name=name,
             description=(
                 "Search personal information through one entry: retained memory and relevant connected sources, including mail. "
                 "Use this tool for questions about prior conversations, activities, relationships, "
@@ -217,133 +196,48 @@ class MemoryQueryTool(Tool):
                 "The host checks freshness and coverage. Preserve source restrictions and do not infer absence from incomplete evidence."
             ),
             category="memory",
-            parameters=_memory_query_parameters(plugin_projection_service),
+            parameters=_memory_query_parameters(categories),
             tags=["memory", "search", "history"],
             effect_replay_policy="read_only",
             timeout=60,
             metadata=_memory_query_metadata(),
         )
 
-        from magi_plugin_sdk.source_query import SourceScope
-        schema.input_schema = schema.json_input_schema()
-        schema.input_schema["properties"]["source_scope"] = SourceScope.model_json_schema()
+        document = schema.json_input_schema()
+        properties = document["properties"]
+        if isinstance(properties, dict):
+            properties["source_scope"] = SourceScope.model_json_schema()
+        schema.input_schema = document
         return schema
-
-    def _maybe_refresh_schema(self) -> None:
-        """Rebuild the schema once the plugin projection service is bound.
-
-        Called from :meth:`get_schema` / :meth:`get_info` so the description
-        text reflects the live ``summary_categories`` catalog. Idempotent and
-        cheap once refreshed.
-        """
-        if self._schema_built_with_plugin_projection_service:
-            return
-        try:
-            plugin_projection_service = resolve_plugin_projection_service()
-        except RuntimeError:
-            return
-        self.schema = self._build_schema(
-            plugin_projection_service=plugin_projection_service,
-        )
-        self._schema_built_with_plugin_projection_service = True
-
-    def get_schema(self) -> ToolSchema:
-        self._maybe_refresh_schema()
-        return self.schema
-
-    def get_info(self) -> Dict[str, Any]:
-        self._maybe_refresh_schema()
-        return super().get_info()
 
     async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
         """Only declared selectors can influence retrieval."""
         if parameters.keys() - {item.name for item in self.get_schema().parameters}:
             return False, "Unrecognized memory selector. The host supplies owner, scope and dialogue."
-        return await super().validate_parameters(parameters)
-
-    async def execute(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        """Execute a hybrid retrieval query."""
+        valid, error = await super().validate_parameters(parameters)
+        if not valid:
+            return False, error
+        if any(not isinstance(item, str) for item in parameters.get("summary_categories", ())):
+            return False, "Summary categories must be strings."
         try:
-            mq = self._resolve_memory_query_port(context)
-            if isinstance(mq, ToolResult):
-                return mq
-            if "user_id" in parameters or "session_id" in parameters:
-                return ToolResult(success=False, error="Memory scope is set by the host.", error_code="INVALID_PARAMETERS")
-            if not context.caller_user_id or not context.allow_memory_lookup:
-                return ToolResult(success=False, error="Memory lookup is unavailable.", error_code="POLICY_BLOCKED")
-            request = self._build_memory_query_request(mq, parameters, context)
-            personal = context.capabilities.personal_retrieval
-            if personal is None:
-                return ToolResult(success=False, error="Personal retrieval is unavailable", error_code="CAPABILITY_UNAVAILABLE")
-            data = await personal.retrieve(request,
-                source_scope=parameters.get("source_scope") or {},
-                retrieval_policy=parameters.get("retrieval_policy", "auto"), context=context)
-            return ToolResult(success=True, data=data)
+            SourceScope.model_validate(parameters.get("source_scope", {}))
+        except ValidationError:
+            return False, "Invalid source restriction."
+        return True, None
 
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        """Return governed results without exposing personal records or service handles."""
+        lookup = context.services.lookup
+        if lookup is None:
+            return ToolResult(
+                success=False, error="The memory_query service is unavailable.", error_code="CAPABILITY_UNAVAILABLE",
+            )
+        try:
+            return ToolResult(success=True, data=await lookup())
+        except PermissionError:
+            return ToolResult(success=False, error="Memory lookup is unavailable.", error_code="POLICY_BLOCKED")
         except TimeoutError:
             return ToolResult(success=False, error="Memory search timed out", error_code="TIMEOUT")
         except Exception:
             # Backend exception text can include source paths or private content.
             return ToolResult(success=False, error="Memory search failed", error_code="EXECUTION_ERROR")
-
-    @staticmethod
-    def _resolve_memory_query_port(context: ToolExecutionContext) -> Any | ToolResult:
-        mq = context.capabilities.memory_query if context.capabilities else None
-        if mq is None:
-            return ToolResult(
-                success=False,
-                error="memory_query capability port is not available",
-                error_code="CAPABILITY_UNAVAILABLE",
-            )
-        return mq
-
-    def _build_memory_query_request(
-        self,
-        mq: Any,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> Any:
-        current_user_text = context.env_vars.get("current_user_text") or None
-        return mq.build_query(
-            query=parameters["query"],
-            user_id=context.caller_user_id,
-            session_id=None,
-            time_range=parameters.get("time_range", {}),
-            query_mode=parameters.get("query_mode"),
-            source_filters=[],
-            domain_filters=[],
-            summary_categories=parameters.get("summary_categories", []) or [],
-            context_signals={
-                "workspace_path": context.env_vars.get("memory_context_workspace") or None,
-                "user_text": current_user_text or parameters["query"],
-                "task_category": context.env_vars.get("intent") or "",
-            },
-            limit=parameters.get("limit", 20),
-            page_offset=parameters.get("page_offset", 0),
-            archive_cursor=parameters.get("archive_cursor"),
-            read_event_id=parameters.get("read_event_id"),
-            read_offset=parameters.get("read_offset", 0),
-            exclude_user_text=current_user_text,
-            conversation_context=list(context.recall_dialogue) or None,
-        )
-
-    def is_ready(self) -> bool:
-        """Check if tool is ready to use.
-
-        Intentional behaviour change (Phase 2 cluster-G migration):
-        Previously this method returned False when the memory service was
-        unavailable, causing the tool to be hidden from the LLM entirely.
-        It now always returns True so the tool is always advertised.
-
-        Rationale: the port indirection introduced by the MemoryQueryPort
-        adapter means we cannot cheaply probe the underlying service at
-        list-time without triggering a full service initialisation.  Instead,
-        unavailability is reported as an execute-time error ToolResult
-        (CAPABILITY_UNAVAILABLE / EXECUTION_ERROR) rather than hiding the
-        tool.  This is a deliberate degraded-gracefully trade-off.
-        """
-        return True

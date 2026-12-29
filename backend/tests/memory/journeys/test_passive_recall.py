@@ -14,6 +14,7 @@ from typing import Any, Iterator
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from _shared.capability_tools import invoke_tool
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.runtime import PluginConnection, SourceChange, SourceChangeBatch
 from magi_plugin_sdk.sources import ActivityFacet, Source, SourceActivity, SourceNarration, SourceOutput
@@ -241,7 +242,7 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     async def query_recall(question: str, *, measure: bool = False, **params: Any) -> dict[str, Any]:
         start = time.perf_counter()
         with explicit_owner_read():
-            result = await MemoryQueryTool().execute({"query": question, "limit": LIMIT, **params}, context)
+            result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": LIMIT, **params}, context)
         assert result.success, result.error
         if measure:
             durations.append((time.perf_counter() - start) * 1000)
@@ -453,7 +454,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
                 ("sufficient", "answer"), ("partial", "abstain"),
             ]:
                 with explicit_owner_read():
-                    result = await MemoryQueryTool().execute({"query": question, "limit": 1}, context)
+                    result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": 1}, context)
                 assert result.success, result.error
                 recall = result.data["recall"]
                 assert calls == ["memory:hybrid_query_expansion", "memory:grounding_filter"]

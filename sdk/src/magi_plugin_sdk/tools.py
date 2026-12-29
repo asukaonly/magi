@@ -203,6 +203,22 @@ class ToolSchema(BaseModel):
             "additionalProperties": False,
         }
 
+    def as_info(self) -> dict[str, Any]:
+        """Describe one schema snapshot without changing the registered instance."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "category": self.category,
+            "parameters": [p.model_dump(mode="json") for p in self.parameters],
+            "examples": self.examples,
+            "version": self.version,
+            "dangerous": self.dangerous,
+            "tags": list(self.tags),
+            "metadata": dict(self.metadata),
+            "input_schema": self.json_input_schema(),
+            "output_schema": self.output_schema,
+        }
+
 
 class ToolExecutionContext(BaseModel):
     """Public tool context; the worker binds its invocation-scoped host client."""
@@ -382,28 +398,14 @@ class Tool(ABC):
         return None
 
     def get_schema(self) -> ToolSchema:
-        """Get tool schema."""
+        """Get the initialized tool schema."""
+        if self.schema is None:
+            raise ValueError(f"Tool {type(self).__name__} must define a schema")
         return self.schema
 
-    def get_info(self) -> Dict[str, Any]:
-        """Get tool info."""
-        return {
-            "name": self.schema.name if self.schema else "Unknown",
-            "description": self.schema.description if self.schema else "",
-            "category": self.schema.category if self.schema else "unknown",
-            "parameters": (
-                [p.model_dump(mode="json") for p in self.schema.parameters]
-                if self.schema
-                else []
-            ),
-            "examples": self.schema.examples if self.schema else [],
-            "version": self.schema.version if self.schema else "1.0.0",
-            "dangerous": self.schema.dangerous if self.schema else False,
-            "tags": list(self.schema.tags) if self.schema else [],
-            "metadata": dict(self.schema.metadata) if self.schema else {},
-            "input_schema": self.schema.json_input_schema() if self.schema else {},
-            "output_schema": self.schema.output_schema if self.schema else {},
-        }
+    def get_info(self) -> dict[str, Any]:
+        """Describe the registered schema."""
+        return self.get_schema().as_info()
 
     def is_ready(self) -> bool:
         """Check if the tool is ready to use."""
