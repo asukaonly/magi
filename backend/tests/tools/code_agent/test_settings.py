@@ -90,3 +90,15 @@ def test_unknown_adapter_is_reported(
     workspace.mkdir()
     with pytest.raises(ValidationError):
         load_settings(workspace_root=workspace)
+
+
+def test_read_does_not_initialize_a_magi_home_or_reexport_host_calls(tmp_path, monkeypatch):
+    import magi.tools.code_agent as package
+    from magi.tools.code_agent._user_paths import code_agent_probe_cache_path
+
+    home = tmp_path / "missing"
+    monkeypatch.setenv("MAGI_HOME", str(home))
+    assert not load_settings().enabled
+    assert code_agent_probe_cache_path().parent == home
+    assert not home.exists()
+    assert {"load_settings", "CodeAgentService", "magi_user_root"}.isdisjoint(vars(package))
