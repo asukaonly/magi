@@ -2599,6 +2599,10 @@ Migration validates the task and its frozen completion together. If the
 origin cannot be established, the task remains in history with an unverified
 origin. It cannot dispatch, retry or publish completion content. Interrupted
 work in this state needs a new user instruction. Historical counters survive.
+Continuation inputs must retain each owner message and the original revision,
+along with the scope of each blocked attempt. Migration never infers them
+from model messages or line breaks. A stale completion snapshot alone
+cannot invalidate a verified task or release the previous response.
 
 A protected run cannot be retried with only a persisted grant marker.
 Restart cancels queued attempts whose in-process grant has expired before

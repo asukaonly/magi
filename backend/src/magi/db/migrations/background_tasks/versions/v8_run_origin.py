@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from typing import Any
 
 from alembic import op
+from sqlalchemy.engine import RowMapping
 
 revision = "v8"
 down_revision = "v7"
@@ -22,7 +22,7 @@ _SOURCES = {
 }
 
 
-def _verified(spec: dict[str, Any], row: Mapping[str, Any]) -> bool:
+def _verified(spec: dict[str, Any], row: RowMapping) -> bool:
     trigger = spec.get("trigger")
     if not isinstance(trigger, dict) or any(
         spec.get(key) != row[key] for key in ("user_id", "session_id", "origin_turn_id")
@@ -56,7 +56,7 @@ def _verified(spec: dict[str, Any], row: Mapping[str, Any]) -> bool:
     return preset == "background"
 
 
-def _normalize(spec: dict[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+def _normalize(spec: dict[str, Any], row: RowMapping) -> dict[str, Any]:
     verified = _verified(spec, row)
     spec.pop("trigger_source", None)
     spec.setdefault("model_audience", None)

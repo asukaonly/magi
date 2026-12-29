@@ -93,18 +93,18 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     completed_at_ms = int(finished * 1000) if finished else now_wall_ms()
     title = (spec.title or "").strip() or "Background task"
 
-    payload = {
+    payload: dict[str, Any] = {
         "background_task_id": task.task_id,
         "background_task_status": task.status.value,
         "background_task_title": title,
-        "background_task_attempt": int(getattr(task, "attempt_index", 0)),
+        "background_task_attempt": task.attempt_index,
         "trigger_type": spec.trigger.trigger_type,
     }
     code_agent_delegations = _code_agent_delegations(task)
     if code_agent_delegations:
         payload["code_agent_delegations"] = code_agent_delegations
     urgency = Urgency.HIGH if spec.interactive_request else Urgency.NORMAL
-    attempt_index = int(getattr(task, "attempt_index", 0))
+    attempt_index = task.attempt_index
     pending_message_id = None
     if attempt_index == 0:
         pending_message_id = (spec.pending_message_id or "").strip() or None
@@ -122,9 +122,7 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
         facts=facts,
         correlation_id=f"{task.task_id}:attempt:{attempt_index}",
         completed_at_ms=completed_at_ms,
-        origin_turn_id=(
-            str(getattr(spec, "origin_turn_id", "") or "").strip() or None
-        ),
+        origin_turn_id=spec.origin_turn_id.strip() or None,
         pending_message_id=pending_message_id,
         urgency=urgency, payload=payload,
     )
@@ -167,12 +165,13 @@ class BackgroundCompletionProducer:
             await self._submit_and_acknowledge(task)
 
     async def _submit_and_acknowledge(self, task: BackgroundTask) -> None:
+        store = self._completion_store
         prepared_intent_json: str | None = None
         prepared_body: str | None = None
         claim_token: str | None = None
-        if self._completion_store is not None:
+        if store is not None:
             claim_token = uuid4().hex
-            completion = await self._completion_store.claim_completion(
+            completion = await store.claim_completion(
                 task_id=task.task_id,
                 attempt_index=task.attempt_index,
                 claim_token=claim_token,
@@ -194,10 +193,10 @@ class BackgroundCompletionProducer:
                     if identity is not None
                     else None if task.spec.execution_preset == "batch" else task_to_intent(task)
                 )
-                if intent is not None and self._completion_store is not None:
+                if intent is not None and store is not None:
                     assert claim_token is not None
                     prepared_intent_json = canonical_intent_json(intent)
-                    await self._completion_store.save_completion_intent(
+                    await store.save_completion_intent(
                         task_id=task.task_id,
                         attempt_index=task.attempt_index,
                         claim_token=claim_token,
@@ -205,14 +204,14 @@ class BackgroundCompletionProducer:
                     )
 
             if intent is not None:
-                if self._completion_store is None:
+                if store is None:
                     await self._service.submit(intent)
                 else:
                     assert claim_token is not None
                     assert prepared_intent_json is not None
 
                     async def persist_composed_body(body: str) -> None:
-                        await self._completion_store.save_completion_body(
+                        await store.save_completion_body(
                             task_id=task.task_id,
                             attempt_index=task.attempt_index,
                             claim_token=claim_token,
@@ -225,9 +224,9 @@ class BackgroundCompletionProducer:
                         prepared_body=prepared_body,
                         persist_composed_body=persist_composed_body,
                     )
-            if self._completion_store is not None:
+            if store is not None:
                 assert claim_token is not None
-                handled = await self._completion_store.mark_completion_handled(
+                handled = await store.mark_completion_handled(
                     task_id=task.task_id,
                     attempt_index=task.attempt_index,
                     claim_token=claim_token,
@@ -237,10 +236,10 @@ class BackgroundCompletionProducer:
                         "Background completion claim disappeared before acknowledgement"
                     )
         except BaseException:  # keep interrupted delivery retryable
-            if self._completion_store is not None and claim_token is not None:
+            if store is not None and claim_token is not None:
                 try:
                     await asyncio.shield(
-                        self._completion_store.release_completion_claim(
+                        store.release_completion_claim(
                             task_id=task.task_id,
                             attempt_index=task.attempt_index,
                             claim_token=claim_token,
