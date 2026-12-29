@@ -125,6 +125,7 @@ class L2LLMJsonClientMixin:
         contract_normalizer: Callable[[dict[str, Any]], list[str]] | None = None,
         contract_validator: Callable[[dict[str, Any]], list[str]] | None = None,
         source_records: Sequence[Mapping[str, Any]] = (),
+        check_sources: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         call = _L2JsonCall(
             system_prompt=system_prompt,
@@ -157,10 +158,12 @@ class L2LLMJsonClientMixin:
         async def before_dispatch() -> None:
             try:
                 await check_projection_dispatch()
+                if check_sources is not None:
+                    await check_sources()
                 snapshot.check(target.adapter, self._get_adapter(scenario=scenario))
                 # A separate reviewer still receives a draft derived from the bound sources.
                 if recipient and recipient.target and snapshot is not recipient.snapshot:
-                    recipient.snapshot.check(recipient.target[0], self._get_adapter())
+                    recipient.snapshot.check(recipient.target[0], self._get_adapter(scenario=recipient.scenario))
             except Exception as exc:
                 raise ModelDispatchRejected("Projection dispatch rejected") from exc
 
@@ -238,8 +241,11 @@ class L2LLMJsonClientMixin:
         )
 
     def _get_json_target(self, call: _L2JsonCall) -> _L2JsonTarget | None:
-        recipient = bound_recipient(self) if call.scenario == LLMScenario.AUXILIARY else None
-        llm_target = recipient.target if recipient else self._get_llm_target(scenario=call.scenario)
+        recipient = bound_recipient(self)
+        llm_target = (
+            recipient.target if recipient and recipient.scenario == call.scenario
+            else self._get_llm_target(scenario=call.scenario)
+        )
         if llm_target is None:
             logger.warning(
                 "L2 LLM call skipped: no adapter available",

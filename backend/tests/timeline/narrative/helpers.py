@@ -1,10 +1,13 @@
 """Local diary sources and recording model for cross-layer tests."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date
 
+from magi.config.memory_models import PrivacyFilterSettings
 from magi.identity import CANONICAL_LOCAL_USER
+from magi.memory.model_egress import MemoryModelEgress
 from magi.timeline.narrative.orchestrator import DiaryNarrativeOrchestrator
 from magi.timeline.narrative.output_schema import DiaryNarrativeOutput, DiarySliceNarrative
 from magi.timeline.narrative.scheduler_contrib import _diary_windows
@@ -20,13 +23,19 @@ class Recorder:
     def __init__(self):
         self.calls = []
 
+    def bind(self):
+        return nullcontext(MemoryModelEgress(is_local=True, settings=PrivacyFilterSettings()))
+
+    def check_recipient(self):
+        pass
+
     async def generate(self, **kwargs):
         self.calls.append(kwargs)
-        prose = " ".join(text for texts in kwargs["excerpts_by_episode"].values() for text in texts)
+        prose = " ".join(text for texts in kwargs["evidence"].excerpts.values() for text in texts)
         # Every slice can repeat any part of the shared prompt.
         return DiaryNarrativeOutput(
             essence_prose=prose,
-            slices=[DiarySliceNarrative(ep["episode_id"], prose, prose) for ep in kwargs["episodes"]],
+            slices=[DiarySliceNarrative(ep["episode_id"], prose, prose) for ep in kwargs["evidence"].episodes],
         )
 
 

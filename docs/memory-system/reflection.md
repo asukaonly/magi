@@ -76,6 +76,13 @@ Trend-shift insights are reserved for durable long-span signals. Sparse or volat
 
 ## Model privacy for background summaries
 
+The [scheduled timeline diary](../timeline-domain-architecture.md) binds its
+own model scenario to the same recipient policy. Eligibility is evaluated
+before excerpt selection and again at dispatch and publication. Stored
+episode labels and independent place hints never supply missing evidence.
+Local-only records can participate in a local diary. A manual note excluded
+by its author cannot participate in either a local or cloud diary.
+
 Temporal, topic, episode and experience summaries resolve the receiving model before building model evidence. All steps of one generation, including review and repair, use the same adapter. A local endpoint can use local-only records. A cloud or unrecognized endpoint applies the [memory egress rules](corrections.md) to the full L1 rows, before excerpts, source folding, plugin aggregation or fallback text are built. When no eligible current evidence remains, generation skips the model request. L1 retains the source rows.
 
 Cloud temporal counts describe the eligible records in the bounded sample. They cannot establish the total number of eligible records in the window. Historical summaries enter a cloud prompt only when their source lineage is complete and every underlying L1 event can still be loaded and is currently eligible. This applies to prior periods and child periods, including plugin-derived evidence. Older summaries without that lineage remain available locally. Episode and experience prompts derive descriptions and topics from eligible events because existing aggregate labels can describe multiple sources. A private episode or experience stays local even when it contains public events. During eager backfill, a privacy skip leaves the generation slot available to the next eligible group.

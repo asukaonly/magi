@@ -3,7 +3,7 @@
 The system prompt encodes the voice contract (2nd-person, no internal IDs,
 no markdown headers, no numeric metrics, no source-name repetition). The
 user prompt assembles concrete period evidence — episodes, time bounds,
-optional place hints — for a single LLM call.
+and selected excerpts — for a single LLM call.
 """
 
 from __future__ import annotations
@@ -126,16 +126,13 @@ def build_diary_narrative_user_prompt(
     period_start: float,
     period_end: float,
     episodes: Iterable[dict],
-    place_hints: Iterable[str] = (),
     excerpts_by_episode: dict[str, list[str]] | None = None,
 ) -> str:
     """Build the user prompt that gives the LLM concrete period evidence.
 
     ``excerpts_by_episode`` maps episode_id → small list of content snippets
-    (page titles, message text, window names) drawn from L1 events inside the
-    episode's time window. When present for an episode, they appear under
-    that episode's bullet block so the LLM can ground its prose in specific
-    nouns instead of abstract labels.
+    (page titles, message text, window names) drawn from eligible L1 members.
+    No aggregate episode text or independent place hint is authorized here.
     """
     # Local time, not UTC. The LLM uses time-of-day descriptors ("午后",
     # "傍晚") based on the hour it sees, and the user reads the resulting
@@ -148,10 +145,6 @@ def build_diary_narrative_user_prompt(
     lines: list[str] = []
     lines.append(f"周期尺度：{scale}（{start_label} ~ {end_label}）")
 
-    places = [p for p in place_hints if p and str(p).strip()]
-    if places:
-        lines.append("主要地点：" + "、".join(places))
-
     lines.append("")
     lines.append("Episodes（按时间顺序）：")
     any_episode = False
@@ -162,17 +155,7 @@ def build_diary_narrative_user_prompt(
         te = float(ep.get("time_end") or ts)
         t_start = datetime.fromtimestamp(ts).strftime("%H:%M")
         t_end = datetime.fromtimestamp(te).strftime("%H:%M")
-        label = str(ep.get("label") or ep.get("user_label") or "").strip()
-        topics = ep.get("primary_topic_keys") or []
-        entities = ep.get("primary_entity_ids") or []
-        bits = [f"id={ep_id}", f"{t_start}–{t_end}"]
-        if label:
-            bits.append(f"label={label!r}")
-        if topics:
-            bits.append("topics=" + ",".join(str(t) for t in topics[:5]))
-        if entities:
-            bits.append("entities=" + ",".join(str(e) for e in entities[:5]))
-        lines.append("- " + " · ".join(bits))
+        lines.append(f"- id={ep_id} · {t_start}–{t_end}")
 
         excerpts = excerpts_by_episode.get(ep_id) or []
         for excerpt in excerpts:

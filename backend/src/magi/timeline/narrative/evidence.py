@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ...identity import CANONICAL_LOCAL_USER
+from ...memory.manual_entries.evidence import current_model_projections
+from ...memory.model_egress import MemoryModelEgress
 from ...memory.personal_history import PersonalHistory
 from .event_excerpts import select_excerpts
 
@@ -25,7 +27,7 @@ class DiaryEvidence:
 
 
 async def read_diary_evidence(
-    memory: UnifiedMemoryStore, *, start: float, end: float,
+    memory: UnifiedMemoryStore, *, start: float, end: float, policy: MemoryModelEgress,
 ) -> DiaryEvidence:
     """Use episode membership for attribution and the period only for clipping."""
     evidence = DiaryEvidence()
@@ -34,6 +36,7 @@ async def read_diary_evidence(
     episodes = await memory.l2.list_episodes(
         statuses=["active", "candidate"], time_start=start, time_end=end, limit=200,
     )
+    episodes = [ep for ep in episodes if policy.allows(ep)]
     if not episodes:
         return evidence
     members = await memory.l2.episodes.event_ids_by_episode(
@@ -44,11 +47,26 @@ async def read_diary_evidence(
         return evidence
     history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
     originals = await history.originals(ids)
-    by_id = {
-        row["event_id"]: row for row in originals
-        if row["correction_status"] == "uncorrected" and row["cognition_eligible"]
-        and start <= row["timestamp"] < end
-    }
+    notes = await current_model_projections(
+        memory.memory_db_path,
+        [row["source_item_id"] for row in originals if row["source"] == "manual_entry" and row["source_item_id"]],
+    )
+    by_id = {}
+    for row in originals:
+        if row["correction_status"] != "uncorrected" or not row["cognition_eligible"]:
+            continue
+        if not start <= row["timestamp"] < end:
+            continue
+        if row["source"] == "manual_entry" and notes.get(row["source_item_id"]) != row["event_id"]:
+            continue
+        # Metadata and content beyond the excerpt budget can both exclude a record.
+        clean = policy.prepare_record(row)
+        if clean is not None:
+            # Only the short episode tag goes on the wire. Keep canonical storage identities.
+            key = row["event_id"]
+            by_id[key] = {
+                "event_id": key, "source": clean["source"], "timestamp": clean["timestamp"], "content": clean["content"],
+            }
     for episode in episodes:
         key = episode["episode_id"]
         rows = [by_id[ref] for ref in members.get(key, ()) if ref in by_id]

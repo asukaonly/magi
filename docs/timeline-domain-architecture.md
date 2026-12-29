@@ -513,12 +513,22 @@ Episode times in the prompt come from those excerpts. Cached labels, topics,
 entities and independent place hints cannot stand in for original evidence.
 An empty selection skips generation.
 
+The scheduler binds the `timeline_diary_narrative` adapter and its privacy
+settings before collecting originals. Apply the
+[memory model egress rules](memory-system/corrections.md) to each full row
+before ranking, deduplication and truncation. A manual note also needs a
+current, confirmed projection with model use enabled. Pending replacement,
+deletion or explicit exclusion disqualifies it even for a local diary.
+Only short episode tags, times and approved text appear in the prompt.
+
 The input fingerprint covers the prompt, short episode IDs and the selected
 source identities per episode. An unchanged day reuses its completed diary.
 Changed evidence and explicit manual regeneration run the model again.
-Diary generation releases the memory guard during inference. Before publishing,
-it rechecks the clear epoch and the input fingerprint under the guard. The
-orchestrator discards the pending response if either has changed.
+Diary generation releases the memory guard during inference. After model
+admission, each dispatch, including JSON repair and rate-limit retries,
+checks the current sources, clear epoch, adapter and privacy rules again.
+Publication repeats those checks. A change cancels pending work. Withdrawal
+cannot retract a request that has already left the host.
 
 The temporal summary, its exact event links and the generated episode slices
 publish in one memory transaction. A new diary replaces all three. A slice

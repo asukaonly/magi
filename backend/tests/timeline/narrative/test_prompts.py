@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 
-def test_user_prompt_contains_all_episode_ids():
+def test_user_prompt_uses_episode_ids_without_aggregate_labels():
     from magi.timeline.narrative.prompts import build_diary_narrative_user_prompt
 
     episodes = [
@@ -17,13 +17,11 @@ def test_user_prompt_contains_all_episode_ids():
         period_start=0.0,
         period_end=86400.0,
         episodes=episodes,
-        place_hints=["家"],
     )
     assert "ep-1" in prompt
     assert "ep-2" in prompt
-    assert "morning" in prompt
-    assert "afternoon" in prompt
-    assert "家" in prompt
+    assert "morning" not in prompt
+    assert "afternoon" not in prompt
     assert "day" in prompt.lower()
 
 
@@ -65,7 +63,7 @@ def test_diary_prompt_keeps_evidence_under_its_own_episode(count, excerpts):
     assert len(blocks) == count
     for index, block in enumerate(blocks, start=1):
         assert block.startswith(f"ep-{index} ·")
-        assert f"label-{index}" in block
+        assert f"label-{index}" not in block
         expected = (excerpts or {}).get(f"ep-{index}", [])
         for evidence in expected:
             assert f"事件证据：{evidence}" in block

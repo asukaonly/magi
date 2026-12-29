@@ -1,4 +1,4 @@
-"""Keep L2 evidence preparation and transport bound to one auxiliary recipient."""
+"""Keep evidence preparation and JSON transport bound to one scenario recipient."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ...config import get_config
-from ...llm import LLMProviderBridge
+from ...llm import LLMProviderBridge, LLMScenario
 from ..model_egress import MemoryModelEgress
 from ..privacy_filter import parse_event_metadata
 from .models import L2BatchEvent, L2EventWindow, L2HistoryContext
@@ -45,6 +45,7 @@ class RecipientSnapshot:
 @dataclass(frozen=True, slots=True)
 class L2ModelRecipient:
     service: object
+    scenario: LLMScenario
     target: tuple[Any, LLMProviderBridge] | None
     snapshot: RecipientSnapshot
 
@@ -62,16 +63,20 @@ def bound_recipient(service: object) -> L2ModelRecipient | None:
 
 
 @contextmanager
-def bind_recipient(service: object) -> Iterator[MemoryModelEgress]:
+def bind_recipient(
+    service: object, *, scenario: LLMScenario = LLMScenario.AUXILIARY,
+) -> Iterator[MemoryModelEgress]:
     from .llm_json_client import L2LLMJsonClientMixin
 
     current = bound_recipient(service)
     if current is not None:
+        if current.scenario != scenario:
+            raise ProjectionInputsChangedError("Cannot reinterpret prepared evidence for another scenario")
         yield current.policy
         return
-    target = service._get_llm_target() if isinstance(service, L2LLMJsonClientMixin) else None
+    target = service._get_llm_target(scenario=scenario) if isinstance(service, L2LLMJsonClientMixin) else None
     snapshot = RecipientSnapshot.capture(target[0] if target else None)
-    token = _bound_recipient.set(L2ModelRecipient(service, target, snapshot))
+    token = _bound_recipient.set(L2ModelRecipient(service, scenario, target, snapshot))
     try:
         yield snapshot.policy
     finally:

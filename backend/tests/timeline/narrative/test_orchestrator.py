@@ -108,7 +108,7 @@ async def test_only_selected_episode_members_in_half_open_period_supply_text_and
     )
     client = Recorder()
     await diary(memory, client).generate_for_window(**DAY)
-    assert client.calls[0]["excerpts_by_episode"] == {"ep-a": ["论文导读"], "ep-b": ["设计文档"]}
+    assert client.calls[0]["evidence"].excerpts == {"ep-a": ["论文导读"], "ep-b": ["设计文档"]}
     summary = await memory.l3._find_summary_by_insight_key(WINDOW.insight_key)
     assert set(summary["source_event_ids"]) == {"a", "b"}
     assert summary["source_event_count"] == 2

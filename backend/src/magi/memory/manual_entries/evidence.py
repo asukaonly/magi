@@ -1,10 +1,12 @@
-"""Preserve rich-text attribution in a frozen document evidence projection."""
+"""Verify current manual-entry ownership and preserve rich-text attribution."""
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
+from ...core.sqlite import sqlite_connection_async
 from ..l2.pipeline.history_markdown import (
     HistoryDocumentSpanKind,
     classify_history_document_spans,
@@ -23,6 +25,21 @@ _CONTAINER_TYPES = frozenset(
     }
 )
 _MARK_TYPES = frozenset({"bold", "italic", "strike", "link", "code"})
+
+
+async def current_model_projections(db_path: str, entry_ids: list[str]) -> dict[str, str]:
+    """Allow only current, model-eligible notes while previous L1 rows await withdrawal."""
+    if not entry_ids:
+        return {}
+    async with sqlite_connection_async(db_path, profile="readonly") as db:
+        rows = await db.execute_fetchall(
+            """SELECT entry_id, l1_event_id FROM manual_entries
+               WHERE entry_id IN (SELECT value FROM json_each(?))
+                 AND exclude_from_llm=0 AND l1_event_id IS NOT NULL AND pending_l1_event_id IS NULL
+                 AND deleted_at IS NULL AND delete_requested_at IS NULL""",
+            (json.dumps(entry_ids),),
+        )
+    return {entry_id: event_id for entry_id, event_id in rows}
 
 
 def project_rich_text_evidence(body: str, document: dict[str, Any]) -> str:
