@@ -238,7 +238,11 @@ event IDs before selection without replacing original evidence or authority.
 An original can support discussion without proving a current parameter.
 For exact reuse, the memory owner requires a complete released L1 self-report
 from the current instruction, a matching subject and property, and one
-unambiguous literal. The proof identifies its release, source version and
+unambiguous literal. The action request owner in `control/actions/` selects
+the field named by the question or command. The memory owner checks that
+selection against intact originals. Two distinct properties that happen to
+produce the same literal still require clarification.
+The proof identifies its release, source version and
 range. Do not promote an assistant guess, an archive lead, a conditional
 statement, a disagreement, a superseded value or a page with unseen
 continuation. If factual review ran, its delivered details must agree.

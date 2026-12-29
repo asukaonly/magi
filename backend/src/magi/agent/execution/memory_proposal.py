@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
+from magi.control.actions.property_request import requested_property
 from magi.control.actions.verification import (
     is_write_prerequisite, requires_record_check, supplies_delivery, supplies_replacement,
 )
@@ -91,7 +92,8 @@ def verify_proposal(
         for row in reads if row.success and row.instruction_version == instructions.version
         and isinstance(row.result, dict) and isinstance(row.result.get("recall"), dict)
     ]
-    literal = verify_literal(instructions.current, pages)
+    selection = requested_property(instructions.current)
+    literal = verify_literal(pages, matches_property=selection.matches) if selection else None
     if literal is None or proposed is None or proposed[1] != literal.value:
         raise UnverifiedInput(
             "No single current original establishes this parameter for the requested subject and property. "

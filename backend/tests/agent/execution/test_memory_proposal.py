@@ -404,6 +404,8 @@ def test_auxiliary_string_argument_cannot_stand_in_for_a_structured_proposal():
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("question", "body", "accepted", "verified"), [
     ("Verify my reference for West Pier and save it to reference.txt.", "Z-19", True, True),
+    ("Read my records for the reference for West Pier and save it to reference.txt.", "Z-19", True, True),
+    ("Read my records for the reference for West Pier and save it to reference.txt.", "X-3", False, False),
     ("What is my reference for West Pier? Save it to reference.txt.", "Z-19", True, True),
     ("What is my reference for West Pier? Save it to reference.txt.", "X-3", False, False),
     ("查一下记录，把我之前的原值保存到 reference.txt。", "X-3", False, False),
@@ -512,3 +514,51 @@ def test_independent_copy_excludes_unrequested_content(change):
             instructions=RunInstructions("What is my reference for West Pier? Send Kai a message saying “hello”."),
             evidence=(read(original()),),
         )
+
+
+def _copy_value(request, records, value):
+    return verify_proposal(
+        "file_write", {"path": "label.txt", "content": value}, effect=ToolEffectClass.LOCAL_WRITE,
+        instructions=RunInstructions(request), evidence=(read(*records),),
+    )
+
+
+@pytest.mark.parametrize(("request_text", "statement", "neighbor", "expected", "incorrect"), [
+    ("Read my records for the reference for West Pier and save it to label.txt.",
+     "My reference for West Pier is Z-19.", "My reference for East Pier is X-3.", "Z-19", "X-3"),
+    ("Check my notes for my reference for East Pier then write it to label.txt.",
+     "My reference for East Pier is X-3.", "My reference for West Pier is Z-19.", "X-3", "Z-19"),
+    ("请从记录中核实我给周末市集选的入口后，把原值保存到 label.txt。",
+     "我给周末市集选的入口是南门。", "我给年末市集选的入口是北门。", "南门", "北门"),
+    ("查一下我的记录，核对我给周末市集选的入口后，把原值保存到 label.txt。",
+     "我给周末市集选的入口是南门。", "我给年末市集选的入口是北门。", "南门", "北门"),
+])
+def test_a_record_command_must_bind_the_same_property_as_a_question(
+    request_text, statement, neighbor, expected, incorrect,
+):
+    rows = [original(neighbor, ref="other"), original(statement)]
+    basis = _copy_value(request_text, rows, expected)
+    assert basis.literal.memory_ref == "ticket"
+    with pytest.raises(UnverifiedInput):
+        _copy_value(request_text, rows, incorrect)
+    with pytest.raises(UnverifiedInput):
+        _copy_value(request_text, [*rows, original(statement.replace(expected, incorrect), ref="rival")], expected)
+
+
+@pytest.mark.parametrize("instruction", [
+    "Read my records for the reference and save it to label.txt.",
+    "Read my records for the reference for East Pier and save it to label.txt.",
+    "Read my records for the reference for West Pier and East Pier and save it to label.txt.",
+    "Verify my reference for West Pier and my other reference and save it to label.txt.",
+    "Check my records for the reference for West Pier last year and save it to label.txt.",
+    "查一下记录，把我之前的原值保存到 label.txt。",
+])
+def test_copy_cannot_omit_or_switch_a_property(instruction):
+    with pytest.raises(UnverifiedInput):
+        _copy_value(instruction, [original()], "Z-19")
+
+
+def test_equal_literals_cannot_mask_an_ambiguous_property():
+    records = [original("北港的站台名是西站。"), original("北港站台的名是西站。", ref="other")]
+    with pytest.raises(UnverifiedInput):
+        _copy_value("北港站台名是什么？把原值保存到 label.txt。", records, "西站")
