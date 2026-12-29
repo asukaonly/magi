@@ -129,7 +129,7 @@ TYPE_GATE_FILES=(
   magi/llm/usage_store.py
   magi/llm/reasoning_dialect.py
   magi/runtime_trace/ids.py magi/runtime_trace/usage_tracing.py magi/runtime_trace/work_attribution.py
-  magi/runtime_trace/writer.py
+  magi/runtime_trace/writer.py magi/runtime_trace/trace_records.py
   magi/memory/l1/source_facets.py
   magi/memory/l1/cognition_handoffs.py
   magi/memory/l2/batch_models.py
@@ -394,7 +394,7 @@ BOUNDARY_TARGETS=(
   magi/plugins/storage_runtime.py magi/plugins/user_content_clear_checkpoint.py
   # runtime_trace
   magi/runtime_trace/chat_trace/models.py magi/runtime_trace/contracts.py magi/runtime_trace/ids.py
-  magi/runtime_trace/writer.py
+  magi/runtime_trace/writer.py magi/runtime_trace/trace_records.py
   # scheduler
   magi/scheduler/contracts.py
   # timeline
