@@ -305,7 +305,7 @@ class _HostChatPort:
     async def manage_stickers(
         self, *, user_id: str, session_id: str, action: str,
         attachment_id: str | None = None, name: str | None = None,
-        sticker_id: str | None = None,
+        sticker_id: str | None = None, required_turn_id: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
         from magi.chat.provider import get_chat_read_service
@@ -321,7 +321,7 @@ class _HostChatPort:
             attachment = await get_chat_read_service().aget_attachment_payload(
                 user_id, session_id, attachment_id,
             )
-            if attachment is None:
+            if attachment is None or (required_turn_id is not None and attachment.get("turn_id") != required_turn_id):
                 raise ValueError("Image attachment is not available in the current session.")
             sticker = await run_chat_asset_mutation(
                 library.save, user_id=user_id, session_id=session_id, attachment=attachment, name=name,

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi.identity import CANONICAL_LOCAL_USER
-from ..schema import (
-    ParameterType, Tool, ToolErrorCode, ToolExecutionContext,
-    ToolParameter, ToolResult, ToolSchema,
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
+    ParameterType,
+    ToolErrorCode,
+    ToolParameter,
+    ToolResult,
+    ToolSchema,
 )
 
 
-class ChatStickersTool(Tool):
+class ChatStickersTool(CapabilityTool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
             name="chat_stickers",
@@ -36,27 +39,29 @@ class ChatStickersTool(Tool):
             tags=["chat", "sticker", "emoji", "image"],
         )
 
-    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
-        action = parameters.get("action")
-        if not isinstance(action, str) or action not in {"list", "save", "remove"}:
-            return ToolResult(success=False, error="Invalid sticker action.",
-                              error_code=ToolErrorCode.INVALID_PARAMETERS.value)
-        required = {"list": (), "save": ("attachment_id", "name"), "remove": ("sticker_id",)}[action]
-        if any(not isinstance(parameters.get(key), str) or not parameters[key].strip() for key in required):
-            return ToolResult(success=False, error="Required sticker parameters are missing.",
-                              error_code=ToolErrorCode.INVALID_PARAMETERS.value)
-        chat_port = context.capabilities.chat if context.capabilities else None
-        session_id = str(context.env_vars.get("session_id") or "").strip()
-        if chat_port is None or not session_id:
-            return ToolResult(success=False, error="An active chat session is required.",
-                              error_code=ToolErrorCode.MISSING_VALUE.value)
-        try:
-            data = await chat_port.manage_stickers(
-                user_id=str(context.env_vars.get("user_id") or CANONICAL_LOCAL_USER),
-                session_id=session_id, action=action,
-                attachment_id=parameters.get("attachment_id"), name=parameters.get("name"),
-                sticker_id=parameters.get("sticker_id"),
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
+        valid, error = await super().validate_parameters(parameters)
+        if not valid:
+            return False, error
+        required = {"list": (), "save": ("attachment_id", "name"), "remove": ("sticker_id",)}[parameters["action"]]
+        if parameters.keys() != {"action", *required} or any(not parameters[key].strip() for key in required):
+            return False, "Provide only the fields required for the selected sticker operation."
+        if len(parameters.get("name", "").strip()) > 80:
+            return False, "Sticker names may contain up to 80 characters."
+        return True, None
+
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        operation = context.services.manage_stickers
+        if operation is None:
+            return ToolResult(
+                success=False, error="An active chat session is required.",
+                error_code=ToolErrorCode.MISSING_VALUE.value,
             )
-        except (ValueError, OSError) as exc:
-            return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.EXECUTION_ERROR.value)
-        return ToolResult(success=True, data=data)
+        try:
+            return ToolResult(success=True, data=await operation())
+        except ValueError as exc:
+            return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PARAMETERS.value)
+        except OSError:
+            return ToolResult(
+                success=False, error="Sticker storage is unavailable.", error_code=ToolErrorCode.EXECUTION_ERROR.value,
+            )

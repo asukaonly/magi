@@ -204,7 +204,9 @@ still take priority over a decorative sticker.
 Users manage the library through the `chat_stickers` builtin tool: upload an image
 using the existing composer, ask to save it with a descriptive name, then ask to
 list or remove saved stickers as needed. Saving only accepts an attachment owned
-by the current user in the active session. The existing composer vision
+by the current user in the active session. If the current request excludes
+history, only an image uploaded in this turn may be saved. A missing principal
+cannot access the sticker library. The existing composer vision
 requirement still applies to uploads; choosing a previously saved sticker does
 not require a vision-capable model. PNG, JPEG, WebP and GIF are supported, with
 up to 64 images per user and 5 MiB per image. GIF bytes and animation are preserved.

@@ -146,7 +146,7 @@ class ChatPort(Protocol):
     async def manage_stickers(
         self, *, user_id: str, session_id: str, action: str,
         attachment_id: str | None = None, name: str | None = None,
-        sticker_id: str | None = None,
+        sticker_id: str | None = None, required_turn_id: str | None = None,
     ) -> dict[str, Any]: ...
 
 

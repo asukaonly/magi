@@ -61,6 +61,9 @@ def capability_context(
     host: ToolExecutionContext,
 ) -> Iterator[CapabilityContext]:
     """Select grants by concrete implementation, never by a caller-supplied name."""
+    from .attachment_context import prepare_service, sticker_service
+    from .builtin.chat_stickers_tool import ChatStickersTool
+    from .builtin.prepare_chat_attachments_tool import PrepareChatAttachmentsTool
     from .builtin.ask_user_question_tool import AskUserQuestionTool
     from .builtin.detach_to_background_tool import DetachToBackgroundTool
     from .interaction_context import detach_service, question_service
@@ -100,6 +103,10 @@ def capability_context(
             services = task_service(scope, host, parameters)
         elif type(tool) is DelegateToExternalCoderTool:
             services = delegation_service(scope, registry, tool, host, parameters)
+        elif type(tool) is ChatStickersTool:
+            services = sticker_service(scope, host, parameters)
+        elif type(tool) is PrepareChatAttachmentsTool:
+            services = prepare_service(scope, host, parameters)
         elif type(tool) is MemoryQueryTool:
             services = memory_service(scope, host, parameters)
         elif type(tool) is TraceQueryTool:

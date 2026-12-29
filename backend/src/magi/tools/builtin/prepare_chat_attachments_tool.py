@@ -3,22 +3,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
 )
 
 
-class PrepareChatAttachmentsTool(Tool):
+class PrepareChatAttachmentsTool(CapabilityTool):
     """Import local files into managed chat attachments for the active turn."""
-
-    def __init__(self) -> None:
-        super().__init__()
 
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
@@ -38,61 +34,35 @@ class PrepareChatAttachmentsTool(Tool):
             ],
         )
 
-    async def execute(
-        self,
-        parameters: dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        file_paths = parameters.get("file_paths")
-        if not isinstance(file_paths, list) or not file_paths:
-            return ToolResult(
-                success=False,
-                error="file_paths must be a non-empty list.",
-                error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-            )
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
+        valid, error = await super().validate_parameters(parameters)
+        if not valid:
+            return False, error
+        if parameters.keys() != {"file_paths"} or not parameters["file_paths"]:
+            return False, "Provide a nonempty file_paths array only."
+        return True, None
 
-        session_id = str(context.env_vars.get("session_id") or "").strip()
-        turn_id = str(context.env_vars.get("turn_id") or "").strip()
-        if not session_id or not turn_id:
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        prepare = context.services.prepare_attachments
+        if prepare is None:
             return ToolResult(
-                success=False,
-                error="session_id and turn_id are required in the tool execution context.",
+                success=False, error="An active chat turn is required.",
                 error_code=ToolErrorCode.MISSING_VALUE.value,
             )
-
-        chat_port = context.capabilities.chat if context.capabilities else None
-        if chat_port is None:
-            return ToolResult(
-                success=False,
-                error="Chat capability is not available.",
-                error_code=ToolErrorCode.EXECUTION_ERROR.value,
-            )
-
-        attachments: list[dict[str, object]] = []
         try:
-            for item in file_paths:
-                file_path = str(item or "").strip()
-                if not file_path:
-                    raise ValueError("Attachment source file not found.")
-                prepared = await chat_port.ingest_local_file(
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    file_path=file_path,
-                )
-                attachments.append(prepared)
-        except ValueError as exc:
+            attachments = await prepare()
+        except PermissionError:
             return ToolResult(
-                success=False,
-                error=str(exc),
-                error_code=ToolErrorCode.INVALID_PATH.value,
+                success=False, error="Attachment access was withdrawn.",
+                error_code=ToolErrorCode.ACCESS_DENIED.value,
             )
-        except OSError as exc:
+        except ValueError as exc:
+            return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PATH.value)
+        except OSError:
             return ToolResult(
-                success=False,
-                error=str(exc),
+                success=False, error="Could not import the requested attachment.",
                 error_code=ToolErrorCode.READ_ERROR.value,
             )
-
         return ToolResult(
             success=True,
             data={

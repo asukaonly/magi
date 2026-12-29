@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.tools.builtin.prepare_chat_attachments_tool import (
     PrepareChatAttachmentsTool,
 )
@@ -56,11 +57,12 @@ async def test_prepare_chat_attachments_awaits_chat_port_import(
     chat_port = _AsyncChatPort()
     context = ToolExecutionContext(
         agent_id="chat-agent",
-        env_vars={"session_id": "session-1", "turn_id": "turn-1"},
+        workspace=str(tmp_path),
+        env_vars={"user_id": "owner", "session_id": "session-1", "turn_id": "turn-1"},
         capabilities=ToolCapabilities(chat=chat_port),
     )
 
-    result = await PrepareChatAttachmentsTool().execute(
+    result = await invoke_tool(PrepareChatAttachmentsTool(),
         {"file_paths": [str(source)]},
         context,
     )
@@ -74,3 +76,40 @@ async def test_prepare_chat_attachments_awaits_chat_port_import(
             "original_name": "notes.txt",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_batch_import_rechecks_a_changed_path_after_first_copy(tmp_path: Path):
+    from unittest.mock import AsyncMock
+
+    work = tmp_path / "workspace"
+    work.mkdir()
+    first = work / "first.txt"
+    first.write_text("first", encoding="utf-8")
+    second = work / "next.txt"
+    second.write_text("second", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("other", encoding="utf-8")
+
+    async def import_first(**kwargs):
+        second.unlink()
+        try:
+            second.symlink_to(outside)
+        except OSError:
+            pytest.skip("Symbolic links are unavailable")
+        return {"attachment_id": "first"}
+
+    port = _AsyncChatPort()
+    port.ingest_local_file = AsyncMock(side_effect=import_first)
+    context = ToolExecutionContext(
+        agent_id="chat", workspace=str(work),
+        env_vars={"user_id": "owner", "session_id": "active", "turn_id": "turn"},
+        capabilities=ToolCapabilities(chat=port),
+    )
+    result = await invoke_tool(
+        PrepareChatAttachmentsTool(), {"file_paths": [str(first), str(second)]}, context,
+    )
+    assert not result.success and result.error_code == "ACCESS_DENIED"
+    port.ingest_local_file.assert_awaited_once_with(
+        session_id="active", turn_id="turn", file_path=str(first),
+    )
