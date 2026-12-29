@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 from magi.control.run_control import RetractRequested
@@ -18,8 +17,8 @@ from .session_run_lifecycle import SessionRunLifecycleMixin
 from .session_turn_queue import SessionRunTurnQueueMixin
 from .record_lookup import has_turn_record_scope, narrows_active_read
 from .run_store import SessionRunStore
-from .run_input_queue import RunInputQueue
-from .session_run_decisions import TurnSupersession
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from .run_input_queue import MergeRunInputs, RunInputQueue
 from magi.agent.task_agents.handlers.run_contracts import RUN_REPLACE_DISPOSITION
 
 logger = get_logger(__name__)
@@ -58,23 +57,13 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         self._conversation_log = conversation_log
 
     def create_run_input_queue(
-        self,
-        *,
-        session_id: str,
-        run_id: str,
-        revision: int,
-        root_turn_id: str | None,
-        on_consumed: Callable[[list[TurnSupersession]], Awaitable[None]] | None,
+        self, *, session_id: str, user_id: str, root: ChatInputAttempt,
+        run_id: str, revision: int, merge_inputs: MergeRunInputs,
     ) -> RunInputQueue:
-        """Bind one safe-boundary queue to an exact active run revision."""
-
+        """Bind one safe-boundary queue to the root command and its execution."""
         return RunInputQueue(
-            run_store=self._run_store,
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-            root_turn_id=root_turn_id,
-            on_consumed=on_consumed,
+            run_store=self._run_store, session_id=session_id, user_id=user_id, root=root,
+            run_id=run_id, revision=revision, merge_inputs=merge_inputs,
         )
 
     def request_retract(
@@ -308,7 +297,7 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         *,
         source_fact: FactRecord | None = None,
     ) -> SessionFactDecision:
-        """Start a root run or queue one ordinary message on the active run."""
+        """Start a root only after admission has resolved any active execution."""
         active_run = self._run_store.get_active_run(payload.session_id)
         turn_id = self._resolve_turn_id(payload=payload, source_fact=source_fact)
         if active_run is None or active_run.status == "cancelled":
@@ -318,13 +307,17 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 source_fact=source_fact,
             )
 
-        if not active_run.trigger or active_run.trigger.requester != payload.user_id:
-            raise ValueError("User message does not belong to the active run")
-        if replacement_reason(payload, active_run):
-            raise ValueError("Replacement requires durable cancellation before session routing")
-        return self._queue_active_run_message(
-            payload=payload, turn_id=turn_id, source_fact=source_fact
-        )
+        raise ValueError("A second root requires durable cancellation or completion of the active run")
+
+    def queue_admitted_message(self, payload: UserMessagePayload, attempt: ChatInputAttempt) -> None:
+        """Retain only delivery identity. The transcript owns the model input."""
+        active = self._run_store.get_active_run(payload.session_id)
+        if (
+            active is None or not active.trigger or active.trigger.requester != payload.user_id
+            or attempt.turn_id != payload.turn_id or replacement_reason(payload, active)
+        ):
+            raise ValueError("Message does not belong to the active run")
+        self._run_store.append_pending_turn(payload.session_id, attempt)
 
     def _start_root_user_turn(
         self,
@@ -356,29 +349,4 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
             user_id=payload.user_id,
             session_id=payload.session_id,
             run_disposition="root",
-        )
-
-    def _queue_active_run_message(
-        self,
-        *,
-        payload: UserMessagePayload,
-        turn_id: str,
-        source_fact: FactRecord | None,
-    ) -> SessionFactDecision:
-        self._run_store.append_pending_turn(
-            payload.session_id,
-            turn_id,
-            payload.content,
-            disposition="message",
-        )
-        active_run = self._run_store.get_active_run(payload.session_id)
-        return SessionFactDecision(
-            active_run=active_run,
-            planner_fact=source_fact,
-            planner_fact_kind=IncomingFactKind.OTHER_FACT,
-            planner_user_message=payload.content,
-            latest_payload=payload,
-            user_id=payload.user_id,
-            session_id=payload.session_id,
-            run_disposition="message",
         )

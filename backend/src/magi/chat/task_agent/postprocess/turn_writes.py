@@ -1,7 +1,7 @@
 """Chat turn state persistence for post-processing."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
@@ -10,10 +10,8 @@ from magi.agent.task_agents.common import ExecutionResult, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.contracts import CHAT_DELIVERY_STATE_ADMITTED, ChatTurnRecord
 from magi.chat.ports import ChatRepository
-from magi.runtime_trace.ids import build_trace_id
 from magi.events.events import EventTypes
 
-from ..session_run_decisions import supersession_terminal_status
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +24,7 @@ class AdmittedReply:
 
 
 class ChatTurnStateWriter:
-    """Persist durable per-turn state without writing transcript messages."""
+    """Verify the admitted owner before preparing a reply."""
 
     def __init__(self, *, chat_store: ChatRepository | None) -> None:
         self._chat_store = chat_store
@@ -65,29 +63,6 @@ class ChatTurnStateWriter:
         ):
             return None
         return AdmittedReply(turn, attempt, command)
-
-    async def persist_turn_supersession(
-        self,
-        *,
-        turn_id: str,
-        anchor_turn_id: str,
-        reason: str,
-        updated_at_ms: int,
-    ) -> ChatTurnRecord | None:
-        if self._chat_store is None:
-            return None
-        existing: ChatTurnRecord | None = await self._chat_store.get_turn(turn_id)
-        if existing is None:
-            return None
-        status = supersession_terminal_status(reason)
-        turn = replace(
-            existing, trace_id=existing.trace_id or build_trace_id(turn_id), status=status,
-            updated_at_ms=updated_at_ms, completed_at_ms=updated_at_ms,
-            response_anchor_turn_id=anchor_turn_id, superseded_by_turn_id=anchor_turn_id,
-            supersession_reason=status,
-        )
-        await self._chat_store.upsert_turn(turn)
-        return turn
 
 
 __all__ = ["AdmittedReply", "ChatTurnStateWriter"]

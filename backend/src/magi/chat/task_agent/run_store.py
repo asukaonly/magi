@@ -8,7 +8,7 @@ from time import time
 from typing import Protocol
 from uuid import uuid4
 
-from magi.agent.task_agents.common import UserMessagePayload
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun, PendingTurn, RUN_INPUT_DISPOSITION, RUN_PENDING_DISPOSITIONS, RUN_REPLACE_DISPOSITION,
 )
@@ -66,20 +66,20 @@ class SessionRunStore:
         return run
 
     def append_pending_turn(
-        self, session_id: str, turn_id: str, content: str, *, disposition: str = RUN_INPUT_DISPOSITION,
+        self, session_id: str, attempt: ChatInputAttempt, *, disposition: str = RUN_INPUT_DISPOSITION,
     ) -> PendingTurn:
         with self._lock:
             run = self._runs.get(session_id)
             if run is None or run.status == "cancelled":
                 raise ValueError("A live run is required for pending input")
-            if not turn_id.strip() or turn_id == run.root_turn_id or disposition not in RUN_PENDING_DISPOSITIONS:
+            if attempt.turn_id == run.root_turn_id or disposition not in RUN_PENDING_DISPOSITIONS:
                 raise ValueError("Invalid pending turn")
             for pending in run.pending_turns:
-                if pending.turn_id == turn_id:
-                    if pending.content != content or pending.disposition != disposition:
-                        raise ValueError("Pending turn was replayed with different input")
+                if pending.attempt == attempt:
+                    if pending.disposition != disposition:
+                        raise ValueError("Admitted command was replayed with a different disposition")
                     return pending
-            item = PendingTurn(turn_id=turn_id, content=content, revision=run.revision, disposition=disposition)
+            item = PendingTurn(attempt=attempt, revision=run.revision, disposition=disposition)
             run.pending_turns.append(item)
             run.updated_at = time()
             return item
@@ -93,7 +93,7 @@ class SessionRunStore:
         anchor_turn_id: str,
         requested_by: str,
         reason: str = "user_cancel",
-        replacement: UserMessagePayload | None = None,
+        replacement: ChatInputAttempt | None = None,
     ) -> tuple[AgentRun, RunControl | None] | None:
         """Latch cancellation, any replacement and the matching control in one critical section."""
         with self._lock:
@@ -101,14 +101,7 @@ class SessionRunStore:
             if run is None or run.status == "cancelled" or run.root_turn_id != anchor_turn_id:
                 return None
             if replacement is not None:
-                if (
-                    not replacement.turn_id or replacement.session_id != session_id or not run.trigger
-                    or replacement.user_id != run.trigger.requester
-                ):
-                    raise ValueError("Replacement does not belong to the cancelled run")
-                self.append_pending_turn(
-                    session_id, replacement.turn_id, replacement.content, disposition=RUN_REPLACE_DISPOSITION,
-                )
+                self.append_pending_turn(session_id, replacement, disposition=RUN_REPLACE_DISPOSITION)
             if run.status != "cancelling":
                 run.status = "cancelling"
                 run.cancel_reason = reason
@@ -134,16 +127,17 @@ class SessionRunStore:
                 del self._runs[session_id]
             return True, pending
 
-    def consume_pending_turns(
-        self, session_id: str, *, run_id: str, revision: int, disposition: str,
-    ) -> list[PendingTurn]:
+    def acknowledge_inputs(
+        self, session_id: str, *, run_id: str, revision: int, attempts: tuple[ChatInputAttempt, ...],
+    ) -> bool:
+        """Drop only the inspected attempts, leaving arrivals during commit in place."""
         with self._lock:
             run = self._matched_run(session_id, run_id, revision)
             if run is None or run.status != "running":
-                return []
-            matched = [item for item in run.pending_turns if item.disposition == disposition]
-            run.pending_turns = [item for item in run.pending_turns if item.disposition != disposition]
-            return matched
+                return False
+            consumed = frozenset(attempts)
+            run.pending_turns = [p for p in run.pending_turns if p.attempt not in consumed]
+            return True
 
     async def discard_pending_turn_for_delete(
         self, session_id: str, *, turn_id: str, run_id: str | None, revision: int | None,

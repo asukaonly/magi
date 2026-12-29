@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from magi.agent.runtime.contracts import FactRecord
-from magi.agent.task_agents.common import IncomingFactKind
+from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
 from magi.chat.task_agent.fact_classifier import ChatFactClassifier
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
 from magi.control.cancel import SessionRunCancelToken
@@ -74,19 +76,14 @@ def test_active_run_message_is_queued_with_one_uniform_disposition() -> None:
     coordinator = SessionRunCoordinator()
     _route_user(coordinator, "Inspect the login flow.", turn_id="turn-1")
 
-    routed = _route_user(
-        coordinator,
-        "Also use the staging endpoint.",
-        turn_id="turn-2",
+    payload = UserMessagePayload(
+        session_id="s-chat", user_id="u-chat", turn_id="turn-2", content="Also use the staging endpoint.",
     )
-
-    assert routed.active_run is not None
-    assert routed.planner_fact_kind == IncomingFactKind.OTHER_FACT
-    assert routed.run_disposition == "message"
-    assert [
-        (item.turn_id, item.content, item.disposition)
-        for item in routed.active_run.pending_turns
-    ] == [("turn-2", "Also use the staging endpoint.", "message")]
+    attempt = ChatInputAttempt("turn-2", 0, 108)
+    coordinator.queue_admitted_message(payload, attempt)
+    coordinator.queue_admitted_message(payload, attempt)
+    run = coordinator.get_active_run("s-chat")
+    assert [(item.attempt, item.disposition) for item in run.pending_turns] == [(attempt, "message")]
 
 
 def test_second_turn_starts_new_root_after_completion() -> None:
@@ -122,7 +119,10 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
     coordinator = SessionRunCoordinator()
     root = _route_user(coordinator, "Finish the root task.", turn_id="turn-1")
     assert root.active_run is not None
-    _route_user(coordinator, "Handle this too.", turn_id="turn-2")
+    coordinator.queue_admitted_message(
+        UserMessagePayload(user_id="u-chat", session_id="s-chat", content="Handle this too.", turn_id="turn-2"),
+        ChatInputAttempt("turn-2", 0, 108),
+    )
     control = null_run_control()
     control.cancel_token = SessionRunCancelToken(
         coordinator=coordinator,

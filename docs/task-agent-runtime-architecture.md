@@ -2059,8 +2059,12 @@ execution queue or a session result history.
 
 Ordinary text received while that run is active is persisted as another user
 turn and attached to the run with the single disposition `message`.
-`RunInputQueue` drains it exactly once at the next safe model-step boundary and
-adds a typed `RunInputMessage` to context. The old AUGMENT/STEER/DEFER semantic
+The pending queue retains the exact attempt and command identity without a
+second copy of the text. At the next model-step boundary `RunInputQueue` asks
+the chat repository to commit the matching inputs against the admitted root.
+It injects only committed, visible transcript text as `RunInputMessage`.
+A failed transaction leaves the ordered queue intact. Arrivals during the
+write remain pending. A stale attempt cannot advance a new delivery. The old AUGMENT/STEER/DEFER semantic
 classifier and its extra LLM call are retired.
 
 Ingress checks the requester and the admitted delivery attempt before a live

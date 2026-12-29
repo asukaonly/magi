@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.runtime.contracts import FactRecord
 from magi.control.run_control import RunControl
 from magi.control.cancel import SessionRunCancelToken
@@ -53,7 +54,7 @@ class SessionRunLifecycleMixin:
         anchor_turn_id: str,
         requested_by: str,
         reason: str = "user_cancel",
-        replacement: UserMessagePayload | None = None,
+        replacement: ChatInputAttempt | None = None,
     ) -> AgentRun | None:
         """Signal the exact cancelled execution and retain a replacement for release."""
         cancelled = self._run_store.request_cancel(

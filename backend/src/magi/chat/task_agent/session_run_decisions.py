@@ -21,21 +21,3 @@ class SessionFactDecision:
     user_id: str
     session_id: str
     run_disposition: str | None = None
-
-
-@dataclass(slots=True)
-class TurnSupersession:
-    """A turn that was superseded by a newer visible turn."""
-
-    turn_id: str
-    anchor_turn_id: str
-    reason: str
-
-
-def supersession_terminal_status(reason: str) -> str:
-    """Map safe-boundary input injection separately from replacement."""
-
-    normalized_reason = str(reason or "").strip().lower()
-    if normalized_reason == "message":
-        return "merged"
-    return "interrupted"

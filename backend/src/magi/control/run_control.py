@@ -57,7 +57,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from magi.control.cancel import CancelToken
@@ -70,6 +70,7 @@ __all__ = [
     "RunControl",
     "ControlReason",
     "RunInputInbox",
+    "RunInputReader",
     "RunInputMessage",
     "SuspendRequested",
     "SuspendSignal",
@@ -96,6 +97,14 @@ class RunInputMessage:
         from magi.events.record_access import declines_record_lookup, restricts_to_chat
 
         return declines_record_lookup(self.content) or restricts_to_chat(self.content)
+
+
+class RunInputReader(Protocol):
+    """The loop may only inspect and consume inputs owned by its caller."""
+
+    def is_empty(self) -> bool: ...
+
+    async def drain(self) -> list[RunInputMessage]: ...
 
 
 class RunInputInbox:
@@ -320,7 +329,7 @@ class RunControl:
     detach_signal: DetachSignal | None
     retract_signal: RetractSignal
     suspend_signal: SuspendSignal
-    input_queue: RunInputInbox
+    input_queue: RunInputReader
 
     @property
     def abort_token(self) -> CancelToken:

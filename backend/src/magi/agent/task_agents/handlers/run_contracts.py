@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from time import time
 
-from magi_plugin_sdk.run_trigger import RunTrigger  # noqa: F401 — re-export for callers
+from magi_plugin_sdk.run_trigger import RunTrigger
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 RUN_INPUT_DISPOSITION = "message"
 RUN_REPLACE_DISPOSITION = "replace"
@@ -17,11 +18,13 @@ RUN_PENDING_DISPOSITIONS = frozenset(
 class PendingTurn:
     """An unconsumed user message attached to an active session run."""
 
-    turn_id: str
-    content: str
+    attempt: ChatInputAttempt
     revision: int
     disposition: str = RUN_INPUT_DISPOSITION
-    created_at: float = field(default_factory=time)
+
+    @property
+    def turn_id(self) -> str:
+        return self.attempt.turn_id
 
 
 @dataclass(slots=True)

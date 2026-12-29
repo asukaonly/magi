@@ -13,9 +13,7 @@ from magi.agent.runtime.task_agent import FactQueue
 from magi.agent.trace import now_wall_ms
 from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
-    CHAT_DELIVERY_STATE_QUEUED,
     CHAT_DELIVERY_STATE_READY,
-    CHAT_DELIVERY_STATE_TERMINAL,
 )
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
@@ -404,7 +402,7 @@ class ChatSessionControlMixin:
         return True
 
     async def _admit_run_input(
-        self, payload: UserMessagePayload, active: AgentRun, attempt: ChatInputAttempt | None,
+        self, payload: UserMessagePayload, active: AgentRun, attempt: ChatInputAttempt,
     ) -> bool:
         """Apply a control only to the same run that owned admission."""
         coordinator = self._session_run_coordinator
@@ -420,10 +418,8 @@ class ChatSessionControlMixin:
             scoped = bool(active.trigger.payload.get("isolated_record_scope"))
             if not accepts_plain_input(payload, scoped_run=scoped):
                 return False
-            coordinator.handle_user_turn(payload)
+            coordinator.queue_admitted_message(payload, attempt)
             return True
-        if attempt is None:
-            raise ValueError("In-flight controls require an admitted chat input")
         closed = await self._postprocess_service.cancel_turn(
             control=ChatInputControl(attempt, "replace" if reason else "stop"),
             turn_id=active.root_turn_id, session_id=session_id, user_id=payload.user_id,
@@ -434,7 +430,7 @@ class ChatSessionControlMixin:
         cancelling = coordinator.request_cancel(
             session_id=session_id, run_id=active.run_id, revision=active.revision,
             anchor_turn_id=active.root_turn_id, requested_by="user", reason=closed.error_text or "user_cancel",
-            replacement=payload if reason else None,
+            replacement=attempt if reason else None,
         )
         await _cancel_child_runs(
             session_id=session_id, run_id=active.run_id, run_revision=active.revision, strict=bool(reason),
@@ -477,51 +473,31 @@ class ChatSessionControlMixin:
                 raise RuntimeError(
                     f"Pending input '{pending_turn.turn_id}' has no delivery record"
                 )
-            if record.delivery_state == CHAT_DELIVERY_STATE_TERMINAL:
+            if record.session_id != normalized_session_id:
+                raise ValueError("Pending turn belongs to another session")
+            if (
+                record.delivery_state != CHAT_DELIVERY_STATE_ADMITTED
+                or record.delivery_attempt_no != pending_turn.attempt.delivery_attempt_no
+                or record.current_command_id != pending_turn.attempt.runtime_command_id
+            ):
                 continue
-            if record.delivery_state == CHAT_DELIVERY_STATE_ADMITTED:
-                prepared = await chat_store.prepare_user_turn_delivery_attempt(
-                    turn_id=record.turn_id,
-                    expected_attempt_no=record.delivery_attempt_no,
-                    updated_at_ms=now_wall_ms(),
+            prepared = await chat_store.prepare_user_turn_delivery_attempt(
+                turn_id=record.turn_id, expected_attempt_no=record.delivery_attempt_no, updated_at_ms=now_wall_ms(),
+            )
+            if prepared is None:
+                continue
+            try:
+                await scheduler.schedule_record(prepared)
+            except Exception:
+                current = await chat_store.get_user_turn_delivery(turn_id=prepared.turn_id)
+                if current is None or current.delivery_state != CHAT_DELIVERY_STATE_READY:
+                    raise
+                logger.warning(
+                    "Pending input remains ready for background retry",
+                    session_id=normalized_session_id,
+                    turn_id=prepared.turn_id,
+                    delivery_attempt_no=current.delivery_attempt_no,
                 )
-                if prepared is None:
-                    prepared = await chat_store.get_user_turn_delivery(
-                        turn_id=record.turn_id,
-                    )
-                if prepared is None:
-                    raise RuntimeError(
-                        f"Pending input '{record.turn_id}' lost its delivery record"
-                    )
-                record = prepared
-            if record.delivery_state not in {
-                CHAT_DELIVERY_STATE_ADMITTED,
-                CHAT_DELIVERY_STATE_READY,
-                CHAT_DELIVERY_STATE_QUEUED,
-                CHAT_DELIVERY_STATE_TERMINAL,
-            }:
-                raise RuntimeError(
-                    f"Pending input '{record.turn_id}' cannot be released from "
-                    f"delivery state '{record.delivery_state}'"
-                )
-            if record.delivery_state != CHAT_DELIVERY_STATE_TERMINAL:
-                try:
-                    await scheduler.schedule_record(record)
-                except Exception:
-                    current = await chat_store.get_user_turn_delivery(
-                        turn_id=record.turn_id,
-                    )
-                    if (
-                        current is None
-                        or current.delivery_state != CHAT_DELIVERY_STATE_READY
-                    ):
-                        raise
-                    logger.warning(
-                        "Pending input remains ready for background retry",
-                        session_id=normalized_session_id,
-                        turn_id=record.turn_id,
-                        delivery_attempt_no=current.delivery_attempt_no,
-                    )
 
     async def request_session_cancel(
         self,

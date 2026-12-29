@@ -16,7 +16,6 @@ from magi.agent.execution.task_budget import (
     task_execution_budget_scope,
 )
 from magi.control.run_control import null_run_control
-from magi.agent.trace import now_wall_ms
 from magi.chat import ChatReadRepository, ChatRepository
 from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
@@ -290,7 +289,10 @@ class ChatTaskAgent(
                 return FactAdmissionResult(queued=False, superseded=True)
             if not await self._fact_delivery_is_executable(fact):
                 return FactAdmissionResult(queued=False, superseded=admit is not None)
-            if await self._admit_run_input(payload, active, fact.chat_input_attempt()):
+            attempt = fact.chat_input_attempt()
+            if attempt is None:
+                return FactAdmissionResult(queued=False)
+            if await self._admit_run_input(payload, active, attempt):
                 return FactAdmissionResult(queued=True)
             return await super()._enqueue_fact(fact)
 
@@ -395,13 +397,14 @@ class ChatTaskAgent(
                     run_id=run_decision.active_run.run_id,
                     revision=int(run_decision.active_run.revision or 0),
                 )
-                turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(
-                    session_id=classified.session_id,
-                    run_id=run_decision.active_run.run_id,
-                    revision=int(run_decision.active_run.revision or 0),
-                    root_turn_id=run_decision.active_run.root_turn_id,
-                    on_consumed=self._persist_run_input_supersessions,
-                )
+                source = classified.latest_user_fact
+                root = source.chat_input_attempt() if source is not None else None
+                if root is not None and root.turn_id == run_decision.active_run.root_turn_id:
+                    turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(
+                        session_id=classified.session_id, user_id=classified.user_id, root=root,
+                        run_id=run_decision.active_run.run_id, revision=run_decision.active_run.revision,
+                        merge_inputs=self._postprocess_service.merge_run_inputs,
+                    )
             self._register_turn_control(classified.session_id, run_decision, turn_control)
             await self._after_execution_run_admitted(
                 classified=classified,
@@ -622,17 +625,6 @@ class ChatTaskAgent(
                 context_inputs.preferences.core_model_supports_tool_calls
             ),
             control=turn_control,
-        )
-
-    async def _persist_run_input_supersessions(
-        self,
-        superseded_turns: list[Any],
-    ) -> None:
-        """Commit safe-boundary input consumption to chat and trace views."""
-
-        await self._postprocess_service.persist_turn_supersessions(
-            superseded_turns=superseded_turns,
-            updated_at_ms=now_wall_ms(),
         )
 
     def _register_turn_control(

@@ -5,6 +5,8 @@ import asyncio
 import json
 import time
 import pytest
+
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -29,12 +31,10 @@ from magi.chat.task_agent.postprocess.turn_writes import AdmittedReply
 from magi.chat.task_agent.postprocess.notifications import ChatRuntimeNotifier
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
-from magi.chat.task_agent.session_run_decisions import TurnSupersession
 from magi.agent.task_agents.common import (
     AgentRunExecutionResult,
     AssistantResponsePlan,
     AssistantResponseSegment,
-    CapabilitySelection,
     ExecutionResult,
     IncomingFactKind,
     UserMessagePayload,
@@ -1800,137 +1800,28 @@ async def test_record_tool_loop_fact_emits_runtime_events_without_enqueuing_chat
 
 
 @pytest.mark.asyncio
-async def test_persist_turn_supersessions_closes_old_trace_and_links_new_trace(
-    runtime_trace_store: RuntimeTraceStore,
-    chat_store: ChatStore,
-    trace_event_bus,
-) -> None:
-    event_emitter = _FakeEventEmitter()
+async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_store, chat_store, trace_event_bus):
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: event_emitter,
-        runtime_trace_store=runtime_trace_store,
-        chat_store=chat_store,
-        event_bus=trace_event_bus,
+        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
+        get_event_emitter=lambda: _FakeEventEmitter(), runtime_trace_store=runtime_trace_store,
+        chat_store=chat_store, event_bus=trace_event_bus,
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-1",
-        message_text="Inspect login flow",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(chat_store, turn_id="root")
+    await _create_admitted_user_turn(chat_store, turn_id="input", message_text="Also inspect billing", command_id=102)
+    context, result = _plain_non_streamed_context_and_result(turn_id="root")
+    committed = await service.merge_run_inputs(
+        session_id="session-1", user_id="local_user", root=ChatInputAttempt("root", 0, 101),
+        run_id=context.session_run_id, run_revision=0, inputs=(ChatInputAttempt("input", 0, 102),),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-2",
-        message_text="Switch to checkout flow",
-        created_at_ms=1710000001000,
-    )
-    first_fact = FactRecord(
-        agent_id="chat:local_user",
-        event_type=EventTypes.USER_MESSAGE,
-        payload={
-            "content": "Inspect login flow",
-            "user_id": "local_user",
-            "session_id": "session-1",
-            "turn_id": "turn-1",
-        },
-        agent_type="chat",
-        agent_instance_id="local_user",
-        timestamp=1710000000.0,
-        correlation_id="corr-1",
-    )
-    second_fact = FactRecord(
-        agent_id="chat:local_user",
-        event_type=EventTypes.USER_MESSAGE,
-        payload={
-            "content": "Switch to checkout flow",
-            "user_id": "local_user",
-            "session_id": "session-1",
-            "turn_id": "turn-2",
-        },
-        agent_type="chat",
-        agent_instance_id="local_user",
-        timestamp=1710000001.0,
-        correlation_id="corr-2",
-    )
-    first_context = ChatRuntimeContext(
-        latest_fact=first_fact,
-        recent_facts=[first_fact],
-        batch_facts=[first_fact],
-        agent_id="local_user",
-        agent_type="chat",
-        runtime_key="chat:local_user",
-        user_id="local_user",
-        session_id="session-1",
-        history_key="local_user::session-1",
-        history=[],
-        conversation_history=[],
-        recent_tool_errors=[],
-        latest_user_message="Inspect login flow",
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        latest_payload=UserMessagePayload(
-            user_id="local_user",
-            session_id="session-1",
-            content="Inspect login flow",
-            turn_id="turn-1",
-        ),
-    )
-    second_context = ChatRuntimeContext(
-        latest_fact=second_fact,
-        recent_facts=[second_fact],
-        batch_facts=[second_fact],
-        agent_id="local_user",
-        agent_type="chat",
-        runtime_key="chat:local_user",
-        user_id="local_user",
-        session_id="session-1",
-        history_key="local_user::session-1",
-        history=[],
-        conversation_history=[],
-        recent_tool_errors=[],
-        latest_user_message="Switch to checkout flow",
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        latest_payload=UserMessagePayload(
-            user_id="local_user",
-            session_id="session-1",
-            content="Switch to checkout flow",
-            turn_id="turn-2",
-        ),
-    )
-    from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
-    decision = TurnAdmissionDecision(run_kind="chat", execution_mode=None)
-
-    await service.record_capability_resolution(
-        first_context,
-        decision,
-        CapabilitySelection(),
-    )
-    await service.persist_turn_supersessions(
-        superseded_turns=[
-            TurnSupersession(turn_id="turn-1", anchor_turn_id="turn-2", reason="replace"),
-        ],
-        updated_at_ms=1710000001000,
-    )
-    await service.record_capability_resolution(
-        second_context,
-        decision,
-        CapabilitySelection(),
-    )
+    assert [item.content for item in committed] == ["Also inspect billing"]
+    await service.handle(context, result)
     await trace_event_bus.drain()
-
-    first_trace = await runtime_trace_store.get_turn("turn-1")
-    second_trace = await runtime_trace_store.get_turn("turn-2")
-
-    assert first_trace is not None
-    assert first_trace.status == "interrupted"
-    assert first_trace.superseded_by_turn_id == "turn-2"
-    assert first_trace.supersession_reason == "interrupted"
-    assert second_trace is not None
-    assert second_trace.continued_from_turn_id == "turn-1"
-    assert second_trace.continued_from_trace_id == "trace:turn-1"
+    merged = await runtime_trace_store.get_turn("input")
+    root = await runtime_trace_store.get_turn("root")
+    assert merged.status == merged.supersession_reason == "merged"
+    assert merged.superseded_by_turn_id == "root"
+    assert root.continued_from_turn_id == "input"
+    assert root.continued_from_trace_id == "trace:input"
 
 
 @pytest.mark.asyncio
@@ -3636,12 +3527,7 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
         root_turn_id="turn-root",
         root_user_message="Finish the original task",
     )
-    coordinator._run_store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-pending",
-        content="Start this after the first task",
-        disposition="message",
-    )
+    coordinator._run_store.append_pending_turn("session-1", ChatInputAttempt("turn-pending", 0, 302))
     active_run = coordinator.get_active_run("session-1")
     assert active_run is not None
     order: list[str] = []
@@ -3727,12 +3613,7 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         root_turn_id="turn-root",
         root_user_message="Finish the original task",
     )
-    coordinator._run_store.append_pending_turn(
-        session_id="session-retry",
-        turn_id="turn-pending",
-        content="Start this after the first task",
-        disposition="message",
-    )
+    coordinator._run_store.append_pending_turn("session-retry", ChatInputAttempt("turn-pending", 0, 302))
     active_run = coordinator.get_active_run("session-retry")
     assert active_run is not None
 

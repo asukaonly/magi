@@ -34,7 +34,7 @@ from magi.control.run_control import (
     DetachSignal,
     RetractSignal,
     RunControl,
-    RunInputInbox,
+    RunInputReader,
     SuspendSignal,
     bind_detach_signal,
     null_run_control,
@@ -78,7 +78,7 @@ class _RunModelResources:
     bridge: LLMProviderBridge | None
     compactor: ContextCompactor
     before_dispatch: Callable[[], Awaitable[None]] | None = None
-    input_queue: RunInputInbox | None = None
+    input_queue: RunInputReader | None = None
     model_audience: tuple[str, str] | None = None
 
 
@@ -546,7 +546,7 @@ class FunctionCallingOrchestrator:
     async def apply_run_inputs(
         self,
         state: FunctionCallingStepState,
-        input_queue: RunInputInbox,
+        input_queue: RunInputReader,
     ) -> list[dict[str, Any]]:
         """Drain ``input_queue`` and append each message to ``state.messages``."""
         pending = await input_queue.drain()

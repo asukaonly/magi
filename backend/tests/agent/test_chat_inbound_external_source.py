@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
 from magi.agent.task_agents.common.contracts import UserMessagePayload
 from magi.events.recall_feedback import RecallFeedbackKind
@@ -102,60 +104,16 @@ def test_fresh_run_preserves_parsed_source_in_live_trigger(source, expected_type
 # === Active-run external input uses the canonical pending-turn store ===
 
 
-def test_handle_user_turn_stores_external_followup_in_real_run_store():
+@pytest.mark.parametrize("source", ["telegram", "weixin"])
+def test_followup_stays_with_the_original_run(source):
     coord = SessionRunCoordinator()
     coord.handle_user_turn(
-        UserMessagePayload(
-            user_id="u-5",
-            session_id="s-mix",
-            content="root",
-            turn_id="turn-mix-1",
-            source="api",
-        )
+        UserMessagePayload(user_id="u", session_id="s", content="root", turn_id="root", source="api")
     )
-
-    second = UserMessagePayload(
-        user_id="u-5",
-        session_id="s-mix",
-        content="from telegram",
-        turn_id="turn-mix-2",
-        source="telegram",
-    )
-    decision = coord.handle_user_turn(second)
-    run = coord.get_active_run("s-mix")
-
-    assert run is not None
-    assert [(turn.turn_id, turn.content) for turn in run.pending_turns] == [
-        ("turn-mix-2", "from telegram")
-    ]
-    assert decision.latest_payload.source == "telegram"
-    assert not hasattr(run, "pending_events")
-
-
-def test_weixin_followup_stays_with_the_original_run():
-    coord = SessionRunCoordinator()
-    coord.handle_user_turn(
-        UserMessagePayload(
-            user_id="u-7",
-            session_id="s-mix-async",
-            content="root",
-            turn_id="turn-root-async",
-            source="api",
-        )
-    )
-
-    payload = UserMessagePayload(
-        user_id="u-7",
-        session_id="s-mix-async",
-        content="from weixin async",
-        turn_id="turn-wx-async",
-        source="weixin",
-    )
-    decision = coord.handle_user_turn(payload)
-    run = coord.get_active_run("s-mix-async")
-
-    assert run is not None
-    assert [(turn.turn_id, turn.content) for turn in run.pending_turns] == [
-        ("turn-wx-async", "from weixin async")
-    ]
-    assert decision.latest_payload.source == "weixin"
+    payload = UserMessagePayload(user_id="u", session_id="s", content="hello", turn_id="follow", source=source)
+    attempt = ChatInputAttempt("follow", 0, 12)
+    coord.queue_admitted_message(payload, attempt)
+    run = coord.get_active_run("s")
+    assert run.trigger.trigger_type == "user_message"
+    assert [p.attempt for p in run.pending_turns] == [attempt]
+    assert not hasattr(run.pending_turns[0], "content")

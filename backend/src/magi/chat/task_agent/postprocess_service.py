@@ -14,12 +14,12 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent.trace import (
     now_wall_ms,
 )
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMergedInput
 from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.memory.post_turn_contracts import PostTurnSource
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
-from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.events.events import EventTypes
 from magi.events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from magi.runtime_trace import (
@@ -42,7 +42,6 @@ from .postprocess.trace_runtime import ChatPostprocessRuntimeTraceMixin
 from .postprocess.trace_notifications import ChatPostprocessTraceNotificationMixin, TraceSummaryReader
 from .postprocess.message_payloads import resolve_reaction_text
 from .postprocess.terminal import failure_notice, response_state, terminal_reply
-from .session_run_decisions import TurnSupersession
 
 if TYPE_CHECKING:
     from magi.agent.response_rhythm import ResponseRhythmPlanner
@@ -282,26 +281,20 @@ class ChatPostProcessService(
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._pending_input_release_retry_keys: set[tuple[str, str, int]] = set()
 
-    async def persist_turn_supersessions(
-        self,
-        *,
-        superseded_turns: list[TurnSupersession],
-        updated_at_ms: int,
-    ) -> None:
-        """Persist merged/interrupted turn states before new execution continues."""
-        for superseded_turn in superseded_turns:
-            closed = await self._chat_outcome_writer.turns.persist_turn_supersession(
-                turn_id=superseded_turn.turn_id,
-                anchor_turn_id=superseded_turn.anchor_turn_id,
-                reason=superseded_turn.reason,
-                updated_at_ms=updated_at_ms,
-            )
-            if closed is not None:
-                await self._trace_closed_turn(closed)
-            await self.mark_user_turn_delivery_terminal_if_persisted(
-                turn_id=superseded_turn.turn_id,
-                source_fact=None,
-            )
+    async def merge_run_inputs(
+        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
+        run_revision: int, inputs: tuple[ChatInputAttempt, ...],
+    ) -> tuple[ChatMergedInput, ...] | None:
+        """Project only the inputs committed by the owning chat transaction."""
+        if self._chat_store is None:
+            raise RuntimeError("Merging chat inputs requires a repository")
+        merged: tuple[ChatMergedInput, ...] | None = await self._chat_store.merge_admitted_run_inputs(
+            session_id=session_id, user_id=user_id, root=root, run_id=run_id, run_revision=run_revision,
+            inputs=inputs, updated_at_ms=now_wall_ms(),
+        )
+        for item in merged or ():
+            await self._trace_closed_turn(item.turn)
+        return merged
 
     async def handle(
         self, context: ChatRuntimeContext, result: ExecutionResult
@@ -529,75 +522,3 @@ class ChatPostProcessService(
         except Exception as exc:
             logger.debug("Conversation rhythm planning failed", error=str(exc))
             return None
-
-    async def mark_user_turn_delivery_terminal_if_persisted(
-        self,
-        *,
-        turn_id: str | None,
-        source_fact: FactRecord | None,
-    ) -> bool:
-        """Close delivery only after the matching chat outcome is durable."""
-
-        normalized_turn_id = str(turn_id or "").strip()
-        if self._chat_store is None or not normalized_turn_id:
-            return False
-        turn = await self._chat_store.get_turn(normalized_turn_id)
-        if turn is None:
-            return False
-        if turn.status not in PRE_SUCCESS_TERMINAL_CHAT_STATUSES:
-            return False
-
-        now_ms = now_wall_ms()
-        fact_turn_id = ""
-        if isinstance(source_fact, FactRecord) and isinstance(source_fact.payload, dict):
-            fact_turn_id = str(source_fact.payload.get("turn_id") or "").strip()
-        if (
-            isinstance(source_fact, FactRecord)
-            and fact_turn_id == normalized_turn_id
-            and source_fact.delivery_attempt_no is not None
-            and source_fact.runtime_command_id is not None
-        ):
-            changed = await self._chat_store.mark_user_turn_delivery_terminal(
-                turn_id=normalized_turn_id,
-                delivery_attempt_no=int(source_fact.delivery_attempt_no),
-                command_id=int(source_fact.runtime_command_id),
-                updated_at_ms=now_ms,
-            )
-            if not changed:
-                current = await self._chat_store.get_user_turn_delivery(
-                    turn_id=normalized_turn_id,
-                )
-                if (
-                    current is not None
-                    and current.delivery_state == "terminal"
-                    and current.delivery_attempt_no
-                    == int(source_fact.delivery_attempt_no)
-                    and current.current_command_id
-                    == int(source_fact.runtime_command_id)
-                ):
-                    return True
-                logger.info(
-                    "Exact user-turn delivery terminal transition was superseded",
-                    turn_id=normalized_turn_id,
-                    delivery_attempt_no=int(source_fact.delivery_attempt_no),
-                    runtime_command_id=int(source_fact.runtime_command_id),
-                )
-            return bool(changed)
-
-        delivery = await self._chat_store.get_user_turn_delivery(
-            turn_id=normalized_turn_id,
-        )
-        if delivery is None or delivery.delivery_state == "terminal":
-            return delivery is not None
-        changed = await self._chat_store.reconcile_user_turn_terminal_surface(
-            turn_id=normalized_turn_id,
-            expected_attempt_no=delivery.delivery_attempt_no,
-            updated_at_ms=now_ms,
-        )
-        if not changed:
-            logger.info(
-                "Recovered user-turn delivery terminal transition was superseded",
-                turn_id=normalized_turn_id,
-                delivery_attempt_no=delivery.delivery_attempt_no,
-            )
-        return bool(changed)

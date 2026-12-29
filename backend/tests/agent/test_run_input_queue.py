@@ -1,142 +1,112 @@
-from __future__ import annotations
+"""The safe boundary consumes only committed input attempts from its own live run."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from magi.chat.task_agent.run_input_queue import RunInputQueue
 from magi.chat.task_agent.run_store import SessionRunStore
 
+pytestmark = pytest.mark.asyncio
 
-@pytest.mark.asyncio
-async def test_drain_injects_current_revision_inputs_once() -> None:
+ROOT = ChatInputAttempt("root", 0, 1)
+INPUT = ChatInputAttempt("follow", 0, 2)
+NEXT = ChatInputAttempt("later", 0, 3)
+
+
+def _prepare():
     store = SessionRunStore()
-    run = store.create_active_run(
-        "session-1",
-        run_id="run-1",
-        root_turn_id="turn-root",
+    store.create_active_run("session", run_id="run", revision=1, root_turn_id="root")
+    return store
+
+
+def _reader(store, merge, **overrides):
+    options = dict(
+        session_id="session", user_id="owner", root=ROOT, run_id="run", revision=1,
+        merge_inputs=merge, run_store=store,
     )
-    store.append_pending_turn("session-1", "turn-2", "Use Python 3.10")
-    consumed = []
+    return RunInputQueue(**(options | overrides))
 
-    async def _record(items):  # type: ignore[no-untyped-def]
-        consumed.extend(items)
 
-    queue = RunInputQueue(
-        run_store=store,
-        session_id="session-1",
-        run_id=run.run_id,
-        revision=run.revision,
-        root_turn_id=run.root_turn_id,
-        on_consumed=_record,
-    )
+def _committed(attempt):
+    return SimpleNamespace(turn=SimpleNamespace(turn_id=attempt.turn_id), content=f"Visible {attempt.turn_id}")
 
+
+async def test_concurrent_drains_read_the_original_turn_once():
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
+    merge = AsyncMock(return_value=(_committed(INPUT),))
+    queue = _reader(store, merge)
     assert not queue.is_empty()
-    first = await queue.drain()
-    assert queue.is_empty()
-    second = await queue.drain()
-
-    assert [item.content for item in first] == ["Use Python 3.10"]
-    assert first[0].metadata == {
-        "turn_id": "turn-2",
-        "run_id": "run-1",
-        "revision": 0,
-    }
-    assert second == []
-    assert [(item.turn_id, item.anchor_turn_id, item.reason) for item in consumed] == [
-        ("turn-2", "turn-root", "message")
-    ]
+    first, second = await asyncio.gather(queue.drain(), queue.drain())
+    assert queue.is_empty() and not second
+    merge.assert_awaited_once_with(
+        session_id="session", user_id="owner", root=ROOT, run_id="run", run_revision=1, inputs=(INPUT,),
+    )
+    assert [item.content for item in first] == ["Visible follow"]
+    assert first[0].metadata == {"turn_id": "follow", "run_id": "run", "revision": 1}
+    assert not hasattr(queue, "push")
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mismatch", ["run", "revision"])
+@pytest.mark.parametrize("mismatch", [{"run_id": "old"}, {"revision": 0}, {"root": NEXT}])
 async def test_stale_queue_does_not_consume_current_revision_input(mismatch):
-    from unittest.mock import AsyncMock
-
-    store = SessionRunStore()
-    store.create_active_run("session-1", run_id="run-1", root_turn_id="turn-root")
-    current = store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-root")
-    store.append_pending_turn("session-1", "turn-2", "Follow up")
-    before = store.get_active_run("session-1")
-    on_consumed = AsyncMock()
-    queue = RunInputQueue(
-        run_store=store,
-        session_id="session-1",
-        run_id="run-stale" if mismatch == "run" else current.run_id,
-        revision=current.revision if mismatch == "run" else current.revision - 1,
-        root_turn_id="turn-root",
-        on_consumed=on_consumed,
-    )
-    assert queue.is_empty()
-    assert await queue.drain() == []
-    assert store.get_active_run("session-1") == before
-    on_consumed.assert_not_awaited()
-    valid = RunInputQueue(
-        run_store=store,
-        session_id="session-1",
-        run_id=current.run_id,
-        revision=current.revision,
-        root_turn_id="turn-root",
-        on_consumed=on_consumed,
-    )
-    assert [message.content for message in await valid.drain()] == ["Follow up"]
-    on_consumed.assert_awaited_once()
-    assert await valid.drain() == []
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
+    before = store.get_active_run("session")
+    merge = AsyncMock(return_value=(_committed(INPUT),))
+    queue = _reader(store, merge, **mismatch)
+    assert queue.is_empty() and not await queue.drain()
+    assert store.get_active_run("session") == before
+    merge.assert_not_awaited()
+    assert [m.content for m in await _reader(store, merge).drain()] == ["Visible follow"]
 
 
-@pytest.mark.asyncio
-async def test_projection_failure_restores_unconsumed_input() -> None:
-    store = SessionRunStore()
-    run = store.create_active_run(
-        "session-1",
-        run_id="run-1",
-        root_turn_id="turn-root",
-    )
-    store.append_pending_turn("session-1", "turn-2", "Follow up")
+@pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
+async def test_failed_or_cancelled_commit_preserves_order_during_new_arrivals(failure):
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
 
-    async def _fail(_items):  # type: ignore[no-untyped-def]
-        raise RuntimeError("projection unavailable")
+    async def fail(**kwargs):
+        store.append_pending_turn("session", NEXT)
+        raise failure()
 
-    queue = RunInputQueue(
-        run_store=store,
-        session_id="session-1",
-        run_id=run.run_id,
-        revision=run.revision,
-        root_turn_id=run.root_turn_id,
-        on_consumed=_fail,
-    )
-
-    with pytest.raises(RuntimeError, match="projection unavailable"):
-        await queue.drain()
-
-    active = store.get_active_run("session-1")
-    assert active is not None
-    assert [item.turn_id for item in active.pending_turns] == ["turn-2"]
+    with pytest.raises(failure):
+        await _reader(store, fail).drain()
+    assert [p.attempt for p in store.get_active_run("session").pending_turns] == [INPUT, NEXT]
 
 
-@pytest.mark.asyncio
-async def test_drain_never_injects_replacement_turn_into_old_run() -> None:
-    store = SessionRunStore()
-    run = store.create_active_run(
-        "session-1",
-        run_id="run-1",
-        root_turn_id="turn-root",
-    )
-    store.append_pending_turn(
-        "session-1",
-        "turn-replace",
-        "Do the other task instead",
-        disposition="replace",
-    )
-    queue = RunInputQueue(
-        run_store=store,
-        session_id="session-1",
-        run_id=run.run_id,
-        revision=run.revision,
-        root_turn_id=run.root_turn_id,
-    )
+async def test_rotation_while_storage_is_busy_cannot_edit_or_inject_into_the_next_run():
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
 
-    assert await queue.drain() == []
-    active = store.get_active_run("session-1")
-    assert active is not None
-    assert [(item.turn_id, item.disposition) for item in active.pending_turns] == [
-        ("turn-replace", "replace")
-    ]
+    async def rotate(**kwargs):
+        store.create_active_run("session", run_id="another", revision=1, root_turn_id="new")
+        store.append_pending_turn("session", NEXT)
+        return (_committed(INPUT),)
+
+    assert await _reader(store, rotate).drain() == []
+    assert [p.attempt for p in store.get_active_run("session").pending_turns] == [NEXT]
+
+
+async def test_acknowledgement_preserves_later_attempts_and_replacements():
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
+    store.append_pending_turn("session", NEXT, disposition="replace")
+    newer = ChatInputAttempt("follow", 1, 4)
+
+    async def retry(**kwargs):
+        assert kwargs["inputs"] == (INPUT,)
+        store.append_pending_turn("session", newer)
+        return ()
+
+    assert not await _reader(store, retry).drain()
+    merge = AsyncMock(return_value=(_committed(newer),))
+    queue = _reader(store, merge)
+    assert [msg.content for msg in await queue.drain()] == ["Visible follow"]
+    assert not await queue.drain()
+    merge.assert_awaited_once()
+    assert merge.await_args.kwargs["inputs"] == (newer,)
+    assert [p.attempt for p in store.get_active_run("session").pending_turns] == [NEXT]

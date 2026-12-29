@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.llm.interrupts import CancellationRaised, RetractRaised
@@ -345,6 +347,13 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
 
         async def finalize_result(self, context, result) -> None:  # type: ignore[no-untyped-def]
             _ = result
+            active = context.decision.active_run
+            assert context.decision.run_disposition == "root"
+            assert active.root_turn_id == context.turn_id
+            completed, pending = self._session_run_coordinator.complete_run_with_pending_inputs(
+                session_id=active.session_id, run_id=active.run_id, revision=active.revision,
+            )
+            assert completed and not pending
             response_turns.append(context.turn_id)
 
     agent = _TrackingChatTaskAgent(
@@ -676,8 +685,9 @@ async def test_add_fact_strict_cancel_requests_cancel_on_active_run(control_stor
 
 
 @pytest.mark.asyncio
-async def test_add_fact_long_message_containing_stop_becomes_run_input() -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+async def test_add_fact_long_message_containing_stop_becomes_run_input(control_store) -> None:
+    await _admit_inputs(control_store, "turn-1", "turn-passing")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     agent._session_run_coordinator.handle_user_turn(
         UserMessagePayload(
             user_id="u-chat",
@@ -689,7 +699,7 @@ async def test_add_fact_long_message_containing_stop_becomes_run_input() -> None
         )
     )
 
-    passing_fact = _user_fact(
+    passing_fact = _admitted_follow_up(
         "Please don't stop at the login page, also check the checkout flow.",
         turn_id="turn-passing",
     )
@@ -706,8 +716,9 @@ async def test_add_fact_long_message_containing_stop_becomes_run_input() -> None
 
 
 @pytest.mark.asyncio
-async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+async def test_add_fact_ordinary_message_queues_active_run_input(control_store) -> None:
+    await _admit_inputs(control_store, "turn-1", "turn-input")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     agent._session_run_coordinator.handle_user_turn(
         UserMessagePayload(
             user_id="u-chat",
@@ -719,7 +730,7 @@ async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
         )
     )
 
-    input_fact = _user_fact("Also, include the staging endpoint.", turn_id="turn-input")
+    input_fact = _admitted_follow_up("Also, include the staging endpoint.", turn_id="turn-input")
     enqueued = await agent.add_fact(input_fact)
 
     assert enqueued is True
@@ -774,10 +785,13 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
     if expected_input:
         assert active.status == "cancelling" and active.cancel_reason == "record_scope_changed"
         ids = dict(session_id="s-chat", run_id=active.run_id, revision=active.revision)
-        queue = agent._session_run_coordinator.create_run_input_queue(**ids, root_turn_id="root", on_consumed=None)
+        queue = agent._session_run_coordinator.create_run_input_queue(
+            **ids, root=ChatInputAttempt("root", 0, 301), user_id="u-chat",
+            merge_inputs=agent._postprocess_service.merge_run_inputs,
+        )
         assert await queue.drain() == []
         completed, pending = agent._session_run_coordinator.complete_run_with_pending_inputs(**ids)
-        assert completed and [(item.turn_id, item.content) for item in pending] == [("next", message(incoming_scope))]
+        assert completed and [item.attempt for item in pending] == [ChatInputAttempt("next", 0, 302)]
     else:
         assert active.status == "running"
 
@@ -1026,11 +1040,7 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
         root_user_message="Finish the root task",
         run_id="run-root",
     )
-    agent._session_run_coordinator._run_store.append_pending_turn(
-        "s-chat",
-        "turn-input",
-        "Handle this after the root task",
-    )
+    agent._session_run_coordinator._run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-input", 0, 302))
     barrier_calls: list[tuple[str, str, int, list[str]]] = []
     cancellation_order: list[str] = []
 
@@ -1906,19 +1916,9 @@ async def test_pending_message_delete_keeps_root_run_and_discards_only_target(
             source="api", requester="u-chat", content="Finish the root task", turn_id="turn-root",
         ),
     )
-    run_store.append_pending_turn(
-        "s-chat",
-        "turn-delete",
-        "Delete this pending follow-up",
-        disposition="message",
-    )
-    run_store.append_pending_turn(
-        "s-chat",
-        "turn-keep",
-        "Keep this later follow-up",
-        disposition="message",
-    )
-    deleted_fact = _user_fact(
+    run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-delete", 0, 302))
+    run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-keep", 0, 303))
+    deleted_fact = _admitted_follow_up(
         "Delete this pending follow-up",
         turn_id="turn-delete",
     )
@@ -1966,12 +1966,7 @@ async def test_pending_delete_linearizes_before_checkpoint_consumption() -> None
         root_user_message="Finish the root task",
         run_id="run-root",
     )
-    run_store.append_pending_turn(
-        "s-chat",
-        "turn-delete",
-        "Do not include this deleted follow-up",
-        disposition="message",
-    )
+    run_store.append_pending_turn("s-chat", ChatInputAttempt("turn-delete", 0, 302))
     checkpoint_fact = _tool_loop_fact()
     merged = await agent.merge_facts([checkpoint_fact])
 
@@ -2030,7 +2025,7 @@ async def test_queued_message_delete_does_not_interrupt_active_root() -> None:
     )
 
     root_fact = _user_fact("Finish the root task", turn_id="turn-root")
-    deleted_fact = _user_fact("Delete this queued follow-up", turn_id="turn-delete")
+    deleted_fact = _admitted_follow_up("Delete this queued follow-up", turn_id="turn-delete")
     agent._active_batch_facts = [root_fact]
     agent._fact_memory = [root_fact]
     assert await agent.add_fact(deleted_fact)
@@ -2126,12 +2121,7 @@ async def test_release_pending_inputs_requeues_original_durable_turn(
             ingress=None,
         )
     )
-    agent._session_run_coordinator._run_store.append_pending_turn(
-        "s-chat",
-        pending_turn_id,
-        content,
-        disposition="message",
-    )
+    agent._session_run_coordinator._run_store.append_pending_turn("s-chat", ChatInputAttempt(pending_turn_id, 0, 10))
 
     try:
         active_run = agent._session_run_coordinator.get_active_run("s-chat")
@@ -2160,6 +2150,12 @@ async def test_release_pending_inputs_requeues_original_durable_turn(
         assert command.payload["workspace_path"] == "/tmp/project"
         assert command.payload["metadata"] == metadata
         assert command.delivery_attempt_no == 1
+        assert await store.mark_user_turn_delivery_admitted(
+            turn_id=pending_turn_id, delivery_attempt_no=1, command_id=delivery.current_command_id, updated_at_ms=1710000000003,
+        )
+        next_attempt = await store.get_user_turn_delivery(turn_id=pending_turn_id)
+        await agent._release_pending_inputs("s-chat", pending_inputs)
+        assert await store.get_user_turn_delivery(turn_id=pending_turn_id) == next_attempt
     finally:
         await queue.stop()
         await store.shutdown()

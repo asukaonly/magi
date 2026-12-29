@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from agent.test_chat_postprocess_service import (
     _create_admitted_user_turn,
     _plain_non_streamed_context_and_result,
@@ -167,3 +169,51 @@ async def test_foreign_input_cannot_consume_the_admission_slot(running, chat_sto
     assert not result.queued
     admit.assert_not_awaited()
     _assert_unchanged(agent)
+
+
+@pytest.mark.parametrize("issue", ["cancelled", "closed_root", "redriven", "foreign", "recreated", "none"])
+async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, chat_store, issue):
+    agent, context = running
+    fact = await _follow_up(chat_store, text="Please use English.")
+    fact.payload["content"] = "This was changed in memory."
+    assert await agent.add_fact(fact)
+    coordinator = agent._session_run_coordinator
+    queue = coordinator.create_run_input_queue(
+        session_id="session-1", user_id="local_user", root=ChatInputAttempt("turn-1", 0, 101),
+        run_id=context.session_run_id, revision=0, merge_inputs=agent._postprocess_service.merge_run_inputs,
+    )
+    if issue in {"cancelled", "closed_root"}:
+        turn_id = "next" if issue == "cancelled" else "turn-1"
+        assert await chat_store.cancel_user_turn_delivery_if_active(
+            turn_id=turn_id, expected_session_id="session-1", expected_user_id="local_user",
+            run_id=context.session_run_id if issue == "closed_root" else None,
+            run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
+        )
+    if issue == "redriven":
+        await chat_store.prepare_user_turn_delivery_attempt(
+            turn_id="next", expected_attempt_no=0, updated_at_ms=1710000001000,
+        )
+        assert await chat_store.mark_user_turn_delivery_queued(
+            turn_id="next", delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001001,
+        )
+        assert await chat_store.mark_user_turn_delivery_admitted(
+            turn_id="next", delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001002,
+        )
+    if issue in {"foreign", "recreated"}:
+        next_turn = await chat_store.get_turn("next")
+        await chat_store.upsert_turn(
+            replace(next_turn, user_id="other") if issue == "foreign" else replace(next_turn, run_id="another")
+        )
+    before = await chat_store.get_turn("next")
+    record = await chat_store.get_user_turn_delivery(turn_id="next")
+    inputs = await queue.drain()
+    if issue != "none":
+        assert inputs == []
+        assert await chat_store.get_turn("next") == before
+        assert await chat_store.get_user_turn_delivery(turn_id="next") == record
+        agent._postprocess_service.emit_turn_trace.assert_not_awaited()
+        return
+    assert [item.content for item in inputs] == ["Please use English."]
+    assert (await chat_store.get_turn("next")).status == "merged"
+    assert (await chat_store.get_user_turn_delivery(turn_id="next")).delivery_state == "terminal"
+    assert await queue.drain() == []

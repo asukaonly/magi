@@ -5,6 +5,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
+
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from dependency_injector import providers
 from _shared.chat_stores import build_chat_reader
 
@@ -572,12 +574,7 @@ async def test_pipeline_failure_uses_shared_pending_input_release_barrier(
         chat_store=store,
     )
     _start_user_run(agent, session_id, turn_id, "run-failure-barrier")
-    agent._session_run_coordinator._run_store.append_pending_turn(
-        session_id,
-        "turn-input",
-        "Handle this after the failed root task",
-        disposition="message",
-    )
+    agent._session_run_coordinator._run_store.append_pending_turn(session_id, ChatInputAttempt("turn-input", 0, 302))
     barrier_calls: list[tuple[str, str, int, list[str]]] = []
 
     async def _release_pending(

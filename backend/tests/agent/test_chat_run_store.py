@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from magi.chat.task_agent.run_store import SessionRunStore
 from magi.control.run_control import null_run_control
 from magi.memory.l0.attention import (
@@ -67,11 +69,7 @@ def test_complete_active_run_clears_session_state() -> None:
         "run-1",
         null_run_control(),
     )
-    store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-2",
-        content="follow-up message",
-    )
+    store.append_pending_turn("session-1", ChatInputAttempt("turn-2", 0, 302))
 
     completed = store.complete_active_run_with_pending_inputs(
         "session-1",
@@ -153,15 +151,11 @@ def test_stale_revision_completion_does_not_clear_new_revision_control() -> None
 def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> None:
     store = SessionRunStore()
     store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
-    pending = store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-input",
-        content="Handle this after the current task",
-    )
+    pending = store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
 
     assert pending.turn_id == "turn-input"
     assert pending.revision == 0
-    assert pending.content == "Handle this after the current task"
+    assert pending.attempt == ChatInputAttempt("turn-input", 0, 302)
     assert store.get_active_run("session-1").pending_turns == [pending]
 
     completed, pending_inputs = store.complete_active_run_with_pending_inputs(
@@ -178,11 +172,7 @@ def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> N
 def test_complete_active_run_mismatch_does_not_detach_pending_inputs() -> None:
     store = SessionRunStore()
     store.create_active_run(session_id="session-1", run_id="run-current")
-    store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-input",
-        content="Handle this after the current task",
-    )
+    store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
 
     completed, pending_inputs = store.complete_active_run_with_pending_inputs(
         "session-1",
@@ -233,7 +223,7 @@ async def test_run_lifecycle_preserves_existing_attention_at_each_transition(tmp
 def test_run_snapshot_cannot_replace_an_owner_or_remove_real_input() -> None:
     store = SessionRunStore()
     store.create_active_run("s", root_turn_id="root", run_id="r")
-    item = store.append_pending_turn("s", "next", "follow up")
+    item = store.append_pending_turn("s", ChatInputAttempt("next", 0, 302))
     copy = store.get_active_run("s")
     copy.pending_turns.clear()
     copy.status = "cancelled"
@@ -259,9 +249,7 @@ def test_live_run_stores_own_independent_state_and_controls():
     first.create_active_run(session_id="session-1", run_id="run-1")
     control = null_run_control()
     first.register_active_run_control("session-1", "run-1", control)
-    first.append_pending_turn(
-        session_id="session-1", turn_id="first-input", content="first runtime input"
-    )
+    first.append_pending_turn("session-1", ChatInputAttempt("first-input", 0, 302))
     assert second.get_active_run("session-1") is None
     assert second.get_active_run_control("session-1", "run-1") is None
     second.create_active_run(session_id="session-1", run_id="run-2")

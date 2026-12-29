@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
 from agent.test_chat_postprocess_service import (
     ChatPostProcessService, _FakeContextAssembler, _FakeEventEmitter, _chat_sse_seam,
     _create_admitted_user_turn, _plain_non_streamed_context_and_result,
@@ -50,7 +52,9 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     control = context.control = null_run_control()
     control.cancel_token = SessionRunCancelToken(coordinator=sessions, **ids)
     consumed = AsyncMock()
-    control.input_queue = sessions.create_run_input_queue(**ids, root_turn_id=run.root_turn_id, on_consumed=consumed)
+    control.input_queue = sessions.create_run_input_queue(
+        **ids, root=ChatInputAttempt("turn", 0, 101), user_id=owner, merge_inputs=consumed,
+    )
     sessions.register_active_run_control(session, run.run_id, control)
     context.streaming_chat_enabled = False
     released = []
