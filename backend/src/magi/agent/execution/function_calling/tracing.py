@@ -238,9 +238,5 @@ class FunctionCallingTracingMixin:
         return f"{turn_id}:iteration:{iteration}"
 
     @staticmethod
-    def _build_llm_span_id(turn_id: str, stage: str, iteration: int) -> str:
-        return f"{turn_id}:llm_call:{stage}:{iteration}"
-
-    @staticmethod
     def _build_tool_span_id(turn_id: str, iteration: int, tool_call_id: str) -> str:
         return f"{turn_id}:tool_call:{iteration}:{tool_call_id}"

@@ -217,7 +217,7 @@ async def test_chat_outcome_delivery_and_cleanup_cross_worker_contract(storage_e
             "Done", "{}", True, True, 201, 2, None, None)
         assert await context.chat.store.commit_unmanaged_assistant_outcome(
             post_turn_source="conversation", turn_id="turn", messages=[reply], attachment_payloads_by_message_id={},
-            trace_id=None, execution_mode="direct_llm", ux_plan={}, response_mode="final_only",
+            trace_id=None, execution_mode="agent_run", ux_plan={}, response_mode="final_only",
             started_at_ms=100, completed_at_ms=201,
             delivery_plan=DeliveryPlan("s", "u", (EndpointRef("phone", "message", "owner"),)))
         delivery = await context.chat.store.claim_outbound_delivery(now_ms=202)

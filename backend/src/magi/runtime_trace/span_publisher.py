@@ -1,10 +1,7 @@
 """Helpers to publish SpanCompleted events without using the with-context machinery.
 
-The chat post-process and worker-trace paths build records ad-hoc after the fact;
-they don't have a 'with start_span' scope to wrap. They use this module to
-construct + publish SpanCompleted directly.
-
-Phase 6 will use this helper to migrate worker_trace.py the same way.
+Callers such as the provider bridge and worker lifecycle already own their
+start and end times. They publish one terminal span for each operation.
 """
 from __future__ import annotations
 import logging

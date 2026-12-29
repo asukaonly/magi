@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from .trace_llm import ChatPostprocessLlmTraceMixin
 from .trace_notifications import ChatPostprocessTraceNotificationMixin
 from .trace_runtime import ChatPostprocessRuntimeTraceMixin
 from .utils import (
@@ -17,7 +16,6 @@ from .utils import (
 class ChatPostprocessTraceMixin(
     ChatPostprocessRuntimeTraceMixin,
     ChatPostprocessTraceNotificationMixin,
-    ChatPostprocessLlmTraceMixin,
 ):
     """Persist chat runtime traces and emit runtime notifications."""
 

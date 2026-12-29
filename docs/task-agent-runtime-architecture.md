@@ -2060,6 +2060,10 @@ A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The
 attempt is a host invocation, not proof of network delivery or billing.
+Only the provider bridge emits model spans. Postprocessing publishes
+delivery facts and workers publish child lifecycles and context snapshots.
+Neither reconstructs usage from assistant text or loop results. Closing a
+stream after its terminal event cannot create a second, failed span.
 The provider bridge assigns a distinct dispatch ID after admission and
 recipient checks. The usage subscriber persists that ID once, with root
 kind, root key, branch, purpose, decision and attempt when present. A

@@ -260,7 +260,6 @@ class ExecutionResult:
     root_user_message: str = ""
     correlation_id: Optional[str] = None
     turn_id: Optional[str] = None
-    llm_trace: dict[str, Any] = field(default_factory=dict)
     context_usage: dict[str, Any] | None = None
     ux_plan: Optional[dict[str, Any]] = None
     streamed: bool = False

@@ -93,7 +93,7 @@ async def test_native_outcome_projection_and_targets_are_atomic(mysql_chat, wron
     plan = DeliveryPlan("s1", "u1", (EndpointRef("phone", "text", "owner"), EndpointRef("home", "audio", "speaker")))
     async def commit():
         return await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id="t1", messages=[message],
-            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="direct_llm", ux_plan={},
+            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
             response_mode="final_only", started_at_ms=100, completed_at_ms=201,
             delivery_plan=replace(plan, user_id="another") if wrong_owner else plan)
     if wrong_owner:
@@ -133,7 +133,7 @@ async def test_native_batch_revocation_releases_surviving_members(mysql_chat):
         message = ChatMessageRecord("reply-"+turn, "s1", turn, "u1", "assistant", "assistant_final", "Done", "{}",
             True, True, 201, 2, None, None)
         await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id=turn, messages=[message],
-            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="direct_llm", ux_plan={},
+            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
             response_mode="final_only", started_at_ms=100, completed_at_ms=201)
     outcomes = await store.list_ready_post_turn_outcomes()
     assert len(outcomes) == 2

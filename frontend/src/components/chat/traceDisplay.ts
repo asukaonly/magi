@@ -18,7 +18,7 @@ export const formatTraceStatus = (status: string, t: TFunction<'app'>): string =
 
 export const formatTraceMode = (mode: string, t: TFunction<'app'>): string => {
   if (mode === 'orchestration') return t('chat.trace.modeOrchestration');
-  if (mode === 'direct_llm') return t('chat.trace.modeDirectLlm');
+  if (mode === 'agent_run') return t('chat.trace.modeAgentRun');
   if (mode === 'function_calling') return t('chat.trace.modeFunctionCalling');
   if (mode === 'agent_loop') return t('chat.trace.modeAgentLoop');
   return mode || '--';

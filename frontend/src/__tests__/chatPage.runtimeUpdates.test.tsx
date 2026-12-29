@@ -588,7 +588,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-direct-visible',
-            mode: 'direct_llm',
+            mode: 'agent_run',
             status: 'completed',
             headline: '直答已完成',
             active_steps: 0,

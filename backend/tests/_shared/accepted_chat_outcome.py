@@ -19,7 +19,7 @@ COMMITTED_EXIT_CODE = 73
 
 async def accept_chat_outcome(
     store: SqliteChatRepository, *, suffix: str = "one", persona_id: str = "original",
-    execution_mode: str = "direct_llm",
+    execution_mode: str = "agent_run",
     text: str = "Correction: please keep answers brief.",
     feedback_scope: str | None = None,
 ) -> str:

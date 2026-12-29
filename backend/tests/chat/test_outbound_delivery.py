@@ -137,7 +137,7 @@ async def test_accepted_chat_outcome_and_plan_commit_atomically(runtime_paths_wi
     async def commit():
         return await store.commit_unmanaged_assistant_outcome(
             post_turn_source="conversation", turn_id="t2", messages=[message],
-            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="direct_llm",
+            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
             ux_plan={}, response_mode="final_only", started_at_ms=200, completed_at_ms=201,
             delivery_plan=replace(plan, user_id="another") if wrong_owner else plan,
         )

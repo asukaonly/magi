@@ -19,7 +19,7 @@ from magi.llm.stream_errors import IncompleteStreamError
 from magi.llm.streaming_events import stream_scope
 
 
-def _bridge(client, provider):
+def _bridge(client, provider, *, publish_usage=False):
     adapter_type = AnthropicAdapter if provider == "anthropic" else OpenAIAdapter
     adapter = adapter_type.__new__(adapter_type)
     adapter._model = "claude-sonnet-4-6" if provider == "anthropic" else "gpt-4.1"
@@ -27,7 +27,8 @@ def _bridge(client, provider):
     adapter._provider_plan = adapter._provider_instance_id = adapter._base_url = None
     adapter._client = client
     bridge = LLMProviderBridge(adapter)
-    bridge._operations._emit_usage_event = AsyncMock()
+    if not publish_usage:
+        bridge._operations._emit_usage_event = AsyncMock()
     return bridge
 
 
@@ -448,6 +449,45 @@ async def test_closing_answer_after_one_delta_closes_nested_provider_stream(prov
         usage = bridge._operations._emit_usage_event.await_args.kwargs
         assert usage["event_context"]["dispatch_id"]
         assert not usage["success"] and usage["usage"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("close_on", "status"), [("text_delta", "error"), ("done", "ok")])
+async def test_stream_close_publishes_exactly_one_model_span(monkeypatch, close_on, status):
+    bus = AsyncMock()
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    payload = [_openai_chunk({"content": "answer"}), _openai_chunk({}, "stop")]
+    async with _client("openai", payload) as client:
+        bridge = _bridge(client, "openai", publish_usage=True)
+        stream = bridge.chat_response_stream(
+            "system", [{"role": "user", "content": "hello"}], event_context={"turn_id": "turn-stream"}
+        )
+        async for event in stream:
+            if event.kind == close_on:
+                break
+        else:
+            pytest.fail(f"missing {close_on} event")
+        await stream.aclose()
+
+    bus.publish.assert_awaited_once()
+    span = bus.publish.await_args.args[0].data
+    assert (span.node_type, span.turn_id, span.status) == ("llm_call", "turn-stream", status)
+    assert span.attributes["dispatch_id"]
+
+
+@pytest.mark.asyncio
+async def test_revoked_recipient_produces_no_provider_span(monkeypatch):
+    bus = AsyncMock()
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    async with _client("openai", []) as client:
+        bridge = _bridge(client, "openai", publish_usage=True)
+        with pytest.raises(PermissionError, match="revoked"):
+            await bridge.chat_response(
+                "system", [{"role": "user", "content": "hello"}],
+                before_dispatch=AsyncMock(side_effect=PermissionError("revoked")),
+            )
+    bus.publish.assert_not_awaited()
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("content,expected,hidden", [

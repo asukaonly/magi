@@ -1679,7 +1679,7 @@
       "interruptedIntoTurn": "Interrupted and continued in turn",
       "mergedIntoTurn": "Merged into turn",
       "modeFunctionCalling": "Function calling",
-      "modeDirectLlm": "Direct answer",
+      "modeAgentRun": "Agent run",
       "modeOrchestration": "Task orchestration",
       "modeAgentLoop": "Agent loop",
       "kindRoot": "Call trace",

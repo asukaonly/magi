@@ -1678,7 +1678,7 @@
       "interruptedIntoTurn": "已被打断并转入轮次",
       "mergedIntoTurn": "已并入轮次",
       "modeFunctionCalling": "函数调用",
-      "modeDirectLlm": "直接回答",
+      "modeAgentRun": "智能体执行",
       "modeOrchestration": "任务编排",
       "modeAgentLoop": "Agent 循环",
       "kindRoot": "调用链路",

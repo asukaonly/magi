@@ -53,7 +53,7 @@ async def seed_chat(store):
         "客厅灯已打开", "{}", True, True, 201, 2, None, None)
     plan = DeliveryPlan("s1", "u1", (EndpointRef("phone", "text", "owner"), EndpointRef("home", "audio", "speaker")))
     await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id="t1", messages=[message],
-        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="direct_llm", ux_plan={},
+        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
         response_mode="final_only", started_at_ms=100, completed_at_ms=201, delivery_plan=plan)
     first = await store.claim_outbound_delivery(now_ms=202)
     assert await store.begin_outbound_attempt(first, retry_safe=False, now_ms=203)

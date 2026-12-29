@@ -364,7 +364,6 @@ class ChatPostProcessService:
             return prepared
 
         prepared.now_ms = now_wall_ms()
-        await self._emit_chat_response_observability(context, result, prepared)
         await self._prepare_chat_delivery_state(context, prepared)
         if not await self._persist_chat_response_outcome(
             context,
@@ -591,21 +590,6 @@ class ChatPostProcessService:
                 assistant_message_ids=assistant_message_ids,
                 accepted_at=float(prepared.now_ms) / 1000.0,
             )
-
-    async def _emit_chat_response_observability(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedChatPostprocess,
-    ) -> None:
-        await self._emit_result_llm_trace(
-            user_id=context.user_id,
-            session_id=context.session_id,
-            turn_id=prepared.turn_id,
-            llm_trace=getattr(result, "llm_trace", {}),
-            started_at_ms=prepared.started_at_ms,
-            user_message=context.latest_user_message,
-        )
 
     async def _emit_committed_chat_response_observability(
         self,

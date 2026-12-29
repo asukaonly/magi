@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any, Dict
 
-from ...agent.trace import TraceEventEmitter, build_trace_timing, now_wall_ms
+from ...agent.trace import build_trace_timing, now_wall_ms
 from ...core.logger import get_logger
 from ...events.domain_payloads import ToolError
 from ...events.events import Event, EventLevel
@@ -80,11 +80,6 @@ class WorkerTraceMixin:
                 created_at_ms=now_wall_ms(),
             )
         )
-
-    def _build_trace_emitter(self) -> TraceEventEmitter | None:
-        if self._message_bus is None:
-            return None
-        return TraceEventEmitter(emit_runtime_event=self._emit_trace_runtime_event)
 
     async def _emit_trace_runtime_event(
         self,
@@ -370,10 +365,6 @@ class WorkerTraceMixin:
         return f"trace:{turn_id}"
 
     @staticmethod
-    def _serialize_tool_result_json(data: Any) -> str | None:
-        return _serialize_tool_result_value_json(data)
-
-    @staticmethod
     def _build_root_span_id(turn_id: str) -> str:
         return f"{turn_id}:turn"
 
@@ -390,12 +381,6 @@ class WorkerTraceMixin:
         return f"{turn_id}:worker:{trace_key}:{attempt_index}"
 
     @staticmethod
-    def _build_worker_llm_span_id(
-        turn_id: str, trace_key: str, attempt_index: int, stage: str, iteration: int
-    ) -> str:
-        return f"{turn_id}:worker_llm:{trace_key}:{attempt_index}:{stage}:{iteration}"
-
-    @staticmethod
     def _build_worker_tool_span_id(
         turn_id: str,
         trace_key: str,
@@ -410,20 +395,6 @@ class WorkerTraceMixin:
     @staticmethod
     def _worker_trace_key(run_state: WorkerRunState) -> str:
         return run_state.child_run_id
-
-    @staticmethod
-    def _build_worker_trace_tags(run_state: WorkerRunState) -> Dict[str, Any]:
-        return {
-            "role": "worker",
-            "worker_id": run_state.worker_id,
-            "child_preset": run_state.preset.value,
-            "child_run_id": run_state.child_run_id,
-            "parent_run_id": run_state.parent_run_id,
-            "parent_task_agent_type": run_state.parent_task_agent_type,
-            "parent_task_agent_id": run_state.parent_task_agent_id,
-            "target_task_agent_type": run_state.target_task_agent_type,
-            "target_task_agent_id": run_state.target_task_agent_id,
-        }
 
 
 def _worker_terminal_timing(run_state: WorkerRunState):

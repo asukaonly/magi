@@ -1160,7 +1160,7 @@ describe('chat trace state helpers', () => {
         },
         traceSummary: normalizeTraceSummary({
           turn_id: 'turn-direct',
-          mode: 'direct_llm',
+          mode: 'agent_run',
           status: 'completed',
           headline: '直答已完成',
           active_steps: 0,

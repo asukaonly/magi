@@ -22,6 +22,7 @@ from magi.chat.rhythm_completion import (
     complete_visible_rhythm_segments,
 )
 from magi.delivery.contracts import DeliveryFanoutResult
+from magi.delivery.routing import DeliveryPlan
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.task_agent.postprocess.components import (
     ChatOutcomeWriter,
@@ -306,16 +307,6 @@ class _FakeAdmissionDecision:
                 )
             },
         )()
-        self.llm_trace = {
-            "provider": "openai",
-            "model": "gpt-4.1-mini",
-            "input_tokens": 48,
-            "output_tokens": 12,
-            "total_tokens": 60,
-            "reasoning_tokens": 0,
-            "thinking_enabled": False,
-            "duration_ms": 310,
-        }
 
 
 class _FakeL1Store:
@@ -456,7 +447,7 @@ def _accepted_attention_turn(
     user_message: str,
     assistant_response: str,
     incoming_fact_kind: str = "user_message",
-    execution_mode: str = "direct_llm",
+    execution_mode: str = "agent_run",
     persona_id: str | None = None,
 ) -> AcceptedConversationOutcome:
     return AcceptedConversationOutcome(
@@ -492,7 +483,7 @@ async def _admit_and_wait(
             "say something funny",
             "funny response",
             "user_message",
-            "direct_llm",
+            "agent_run",
             id="memory_updates_do_not_pass_stp_rules_after_response",
         ),
         pytest.param(
@@ -614,7 +605,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
             user_message="以后这种方案讨论，先说结论，再说风险。七号这里可以稍微软一点。我喜欢纯音乐。",
             assistant_response="好，我按这个顺序说。",
             incoming_fact_kind="user_message",
-            execution_mode="direct_llm",
+            execution_mode="agent_run",
             persona_id="seven",
         ),
     )
@@ -723,7 +714,7 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
             user_message="以后改代码前先讲完成标准。",
             assistant_response="好，之后我会先说明完成标准。",
             incoming_fact_kind="user_message",
-            execution_mode="direct_llm",
+            execution_mode="agent_run",
             persona_id="seven",
         ),
     )
@@ -1157,7 +1148,7 @@ async def test_outcome_writer_persists_interim_then_final_messages(chat_store: C
 
     await writer.persist_turn_ux_plan(
         turn_id="turn-1",
-        execution_mode="direct_llm",
+        execution_mode="agent_run",
         ux_plan={
             "assistant_surface_mode": "interim_then_final",
             "interim_text": "let me check",
@@ -1166,7 +1157,7 @@ async def test_outcome_writer_persists_interim_then_final_messages(chat_store: C
     )
     await writer.persist_final_chat_outcome(
         turn_id="turn-1",
-        execution_mode="direct_llm",
+        execution_mode="agent_run",
         ux_plan={
             "assistant_surface_mode": "interim_then_final",
             "interim_text": "let me check",
@@ -1216,7 +1207,7 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
     with pytest.raises(RuntimeError, match="simulated message write failure"):
         await writer.persist_final_chat_outcome(
             turn_id="turn-write-order",
-            execution_mode="direct_llm",
+            execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_text="final answer",
             started_at_ms=1710000000000,
@@ -1316,7 +1307,7 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
 
     records = await writer.persist_segmented_chat_outcome(
         turn_id="turn-rhythm",
-        execution_mode="direct_llm",
+        execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(
             mode="multi_message",
@@ -1472,7 +1463,7 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
 
     records = await writer.persist_segmented_chat_outcome(
         turn_id="turn-partial-rhythm",
-        execution_mode="direct_llm",
+        execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=plan,
         started_at_ms=1710000000000,
@@ -1548,7 +1539,7 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
     with pytest.raises(ValueError, match=error_text):
         await writer.persist_segmented_chat_outcome(
             turn_id=turn_id,
-            execution_mode="direct_llm",
+            execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_plan=plan,
             started_at_ms=1710000000000,
@@ -1575,7 +1566,7 @@ async def test_outcome_writer_uses_cumulative_segment_timestamps(chat_store: Cha
 
     await writer.persist_segmented_chat_outcome(
         turn_id="turn-rhythm-time",
-        execution_mode="direct_llm",
+        execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(
             mode="multi_message",
@@ -2164,15 +2155,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         response_text="final answer",
         correlation_id="corr-1",
         turn_id="turn-1",
-        llm_trace={
-            "provider": "openai",
-            "model": "gpt-test",
-            "input_tokens": 64,
-            "output_tokens": 18,
-            "total_tokens": 82,
-            "thinking_enabled": False,
-            "duration_ms": 920,
-        },
         ux_plan={
             "assistant_surface_mode": "final_only",
             "thinking_indicator": "hidden",
@@ -2236,7 +2218,15 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
             "session_id": "session-1",
             "turn_id": "turn-1",
             "execution_agent_id": "chat:local_user",
-            "llm_trace": result.llm_trace,
+            "llm_trace": {
+                "provider": "openai",
+                "model": "gpt-test",
+                "input_tokens": 64,
+                "output_tokens": 18,
+                "total_tokens": 82,
+                "thinking_enabled": False,
+                "duration_ms": 920,
+            },
         }
     )
     await trace_event_bus.drain()
@@ -3609,7 +3599,18 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
+    async def cancel_during_delivery_planning(turn: ChatRuntimeContext) -> DeliveryPlan:
+        assert await chat_store.cancel_user_turn_delivery_if_active(
+            turn_id=turn_id,
+            run_id=context.session_run_id,
+            run_revision=context.session_run_revision,
+            reason="user_cancel",
+            updated_at_ms=1710000000500,
+        )
+        return DeliveryPlan(session_id=turn.session_id, user_id=turn.user_id, targets=())
+
     service = ChatPostProcessService(
+        plan_delivery=cancel_during_delivery_planning,
         agent_id="chat:local_user",
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
@@ -3622,29 +3623,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     )
     service._schedule_background_memory_updates = (  # type: ignore[method-assign]
         lambda **kwargs: scheduled_memory_updates.append(dict(kwargs))
-    )
-    original_observability = service._emit_chat_response_observability
-
-    async def _cancel_after_preflight(
-        current_context,
-        current_result,
-        prepared,
-    ):
-        await original_observability(
-            current_context,
-            current_result,
-            prepared,
-        )
-        assert await chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=turn_id,
-            run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
-            reason="user_cancel",
-            updated_at_ms=1710000000500,
-        )
-
-    service._emit_chat_response_observability = (  # type: ignore[method-assign]
-        _cancel_after_preflight
     )
 
     outcome = await service.handle(context, result)
@@ -3813,36 +3791,7 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     result.response_text = "private rejected answer"
-    result.llm_trace = {
-        "provider": "openai",
-        "model": "gpt-test",
-        "input_tokens": 10,
-        "output_tokens": 5,
-    }
-    service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        runtime_trace_store=runtime_trace_store,
-        chat_store=chat_store,
-        response_rhythm_planner=_StaticRhythmPlanner(),
-        event_bus=trace_event_bus,
-        max_fact_memory=10,
-    )
-    original_observability = service._emit_chat_response_observability
-
-    async def _cancel_after_llm_observability(
-        current_context,
-        current_result,
-        prepared,
-    ):
-        await original_observability(
-            current_context,
-            current_result,
-            prepared,
-        )
+    async def cancel_during_delivery_planning(turn: ChatRuntimeContext) -> DeliveryPlan:
         assert await chat_store.cancel_user_turn_delivery_if_active(
             turn_id=turn_id,
             run_id=context.session_run_id,
@@ -3857,14 +3806,25 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
             started_at_ms=1710000000000,
             cancelled_at_ms=1710000000500,
             user_message=context.latest_user_message,
-            mode="direct_llm",
+            mode="agent_run",
             run_id=context.session_run_id,
             run_revision=context.session_run_revision,
             error_summary="user_cancel",
         )
+        return DeliveryPlan(session_id=turn.session_id, user_id=turn.user_id, targets=())
 
-    service._emit_chat_response_observability = (  # type: ignore[method-assign]
-        _cancel_after_llm_observability
+    service = ChatPostProcessService(
+        plan_delivery=cancel_during_delivery_planning,
+        agent_id="chat:local_user",
+        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
+        get_event_emitter=lambda: _FakeEventEmitter(),
+        get_task_agent_manager=lambda: None,
+        get_source_hub=lambda: None,
+        runtime_trace_store=runtime_trace_store,
+        chat_store=chat_store,
+        response_rhythm_planner=_StaticRhythmPlanner(),
+        event_bus=trace_event_bus,
+        max_fact_memory=10,
     )
 
     outcome = await service.handle(context, result)
@@ -4675,7 +4635,7 @@ async def test_sticker_reply_persists_and_delivers_an_image_without_control_text
         "local_user", "session-1", payload["attachments"][0]["attachment_id"],
     )
     assert attachment is not None
-    assert Path(attachment["storage_path"]).read_bytes() == image.getvalue()
+    assert await asyncio.to_thread(Path(attachment["storage_path"]).read_bytes) == image.getvalue()
     notifications = await runtime_trace_store.list_notifications(after_id=0)
     response = next(json.loads(item.payload_json) for item in notifications if item.channel == "agent_response")
     assert response["content"] == ""
