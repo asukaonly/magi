@@ -657,3 +657,20 @@ def test_control_projection_reads_the_bound_agent_without_starting_one(reader, c
     assert anchor["run_state"] == latest["run_state"]
     assert anchor["run_state"]["can_cancel"] is True
     assert anchor["run_state"]["can_detach"] is False
+
+
+@pytest.mark.parametrize("kind", ["assistant_reaction", "unknown_kind"])
+def test_only_display_messages_take_space_in_history_and_search(reader, client, kind: str) -> None:
+    seed_messages(reader, 1)
+    with sqlite3.connect(reader.repository.database.path) as conn:
+        conn.execute(
+            """INSERT INTO chat_messages(message_id,session_id,user_id,role,message_kind,
+               content_text,created_at_ms,sequence_no) VALUES ('stray','chat','user','assistant',?,'Message 2',2,2)""",
+            (kind,),
+        )
+    params = {"user_id": "user", "session_id": "chat", "limit": 1}
+    page = client.get("/api/messages/history", params=params)
+    assert page.status_code == 200
+    assert [row["message_id"] for row in page.json()["messages"]] == ["message-0000"]
+    assert page.json()["has_more"] is False
+    assert [hit["message_id"] for hit in reader.search_messages("user", "Message")["hits"]] == ["message-0000"]

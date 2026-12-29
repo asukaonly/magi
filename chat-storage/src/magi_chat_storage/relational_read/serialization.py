@@ -2,32 +2,15 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.relational import ChatRow
-
 import json
 from dataclasses import dataclass
 from typing import Any, cast
 
+from magi_chat_storage.relational import ChatRow
 from magi_plugin_sdk.storage_models.chat import ChatMessageLabel, ChatReplyPreview
 from magi_plugin_sdk.storage_models.chat_reads import ChatDisplayMessage, ChatSessionSummary
 
-_ASSISTANT_MESSAGE_KINDS = {
-    "assistant_final",
-    "assistant_interim",
-    "assistant_reaction",
-    "assistant_rhythm_segment",
-    "ask_request",
-}
-_STATUS_MESSAGE_KINDS = {
-    "command_result",
-    "status_note",
-    "system_notice",
-    "plan_state",
-    "permission_request",
-    "background_task_completion",
-    "background_task_pending",
-}
-_USER_PAYLOAD_MESSAGE_KINDS = {"ask_response", "command_invocation"}
+from .message_kinds import ASSISTANT_KINDS, BACKGROUND_STATUS_KINDS, STATUS_KINDS, USER_PAYLOAD_KINDS
 
 
 @dataclass(slots=True)
@@ -84,36 +67,30 @@ def row_to_display_message(row: ChatRow) -> ChatDisplayMessage | None:
                 "reasoning_preference",
             ),
         )
-    if context.message_kind in _USER_PAYLOAD_MESSAGE_KINDS:
+    if context.message_kind in USER_PAYLOAD_KINDS:
         return _build_display_message(
             context,
             role="user",
             kind="user",
             include_payload=True,
         )
-    if context.message_kind in _ASSISTANT_MESSAGE_KINDS:
+    if context.message_kind in ASSISTANT_KINDS:
         return _build_display_message(
             context,
             role=context.role,
             kind="assistant",
             include_payload=True,
         )
-    if context.message_kind in _STATUS_MESSAGE_KINDS:
+    if context.message_kind in STATUS_KINDS:
         return _build_display_message(
             context,
             role=context.role,
             kind="status",
             include_payload=True,
             include_attachments=False,
-            include_label=context.message_kind not in _BACKGROUND_TASK_MESSAGE_KINDS,
+            include_label=context.message_kind not in BACKGROUND_STATUS_KINDS,
         )
     return None
-
-
-_BACKGROUND_TASK_MESSAGE_KINDS = {
-    "background_task_completion",
-    "background_task_pending",
-}
 
 
 def _build_display_row_context(row: ChatRow) -> _DisplayRowContext:

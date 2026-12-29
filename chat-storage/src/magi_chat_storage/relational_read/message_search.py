@@ -11,19 +11,9 @@ from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSearchHit
 
 from ..relational import ChatReadConnection
 from ..statements import ChatSql, statement
+from .message_kinds import SEARCHABLE_KINDS
 from .pagination import decode_page_cursor, encode_page_cursor, read_revision
 from .schema import CHAT_MESSAGES_TABLE, CHAT_SESSIONS_TABLE
-
-_SEARCHABLE_MESSAGE_KINDS = (
-    "user_text",
-    "ask_response",
-    "command_invocation",
-    "assistant_final",
-    "assistant_interim",
-    "assistant_reaction",
-    "assistant_rhythm_segment",
-    "ask_request",
-)
 
 _MAX_SNIPPET_LENGTH = 180
 
@@ -118,7 +108,7 @@ class MessageSearchReader:
         if not self._is_present():
             raise RuntimeError("Chat storage is unavailable")
 
-        kind_placeholders = ", ".join("?" for _ in _SEARCHABLE_MESSAGE_KINDS)
+        kind_placeholders = ", ".join("?" for _ in SEARCHABLE_KINDS)
         sql = statement(
             """
             SELECT m.message_id, m.session_id, s.title AS session_title,
@@ -141,7 +131,7 @@ class MessageSearchReader:
             kinds=kind_placeholders,
             contains_text=_contains_text(" " in normalized),
         )
-        params: list[Any] = [user_id, time.time_ns() // 1_000_000, *_SEARCHABLE_MESSAGE_KINDS, normalized]
+        params: list[Any] = [user_id, time.time_ns() // 1_000_000, *SEARCHABLE_KINDS, normalized]
         if target_session:
             sql += " AND m.session_id = ?"
             params.append(target_session)

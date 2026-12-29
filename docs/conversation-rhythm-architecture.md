@@ -191,7 +191,10 @@ leaves the turn open and publishes nothing. After acceptance the native
 client receives one `turn_ux_plan` with `reaction_emoji` directly. Reload
 reads the user message label. Silence and reactions create no assistant row,
 no `agent_response` and no external text delivery intent. An ordinary emoji
-message still uses the normal channel delivery path.
+message still uses the normal channel delivery path. History pagination,
+status placement and message search share the display kinds defined in
+`magi_chat_storage.relational_read.message_kinds`. Unknown kinds cannot take
+a page slot or suppress a turn status.
 Prepared attachments cannot be discarded by a silent or reaction-only control.
 The streaming sink buffers a possible leading control until it can distinguish
 it from prose; ordinary answers continue streaming normally. These choices are

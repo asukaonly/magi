@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-from magi_chat_storage.turn_activity import ACTIVE_TURN_PREDICATE
-
-from magi_chat_storage.relational import ChatReadConnection
-
 import base64
 import binascii
 import json
 from typing import Any
 
-
+from magi_chat_storage.relational import ChatReadConnection
+from magi_chat_storage.statements import statement
+from magi_chat_storage.turn_activity import ACTIVE_TURN_PREDICATE
 from magi_plugin_sdk.storage_models.chat_reads import InvalidPageCursor, StalePageCursor
+
+from .message_kinds import ASSISTANT_KINDS, DISPLAY_KINDS
+
+_DISPLAY_PARAMS = ", ".join("?" for _ in DISPLAY_KINDS)
+_ASSISTANT_PARAMS = ", ".join("?" for _ in ASSISTANT_KINDS)
 
 
 def read_revision(conn: ChatReadConnection, user_id: str, scope: str) -> str:
@@ -155,12 +157,16 @@ def _history_page_snapshot(
             return _checked_history_page(trace_service, user_id, session_id, trace_revision, result)
         if session is None:
             return _checked_history_page(trace_service, user_id, session_id, trace_revision, result)
-        query = """
+        query = statement(
+            """
             SELECT * FROM chat_messages
             WHERE user_id = ? AND session_id = ? AND is_visible = 1
+              AND message_kind IN ({kinds})
               AND (replaced_by_message_id IS NULL OR message_kind = 'assistant_interim')
-        """
-        params: list[Any] = [user_id, session_id]
+            """,
+            kinds=_DISPLAY_PARAMS,
+        )
+        params: list[Any] = [user_id, session_id, *DISPLAY_KINDS]
         if turn_id is not None:
             query += " AND turn_id = ?"
             params.append(turn_id)
@@ -221,17 +227,22 @@ def _history_page_snapshot(
         for turn in turn_rows:
             selected = str(turn["turn_id"])
             first = conn.execute(
-                """SELECT message_id FROM chat_messages WHERE user_id = ? AND session_id = ? AND turn_id = ?
-                   AND is_visible = 1 AND replaced_by_message_id IS NULL
-                   ORDER BY created_at_ms, sequence_no, message_id LIMIT 1""",
-                (user_id, session_id, selected),
+                statement(
+                    """SELECT message_id FROM chat_messages WHERE user_id = ? AND session_id = ? AND turn_id = ?
+                       AND is_visible = 1 AND replaced_by_message_id IS NULL AND message_kind IN ({kinds})
+                       ORDER BY created_at_ms, sequence_no, message_id LIMIT 1""",
+                    kinds=_DISPLAY_PARAMS,
+                ),
+                (user_id, session_id, selected, *DISPLAY_KINDS),
             ).fetchone()
             assistant = conn.execute(
-                """SELECT 1 FROM chat_messages WHERE user_id = ? AND session_id = ? AND turn_id = ?
-                   AND is_visible = 1 AND role = 'assistant'
-                   AND message_kind IN ('assistant_final', 'assistant_interim', 'assistant_reaction', 'assistant_rhythm_segment', 'ask_request')
-                   AND (replaced_by_message_id IS NULL OR message_kind = 'assistant_interim') LIMIT 1""",
-                (user_id, session_id, selected),
+                statement(
+                    """SELECT 1 FROM chat_messages WHERE user_id = ? AND session_id = ? AND turn_id = ?
+                       AND is_visible = 1 AND role = 'assistant' AND message_kind IN ({kinds})
+                       AND (replaced_by_message_id IS NULL OR message_kind = 'assistant_interim') LIMIT 1""",
+                    kinds=_ASSISTANT_PARAMS,
+                ),
+                (user_id, session_id, selected, *ASSISTANT_KINDS),
             ).fetchone()
             if first is None or first["message_id"] not in selected_ids or assistant is not None:
                 continue
