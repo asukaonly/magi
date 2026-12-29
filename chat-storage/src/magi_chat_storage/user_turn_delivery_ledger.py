@@ -110,6 +110,15 @@ class UserTurnDeliveryLedger:
                 if int(cursor.rowcount or 0) != 1:
                     await db.rollback()
                     return None
+                await db.execute(
+                    """
+                    UPDATE chat_turns
+                    SET status = 'queued', run_id = NULL, run_revision = 0, run_disposition = NULL,
+                        updated_at_ms = ?
+                    WHERE turn_id = ? AND run_id IS NOT NULL AND status IN ('running', 'queued')
+                    """,
+                    (int(updated_at_ms), normalized_turn_id),
+                )
                 row = await fetch_user_turn_delivery_record_row(
                     db,
                     turn_id=normalized_turn_id,

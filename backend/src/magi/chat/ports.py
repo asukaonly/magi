@@ -247,6 +247,10 @@ class ChatOutcomeRepository(Protocol):
         delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None: ...
 
+    async def claim_admitted_run(
+        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+    ) -> bool: ...
+
     async def merge_admitted_run_inputs(
         self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
         run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,

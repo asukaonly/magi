@@ -558,6 +558,13 @@ class RelationalChatRepository:
             terminal_status=terminal_status, terminal_error=terminal_error, delivery_plan=delivery_plan,
         )
 
+    async def claim_admitted_run(
+        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+    ) -> bool:
+        return await self._inputs.claim_admitted_run(
+            owner=owner, run_id=run_id, run_revision=run_revision, updated_at_ms=updated_at_ms,
+        )
+
     async def merge_admitted_run_inputs(
         self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
         run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,

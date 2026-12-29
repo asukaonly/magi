@@ -108,6 +108,38 @@ class RunInputs:
         self._connections = connections
         self._model_context = model_context
 
+    async def claim_admitted_run(
+        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+    ) -> bool:
+        """Bind one running branch to the current command before loading its context."""
+        if not run_id.strip() or run_revision < 0:
+            raise ValueError("A live run requires an identifier and nonnegative revision")
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            await db.begin_write()
+            try:
+                row = await fetch_outcome_owner(db, turn_id=owner.attempt.turn_id)
+                if row is None or not outcome_owner_matches(
+                    row, expected=owner, run_id=run_id, run_revision=run_revision,
+                ):
+                    await db.rollback()
+                    return False
+                if row["status"] != "running" or not row["run_id"]:
+                    await db.execute(
+                        """
+                        UPDATE chat_turns
+                        SET status = 'running', run_id = ?, run_revision = ?, run_disposition = 'root',
+                            updated_at_ms = ?
+                        WHERE turn_id = ?
+                        """,
+                        (run_id, run_revision, updated_at_ms, owner.attempt.turn_id),
+                    )
+                await db.commit()
+                return True
+            except BaseException:
+                await db.rollback()
+                raise
+
     async def merge_admitted_run_inputs(
         self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
         run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,

@@ -694,6 +694,13 @@ redelivery from duplicate transport. Repeating the same attempt is idempotent;
 only a higher attempt creates a new command, including after completed command
 rows have been cleaned up.
 
+Before loading a managed chat context, `claim_admitted_run` binds the exact
+admitted command to one run ID and revision in the selected chat store. The
+turn changes from queued to running in that transaction. A second run cannot
+take over the same attempt. Advancing an unfinished attempt clears its old
+live binding in the same transaction as the delivery rotation. It keeps the
+original turn, its budget and the ledger of earlier model dispatches.
+
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission
 is rejected by the durable chat delivery record and then acknowledged without

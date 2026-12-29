@@ -208,3 +208,67 @@ async def test_sqlite_stop_and_followup_are_atomic(tmp_path, monkeypatch):
 
 async def test_mysql_stop_and_followup_are_atomic(mysql_chat, monkeypatch):
     await _accept_controls(mysql_chat[0], monkeypatch)
+
+
+async def _bind_root(store):
+    import asyncio
+
+    await create_turn(store, turn="one")
+    owner = ChatInputOwner("s1", "u1", ChatInputAttempt("one", 0, 101))
+    async def claim(run_id="first", *, revision=0, expected=owner):
+        return await store.claim_admitted_run(
+            owner=expected, run_id=run_id, run_revision=revision, updated_at_ms=150,
+        )
+
+    assert not await claim()
+    assert await store.mark_user_turn_delivery_admitted(
+        turn_id="one", delivery_attempt_no=0, command_id=101, updated_at_ms=120,
+    )
+    for wrong in (
+        replace(owner, user_id="other"), replace(owner, session_id="other"),
+        replace(owner, attempt=ChatInputAttempt("one", 1, 101)), replace(owner, attempt=ChatInputAttempt("one", 0, 102)),
+    ):
+        assert not await claim(expected=wrong)
+    first, second = await asyncio.gather(claim(), claim("other"))
+    assert first != second
+    winner = "first" if first else "other"
+    assert await claim(winner)
+    assert not await claim(winner, revision=1)
+    turn = await store.get_turn("one")
+    assert (turn.status, turn.run_id, turn.run_revision, turn.run_disposition) == ("running", winner, 0, "root")
+    assert await store.prepare_user_turn_delivery_attempt(turn_id="one", expected_attempt_no=0, updated_at_ms=200)
+    assert not await claim(winner)
+    turn = await store.get_turn("one")
+    assert turn.status == "queued" and turn.run_id is None
+    assert await store.mark_user_turn_delivery_admitted(
+        turn_id="one", delivery_attempt_no=1, command_id=103, updated_at_ms=230,
+    )
+    assert not await claim()
+    next_owner = replace(owner, attempt=ChatInputAttempt("one", 1, 103))
+    assert await claim("new", expected=next_owner)
+    assert not (await store.finalize_user_turn_delivery_failure(
+        owner=owner, user_message="Late", failure_stage="admit_context", error_type="Test", updated_at_ms=240,
+    )).applied
+    assert (await store.finalize_user_turn_delivery_failure(
+        owner=next_owner, user_message="Failed", failure_stage="admit_context", error_type="Test", updated_at_ms=250,
+    )).applied
+    final = await store.get_turn("one")
+    assert final.status == "failed" and final.run_id == "new"
+    assert not await claim("new", expected=next_owner)
+    snapshot = await store.load_model_context(session_id="s1")
+    outcomes = [item for item in snapshot.items if item.metadata.get("accepted_outcome")]
+    assert len(outcomes) == 1 and outcomes[0].source == "runtime_outcome"
+
+
+async def test_sqlite_run_is_bound_only_to_the_admitted_attempt(tmp_path):
+    paths = RuntimePaths(base_dir=tmp_path)
+    apply_chain_schema("chat", paths.chat_db_path)
+    store = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
+    try:
+        await _bind_root(store)
+    finally:
+        await store.shutdown()
+
+
+async def test_mysql_run_is_bound_only_to_the_admitted_attempt(mysql_chat):
+    await _bind_root(mysql_chat[0])
