@@ -6,7 +6,6 @@ import pytest
 
 from magi.control.run_plan import RunPlanError, RunPlanVersionConflict, TodoStatus
 from magi.control.session_store import ControlSessionStore
-from magi.core.container import get_container
 from _shared.db_schema import apply_chain_schema
 
 
@@ -166,7 +165,6 @@ async def test_full_clear_removes_durable_run_plans(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
-    from magi.chat.task_agent.session_control import _cancel_owned_run_plan
 
     store = ControlSessionStore()
     await store.initialize()
@@ -178,15 +176,10 @@ async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
         required=True,
         item_mutations=[{"content": "Still running", "status": "in_progress"}],
     )
-    provider = get_container().control_session_store
-    provider.override(store)
-    try:
-        await _cancel_owned_run_plan(
-            session_id="session-1",
-            run_id="run-1",
-        )
-    finally:
-        provider.reset_override()
+    await store.cancel_run_plan("session-1", run_id="unrelated")
+    assert store.current_run_plan("session-1", run_id="run-1") == created
+    await store.cancel_run_plan("session-1", run_id="run-1")
+    await store.cancel_run_plan("session-1", run_id="run-1")
 
     cancelled = store.current_run_plan("session-1", run_id="run-1")
     assert cancelled is not None
@@ -231,3 +224,42 @@ async def test_unknown_reference_is_rejected_before_durable_terminal_transition(
     assert closed.status.value == "completed" and closed.version == 2
     with pytest.raises(RunPlanError, match="terminal"):
         await store.mutate_run_plan(**common, plan_id=created.plan_id, expected_version=2)
+
+
+@pytest.mark.asyncio
+async def test_session_cancellation_waits_for_the_latest_plan_mutation(tmp_path, monkeypatch):
+    import asyncio
+
+    path = tmp_path / "history.db"
+    apply_chain_schema("runtime_trace", path)
+    store = ControlSessionStore(db_path=path)
+    await store.initialize()
+    created = await store.mutate_run_plan(
+        "s", run_id="r", plan_id=None, expected_version=0,
+        item_mutations=[{"content": "Work", "status": "in_progress"}],
+    )
+    persist = store._persist_run_plan
+    entered, proceed = asyncio.Event(), asyncio.Event()
+
+    async def delayed_write(plan):
+        if plan.version == created.version + 1:
+            entered.set()
+            await proceed.wait()
+        await persist(plan)
+
+    monkeypatch.setattr(store, "_persist_run_plan", delayed_write)
+    mutation = asyncio.create_task(store.mutate_run_plan(
+        "s", run_id="r", plan_id=created.plan_id, expected_version=created.version,
+        item_mutations=[{"content": "Check the outcome", "status": "pending"}],
+    ))
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    cancel = asyncio.create_task(store.cancel_run_plan("s", run_id="r"))
+    await asyncio.sleep(0)
+    proceed.set()
+    await asyncio.gather(mutation, cancel)
+    restored = ControlSessionStore(db_path=path)
+    await restored.initialize()
+    current = restored.current_run_plan("s", run_id="r")
+    assert current is not None and current.version == created.version + 2
+    assert current.status.value == "cancelled"
+    assert [item.status for item in current.items] == [TodoStatus.CANCELLED] * 2

@@ -298,6 +298,24 @@ class ControlSessionStore:
                 entry.run_plans[normalized_run_id] = plan
                 return plan
 
+    async def cancel_run_plan(self, session_id: str, *, run_id: str) -> None:
+        """Close the latest plan of this exact run under the mutation lock."""
+        if not session_id.strip() or not run_id.strip():
+            raise RunPlanError("session_id and run_id are required")
+        async with self.user_content_operation(), self._lock:
+            entry = self._entries.get(session_id)
+            if entry is None:
+                return
+            current = entry.run_plans.get(run_id)
+            if current is None or current.status.terminal:
+                return
+            plan = apply_plan_mutation(
+                current, session_id=session_id, run_id=run_id, plan_id=current.plan_id,
+                expected_version=current.version, required=None, status="cancelled", item_mutations=(),
+            )
+            await self._persist_run_plan(plan)
+            entry.run_plans[run_id] = plan
+
     def current_run_plan(
         self,
         session_id: str,
