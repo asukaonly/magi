@@ -1,7 +1,6 @@
 """Use the production personal coordinator with isolated local-memory ports."""
 from types import SimpleNamespace
-from dataclasses import fields
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from magi_plugin_sdk import PluginConnection
 from magi_plugin_sdk.source_query import SourceQueryCapabilities
 from magi_plugin_sdk.sources import SourceSpec
@@ -11,15 +10,24 @@ from magi.memory.hybrid_retrieval.models import RetrievalPayload
 from magi.plugins.sources import SourceRegistry
 
 
+def memory_query_port(payload: RetrievalPayload | None = None, db_path: str | None = None):
+    """Observe real query construction and supply only production-shaped evidence."""
+    from magi.memory.hybrid_retrieval import build_query
+    from magi.memory.l2.entities.catalog.lookup import get_canonical_names
+
+    async def resolve(entity_ids):
+        return await get_canonical_names(db_path, entity_ids) if db_path else {}
+
+    return SimpleNamespace(
+        build_query=Mock(wraps=build_query),
+        query=AsyncMock(return_value=payload if payload is not None else RetrievalPayload()),
+        get_canonical_names=AsyncMock(side_effect=resolve),
+    )
+
+
 def personal_port(memory_port, *, owner=None):
-    async def query(request):
-        value = await memory_port.query(request)
-        if isinstance(value, RetrievalPayload):
-            return value
-        values = {field.name: getattr(value, field.name, None) for field in fields(RetrievalPayload)}
-        return RetrievalPayload(**{key: value for key, value in values.items() if isinstance(value, (list, dict))})
     service = PersonalRetrievalService(
-        memory=SimpleNamespace(query=query), registry=SourceRegistry(), store=None,
+        memory=memory_port, registry=SourceRegistry(), store=None,
         get_connection=lambda _: None,
         governance=SimpleNamespace(
             capture=AsyncMock(return_value=0), unchanged=AsyncMock(return_value=True),

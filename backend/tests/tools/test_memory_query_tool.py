@@ -1,41 +1,12 @@
 """Unit tests for MemoryQueryTool."""
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
-from _shared.personal_retrieval import personal_port
-
-
-def _make_fake_mq(fake_service=None):
-    """Build a fake MemoryQueryPort backed by an optional fake_service."""
-    if fake_service is None:
-        fake_service = MagicMock(name="retrieval_service")
-
-    async def _query(req):
-        return await fake_service.query(req)
-
-    mq = MagicMock(name="memory_query_port")
-    mq.build_query.side_effect = lambda **kwargs: _real_build_query(**kwargs)
-    mq.query = AsyncMock(side_effect=_query)
-    mq.get_canonical_names = AsyncMock(return_value={})
-    mq.project_historical_recall.side_effect = _real_project
-    # Expose service for assertions
-    mq._fake_service = fake_service
-    return mq
-
-
-def _real_build_query(**kwargs):
-    from magi.memory.hybrid_retrieval import build_query
-
-    return build_query(**kwargs)
-
-
-def _real_project(**kwargs):
-    from magi.memory.retrieval_projection import project_historical_recall
-
-    return project_historical_recall(**kwargs)
+from _shared.personal_retrieval import memory_query_port, personal_port
+from magi.memory.hybrid_retrieval.models import RetrievalPayload
 
 
 def _make_context(fake_mq=None, **kwargs):
@@ -53,10 +24,8 @@ class TestMemoryQueryTool:
                                         {"read_event_id": "returned-event", "read_offset": 6000}])
     async def test_continuation_parameters_reach_the_scoped_request(self, params):
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-        from magi.memory.hybrid_retrieval.models import RetrievalPayload
 
-        mq = _make_fake_mq()
-        mq._fake_service.query = AsyncMock(return_value=RetrievalPayload())
+        mq = memory_query_port()
         context = _make_context(mq, env_vars={"user_id": "owner"})
         result = await invoke_tool(MemoryQueryTool(), {"query": "original question", **params}, context)
         assert result.success, result.error
@@ -142,9 +111,8 @@ class TestMemoryQueryTool:
         """Should execute query and return projected recall plus debug payloads."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        fake_service = MagicMock(name="retrieval_service")
-        fake_service.query = AsyncMock(
-            return_value=MagicMock(
+        fake_mq = memory_query_port(
+            RetrievalPayload(
                 l0_workbench=[
                     {
                         "session": {"session_id": "session-1"},
@@ -157,8 +125,6 @@ class TestMemoryQueryTool:
                         ],
                     }
                 ],
-                l1_events=[],
-                l2_entity_cards=[],
                 l2_relationships=[
                     {
                         "triple_id": "triple-1",
@@ -169,13 +135,9 @@ class TestMemoryQueryTool:
                         "status": "active",
                     }
                 ],
-                l2_assertions=[],
-                l3_reflections=[],
-                l4_procedures=[],
-                trace={"query_mode": "exact_fact", "primary_count": 1},
+                resolved_mode="exact_fact", trace={"primary_count": 1},
             )
         )
-        fake_mq = _make_fake_mq(fake_service)
         fake_mq.get_canonical_names = AsyncMock(return_value={"weather_state:humid": "潮湿天气"})
         tool = MemoryQueryTool()
         context = _make_context(fake_mq=fake_mq, task_id="test-task", env_vars={"user_id": "local_user"})
@@ -191,7 +153,7 @@ class TestMemoryQueryTool:
         fake_mq.get_canonical_names.assert_awaited_once_with(
             {"user:local_user", "weather_state:humid"}
         )
-        assert result.data["debug"]["retrieval_trace"]["query_mode"] == "exact_fact"
+        assert result.data["debug"]["retrieval_trace"]["resolved_query_mode"] == "exact_fact"
         request = fake_mq.query.await_args.args[0]
         assert request.query_mode == "exact_fact"
 
@@ -200,20 +162,7 @@ class TestMemoryQueryTool:
         """Should inherit runtime user but not implicitly bind the chat session."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        fake_service = MagicMock(name="retrieval_service")
-        fake_service.query = AsyncMock(
-            return_value=MagicMock(
-                l0_workbench=[],
-                l1_events=[],
-                l2_entity_cards=[],
-                l2_relationships=[],
-                l2_assertions=[],
-                l3_reflections=[],
-                l4_procedures=[],
-                trace={"query_mode": "exact_fact"},
-            )
-        )
-        fake_mq = _make_fake_mq(fake_service)
+        fake_mq = memory_query_port(RetrievalPayload(resolved_mode="exact_fact"))
         tool = MemoryQueryTool()
         context = _make_context(
             fake_mq=fake_mq,
@@ -234,20 +183,7 @@ class TestMemoryQueryTool:
         """Trusted local signals and point-in-time intent must reach retrieval."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        fake_service = MagicMock(name="retrieval_service")
-        fake_service.query = AsyncMock(
-            return_value=MagicMock(
-                l0_workbench=[],
-                l1_events=[],
-                l2_entity_cards=[],
-                l2_relationships=[],
-                l2_assertions=[],
-                l3_reflections=[],
-                l4_procedures=[],
-                trace={"query_mode": "exact_fact"},
-            )
-        )
-        fake_mq = _make_fake_mq(fake_service)
+        fake_mq = memory_query_port(RetrievalPayload(resolved_mode="exact_fact"))
         tool = MemoryQueryTool()
 
         result = await invoke_tool(tool,
@@ -282,11 +218,8 @@ class TestMemoryQueryTool:
     ):
         """A tool execution fallback directory is not a trusted chat project."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-        from magi.memory.hybrid_retrieval.models import RetrievalPayload
 
-        fake_service = MagicMock(name="retrieval_service")
-        fake_service.query = AsyncMock(return_value=RetrievalPayload())
-        fake_mq = _make_fake_mq(fake_service)
+        fake_mq = memory_query_port()
 
         result = await invoke_tool(MemoryQueryTool(),
             {"query": "what did we decide?"},
@@ -306,20 +239,7 @@ class TestMemoryQueryTool:
         """A query must not override the caller scope."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        fake_service = MagicMock(name="retrieval_service")
-        fake_service.query = AsyncMock(
-            return_value=MagicMock(
-                l0_workbench=[],
-                l1_events=[],
-                l2_entity_cards=[],
-                l2_relationships=[],
-                l2_assertions=[],
-                l3_reflections=[],
-                l4_procedures=[],
-                trace={"query_mode": "exact_fact"},
-            )
-        )
-        fake_mq = _make_fake_mq(fake_service)
+        fake_mq = memory_query_port(RetrievalPayload(resolved_mode="exact_fact"))
         tool = MemoryQueryTool()
         context = _make_context(
             fake_mq=fake_mq,
@@ -418,7 +338,7 @@ async def test_lookup_is_single_use_and_cannot_change_authority_or_selectors(mon
 async def test_memory_query_rejects_invalid_filters_before_host_access(params):
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-    mq = _make_fake_mq()
+    mq = memory_query_port()
     result = await invoke_tool(
         MemoryQueryTool(), {"query": "question", **params}, _make_context(mq, env_vars={"user_id": "u1"}),
     )

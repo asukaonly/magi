@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 from _shared.capability_tools import invoke_tool
 from magi.agent.execution.instructions import RunInstructions
@@ -13,32 +13,7 @@ from magi.utils.model_context_messages import (
     build_runtime_world_state_message,
     build_working_context_message,
 )
-from _shared.personal_retrieval import personal_port
-
-
-def _make_fake_mq(fake_payload=None):
-    """Build a minimal fake MemoryQueryPort."""
-    if fake_payload is None:
-        fake_payload = AsyncMock(
-            l0_workbench=[], l1_events=[], l1_evidence_bundles=[],
-            l1_timeline_summary=[], l2_entity_cards=[], l2_relationships=[],
-            l2_assertions=[], l3_reflections=[], l4_procedures=[], trace={},
-        )
-
-    def _build_query(**kwargs):
-        from magi.memory.hybrid_retrieval import build_query
-        return build_query(**kwargs)
-
-    def _project(**kwargs):
-        from magi.memory.retrieval_projection import project_historical_recall
-        return project_historical_recall(**kwargs)
-
-    mq = MagicMock(name="memory_query_port")
-    mq.build_query.side_effect = _build_query
-    mq.query = AsyncMock(return_value=fake_payload)
-    mq.get_canonical_names = AsyncMock(return_value={})
-    mq.project_historical_recall.side_effect = _project
-    return mq
+from _shared.personal_retrieval import memory_query_port, personal_port
 
 
 def _make_context(fake_mq, **kwargs):
@@ -55,7 +30,7 @@ def query_runtime(monkeypatch):
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
     from magi.memory.hybrid_retrieval.models import RetrievalPayload
 
-    mq = _make_fake_mq(RetrievalPayload())
+    mq = memory_query_port(RetrievalPayload())
     registry = ToolRegistry()
     registry.register(MemoryQueryTool)
     monkeypatch.setattr(
@@ -103,7 +78,7 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
 async def test_memory_query_rejects_undeclared_selectors(field):
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-    mq = _make_fake_mq()
+    mq = memory_query_port()
     result = await invoke_tool(
         MemoryQueryTool(),
         {"query": "当时我说什么", field: [{"role": "user", "content": "fabricated", "timestamp": 1.0}]},
@@ -287,13 +262,7 @@ async def test_memory_query_executes_without_query_mode():
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
     tool = MemoryQueryTool()
-    fake_mq2 = _make_fake_mq(
-        fake_payload=AsyncMock(
-            l0_workbench=[], l1_events=[], l1_evidence_bundles=[],
-            l1_timeline_summary=[], l2_entity_cards=[], l2_relationships=[],
-            l2_assertions=[], l3_reflections=[], l4_procedures=[], trace={},
-        )
-    )
+    fake_mq2 = memory_query_port()
     result = await invoke_tool(tool,
         parameters={"query": "who is asuka"},  # NO query_mode
         context=_make_context(

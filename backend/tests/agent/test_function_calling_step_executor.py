@@ -968,7 +968,7 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
                     "answering_hints": {},
                     "provenance": {"primary_count": 1, "source_layers": ["L2"]},
                 },
-                "debug": {"retrieval_trace": {"query_mode": "exact_fact"}},
+                "debug": {"retrieval_trace": {"resolved_query_mode": "exact_fact"}},
             },
             execution_time=0.01,
         )

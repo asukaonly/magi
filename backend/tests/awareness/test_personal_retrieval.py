@@ -51,7 +51,7 @@ async def test_pending_forget_blocks_local_event_and_neighbor_before_delivery(tm
     neighbor = {"event_id": "forgotten", "content": "Private neighbor", "author_type": "user"}
     payload = RetrievalPayload(l1_events=[primary], l1_evidence_bundles=[{
         "hit_event_ids": ["primary"], "answer_events": [neighbor],
-    }], trace={"query_mode": "episode_recall"})
+    }], resolved_mode="episode_recall")
     service, _, _ = setup_service(tmp_path, payload)
     async def all_visible(boundary, reads):
         return all("forgotten" not in read.event_ids for read in reads)

@@ -438,7 +438,7 @@ def test_postprocessor_marks_memory_query_results_with_context_role() -> None:
                     "answering_hints": {},
                     "provenance": {"primary_count": 1, "source_layers": ["L1"]},
                 },
-                "debug": {"retrieval_trace": {"query_mode": "exact_fact"}},
+                "debug": {"retrieval_trace": {"resolved_query_mode": "exact_fact"}},
             },
             "error": None,
         },

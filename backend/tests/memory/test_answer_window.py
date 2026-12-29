@@ -47,6 +47,7 @@ def test_fusion_charges_added_bundles_timeline_and_other_evidence_to_same_window
     fusion.fit_window(payload, question)
     evidence = asdict(payload)
     evidence.pop("trace")
+    evidence.pop("resolved_mode")
     assert payload.l1_events == [head]
     assert estimate_context_tokens({"question": question, "evidence": evidence}) <= 6144
     assert len(payload.l1_evidence_bundles) < 80

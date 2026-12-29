@@ -266,7 +266,7 @@ async def test_governed_neighbors_reach_chat_with_speaker_correction_and_timelin
     payload = RetrievalPayload(
         l1_events=[events[1]], l1_evidence_bundles=[bundle],
         l1_timeline_summary=build_timeline_summary(question=request.query, evidence_bundles=[bundle]),
-        trace={"query_mode": "episode_recall"},
+        resolved_mode="episode_recall",
     )
     rendered = deliver(asdict(project_historical_recall(payload=payload, request=request)))
     assert "only if the fare is refundable" in rendered
@@ -326,7 +326,7 @@ def test_original_chunk_survives_real_projection_and_tool_message():
     recall = project_historical_recall(payload=RetrievalPayload(l1_events=[{
         "event_id": "original", "content": content, "author_type": "user",
         "read": {"offset": 0, "next_offset": 6000, "total_chars": 9000},
-    }], trace={"query_mode": "episode_recall"}), request=RetrievalQuery(query="read", read_event_id="original"))
+    }], resolved_mode="episode_recall"), request=RetrievalQuery(query="read", read_event_id="original"))
     rendered = deliver(asdict(recall))
     assert content in rendered
     assert 'memory_ref="original"' in rendered
