@@ -143,7 +143,7 @@ async def test_browse_hint_does_not_change_explicit_or_answer_facing_requests(op
     memory = SimpleNamespace(l0=None, l1=None, l2=None, l2_entity_catalog=None, l3=None, l4=None)
     service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
     request = RetrievalQuery(query="最小窗口", **options)
-    inp = service._build_intent_input(request, service._resolve_query_mode_context(request))
+    inp = service._build_intent_input(request)
     assert inp.purpose == "general"
     decider, bridge = _decider({"recall_shape": {"operation": "latest_observation"}})
     result = await decider.decide(inp)
@@ -171,7 +171,7 @@ async def test_browsing_does_not_rewrite_explicit_fact_requests(question):
     decider, bridge = _decider({"query_mode": "exact_fact", "content_query": question})
     for interactive in (False, True):
         request = RetrievalQuery(query=question, interactive_search=interactive)
-        inp = service._build_intent_input(request, service._resolve_query_mode_context(request))
+        inp = service._build_intent_input(request)
         assert inp.purpose == ("original_question" if interactive else "general")
         await decider.decide(inp)
     first, second = bridge.chat.await_args_list

@@ -79,7 +79,7 @@ async def test_public_eval_query_keeps_the_ranked_answer_in_an_8k_window(
             json={
                 "query": question,
                 "namespace": "journey-user",
-                "mode": "detail",
+                "mode": "exact_fact",
                 "top_k": 20,
                 "answer_with_llm": True,
                 "show_prompt": True,
@@ -135,7 +135,7 @@ async def test_public_eval_exposes_unrepresentable_anchor_for_queries_and_refuse
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
-    params = {"query": "Which?", "namespace": "isolated-test", "mode": "detail"}
+    params = {"query": "Which?", "namespace": "isolated-test", "mode": "exact_fact"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:

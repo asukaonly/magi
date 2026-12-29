@@ -234,3 +234,10 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
 
 # All valid mode names for external validation.
 VALID_MODES: frozenset[str] = frozenset(MODE_REGISTRY)
+
+
+def require_query_mode(mode: str) -> str:
+    """Accept one exact mode token. The caller decides whether omission is valid."""
+    if not isinstance(mode, str) or mode not in VALID_MODES:
+        raise ValueError("Unsupported query_mode")
+    return mode

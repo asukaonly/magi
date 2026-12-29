@@ -1210,9 +1210,9 @@ def test_memory_eval_query_api_returns_normalized_hits(monkeypatch):
     "mode,query_mode,show_prompt,log_content",
     [
         ("auto", None, True, False),
-        ("detail", "exact_fact", False, False),
+        ("exact_fact", "exact_fact", False, False),
         ("auto", None, False, True),
-        ("detail", "exact_fact", True, True),
+        ("exact_fact", "exact_fact", True, True),
     ],
 )
 def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(

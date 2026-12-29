@@ -2,7 +2,7 @@
 
 from .mode_registry import MODE_REGISTRY, VALID_MODES, QueryModePlan
 from .models import HistoricalRecallPayload, RetrievalConfig, RetrievalPayload, RetrievalQuery
-from .router import build_query, normalize_query_mode
+from .router import build_query
 from .service import HybridRetrievalService
 
 __all__ = [
@@ -15,5 +15,4 @@ __all__ = [
     "RetrievalQuery",
     "VALID_MODES",
     "build_query",
-    "normalize_query_mode",
 ]

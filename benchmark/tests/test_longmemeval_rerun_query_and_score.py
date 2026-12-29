@@ -77,13 +77,13 @@ def test_rerun_query_and_score_passes_explicit_mode(monkeypatch, tmp_path) -> No
         dataset_path=tmp_path / "oracle.json",
         output_root=tmp_path / "outputs",
         run_id="2026-03-19 20:03:28",
-        mode="detail",
+        mode="exact_fact",
         query_runner=fake_query,
         official_eval_runner=lambda **kwargs: (_ for _ in ()).throw(AssertionError("should not run")),
         longmemeval_root=tmp_path / "LongMemEval",
     )
 
-    assert calls == [("query", {"dataset_path": tmp_path / "oracle.json", "output_root": tmp_path / "outputs", "run_id": "2026-03-19 20:03:28", "backend_url": DEFAULT_BACKEND_URL, "answer_with_llm": False, "mode": "detail"})]
+    assert calls == [("query", {"dataset_path": tmp_path / "oracle.json", "output_root": tmp_path / "outputs", "run_id": "2026-03-19 20:03:28", "backend_url": DEFAULT_BACKEND_URL, "answer_with_llm": False, "mode": "exact_fact"})]
     assert summary["official_eval"]["status"] == "skipped"
 
 

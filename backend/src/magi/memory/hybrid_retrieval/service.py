@@ -20,12 +20,11 @@ from .correction_evidence_governance import decide_l1_correction_evidence
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .grounding import mentions_fact_subject, named_fact_subject
 from .evidence.session_bundles import EvidenceBundleMixin
-from .indexical_resolver import resolve as resolve_indexical
+from .indexical_resolver import IndexicalResolution, resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
 from .intent_time import parse_raw_time_range
-from .mode_registry import MODE_REGISTRY, VALID_MODES
+from .mode_registry import MODE_REGISTRY, VALID_MODES, QueryModePlan
 from .recall_shape import RecallShape
-from .router import normalize_query_mode
 from ..evidence.recall import requests_conversation
 from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope, within_selection
 from .models import (
@@ -71,14 +70,18 @@ _TRACE_KEYS_LOGGED: tuple[str, ...] = (
 @dataclass(frozen=True)
 class _QueryModeContext:
     request: RetrievalQuery
-    indexical: Any
+    indexical: IndexicalResolution
     indexical_trace: Dict[str, Any]
-    resolved_mode: str
-    raw_query_mode: str
-    mode_explicit: bool
-    mode_plan: Any
-    caller_supplied_query_mode: bool
-    intent_query_mode_hint: str | None
+    requested_mode: str | None
+    mode_plan: QueryModePlan
+
+    @property
+    def mode_explicit(self) -> bool:
+        return self.request.query_mode is not None
+
+    @property
+    def resolved_mode(self) -> str:
+        return self.mode_plan.mode
 
 
 def _log_retrieval_trace(payload: "RetrievalPayload") -> None:
@@ -299,7 +302,7 @@ class HybridRetrievalService(
         if current_retained_scope() is None:
             await self._load_l0_workbench_if_available(request, payload)
 
-        intent_input = self._build_intent_input(request, mode_context)
+        intent_input = self._build_intent_input(request)
         payload.trace["intent_purpose"] = intent_input.purpose
         decision = await measure("intent", self._intent_decider.decide(intent_input))
         recall_shape = decision.recall_shape
@@ -369,37 +372,24 @@ class HybridRetrievalService(
         )
 
     def _resolve_query_mode_context(self, request: RetrievalQuery) -> _QueryModeContext:
-        caller_supplied_query_mode = bool(request.query_mode)
-        request, indexical, indexical_trace = self._apply_indexical_resolution(request)
-        request, indexical_trace = self._apply_mode_source_resolution(
-            request,
-            indexical=indexical,
-            indexical_trace=indexical_trace,
-        )
-        resolved_mode = normalize_query_mode(request.query_mode)
-        mode_explicit = resolved_mode is not None and resolved_mode in VALID_MODES
-        if resolved_mode is None or not mode_explicit:
-            resolved_mode = "exact_fact"
-        raw_query_mode = str(request.query_mode or "").strip().lower()
-        intent_query_mode_hint = (
-            "graph" if raw_query_mode == "graph" else (resolved_mode if mode_explicit else None)
+        requested_mode = request.query_mode
+        request, indexical, trace = self._apply_indexical_resolution(request)
+        trace["mode_source"] = (
+            "indexical_override" if indexical.is_indexical
+            else "caller" if requested_mode is not None else "unresolved"
         )
         return _QueryModeContext(
             request=request,
             indexical=indexical,
-            indexical_trace=indexical_trace,
-            resolved_mode=resolved_mode,
-            raw_query_mode=raw_query_mode,
-            mode_explicit=mode_explicit,
-            mode_plan=MODE_REGISTRY[resolved_mode],
-            caller_supplied_query_mode=caller_supplied_query_mode,
-            intent_query_mode_hint=intent_query_mode_hint,
+            indexical_trace=trace,
+            requested_mode=requested_mode,
+            mode_plan=MODE_REGISTRY[request.query_mode if request.query_mode is not None else "exact_fact"],
         )
 
     @staticmethod
     def _apply_indexical_resolution(
         request: RetrievalQuery,
-    ) -> tuple[RetrievalQuery, Any, Dict[str, Any]]:
+    ) -> tuple[RetrievalQuery, IndexicalResolution, Dict[str, Any]]:
         indexical = resolve_indexical(
             query=request.query,
             conversation_context=request.conversation_context,
@@ -414,21 +404,6 @@ class HybridRetrievalService(
         return request, indexical, indexical_trace
 
     @staticmethod
-    def _apply_mode_source_resolution(
-        request: RetrievalQuery,
-        *,
-        indexical: Any,
-        indexical_trace: Dict[str, Any],
-    ) -> tuple[RetrievalQuery, Dict[str, Any]]:
-        if indexical.is_indexical:
-            indexical_trace["mode_source"] = "indexical_override"
-        elif request.query_mode:
-            indexical_trace["mode_source"] = "caller"
-        else:
-            indexical_trace["mode_source"] = "unresolved"
-        return request, indexical_trace
-
-    @staticmethod
     def _build_initial_payload(
         request: RetrievalQuery,
         mode_context: _QueryModeContext,
@@ -437,7 +412,7 @@ class HybridRetrievalService(
             trace={
                 "query": request.query,
                 "query_mode": mode_context.resolved_mode,
-                "requested_query_mode": mode_context.raw_query_mode or None,
+                "requested_query_mode": mode_context.requested_mode,
                 "resolved_query_mode": mode_context.resolved_mode,
                 "sources": request.source_filters,
                 "domains": request.domain_filters,
@@ -460,10 +435,7 @@ class HybridRetrievalService(
             )
 
     @staticmethod
-    def _build_intent_input(
-        request: RetrievalQuery,
-        mode_context: _QueryModeContext,
-    ) -> IntentDeciderInput:
+    def _build_intent_input(request: RetrievalQuery) -> IntentDeciderInput:
         return IntentDeciderInput(
             query=request.query,
             user_id=request.user_id,
@@ -473,7 +445,7 @@ class HybridRetrievalService(
             domain_filters=request.domain_filters,
             summary_categories=list(request.summary_categories or []),
             context_scope=dict(request.context_scope or {}),
-            query_mode_hint=mode_context.intent_query_mode_hint,
+            query_mode_hint=request.query_mode,
             l1_limit=request.limit,
             purpose=intent_purpose(request),
         )
@@ -515,12 +487,8 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
     ) -> L1Handler | None:
         effective_l1 = self._l1
-        authoritative_mode = (
-            mode_context.caller_supplied_query_mode or mode_context.indexical.is_indexical
-        )
         if (
-            authoritative_mode
-            and mode_context.mode_explicit
+            mode_context.mode_explicit
             and mode_plan.rrf_profile
             and self._l1 is not None
         ):

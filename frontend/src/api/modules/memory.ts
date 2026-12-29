@@ -494,8 +494,12 @@ export type MemorySearchQueryMode =
   | 'exact_fact'
   | 'current_state'
   | 'episode_recall'
+  | 'experience_recall'
+  | 'cross_session'
+  | 'temporal_compare'
   | 'summary'
-  | 'strategy';
+  | 'strategy'
+  | 'activity_summary';
 
 type L0SessionsResponse = PaginatedResponse<L0Session> & { stats: L0Stats };
 type L3SummariesParams = MemoryListQueryParams & { summary_type?: string; summary_category?: string };

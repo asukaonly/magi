@@ -11,6 +11,7 @@ from magi.core.recall_dialogue import ConversationTurn
 from magi.llm.model_context import ModelContextProfile
 
 from ..context_scope.models import ContextResolutionSignals
+from .mode_registry import require_query_mode
 from .recall_shape import RecallShape
 
 
@@ -59,6 +60,10 @@ class RetrievalQuery:
     interactive_search: bool = field(default=False, repr=False, compare=False)
     # Host monotonic time. Never part of the query identity or a continuation.
     fallback_deadline: float | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.query_mode is not None:
+            require_query_mode(self.query_mode)
 
 
 @dataclass

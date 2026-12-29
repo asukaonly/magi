@@ -125,11 +125,11 @@ def test_build_single_query_payload_propagates_explicit_mode() -> None:
             row=_build_sample_row(),
             eval_service=service,
             run_id="run-1",
-            mode="detail",
+            mode="exact_fact",
         )
     )
 
-    assert service.queries[0].mode == "detail"
+    assert service.queries[0].mode == "exact_fact"
     assert payload["question_id"] == "q-1"
 
 
@@ -202,10 +202,10 @@ def test_query_one_main_prints_selected_mode(monkeypatch, tmp_path) -> None:
                 "--question-id",
                 "q-1",
                 "--mode",
-                "detail",
+                "exact_fact",
             ]
         )
 
     output = stdout.getvalue()
     assert exit_code == 0
-    assert "mode=detail" in output
+    assert "mode=exact_fact" in output

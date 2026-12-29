@@ -695,7 +695,7 @@ class TestServiceLayerRouting:
         assert l2_plans[0].conditions.include_experiences is True
 
     @pytest.mark.asyncio
-    async def test_detail_mode_returns_the_matching_l1_event(self):
+    async def test_exact_fact_mode_returns_the_matching_l1_event(self):
         event = {
             "event_id": "e1",
             "content": "My workstation has 32GB RAM.",
@@ -708,11 +708,11 @@ class TestServiceLayerRouting:
             _make_memory(l1=l1, l2=_make_governance_l2_store()),
             config=RetrievalConfig(intent_decider_llm_enabled=False),
         )
-        result = await svc.query(_make_request(query="workstation RAM", query_mode="detail"))
+        result = await svc.query(_make_request(query="workstation RAM", query_mode="exact_fact"))
         assert [(row["event_id"], row["content"]) for row in result.l1_events] == [
             ("e1", event["content"])
         ]
-        assert result.trace["requested_query_mode"] == "detail"
+        assert result.trace["requested_query_mode"] == "exact_fact"
         assert result.trace["resolved_query_mode"] == "exact_fact"
         l1.bm25_search.assert_awaited()
 
@@ -793,21 +793,21 @@ class TestServiceLayerRouting:
         assert late_l3.bm25_search.called
 
     @pytest.mark.asyncio
-    async def test_experience_mode_queries_l4(self, tmp_path):
+    async def test_strategy_mode_queries_l4(self, tmp_path):
         l4 = _make_l4_store(tmp_path, [{"skill_id": "p1", "skill_name": "test"}])
         mem = _make_memory(l4=l4)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        result = await svc.query(_make_request(query="test", query_mode="experience"))
+        result = await svc.query(_make_request(query="test", query_mode="strategy"))
         l4.bm25_search.assert_awaited_once()
         assert [(row["skill_id"], row["skill_name"]) for row in result.l4_procedures] == [
             ("p1", "test")
         ]
-        assert result.trace["requested_query_mode"] == "experience"
+        assert result.trace["requested_query_mode"] == "strategy"
         assert result.trace["resolved_query_mode"] == "strategy"
 
 
     @pytest.mark.asyncio
-    async def test_graph_mode_returns_assertions(self):
+    async def test_exact_fact_mode_returns_assertions(self):
         l2 = AsyncMock()
         assertion_data = {
             "assertion_id": "assert-1",
@@ -831,7 +831,7 @@ class TestServiceLayerRouting:
         mem = _make_memory(l2=l2)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
 
-        result = await svc.query(_make_request(query_mode="graph", query="rainy_weather"))
+        result = await svc.query(_make_request(query_mode="exact_fact", query="rainy_weather"))
 
         assert [
             (row["assertion_id"], row["entity_id"], row["trait_name"], row["trait_value"])
@@ -842,7 +842,7 @@ class TestServiceLayerRouting:
         l2.iter_current_assertions.assert_called()
 
     @pytest.mark.asyncio
-    async def test_graph_mode_excludes_other_predicates_statuses_and_owners(self, tmp_path):
+    async def test_exact_fact_mode_excludes_other_predicates_statuses_and_owners(self, tmp_path):
         import aiosqlite
         from magi.memory.l2.store import L2CognitionStore
 
@@ -877,7 +877,7 @@ class TestServiceLayerRouting:
         memory = SimpleNamespace(l0=None, l1=None, l2=store, l2_entity_catalog=None, l3=None, l4=None)
         svc = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
         _set_l2_semantics(svc, query="我喜欢什么地方")
-        result = await svc.query(_make_request(query_mode="graph", query="我喜欢什么地方"))
+        result = await svc.query(_make_request(query_mode="exact_fact", query="我喜欢什么地方"))
         assert [(row["triple_id"], row["object_id"]) for row in result.l2_relationships] == [
             (ids["eligible"], "place:hangzhou")
         ]
@@ -935,7 +935,7 @@ class TestServiceLayerRouting:
         svc = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
         query = "我喜欢魔都吗" if match_source == "alias" else "我喜欢哪些城市"
         _set_l2_semantics(svc, query=query, objects=("魔都",) if match_source == "alias" else ())
-        result = await svc.query(_make_request(query_mode="graph", query=query))
+        result = await svc.query(_make_request(query_mode="exact_fact", query=query))
 
         resolver.assert_awaited_once()
         expected_relationships = {(ids["eligible"], "user:u1", "place:shanghai")}
@@ -957,7 +957,7 @@ class TestServiceLayerRouting:
         assert trace["channel_counts"]["knowledge_edges"] == len(expected_relationships)
 
     @pytest.mark.asyncio
-    async def test_graph_mode_can_query_incoming_relationships(self):
+    async def test_exact_fact_mode_can_query_incoming_relationships(self):
         l2 = AsyncMock()
         l2.batch_get_tom_snapshots.return_value = []
         l2.batch_get_relationships.return_value = {
@@ -989,7 +989,7 @@ class TestServiceLayerRouting:
 
         result = await svc.query(
             _make_request(
-                query_mode="graph",
+                query_mode="exact_fact",
                 query="谁认识我",
             )
         )
@@ -1000,7 +1000,7 @@ class TestServiceLayerRouting:
         assert first_call_kwargs["direction"] == "incoming"
 
     @pytest.mark.asyncio
-    async def test_graph_mode_filters_assertions_by_target_entity(self):
+    async def test_exact_fact_mode_filters_assertions_by_target_entity(self):
         l2 = AsyncMock()
         l2.batch_get_tom_snapshots.return_value = []
         l2.batch_get_relationships.return_value = {}
@@ -1024,7 +1024,7 @@ class TestServiceLayerRouting:
 
         await svc.query(
             _make_request(
-                query_mode="graph",
+                query_mode="exact_fact",
                 query="我讨厌杭州雨天吗",
             )
         )
@@ -1208,7 +1208,7 @@ class TestServiceLayerRouting:
         ]
 
     @pytest.mark.asyncio
-    async def test_graph_mode_self_hint_binds_user_even_without_pronoun(self):
+    async def test_exact_fact_mode_self_hint_binds_user_even_without_pronoun(self):
         """When subject_hint=self is inferred, the subject should be the
         user entity even when the rewritten content_query omits first-person
         pronouns."""
@@ -1235,7 +1235,7 @@ class TestServiceLayerRouting:
 
         await svc.query(
             _make_request(
-                query_mode="graph",
+                query_mode="exact_fact",
                 query="我讨厌什么天气",
                 user_id="local_user",
             )

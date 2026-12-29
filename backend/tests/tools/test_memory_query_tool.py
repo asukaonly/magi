@@ -172,7 +172,7 @@ class TestMemoryQueryTool:
                 l2_assertions=[],
                 l3_reflections=[],
                 l4_procedures=[],
-                trace={"query_mode": "detail", "primary_count": 1},
+                trace={"query_mode": "exact_fact", "primary_count": 1},
             )
         )
         fake_mq = _make_fake_mq(fake_service)
@@ -191,7 +191,7 @@ class TestMemoryQueryTool:
         fake_mq.get_canonical_names.assert_awaited_once_with(
             {"user:local_user", "weather_state:humid"}
         )
-        assert result.data["debug"]["retrieval_trace"]["query_mode"] == "detail"
+        assert result.data["debug"]["retrieval_trace"]["query_mode"] == "exact_fact"
         request = fake_mq.query.await_args.args[0]
         assert request.query_mode == "exact_fact"
 
@@ -210,7 +210,7 @@ class TestMemoryQueryTool:
                 l2_assertions=[],
                 l3_reflections=[],
                 l4_procedures=[],
-                trace={"query_mode": "detail"},
+                trace={"query_mode": "exact_fact"},
             )
         )
         fake_mq = _make_fake_mq(fake_service)
@@ -316,7 +316,7 @@ class TestMemoryQueryTool:
                 l2_assertions=[],
                 l3_reflections=[],
                 l4_procedures=[],
-                trace={"query_mode": "detail"},
+                trace={"query_mode": "exact_fact"},
             )
         )
         fake_mq = _make_fake_mq(fake_service)

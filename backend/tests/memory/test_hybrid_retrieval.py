@@ -9,7 +9,7 @@ from magi.i18n import language_context
 
 
 @pytest.mark.asyncio
-async def test_detail_mode_prefers_l0_and_l1(tmp_path):
+async def test_exact_fact_mode_prefers_l0_and_l1(tmp_path):
     from magi.memory.hybrid_retrieval.models import RetrievalQuery
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
     from magi.memory.l0.attention import (
@@ -55,7 +55,7 @@ async def test_detail_mode_prefers_l0_and_l1(tmp_path):
                 user_id="u1",
                 session_id="s1",
                 time_range={},
-                query_mode="detail",
+                query_mode="exact_fact",
                 source_filters=[],
                 domain_filters=[],
                 limit=5,
@@ -70,7 +70,7 @@ async def test_detail_mode_prefers_l0_and_l1(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_summary_and_experience_modes_hit_l3_and_l4(tmp_path):
+async def test_summary_and_strategy_modes_hit_l3_and_l4(tmp_path):
     from magi.memory.hybrid_retrieval.models import RetrievalQuery
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 
@@ -134,7 +134,7 @@ async def test_summary_and_experience_modes_hit_l3_and_l4(tmp_path):
                 user_id="u1",
                 session_id="s1",
                 time_range={},
-                query_mode="experience",
+                query_mode="strategy",
                 source_filters=[],
                 domain_filters=[],
                 limit=5,

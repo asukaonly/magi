@@ -23,7 +23,7 @@ def test_project_historical_recall_prefers_l2_relationships_for_preference_recal
             }
         ],
         trace={
-            "query_mode": "detail",
+            "query_mode": "exact_fact",
             "primary_count": 1,
         },
     )

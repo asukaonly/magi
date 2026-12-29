@@ -94,7 +94,7 @@ async def test_reader_uses_namespace_as_memory_user_scope() -> None:
             namespace="benchmark/longmemeval/run-1/q-1",
             query="What changed?",
             query_timestamp=300.0,
-            mode="detail",
+            mode="exact_fact",
             top_k=5,
         )
     )

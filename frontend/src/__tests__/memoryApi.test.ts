@@ -344,6 +344,15 @@ describe('memory fact display response boundaries', () => {
     await expect(memoryApi.search('ferry')).rejects.toThrow();
   });
 
+  it.each(['experience_recall', 'cross_session', 'temporal_compare', 'activity_summary'] as const)(
+    'passes the requested %s retrieval mode to search',
+    async query_mode => {
+      const post = vi.spyOn(api, 'post').mockResolvedValue(response({ trace: {} }));
+      await memoryApi.search('trip', { query_mode });
+      expect(post).toHaveBeenCalledWith('/memory/search', { query: 'trip', query_mode, limit: 20 }, expect.anything());
+    },
+  );
+
   it('preserves typed coverage issues alongside the diagnostic trace', async () => {
     const trace = {
       recall_issues: ['expansion_incomplete', 'relevance_unverified', 'vector_unavailable', 'retrieval_incomplete'],

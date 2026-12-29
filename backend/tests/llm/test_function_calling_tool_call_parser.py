@@ -438,7 +438,7 @@ def test_postprocessor_marks_memory_query_results_with_context_role() -> None:
                     "answering_hints": {},
                     "provenance": {"primary_count": 1, "source_layers": ["L1"]},
                 },
-                "debug": {"retrieval_trace": {"query_mode": "detail"}},
+                "debug": {"retrieval_trace": {"query_mode": "exact_fact"}},
             },
             "error": None,
         },
@@ -468,7 +468,7 @@ def test_build_tool_message_payload_keeps_only_projected_historical_recall_for_m
             "data": {
                 "recall": {
                     "status": "found",
-                    "query_mode": "detail",
+                    "query_mode": "exact_fact",
                     "summary": "You like rainy weather.",
                     "findings": [
                         {
@@ -518,7 +518,7 @@ def test_build_tool_message_payload_keeps_only_projected_historical_recall_for_m
 
     # Surface info the model needs is present:
     assert "status=found" in historical
-    assert "mode=detail" in historical
+    assert "mode=exact_fact" in historical
     assert "sources=L2" in historical
     assert "items=1" in historical
     assert "You like rainy weather." in historical

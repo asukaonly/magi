@@ -59,7 +59,7 @@ async def test_limit_one_ranks_retained_originals_before_truncation(tmp_path):
             store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
         )
         result = await retrieval.query(
-            RetrievalQuery(query="night ferry bicycle gate", query_mode="detail", user_id="u1", limit=1)
+            RetrievalQuery(query="night ferry bicycle gate", query_mode="exact_fact", user_id="u1", limit=1)
         )
         assert [item["event_id"] for item in result.l1_events if item.get("archived")] == ["exact"]
         assert result.trace["cold_archive_hits"] == 1
@@ -267,7 +267,7 @@ async def test_literal_match_in_active_history_does_not_exclude_an_older_day(tmp
         retrieval = HybridRetrievalService(
             store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
         )
-        result = await retrieval.query(RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail"))
+        result = await retrieval.query(RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="exact_fact"))
         assert {"active", "saved-11"}.issubset(row["event_id"] for row in result.l1_events)
         assert result.trace["archive_coverage"]["status"] == "complete"
     finally:
@@ -284,7 +284,7 @@ async def test_retained_copy_cannot_override_a_current_inaccessible_revision(tmp
         retrieval = HybridRetrievalService(
             store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
         )
-        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail")
+        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="exact_fact")
         for query in (request, replace(request, read_event_id="same")):
             result = await retrieval.query(query)
             assert not result.l1_events
@@ -308,7 +308,7 @@ async def test_as_of_limits_originals_on_both_sides_of_retention(tmp_path):
         retrieval = HybridRetrievalService(
             store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
         )
-        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail",
+        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="exact_fact",
                                  time_range={"as_of": anchor})
         result = await retrieval.query(request)
         assert {row["event_id"] for row in result.l1_events} == {

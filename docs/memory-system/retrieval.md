@@ -260,7 +260,13 @@ ambiguous follow-ups before reusing a stored value for action. This check
 does not apply to ordinary discussion. Retained evidence never waives live
 authorization.
 
-**Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
+The mode registry owns the exact tokens for both internal search and the
+public search and preview routes. Omit `query_mode` for automatic routing.
+An unknown or obsolete mode is invalid and cannot trigger a broader search.
+Tools can advertise a subset of these modes. Only the evaluation endpoint
+also accepts `auto` for implicit routing and `l1_only` for isolated L1 reads.
+A trace distinguishes the original requested mode from the effective mode
+after resolving a conversational reference.
 
 **Semantic frame**: The `L2SemanticFrame` expresses structured query slots:
 

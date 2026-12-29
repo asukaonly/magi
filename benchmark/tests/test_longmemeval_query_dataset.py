@@ -188,11 +188,11 @@ def test_query_script_propagates_explicit_mode(tmp_path) -> None:
             eval_service=service,
             run_id="run-1",
             output_root=tmp_path,
-            mode="detail",
+            mode="exact_fact",
         )
     )
 
-    assert service.queries[0].mode == "detail"
+    assert service.queries[0].mode == "exact_fact"
 
 
 def test_query_retries_on_error_and_marks_error_hypothesis(tmp_path) -> None:

@@ -4,24 +4,25 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from magi.memory.hybrid_retrieval.mode_registry import VALID_MODES, require_query_mode
+
+
+RetrievalMode = Annotated[
+    str, AfterValidator(require_query_mode), Field(json_schema_extra={"enum": sorted(VALID_MODES)}),
+]
 
 
 class RetrievalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     query: str = Field(..., description="Search text")
     include_conversation: bool = Field(default=False, strict=True)
     archive_cursor: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
-    query_mode: Optional[str] = Field(
-        default=None,
-        description=(
-            "Optional retrieval mode. Omit for auto routing; supported values include "
-            "event_stream, exact_fact, current_state, episode_recall, experience_recall, "
-            "summary, strategy, "
-            "plus legacy detail|experience|graph."
-        ),
-    )
+    query_mode: RetrievalMode | None = Field(default=None, description="Omit for automatic routing")
     time_range: Dict[str, Any] = Field(default_factory=dict)
     source_filters: List[str] = Field(default_factory=list)
     domain_filters: List[str] = Field(default_factory=list)
@@ -67,7 +68,7 @@ class EvalQueryRequest(BaseModel):
     query: str = Field(..., description="Benchmark memory query")
     query_timestamp: Optional[float] = Field(default=None, description="Optional query timestamp")
     top_k: int = Field(default=10, ge=1, le=200, description="Top-k retrieval limit")
-    mode: str = Field(
+    mode: RetrievalMode | Literal["auto", "l1_only"] = Field(
         default="auto", description="Retrieval mode hint, including l1_only for debug-only L1 reads"
     )
     answer_with_llm: bool = Field(
