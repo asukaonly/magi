@@ -171,6 +171,8 @@ class PluginOperationRegistry:
         """Project the SDK tool authoring surface onto an operation."""
         tool = tool_instance if tool_instance is not None else tool_class()
         schema = tool.get_schema()
+        if "read_only_actions" in schema.metadata:
+            raise ValueError("Plugin reads and writes must be registered as distinct operations")
         if schema.effect_class == "unknown" or schema.effect_replay_policy == "unknown":
             raise ValueError(f"Plugin tool {schema.name} must declare its effect and replay policy")
         values = dict(

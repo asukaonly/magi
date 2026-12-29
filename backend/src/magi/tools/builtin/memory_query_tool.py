@@ -198,6 +198,7 @@ class MemoryQueryTool(CapabilityTool):
             category="memory",
             parameters=_memory_query_parameters(categories),
             tags=["memory", "search", "history"],
+            effect_class="read_only",
             effect_replay_policy="read_only",
             timeout=60,
             metadata=_memory_query_metadata(),

@@ -34,3 +34,10 @@ def test_invalid_tool_effect_policy_is_rejected() -> None:
             category="test",
             effect_replay_policy="always_retry",
         )
+
+
+@pytest.mark.parametrize("effect", ["unknown", "local_write", "external_write", "destructive"])
+def test_read_only_replay_requires_explicit_read_effect(effect: str) -> None:
+    with pytest.raises(ValidationError, match="explicit read-only effect"):
+        ToolSchema(name="example", description="example", category="test",
+                   effect_class=effect, effect_replay_policy="read_only")

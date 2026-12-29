@@ -54,6 +54,7 @@ class FindRelevantToolsTool(CapabilityTool):
             ],
             timeout=10,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["system", "discovery", "tooling"],
             metadata={

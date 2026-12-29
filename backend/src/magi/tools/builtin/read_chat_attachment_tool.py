@@ -63,6 +63,7 @@ class ReadChatAttachmentTool(CapabilityTool):
             ],
             timeout=20,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["chat", "attachment", "read"],
             metadata={

@@ -117,6 +117,7 @@ class WebFetchTool(CachedProviderTool):
             examples=self._examples(),
             timeout=120,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["web", "fetch", "scrape", "content"],
             metadata=self._metadata(),

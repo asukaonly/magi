@@ -121,12 +121,12 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
     retry = ToolCall(id="read-2", name="file_read", arguments=dict(read.arguments))
     mutation = ToolCapabilityMetadata(
         name="file_write", effect_class=ToolEffectClass.LOCAL_WRITE,
-        replay_policy=ToolEffectReplayPolicy.RECONCILABLE, permission_class="standard",
+        replay_policy=ToolEffectReplayPolicy.RECONCILABLE,
     )
     invoke = AsyncMock(side_effect=[
         ToolCallResult(tool_call_id=read.id, tool_name=read.name, success=False,
                        error="Missing file", error_code="FILE_NOT_FOUND", effect_metadata=ToolCapabilityMetadata(
-                           "file_read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY, "standard",
+                           "file_read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY,
                        )),
         ToolCallResult(tool_call_id=write.id, tool_name=write.name, success=True,
                        data={"saved": True}, effect_metadata=mutation),
@@ -161,7 +161,7 @@ async def test_unrelated_write_never_reopens_a_failed_write(monkeypatch):
     )
     state.tools = [{"type": "function", "function": {"name": "file_write"}}]
     metadata = ToolCapabilityMetadata(
-        "file_write", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE, "standard",
+        "file_write", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE,
     )
     invoke = AsyncMock(side_effect=[
         ToolCallResult("1", "file_write", False, error_code="TIMEOUT", effect_metadata=metadata),
@@ -213,7 +213,7 @@ async def test_only_retryable_reads_can_repeat_failed_arguments(
     ]
     metadata = None if effect is None else ToolCapabilityMetadata(
         name="web-fetch", effect_class=ToolEffectClass(effect),
-        replay_policy=ToolEffectReplayPolicy(replay), permission_class="standard",
+        replay_policy=ToolEffectReplayPolicy(replay),
     )
     invoke = AsyncMock(side_effect=[
         ToolCallResult(tool_call_id="call", tool_name="web-fetch", success=False,
@@ -256,7 +256,7 @@ async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
         tool_call_id="call", tool_name="web-fetch", success=False, error="Timeout", error_code="TIMEOUT",
         effect_metadata=ToolCapabilityMetadata(
             name="web-fetch", effect_class=ToolEffectClass.READ_ONLY,
-            replay_policy=ToolEffectReplayPolicy.READ_ONLY, permission_class="standard",
+            replay_policy=ToolEffectReplayPolicy.READ_ONLY,
         ),
     ))
     monkeypatch.setattr(host, "_execute_tool_call", invoke)

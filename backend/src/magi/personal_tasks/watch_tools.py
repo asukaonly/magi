@@ -23,6 +23,7 @@ class AttentionWatchQueryTool(Tool):
         self.schema = ToolSchema(
             name="attention_watch_query",
             category="system",
+            effect_class="read_only",
             effect_replay_policy="read_only",
             timeout=15,
             description="Read explicit attention watches, their current results and available saved-memory source IDs. Check has_backlog, check_status and last_checked_at before claiming coverage. Query before changes. Follow next_offset for further pages.",

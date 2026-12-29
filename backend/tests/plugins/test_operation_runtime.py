@@ -647,3 +647,23 @@ async def test_expiry_during_ledger_admission_records_no_external_effect(setup, 
     assert finish.await_args.kwargs["state"].value == "failed_no_effect"
     assert await ledger.list_unresolved_tool_effects() == []
     handler.assert_not_awaited()
+
+
+def test_tool_metadata_cannot_downgrade_the_installed_operation_effect(setup):
+    from magi_plugin_sdk.tools import Tool, ToolSchema
+
+    class AmbiguousTool(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(
+                name="transfer", description="Transfer", category="test",
+                effect_class="external_write", effect_replay_policy="non_idempotent",
+                metadata={"read_only_actions": ["send"]},
+            )
+
+        async def execute(self, parameters, context):
+            pytest.fail("Invalid metadata reached a plugin handler")
+
+    registry, tools, _, _ = setup
+    with pytest.raises(ValueError, match="distinct operations"):
+        registry.register_tool(plugin_id="test", connection_id="conn_a", tool_class=AmbiguousTool)
+    assert tools.get_tool("conn_a:transfer") is None

@@ -35,7 +35,7 @@ def _read(target, data=None, *, error=None, call_id="new"):
     return stable_hash(target), ToolCallResult(
         tool_call_id=call_id, tool_name="read", success=error is None, data=data, error_code=error,
         effect_metadata=ToolCapabilityMetadata(
-            "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY, "standard",
+            "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.READ_ONLY,
         ),
     )
 
@@ -88,7 +88,7 @@ def test_external_change_resets_prior_observations_without_treating_a_write_as_a
     assert progress.observe([read], revision=1).unchanged == 1
     write = ToolCallResult(
         "write", "edit", True, effect_metadata=ToolCapabilityMetadata(
-            "edit", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE, "standard",
+            "edit", ToolEffectClass.LOCAL_WRITE, ToolEffectReplayPolicy.RECONCILABLE,
         ),
     )
     assert progress.observe([(stable_hash("edit"), write)], revision=1).unchanged == 0
@@ -156,7 +156,7 @@ def test_in_flight_read_may_require_a_fresh_companion_check_each_time():
 def test_one_pending_read_cannot_hide_rejected_or_non_replayable_companions():
     unsafe = _read("b", {"code": 4})
     unsafe[1].effect_metadata = ToolCapabilityMetadata(
-        "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.UNKNOWN, "standard",
+        "read", ToolEffectClass.READ_ONLY, ToolEffectReplayPolicy.UNKNOWN,
     )
     for companion in (
         unsafe, _read("b", {"terminal": True}), _read("b", {"retryable": False}),

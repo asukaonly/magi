@@ -51,3 +51,11 @@ async def test_listing_real_settings_does_not_create_a_validation_requirement():
         policy=CompletionPolicy(), evidence=[evidence], repair_iterations=0,
     )
     assert decision.outcome.value == "complete"
+
+
+def test_read_only_replay_alone_never_promotes_an_unknown_tool_to_a_read():
+    declaration = SimpleNamespace(name="read", effect_replay_policy="read_only")
+    registry = SimpleNamespace(get_tool=lambda name: SimpleNamespace(get_schema=lambda: declaration))
+    metadata = resolve_tool_capability_metadata(registry, "read")
+    assert not metadata.effect_class.reusable_as_extra
+    assert metadata.replay_policy.requires_ledger

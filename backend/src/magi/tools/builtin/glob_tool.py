@@ -159,6 +159,7 @@ class GlobTool(CapabilityTool):
             examples=_glob_examples(),
             timeout=30,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["file", "find", "pattern", "glob"],
             metadata=_glob_metadata(),

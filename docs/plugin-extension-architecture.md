@@ -575,11 +575,9 @@ Important rule: `plugin_ingress_events` is an append-only fact log for observed 
 
 ### Tool Registry
 
-Tools remain normal Magi tools.
-
-The plugin runtime only changes how they are discovered and registered.
-
-Built-in tools now come from the official `core-tools` plugin instead of import-time hardcoded registration.
+The official `core-tools` plugin contributes bundled capability tools.
+The host registers control tools separately. Both use the same registry,
+authorization and invocation service.
 
 #### Local File Reply Boundary
 
@@ -1488,9 +1486,11 @@ Global timeline switches still remain in the root config because they control ti
 
 Tools and settings actions are authoring adapters into `PluginOperationRegistry`.
 Its invocation uses the existing `ToolInvocationService` and durable effect
-ledger; there is no second effect journal. External tools must declare effects
-and replay policy. Native tools retain their existing runtime effect
-classification. Schema validation rejects remote JSON-schema references.
+ledger. External tools must declare both effects and replay policy. Read-only
+replay requires an explicit read-only effect. Register external reads and
+writes as separate operations. Only the host can narrow an effect for a
+declared read action after hooks have produced the final arguments. Schema
+validation rejects remote JSON-schema references.
 
 Actions that time out after possible external effects return `uncertain` rather
 than inviting an automatic retry. Progress is persisted through the runtime

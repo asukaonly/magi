@@ -67,6 +67,7 @@ class FileDiffTool(CapabilityTool):
             ],
             timeout=10,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["file", "diff"],
             metadata={

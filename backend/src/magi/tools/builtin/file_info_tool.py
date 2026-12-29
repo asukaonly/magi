@@ -74,6 +74,7 @@ class FileInfoTool(CapabilityTool):
             ],
             timeout=5,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["file", "metadata", "structured"],
             metadata={"search_terms": ["文件属性", "文件大小", "元数据", "修改时间", "访问权限"]},

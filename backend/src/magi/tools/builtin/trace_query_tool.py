@@ -31,6 +31,7 @@ class TraceQueryTool(CapabilityTool):
             category="debug",
             parameters=self._trace_query_parameters(),
             tags=["trace", "debug", "audit", "tools"],
+            effect_class="read_only",
             effect_replay_policy="read_only",
             timeout=15,
         )

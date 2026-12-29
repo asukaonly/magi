@@ -34,6 +34,7 @@ class EnvironmentQueryTool(CapabilityTool):
                 "Use current_time for exact time and get-capabilities for registered tools."
             ),
             category="system",
+            effect_class="read_only",
             effect_replay_policy="read_only",
             timeout=10,
             parameters=[

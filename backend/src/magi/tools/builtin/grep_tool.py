@@ -353,6 +353,7 @@ class GrepTool(CapabilityTool):
             examples=_grep_examples(),
             timeout=30,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["file", "search", "regex", "grep"],
             metadata=_grep_metadata(),

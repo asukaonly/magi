@@ -173,6 +173,7 @@ class FileReadTool(CapabilityTool):
             examples=_file_read_examples(),
             timeout=10,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["file", "read", "io"],
             metadata=_file_read_metadata(),

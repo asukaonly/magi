@@ -50,6 +50,7 @@ class PersonalTaskQueryTool(Tool):
         self.schema = ToolSchema(
             name="personal_task_query",
             category="system",
+            effect_class="read_only",
             effect_replay_policy="read_only",
             timeout=10,
             description=(

@@ -43,7 +43,7 @@ class TaskQueryTool(CapabilityTool):
                 "scheduled jobs, agent for child runs, and trace_query for tool execution details. "
                 "A running status does not imply a completion percentage or estimated finish time."
             ),
-            category="system", effect_replay_policy="read_only", timeout=10,
+            category="system", effect_class="read_only", effect_replay_policy="read_only", timeout=10,
             parameters=[
                 ToolParameter(name="task_id", type=ParameterType.STRING, required=False,
                               description="Exact background task ID; omit to list recent tasks."),

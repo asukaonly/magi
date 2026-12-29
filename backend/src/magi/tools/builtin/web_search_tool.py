@@ -140,6 +140,7 @@ class WebSearchTool(CachedProviderTool):
             examples=_web_search_examples(),
             timeout=30,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["web", "search", "information"],
             metadata=_web_search_metadata(),

@@ -33,6 +33,7 @@ class _Tool:
     ) -> None:
         self._schema = SimpleNamespace(
             name="effect_tool",
+            effect_class="read_only" if policy == "read_only" else "external_write",
             effect_replay_policy=policy,
             effect_idempotency_key_parameter=idempotency_parameter,
         )

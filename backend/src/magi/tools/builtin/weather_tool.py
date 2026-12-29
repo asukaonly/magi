@@ -70,6 +70,7 @@ class WeatherTool(CapabilityTool):
             ],
             timeout=15,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["weather", "information"],
             metadata={"search_terms": ["气温", "温度", "降水概率", "空气湿度", "风力", "天气预报", "temperature", "precipitation"]},

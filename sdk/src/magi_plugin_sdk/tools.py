@@ -12,7 +12,7 @@ from copy import deepcopy
 from enum import Enum
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema, model_validator
 
 from .runtime import InvocationIdentity, OperationResult, PluginConnection, ResourceRef
 from .host_services import HostServices
@@ -169,6 +169,12 @@ class ToolSchema(BaseModel):
     )
     tags: List[str] = Field(default_factory=list, description="Tags")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Other metadata")
+
+    @model_validator(mode="after")
+    def _require_read_effect(self) -> ToolSchema:
+        if self.effect_replay_policy == "read_only" and self.effect_class != "read_only":
+            raise ValueError("Read-only replay requires an explicit read-only effect")
+        return self
 
     def json_input_schema(self) -> dict[str, JsonValue]:
         """Return the complete JSON Schema consumed by invocation and model APIs."""

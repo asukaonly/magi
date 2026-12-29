@@ -63,6 +63,7 @@ class CurrentTimeTool(CapabilityTool):
             ],
             timeout=5,
             dangerous=False,
+            effect_class="read_only",
             effect_replay_policy="read_only",
             tags=["system", "time", "clock", "read_only"],
             metadata={"search_terms": ["当前时间", "系统时钟", "现在几点", "日期", "时区"]},
