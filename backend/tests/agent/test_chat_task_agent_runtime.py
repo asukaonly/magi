@@ -113,7 +113,7 @@ class _PostCheckPausedChatAgent(ChatTaskAgent):
         return merged
 
 
-class _AroutePausedChatAgent(ChatTaskAgent):
+class _AdmissionPausedChatAgent(ChatTaskAgent):
     def __init__(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         super().__init__(*args, **kwargs)
         self.final_check_passed = asyncio.Event()
@@ -309,7 +309,7 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
                 latest_fact=latest_fact,
                 batch_facts=batch_facts,
             )
-            decision = await self._session_run_coordinator.aroute(classified)
+            decision = self._session_run_coordinator.route(classified)
             assert classified.latest_user_payload is not None
             turn_id = classified.latest_user_payload.turn_id
             routed_turns.append(turn_id)
@@ -873,7 +873,7 @@ async def test_rejected_managed_cancel_does_not_cancel_active_run() -> None:
 @pytest.mark.asyncio
 async def test_strict_cancel_waits_for_run_admission_boundary(control_store, monkeypatch) -> None:
     await _admit_inputs(control_store, "turn-root", "turn-cancel")
-    agent = _AroutePausedChatAgent(
+    agent = _AdmissionPausedChatAgent(
         agent_id="u-chat",
         llm_adapter=_FakeLLMAdapter(),
         chat_store=control_store,
@@ -939,7 +939,7 @@ async def test_strict_cancel_waits_for_run_admission_boundary(control_store, mon
 async def test_detach_waits_for_run_admission_and_targets_admitted_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent = _AroutePausedChatAgent(
+    agent = _AdmissionPausedChatAgent(
         agent_id="u-chat",
         llm_adapter=_FakeLLMAdapter(),
     )
@@ -1574,7 +1574,7 @@ async def test_stop_after_preliminary_delivery_check_wins_before_run_creation(
 
 
 @pytest.mark.asyncio
-async def test_aroute_winner_is_cancelled_before_tools_or_model(
+async def test_admitted_root_is_cancelled_before_tools_or_model(
     runtime_paths_with_schema,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1582,13 +1582,13 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
     await chat_store.initialize()
     await _create_admitted_turn(
         chat_store,
-        session_id="s-aroute-wins",
-        user_id="u-aroute-wins",
-        turn_id="turn-aroute-wins",
+        session_id="s-admitted",
+        user_id="u-admitted",
+        turn_id="turn-admitted",
         command_id=922,
     )
-    agent = _AroutePausedChatAgent(
-        agent_id="s-aroute-wins",
+    agent = _AdmissionPausedChatAgent(
+        agent_id="s-admitted",
         llm_adapter=_FakeLLMAdapter(),
         chat_store=chat_store,
     )
@@ -1642,9 +1642,9 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
     monkeypatch.setattr(agent, "resolve_capabilities", _record_capabilities)
     monkeypatch.setattr(agent, "build_execution_request", _record_request)
     monkeypatch.setattr(agent, "execute_request", _record_execution)
-    fact = _user_fact("Let aroute win first", turn_id="turn-aroute-wins")
-    fact.payload["user_id"] = "u-aroute-wins"
-    fact.payload["session_id"] = "s-aroute-wins"
+    fact = _user_fact("Admit the root turn first", turn_id="turn-admitted")
+    fact.payload["user_id"] = "u-admitted"
+    fact.payload["session_id"] = "s-admitted"
     fact.delivery_attempt_no = 0
     fact.runtime_command_id = 922
 
@@ -1653,13 +1653,13 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
     cancel_task: asyncio.Task[dict[str, object] | None] | None = None
     try:
         await asyncio.wait_for(agent.final_check_passed.wait(), timeout=1.0)
-        assert agent._session_run_coordinator.get_active_run("s-aroute-wins") is None
+        assert agent._session_run_coordinator.get_active_run("s-admitted") is None
         cancel_task = asyncio.create_task(
             agent.request_session_cancel(
-                session_id="s-aroute-wins",
-                user_id="u-aroute-wins",
+                session_id="s-admitted",
+                user_id="u-admitted",
                 requested_by="user",
-                anchor_turn_id="turn-aroute-wins",
+                anchor_turn_id="turn-admitted",
             )
         )
         await asyncio.sleep(0)
@@ -1674,9 +1674,9 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
                 break
             await asyncio.sleep(0.01)
 
-        turn = await chat_store.get_turn("turn-aroute-wins")
+        turn = await chat_store.get_turn("turn-admitted")
         delivery = await chat_store.get_user_turn_delivery(
-            turn_id="turn-aroute-wins",
+            turn_id="turn-admitted",
         )
         assert turn is not None
         assert turn.status == "cancelled"
@@ -1685,12 +1685,12 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
         assert agent.context_load_calls == 1
         assert forbidden_calls == []
         assert agent.get_stats()["processed"] == 1
-        cancelled_run = agent._session_run_coordinator.get_active_run("s-aroute-wins")
+        cancelled_run = agent._session_run_coordinator.get_active_run("s-admitted")
         assert cancelled_run is not None
         assert cancelled_run.status == "cancelled"
         assert (
             agent._session_run_coordinator.get_active_run_control(
-                "s-aroute-wins",
+                "s-admitted",
                 cancelled_run.run_id,
             )
             is None
@@ -2015,12 +2015,13 @@ async def test_queued_message_delete_does_not_interrupt_active_root() -> None:
         "s-chat",
         root_turn_id="turn-root",
         root_user_message="Finish the root task",
+        revision=1,
         run_id="run-root",
         trigger=build_user_message_trigger(
             source="api", requester="u-chat", content="Finish the root task", turn_id="turn-root",
         ),
     )
-    run_store.bump_revision("s-chat")
+
     root_fact = _user_fact("Finish the root task", turn_id="turn-root")
     deleted_fact = _user_fact("Delete this queued follow-up", turn_id="turn-delete")
     agent._active_batch_facts = [root_fact]

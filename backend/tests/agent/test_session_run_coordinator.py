@@ -156,7 +156,7 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
 
     assert first_completed is True
     assert [item.turn_id for item in first_inputs] == ["turn-2"]
-    assert second_completed is True
+    assert second_completed is False
     assert second_inputs == []
     assert await control.cancel_token.is_cancelled()
 

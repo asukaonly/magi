@@ -53,7 +53,7 @@ async def test_stale_queue_does_not_consume_current_revision_input(mismatch):
 
     store = SessionRunStore()
     store.create_active_run("session-1", run_id="run-1", root_turn_id="turn-root")
-    current = store.bump_revision("session-1")
+    current = store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-root")
     store.append_pending_turn("session-1", "turn-2", "Follow up")
     before = store.get_active_run("session-1")
     on_consumed = AsyncMock()

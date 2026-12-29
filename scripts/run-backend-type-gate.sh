@@ -292,7 +292,7 @@ BOUNDARY_TARGETS=(
   magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py magi/chat/rhythm_completion.py
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
-  magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
+  magi/chat/task_agent/fact_classifier.py
   magi/chat/task_agent/coordinator.py magi/channels/chat_delivery_dispatcher.py
   magi/chat/task_agent/postprocess_service.py magi/chat/task_agent/postprocess
   magi/chat/task_agent/context_assembler.py magi/chat/task_agent/persona_boundary.py
@@ -300,7 +300,7 @@ BOUNDARY_TARGETS=(
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
   magi/chat/task_agent/prompt_service.py magi/chat/task_agent/recall_feedback_context.py
   magi/chat/task_agent/remember_handler.py magi/chat/task_agent/run_input_queue.py
-  magi/chat/task_agent/run_store.py magi/chat/task_agent/run_store_conversion.py
+  magi/chat/task_agent/run_store.py magi/chat/task_agent/session_run_lifecycle.py
   magi/chat/task_agent/runtime_contracts.py magi/chat/task_agent/runtime_dependencies.py
   magi/chat/task_agent/session_run_decisions.py magi/chat/task_agent/session_turn_queue.py
   magi/chat/task_agent/streaming.py magi/chat/task_agent/turn_admission_service.py

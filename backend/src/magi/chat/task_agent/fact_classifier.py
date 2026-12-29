@@ -13,10 +13,6 @@ from magi.agent.task_agents.common import (
     UserMessagePayload,
 )
 
-CHAT_TOOL_LOOP_STEP_EVENT_TYPE = "CHAT_TOOL_LOOP_STEP"
-SESSION_RUN_RESULT_EVENT_TYPES = {CHAT_TOOL_LOOP_STEP_EVENT_TYPE}
-
-
 @dataclass(slots=True)
 class ClassifiedFact:
     """Normalized fact payload used to build typed chat context."""
@@ -32,7 +28,6 @@ class ClassifiedFact:
     user_message: str
     latest_user_fact: Optional[FactRecord] = None
     latest_user_payload: UserMessagePayload | None = None
-    latest_result_fact: Optional[FactRecord] = None
 
 
 class ChatFactClassifier:
@@ -74,11 +69,6 @@ class ChatFactClassifier:
             if isinstance(latest_user_fact, FactRecord)
             else None
         )
-        latest_result_fact = self._find_last_matching_fact(
-            batch_facts=batch_facts,
-            predicate=lambda fact: fact.event_type in SESSION_RUN_RESULT_EVENT_TYPES,
-            fallback=latest_fact if isinstance(latest_fact, FactRecord) and latest_fact.event_type in SESSION_RUN_RESULT_EVENT_TYPES else None,
-        )
         user_id = self._payload_user_id(source_payload, fallback_user_id=agent_id)
         session_id = self._payload_session_id(source_payload)
         user_message = self._payload_user_message(source_payload)
@@ -94,7 +84,6 @@ class ChatFactClassifier:
             user_message=user_message,
             latest_user_fact=latest_user_fact,
             latest_user_payload=latest_user_payload,
-            latest_result_fact=latest_result_fact,
         )
 
     def _detect_kind(

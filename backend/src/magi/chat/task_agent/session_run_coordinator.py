@@ -12,7 +12,6 @@ from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from .fact_classifier import ClassifiedFact
-from magi.agent.task_agents.handlers.run_contracts import RunResultDisposition
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .session_run_decisions import SessionFactDecision
 from .session_run_lifecycle import SessionRunLifecycleMixin
@@ -278,10 +277,6 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 )
         return signaled > 0
 
-    def coordinate(self, classified_fact: ClassifiedFact) -> SessionFactDecision:
-        """Resolve the visible fact and session-run state for one batch."""
-        return self.route(classified_fact)
-
     def route(self, classified_fact: ClassifiedFact) -> SessionFactDecision:
         """Resolve the planner-facing fact for one classified batch."""
         active_run = self._run_store.get_active_run(classified_fact.session_id)
@@ -290,47 +285,7 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 classified_fact.latest_user_payload,
                 source_fact=classified_fact.latest_user_fact,
             )
-        return self._route_non_user_fact(classified_fact, active_run)
-
-    async def aroute(self, classified_fact: ClassifiedFact) -> SessionFactDecision:
-        """Async routing facade with no auxiliary model call."""
-        active_run = self._run_store.get_active_run(classified_fact.session_id)
-        if classified_fact.latest_user_payload is not None:
-            return await self.ahandle_user_turn(
-                classified_fact.latest_user_payload,
-                source_fact=classified_fact.latest_user_fact,
-            )
-        return self._route_non_user_fact(classified_fact, active_run)
-
-    def _route_non_user_fact(
-        self,
-        classified_fact: ClassifiedFact,
-        active_run: AgentRun | None,
-    ) -> SessionFactDecision:
-        result_record = self._record_classified_result(
-            classified_fact=classified_fact,
-            active_run=active_run,
-        )
-        if result_record is not None and result_record.disposition == RunResultDisposition.STALE:
-            return self._stale_result_decision(classified_fact)
-
         return self._default_fact_decision(classified_fact, active_run)
-
-    def _stale_result_decision(self, classified_fact: ClassifiedFact) -> SessionFactDecision:
-        refreshed_run = self._run_store.get_active_run(classified_fact.session_id)
-        return SessionFactDecision(
-            active_run=refreshed_run,
-            planner_fact=classified_fact.latest_result_fact,
-            planner_fact_kind=IncomingFactKind.OTHER_FACT,
-            planner_user_message=(
-                refreshed_run.root_user_message
-                if refreshed_run is not None
-                else classified_fact.user_message
-            ),
-            latest_payload=classified_fact.latest_payload,
-            user_id=classified_fact.user_id,
-            session_id=classified_fact.session_id,
-        )
 
     @staticmethod
     def _default_fact_decision(
@@ -370,16 +325,6 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         return self._queue_active_run_message(
             payload=payload, turn_id=turn_id, source_fact=source_fact
         )
-
-    async def ahandle_user_turn(
-        self,
-        payload: UserMessagePayload,
-        *,
-        source_fact: FactRecord | None = None,
-    ) -> SessionFactDecision:
-        """Async facade; routing performs no auxiliary model call."""
-
-        return self.handle_user_turn(payload, source_fact=source_fact)
 
     def _start_root_user_turn(
         self,

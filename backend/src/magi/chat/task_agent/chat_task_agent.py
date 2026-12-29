@@ -386,7 +386,7 @@ class ChatTaskAgent(
             await self._reconcile_finished_active_run(classified.session_id)
             await self._before_execution_run_admission(classified=classified)
             with fresh_task_execution_budget_context():
-                run_decision = await self._session_run_coordinator.aroute(classified)
+                run_decision = self._session_run_coordinator.route(classified)
             turn_control = null_run_control()
             if run_decision.active_run is not None:
                 turn_control.cancel_token = SessionRunCancelToken(

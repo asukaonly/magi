@@ -10,6 +10,7 @@ from _shared.chat_stores import build_chat_reader
 
 from magi.core.container import get_container
 
+from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import TaskAgent
 from magi.agent.runtime.types import TaskAgentType
@@ -48,6 +49,14 @@ class _FakeLLMAdapter:
 class _FakeEventEmitter:
     async def emit_chat_response_event(self, **_kwargs) -> None:  # type: ignore[no-untyped-def]
         return None
+
+
+def _start_user_run(agent: ChatTaskAgent, session_id: str, turn_id: str, run_id: str) -> None:
+    content = f"message for {turn_id}"
+    agent._session_run_coordinator._run_store.create_active_run(
+        session_id, root_turn_id=turn_id, root_user_message=content, run_id=run_id,
+        trigger=build_user_message_trigger(source="api", requester="user-1", content=content, turn_id=turn_id),
+    )
 
 
 def _fact(
@@ -371,12 +380,7 @@ async def test_empty_visible_response_uses_retryable_failure_finalizer_once(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        session_id,
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id="run-empty-visible",
-    )
+    _start_user_run(agent, session_id, turn_id, "run-empty-visible")
 
     await agent.start(event_emitter=_FakeEventEmitter())
     try:
@@ -443,12 +447,7 @@ async def test_chat_pipeline_failure_writes_retryable_terminal_surface(
         fail_stage=fail_stage,
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        "session-failure",
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id=run_id,
-    )
+    _start_user_run(agent, "session-failure", turn_id, run_id)
     fact = _fact(session_id="session-failure", turn_id=turn_id)
 
     await agent.start(event_emitter=None)
@@ -572,12 +571,7 @@ async def test_pipeline_failure_uses_shared_pending_input_release_barrier(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        session_id,
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id="run-failure-barrier",
-    )
+    _start_user_run(agent, session_id, turn_id, "run-failure-barrier")
     agent._session_run_coordinator._run_store.append_pending_turn(
         session_id,
         "turn-input",
@@ -637,12 +631,6 @@ async def test_pipeline_failure_finalization_retries_without_rerunning_pipeline(
         agent_id=session_id,
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
-    )
-    agent._session_run_coordinator._run_store.create_active_run(
-        session_id,
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id="run-failure-retry",
     )
     original = agent._postprocess_service.handle_pipeline_failure
     finalization_attempts = 0
@@ -737,12 +725,7 @@ async def test_old_failed_attempt_cannot_write_surface_or_close_new_attempt(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        "session-failure",
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id="run-new-attempt",
-    )
+    _start_user_run(agent, "session-failure", turn_id, "run-new-attempt")
 
     await agent.handle_batch_failure(
         [_fact(session_id="session-failure", turn_id=turn_id)],
@@ -809,12 +792,7 @@ async def test_pipeline_failure_preserves_already_persisted_final_response(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        "session-failure",
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id="run-persisted-final",
-    )
+    _start_user_run(agent, "session-failure", turn_id, "run-persisted-final")
 
     await agent.handle_batch_failure(
         [_fact(session_id="session-failure", turn_id=turn_id)],
@@ -880,12 +858,7 @@ async def test_reconcile_finished_active_run_clears_unsuccessful_terminal_turn(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
-        session_id,
-        root_turn_id=turn_id,
-        root_user_message=f"message for {turn_id}",
-        run_id=f"run-reconcile-{status}",
-    )
+    _start_user_run(agent, session_id, turn_id, f"run-reconcile-{status}")
 
     await agent._reconcile_finished_active_run(session_id)
 

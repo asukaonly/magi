@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any
 from time import time
 
 from magi_plugin_sdk.run_trigger import RunTrigger  # noqa: F401 — re-export for callers
@@ -15,14 +13,7 @@ RUN_PENDING_DISPOSITIONS = frozenset(
 )
 
 
-class RunResultDisposition(str, Enum):
-    """How a run result should be treated by the session store."""
-
-    ACCEPTED = "accepted"
-    STALE = "stale"
-
-
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class PendingTurn:
     """An unconsumed user message attached to an active session run."""
 
@@ -30,18 +21,6 @@ class PendingTurn:
     content: str
     revision: int
     disposition: str = RUN_INPUT_DISPOSITION
-    created_at: float = field(default_factory=time)
-
-
-@dataclass(slots=True)
-class RunResult:
-    """A result emitted for a run revision."""
-
-    result_id: str
-    run_id: str
-    revision: int
-    payload: dict[str, Any]
-    disposition: RunResultDisposition
     created_at: float = field(default_factory=time)
 
 
@@ -64,8 +43,6 @@ class AgentRun:
     cancel_requested_by: str | None = None
     cancel_anchor_turn_id: str | None = None
     pending_turns: list[PendingTurn] = field(default_factory=list)
-    accepted_results: list[RunResult] = field(default_factory=list)
-    stale_results: list[RunResult] = field(default_factory=list)
     created_at: float = field(default_factory=time)
     updated_at: float = field(default_factory=time)
     trigger: RunTrigger | None = None

@@ -1144,10 +1144,6 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
     acknowledgements: list[int] = []
 
     class _NoDrainChatTaskAgent(ChatTaskAgent):
-        def __init__(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
-            super().__init__(*args, **kwargs)
-            self.ingress_cancel_checks = 0
-
         async def start(  # type: ignore[no-untyped-def]
             self,
             event_emitter,
@@ -1157,13 +1153,6 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
             self._event_emitter = event_emitter
             self._task_agent_manager = task_agent_manager
             self._source_hub = source_hub
-
-        async def _request_ingress_cancel_at_admission_boundary(
-            self,
-            fact: FactRecord,
-        ) -> bool:
-            self.ingress_cancel_checks += 1
-            return await super()._request_ingress_cancel_at_admission_boundary(fact)
 
     async def admit(**identity) -> bool:  # type: ignore[no-untyped-def]
         return await chat_store.mark_user_turn_delivery_admitted(
@@ -1197,12 +1186,10 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
             "managed-interrupt",
         )
         assert isinstance(agent, _NoDrainChatTaskAgent)
-        agent._session_run_coordinator._run_store.create_active_run(
-            "managed-interrupt",
-            root_turn_id="turn-root",
-            root_user_message="Inspect the login flow",
-            run_id="run-root",
-        )
+        from magi.agent.task_agents.common import UserMessagePayload
+        agent._session_run_coordinator.handle_user_turn(UserMessagePayload(
+            session_id="managed-interrupt", user_id="user-1", turn_id="turn-root", content="Inspect the login flow",
+        ))
 
         assert await manager.add_fact_to_agent(
             TaskAgentType.CHAT,
@@ -1230,7 +1217,7 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
         assert stop_delivery is not None
         assert stop_delivery.delivery_state == "terminal"
         assert agent._fact_queue.empty()
-        assert agent.ingress_cancel_checks == 1
+        assert (await chat_store.get_turn("turn-stop")).superseded_by_turn_id == "turn-root"
         assert acknowledgements == [802]
     finally:
         await manager.stop_all()

@@ -132,8 +132,7 @@ def test_handle_user_turn_stores_external_followup_in_real_run_store():
     assert not hasattr(run, "pending_events")
 
 
-@pytest.mark.asyncio
-async def test_ahandle_user_turn_stores_external_followup_in_real_run_store():
+def test_weixin_followup_stays_with_the_original_run():
     coord = SessionRunCoordinator()
     coord.handle_user_turn(
         UserMessagePayload(
@@ -152,7 +151,7 @@ async def test_ahandle_user_turn_stores_external_followup_in_real_run_store():
         turn_id="turn-wx-async",
         source="weixin",
     )
-    decision = await coord.ahandle_user_turn(payload)
+    decision = coord.handle_user_turn(payload)
     run = coord.get_active_run("s-mix-async")
 
     assert run is not None

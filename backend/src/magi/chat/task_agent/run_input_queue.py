@@ -60,6 +60,7 @@ class RunInputQueue(RunInputInbox):
             return explicit
         pending = self._run_store.consume_pending_turns(
             self._session_id,
+            run_id=self._run_id,
             revision=self._revision,
             disposition=RUN_INPUT_DISPOSITION,
         )

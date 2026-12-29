@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from magi.agent.task_agents.handlers.run_contracts import RunResultDisposition
 from magi.chat.task_agent.run_store import SessionRunStore
 from magi.control.run_control import null_run_control
 from magi.memory.l0.attention import (
@@ -37,31 +36,32 @@ def test_request_cancel_marks_active_run_cancelling() -> None:
     store = SessionRunStore()
     store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
 
-    cancelling_run = store.request_cancel(
+    cancelling_run, _ = store.request_cancel(
         "session-1",
         requested_by="local_user",
         reason="user_cancel",
-        anchor_turn_id="turn-2",
+        anchor_turn_id="turn-1", run_id="run-1", revision=0,
     )
 
     assert cancelling_run.status == "cancelling"
     assert cancelling_run.cancel_requested_by == "local_user"
     assert cancelling_run.cancel_reason == "user_cancel"
-    assert cancelling_run.cancel_anchor_turn_id == "turn-2"
+    assert cancelling_run.cancel_anchor_turn_id == "turn-1"
     assert cancelling_run.cancel_requested_at is not None
 
-    cancelled = store.mark_cancelled("session-1", run_id="run-1", revision=0)
+    assert store.complete_active_run_with_pending_inputs("session-1", run_id="run-1", revision=0) == (True, [])
+    cancelled = store.get_active_run("session-1")
     assert cancelled.status == "cancelled"
     assert cancelled.cancel_requested_by == "local_user"
     assert cancelled.cancel_reason == "user_cancel"
-    assert cancelled.cancel_anchor_turn_id == "turn-2"
+    assert cancelled.cancel_anchor_turn_id == "turn-1"
     assert cancelled.cancel_requested_at == cancelling_run.cancel_requested_at
     assert store.get_active_run("session-1") == cancelled
 
 
 def test_complete_active_run_clears_session_state() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
+    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
@@ -73,11 +73,11 @@ def test_complete_active_run_clears_session_state() -> None:
         content="follow-up message",
     )
 
-    completed = store.complete_active_run(
+    completed = store.complete_active_run_with_pending_inputs(
         "session-1",
         run_id="run-1",
         revision=0,
-    )
+    )[0]
 
     assert completed is True
     assert store.get_active_run("session-1") is None
@@ -86,19 +86,19 @@ def test_complete_active_run_clears_session_state() -> None:
 
 def test_cancel_completion_unregisters_active_run_control() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
+    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
         null_run_control(),
     )
-    store.request_cancel("session-1", requested_by="local_user")
+    store.request_cancel("session-1", requested_by="local_user", run_id="run-1", revision=0, anchor_turn_id="turn-1")
 
-    completed = store.complete_active_run(
+    completed = store.complete_active_run_with_pending_inputs(
         "session-1",
         run_id="run-1",
         revision=0,
-    )
+    )[0]
 
     assert completed is True
     assert store.get_active_run_control("session-1", "run-1") is None
@@ -116,11 +116,11 @@ def test_replacing_session_root_discards_only_obsolete_controls() -> None:
 
     assert store.get_active_run_control("session-1", "run-old") is None
     assert (
-        store.complete_active_run(
+        store.complete_active_run_with_pending_inputs(
             "session-1",
             run_id="run-old",
             revision=0,
-        )
+        )[0]
         is False
     )
     assert store.get_active_run_control("session-1", "run-new") is new_control
@@ -128,23 +128,23 @@ def test_replacing_session_root_discards_only_obsolete_controls() -> None:
 
 def test_stale_revision_completion_does_not_clear_new_revision_control() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
+    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
         null_run_control(),
     )
 
-    store.bump_revision("session-1")
+    store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-1")
     new_control = null_run_control()
     store.register_active_run_control("session-1", "run-1", new_control)
 
     assert (
-        store.complete_active_run(
+        store.complete_active_run_with_pending_inputs(
             "session-1",
             run_id="run-1",
             revision=0,
-        )
+        )[0]
         is False
     )
     assert store.get_active_run_control("session-1", "run-1") is new_control
@@ -152,7 +152,7 @@ def test_stale_revision_completion_does_not_clear_new_revision_control() -> None
 
 def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
+    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     pending = store.append_pending_turn(
         session_id="session-1",
         turn_id="turn-input",
@@ -216,131 +216,41 @@ async def test_run_lifecycle_preserves_existing_attention_at_each_transition(tmp
     assert run.pending_turns == []
     assert store.get_active_run("session-1") == run
     assert (await workbench_store.get_workbench("session-1"))["attention_items"] == attention_before
-    bumped = store.bump_revision("session-1")
-    assert bumped.revision == 1
-    store.set_root_turn(
-        "session-1", turn_id="turn-2", content="Switch to the checkout issue instead"
+    store.create_active_run(
+        "session-1", run_id="run-1", revision=1,
+        root_turn_id="turn-2", root_user_message="Switch to the checkout issue instead",
     )
     current = store.get_active_run("session-1")
     assert current.root_turn_id == "turn-2"
     assert current.root_user_message == "Switch to the checkout issue instead"
     assert current.revision == 1
     assert (await workbench_store.get_workbench("session-1"))["attention_items"] == attention_before
-    assert store.complete_active_run("session-1", run_id="run-1", revision=1) is True
+    assert store.complete_active_run_with_pending_inputs("session-1", run_id="run-1", revision=1)[0] is True
     assert store.get_active_run("session-1") is None
     assert (await workbench_store.get_workbench("session-1"))["attention_items"] == attention_before
 
 
-def test_consume_pending_turns_only_clears_requested_revision() -> None:
+def test_run_snapshot_cannot_replace_an_owner_or_remove_real_input() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
-    store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-1",
-        content="first revision input",
-    )
-    store.bump_revision("session-1", clear_pending_turns=False)
-    store.append_pending_turn(
-        session_id="session-1",
-        turn_id="turn-2",
-        content="second revision input",
-    )
-
-    consumed = store.consume_pending_turns("session-1", revision=1)
-    active_run = store.get_active_run("session-1")
-
-    assert [item.turn_id for item in consumed] == ["turn-2"]
-    assert active_run is not None
-    assert [item.turn_id for item in active_run.pending_turns] == ["turn-1"]
+    store.create_active_run("s", root_turn_id="root", run_id="r")
+    item = store.append_pending_turn("s", "next", "follow up")
+    copy = store.get_active_run("s")
+    copy.pending_turns.clear()
+    copy.status = "cancelled"
+    assert store.get_active_run("s").pending_turns == [item]
+    assert store.get_active_run("s").status == "running"
 
 
-def test_record_result_routes_by_run_identity_and_revision() -> None:
+@pytest.mark.parametrize(("run_id", "revision", "anchor"), [
+    ("old", 0, "root"), ("r", 1, "root"), ("r", 0, "other"),
+])
+def test_cancellation_must_match_the_live_run_revision_and_root(run_id, revision, anchor):
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
-
-    accepted_result = store.record_result(
-        session_id="session-1",
-        run_id="run-1",
-        result_id="result-1",
-        revision=0,
-        payload={"content": "current"},
-    )
-    store.bump_revision("session-1")
-    stale_result = store.record_result(
-        session_id="session-1",
-        run_id="run-1",
-        result_id="result-2",
-        revision=0,
-        payload={"content": "older"},
-    )
-
-    active_run = store.get_active_run("session-1")
-
-    assert accepted_result.disposition == RunResultDisposition.ACCEPTED
-    assert accepted_result.run_id == "run-1"
-    assert stale_result.disposition == RunResultDisposition.STALE
-    assert stale_result.run_id == "run-1"
-    assert active_run is not None
-    assert [item.result_id for item in active_run.accepted_results] == ["result-1"]
-    assert [item.result_id for item in active_run.stale_results] == ["result-2"]
-
-    assert (accepted_result.result_id, accepted_result.revision, accepted_result.payload) == (
-        "result-1",
-        0,
-        {"content": "current"},
-    )
-    assert (stale_result.result_id, stale_result.revision, stale_result.payload) == (
-        "result-2",
-        0,
-        {"content": "older"},
-    )
-    assert active_run.accepted_results == [accepted_result]
-    assert active_run.stale_results == [stale_result]
-
-
-def test_record_result_after_cancel_is_forced_stale() -> None:
-    store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
-    store.request_cancel("session-1", requested_by="local_user", reason="user_cancel")
-
-    stale_result = store.record_result(
-        session_id="session-1",
-        run_id="run-1",
-        result_id="result-1",
-        revision=0,
-        payload={"content": "late but same revision"},
-    )
-
-    active_run = store.get_active_run("session-1")
-
-    assert stale_result.disposition == RunResultDisposition.STALE
-    assert active_run is not None
-    assert active_run.accepted_results == []
-    assert [item.result_id for item in active_run.stale_results] == ["result-1"]
-
-
-def test_record_result_rejects_late_result_from_superseded_run() -> None:
-    store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
-    store.bump_revision("session-1")
-    store.create_active_run(session_id="session-1", run_id="run-2")
-
-    late_result = store.record_result(
-        session_id="session-1",
-        run_id="run-1",
-        result_id="result-3",
-        revision=0,
-        payload={"content": "late"},
-    )
-
-    active_run = store.get_active_run("session-1")
-
-    assert late_result.disposition == RunResultDisposition.STALE
-    assert late_result.run_id == "run-1"
-    assert active_run is not None
-    assert active_run.run_id == "run-2"
-    assert active_run.accepted_results == []
-    assert [item.result_id for item in active_run.stale_results] == ["result-3"]
+    original = store.create_active_run("s", root_turn_id="root", run_id="r")
+    assert store.request_cancel(
+        "s", run_id=run_id, revision=revision, anchor_turn_id=anchor, requested_by="owner",
+    ) is None
+    assert store.get_active_run("s") == original
 
 
 def test_live_run_stores_own_independent_state_and_controls():
@@ -355,7 +265,7 @@ def test_live_run_stores_own_independent_state_and_controls():
     assert second.get_active_run("session-1") is None
     assert second.get_active_run_control("session-1", "run-1") is None
     second.create_active_run(session_id="session-1", run_id="run-2")
-    assert second.complete_active_run("session-1", run_id="run-2", revision=0) is True
+    assert second.complete_active_run_with_pending_inputs("session-1", run_id="run-2", revision=0)[0] is True
     active = first.get_active_run("session-1")
     assert active.run_id == "run-1"
     assert [turn.turn_id for turn in active.pending_turns] == ["first-input"]
@@ -364,15 +274,15 @@ def test_live_run_stores_own_independent_state_and_controls():
 
 def test_running_revision_clears_previous_cancel_metadata() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1")
+    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.request_cancel(
         "session-1",
         requested_by="local_user",
         reason="user_cancel",
-        anchor_turn_id="turn-2",
+        anchor_turn_id="turn-1", run_id="run-1", revision=0,
     )
 
-    store.bump_revision("session-1")
+    store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-1")
     active_run = store.get_active_run("session-1")
 
     assert active_run is not None

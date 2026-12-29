@@ -142,7 +142,7 @@ class ChatPostprocessSessionMixin:
             turn_id=turn_id, expected_session_id=session_id, expected_user_id=user_id,
             run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(),
         )
-        turn = await store.get_turn(turn_id)
+        turn: ChatTurnRecord | None = await store.get_turn(turn_id)
         if (
             turn is None or turn.status != "cancelled" or turn.session_id != session_id
             or (user_id is not None and turn.user_id != user_id)
