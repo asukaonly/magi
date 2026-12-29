@@ -1056,6 +1056,13 @@ commit. A missing commit acknowledgement or failed notification leaves the
 charge intact. An unused model reservation is claimed before issuing its refund,
 so unwinding a cancelled branch cannot retry an ambiguous subtraction.
 
+A stable message claimed through `append_session_message_once` belongs to
+one active user, session and workspace. The claim, transcript row and history
+version advance in the same write transaction. A repeated claim returns the
+stored row and no ownership. The owner compares the original input before
+replaying a result. `read_session_message` checks the same binding in a single
+snapshot. Hidden, replaced, and cleared messages cannot authorize more work.
+
 Chat model context is intentionally separate from the visible transcript:
 
 - `chat_model_context_events` is the append-only provider-neutral event log;

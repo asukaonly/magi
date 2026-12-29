@@ -24,6 +24,14 @@ class ChatTranscriptRepository(Protocol):
         attachment_payloads: list[dict[str, object]] | None = None,
     ) -> None: ...
 
+    async def append_session_message_once(
+        self, record: ChatMessageRecord, *, workspace_path: str | None,
+    ) -> tuple[ChatMessageRecord, bool]: ...
+
+    async def read_session_message(
+        self, *, user_id: str, session_id: str, message_id: str, workspace_path: str | None,
+    ) -> ChatMessageRecord | None: ...
+
     async def append_completion_message_once(
         self, record: ChatMessageRecord
     ) -> tuple[ChatMessageRecord, bool]: ...

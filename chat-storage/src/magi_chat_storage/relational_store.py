@@ -183,6 +183,18 @@ class RelationalChatRepository:
     ) -> None:
         return await self._messages.append_message(record, attachment_payloads=attachment_payloads)
 
+    async def append_session_message_once(
+        self, record: ChatMessageRecord, *, workspace_path: str | None,
+    ) -> tuple[ChatMessageRecord, bool]:
+        return await self._messages.append_session_message_once(record, workspace_path=workspace_path)
+
+    async def read_session_message(
+        self, *, user_id: str, session_id: str, message_id: str, workspace_path: str | None,
+    ) -> ChatMessageRecord | None:
+        return await self._messages.read_session_message(
+            user_id=user_id, session_id=session_id, message_id=message_id, workspace_path=workspace_path,
+        )
+
     async def append_completion_message_once(
         self, record: ChatMessageRecord,
     ) -> tuple[ChatMessageRecord, bool]:

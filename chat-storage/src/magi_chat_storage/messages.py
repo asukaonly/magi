@@ -64,6 +64,67 @@ class ChatMessages:
                 )
             await db.commit()
 
+    async def append_session_message_once(
+        self, record: ChatMessageRecord, *, workspace_path: str | None,
+    ) -> tuple[ChatMessageRecord, bool]:
+        """Claim a stable message ID in its live session, or return the original unmodified row."""
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            await db.begin_write()
+            await require_active_turn(db, record.turn_id)
+            existing = await self._bound_message(
+                db, user_id=record.user_id, session_id=record.session_id, message_id=record.message_id,
+                workspace_path=workspace_path,
+            )
+            if existing is not None:
+                await db.rollback()
+                return existing, False
+            await self._insert_message_with_connection(db, record=record, or_ignore=True)
+            await db.execute(
+                "UPDATE chat_sessions SET history_version = history_version + 1 WHERE session_id = ?",
+                (record.session_id,),
+            )
+            await db.commit()
+        return record, True
+
+    async def read_session_message(
+        self, *, user_id: str, session_id: str, message_id: str, workspace_path: str | None,
+    ) -> ChatMessageRecord | None:
+        """Read a visible row with its session ownership and workspace in the same snapshot."""
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            return await self._bound_message(
+                db, user_id=user_id, session_id=session_id, message_id=message_id, workspace_path=workspace_path,
+            )
+
+    async def _bound_message(
+        self, db: AsyncChatConnection, *, user_id: str, session_id: str, message_id: str, workspace_path: str | None,
+    ) -> ChatMessageRecord | None:
+        cursor = await db.execute(
+            """
+            SELECT m.*, s.session_id AS owner_session, s.user_id AS owner_user, s.workspace_path AS owner_workspace
+            FROM chat_sessions s LEFT JOIN chat_messages m
+              ON m.message_id = ? AND m.user_id = s.user_id AND m.session_id = s.session_id
+            WHERE s.session_id = ? AND s.user_id = ?
+              AND s.archived_at_ms IS NULL AND s.deleted_at_ms IS NULL
+              AND NOT EXISTS (SELECT 1 FROM chat_global_clear_intent WHERE intent_key = 'global')
+              AND NOT EXISTS (
+                  SELECT 1 FROM chat_cleared_message_scopes WHERE session_id = ? AND message_id = ?
+              )
+            """,
+            (message_id, session_id, user_id, session_id, message_id),
+        )
+        row = await cursor.fetchone()
+        if (row is None or row["owner_session"] != session_id or row["owner_user"] != user_id
+                or (row["owner_workspace"] or None) != (workspace_path or None)):
+            raise ChatMessageConflictError("Session, workspace or message is unavailable")
+        if row["message_id"] is None:
+            return None
+        if (row["user_id"] != user_id or row["session_id"] != session_id or row["message_id"] != message_id
+                or not row["is_visible"] or row["replaced_by_message_id"] is not None):
+            raise ChatMessageConflictError("Message is unavailable")
+        return self._row_to_message(row)
+
     async def append_completion_message_once(
         self,
         record: ChatMessageRecord,
@@ -150,7 +211,7 @@ class ChatMessages:
     ) -> None:
         await require_active_turn(db, record.turn_id)
         insert_verb = statement("""INSERT OR IGNORE""", mysql="""INSERT IGNORE""") if or_ignore else statement("""INSERT OR REPLACE""", mysql="""REPLACE""")
-        await db.execute(
+        inserted = await db.execute(
             statement("""
             {part0} INTO chat_messages (
                 message_id,
@@ -193,6 +254,8 @@ class ChatMessages:
                 self._serialize_message_label(record.label),
             ),
         )
+        if or_ignore and int(inserted.rowcount or 0) != 1:
+            raise ChatMessageConflictError("Message insertion did not claim a new row")
         await self._replace_message_code_delegation_references(
             db,
             record=record,

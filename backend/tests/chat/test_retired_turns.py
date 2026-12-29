@@ -1,5 +1,6 @@
 """Destructive chat operations retire scoped history and its identities."""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -7,9 +8,9 @@ import pytest
 from _shared.chat_stores import build_chat_reader
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from _shared.db_schema import apply_chain_schema
-from magi.chat.errors import ChatTurnConflictError
+from magi.chat.errors import ChatMessageConflictError, ChatTurnConflictError
 from magi.utils.runtime import RuntimePaths
-from _shared.mysql_fixtures import create_turn, mysql_chat, mysql_chat_reader
+from _shared.mysql_fixtures import create_turn, mysql_chat as mysql_chat, mysql_chat_reader as mysql_chat_reader
 
 
 @pytest.fixture
@@ -135,3 +136,41 @@ async def test_sqlite_session_cleanup_revisions(chat_owners):
 
 async def test_mysql_session_cleanup_revisions(mysql_chat, mysql_chat_reader):
     await assert_session_cleanup_revisions(mysql_chat[0], mysql_chat_reader)
+
+
+async def assert_bound_claim(store, reader):
+    accepted = await create_turn(store)
+    record = replace(accepted.message, message_id="command-attempt", message_kind="command_invocation",
+                     turn_id="command", content_text="/review", created_at_ms=150, payload_json="{}")
+    binding = dict(user_id="u1", session_id="s1", message_id=record.message_id, workspace_path=None)
+    assert await store.read_session_message(**binding) is None
+    before = await store.get_history_version("s1")
+    claims = await asyncio.gather(*(
+        store.append_session_message_once(replace(record, created_at_ms=150 + n), workspace_path=None)
+        for n in range(6)
+    ))
+    assert sum(created for _, created in claims) == 1
+    assert await store.get_history_version("s1") == before + 1
+    first = await store.read_session_message(**binding)
+    assert first and all(row == first for row, _ in claims)
+    await store.shutdown()
+    await store.initialize()
+    assert await store.append_session_message_once(
+        replace(record, content_text="/changed"), workspace_path=None
+    ) == (first, False)
+    for changes in ({"user_id": "u2"}, {"session_id": "s2"}, {"workspace_path": "different"}):
+        with pytest.raises(ChatMessageConflictError):
+            await store.read_session_message(**{**binding, **changes})
+    with pytest.raises(ChatMessageConflictError):
+        await store.append_session_message_once(record, workspace_path="different")
+    await reader.aclear_conversation_history("u1", "s1")
+    with pytest.raises((ChatMessageConflictError, ChatTurnConflictError)):
+        await store.append_session_message_once(record, workspace_path=None)
+
+
+async def test_bound_message_claim_has_one_owner_and_survives_restart(chat_owners):
+    await assert_bound_claim(*chat_owners)
+
+
+async def test_mysql_bound_message_claim(mysql_chat, mysql_chat_reader):
+    await assert_bound_claim(mysql_chat[0], mysql_chat_reader)
