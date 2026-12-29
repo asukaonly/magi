@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from magi.agent import response_rhythm as rhythm_module
@@ -133,41 +131,6 @@ async def test_response_rhythm_planner_skips_non_visible_surfaces(monkeypatch, s
     )
 
     assert plan is None
-
-
-@pytest.mark.asyncio
-async def test_postprocess_forwards_raw_response_to_rhythm_planner() -> None:
-    from magi.agent.task_agents.common import ExecutionResult
-    from magi.chat.task_agent.postprocess_service import ChatPostProcessService
-
-    received: dict = {}
-
-    class _RecordingPlanner:
-        async def plan(self, **kwargs):  # type: ignore[no-untyped-def]
-            received.update(kwargs)
-            return None
-
-    from magi.chat.task_agent.postprocess.utils import normalize_mode
-    service = object.__new__(ChatPostProcessService)
-    service._response_rhythm_planner = _RecordingPlanner()
-    service._normalize_mode = normalize_mode
-
-    result = ExecutionResult(
-        mode=None,
-        response_text="alpha‖beta",
-        root_user_message="hi",
-    )
-
-    await service._build_response_rhythm_plan(
-        context=SimpleNamespace(latest_user_message="hi"),
-        result=result,
-        response_text="alpha‖beta",
-        ux_plan={},
-    )
-    assert received.get("response_text") == "alpha‖beta"
-    assert "persona" not in received
-    assert "user_message" not in received
-    assert "execution_mode" not in received
 
 
 def test_compute_delay_ms_scales_with_length_and_clamps() -> None:

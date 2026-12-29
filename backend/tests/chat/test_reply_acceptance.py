@@ -360,3 +360,27 @@ async def test_notification_reads_only_the_accepted_turn_summary(replies, mode):
     content = send.await_args.kwargs["content"]
     assert content.trace_available is (mode == "valid")
     assert content.trace_summary == (summary if mode == "valid" else None)
+
+
+@pytest.mark.asyncio
+async def test_admitted_reply_forwards_only_surface_inputs_to_the_rhythm_planner(replies, monkeypatch):
+    from magi.agent import response_rhythm
+
+    store, service, context, _, send = replies
+    planner = response_rhythm.ResponseRhythmPlanner()
+    monkeypatch.setattr(planner, "_is_enabled", lambda: True)
+    monkeypatch.setattr(response_rhythm, "_compute_delay_ms", lambda *args, **kwargs: 0)
+    observe = AsyncMock(wraps=planner.plan)
+    monkeypatch.setattr(planner, "plan", observe)
+    service._response_rhythm_planner = planner
+
+    await service.handle(context, ExecutionResult(mode=None, response_text="alpha‖beta", turn_id="first"))
+
+    observe.assert_awaited_once()
+    observed = observe.await_args.kwargs
+    assert set(observed) == {"response_text", "streamed", "ux_plan"}
+    assert observed["response_text"] == "alpha‖beta"
+    assert observed["streamed"] is False and observed["ux_plan"]["assistant_surface_mode"] == "final_only"
+    messages = await store.list_messages_for_turn(turn_id="first")
+    assert [row.content_text for row in messages if row.role == "assistant"] == ["alpha", "beta"]
+    assert [call.kwargs["content"].text for call in send.await_args_list] == ["alpha", "beta"]
