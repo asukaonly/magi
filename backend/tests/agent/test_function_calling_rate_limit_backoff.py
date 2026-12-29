@@ -8,6 +8,7 @@ import pytest
 from magi.agent.execution.function_calling import llm
 from magi.agent.execution.function_calling.llm_invocation import FunctionCallingLlmRequest
 from magi.config.models import ThinkingDepth
+from magi.llm.provider_bridge import ProviderResponse
 
 
 class _Boom(Exception):
@@ -35,7 +36,7 @@ async def test_rate_limit_classifications_drive_bounded_retry(monkeypatch, messa
     error = _Boom(message)
     if status is not None:
         error.status_code = status
-    expected = {"result": "retried successfully"}
+    expected = llm.ProviderCallResult(ProviderResponse(content="retried successfully"), streamed=False, span_id=None)
     invoke = AsyncMock(side_effect=[error, error, expected])
     sleep, budget, events = AsyncMock(), AsyncMock(), AsyncMock()
     monkeypatch.setattr(llm.asyncio, "sleep", sleep)

@@ -9,7 +9,7 @@ from agent.agent_run_helpers import StubToolNames, run_agent
 
 from _shared.tool_catalog import tool_catalog
 from magi.llm.base import LLMAdapter
-from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
+from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall, ProviderUsage
 from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling import (
@@ -1415,7 +1415,8 @@ async def test_call_llm_without_tools_logs_provider_metadata(
     assert "raw_message" not in captured
     assert "partial" not in str(captured)
     assert result["llm_trace"]["model"] == "dummy-model"
-    assert result["llm_trace"]["thinking_enabled"] is True
+    assert result["llm_trace"]["thinking_depth"] == "none"
+    assert result["llm_trace"]["thinking_enabled"] is False
 
 
 @pytest.mark.asyncio
@@ -1525,8 +1526,10 @@ async def test_call_llm_without_tools_forwards_json_mode_and_timeout() -> None:
 
 @pytest.mark.asyncio
 async def test_call_llm_with_tools_uses_extended_timeout_when_thinking_enabled() -> None:
+    adapter = _DummyLLMAdapter()
+    adapter._model = "gpt-5.6"
     executor = FunctionCallingOrchestrator(
-        llm_adapter=_DummyLLMAdapter(),
+        llm_adapter=adapter,
         tool_registry=_RecordingToolRegistry(),  # type: ignore[arg-type]
     )
 
@@ -1536,17 +1539,7 @@ async def test_call_llm_with_tools_uses_extended_timeout_when_thinking_enabled()
         captured.update(kwargs)
         return ProviderResponse(
             content="",
-            metadata={
-                "trace_metrics": {
-                    "provider": "openai",
-                    "model": "dummy-model",
-                    "input_tokens": 22,
-                    "output_tokens": 6,
-                    "total_tokens": 28,
-                    "thinking_enabled": True,
-                    "duration_ms": 1500,
-                }
-            },
+            usage=ProviderUsage(prompt_tokens=22, completion_tokens=6, total_tokens=28),
         )
 
     executor.provider_bridge.chat_with_tools = _fake_chat_with_tools  # type: ignore[method-assign]

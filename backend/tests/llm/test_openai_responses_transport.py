@@ -85,7 +85,7 @@ async def test_native_tool_roundtrip_retains_reasoning_and_usage(stream, model, 
         assert result.tool_calls[0].arguments == {"q": "hello"}
         assert result.usage.cache_read_tokens == 5
         assert result.usage.reasoning_tokens == 2
-        assert result.metadata["trace_metrics"]["thinking_depth"] == effort
+        assert bridge.resolve_effective_reasoning_depth(depth).value == effort
         await bridge.chat_response("sys", [params["messages"][0], result.assistant_message,
                                            {"role": "tool", "tool_call_id": "call_1", "content": "found"}])
     path, request = requests[0]

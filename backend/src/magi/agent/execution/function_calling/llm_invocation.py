@@ -153,11 +153,7 @@ async def call_provider_without_tools(
                 chunks.append(event.text)
             elif event.kind == "usage":
                 usage = ProviderUsage.from_stream(event.usage)
-        response = ProviderResponse(
-            content="".join(chunks),
-            usage=usage,
-            metadata={"trace_metrics": usage.trace_counts()} if usage is not None else {},
-        )
+        response = ProviderResponse(content="".join(chunks), usage=usage)
     else:
         response = await host.provider_bridge.chat_response(**kwargs, json_mode=json_mode)
     return ProviderCallResult(response, streamed=streamed, span_id=model_span_id(context))

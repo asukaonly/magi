@@ -18,7 +18,6 @@ from ...utils.model_context_messages import strip_runtime_context_metadata
 
 from .tool_protocol import assistant_content, message_groups, openai_assistant_message, require_tool_channel, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
-from ...config.models import ThinkingDepth
 
 logger = logging.getLogger(__name__)
 
@@ -152,9 +151,6 @@ class ProviderBridgeResponseMixin:
     llm: Any
 
     def _provider_name(self) -> str:
-        raise NotImplementedError
-
-    def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
         raise NotImplementedError
 
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> ProviderUsage | None:
@@ -438,28 +434,6 @@ class ProviderBridgeResponseMixin:
             cache_write_1h_tokens=cache_write_1h_tokens,
             cache_fields_seen=_anthropic_cache_fields_seen(usage),
         )
-
-    def _attach_trace_metrics(
-        self,
-        *,
-        provider_response: ProviderResponse,
-        usage: ProviderUsage | None,
-        latency_ms: int,
-        thinking_depth: ThinkingDepth,
-    ) -> None:
-        thinking_depth = self.resolve_effective_reasoning_depth(thinking_depth)
-        metadata = dict(provider_response.metadata or {})
-        metadata["trace_metrics"] = {
-            "usage_available": usage is not None,
-            "provider": self._provider_name() or type(self.llm).__name__,
-            "provider_plan": getattr(self.llm, "provider_plan", None),
-            "model": str(getattr(self.llm, "model_name", "unknown")),
-            **(usage or ProviderUsage()).trace_counts(),
-            "thinking_enabled": thinking_depth != ThinkingDepth.NONE,
-            "thinking_depth": thinking_depth.value,
-            "duration_ms": int(latency_ms),
-        }
-        provider_response.metadata = metadata
 
     @staticmethod
     def _usage_int(usage: ProviderUsage | dict[str, Any] | None, *keys: str) -> int:

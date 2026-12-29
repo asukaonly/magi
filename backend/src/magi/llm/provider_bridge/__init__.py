@@ -263,7 +263,7 @@ class LLMProviderBridge:
                 before_dispatch=before_dispatch,
             )
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages, allow_calls=False
+                provider_response, started_at, event_context, messages, allow_calls=False
             )
             return provider_response
         except (Exception, asyncio.CancelledError) as exc:
@@ -307,7 +307,7 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages, allow_calls=True
+                provider_response, started_at, event_context, messages, allow_calls=True
             )
             return provider_response
         except (Exception, asyncio.CancelledError) as exc:
@@ -398,7 +398,6 @@ class LLMProviderBridge:
         self,
         provider_response: ProviderResponse,
         started_at: float,
-        thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
         messages: List[Dict[str, Any]],
         *,
@@ -412,12 +411,6 @@ class LLMProviderBridge:
             has_calls=bool(provider_response.tool_calls), allow_calls=allow_calls,
         )
         latency_ms = int((time.time() - started_at) * 1000)
-        self._operations._attach_trace_metrics(
-            provider_response=provider_response,
-            usage=provider_response.usage,
-            latency_ms=latency_ms,
-            thinking_depth=thinking_depth,
-        )
         await self._operations._emit_usage_event(
             success=True,
             latency_ms=latency_ms,
@@ -543,7 +536,7 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                result.provider_response, started_at, depth, event_context, messages, allow_calls=True
+                result.provider_response, started_at, event_context, messages, allow_calls=True
             )
             return result
         except (Exception, asyncio.CancelledError) as exc:

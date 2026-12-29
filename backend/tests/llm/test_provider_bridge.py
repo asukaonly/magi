@@ -698,7 +698,7 @@ async def test_chat_response_exposes_openai_metadata_for_empty_content():
 
 
 @pytest.mark.asyncio
-async def test_chat_response_exposes_trace_metrics() -> None:
+async def test_chat_response_keeps_usage_out_of_metadata() -> None:
     message = SimpleNamespace(content="hello", tool_calls=[], role="assistant")
     response = SimpleNamespace(
         choices=[SimpleNamespace(message=message, finish_reason="stop")],
@@ -714,14 +714,11 @@ async def test_chat_response_exposes_trace_metrics() -> None:
         thinking_depth=None,
     )
 
-    trace_metrics = result.metadata["trace_metrics"]
-    assert trace_metrics["provider"] == "openai"
-    assert trace_metrics["model"] == "gpt-5.6"
-    assert trace_metrics["input_tokens"] == 12
-    assert trace_metrics["output_tokens"] == 4
-    assert trace_metrics["total_tokens"] == 16
-    assert trace_metrics["thinking_enabled"] is True
-    assert trace_metrics["duration_ms"] >= 0
+    assert "trace_metrics" not in result.metadata
+    assert result.usage is not None
+    assert result.usage.prompt_tokens == 12
+    assert result.usage.completion_tokens == 4
+    assert result.usage.total_tokens == 16
 
 
 @pytest.mark.asyncio

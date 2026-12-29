@@ -12,10 +12,14 @@ from magi.agent.execution.function_calling.llm_invocation import FunctionCalling
 from magi.config.models import ThinkingDepth
 from magi.llm.model_context import ModelContextProfile
 from magi.llm.output_limit import OutputLimitReached
-from magi.llm.provider_bridge import ProviderUsage
+from magi.llm.provider_bridge import ProviderResponse, ProviderUsage
 from magi.control.run_control import CancellationRaised, null_run_control
 from magi.llm.stream_errors import IncompleteStreamError
 from magi.control.cancel import EventCancelToken
+
+
+def completed() -> llm.ProviderCallResult:
+    return llm.ProviderCallResult(ProviderResponse(content="complete"), streamed=False, span_id=None)
 
 
 def prepared(window=1_000_000, limit=384_000):
@@ -46,12 +50,12 @@ async def test_output_recovery_is_bounded_and_counts_every_retry(monkeypatch, fa
         if len(attempts) <= failures:
             raise OutputLimitReached(ProviderUsage(prompt_tokens=22_533,
                 completion_tokens=attempt.max_tokens or 4_096, reasoning_tokens=4_096))
-        return "complete"
+        return completed()
 
     if failures < 3:
         assert await llm._call_with_generation_recovery(
             prepared(), original, control=None, tools=[], invoke=invoke,
-        ) == "complete"
+        ) == completed()
     else:
         with pytest.raises(OutputLimitReached):
             await llm._call_with_generation_recovery(
@@ -76,7 +80,7 @@ async def test_recovery_respects_model_capacity_and_remaining_context(
 ):
     monkeypatch.setattr(llm, "reserve_task_llm_calls", AsyncMock())
     invoke = AsyncMock(side_effect=[OutputLimitReached(ProviderUsage(
-        prompt_tokens=input_tokens, completion_tokens=used)), "complete"])
+        prompt_tokens=input_tokens, completion_tokens=used)), completed()])
     if expected is None:
         with pytest.raises(OutputLimitReached):
             await llm._call_with_generation_recovery(prepared(window, capacity), request(),
@@ -84,7 +88,7 @@ async def test_recovery_respects_model_capacity_and_remaining_context(
         assert invoke.await_count == 1
     else:
         assert await llm._call_with_generation_recovery(prepared(window, capacity), request(),
-            control=None, tools=[], invoke=invoke) == "complete"
+            control=None, tools=[], invoke=invoke) == completed()
         assert invoke.await_args.args[0].max_tokens == expected
 
 
@@ -105,9 +109,9 @@ async def test_cancellation_and_budget_failure_stop_recovery(monkeypatch):
 @pytest.mark.asyncio
 async def test_missing_usage_does_not_guess_a_smaller_provider_default(monkeypatch):
     monkeypatch.setattr(llm, "reserve_task_llm_calls", AsyncMock())
-    invoke = AsyncMock(side_effect=[OutputLimitReached(), "complete"])
+    invoke = AsyncMock(side_effect=[OutputLimitReached(), completed()])
     assert await llm._call_with_generation_recovery(prepared(), request(), control=None,
-        tools=[], invoke=invoke) == "complete"
+        tools=[], invoke=invoke) == completed()
     assert invoke.await_args.args[0].max_tokens == 384_000
 
 
@@ -126,11 +130,11 @@ async def test_stream_read_failure_retries_with_fresh_preview_and_budget(monkeyp
     monkeypatch.setattr(llm, "reserve_task_llm_calls", reserved)
     monkeypatch.setattr(llm, "consume_task_llm_calls", consumed)
     original = replace(request(), request_kind="function_calling:final_response") if final_response else request()
-    invoke = AsyncMock(side_effect=[error, "complete"])
+    invoke = AsyncMock(side_effect=[error, completed()])
 
     assert await llm._call_with_generation_recovery(
         prepared(), original, control=None, tools=[], invoke=invoke,
-    ) == "complete"
+    ) == completed()
 
     assert reserved.await_count == (0 if final_response else 1)
     assert consumed.await_count == (1 if final_response else 0)

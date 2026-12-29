@@ -147,6 +147,7 @@ async def test_ordinary_prose_and_json_are_unchanged(chat, text):
 
 @pytest.mark.asyncio
 async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
+    from magi.agent.execution.function_calling.llm_invocation import ProviderCallResult
     from magi.agent.execution.function_calling.llm_payloads import build_llm_response_payload
     from magi.config.models import ThinkingDepth
     from magi.llm.provider_bridge import ProviderResponse
@@ -156,9 +157,9 @@ async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
     )
     assert not parsed.tool_calls and not parsed.content
     chat._call_llm_with_tools.return_value = build_llm_response_payload(
-        provider_response=parsed, span_id=None, content=parsed.content, streamed=False, thinking_depth=ThinkingDepth.NONE,
+        call=ProviderCallResult(parsed, streamed=False, span_id=None), effective_depth=ThinkingDepth.NONE,
         context_compactor=SimpleNamespace(record_input_tokens=lambda _: None, get_usage=lambda: None),
-        duration_ms=1, model_name="fake", provider_name="fake",
+        duration_ms=1, model=SimpleNamespace(model_name="fake", provider_name="fake"),
     )
     outcome = await run(chat)
     assert "可核实" in outcome.content

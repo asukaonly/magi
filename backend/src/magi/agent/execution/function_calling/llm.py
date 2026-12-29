@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Any, Dict, List, NamedTuple, Optional, Protocol, TypeVar, cast
+from typing import Any, Dict, List, NamedTuple, Optional, Protocol, cast
 
 import httpx
 
@@ -56,7 +56,6 @@ from .llm_logging import (
 )
 from .llm_payloads import build_llm_response_payload
 
-_Result = TypeVar("_Result")
 logger = get_logger(__name__)
 
 
@@ -191,7 +190,7 @@ async def _prepare_llm_call(
     return _PreparedLlmCall(
         host=host,
         request_id=uuid.uuid4().hex,
-        start_time=time.time(),
+        start_time=time.monotonic(),
         llm=llm,
     )
 
@@ -382,11 +381,9 @@ async def _call_llm_without_tools_params(
         raise
 
 
-def _is_blank_chat_step(request: FunctionCallingLlmRequest, result: object) -> bool:
+def _is_blank_chat_step(request: FunctionCallingLlmRequest, result: ProviderCallResult) -> bool:
     """Require a clean provider stop, not just a blanked or stripped completion."""
     if request.execution_preset != "chat" or request.request_kind != "function_calling:chat_tools":
-        return False
-    if not isinstance(result, ProviderCallResult):
         return False
     response = result.provider_response
     metadata = response.metadata or {}
@@ -402,9 +399,9 @@ async def _call_with_generation_recovery(
     *,
     control: RunControl | None,
     tools: list[dict[str, Any]],
-    invoke: Callable[[FunctionCallingLlmRequest], Awaitable[_Result]],
+    invoke: Callable[[FunctionCallingLlmRequest], Awaitable[ProviderCallResult]],
     decision: ModelDecision | None = None,
-) -> _Result:
+) -> ProviderCallResult:
     profile = getattr(prepared.host, "_active_model_context", None) or unknown_model_context(prepared.llm)
     budget = build_context_window_budget(profile)
     delays = getattr(prepared.host, "_RATE_LIMIT_BACKOFF_SECONDS", (1.0, 2.0, 4.0, 8.0))
@@ -418,8 +415,8 @@ async def _call_with_generation_recovery(
                 request_id=request.request_id, number=attempt + 1, retry_reason=retry_reason,
             ) as fields:
                 attempt_request = replace(request, attribution=fields)
-                result: _Result = await run_interruptible(control, partial(invoke, attempt_request))
-                attach_usage(fields, getattr(getattr(result, "provider_response", None), "usage", None))
+                result: ProviderCallResult = await run_interruptible(control, partial(invoke, attempt_request))
+                attach_usage(fields, result.provider_response.usage)
                 if prepared.host.dispatch_check:
                     await prepared.host.dispatch_check()
                 await pre_poll_run_control(control)
@@ -521,15 +518,11 @@ def _build_provider_result(
 ) -> Dict[str, Any]:
     model_input.record_returned_call(llm=prepared.llm, decision=decision, span_id=call_result.span_id)
     return build_llm_response_payload(
-        provider_response=call_result.provider_response,
-        span_id=call_result.span_id,
-        content=call_result.provider_response.content,
-        streamed=call_result.streamed,
+        call=call_result,
         context_compactor=prepared.host._context_compactor,
-        thinking_depth=thinking_depth,
+        effective_depth=prepared.host.provider_bridge.resolve_effective_reasoning_depth(thinking_depth),
         duration_ms=duration_ms,
-        model_name=prepared.llm.model_name,
-        provider_name=prepared.llm.provider_name,
+        model=prepared.llm,
     )
 
 
@@ -553,4 +546,4 @@ def _build_final_response_request(
 
 
 def _elapsed_ms(start_time: float) -> int:
-    return int((time.time() - start_time) * 1000)
+    return int((time.monotonic() - start_time) * 1000)
