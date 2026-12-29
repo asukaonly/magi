@@ -1447,7 +1447,12 @@ The input and plan vocabulary lives in `control/actions/`. It produces typed
 constraints for both the original request and independent assertions in the
 proposed reply. Check each against the same private receipts. An affirmative
 external-action claim needs proof even on a read-only request, after a
-negative instruction or beside a limitation. Omit quoted examples. Reject
+negative instruction or beside a limitation. Check a single reminder's
+displayed date, time and subject together, including labeled lines after
+the confirmation. Repeated descriptions of the same state do not require
+new effects. Omit quoted examples. An unsupported statement cannot erase
+an already verified request or cause another dispatch. Report the confirmed
+targets, omit conflicting details, and keep that response partial. Reject
 unsupported content without exposing invented destinations. Check unsettled
 effects and required verification before accepting any proposal. A
 clarification can be delivered without proof of completion, but the journal

@@ -20,6 +20,7 @@
       "validation_incomplete": "最新改动还没通过全部必要检查，请先核验再使用。",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
       "verified": "已核实 {verified}。",
+      "verified_with_conflict": "已核实 {verified}。其余细节无法核实，已省略。",
       "kind_file": "读文件",
       "kind_save": "保存文件",
       "kind_task": "更新任务",

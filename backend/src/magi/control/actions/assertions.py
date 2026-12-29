@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from magi.events.record_access import declines_record_lookup
 
-from .calendar import Calendar
+from .calendar import Calendar, without_calendar
 from .goals import Action, ActionGoal
 from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _QUOTED_COPY, _draft, explicit_targets, requested_actions
 
@@ -104,9 +104,13 @@ _PLAN_DENIAL = re.compile(
 
 
 _NEGATIVE = re.compile(
-    r"(?:[?？]|(?:未|无法|不能|没法|没能|失败|不确定|找不到|打不开|没有找到|你可以|就能|如果|上传后|请上传))"
+    r"(?:[?？]|(?:未|无法|不能|没法|没能|没(?:有)?(?:发|设|保存|写入|创建)|失败|不确定|找不到|打不开|没有找到|你可以|就能|如果|上传后|请上传))"
     r"|\b(?:cannot|can['’]t|couldn['’]t|unable|failed|not|haven['’]t|didn['’]t|if|once|after you|please provide)\b",
     re.I,
+)
+_DENIAL = re.compile(
+    r"失败|没能|没(?:有)?(?:发|设|保存|写入|创建)|未能|未(?:发|设|保存|写入|创建)"
+    r"|\b(?:failed|haven['’]t|didn['’]t|couldn['’]t|not (?:sent|saved|scheduled|set))\b", re.I,
 )
 _DATA_ANSWER = re.compile(r"(?:第[一二三\d]+行|内容是|文件里|first line|file contains)", re.I)
 
@@ -155,6 +159,8 @@ _CLAUSES = re.compile(
 class AssertionReview:
     claims: tuple[ActionGoal, ...] = ()
     limitation: bool = False
+    denial: bool = False
+    details: tuple[ActionGoal, ...] = ()
 
 
 def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
@@ -174,11 +180,44 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
 
 def _claim(kind: Action, clause: str, target: str) -> ActionGoal:
     if kind == "reminder":
+        if detail := _reminder_detail(clause, _QUOTED_COPY.sub("", clause)):
+            return detail
         # A bare confirmation can restate the clock without restating the title.
         if not re.search(r"的(?:提醒|闹钟|日程)|提醒[你我]|remind (?:you|me) to", clause, re.I):
             return ActionGoal(kind, target, calendar=Calendar.parse(clause))
         clause = re.sub(r"^(?:好[的嘞]?[，,]?|我)?(?:会|这就)?", "", clause)
     return ActionGoal.parse(kind, clause, target)
+
+
+_DETAIL_LABEL = re.compile(
+    r"^(?:(?P<label>事项|内容|标题|subject|title)|时间|日期|time|date|when)\s*[:：]\s*(?P<value>.+)$", re.I,
+)
+
+
+def _reminder_detail(clause: str, outside: str) -> ActionGoal | None:
+    """A single reminder may be described by a header and adjacent detail lines."""
+    body = clause.replace("**", "").strip(" -*•\t。.")
+    if field := _DETAIL_LABEL.fullmatch(body):
+        value = field["value"].strip(' "“”「」')
+        if field["label"]:
+            return ActionGoal("reminder", subject=value)
+        return ActionGoal("reminder", calendar=Calendar.parse(value))
+
+    # Only calendar-bearing prose supplies an implicit detail. Keep unrelated
+    # explanation, instructions and quoted examples out of the proof.
+    calendar = Calendar.parse(outside)
+    if not any((calendar.dates, calendar.relative, calendar.weekdays, calendar.durations, calendar.clocks)):
+        return None
+    if header := _CONFIRMATIONS["reminder"].match(body):
+        body = body[header.end():].strip()
+        body = re.sub(r"^(?:好了?|了|啦)?(?:提醒[，,：:]|(?:an? |the )?reminder\b)?", "", body, flags=re.I)
+    body = re.sub(r"^(?:好[的嘞]?[，,]\s*)?(?:我会|我这就|我)?(?:到时)?", "", body.strip(" ，,：:"))
+    body = re.sub(r"^i(?: will|['’]ll) ", "", body, flags=re.I)
+    body = without_calendar(body)
+    body = re.sub(r"^(?:(?:at|on|for|about|to)\b\s*)+", "", body.strip(), flags=re.I)
+    body = re.sub(r"(?:\b(?:at|on|for)\s*)+$", "", body, flags=re.I)
+    subject = ActionGoal.parse("reminder", body).subject
+    return ActionGoal("reminder", subject=subject, calendar=calendar)
 
 
 def _count(text: str) -> int:
@@ -196,6 +235,8 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     requested = {g.kind for g in goals}
     masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), reply)
     claims: list[ActionGoal] = []
+    details: list[ActionGoal] = []
+    single_reminder = sum(g.kind == "reminder" for g in goals) == 1
     success = bool(_DONE.search(masked) or _RETRY.search(masked))
     limitation = False
     start = 0
@@ -210,9 +251,11 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
         limitation |= limited
         if "file" in requested and _DATA_ANSWER.search(outside) and not limited:
             success = True
-        for kind in _SUBJECT:
-            if not _positive(kind, outside, requested):
-                continue
+        positives = [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
+        if single_reminder and not limited and not positives:
+            if detail := _reminder_detail(clause, outside):
+                details.append(detail)
+        for kind in positives:
             targets = explicit_targets(kind, clause)
             if kind == "file" and kind not in requested and not targets:
                 continue
@@ -225,15 +268,18 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     # still checkable when the verb is elided ("Read B.txt.", "10:30.").
     if len(requested) == 1 and not limitation:
         kind = next(iter(requested))
-        if not any(goal.kind == kind for goal in claims):
+        if not any(goal.kind == kind for goal in (*claims, *details)):
             targets = explicit_targets(kind, reply)
             if targets or kind == "reminder":
                 for target in targets or ("",):
                     claims.append(_claim(kind, reply, target))
     # A promise followed by its confirmation reports one requested state.
     # Independent delivery counts still need separate evidence.
-    if len([g for g in goals if g.kind == "reminder"]) == 1:
+    if single_reminder:
         bare = ActionGoal("reminder", calendar=Calendar.parse(""))
         if any(g.kind == "reminder" and g != bare for g in claims):
             claims = [g for g in claims if g != bare]
-    return AssertionReview(tuple(claims), limitation and not (success or claims))
+    return AssertionReview(
+        claims=tuple(claims), limitation=limitation and not (success or claims or details),
+        denial=bool(_DENIAL.search(masked)), details=tuple(details),
+    )

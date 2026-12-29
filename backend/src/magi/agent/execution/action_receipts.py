@@ -179,6 +179,7 @@ class ActionCheck:
 @dataclass(frozen=True, slots=True)
 class ActionCoverage:
     checks: tuple[ActionCheck, ...]
+    disputed_details: bool = False
 
     @property
     def verified(self) -> tuple[ActionGoal, ...]:
@@ -204,7 +205,8 @@ class ActionCoverage:
 
         verified = ", ".join(labels[True])
         if not labels[False]:
-            return str(t("chat.action.verified", language=language, verified=verified))
+            key = "verified_with_conflict" if self.disputed_details else "verified"
+            return str(t(f"chat.action.{key}", language=language, verified=verified))
         return str(t("chat.action.partial", language=language, verified=verified, missing=", ".join(labels[False])))
 
 
@@ -215,7 +217,7 @@ def action_coverage(
     """Check every requested target against settled, non-superseded evidence."""
     goals = requested_actions(user_input)
     review = review_assertions(user_input, reply, goals)
-    if review.limitation or not (goals or review.claims):
+    if not (goals or review.claims):
         return ActionCoverage(())
     available = _current(evidence, refs)
     clocks = [interaction_clock(evidence, entry.created_at_ms / 1000) for _, entry in available]
@@ -233,6 +235,11 @@ def action_coverage(
         ActionCheck(goal, available[assigned[i]][1].evidence_id if i in assigned else None)
         for i, goal in enumerate(goals)
     ]
+    if review.limitation:
+        if not review.denial or not any(check.evidence_id and check.goal.kind != "file" for check in checks):
+            return ActionCoverage(())
+        # Avoid denying an already verified mutation or inviting a duplicate.
+        return ActionCoverage(tuple(checks), disputed_details=True)
     # Check the answer independently. A claim about an already requested
     # action must cite one of the receipts that actually proved that request.
     by_kind = {g.kind for g in goals}
@@ -241,15 +248,17 @@ def action_coverage(
         [index for index in candidates(claim, display=True) if claim.kind not in by_kind or index in used]
         for claim in review.claims
     ])
+    # Additional descriptions of one state do not consume extra receipts.
+    disputed = any(not any(i in used for i in candidates(detail, display=True)) for detail in review.details)
     for idx, claim in enumerate(review.claims):
         if idx in claimed:
             continue
         if claim.kind not in by_kind:
             # Never display a target supplied only by an untrusted answer.
             checks.append(ActionCheck(ActionGoal(claim.kind), None))
-        elif not any(c.goal.kind == claim.kind and not c.evidence_id for c in checks):
-            checks = [ActionCheck(c.goal, None) if c.goal.kind == claim.kind else c for c in checks]
-    return ActionCoverage(tuple(checks))
+        else:
+            disputed = True
+    return ActionCoverage(tuple(checks), disputed_details=disputed)
 
 
 def receipt_gap(user_input: str, response: str, evidence: list[ToolExecutionEvidence]) -> str | None:
@@ -258,7 +267,7 @@ def receipt_gap(user_input: str, response: str, evidence: list[ToolExecutionEvid
     if scope:
         return scope
     coverage = action_coverage(user_input, evidence, reply=response)
-    if not coverage.missing:
+    if not coverage.missing and not coverage.disputed_details:
         return None
     if coverage.verified:
         return "partial"

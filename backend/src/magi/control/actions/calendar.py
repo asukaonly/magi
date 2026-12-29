@@ -99,7 +99,9 @@ class Calendar:
     @classmethod
     def parse(cls, text: str) -> Calendar:
         zones = tuple(m[0] for m in _ZONE.finditer(text)) + tuple(_OFFSET.findall(text))
-        clocks = _OFFSET.sub("", _ZONE.sub("", text))
+        # A Chinese weekday and hour can be adjacent ("周三十点"). Resolve
+        # the day before recognizing numerals in the clock.
+        clocks = _WEEKDAY.sub(" ", _OFFSET.sub("", _ZONE.sub("", text)))
         dates: list[tuple[int | None, int, int]] = []
         for value in _DATE.finditer(text):
             year, month, day = value.groups()[:3] if value[2] else value.groups()[3:]

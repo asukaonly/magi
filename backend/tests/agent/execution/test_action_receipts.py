@@ -815,3 +815,70 @@ def test_correction_of_one_reminder_preserves_independent_objectives():
     assert first.subject == "喝水" and first.calendar.clocks == ((10, 0, None),)
     assert second.subject == "吃药" and second.calendar.clocks == ((15, 0, None),)
     assert first.calendar.weekdays == second.calendar.weekdays == ((2, None),)
+
+
+@pytest.mark.parametrize("reply", [
+    "设好了，明天十点去医院。",
+    "已经设好了。周五十点给外婆打电话。",
+    "已设置。\n- 时间：明天十一点\n- 事项：去医院",
+    "提醒已设好。\n**事项**：去医院\n**时间**：明天十点",
+    "提醒已安排。\n明天早上 10:00，去医院。",
+    "设好了。时间：2031-01-01 11:00。",
+    "提醒已经安排好了。时间：明天上午十点。内容：给外公打电话。",
+])
+def test_single_reminder_details_must_describe_the_confirmed_state(reply):
+    evidence = [_receipt(item=ITEM)]
+    assert receipt_gap(ASK, reply, evidence) == "partial"
+
+
+@pytest.mark.parametrize("reply", [
+    "设好了，明天十点给外婆打电话。",
+    "已经设好了。周三十点给外婆打电话。",
+    "已设置。\n- 时间：明天十点\n- 事项：给外婆打电话",
+    "提醒已设好。\n**事项**：给外婆打电话\n**时间**：明天十点",
+    "提醒已安排。\n明天早上 10:00，给外婆打电话。",
+    "设好了。时间：2031-01-01 10:00。",
+    "提醒已经安排好了。时间：明天上午十点。内容：给外婆打电话。",
+    "设好了。明天十一点还要再提醒你吗？",
+])
+def test_single_reminder_can_repeat_matching_details(reply):
+    assert not receipt_gap(ASK, reply, [_receipt(item=ITEM)])
+
+
+@pytest.mark.parametrize(("query", "reply", "expected", "proof"), [
+    (ASK, "已设置明天十一点去医院的提醒。", "设置提醒", _receipt(item=ITEM)),
+    ("发给小王“甲”。", "已发给小李。", "发送消息 小王", _delivery("甲", "first")),
+    ("发给小王“甲”。", "发送失败了，请自己再发一次。", "发送消息 小王", _delivery("甲", "first")),
+    ("发给小王“甲”。", "还没发出去。", "发送消息 小王", _delivery("甲", "first")),
+    ("读取 A.txt。", "已读完 B.txt。", "读文件 A.txt", _read("/work/A.txt")),
+])
+@pytest.mark.asyncio
+async def test_unsupported_answer_does_not_erase_verified_actions(query, reply, expected, proof):
+    from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
+
+    request = AgentRunRequest(turn=UserTurnInput(text=query), selected_tools=[], user_id="owner",
+                              system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
+    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[],
+                                     tool_evidence=[proof], owner_input=query, iteration=1)
+    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
+        run_input=request,
+    )
+    terminal = await FunctionCallingRunJournal(object()).record_terminal(state, outcome)
+    assert not terminal.succeeded and terminal.delivery_status == "partial"
+    assert f"已核实 {expected}" in terminal.content
+    assert reply not in terminal.content
+    assert not any(text in terminal.content for text in ("医院", "小李", "B.txt", "没拿到", "再发一次", "甲"))
+
+
+@pytest.mark.parametrize("sentence", [
+    "I set a reminder to go to school on Wednesday at 10 AM.",
+    "I will remind you to go to school at 10 AM on Wednesday.",
+    "Scheduled.\nTime: Wednesday, 10 AM\nSubject: go to school",
+])
+def test_english_calendar_details_preserve_prepositions_in_the_subject(sentence):
+    query = "Remind me to go to school at 10 AM on Wednesday."
+    proof = _receipt(item={**ITEM, "title": "go to school"})
+    assert not receipt_gap(query, sentence, [proof])
+    assert receipt_gap(query, sentence.replace("school", "work"), [proof])
+    assert receipt_gap(query, sentence.replace("10 AM", "11 AM"), [proof])
