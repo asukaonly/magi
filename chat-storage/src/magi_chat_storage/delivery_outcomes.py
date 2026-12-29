@@ -14,7 +14,7 @@ from magi_plugin_sdk.storage_models.chat import (
     ChatAssistantMemoryProjection,
     ChatMessageRecord,
 )
-from magi_plugin_sdk.storage_models.chat_input import ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 from magi_plugin_sdk.storage_models.chat_terminal import ASSISTANT_OUTCOME_STATUSES, model_context_terminal_outcome
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
@@ -30,7 +30,7 @@ from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi_chat_storage.outcome_ownership import (
     fetch_outcome_owner,
     fetch_unmanaged_outcome_owner,
-    outcome_owner_matches,
+    holds_run_claim,
     unmanaged_outcome_owner_matches,
 )
 from magi_chat_storage.outcome_surface import inspect_reply
@@ -56,7 +56,7 @@ class AssistantOutcomes:
         self,
         *,
         post_turn_source: PostTurnSource,
-        owner: ChatInputOwner,
+        claim: ChatRunClaim,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[
             str,
@@ -69,9 +69,6 @@ class AssistantOutcomes:
         started_at_ms: int,
         completed_at_ms: int,
         context_usage: dict[str, Any] | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
         terminal_status: str = "completed",
         terminal_error: str | None = None,
         delivery_plan: DeliveryPlan | None = None,
@@ -83,7 +80,7 @@ class AssistantOutcomes:
         """
 
         return await self._commit_assistant_outcome(
-            turn_id=owner.attempt.turn_id,
+            turn_id=claim.owner.attempt.turn_id,
             messages=messages,
             attachment_payloads_by_message_id=attachment_payloads_by_message_id,
             trace_id=trace_id,
@@ -93,10 +90,7 @@ class AssistantOutcomes:
             started_at_ms=started_at_ms,
             completed_at_ms=completed_at_ms,
             context_usage=context_usage,
-            run_id=run_id,
-            run_revision=run_revision,
-            run_disposition=run_disposition,
-            expected=owner,
+            expected=claim,
             terminal_status=terminal_status,
             terminal_error=terminal_error,
             delivery_plan=delivery_plan,
@@ -166,10 +160,10 @@ class AssistantOutcomes:
         started_at_ms: int,
         completed_at_ms: int,
         context_usage: dict[str, Any] | None,
-        run_id: str | None,
-        run_revision: int,
-        run_disposition: str | None,
-        expected: ChatInputOwner | None,
+        expected: ChatRunClaim | None,
+        run_id: str | None = None,
+        run_revision: int = 0,
+        run_disposition: str | None = None,
         terminal_status: str,
         terminal_error: str | None,
         post_turn_source: PostTurnSource,
@@ -216,7 +210,7 @@ class AssistantOutcomes:
                     await db.rollback()
                     return None
                 matches = (
-                    outcome_owner_matches(owner, expected=expected, run_id=run_id, run_revision=run_revision)
+                    holds_run_claim(owner, expected)
                     if expected is not None
                     else unmanaged_outcome_owner_matches(owner, run_id=run_id, run_revision=run_revision)
                 )
@@ -283,7 +277,7 @@ class AssistantOutcomes:
                     await insert_post_turn_intent(
                         db, messages=committed_messages,
                         accepted_at_ms=int(completed_at_ms), execution_mode=execution_mode,
-                        delivery_attempt_no=expected.attempt.delivery_attempt_no if expected is not None else None,
+                        delivery_attempt_no=expected.owner.attempt.delivery_attempt_no if expected is not None else None,
                     )
                 usage_snapshot = (
                     normalize_context_usage_snapshot(
@@ -413,9 +407,9 @@ class AssistantOutcomes:
                             CHAT_DELIVERY_STATE_TERMINAL,
                             int(completed_at_ms),
                             normalized_turn_id,
-                            expected.attempt.delivery_attempt_no,
+                            expected.owner.attempt.delivery_attempt_no,
                             CHAT_DELIVERY_STATE_ADMITTED,
-                            expected.attempt.runtime_command_id,
+                            expected.owner.attempt.runtime_command_id,
                         ),
                     )
                     if int(terminal.rowcount or 0) != 1:

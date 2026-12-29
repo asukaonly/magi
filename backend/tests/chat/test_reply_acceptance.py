@@ -15,6 +15,8 @@ from magi.agent.task_agents.common import (
     AgentRunExecutionResult, ExecutionMode, ExecutionResult, IncomingFactKind, UserMessagePayload,
 )
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
+from magi.agent.run_triggers import build_user_message_trigger
 from magi.chat.contracts import ChatMessageRecord
 from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
 from magi.chat.storage.sqlite_store import SqliteChatRepository
@@ -24,7 +26,7 @@ from magi.delivery.routing import DeliveryPlan
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.events.events import EventTypes
 from magi_plugin_sdk.delivery import DeliveryContent
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi_plugin_sdk.endpoints import EndpointRef
 from magi_plugin_sdk.persistence_errors import PersistenceConflictError
 
@@ -57,9 +59,14 @@ async def replies(runtime_paths_with_schema):
                 assert await transition(
                     turn_id=turn_id, delivery_attempt_no=0, command_id=101, updated_at_ms=1710000000001,
                 )
+        assert await store.claim_admitted_run(claim=FIRST_CLAIM, updated_at_ms=1710000000002)
         fact = _fact("first")
         context = ChatRuntimeContext(
             latest_fact=fact, batch_facts=[fact], recent_facts=[fact],
+            active_run=AgentRun(
+                "s", "one", revision=1, root_turn_id="first", root_attempt=FIRST_COMMAND.attempt,
+                trigger=build_user_message_trigger(source="api", requester="owner", content="hello", turn_id="first"),
+            ),
             agent_id="owner", agent_type="chat", runtime_key="chat:owner",
             user_id="owner", session_id="s", history_key="owner::s", history=[], conversation_history=[],
             incoming_fact_kind=IncomingFactKind.USER_MESSAGE, latest_user_message="hello",
@@ -196,7 +203,7 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
 
     with pytest.raises(PersistenceConflictError):
         await service.handle(context, reaction())
-    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_turn("first")).status == "running"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     assert await store.get_history_version("s") == version
     assert all(row.label is None for row in await store.list_messages(session_id="s"))
@@ -228,7 +235,7 @@ async def test_reaction_cannot_silently_skip_the_original_message(replies, runti
         db.execute("UPDATE chat_messages SET is_visible = 0 WHERE turn_id = 'first' AND role = 'user'")
     with pytest.raises(ValueError, match="visible user input"):
         await service.handle(context, ExecutionResult(mode=None, response_text="[[REACT:👌]]", turn_id="first"))
-    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_turn("first")).status == "running"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     send.assert_not_awaited()
 
@@ -242,6 +249,7 @@ def _answer(message_id: str, kind: str = "assistant_final") -> ChatMessageRecord
 
 
 FIRST_COMMAND = ChatInputOwner("s", "owner", ChatInputAttempt("first", 0, 101))
+FIRST_CLAIM = ChatRunClaim(FIRST_COMMAND, "one", 1)
 
 
 def _receipt(*, kind: str = "assistant_final") -> dict:
@@ -262,7 +270,7 @@ async def test_unmanaged_writer_cannot_take_over_a_user_delivery(replies, runtim
             (state, None if state == "ready" else 101),
         )
     assert await store.commit_unmanaged_assistant_outcome(turn_id="first", **_receipt()) is None
-    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_turn("first")).status == "running"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == state
     assert await store.list_ready_post_turn_outcomes() == []
     assert all(m.role == "user" for m in await store.list_messages(session_id="s"))
@@ -274,7 +282,7 @@ async def test_acceptance_never_replaces_or_appends_to_a_visible_segment(replies
     store, *_ = replies
     await store.append_message(_answer("original", "assistant_rhythm_segment"))
     assert await store.commit_user_turn_assistant_outcome(
-        owner=FIRST_COMMAND, **_receipt(kind=kind),
+        claim=FIRST_CLAIM, **_receipt(kind=kind),
     ) is None
     messages = await store.list_messages(session_id="s")
     assert [m.message_id for m in messages if m.role == "assistant" and m.is_visible] == ["original"]
@@ -295,7 +303,7 @@ async def test_only_incomplete_unpublished_rows_can_be_retired_by_a_replacement(
             BEGIN SELECT RAISE(IGNORE); END
         """)
     with pytest.raises(RuntimeError, match="incomplete"):
-        await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
+        await store.commit_user_turn_assistant_outcome(claim=FIRST_CLAIM, **_receipt())
     assert (await store.get_message("partial")).is_visible
     assert await store.get_message("replacement") is None
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
@@ -308,7 +316,7 @@ async def test_only_incomplete_unpublished_rows_can_be_retired_by_a_replacement(
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     with sqlite3.connect(db_path) as db:
         db.execute("DROP TRIGGER ignore_retirement")
-    assert await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
+    assert await store.commit_user_turn_assistant_outcome(claim=FIRST_CLAIM, **_receipt())
     assert not (await store.get_message("partial")).is_visible
     assert (await store.get_message("replacement")).is_visible
 
@@ -328,7 +336,7 @@ async def test_outbound_intent_prevents_rewriting_an_incomplete_reply(replies):
         )
         await db.commit()
     with pytest.raises(RuntimeError, match="incomplete"):
-        await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
+        await store.commit_user_turn_assistant_outcome(claim=FIRST_CLAIM, **_receipt())
     assert (await store.get_message("partial")).is_visible
     assert await store.get_message("replacement") is None
     delivery, = await store.list_outbound_deliveries(message_id="partial")
@@ -503,4 +511,49 @@ async def test_admitted_reply_rejects_cross_turn_attempt_even_with_same_command(
 
     store, _, context, _, _ = replies
     with pytest.raises(ValueError, match="admitted user turn"):
-        AdmittedReply(await store.get_turn("second"), context.latest_fact.chat_input_owner())
+        AdmittedReply(await store.get_turn("second"), context.active_run.claim)
+
+
+@pytest.mark.asyncio
+async def test_an_unbound_reply_cannot_finish_a_live_owner(replies):
+    store, *_ = replies
+    with pytest.raises(TypeError):
+        await store.commit_user_turn_assistant_outcome(owner=FIRST_COMMAND, **_receipt())
+    for stale in (replace(FIRST_CLAIM, revision=0), replace(FIRST_CLAIM, run_id="another")):
+        assert await store.commit_user_turn_assistant_outcome(claim=stale, **_receipt()) is None
+    assert (await store.get_turn("first")).status == "running"
+    assert await store.get_message("replacement") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["prepare", "commit"])
+@pytest.mark.parametrize("change", ["revision", "run", "not_root"])
+async def test_changed_run_cannot_publish_a_prepared_reply(replies, monkeypatch, when, change):
+    store, service, context, emitter, send = replies
+    first = await store.get_turn("first")
+    changed = {
+        "revision": replace(first, run_revision=2),
+        "run": replace(first, run_id="another"),
+        "not_root": replace(first, run_disposition="message"),
+    }[change]
+    write = store.commit_user_turn_assistant_outcome
+
+    async def rotate(**kwargs):
+        assert kwargs["claim"] == FIRST_CLAIM
+        await store.upsert_turn(changed)
+        return await write(**kwargs)
+
+    commit = AsyncMock(side_effect=rotate)
+    monkeypatch.setattr(store, "commit_user_turn_assistant_outcome", commit)
+    if when == "prepare":
+        await store.upsert_turn(changed)
+
+    outcome = await service.handle(context, ExecutionResult(mode=None, response_text="private draft", turn_id="first"))
+    assert not outcome.emitted
+    assert commit.await_count == int(when == "commit")
+    assert await store.get_turn("first") == changed
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    assert all(message.role == "user" for message in await store.list_messages(session_id="s"))
+    assert await store.list_ready_post_turn_outcomes() == []
+    emitter.emit_chat_response_event.assert_not_awaited()
+    send.assert_not_awaited()

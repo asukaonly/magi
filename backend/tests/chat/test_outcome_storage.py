@@ -46,8 +46,11 @@ async def _exercise_outcome(store, mode, *, published=False):
     with pytest.raises(ValueError, match="owner"):
         await commit_first_delivery(store, turn_id="t1", **outcome, delivery_plan=wrong_owner)
     owner = ChatInputOwner("s1", "u1", ChatInputAttempt("t1", 0, 1))
+    claim = ChatRunClaim(owner, "run-t1", 0)
+    for stale_claim in (replace(claim, revision=1), replace(claim, run_id="other")):
+        assert await store.commit_user_turn_assistant_outcome(claim=stale_claim, **outcome) is None
     for stale in (replace(owner, session_id="s2"), replace(owner, user_id="u2")):
-        assert await store.commit_user_turn_assistant_outcome(owner=stale, **outcome) is None
+        assert await store.commit_user_turn_assistant_outcome(claim=replace(claim, owner=stale), **outcome) is None
         failure = await store.finalize_user_turn_delivery_failure(
             owner=stale, user_message="failed", failure_stage="commit", error_type="RuntimeError", updated_at_ms=203,
         )
@@ -69,7 +72,7 @@ async def _exercise_outcome(store, mode, *, published=False):
             await db.commit()
         with pytest.raises(RuntimeError, match="outbound deliveries"):
             await store.commit_user_turn_assistant_outcome(
-                owner=owner, **outcome,
+                claim=claim, **outcome,
             )
         assert (await store.get_message("partial")).is_visible
         assert await store.get_message("replacement") is None
@@ -80,10 +83,10 @@ async def _exercise_outcome(store, mode, *, published=False):
         return
 
     assert await store.commit_user_turn_assistant_outcome(
-        owner=owner, **outcome,
+        claim=claim, **outcome,
     ) is not None
     assert await store.commit_user_turn_assistant_outcome(
-        owner=owner, **outcome,
+        claim=claim, **outcome,
     ) is None
     assert (await store.get_turn("t1")).status == "completed"
     assert (await store.get_user_turn_delivery(turn_id="t1")).delivery_state == "terminal"

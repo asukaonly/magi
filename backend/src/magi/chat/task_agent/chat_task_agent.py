@@ -449,7 +449,6 @@ class ChatTaskAgent(
             active_run=active_run,
             session_run_id=active_run.run_id if active_run is not None else None,
             session_run_revision=active_run.revision if active_run is not None else 0,
-            session_run_disposition="root" if active_run is not None else None,
             reply_context=context_inputs.reply_context,
             recall_feedback=context_inputs.recall_feedback,
             session_summary=context_inputs.history_context.session_summary,

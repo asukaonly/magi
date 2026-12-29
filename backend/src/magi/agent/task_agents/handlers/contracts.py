@@ -74,7 +74,6 @@ class ChatRuntimeContext(BaseRuntimeContext):
     active_run: AgentRun | None = None
     session_run_id: str | None = None
     session_run_revision: int = 0
-    session_run_disposition: str | None = None
     reply_context: "ChatReplyContext | None" = None
     recall_feedback: "RecallFeedbackContext | None" = None
     owner_recall_delivery_plan: DeliveryPlan | None = None

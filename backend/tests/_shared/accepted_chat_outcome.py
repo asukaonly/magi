@@ -9,7 +9,7 @@ from multiprocessing.connection import Connection
 from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 
 if TYPE_CHECKING:
     from magi.chat.ports import ChatRepository
@@ -20,7 +20,8 @@ COMMITTED_EXIT_CODE = 73
 
 
 async def commit_first_delivery(
-    store: ChatRepository, *, turn_id: str, started_at_ms: int, **outcome: Any,
+    store: ChatRepository, *, turn_id: str, started_at_ms: int, run_id: str | None = None,
+    run_revision: int = 0, **outcome: Any,
 ) -> list[ChatMessageRecord] | None:
     """Run the first delivery of an existing user turn through normal admission."""
     for transition in (store.mark_user_turn_delivery_queued, store.mark_user_turn_delivery_admitted):
@@ -29,10 +30,12 @@ async def commit_first_delivery(
         )
     turn = await store.get_turn(turn_id)
     assert turn is not None
-    return await store.commit_user_turn_assistant_outcome(
-        owner=ChatInputOwner(turn.session_id, turn.user_id, ChatInputAttempt(turn_id, 0, 1)),
-        started_at_ms=started_at_ms, **outcome,
+    claim = ChatRunClaim(
+        ChatInputOwner(turn.session_id, turn.user_id, ChatInputAttempt(turn_id, 0, 1)),
+        run_id or f"run-{turn_id}", run_revision,
     )
+    assert await store.claim_admitted_run(claim=claim, updated_at_ms=started_at_ms)
+    return await store.commit_user_turn_assistant_outcome(claim=claim, started_at_ms=started_at_ms, **outcome)
 
 
 async def accept_chat_outcome(
@@ -66,12 +69,15 @@ async def accept_chat_outcome(
         payload_json="{}", is_final=True, is_visible=True, created_at_ms=now, sequence_no=0,
         replaces_message_id=None, replaced_by_message_id=None, persona_id=persona_id,
     )
+    claim = ChatRunClaim(
+        ChatInputOwner("session", "user", ChatInputAttempt(turn_id, created.delivery_attempt_no, 1)), f"run-{suffix}", 0,
+    )
+    assert await store.claim_admitted_run(claim=claim, updated_at_ms=now)
     result = await store.commit_user_turn_assistant_outcome(
-        post_turn_source="conversation",
-        owner=ChatInputOwner("session", "user", ChatInputAttempt(turn_id, created.delivery_attempt_no, 1)),
+        post_turn_source="conversation", claim=claim,
         messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
         execution_mode=execution_mode, ux_plan={}, response_mode="final_only", started_at_ms=now,
-        completed_at_ms=now + 1, run_id=None, run_revision=0, run_disposition=None,
+        completed_at_ms=now + 1,
     )
     assert result
     return f"chat-message:assistant-{suffix}:accepted"

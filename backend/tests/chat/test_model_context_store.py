@@ -1,5 +1,5 @@
 from __future__ import annotations
-from _shared.accepted_chat_outcome import commit_first_delivery
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi.core.persistence_errors import PersistenceConflictError
 
 import sqlite3
@@ -210,10 +210,19 @@ async def test_boundary_reconstructs_immutable_model_call(tmp_path) -> None:
     assert call.boundary.request_options == {"reasoning_depth": "high"}
 
 
+CLAIM = ChatRunClaim(ChatInputOwner("session-1", "user-1", ChatInputAttempt("turn-1", 0, 101)), "run-1", 1)
+
+
+async def _bind_working_turn(store: ChatStore) -> None:
+    for transition in (store.mark_user_turn_delivery_queued, store.mark_user_turn_delivery_admitted):
+        assert await transition(turn_id="turn-1", delivery_attempt_no=0, command_id=101, updated_at_ms=10)
+    assert await store.claim_admitted_run(claim=CLAIM, updated_at_ms=10)
+
+
 async def _commit_visible_answer(store: ChatStore):
-    committed = await commit_first_delivery(store,
+    committed = await store.commit_user_turn_assistant_outcome(
         post_turn_source="conversation",
-        turn_id="turn-1",
+        claim=CLAIM,
         messages=[
             ChatMessageRecord(
                 message_id="assistant-1",
@@ -240,8 +249,6 @@ async def _commit_visible_answer(store: ChatStore):
         response_mode="final_only",
         started_at_ms=10,
         completed_at_ms=20,
-        run_id="run-1",
-        run_revision=1,
     )
 
     assert committed is not None
@@ -259,9 +266,8 @@ async def test_visible_outcome_atomically_promotes_working_context(tmp_path) -> 
         turn_id="turn-1",
         message_text="solve this",
         created_at_ms=10,
-        run_id="run-1",
-        run_revision=1,
     )
+    await _bind_working_turn(store)
     working = await store.sync_model_context_surface(
         session_id="session-1",
         items=(
@@ -342,9 +348,8 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
         turn_id="turn-1",
         message_text="solve this",
         created_at_ms=10,
-        run_id="run-1",
-        run_revision=1,
     )
+    await _bind_working_turn(store)
     await store.sync_model_context_surface(
         session_id="session-1",
         items=(
@@ -378,9 +383,9 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
         conn.commit()
 
     with pytest.raises(PersistenceConflictError, match="constraint"):
-        await commit_first_delivery(store,
+        await store.commit_user_turn_assistant_outcome(
             post_turn_source="conversation",
-            turn_id="turn-1",
+            claim=CLAIM,
             messages=[
                 ChatMessageRecord(
                     message_id="assistant-1",
@@ -406,8 +411,6 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
             response_mode="final_only",
             started_at_ms=10,
             completed_at_ms=20,
-            run_id="run-1",
-            run_revision=1,
         )
 
     accepted = await store.load_model_context(session_id="session-1")
@@ -421,8 +424,6 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> None:
-    from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
-
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
     await _create_session(store)
     await store.create_user_turn(
@@ -431,9 +432,8 @@ async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> 
         turn_id="turn-1",
         message_text="long task",
         created_at_ms=10,
-        run_id="run-1",
-        run_revision=1,
     )
+    await _bind_working_turn(store)
     await store.sync_model_context_surface(
         session_id="session-1",
         items=(
@@ -493,10 +493,6 @@ async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> 
         step_index=1,
     )
 
-    for transition in (store.mark_user_turn_delivery_queued, store.mark_user_turn_delivery_admitted):
-        assert await transition(
-            turn_id="turn-1", delivery_attempt_no=0, command_id=101, updated_at_ms=18,
-        )
     cancelled = await store.cancel_user_turn_delivery_if_active(
         expected_attempt=ChatInputAttempt("turn-1", 0, 101),
         turn_id="turn-1",
@@ -631,9 +627,8 @@ async def test_private_read_lasts_only_for_the_live_context(private_read_store, 
         turn_id="turn-1",
         message_text="solve this",
         created_at_ms=10,
-        run_id="run-1",
-        run_revision=1,
     )
+    await _bind_working_turn(store)
     port = ChatModelContextPort(store=store, session_id="session-1", revision=0)
     use = UseContext.capture(
         owner_id="user-1", sender_ref="user-1", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,

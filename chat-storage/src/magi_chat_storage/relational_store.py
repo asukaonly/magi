@@ -520,22 +520,22 @@ class RelationalChatRepository:
         )
 
     async def commit_user_turn_assistant_outcome(
-        self, *, post_turn_source: PostTurnSource, owner: ChatInputOwner,
+        self, *, post_turn_source: PostTurnSource, claim: ChatRunClaim,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
         trace_id: str | None, execution_mode: str | None, ux_plan: dict[str, Any] | None,
         response_mode: str, started_at_ms: int, completed_at_ms: int,
-        context_usage: dict[str, Any] | None = None, run_id: str | None = None, run_revision: int = 0,
-        run_disposition: str | None = None, terminal_status: str = 'completed',
+        context_usage: dict[str, Any] | None = None,
+        terminal_status: str = 'completed',
         terminal_error: str | None = None, delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None:
         return await self._outcomes.commit_user_turn_assistant_outcome(
-            post_turn_source=post_turn_source, owner=owner,
+            post_turn_source=post_turn_source, claim=claim,
             messages=messages, attachment_payloads_by_message_id=attachment_payloads_by_message_id,
             trace_id=trace_id, execution_mode=execution_mode, ux_plan=ux_plan,
             response_mode=response_mode, started_at_ms=started_at_ms, completed_at_ms=completed_at_ms,
-            context_usage=context_usage, run_id=run_id, run_revision=run_revision,
-            run_disposition=run_disposition, terminal_status=terminal_status,
+            context_usage=context_usage,
+            terminal_status=terminal_status,
             terminal_error=terminal_error, delivery_plan=delivery_plan,
         )
 

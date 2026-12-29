@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
 from magi.agent.runtime.contracts import FactRecord
@@ -25,12 +25,10 @@ class AdmittedReply:
     """Exact source command retained across presentation planning and acceptance."""
 
     turn: ChatTurnRecord
-    owner: ChatInputOwner
+    claim: ChatRunClaim
 
     def __post_init__(self) -> None:
-        if (self.turn.session_id, self.turn.user_id, self.turn.turn_id) != (
-            self.owner.session_id, self.owner.user_id, self.owner.attempt.turn_id,
-        ):
+        if not self.claim.matches_running_turn(self.turn):
             raise ValueError("Reply does not match its admitted user turn")
 
 
@@ -70,10 +68,13 @@ class ChatOutcomeWriter:
             return None
         if (turn.user_id, turn.session_id, turn.turn_id) != target:
             raise ValueError("Stored owner does not match the admitted user turn")
+        claim = context.active_run.claim if context.active_run is not None else None
+        if claim is None or claim.owner != owner or not claim.matches_running_turn(turn):
+            return None
         delivery = await self._chat_store.get_user_turn_delivery(turn_id=turn.turn_id)
         if delivery is None or not owner.is_admitted(delivery):
             return None
-        return AdmittedReply(turn, owner)
+        return AdmittedReply(turn, claim)
 
     async def commit(
         self,
@@ -89,9 +90,6 @@ class ChatOutcomeWriter:
         started_at_ms: int,
         completed_at_ms: int,
         context_usage: dict[str, Any] | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
         persona_id: str | None = None,
         terminal_status: str = "completed",
         terminal_error: str | None = None,
@@ -119,7 +117,7 @@ class ChatOutcomeWriter:
                     persona_id=persona_id,
                 )]
         committed: list[ChatMessageRecord] | None = await self._chat_store.commit_user_turn_assistant_outcome(
-            owner=admission.owner, post_turn_source=post_turn_source, messages=messages,
+            claim=admission.claim, post_turn_source=post_turn_source, messages=messages,
             attachment_payloads_by_message_id={
                 message.message_id: (attachments or None) if index == len(messages) - 1 else None
                 for index, message in enumerate(messages)
@@ -127,7 +125,6 @@ class ChatOutcomeWriter:
             trace_id=build_trace_id(turn.turn_id), execution_mode=execution_mode,
             ux_plan=ux_plan, response_mode=mode.value,
             started_at_ms=started_at_ms, completed_at_ms=completed_at_ms, context_usage=context_usage,
-            run_id=run_id, run_revision=run_revision, run_disposition=run_disposition,
             terminal_status=terminal_status, terminal_error=terminal_error, delivery_plan=delivery_plan,
         )
         return committed

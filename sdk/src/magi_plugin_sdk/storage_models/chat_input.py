@@ -69,6 +69,15 @@ class ChatRunClaim:
         ):
             raise ValueError("A live run requires an owner, identifier and nonnegative revision")
 
+    def matches_running_turn(self, turn: ChatTurnRecord) -> bool:
+        """The admitted command must still own this running root and no other surface."""
+        return (
+            turn.status == "running" and turn.run_disposition == "root"
+            and (turn.run_id, turn.run_revision) == (self.run_id, self.revision)
+            and (turn.session_id, turn.user_id, turn.turn_id)
+            == (self.owner.session_id, self.owner.user_id, self.owner.attempt.turn_id)
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ChatInputControl:

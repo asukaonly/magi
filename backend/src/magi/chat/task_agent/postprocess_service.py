@@ -419,7 +419,7 @@ class ChatPostProcessService(
         async def commit() -> list[ChatMessageRecord] | None:
             if self._session_runs is not None:
                 owner = current_owner(self._session_runs, context)
-                if owner is None or owner.status != "running" or owner.root_attempt != prepared.admission.owner.attempt:
+                if owner is None or owner.status != "running" or owner.claim != prepared.admission.claim:
                     return None
             return await self._chat_outcome_writer.commit(
                 admission=prepared.admission,
@@ -433,9 +433,6 @@ class ChatPostProcessService(
                 context_usage=result.context_usage,
                 execution_mode=prepared.execution_mode,
                 ux_plan=prepared.ux_plan,
-                run_id=context.session_run_id,
-                run_revision=context.session_run_revision,
-                run_disposition=context.session_run_disposition,
                 persona_id=context.active_persona_id,
                 terminal_status=prepared.terminal_status,
                 terminal_error=prepared.terminal_error,

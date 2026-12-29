@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 
 from magi.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
@@ -263,12 +263,15 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
             BEGIN SELECT RAISE(ABORT, 'injected completion failure'); END
             """
         )
+    claim = ChatRunClaim(
+        ChatInputOwner(message.session_id, message.user_id, ChatInputAttempt('turn-managed', created.delivery_attempt_no, 41)),
+        "outcome", 0,
+    )
+    assert await store.claim_admitted_run(claim=claim, updated_at_ms=120)
     with pytest.raises(PersistenceConflictError, match="constraint"):
         await store.commit_user_turn_assistant_outcome(
             post_turn_source="conversation",
-            owner=ChatInputOwner(
-                message.session_id, message.user_id, ChatInputAttempt("turn-managed", created.delivery_attempt_no, 41),
-            ),
+            claim=claim,
             messages=[message],
             attachment_payloads_by_message_id={},
             trace_id="trace-1",
@@ -277,9 +280,6 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
             response_mode="final_only",
             started_at_ms=100,
             completed_at_ms=130,
-            run_id=None,
-            run_revision=0,
-            run_disposition=None,
         )
     assert visible_at_wake == []
     with sqlite3.connect(store.db_path) as conn:
@@ -299,9 +299,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         conn.execute("DROP TRIGGER fail_projection")
     committed = await store.commit_user_turn_assistant_outcome(
         post_turn_source="conversation",
-        owner=ChatInputOwner(
-            message.session_id, message.user_id, ChatInputAttempt("turn-managed", created.delivery_attempt_no, 41),
-        ),
+        claim=claim,
         messages=[message],
         attachment_payloads_by_message_id={},
         trace_id="trace-1",
@@ -310,9 +308,6 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         response_mode="final_only",
         started_at_ms=100,
         completed_at_ms=130,
-        run_id=None,
-        run_revision=0,
-        run_disposition=None,
     )
 
     assert committed is not None

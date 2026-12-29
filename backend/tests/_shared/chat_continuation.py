@@ -27,10 +27,11 @@ async def verify_completed_continuation(store) -> None:
         )
         assert await commit_first_delivery(store,
             post_turn_source="conversation", turn_id=turn, messages=[message],
-            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="function_calling",
+            attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
             ux_plan={}, response_mode="final_only", started_at_ms=100, completed_at_ms=201,
             terminal_status=status,
         )
-        origin = dict(root_turn_id=turn, session_id="s", user_id="u", run_id="run-1")
+        origin = dict(root_turn_id=turn, session_id="s", user_id="u", run_id=f"run-{turn}")
+        assert not await store.claim_task_continuation(**(origin | {"run_id": "foreign"}))
         assert await store.claim_task_continuation(**origin) is expected
         assert not await store.claim_task_continuation(**origin)

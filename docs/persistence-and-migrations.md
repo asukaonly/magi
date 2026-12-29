@@ -705,6 +705,13 @@ The same claim binds the process-local input queue and the durable input writer.
 Only a running root holding that claim may merge a follow-up. A queued turn
 cannot establish authority by attempting a merge.
 
+Managed replies carry this exact claim through presentation, asset preparation
+and final acceptance. The relational commit requires the same running root,
+user, session, delivery command and revision. Callers cannot assign the run,
+revision or disposition at reply time. A lost binding produces no transcript,
+reaction, memory outbox or channel delivery. Non-chat-generated messages use
+the separate unmanaged write, which excludes every turn with a delivery ledger.
+
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission
 is rejected by the durable chat delivery record and then acknowledged without
