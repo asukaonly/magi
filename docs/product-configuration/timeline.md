@@ -164,6 +164,16 @@ calendar tracks prior exposure and alternates the initial order. Only
 after comparison can the reader reveal the selectors and optionally see
 the date range of an explicitly saved experience. Ratings are transient.
 
+The optional candidate check uses `POST /api/timeline/album` with
+`intent: "check"` and 1–12 distinct original IDs. It rebuilds the month
+without keep boosts and without adding the reference IDs to the pool.
+The check uses no model, stores no ratings and returns counts only. It
+separates unreadable or out-of-range references, intentional exclusions,
+eligible omissions, ordinary preview matches, rule picks and the potential
+model shortlist after privacy checks and budget limits. A partial scan
+cannot establish all causes of a miss. This is an inspection of known
+material. Use other, unopened months to assess spontaneous recall.
+
 From a confirmed import choose **Revisit this import**. The month chooser
 reads up to 1,200 recent references from that job, then verifies the
 originals and their owner. Only explicit timestamps, dated filenames and

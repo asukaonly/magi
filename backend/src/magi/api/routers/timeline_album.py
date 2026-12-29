@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...timeline.album.candidates import Month
+from ...timeline.album.coverage import check_coverage
 from ...timeline.album.imports import import_months
 from ...timeline.album.keeps import chat_keep
 from ...timeline.album.reading import Intent, Scope, read_album
@@ -110,15 +111,35 @@ class PhotoAccount(BaseModel):
     connection_id: str = Field(min_length=1, max_length=512)
 
 
-class AlbumRequest(BaseModel):
+class AlbumSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     timezone: str = Field(min_length=1, max_length=100)
-    intent: Intent = "read"
     include_chat: bool = False
-    import_job_id: str | None = Field(None, min_length=1, max_length=256)
     photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def valid_calendar(self) -> AlbumSettings:
+        try:
+            self.scope()
+        except (ValueError, OverflowError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Invalid calendar month or timezone") from exc
+        return self
+
+    def scope(self, import_job_id: str | None = None) -> Scope:
+        month = Month.at(date.fromisoformat(self.month + "-01"), ZoneInfo(self.timezone))
+        return Scope(
+            month,
+            self.include_chat,
+            import_job_id,
+            tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
+        )
+
+
+class AlbumRequest(AlbumSettings):
+    intent: Intent = "read"
+    import_job_id: str | None = Field(None, min_length=1, max_length=256)
     token: str | None = Field(None, min_length=32, max_length=100)
 
     @model_validator(mode="after")
@@ -127,20 +148,37 @@ class AlbumRequest(BaseModel):
             raise ValueError("Model selection requires an explicit preview")
         if self.import_job_id and (not self.include_chat or self.photos):
             raise ValueError("Imported originals require a selection")
-        try:
-            self.scope()
-        except (ValueError, OverflowError, ZoneInfoNotFoundError) as exc:
-            raise ValueError("Invalid calendar month or timezone") from exc
         return self
 
-    def scope(self) -> Scope:
-        month = Month.at(date.fromisoformat(self.month + "-01"), ZoneInfo(self.timezone))
-        return Scope(
-            month,
-            self.include_chat,
-            self.import_job_id,
-            tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
-        )
+
+class CoverageRequest(AlbumSettings):
+    intent: Literal["check"]
+    references: list[Annotated[str, Field(min_length=1, max_length=512)]] = Field(
+        min_length=1, max_length=12
+    )
+
+    @model_validator(mode="after")
+    def distinct(self) -> CoverageRequest:
+        if len(set(self.references)) != len(self.references) or any(
+            not key.strip() for key in self.references
+        ):
+            raise ValueError("Choose distinct originals")
+        return self
+
+
+class CoverageCounts(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    references: int
+    unavailable: int
+    excluded: int
+    missed: int
+    preview: int
+    candidates: int
+    selected: int
+    permitted: int
+    shortlisted: int
+    partial: bool
 
 
 class AlbumPhoto(BaseModel):
@@ -178,9 +216,18 @@ class AlbumView(BaseModel):
     offer: AlbumOffer | None
 
 
-@timeline_album_router.post("/album", response_model=AlbumView)
-async def album(request: Request, response: Response, body: AlbumRequest) -> dict[str, Any]:
+@timeline_album_router.post("/album", response_model=AlbumView | CoverageCounts)
+async def album(
+    request: Request, response: Response, body: AlbumRequest | CoverageRequest
+) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
+    if isinstance(body, CoverageRequest):
+        return await _result(check_coverage(_history(request), body.scope(), set(body.references)))
     return await _result(
-        read_album(_history(request), scope=body.scope(), intent=body.intent, token=body.token)
+        read_album(
+            _history(request),
+            scope=body.scope(body.import_job_id),
+            intent=body.intent,
+            token=body.token,
+        )
     )

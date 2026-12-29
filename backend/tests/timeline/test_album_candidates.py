@@ -15,6 +15,8 @@ from magi.memory.l2.experiences.organization import OrganizationStore
 from magi.memory.personal_history import HistoryChanged, PersonalHistory
 from magi.timeline.album import candidates
 from magi.timeline.album.candidates import Month, build_pool
+from magi.timeline.album.coverage import check_coverage
+from magi.timeline.album.reading import Scope
 from magi.timeline.album.selection import candidate, for_model, ranked
 
 ZONE = ZoneInfo("Asia/Shanghai")
@@ -90,6 +92,10 @@ async def test_missing_originals_are_recovered_without_changing_calendar_limits(
             assert not result.partial
             assert result.coverage({ref})["sampled_matches"] == 0
             assert result.coverage({ref})["candidate_matches"] == 1
+            counts = await check_coverage(history, Scope(month, True, None, ()), {ref})
+            assert counts["preview"] == 0 and counts["candidates"] == 1
+            assert counts["permitted"] == counts["shortlisted"] == 0
+            assert counts["missed"] == counts["unavailable"] == counts["excluded"] == 0
             assert not for_model(result.items)  # The sample edition is strictly local.
             assert len(set(p.event_id for p in result.items)) == len(result.items)
             assert all(month.start <= p.timestamp < month.end for p in result.items)
@@ -101,6 +107,8 @@ async def test_missing_originals_are_recovered_without_changing_calendar_limits(
         assert any(p.event_id == "1212-2213" and p.experience_id for p in result.items)
         store = OrganizationStore(history.memory.l2.db_path, history.user_id)
         await store.respond("less", [ref], None)
+        counts = await check_coverage(history, Scope(month, True, None, ()), {ref})
+        assert counts["excluded"] == 1 and counts["missed"] == counts["candidates"] == 0
         marked = await build_pool(history, month, now=month.end, saved=frozenset([ref]))
         assert not any(p.event_id == ref for p in marked.items)
         paired = PersonalHistory(history.memory, user_id=history.user_id, client_id="paired")

@@ -107,6 +107,57 @@ async def test_reflection_rolls_back_note_when_source_changes(album, note_servic
     assert not await note_services.store.get(REFLECTION["entry_id"])
 
 
+async def test_owner_can_check_independent_references_without_promoting_or_sending_them(album):
+    client, memory = album
+    await client.post("keeps", json=dict(MESSAGE, keep=True))
+    command = dict(MONTH, intent="check", references=["first", "second", "private", "absent"])
+    async with summary_transport() as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        denied = await client.post("album", json=command)
+        assert denied.status_code == 200 and denied.headers["cache-control"] == "no-store"
+        assert denied.json()["excluded"] == 3 and denied.json()["unavailable"] == 1
+        assert not denied.json()["selected"]
+        command["include_chat"] = True
+        counts = (await client.post("album", json=command)).json()
+        assert counts == {
+            "references": 4,
+            "unavailable": 1,
+            "excluded": 0,
+            "missed": 0,
+            "preview": 3,
+            "candidates": 3,
+            "selected": 3,
+            "permitted": 2,
+            "shortlisted": 2,
+            "partial": False,
+        }
+        assert (await client.post("keeps/read", json=MESSAGE)).json() == {"kept": True}
+        assert (
+            await client.post("keeps/read", json=dict(MESSAGE, message_id="message-second"))
+        ).json() == {"kept": False}
+        assert (await client.post("seals", json={"event_id": "second"})).status_code == 200
+        client.headers["x-magi-client-id"] = "paired"
+        counts = (await client.post("album", json=command)).json()
+        assert counts["unavailable"] == 3 and counts["candidates"] == 1
+        assert not bodies
+
+
+async def test_reference_audit_disallows_egress_tokens_and_mixed_intents(album):
+    client, _ = album
+    command = dict(CHAT, intent="check", references=["first"])
+    for update in (
+        {"references": []},
+        {"references": ["first", "first"]},
+        {"references": [" "]},
+        {"references": [str(i) for i in range(13)]},
+        {"references": [None]},
+        {"intent": "prepare"},
+        {"token": "a" * 32},
+        {"import_job_id": "j"},
+    ):
+        assert (await client.post("album", json={**command, **update})).status_code == 422
+
+
 async def test_keep_is_idempotent_content_free_and_separate_from_model_consent(album):
     client, memory = album
     assert (await client.post("keeps/read", json=MESSAGE)).json() == {"kept": False}
