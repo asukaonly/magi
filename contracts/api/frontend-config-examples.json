@@ -558,6 +558,21 @@
     "message": "Configuration unavailable",
     "success": false
   },
+  "hooks": {
+    "entries": [
+      {
+        "event_type": "PreToolUse",
+        "matcher": "bash",
+        "source": "hooks.json:PreToolUse"
+      },
+      {
+        "event_type": "UserPromptSubmit",
+        "matcher": null,
+        "source": "plugin:sample:demo"
+      }
+    ],
+    "total": 2
+  },
   "onboardingStatus": {
     "data": {
       "completed": false

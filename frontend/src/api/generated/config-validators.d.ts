@@ -9,3 +9,4 @@ export declare function validateToolConfigResponse(value: unknown): value is com
 export declare function validateToolsListResponse(value: unknown): value is components['schemas']['ToolsListResponse'];
 export declare function validateCodeAgentSettingsResponse(value: unknown): value is components['schemas']['CodeAgentSettingsResponse'];
 export declare function validateCodeAgentProbeResponse(value: unknown): value is components['schemas']['CodeAgentProbeResponse'];
+export declare function validateHooksListResponse(value: unknown): value is components['schemas']['HooksListResponse'];

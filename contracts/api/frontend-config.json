@@ -714,6 +714,76 @@
         "title": "HistoryPerformanceSettings",
         "type": "object"
       },
+      "HookDescription": {
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/HookEventType"
+          },
+          "matcher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matcher"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "event_type",
+          "matcher",
+          "source"
+        ],
+        "title": "HookDescription",
+        "type": "object"
+      },
+      "HookEventType": {
+        "description": "Events that the model / runtime can fire into the gateway.",
+        "enum": [
+          "PreToolUse",
+          "PostToolUse",
+          "PreSkillUse",
+          "PostSkillUse",
+          "UserPromptSubmit"
+        ],
+        "title": "HookEventType",
+        "type": "string"
+      },
+      "HooksListResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/HookDescription"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "total": {
+            "readOnly": true,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total"
+        ],
+        "title": "HooksListResponse",
+        "type": "object"
+      },
       "IdentityCoreModel": {
         "properties": {
           "attention_biases": {

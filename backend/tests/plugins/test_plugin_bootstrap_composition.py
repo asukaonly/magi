@@ -13,7 +13,7 @@ import pytest
 from magi.agent.background import BackgroundTaskStore
 from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.config.models import AppConfig, PluginSettings
-from magi.hooks.lifecycle import HooksModule
+from magi.bootstrap.hooks import HooksModule
 from magi.hooks.registry import HookRegistry
 from magi.plugins.connections import PluginConnectionStore
 from magi.plugins.discovery import load_plugin_manifest
@@ -91,7 +91,7 @@ def bootstrap(tmp_path, monkeypatch, runtime_paths_with_schema):
         runtime_trace_store=lambda: RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path)))
     monkeypatch.setattr("magi.core.container.get_container", lambda: container)
     user_hook_loader = AsyncMock()
-    monkeypatch.setattr("magi.hooks.lifecycle.load_user_hook_handlers", user_hook_loader)
+    monkeypatch.setattr("magi.bootstrap.hooks.load_user_hook_handlers", user_hook_loader)
 
     context = RuntimeBootstrapContext()
     context.core.runtime_paths = runtime_paths_with_schema

@@ -1889,11 +1889,11 @@
     },
     "hooks": {
       "title": "Registered Hooks",
-      "description": "Hooks currently loaded — sourced from ~/.claude/settings.json and plugin contributions.",
+      "description": "Loaded from config/hooks.json on the connected service and from enabled plugins.",
       "totalCount": "{{count}} hook(s) total",
       "handlerCount": "{{count}} handler(s)",
-      "empty": "No hooks are registered. Configure them in ~/.claude/settings.json to enable.",
-      "loadError": "Failed to load: {{error}}",
+      "empty": "No hooks are registered. Restart the service after changing the file.",
+      "loadError": "Could not load registered hooks.",
       "sourceUnknown": "Unknown source",
       "matcherPrefix": "matcher"
     },

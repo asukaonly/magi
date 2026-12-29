@@ -1,137 +1,66 @@
-"""Read user-level configuration from ``~/.claude/settings.json``.
-
-Currently scoped to the ``hooks`` field — the only piece consumed by the
-runtime. Schema mirrors Claude Code's format so a user's existing
-settings.json works unchanged.
-
-Example::
-
-    {
-      "hooks": {
-        "PreToolUse": [
-          {
-            "matcher": "Bash",
-            "hooks": [
-              {"type": "command", "command": "/usr/local/bin/log-bash"}
-            ]
-          }
-        ],
-        "PostToolUse": [
-          {"hooks": [{"type": "command", "command": "/usr/local/bin/audit"}]}
-        ]
-      }
-    }
-"""
+"""Explicit host shell hooks, owned by the Magi service configuration."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterator
 import json
 import logging
-import os
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Tuple
 
 from magi_plugin_sdk.hooks import HookEventType
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ..config.loader import get_config_dir
 from .registry import HookRegistry
+from .shell_handler import build_shell_hook_handler
 
 logger = logging.getLogger(__name__)
 
 
-def _settings_path() -> Path:
-    override = os.environ.get("MAGI_CLAUDE_SETTINGS_PATH")
-    if override:
-        return Path(override).expanduser()
-    return Path.home() / ".claude" / "settings.json"
+class _Command(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, str_strip_whitespace=True)
+
+    command: str = Field(min_length=1)
+    matcher: str | None = Field(default=None, min_length=1)
+    timeout_s: float | None = Field(default=None, gt=0)
 
 
-def _load_settings() -> Optional[dict[str, Any]]:
-    path = _settings_path()
-    if not path.exists():
-        return None
+def _iter_hook_specs(path: Path) -> Iterator[tuple[HookEventType, _Command]]:
     try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
-        logger.warning("user settings unreadable at %s", path)
-        return None
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("user settings is not valid JSON at %s", path)
-        return None
-    if not isinstance(data, dict):
-        logger.warning("user settings root must be an object at %s", path)
-        return None
-    return data
-
-
-def _iter_hook_specs(
-    settings: Mapping[str, Any],
-) -> Iterable[Tuple[HookEventType, Optional[str], dict[str, Any]]]:
-    """Yield ``(event_type, matcher, hook_spec)`` for every shell hook declared."""
-    hooks_block = settings.get("hooks")
-    if not isinstance(hooks_block, dict):
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return
-    for event_name, entries in hooks_block.items():
+    except (OSError, UnicodeError, ValueError):
+        logger.warning("Cannot read shell hook configuration at %s", path)
+        return
+    if not isinstance(settings, dict):
+        logger.warning("Shell hook configuration must be an event map")
+        return
+    for name, entries in settings.items():
         try:
-            event_type = HookEventType(event_name)
+            event = HookEventType(name)
         except ValueError:
-            logger.warning("unknown hook event type in settings.json: %s", event_name)
+            logger.warning("Unsupported shell hook event %.80r", name)
             continue
         if not isinstance(entries, list):
-            logger.warning("hook entries for %s must be a list", event_name)
+            logger.warning("Expected a list of commands for %s", event.value)
             continue
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            matcher = entry.get("matcher")
-            matcher_str = str(matcher).strip() if matcher else None
-            for hook in entry.get("hooks", []) or []:
-                if not isinstance(hook, dict):
-                    continue
-                yield event_type, matcher_str, hook
+        for index, value in enumerate(entries):
+            try:
+                yield event, _Command.model_validate(value)
+            except ValidationError:
+                logger.warning("Invalid command configuration for %s at index %d", event.value, index)
 
 
 async def load_user_hook_handlers(registry: HookRegistry) -> int:
-    """Discover shell hook declarations and register them into ``registry``.
-
-    Returns the number of registered handlers (0 when no settings file).
-    """
-    settings = _load_settings()
-    if settings is None:
-        return 0
-
-    from .shell_handler import build_shell_hook_handler
-
-    count = 0
-    for event_type, matcher, spec in _iter_hook_specs(settings):
-        spec_type = str(spec.get("type") or "").strip().lower()
-        if spec_type != "command":
-            logger.warning("unsupported hook spec type=%s — skipping", spec_type or "<missing>")
-            continue
-        command = str(spec.get("command") or "").strip()
-        if not command:
-            logger.warning("hook spec missing command — skipping")
-            continue
-        timeout_raw = spec.get("timeout")
-        try:
-            timeout_s = float(timeout_raw) if timeout_raw is not None else None
-        except (TypeError, ValueError):
-            timeout_s = None
-        handler = build_shell_hook_handler(
-            command=command,
-            timeout_s=timeout_s,
-            source=f"settings.json:{event_type.value}",
-        )
-        registry.register(
-            event_type,
-            handler,
-            matcher=matcher,
-            source=f"settings.json:{event_type.value}",
-        )
-        count += 1
-    if count:
-        logger.info("loaded %d user hook handler(s) from %s", count, _settings_path())
-    return count
-
-
-__all__ = ["load_user_hook_handlers"]
+    """Install explicit local commands. Invalid entries do not affect other registrations."""
+    path = get_config_dir() / "hooks.json"
+    specs = await asyncio.to_thread(lambda: list(_iter_hook_specs(path)))
+    for event, spec in specs:
+        source = f"hooks.json:{event.value}"
+        handler = build_shell_hook_handler(command=spec.command, timeout_s=spec.timeout_s, source=source)
+        registry.register(event, handler, matcher=spec.matcher, source=source)
+    if specs:
+        logger.info("Loaded %d user hook handlers from %s", len(specs), path)
+    return len(specs)

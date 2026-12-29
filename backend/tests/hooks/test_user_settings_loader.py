@@ -1,4 +1,4 @@
-"""Tests for ~/.claude/settings.json hook discovery."""
+"""Only explicit commands under the Magi configuration directory can receive hook data."""
 
 from __future__ import annotations
 
@@ -11,14 +11,16 @@ from magi.hooks.registry import HookRegistry
 
 
 @pytest.fixture
-def settings_path(tmp_path, monkeypatch):
-    path = tmp_path / "settings.json"
-    monkeypatch.setenv("MAGI_CLAUDE_SETTINGS_PATH", str(path))
+def settings_path():
+    from magi.config.loader import get_config_dir
+
+    path = get_config_dir() / "hooks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("content", [None, "{not json", "[]", '{"hooks":null}'])
+@pytest.mark.parametrize("content", [None, "{not json", "[]", '{"PreToolUse":null}'])
 async def test_unavailable_settings_leave_registry_unchanged(settings_path, content):
     from magi_plugin_sdk.hooks import HookContext, HookDecision, HookEventType
     from magi.hooks.gateway import HookGateway
@@ -40,35 +42,32 @@ async def test_unavailable_settings_leave_registry_unchanged(settings_path, cont
 
 
 @pytest.mark.asyncio
-async def test_loaded_hooks_preserve_event_matcher_and_command(settings_path, tmp_path):
-    import shlex
+async def test_loaded_hooks_preserve_event_matcher_and_command(settings_path, tmp_path, hook_command):
     from magi_plugin_sdk.hooks import HookContext, HookEventType, HookOutcome
     from magi.hooks.gateway import HookGateway
 
     calls = tmp_path / "calls.txt"
 
-    def spec(label, kind="command"):
+    def spec(label, **kwargs):
         return {
-            "type": kind,
-            "command": f"printf '%s\n' {shlex.quote(label)} >> {shlex.quote(str(calls))}",
+            "command": hook_command(f"with open({str(calls)!r}, 'a') as stream: print({label!r}, file=stream)"),
+            **kwargs,
         }
 
-    settings_path.write_text(
-        json.dumps(
-            {
-                "hooks": {
-                    "PreToolUse": [
-                        {
-                            "matcher": "Bash",
-                            "hooks": [spec("pre-a"), spec("pre-b"), spec("unsupported", "python")],
-                        }
-                    ],
-                    "PostSkillUse": [{"hooks": [spec("post-skill")]}],
-                    "TotallyMadeUp": [{"hooks": [spec("unknown-event")]}],
-                }
-            }
-        )
-    )
+    settings_path.write_text(json.dumps({
+        "PreToolUse": [
+            spec("pre-a", matcher="Bash"),
+            spec("pre-b", matcher="Bash", timeout_s=5),
+            spec("invalid", matcher=123),
+            spec("unsupported", type="python"),
+            spec("invalid-deadline", timeout_s=False),
+            spec("invalid-negative", timeout_s=-1),
+            spec("non-finite", timeout_s=float("inf")),
+        ],
+        "PostSkillUse": [spec("post-skill")],
+        "Stop": [spec("unsupported")],
+        "TotallyMadeUp": [spec("unknown-event")],
+    }))
     registry = HookRegistry()
     assert await load_user_hook_handlers(registry) == 3
     assert registry.total() == 3
@@ -82,3 +81,32 @@ async def test_loaded_hooks_preserve_event_matcher_and_command(settings_path, tm
         decision = await gateway.dispatch(HookContext(event_type=event, matcher_key=matcher))
         assert decision.outcome == HookOutcome.CONTINUE
         assert (calls.read_text().splitlines() if calls.exists() else []) == expected
+
+
+@pytest.mark.asyncio
+async def test_foreign_settings_are_never_loaded(settings_path, tmp_path, monkeypatch):
+    foreign = tmp_path / ".claude" / "settings.json"
+    foreign.parent.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("MAGI_CLAUDE_SETTINGS_PATH", str(foreign))
+    foreign.write_text(json.dumps({
+        "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "exit 2"}]}]},
+        "UserPromptSubmit": [{"command": "exit 2"}],
+    }))
+    assert not settings_path.exists()
+    registry = HookRegistry()
+    assert await load_user_hook_handlers(registry) == registry.total() == 0
+
+
+@pytest.mark.asyncio
+async def test_supported_events_only(settings_path, caplog):
+    from magi_plugin_sdk.hooks import HookEventType
+
+    names = [event.value for event in HookEventType] + [
+        "SessionStart", "Stop", "SubagentStop", "PreCompact", "Notification"
+    ]
+    settings_path.write_text(json.dumps({name: [{"command": "never-log-this"}] for name in names}))
+    registry = HookRegistry()
+    assert await load_user_hook_handlers(registry) == registry.total() == 5
+    assert "never-log-this" not in caplog.text
+    assert caplog.text.count("Unsupported shell hook event") == 5

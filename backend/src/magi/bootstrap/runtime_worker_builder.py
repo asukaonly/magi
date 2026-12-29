@@ -88,7 +88,7 @@ from .plugin_system import PluginSystemModule, PluginActivationModule
 from ..runtime_trace import RuntimeTraceStore
 from ..runtime_trace.lifecycle import RuntimeTraceSubscriberModule
 from ..scheduler.lifecycle import SchedulerActivationModule, SchedulerModule
-from ..hooks.lifecycle import HooksModule
+from .hooks import HooksModule
 from ..skills.lifecycle import SkillsModule
 from ..timeline.handler import build_timeline_handler
 from ..timeline.lifecycle import TimelineModule, TimelineOrganizationModule, TimelineSchedulersModule

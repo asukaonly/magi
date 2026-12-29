@@ -51,6 +51,13 @@ def build_contract() -> dict:
     from magi.api.routers.code_agent import (
         code_agent_router, CodeAgentSettingsResponse, CodeAgentProbeResponse,
     )
+    from magi.api.routers.hooks import HooksListResponse, hooks_router
+
+    public_hooks = _build_public_router(hooks_router, _PUBLIC_ROUTE_METHODS["hooks"])
+    if not any(route.path == "/api/hooks" and "GET" in route.methods
+               and route.response_model is HooksListResponse for route in public_hooks.routes):
+        raise RuntimeError("Hook inventory is missing from the public router")
+
     public_code = _build_public_router(code_agent_router, _PUBLIC_ROUTE_METHODS["code_agent"])
     for method, path, model in [
         ("GET", "/settings", CodeAgentSettingsResponse), ("PATCH", "/settings", CodeAgentSettingsResponse),
@@ -97,6 +104,7 @@ def build_contract() -> dict:
             ToolsListResponse,
             CodeAgentSettingsResponse,
             CodeAgentProbeResponse,
+            HooksListResponse,
         )],
         schema_generator=ResponseJsonSchema,
         ref_template="#/components/schemas/{model}",
@@ -110,6 +118,9 @@ def build_contract() -> dict:
 
 
 def build_examples() -> dict:
+    from magi.api.routers.hooks import HooksListResponse
+    from magi.hooks.registry import HookDescription
+    from magi_plugin_sdk.hooks import HookEventType
     from magi.api.routers.config_schemas import (
         ConfigResponse,
         LLMProviderConfigModel,
@@ -146,6 +157,10 @@ def build_examples() -> dict:
         selection.provider_id = "openai"
         selection.model = "fixture-model"
     return {
+        "hooks": HooksListResponse(entries=[
+            HookDescription(HookEventType.PRE_TOOL_USE, "bash", "hooks.json:PreToolUse"),
+            HookDescription(HookEventType.USER_PROMPT_SUBMIT, None, "plugin:sample:demo"),
+        ]).model_dump(mode="json"),
         "codeAgentSettings": CodeAgentSettingsResponse(settings=CodeAgentSettings(), workspace_used=None, revision="a" * 64).model_dump(mode="json"),
         "codeAgentProbe": CodeAgentProbeResponse(results=CodeAgentProbeResults(**{
             name: ProbeResult(name=name, installed=False, binary_path=None, version=None, detected_at=1, error=None, extras={})

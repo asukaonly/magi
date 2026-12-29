@@ -358,6 +358,27 @@ export interface components {
              */
             prewarm: boolean | null;
         };
+        /** HookDescription */
+        HookDescription: {
+            event_type: components["schemas"]["HookEventType"];
+            /** Matcher */
+            matcher: string | null;
+            /** Source */
+            source: string | null;
+        };
+        /**
+         * HookEventType
+         * @description Events that the model / runtime can fire into the gateway.
+         * @enum {string}
+         */
+        HookEventType: "PreToolUse" | "PostToolUse" | "PreSkillUse" | "PostSkillUse" | "UserPromptSubmit";
+        /** HooksListResponse */
+        HooksListResponse: {
+            /** Entries */
+            entries: components["schemas"]["HookDescription"][];
+            /** Total */
+            readonly total: number;
+        };
         /** IdentityCoreModel */
         IdentityCoreModel: {
             /** Attention Biases */

@@ -12,22 +12,22 @@ export function HooksSection() {
   const [entries, setEntries] = useState<HookEntry[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
-      setError(null);
+      setError(false);
       try {
         const data = await hooksApi.list();
         if (!cancelled) {
           setEntries(data.entries);
           setTotal(data.total);
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(true);
         }
       } finally {
         if (!cancelled) {
@@ -58,7 +58,7 @@ export function HooksSection() {
         )}
         {error && !loading && (
           <p className="text-sm text-destructive">
-            {t('settings.hooks.loadError', { error })}
+            {t('settings.hooks.loadError')}
           </p>
         )}
         {!loading && !error && total === 0 && (

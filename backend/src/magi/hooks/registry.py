@@ -10,6 +10,13 @@ import threading
 from magi_plugin_sdk.hooks import HookEventType, HookHandler
 
 
+@dataclass(frozen=True, slots=True)
+class HookDescription:
+    event_type: HookEventType
+    matcher: str | None
+    source: str | None
+
+
 @dataclass(frozen=True, eq=False, slots=True)
 class HookRegistration:
     handler: HookHandler
@@ -64,6 +71,15 @@ class HookRegistry:
     ) -> tuple[HookRegistration, ...]:
         with self._lock:
             return tuple(item for item in self._handlers.get(event_type, ()) if item.accepts(matcher_key))
+
+    def describe(self) -> list[HookDescription]:
+        """Return one consistent inventory without executable handlers."""
+        with self._lock:
+            return [
+                HookDescription(event, item.matcher, item.source)
+                for event, items in self._handlers.items()
+                for item in items
+            ]
 
     def total(self) -> int:
         with self._lock:

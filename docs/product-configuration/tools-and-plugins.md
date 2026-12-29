@@ -203,3 +203,31 @@ The exact tool list may change over time, but the product should preserve these 
 - clear enable/disable state
 - explicit provider configuration where required
 - separation between builtin tools and externally loaded skills
+
+## Local shell hooks
+
+A service owner can explicitly install trusted commands in
+`$MAGI_HOME/config/hooks.json`. The file is optional. The service loads it at
+startup. Other applications' settings and project files are never imported.
+Commands run as the service user and can receive private contents of an event,
+including prompts or tool arguments. Review each command before enabling it.
+Use the event names in the [hook contract](../plugin-extension-architecture.md)
+as keys. Each list runs in order. A matcher is a case-sensitive substring of
+the tool, skill or submit event name. Omit it to match the whole event.
+
+```json
+{
+  "PreToolUse": [
+    {"matcher": "bash", "command": "/usr/local/bin/check-shell", "timeout_s": 5}
+  ]
+}
+```
+
+The host writes one SDK `HookContext` as JSON to stdin using a minimal process
+environment. A successful command may return a single `HookDecision` in JSON,
+for example `{"outcome":"deny","reason":"Approval required"}`. Empty stdout
+continues execution. Exit 2 denies the request even if stdout says otherwise.
+Other errors, missing or invalid entries, malformed output, and timeouts are
+diagnosed and skipped. Use the host permission policy for mandatory controls.
+The gateway also limits each handler to 60 seconds. Calls, cancellations, and
+shutdown use the SDK process-tree lifecycle. Only complete output is parsed.

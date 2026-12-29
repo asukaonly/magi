@@ -1,18 +1,13 @@
-"""Hooks subsystem lifecycle module.
-
-Initializes ``HookRegistry`` + ``HookGateway`` in the bootstrap context so
-other layers can resolve them via ``RuntimeBootstrapContext.hooks.gateway``.
-Loads handlers from ``~/.claude/settings.json`` (Phase 3) when present.
-"""
+"""Assemble the shared hook gateway after configuration and command recovery."""
 
 from __future__ import annotations
 
-from ..bootstrap.context import RuntimeBootstrapContext
-from ..bootstrap.lifecycle import LifecycleModule
+from .context import RuntimeBootstrapContext
+from .lifecycle import LifecycleModule
 from ..core.logger import get_logger
-from .gateway import HookGateway
-from .registry import HookRegistry
-from .user_settings import load_user_hook_handlers
+from ..hooks.gateway import HookGateway
+from ..hooks.registry import HookRegistry
+from ..hooks.user_settings import load_user_hook_handlers
 
 logger = get_logger(__name__)
 
@@ -46,7 +41,7 @@ class HooksModule(LifecycleModule):
         if self._context.runtime_commands.full_clear_recovery_pending:
             logger.warning("User hook loading held for full-clear recovery")
             return
-        await self._load_user_settings_handlers(registry)
+        await load_user_hook_handlers(registry)
         logger.info("Hooks runtime initialized handlers=%d", registry.total())
 
     async def shutdown(self) -> None:
@@ -62,17 +57,3 @@ class HooksModule(LifecycleModule):
             container.hook_gateway.reset_override()
         except Exception:
             pass
-
-    async def _load_user_settings_handlers(self, registry: HookRegistry) -> None:
-        """Load handlers declared in ~/.claude/settings.json (Phase 3).
-
-        Best-effort: a missing file is fine, a malformed file is logged but
-        does not abort startup.
-        """
-        try:
-            await load_user_hook_handlers(registry)
-        except Exception:
-            logger.exception("failed loading user hook handlers from settings.json")
-
-
-__all__ = ["HooksModule"]

@@ -1888,11 +1888,11 @@
     },
     "hooks": {
       "title": "已注册 Hooks",
-      "description": "展示当前生效的 Hook，包括来自 ~/.claude/settings.json 和插件贡献的 Hook。",
+      "description": "来自当前服务的 config/hooks.json 和已启用的插件。",
       "totalCount": "共 {{count}} 个 Hook",
       "handlerCount": "{{count}} 个处理器",
-      "empty": "暂无注册的 Hook。在 ~/.claude/settings.json 配置即可生效。",
-      "loadError": "加载失败：{{error}}",
+      "empty": "暂无已注册的 Hook。修改配置后请重启服务。",
+      "loadError": "无法加载已注册的 Hook。",
       "sourceUnknown": "未知来源",
       "matcherPrefix": "匹配"
     },
