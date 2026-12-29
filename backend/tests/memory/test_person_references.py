@@ -91,7 +91,7 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     )
     await prompt["verify_retrieved_context"]()
 
-    from magi.memory.person_references import ambiguous_person_introductions
+    from magi.memory.person_references import check_person_references
     from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
     use = UseContext.capture(owner_id="me", sender_ref="me", persona_id=None, purpose="lookup",
@@ -100,19 +100,19 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     query = RetrievalQuery(query="Ada's tag", exclude_user_text="What's the tag for Chris?",
                            user_id="me", for_finding_projection=True)
     with bind_use(use):
-        assert await ambiguous_person_introductions(memory, query, "exact_fact") == {"work", "home"}
-        assert not await ambiguous_person_introductions(memory, query, "history")
+        assert (await check_person_references(memory, query, "exact_fact")).ambiguous_introductions == {"work", "home"}
+        assert not (await check_person_references(memory, query, "history")).ambiguous_introductions
         query.time_range = {"start": 150}
-        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
+        assert not (await check_person_references(memory, query, "exact_fact")).ambiguous_introductions
         query.time_range = {}
         query.session_id = "unrelated"
-        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
+        assert not (await check_person_references(memory, query, "exact_fact")).ambiguous_introductions
         query.session_id = None
         query.domain_filters = ["external_activity"]
-        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
+        assert not (await check_person_references(memory, query, "exact_fact")).ambiguous_introductions
         query.domain_filters = []
         query.source_filters = ["mail"]
-        assert not await ambiguous_person_introductions(memory, query, "exact_fact")
+        assert not (await check_person_references(memory, query, "exact_fact")).ambiguous_introductions
         query.source_filters = []
     (shared,) = await matches()
     assert {
@@ -132,11 +132,13 @@ async def test_shared_nickname_keeps_separate_sources_and_obeys_governance(
     with pytest.raises(RuntimeError):
         await prompt["verify_retrieved_context"]()
     with bind_use(use):
-        assert not await ambiguous_person_introductions(memory, query, "current_state")
+        assert not (await check_person_references(memory, query, "current_state")).ambiguous_introductions
     assert [person["canonical_name"] for person in remaining["candidates"]] == ["Rose"]
 
     memory.l2.active_correction_evidence_event_ids.side_effect = OSError("unavailable")
     assert await matches() == []
+    with bind_use(use):
+        assert not (await check_person_references(memory, query, "current_state")).complete
 
 
 @pytest.mark.parametrize(("question", "unresolved"), [

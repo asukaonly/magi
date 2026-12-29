@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import logging
 from typing import Any, TypedDict
 
@@ -66,22 +66,32 @@ def unqualified_homonyms(text: str, groups: list[PersonReference]) -> Iterator[P
                 break
 
 
-async def ambiguous_person_introductions(
+@dataclass(frozen=True, slots=True)
+class PersonCheck:
+    """Only a complete check may establish that no clarification is needed."""
+
+    complete: bool
+    ambiguous_introductions: frozenset[str] = frozenset()
+
+
+async def check_person_references(
     memory: Any, request: RetrievalQuery, mode: str | None,
-) -> set[str]:
+) -> PersonCheck:
     """Find scoped introductions before a verifier can narrow a shared name to one hit."""
     if (not current_use() or not request.user_id or not request.for_finding_projection
             or request.include_conversation or request.read_event_id
             or mode not in {"exact_fact", "current_state"}):
-        return set()
+        return PersonCheck(complete=True)
     text = request.exclude_user_text or request.query
-    references = await resolve_person_references(memory, replace(request, query=text))
-    return {
+    references = await _scoped_references(memory, replace(request, query=text))
+    if references is None:
+        return PersonCheck(complete=False)
+    return PersonCheck(complete=True, ambiguous_introductions=frozenset(
         row["event_id"]
         for group in unqualified_homonyms(text, references)
         for candidate in group["candidates"]
         for row in candidate["evidence"]
-    }
+    ))
 
 
 def _introduction_excerpt(content: str, surface: str, name: str, *, cloud: bool) -> str:
@@ -130,7 +140,9 @@ async def _visible_introductions(
             if result.partial:
                 raise RuntimeError("Person reference archive lookup incomplete")
             rows.extend(item.event for item in result.items if isinstance(item, ArchivedL1Evidence))
-    allowed = await govern_recall_events(memory, rows, request, time_range=request.time_range, historical=False)
+    allowed = await govern_recall_events(
+        memory, rows, request, time_range=request.time_range, historical=False, require_complete=True,
+    )
     return {
         event["event_id"]: str(event.get("content") or "")
         for event in allowed
@@ -140,7 +152,19 @@ async def _visible_introductions(
 
 
 async def resolve_person_references(memory: Any, request: RetrievalQuery) -> list[PersonReference]:
-    """Return all supported referents of a name, or abstain on an incomplete read."""
+    """Fit whole name groups in the prompt. Never display a partial identity set."""
+    remaining = _MAX_PROMPT_CANDIDATES
+    prompt = []
+    for group in await _scoped_references(memory, request) or ():
+        count = len(group["candidates"])
+        if count <= remaining:
+            prompt.append(group)
+            remaining -= count
+    return prompt
+
+
+async def _scoped_references(memory: Any, request: RetrievalQuery) -> list[PersonReference] | None:
+    """Return the governed candidate sets. None means the decision is incomplete."""
     user_id, text = request.user_id, request.query
     if request.source_filters and "chat" not in request.source_filters:
         return []
@@ -153,8 +177,8 @@ async def resolve_person_references(memory: Any, request: RetrievalQuery) -> lis
     try:
         async with memory.memory_operation_guard():
             sources = await catalog.person_reference_sources(text, limit=_MAX_SOURCE_ROWS + 1)
-            if not sources or len(sources) > _MAX_SOURCE_ROWS or memory.memory_clear_in_progress():
-                return []
+            if len(sources) > _MAX_SOURCE_ROWS or memory.memory_clear_in_progress():
+                return None
             folded = text.casefold()
             sources = [
                 row for row in sources if alias_is_mentioned(folded, row["surface"].casefold())
@@ -191,15 +215,12 @@ async def resolve_person_references(memory: Any, request: RetrievalQuery) -> lis
                     canonical_name=name,
                     evidence=[PersonReferenceEvidence(event_id=row["event_id"], content=excerpt)],
                 )
-            if (
-                sum(map(len, groups.values())) > _MAX_PROMPT_CANDIDATES
-                or memory.memory_clear_in_progress()
-            ):
-                return []
+            if memory.memory_clear_in_progress():
+                return None
             return [
                 PersonReference(surface=labels[key], candidates=list(people.values()))
                 for key, people in groups.items()
             ]
     except Exception as exc:
         logger.warning("Person reference lookup unavailable (error_type=%s)", type(exc).__name__)
-        return []
+        return None

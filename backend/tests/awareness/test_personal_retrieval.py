@@ -1195,3 +1195,18 @@ async def test_shared_name_search_keeps_only_introductions_and_no_action_evidenc
     service.governance.all_visible.assert_awaited_once()
     source.query_source.assert_not_awaited()
     service.projection.build_recall_artifacts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unavailable_person_check_never_authorizes_live_fallback_or_a_negative_claim(tmp_path):
+    payload = local_payload([local_event(text="hidden tag")], freshness="current")
+    payload.trace["person_check_incomplete"] = True
+    service, registry, connections = setup_service(tmp_path, payload)
+    source = make_source(registry, connections, query=AsyncMock(side_effect=source_result))
+    result = await service.retrieve(RetrievalQuery(query="Which tag is Chris using now?", user_id="owner"))
+    recall = result["recall"]
+    assert recall["status"] == "incomplete" and not recall["findings"]
+    assert recall["coverage"]["reason"] == "person_check_incomplete"
+    assert recall["answering_hints"]["must_not_claim_absence"]
+    assert "hidden tag" not in str(recall)
+    source.query_source.assert_not_awaited()

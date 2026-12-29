@@ -148,6 +148,15 @@ person by name. Shared nicknames prompt a clarification using distinctions the
 user supplied, such as coworker and neighbor. If the user has already specified a role or name,
 the conversation can continue with that person.
 
+A required identity check considers every visible introduction for each
+referenced name before fitting anything to a prompt. The prompt admits
+whole groups up to eight candidates. An omitted or oversized group can still
+require clarification. More than 400 source rows, an incomplete archive,
+an unavailable correction check, or a failed catalog read returns an
+incomplete decision. Such a decision cannot establish a match, absence or
+permission to continue with an external lookup. Only the intersection with
+the original search may be shown to resolve ambiguity.
+
 ### Profile-worthiness of observed objects
 
 Graph-to-profile derivation reads active L1 source semantics in batches before counting evidence. Navigation/search/feed pages, UI/menu labels, task instructions and explicit `profile_eligible=false` records do not support a profile assertion. A structured entity's semantic role (`topic`, `creator`, `work`, `product`, `organization`, `person`) can identify a meaningful object within a surrounding feed; an explicit non-profile role still wins. Thus “动态(2)” is excluded while “动态规划” and a named work with that title remain valid candidates. Raw facts and behavioral graph edges remain available independently of profile admission.

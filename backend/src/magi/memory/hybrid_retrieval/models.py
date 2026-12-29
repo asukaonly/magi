@@ -93,7 +93,7 @@ class RetrievalPayload:
 class HistoricalRecallPayload:
     """Answer-facing historical recall payload for upper layers."""
 
-    status: Literal["found", "not_found", "ambiguous", "conflicted"]
+    status: Literal["found", "not_found", "ambiguous", "conflicted", "incomplete"]
     query_mode: Optional[str]
     summary: str
     findings: List[Dict[str, Any]] = field(default_factory=list)

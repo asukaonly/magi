@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
-from .evidence.recall import AMBIGUOUS_PERSON_REFERENCE
+from .evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
 from .fact_guidance import review_question
 from .answer_support import FactLimit, fact_limit
 
@@ -51,6 +51,14 @@ def project_historical_recall(
     """
     normalized_payload = _coerce_payload(payload)
     normalized_request = _coerce_request(request)
+    if normalized_payload.trace.get(PERSON_CHECK_INCOMPLETE):
+        return HistoricalRecallPayload(
+            status="incomplete", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            summary="The person check could not be completed. Do not infer an identity or use a record.",
+            insufficient_evidence=True,
+            coverage={"kind": "partial", "reason": PERSON_CHECK_INCOMPLETE, "can_claim_total": False},
+            answering_hints={"must_not_claim_absence": True, "can_claim_total": False},
+        )
     if normalized_payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
         ids = normalized_payload.trace.get("person_introduction_event_ids") or []
         introductions = RetrievalPayload(

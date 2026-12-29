@@ -103,7 +103,7 @@ async def govern_summary_evidence(
 
 async def govern_recall_events(
     memory: Any, events: list[dict[str, Any]], request: RetrievalQuery,
-    *, time_range: dict[str, Any], historical: bool,
+    *, time_range: dict[str, Any], historical: bool, require_complete: bool = False,
 ) -> list[dict[str, Any]]:
     """Expand only visible, same-principal records; never promote corrected facts."""
     scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
@@ -117,6 +117,8 @@ async def govern_recall_events(
     if not selected:
         return []
     decision = await decide_l1_correction_evidence(memory, [str(event["event_id"]) for event in selected])
+    if require_complete and decision.status != "applied":
+        raise RuntimeError("Recall correction check incomplete")
     if decision.drop_all:
         return []
     governed = [

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -37,6 +38,7 @@ from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolExecutionContext
 
+PERSONA_PATH = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"
 USER = "local_user"
 DAY = 86400
 DIET = "记住我不吃香菜"
@@ -104,8 +106,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
             calls.append({"args": parameters, "ok": result.success})
             return result
 
-    preset = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"
-    config = PersonalityConfig.from_dict(json.loads(preset.read_text(encoding="utf-8")))
+    config = PersonalityConfig.from_dict(json.loads(await asyncio.to_thread(PERSONA_PATH.read_text, encoding="utf-8")))
     persona = _PromptPersonaMemory(persona_id="xiaoman", persona_name=config.name, config=config)
     registry = ToolRegistry()
     registry.register(ObservedMemoryQuery)
@@ -402,4 +403,61 @@ async def test_everyday_chat_memory(tmp_path):
     finally:
         if adapter:
             await adapter._client.close()
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_shared_name_checks_ignore_prompt_capacity_and_stop_on_incomplete_scans(tmp_path, monkeypatch):
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
+    from magi.memory.person_references import check_person_references, resolve_person_references
+    from magi.memory.unified_store import MemoryStoreTuning
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    shared_db = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(shared_db)
+    memory = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), memory_db_path=shared_db,
+        l1_db_path=str(tmp_path / "l1.db"), enable_l3=False, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, async_embeddings=False),
+    )
+    await memory.initialize(start_workers=False)
+    try:
+        catalog = memory.l2_entity_catalog
+
+        async def introduce(i, name, alias):
+            receipt = await project(
+                memory, f"p{i}", f"我同事{name}，平时我叫他{alias}。{alias}的报价是{100+i}元。",
+                1796817600 + i * 60,
+            )
+            ids = [receipt["event_id"]]
+            person = await catalog.upsert_entity(
+                entity_id=f"person:p{i}", canonical_name=name, entity_type="person", source_event_ids=ids,
+            )
+            await catalog.add_alias(entity_id=person, alias_text=alias, source_event_ids=ids)
+
+        service = HybridRetrievalService(memory)
+        use = UseContext.capture(
+            owner_id=USER, sender_ref=USER, persona_id=None, purpose="lookup", visibility_scope=OWNER_PRIVATE,
+        )
+        await introduce(70, "王舟", "小王")
+        for i, name in enumerate(("林清", "林川", "林南", "林江", "林天", "林东", "林风", "林城", "林书"), 1):
+            await introduce(i, name, "老林")
+            if i not in {1, 2, 8, 9}:
+                continue
+            with bind_use(use):
+                for question in ("我上次说的老林的报价是多少？", "我上次说老林和小王的报价分别是多少？"):
+                    req = RetrievalQuery(query=question, user_id=USER, for_finding_projection=True, query_mode="exact_fact")
+                    prompt = await resolve_person_references(memory, req)
+                    assert sum(len(g["candidates"]) for g in prompt) <= 8
+                    assert all(len(g["candidates"]) == i for g in prompt if g["surface"] == "老林")
+                    check = await check_person_references(memory, req, "exact_fact")
+                    assert check.complete and len(check.ambiguous_introductions) == (i if i > 1 else 0)
+                    payload = await service.query(req)
+                    assert bool(payload.trace.get("ambiguous_person_reference")) is (i > 1)
+
+        monkeypatch.setattr("magi.memory.person_references._MAX_SOURCE_ROWS", 3)
+        with bind_use(use):
+            result = await service.query(req)
+            assert result.trace["person_check_incomplete"] and not result.l1_events
+    finally:
         await memory.shutdown()

@@ -14,7 +14,7 @@ from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
-from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
+from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
 from ...memory.fact_guidance import assess_fact_page, review_question
 from ...memory.answer_support import FactLimit, fact_limit
 from ...memory.source_read_governance import EvidenceRead
@@ -266,6 +266,9 @@ class PersonalRetrievalService:
                 payload.structured_results = structured
         if not payload.structured_results:
             dependencies.clear()
+        if payload.trace.get(PERSON_CHECK_INCOMPLETE):
+            incomplete = project_historical_recall(payload=payload, request=local_request, canonical_names={})
+            return {"recall": asdict(incomplete), "debug": {"retrieval_trace": payload.trace}}
         ambiguous_person = bool(payload.trace.get(AMBIGUOUS_PERSON_REFERENCE))
         names = {} if native_only or records or ambiguous_person else await self._canonical_names(payload)
         recall = asdict(project_historical_recall(

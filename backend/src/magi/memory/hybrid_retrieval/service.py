@@ -553,13 +553,16 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
-        from ..evidence.recall import AMBIGUOUS_PERSON_REFERENCE
-        from ..person_references import ambiguous_person_introductions
+        from ..evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
+        from ..person_references import check_person_references
         from .statement_governance import govern_reported_claims
 
         mode = payload.trace.get("query_mode") or request.query_mode
         if recall_shape.operation in {"search", "latest_observation"}:
-            introductions = await ambiguous_person_introductions(self._memory, request, mode)
+            identities = await check_person_references(self._memory, request, mode)
+            if not identities.complete:
+                return RetrievalPayload(trace={"query_mode": mode, PERSON_CHECK_INCOMPLETE: True})
+            introductions = identities.ambiguous_introductions
             if introductions:
                 # Keep the search intersection, never widen it to the full catalog or linked context.
                 page = RetrievalPayload(

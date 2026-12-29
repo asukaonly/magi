@@ -65,7 +65,7 @@ def _lookup_problem(result: ToolCallResult) -> str | None:
         return "unavailable"
     if result.error_code in _TRANSIENT or result.error_code == "EXECUTION_ERROR":
         return "failed"
-    if recall.get("status") in {"failed", "error", "invalidated"}:
+    if recall.get("status") in {"failed", "error", "invalidated", "incomplete"}:
         return "failed"
     if recall.get("fact_limit") == FactLimit.CONFLICT:
         return "ambiguous"
