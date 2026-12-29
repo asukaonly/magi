@@ -32,7 +32,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   const [chat,setChat] = useState(importsOnly);
   const [reading,setReading] = useState<Reading>();
   const [accounts,setAccounts] = useState<PhotoAccount[]>([]);
-  const [busy,setBusy] = useState(false);
+  const [pending, setPending] = useState<'read' | 'model'>();
   const [omitting,setOmitting] = useState(false);
   const [problem,setProblem] = useState<'local'|'model'>();
   const request = useRef<AbortController>();
@@ -58,7 +58,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
+    setPending(action.intent === 'read' ? 'read' : 'model');
     setReading(undefined);
     setProblem(undefined);
     try {
@@ -71,7 +71,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     } catch {
       if (current() && !controller.signal.aborted) setProblem(action.intent === 'read' ? 'local' : 'model');
     } finally {
-      if (current()) setBusy(false);
+      if (current()) setPending(undefined);
     }
   }, [begin, start, end, trials, deviceScope]);
 
@@ -127,7 +127,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     }
   };
   return {
-    arranging, arrange: () => setArranging(true), busy, omitting, problem, photos, accounts,
+    arranging, arrange: () => setArranging(true), pending, omitting, problem, photos, accounts,
     reading:reading?.key === deviceScope ? reading : undefined, initial, confirm, local,
     less:asEventHandler((id:string) => feedback(id)),
   };

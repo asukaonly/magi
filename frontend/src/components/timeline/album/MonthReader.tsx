@@ -25,8 +25,9 @@ export function MonthReader(props: Props) {
   const importsOnly = !!props.importJobId;
   const {t} = useTranslation('app');
   const {
-    arranging, arrange, busy, problem, initial, accounts, photos, confirm, local, reading, omitting, less,
+    arranging, arrange, pending, problem, initial, accounts, photos, confirm, local, reading, omitting, less,
   } = useMonthlyReading(props);
+  const busy = !!pending;
   const view = reading?.view;
   const items = view?.items ?? [];
   const comparing = reading?.kind === 'compare';
@@ -56,7 +57,12 @@ export function MonthReader(props: Props) {
       <button type="button" onClick={props.onAll} className="text-primary hover:underline">{t('timeline.album.allMonth')}</button>
     </p>}
     {arranging ? <AlbumOptions {...props} initial={initial} accounts={accounts} photos={photos} onCancel={local} onConfirm={confirm}/> :
-      busy ? <p role="status" className="py-6 text-sm text-muted-foreground">{t('timeline.loading')}</p> :
+      busy ? <div className="flex flex-wrap items-center gap-3 py-6 text-sm text-muted-foreground">
+        <p role="status">{t(pending === 'model' ? 'timeline.album.selecting' : 'timeline.loading')}</p>
+        {pending === 'model' && <Button type="button" variant="outline" size="sm" onClick={local}>
+          {t('timeline.album.stop')}
+        </Button>}
+      </div> :
       problem ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6 text-sm">
         {t(problem === 'model' ? 'timeline.album.modelFailed' : 'timeline.period.loadError')}
         <Button size="sm" variant="outline" onClick={local}>{t(problem === 'model' ? 'timeline.album.local' : 'timeline.review.retry')}</Button>

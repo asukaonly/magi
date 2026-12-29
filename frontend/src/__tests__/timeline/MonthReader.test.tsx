@@ -99,6 +99,23 @@ it('never invokes a model from a preview or cancel, and changing scope discards 
   expect(transport.post.mock.calls.every(([,b]) => !b.token)).toBe(true);
 });
 
+it('stops waiting for selection and ignores even a successful late response', async () => {
+  setup();
+  await choose();
+  let finish!: (data: AlbumView) => void;
+  transport.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await userEvent.click(button('Send once and select'));
+  const signal = transport.post.mock.calls.at(-1)![2].signal;
+  expect(screen.getByText(/Sent data cannot be recalled/)).toBeVisible();
+  await userEvent.click(button('Stop waiting and use rules'));
+  expect(signal.aborted).toBe(true);
+  expect(transport.post.mock.calls.at(-1)![1]).toEqual({...scope, include_chat:true, intent:'read'});
+  expect(await screen.findByText(note.text)).toBeVisible();
+  await act(async () => finish({...result, items:[words]}));
+  expect(screen.queryByText(words.text)).toBeNull();
+  expect(transport.post.mock.calls.filter(([,b]) => b.token)).toHaveLength(1);
+});
+
 it('dispatches exactly once after confirmation and clears a late result on invalidation', async()=>{
   setup();
   await choose();
@@ -184,7 +201,7 @@ it('distinguishes model failure, an empty model choice and a local reading', asy
   expect(await screen.findByRole('alert')).toHaveTextContent(/No model result/);
   expect(screen.queryByText(note.text)).toBeNull();
   expect(button('Week 3')).toBeVisible();
-  await userEvent.click(button('Read locally'));
+  await userEvent.click(button('Show rule selection'));
   await choose();
   transport.post.mockResolvedValueOnce({...result,items:[]});
   await userEvent.click(button('Send once and select'));
@@ -218,7 +235,7 @@ it('uses a confirmed photo connection for this device and ignores account change
   expect(tickets()).toHaveLength(0);
   await userEvent.click(button('Arrange this month'));
   await userEvent.click(await screen.findByRole('switch'));
-  await userEvent.click(button('Arrange locally'));
+  await userEvent.click(button('Use rules'));
   await screen.findByText('Spring');
   await waitFor(()=>expect(tickets()).toHaveLength(1));
   transport.status.mockResolvedValue({sources:[]});

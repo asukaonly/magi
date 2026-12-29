@@ -136,7 +136,7 @@ Expected product behavior:
 
 ## One-month album selection
 
-Opening a month reads governed originals locally. The album can show up to
+Opening a month uses rules on the connected service. The album can show up to
 four excerpts. The calendar remains available with zero matches or a
 partial sample. Additional conversation excerpts require a choice for this
 month. Only the owner's verified words qualify. Reading photos and running
@@ -151,7 +151,10 @@ and temporary references. The recipient may be remote. Already dispatched
 material cannot be recalled. A changed input invalidates the whole result,
 including selections that did not feature that input. No generated caption
 or selection is written into memory. Failure leaves the local reading
-available. In the optional comparison the rule and model selectors see
+available. During a model request, stop waiting to cancel the request and
+read the same scope using rules. A late selection cannot replace that
+reading. The local label refers to a loopback or private endpoint
+as seen by the connected service. It may run on another device. In the optional comparison the rule and model selectors see
 exactly the same eligible candidates.
 
 The day page opens as before. From today, **Revisit last month** jumps
