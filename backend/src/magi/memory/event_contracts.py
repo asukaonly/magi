@@ -11,8 +11,6 @@ from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from .reply_feedback import chat_feedback_metadata
 
 from magi_plugin_sdk.storage_models.events import (
-    _EnumT as _EnumT,
-    _LabeledIntEnum as _LabeledIntEnum,
     IngestTarget,
     MemoryDomain,
     TomDepth,

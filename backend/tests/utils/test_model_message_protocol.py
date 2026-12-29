@@ -1,6 +1,6 @@
 """Tests for provider-neutral tool-call transcript validation."""
 
-from magi.utils.model_message_protocol import (
+from magi_plugin_sdk.storage_models.model_message_protocol import (
     protocol_complete_message_indexes,
     repair_model_message_protocol,
 )

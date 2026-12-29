@@ -2075,7 +2075,9 @@ Neither the agent nor memory core imports the Gmail implementation.
 
 Chat storage providers share relational workflows through the separate
 `magi-chat-storage` distribution. The SDK owns repository contracts and portable
-values in `storage_ports` and `storage_models`. The backend type gate
+values in `storage_ports` and `storage_models`. Host modules reference
+public codec and model names only. Private codec helpers stay inside
+the SDK. The backend type gate
 checks the entire shared chat storage package against those contracts,
 including the synchronous and asynchronous read adapters. Database drivers remain
 provider-owned. The composition root supplies host effects for attachment

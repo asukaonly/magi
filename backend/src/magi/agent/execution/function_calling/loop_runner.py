@@ -26,7 +26,7 @@ from magi.utils.model_context_messages import (
     build_runtime_message,
     strip_runtime_message_provenance,
 )
-from magi.utils.model_message_protocol import repair_model_message_protocol
+from magi_plugin_sdk.storage_models.model_message_protocol import repair_model_message_protocol
 
 from ..contracts import (
     CompletionDecision,

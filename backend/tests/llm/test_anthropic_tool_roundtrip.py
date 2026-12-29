@@ -21,7 +21,7 @@ from magi.tools.builtin.current_time_tool import CurrentTimeTool
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
 from magi.utils.model_context_messages import build_working_context_message
-from magi.utils.model_message_protocol import repair_model_message_protocol
+from magi_plugin_sdk.storage_models.model_message_protocol import repair_model_message_protocol
 
 
 MODEL = "claude-sonnet-4-5"

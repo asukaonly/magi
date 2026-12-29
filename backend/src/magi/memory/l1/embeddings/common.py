@@ -27,8 +27,6 @@ from magi_plugin_sdk.storage_models.embedding_status import (
     EMBEDDING_STATUS_SKIPPED as EMBEDDING_STATUS_SKIPPED,
     EMBEDDING_STATUS_DISABLED as EMBEDDING_STATUS_DISABLED,
     EmbeddingStatus as EmbeddingStatus,
-    _EMBEDDING_STATUS_LABELS as _EMBEDDING_STATUS_LABELS,
-    _EMBEDDING_STATUS_BY_LABEL as _EMBEDDING_STATUS_BY_LABEL,
     embedding_status_code as embedding_status_code,
     embedding_status_label as embedding_status_label,
 )

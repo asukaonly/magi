@@ -5,7 +5,6 @@ from __future__ import annotations
 from magi_plugin_sdk.storage_models.event_text import (
     build_l1_embedding_text,
     build_l1_retrieval_terms_text,
-    _get_l1_projection as _get_l1_projection,
 )
 
 from typing import Any

@@ -10,7 +10,6 @@ from magi_plugin_sdk.storage_models.chat_reads import (
     SessionWorkspaceUpdateResult as SessionWorkspaceUpdateResult,
     ChatMessageSourceIdentity as ChatMessageSourceIdentity,
     ChatDisplayMessage as ChatDisplayMessage,
-    _format_prompt_attachment_references as _format_prompt_attachment_references,
     InvalidPageCursor as InvalidPageCursor,
     StalePageCursor as StalePageCursor,
 )

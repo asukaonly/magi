@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from magi_plugin_sdk.storage_models.evidence import (
-    _LabeledIntEnum as _LabeledIntEnum,
     EvidenceStatus as EvidenceStatus,
     EvidenceClass as EvidenceClass,
     L1RetrievalScope as L1RetrievalScope,
