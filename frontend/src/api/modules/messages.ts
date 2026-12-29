@@ -431,9 +431,11 @@ export const messagesApi = {
   getTrace: async (
     userId: string = DEFAULT_USER_ID,
     sessionId: string,
-    turnId: string
+    turnId: string,
+    signal?: AbortSignal,
   ): Promise<TraceResponse> => {
     const response = await api.get<unknown>('/messages/trace', {
+      signal,
       params: { user_id: userId, session_id: sessionId, turn_id: turnId },
     });
     return parseTraceResponse(unwrapGatewayPayload(response), userId, sessionId, turnId);

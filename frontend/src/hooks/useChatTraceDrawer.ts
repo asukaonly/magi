@@ -1,98 +1,114 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { messagesApi } from '@/api';
 import { DEFAULT_USER_ID } from '@/constants';
-import { normalizeTraceSnapshot } from '@/domain/chat/state';
-import { useChatTraceStore } from '@/stores';
+import { normalizeTraceSnapshot, type NormalizedExecutionTraceSnapshot } from '@/domain/chat/state';
+import { useChatTraceStore, type TraceSelection } from '@/stores/chat-trace';
 import { createDesktopEventClient } from '@/realtime/desktop-client';
-
-const USER_ID = DEFAULT_USER_ID;
+import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { isRecord } from '@/utils/value-guards';
 
 type UseChatTraceDrawerOptions = {
   currentSessionId: string | null;
 };
 
+type TraceRead = {
+  owner: TraceSelection;
+  snapshot: NormalizedExecutionTraceSnapshot | null;
+  failed: boolean;
+};
+
 export function useChatTraceDrawer({ currentSessionId }: UseChatTraceDrawerOptions) {
-  const { t } = useTranslation('app');
   const summaries = useChatTraceStore((state) => state.summaries);
-  const snapshots = useChatTraceStore((state) => state.snapshots);
-  const drawerOpen = useChatTraceStore((state) => state.drawerOpen);
-  const activeTurnId = useChatTraceStore((state) => state.activeTurnId);
-  const setSnapshot = useChatTraceStore((state) => state.setSnapshot);
+  const selection = useChatTraceStore((state) => state.selection);
   const openDrawer = useChatTraceStore((state) => state.openDrawer);
   const closeDrawer = useChatTraceStore((state) => state.closeDrawer);
   const resetTraceDrawer = useChatTraceStore((state) => state.reset);
-  const [loadingTrace, setLoadingTrace] = useState(false);
-
-  const loadTrace = useCallback(async (turnId: string) => {
-    if (!currentSessionId || !turnId) return;
-    setLoadingTrace(true);
-    try {
-      const result = await messagesApi.getTrace(USER_ID, currentSessionId, turnId);
-      const snapshot = normalizeTraceSnapshot(result.trace || undefined);
-      if (snapshot) {
-        setSnapshot(result.trace!);
-      } else {
-        console.warn('[chat.trace] Trace response did not contain a valid snapshot', {
-          sessionId: currentSessionId,
-          turnId,
-          responseSuccess: result.success,
-          responseTurnId: result.turn_id,
-        });
-      }
-    } catch (error) {
-      console.error('[chat.trace] Failed to load trace snapshot', {
-        sessionId: currentSessionId,
-        turnId,
-        error,
-      });
-      toast.error(t('chat.trace.loadFailed'));
-    } finally {
-      setLoadingTrace(false);
-    }
-  }, [currentSessionId, setSnapshot, t]);
-
-  const refreshVisibleTrace = useCallback((turnId: string) => {
-    const normalizedTurnId = String(turnId || '').trim();
-    if (!normalizedTurnId) return;
-    if (drawerOpen && activeTurnId === normalizedTurnId) {
-      void loadTrace(normalizedTurnId);
-    }
-  }, [activeTurnId, drawerOpen, loadTrace]);
+  const ownAction = useRequestOwner(currentSessionId ?? '');
+  const [read, setRead] = useState<TraceRead | null>(null);
+  const refresh = useRef<(target: TraceSelection) => void>();
+  const owner = selection?.sessionId === currentSessionId ? selection : null;
 
   useEffect(() => {
-    if (!drawerOpen || !activeTurnId || !currentSessionId) return;
+    if (!owner) {
+      if (selection) closeDrawer(selection);
+      return;
+    }
+    const { sessionId, turnId } = owner;
+    const controller = new AbortController();
+    const active = () => !controller.signal.aborted && useChatTraceStore.getState().selection === owner;
+    let pending = false;
+    let dirty = false;
+
+    const reload = async () => {
+      if (!active()) return;
+      if (pending) {
+        dirty = true;
+        return;
+      }
+      pending = true;
+      do {
+        dirty = false;
+        try {
+          const result = await messagesApi.getTrace(DEFAULT_USER_ID, sessionId, turnId, controller.signal);
+          if (!active()) return;
+          const snapshot = normalizeTraceSnapshot(result.trace);
+          setRead({ owner, snapshot, failed: false });
+        } catch {
+          if (active()) setRead({ owner, snapshot: null, failed: true });
+        }
+      } while (dirty && active());
+      pending = false;
+    };
+    refresh.current = (target) => {
+      if (target.sessionId === sessionId && target.turnId === turnId) void reload();
+    };
     const stream = createDesktopEventClient('diagnostics');
-    const unsubscribe = stream.subscribe((message) => {
-      const data = message.data;
-      if (message.event === 'resync_required' || (message.event === 'execution_trace_update'
-        && data && typeof data === 'object' && 'session_id' in data && data.session_id === currentSessionId
-        && 'turn_id' in data && data.turn_id === activeTurnId)) {
-        void loadTrace(activeTurnId);
+    const unsubscribe = stream.subscribe(({ event, data }) => {
+      if (event === 'resync_required' || (event === 'execution_trace_update' && isRecord(data)
+        && data.user_id === DEFAULT_USER_ID && data.session_id === sessionId && data.turn_id === turnId)) {
+        void reload();
+      }
+    });
+    let hasConnected = false;
+    const unsubscribeStatus = stream.subscribeStatus((status) => {
+      if (!active()) return;
+      if (status.accessDenied) closeDrawer(owner);
+      if (status.connected) {
+        if (hasConnected) void reload();
+        hasConnected = true;
       }
     });
     void stream.connect().catch(() => undefined);
-    return () => { unsubscribe(); stream.disconnect(); };
-  }, [activeTurnId, currentSessionId, drawerOpen, loadTrace]);
+    void reload();
+    return () => {
+      controller.abort();
+      unsubscribe();
+      unsubscribeStatus();
+      stream.disconnect();
+      refresh.current = undefined;
+      setRead(null);
+      closeDrawer(owner);
+    };
+  }, [owner, selection, closeDrawer]);
 
   const openTraceDrawer = useCallback((turnId: string) => {
-    const normalizedTurnId = String(turnId || '').trim();
-    if (!normalizedTurnId) return;
-    window.setTimeout(() => {
-      openDrawer(normalizedTurnId);
-      void loadTrace(normalizedTurnId);
-    }, 0);
-  }, [loadTrace, openDrawer]);
+    if (!currentSessionId || !turnId.trim() || !ownAction('drawer')()) return;
+    openDrawer({ sessionId: currentSessionId, turnId: turnId.trim() });
+  }, [currentSessionId, openDrawer, ownAction]);
+  const closeTraceDrawer = useCallback(() => {
+    if (ownAction('drawer')()) closeDrawer(owner ?? undefined);
+  }, [closeDrawer, owner, ownAction]);
+  const refreshVisibleTrace = useCallback((target: TraceSelection) => refresh.current?.(target), []);
 
+  const current = read?.owner === owner ? read : null;
   return {
-    loadingTrace,
+    loadingTrace: !!owner && !current,
+    traceFailed: current?.failed ?? false,
+    traceSnapshot: current?.snapshot ?? null,
     summaries,
-    snapshots,
-    drawerOpen,
-    activeTurnId,
+    drawerOpen: !!owner,
     openTraceDrawer,
-    closeTraceDrawer: closeDrawer,
+    closeTraceDrawer,
     refreshVisibleTrace,
     resetTraceDrawer,
   };

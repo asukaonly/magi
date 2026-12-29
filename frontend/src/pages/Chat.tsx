@@ -137,9 +137,9 @@ export const ChatPage: React.FC = () => {
   const {
     loadingTrace,
     summaries,
-    snapshots,
+    traceSnapshot,
+    traceFailed,
     drawerOpen,
-    activeTurnId,
     openTraceDrawer,
     closeTraceDrawer,
     refreshVisibleTrace,
@@ -717,13 +717,13 @@ export const ChatPage: React.FC = () => {
       />
 
       <ChatPageOverlays
-        activeTurnId={activeTurnId}
         drawerOpen={drawerOpen}
         historyImagePreview={historyImagePreview}
         loadingTrace={loadingTrace}
         onCloseHistoryImagePreview={() => setHistoryImagePreview(null)}
         onCloseTraceDrawer={closeTraceDrawer}
-        traceSnapshots={snapshots}
+        traceSnapshot={traceSnapshot}
+        traceFailed={traceFailed}
       />
     </div>
     </TTSChatProvider>

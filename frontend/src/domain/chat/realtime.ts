@@ -21,7 +21,7 @@ type PendingTurnState = {
 };
 
 export type ChatRealtimeEffectPlan = {
-  refreshTraceTurnId?: string;
+  refreshTrace?: PendingResponseTurnIdentity;
   turnExecutionControlPayload?: ExecutionControlPayload;
   syncSession: boolean;
   clearPendingResponseTurn?: PendingResponseTurnIdentity;
@@ -202,13 +202,6 @@ export const projectChatRealtimeEffectPlan = (
   const payload = envelope.data;
   if (!isRecord(payload)) return EMPTY_PLAN;
 
-  if (eventName === 'execution_trace_update' && payload) {
-    return {
-      ...EMPTY_PLAN,
-      refreshTraceTurnId: readText(payload.turn_id),
-    };
-  }
-
   if (eventName === 'turn_execution_control' && payload) {
     const parsed = executionControlSchema.safeParse(payload);
     if (!parsed.success) return EMPTY_PLAN;
@@ -247,7 +240,7 @@ export const projectChatRealtimeEffectPlan = (
   const messageKind = readText(payload.message_kind);
   const matchesPending = matchesPendingTurn(payload, pendingTurnState);
   return {
-    refreshTraceTurnId: readText(payload.turn_id),
+    refreshTrace: readPayloadTurnIdentity(payload) ?? undefined,
     syncSession: messageKind !== 'assistant_rhythm_segment',
     clearPendingResponseTurn: (
       matchesPending

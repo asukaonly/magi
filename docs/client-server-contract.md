@@ -187,6 +187,13 @@ subscribes to diagnostics while its trace drawer is open; the normal chat uses
 only product events. Background/delegation updates invalidate their product
 snapshots instead of exposing their execution transport as the core protocol.
 
+The drawer owns one read for the selected session and turn. A matching
+diagnostic update or final response, a sequence gap, or a reconnect can wake
+the reader. Overlapping wakeups queue one refresh. Closing the view, changing
+sessions, clearing the session or losing diagnostic access cancels the read
+and discards the detail and any model inputs. A failed or missing response
+clears the displayed data. There is no turn-keyed cache of trace snapshots.
+
 `chat_memory_projected` contains only `user_id`, `session_id` and `message_id`
 of a user message whose projection has committed. A client waiting for that
 exact message re-reads its authorized receipt immediately. Completion can yield

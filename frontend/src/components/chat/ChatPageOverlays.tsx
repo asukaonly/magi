@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { normalizeTraceSnapshot } from '@/domain/chat/state';
+import type { NormalizedExecutionTraceSnapshot } from '@/domain/chat/state';
 import { HistoryImagePreviewDialog } from './HistoryImagePreviewDialog';
 import ToolchainDrawer from './ToolchainDrawer';
 
@@ -9,23 +9,23 @@ type HistoryImagePreview = {
 };
 
 type ChatPageOverlaysProps = {
-  activeTurnId: string | null;
   drawerOpen: boolean;
   historyImagePreview: HistoryImagePreview | null;
   loadingTrace: boolean;
   onCloseHistoryImagePreview: () => void;
   onCloseTraceDrawer: () => void;
-  traceSnapshots: Record<string, Parameters<typeof normalizeTraceSnapshot>[0]>;
+  traceSnapshot: NormalizedExecutionTraceSnapshot | null;
+  traceFailed: boolean;
 };
 
 export const ChatPageOverlays = ({
-  activeTurnId,
   drawerOpen,
   historyImagePreview,
   loadingTrace,
   onCloseHistoryImagePreview,
   onCloseTraceDrawer,
-  traceSnapshots,
+  traceSnapshot,
+  traceFailed,
 }: ChatPageOverlaysProps) => {
   const { t } = useTranslation('app');
 
@@ -35,7 +35,8 @@ export const ChatPageOverlays = ({
         open={drawerOpen}
         onOpenChange={(open) => !open && onCloseTraceDrawer()}
         loading={loadingTrace}
-        snapshot={normalizeTraceSnapshot(traceSnapshots[activeTurnId || ''] || null)}
+        failed={traceFailed}
+        snapshot={traceSnapshot}
         title={t('chat.trace.title')}
         subtitle={t('chat.trace.subtitle')}
       />

@@ -39,6 +39,7 @@ interface ToolchainDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   loading: boolean;
+  failed?: boolean;
   snapshot: NormalizedExecutionTraceSnapshot | null;
   title: string;
   subtitle: string;
@@ -472,6 +473,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
   open,
   onOpenChange,
   loading,
+  failed,
   snapshot,
   title,
   subtitle,
@@ -519,7 +521,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
           )}
           {!loading && !snapshot && (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              {t('chat.trace.empty')}
+              {t(failed ? 'chat.trace.loadFailed' : 'chat.trace.empty')}
             </div>
           )}
           {!loading && snapshot && (

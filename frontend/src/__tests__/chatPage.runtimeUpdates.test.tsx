@@ -111,30 +111,23 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     await user.click(within(scopedRow).getByRole('button', { name: 'chat.trace.view' }));
 
     await waitFor(() => {
-      expect(messagesApi.getTrace).toHaveBeenCalledWith('local_user', 'session-1', 'turn-trace-open');
+      expect(messagesApi.getTrace).toHaveBeenCalledWith('local_user', 'session-1', 'turn-trace-open', expect.any(AbortSignal));
     });
     await waitFor(() => {
-      expect(useChatTraceStore.getState().activeTurnId).toBe('turn-trace-open');
-      expect(useChatTraceStore.getState().drawerOpen).toBe(true);
+      expect(useChatTraceStore.getState().selection).toEqual({ sessionId: 'session-1', turnId: 'turn-trace-open' });
     });
 
     act(() => {
       realtimeListener?.({
-        event: 'execution_trace_update',
+        event: 'agent_response',
         data: {
           session_id: 'session-1',
+          message_id: 'msg-final-trace-open',
+          message_kind: 'assistant_final',
+          content: 'Final trace target',
+          timestamp: Date.now(),
           turn_id: 'turn-trace-open',
-          trace_summary: {
-            turn_id: 'turn-trace-open',
-            mode: 'orchestration',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.5,
-            trace_available: true,
-          },
+          trace_available: true,
         },
       });
     });
