@@ -163,8 +163,8 @@ class ChatExecutionCoordinator:
 
     async def _record_consumed(self, context: ChatRuntimeContext) -> None:
         session_id = context.session_id
-        session_run_id = context.session_run_id
-        if self._conversation_log is not None and session_id and session_run_id:
+        run = context.active_run
+        if self._conversation_log is not None and session_id and run is not None and run.run_id:
             try:
                 message_ids = await self._conversation_log.list_visible_message_ids(
                     session_id=session_id,
@@ -179,8 +179,8 @@ class ChatExecutionCoordinator:
                 try:
                     await self._conversation_log.record_consumed(
                         session_id=session_id,
-                        run_id=session_run_id,
-                        revision=context.session_run_revision,
+                        run_id=run.run_id,
+                        revision=run.revision,
                         message_ids=message_ids,
                     )
                 except Exception:

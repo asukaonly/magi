@@ -961,7 +961,11 @@ next boundary injects each correction once. A late input during no-tools
 finalization stays with the session handoff. Explicit user constraints and the
 memory-lookup grant travel in private checkpoints. One immutable
 `RunInstructions` snapshot contains the initial text, base revision and each
-individual owner follow-up. Its count drives compaction and its revision
+individual owner follow-up. The active run snapshot supplies the execution
+identity for budgeting, context consumption, planning and dispatch. Handoff
+requires its revision to match the checkpoint base revision. Resume restores
+that base as the execution revision, even after supplements. The instruction
+count drives compaction and its current revision
 travels with the provider decision, action requirements and tool evidence.
 Model-facing text may join entries for display. Neither a line break nor a
 change of execution revision can create an additional owner input. Runtime

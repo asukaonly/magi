@@ -81,8 +81,7 @@ def build_spec_from_request(
     active_run = context.active_run
     if (
         active_run is None or active_run.session_id != context.session_id
-        or active_run.run_id != checkpoint.run_id or active_run.run_id != context.session_run_id
-        or active_run.revision != context.session_run_revision
+        or active_run.run_id != checkpoint.run_id or active_run.revision != checkpoint.instructions.base_revision
         or not turn_id or active_run.root_turn_id != turn_id
     ):
         raise PermissionError("Chat handoff does not match the admitted root run")

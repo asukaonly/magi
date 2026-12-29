@@ -41,7 +41,7 @@ async def test_foreground_stop_cannot_switch_owners_at_cancellation(
     await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     source, _ = _plain_non_streamed_context_and_result()
     context = await agent.build_context(await agent.merge_facts([source.latest_fact]))
-    run_id = context.session_run_id
+    run_id = context.active_run.run_id
     assert run_id
     for store in plans, unrelated_plans:
         await store.mutate_run_plan(
@@ -58,6 +58,6 @@ async def test_foreground_stop_cannot_switch_owners_at_cancellation(
         assert plans.current_run_plan("session-1", run_id=run_id).status is PlanStatus.CANCELLED
         assert unrelated_plans.current_run_plan("session-1", run_id=run_id).status is PlanStatus.ACTIVE
     else:
-        key = ChildOwner("local_user", "session-1", run_id, context.session_run_revision)
+        key = ChildOwner("local_user", "session-1", run_id, context.active_run.revision)
         assert key in children.coordinator._cancelled_run_keys
         assert key not in unrelated_children.coordinator._cancelled_run_keys

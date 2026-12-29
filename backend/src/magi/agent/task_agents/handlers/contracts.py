@@ -72,8 +72,6 @@ class ChatRuntimeContext(BaseRuntimeContext):
     recent_tool_errors: list[dict[str, Any]] = field(default_factory=list)
     recent_tool_state: list[dict[str, Any]] = field(default_factory=list)
     active_run: AgentRun | None = None
-    session_run_id: str | None = None
-    session_run_revision: int = 0
     reply_context: "ChatReplyContext | None" = None
     recall_feedback: "RecallFeedbackContext | None" = None
     owner_recall_delivery_plan: DeliveryPlan | None = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.tools.registry_execution import ToolDispatch
 import asyncio
 import json
@@ -127,7 +128,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         user_id=USER,
         runtime_key=f"chat:{USER}",
         session_id=session,
-        session_run_id=f"run-{session}",
+        active_run=AgentRun(session, f"run-{session}"),
         history_key=f"{USER}::{session}",
         conversation_history=[],
         history=[],

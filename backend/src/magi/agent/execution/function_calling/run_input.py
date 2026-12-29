@@ -86,6 +86,7 @@ class AgentRunRequest:
         self.allow_memory_lookup = self.allow_memory_lookup and self.checkpoint.allow_memory_lookup
         require_stable_system_prompt(self.checkpoint.effective_system_prompt)
         self.run_id = self.checkpoint.run_id
+        self.run_revision = self.checkpoint.instructions.base_revision
         self.reasoning_policy = self.checkpoint.reasoning_policy
         self.reasoning_state = self.checkpoint.reasoning_state
         plan = self.run_plan_reader.current()

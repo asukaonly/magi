@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from magi_plugin_sdk.run_trigger import RunTrigger
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi.config.models import BackgroundTasksSettings
 from _shared.chat_stores import build_chat_reader
 
@@ -228,8 +229,8 @@ async def test_channel_startup_wires_sse_delivery_and_persistent_receipts(
         assert isinstance(registry.get("chat_sse"), ChatSseChannel)
         assert registry.get("fake_plugin") is (plugin_channel if with_plugin else None)
         result = await module._chat_delivery_dispatcher.deliver_final_response(
-            session_id="s1", user_id="u1", session_run_id="run-1", session_run_revision=2,
-            content=DeliveryContent(text="startup delivery"),
+            claim=ChatRunClaim(ChatInputOwner("s1", "u1", ChatInputAttempt("t", 0, 4)), "run-1", 2),
+            content=DeliveryContent(text="startup delivery", turn_id="t"),
         )
         assert result.failures == ()
         assert len(result.receipts) == 1

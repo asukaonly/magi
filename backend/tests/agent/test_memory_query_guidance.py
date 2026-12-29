@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 import pytest
 
 
@@ -167,7 +168,7 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
     handler._deps.model_context_port_factory = None
     handler._deps.run_plan_store = None
     context = _build_context("查我的记忆，我上次在哪？" if feedback else "请不要查我的记录。")
-    context.session_run_id = "run-1"
+    context.active_run = AgentRun(context.session_id, "run-1")
     if feedback:
         context.recall_feedback = SimpleNamespace(valid=False)
     admission = ChatTurnAdmissionService().resolve(context)

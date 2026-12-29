@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.tools.registry_execution import ToolDispatch
 import asyncio
 import json
@@ -48,7 +49,7 @@ def owner_context(question: str) -> ChatRuntimeContext:
     session = uuid4().hex
     return ChatRuntimeContext(
         agent_id=_USER, agent_type="chat", user_id=_USER, runtime_key=f"chat:{_USER}",
-        session_id=session, session_run_id=f"run-{session}", history_key=f"{_USER}::{session}",
+        session_id=session, active_run=AgentRun(session, f"run-{session}"), history_key=f"{_USER}::{session}",
         conversation_history=[], history=[], latest_fact=None, recent_facts=[], batch_facts=[],
         latest_user_message=question, incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=UserMessagePayload(

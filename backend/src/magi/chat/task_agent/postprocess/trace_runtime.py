@@ -33,16 +33,18 @@ class ChatPostprocessRuntimeTraceMixin:
         admission: TurnAdmissionDecision,
         capabilities: CapabilitySelection,
     ) -> None:
-        source = context.latest_payload
-        if self._runtime_trace_store is None or not isinstance(source, UserMessagePayload) or not source.turn_id:
+        source, run = context.latest_payload, context.active_run
+        if (
+            self._runtime_trace_store is None or run is None
+            or not isinstance(source, UserMessagePayload) or not source.turn_id
+        ):
             return
         now = now_wall_ms()
         turn_id = source.turn_id
         await self.emit_turn_trace(
             turn_id=turn_id, session_id=context.session_id, user_id=context.user_id,
             started_at_ms=now, ended_at_ms=None, status="running", mode="agent_run",
-            user_message=context.latest_user_message, run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
+            user_message=context.latest_user_message, run_id=run.run_id, run_revision=run.revision,
         )
         resolution = admission.capability_resolution
         payload = (
@@ -127,8 +129,8 @@ class ChatPostprocessRuntimeTraceMixin:
         await self.emit_turn_trace(
             turn_id=turn.turn_id, session_id=turn.session_id, user_id=turn.user_id,
             started_at_ms=reply.started_at_ms, ended_at_ms=reply.now_ms,
-            status=reply.terminal_status, mode=reply.execution_mode, run_id=context.session_run_id,
-            run_revision=context.session_run_revision, user_message=context.latest_user_message,
+            status=reply.terminal_status, mode=reply.execution_mode, run_id=reply.admission.claim.run_id,
+            run_revision=reply.admission.claim.revision, user_message=context.latest_user_message,
             response_preview=preview, error_summary=reply.terminal_error,
         )
         if not reply.has_message:

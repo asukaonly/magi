@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent import message_utils
 from magi.agent.execution.function_calling.model_capability_flow import _messages_contain_images
 from magi.agent.task_agents.common import CapabilitySelection
@@ -56,7 +57,7 @@ async def test_image_permission_reaches_both_provider_formats(monkeypatch, permi
     )
     resource = {"kind": "mcp_resource", "resolved_text": "retained resource"}
     context = SimpleNamespace(
-        user_id="u1", session_id="s1", session_run_id="r1", session_run_revision=1, runtime_key="chat",
+        user_id="u1", session_id="s1", active_run=AgentRun("s1", "r1", revision=1), runtime_key="chat",
         latest_user_message="describe", recent_tool_errors=[],
         latest_payload=SimpleNamespace(attachments=[resource] if reply else [resource, item]),
         reply_context=target if reply else None,

@@ -15,6 +15,7 @@ from ..delivery.contracts import DeliveryFailure, DeliveryFanoutResult
 from ..delivery.outbox import DeliveryOutbox
 from magi_plugin_sdk.channels import ChannelTarget
 from magi_plugin_sdk.endpoints import EndpointRef
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 from .private_access import is_owner_binding, owner_reference
 from ..delivery.routing import DeliveryPlan, build_delivery_plan
 from .delivery_router import (
@@ -127,14 +128,14 @@ class ChatDeliveryDispatcher:
     async def deliver_final_response(
         self,
         *,
-        session_id: str,
-        user_id: str,
-        session_run_id: str | None,
-        session_run_revision: int,
+        claim: ChatRunClaim,
         content: DeliveryContent,
         exclude_chat_sse: bool = False,
     ) -> DeliveryFanoutResult:
         """Notify the native channel and read external delivery state from the outbox."""
+        if content.turn_id != claim.owner.attempt.turn_id:
+            raise ValueError("Delivery content does not match the accepted turn")
+        session_id, user_id = claim.owner.session_id, claim.owner.user_id
         # External destinations were frozen with the accepted message transaction.
         targets = [] if exclude_chat_sse else [
             ChannelTarget("chat_sse", "", magi_session_id=session_id, magi_user_id=user_id),
@@ -162,17 +163,12 @@ class ChatDeliveryDispatcher:
             if pending and self._notify_outbound is not None:
                 self._notify_outbound()
             result = DeliveryFanoutResult(tuple(receipts), tuple(failures), tuple(pending))
-        if (
-            result.receipts
-            and self._receipts_store is not None
-            and session_id
-            and session_run_id
-        ):
+        if result.receipts and self._receipts_store is not None:
             try:
                 await self._receipts_store.save_receipts(
                     session_id=session_id,
-                    run_id=session_run_id,
-                    revision=session_run_revision,
+                    run_id=claim.run_id,
+                    revision=claim.revision,
                     receipts=list(result.receipts),
                 )
             except Exception:

@@ -8,6 +8,7 @@ from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 
 
 class ChatPreviewPort(Protocol):
@@ -24,10 +25,7 @@ class ChatReplyPort(Protocol):
     async def deliver_final_response(
         self,
         *,
-        session_id: str,
-        user_id: str,
-        session_run_id: str | None,
-        session_run_revision: int,
+        claim: ChatRunClaim,
         content: DeliveryContent,
         exclude_chat_sse: bool = False,
     ) -> DeliveryFanoutResult:

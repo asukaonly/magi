@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.initial_read import InitialRead
 from magi.chat.task_agent.record_answer import render_record_answer
@@ -61,11 +62,10 @@ async def test_native_notifications_keep_one_committed_message(streamed) -> None
     dispatcher = ChatDeliveryDispatcher(delivery_router=router)
     context = _owner_turn()
     content = DeliveryContent(
-        text="answer", attachments=({"id": "a1"},), message_id="m1", turn_id="turn-1",
+        text="answer", attachments=({"id": "a1"},), message_id="m1", turn_id="t",
     )
     await dispatcher.deliver_final_response(
-        session_id=context.session_id, user_id=context.user_id, session_run_id=context.session_run_id,
-        session_run_revision=context.session_run_revision, content=content, exclude_chat_sse=streamed,
+        claim=context.active_run.claim, content=content, exclude_chat_sse=streamed,
     )
     router.fanout_deliver.assert_awaited_once()
     call = router.fanout_deliver.await_args.kwargs
@@ -82,7 +82,6 @@ async def test_unprepared_run_cannot_consume_chat_messages() -> None:
         handler_registry=ExecutionHandlerRegistry(), agent_run_handler=handler, conversation_log=log,
     )
     context = _owner_turn()
-    context.session_run_id = "pending"
     request = ChatExecutionRequest(
         mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
         capabilities=CapabilitySelection(),
@@ -106,7 +105,8 @@ def _owner_turn(
         agent_id="owner", agent_type="chat", runtime_key="chat:owner", user_id="owner", session_id="s",
         history_key="owner::s", history=[], conversation_history=[], recent_facts=[], batch_facts=[],
         latest_fact=None, latest_payload=payload, latest_user_message=text,
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE, active_run=AgentRun("s", "run", trigger=trigger),
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        active_run=AgentRun("s", "run", trigger=trigger, root_turn_id="t", root_attempt=ChatInputAttempt("t", 0, 1)),
     )
 
 
@@ -206,7 +206,6 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         memory, user_id="owner", excluded_turn_ids=frozenset({"t", "a", "b", "c", "d"}),
         query=context.latest_user_message, persona_id=None, verify_exchange=None, verify_original=None,
     )
-    context.session_run_id = "test-run"
     request = PreparedAgentRunRequest(
         mode=None, context=context, admission=decision, capabilities=CapabilitySelection(),
         prompt_context=package.prompt_context, system_prompt=package.system_prompt, working_context=package.working_context,
@@ -399,7 +398,6 @@ async def test_handoff_binds_the_original_private_sender_even_between_two_approv
     )
     context.active_run.trigger = trigger
     context.active_run.root_turn_id = "t"
-    context.session_run_id = "run"
     use = await coordinator.memory_use(context)
     assert use.permits_private("local_user")
     policy = ReasoningPolicy()

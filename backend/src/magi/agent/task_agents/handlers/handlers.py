@@ -551,8 +551,8 @@ class AgentRunHandler:
         turn_id: str | None,
         control: RunControl,
     ) -> AgentRunRequest:
-        run_id = str(request.context.session_run_id or "").strip()
-        if not run_id:
+        run = request.context.active_run
+        if run is None or not run.run_id.strip():
             raise RuntimeError("Chat agent run requires a canonical run_id")
         self_memory = getattr(request.prompt_context, "self_memory", None)
         attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
@@ -574,9 +574,9 @@ class AgentRunHandler:
             initial_read=request.admission.initial_read,
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
-            run_id=run_id,
+            run_id=run.run_id,
             session_id=request.context.session_id,
-            run_revision=request.context.session_run_revision,
+            run_revision=run.revision,
             turn_id=turn_id,
             conversation_history=[with_image_references(item) for item in request.context.history or []],
             reply_context=getattr(request.context, "reply_context", None),
@@ -594,7 +594,7 @@ class AgentRunHandler:
             run_plan_reader=BoundRunPlanReader(
                 store=self._deps.run_plan_store,
                 session_id=request.context.session_id,
-                run_id=run_id,
+                run_id=run.run_id,
             ),
             skill_preapproval_rules=request.skill_preapproval_rules,
             model_context_port=_build_chat_model_context_port(

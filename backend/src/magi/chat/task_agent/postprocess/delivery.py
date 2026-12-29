@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 
 from magi.agent.task_agents.common import AssistantResponsePlan, ExecutionResult
 from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome, ChatRuntimeContext
@@ -85,69 +86,70 @@ class ChatPostprocessDeliveryMixin:
     ) -> ChatParseOutcome:
         """Deliver the accepted rows or the accepted non-message presentation."""
         host = cast(_DeliveryPostprocessHostProtocol, self)
+        claim = prepared.admission.claim
         if not prepared.has_message:
             try:
                 await host._runtime_notifier.emit_turn_ux_plan(
-                    user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
+                    user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
                     ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
                 )
                 if prepared.ux_plan["assistant_surface_mode"] == "reaction_only":
                     await self._deliver_agent_response(
-                        context=context, turn_id=prepared.turn_id,
+                        claim=claim,
                         response_text=resolve_reaction_text(prepared.ux_plan),
                         attachments=[], message_payload={}, trace_summary=None, trace_available=False,
                         ux_plan=prepared.ux_plan, message_id=None,
                         message_kind="assistant_reaction", persona_id=context.active_persona_id,
                     )
             finally:
-                await self._emit_response_completion(context, prepared)
+                await self._emit_response_completion(prepared)
             return ChatParseOutcome(False, False, False, False)
 
         if prepared.response_plan is not None:
             await self._emit_segmented_agent_response_notifications(
-                context=context, result=result, turn_id=prepared.turn_id,
+                claim=claim, result=result,
                 response_plan=prepared.response_plan, messages=prepared.committed_messages,
                 trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
             )
-            await self._emit_response_completion(context, prepared)
+            await self._emit_response_completion(prepared)
         else:
             message = prepared.committed_messages[0]
             if result.streamed:
                 await host._runtime_notifier.emit_chat_message_upsert(
-                    user_id=context.user_id, session_id=context.session_id, message_id=message.message_id,
+                    user_id=claim.owner.user_id, session_id=claim.owner.session_id, message_id=message.message_id,
                 )
             # Streaming clients already saw the chunks. Other destinations still
             # receive the final accepted reply after the local commit.
             await self._deliver_agent_response(
-                context=context, turn_id=prepared.turn_id, response_text=message.content_text or "",
+                claim=claim, response_text=message.content_text or "",
                 attachments=result.attachments, message_payload=result.message_payload,
                 trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
                 ux_plan=prepared.ux_plan, message_id=message.message_id, message_kind=message.message_kind,
                 persona_id=message.persona_id, exclude_chat_sse=result.streamed,
             )
             if result.streamed:
-                await self._emit_response_completion(context, prepared)
+                await self._emit_response_completion(prepared)
         await prepared.event_emitter.emit_chat_response_event(
-            user_id=context.user_id, session_id=context.session_id, response=prepared.response_text,
+            user_id=claim.owner.user_id, session_id=claim.owner.session_id, response=prepared.response_text,
             correlation_id=prepared.correlation_id, turn_id=prepared.turn_id,
             trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
         )
         return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
 
     async def _emit_response_completion(
-        self, context: ChatRuntimeContext, prepared: PreparedChatReply,
+        self, prepared: PreparedChatReply,
     ) -> None:
         host = cast(_DeliveryPostprocessHostProtocol, self)
+        claim = prepared.admission.claim
         await host.emit_execution_control_notification(
-            user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
-            run_id=context.session_run_id, state=prepared.terminal_status, can_cancel=False,
+            user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
+            run_id=claim.run_id, state=prepared.terminal_status, can_cancel=False,
         )
 
     async def _deliver_agent_response(
         self,
         *,
-        context: ChatRuntimeContext,
-        turn_id: str | None,
+        claim: ChatRunClaim,
         response_text: str,
         attachments: list[dict[str, Any]] | None,
         message_payload: dict[str, Any] | None,
@@ -165,7 +167,7 @@ class ChatPostprocessDeliveryMixin:
         content = DeliveryContent(
             text=response_text,
             attachments=tuple(attachments or ()),
-            turn_id=turn_id,
+            turn_id=claim.owner.attempt.turn_id,
             message_id=message_id,
             message_kind=message_kind,
             persona_id=str(persona_id or "").strip() or None,
@@ -175,22 +177,21 @@ class ChatPostprocessDeliveryMixin:
             message_payload=dict(message_payload or {}),
         )
         return await host._delivery.deliver_final_response(
-            session_id=context.session_id, user_id=context.user_id,
-            session_run_id=context.session_run_id, session_run_revision=context.session_run_revision,
+            claim=claim,
             content=content, exclude_chat_sse=exclude_chat_sse,
         )
 
     async def _emit_segmented_agent_response_notifications(
         self,
         *,
-        context: ChatRuntimeContext,
+        claim: ChatRunClaim,
         result: ExecutionResult,
-        turn_id: str | None,
         response_plan: AssistantResponsePlan,
         messages: list[ChatMessageRecord],
         trace_summary: dict[str, Any] | None,
         trace_available: bool,
     ) -> None:
+        turn_id = claim.owner.attempt.turn_id
         attachments = result.attachments
         total = len(messages)
         skip_native = False
@@ -204,8 +205,7 @@ class ChatPostprocessDeliveryMixin:
                         await asyncio.sleep(delay_ms / 1000.0)
                 segment_payload = self._parse_message_payload(message.payload_json)
                 delivery_result = await self._deliver_agent_response(
-                    context=context,
-                    turn_id=turn_id,
+                    claim=claim,
                     response_text=str(message.content_text or ""),
                     attachments=attachments if index == total - 1 else [],
                     message_payload=segment_payload,

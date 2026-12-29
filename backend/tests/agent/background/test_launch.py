@@ -72,7 +72,6 @@ def _make_request(
     context = ChatRuntimeContext(
         active_run=AgentRun("s1", "run-detached", root_turn_id=turn_id, trigger=trigger),
         conversation_history=[],
-        session_run_id="run-detached",
         latest_fact=None,
         recent_facts=[],
         batch_facts=[],
@@ -647,7 +646,7 @@ async def test_detach_rejects_replaced_admission_even_without_recall(manager, ch
     elif change == "root":
         admitted.root_turn_id = "other"
     else:
-        request.context.session_run_id = "new-run"
+        admitted.run_id = "new-run"
     with pytest.raises(PermissionError):
         await BackgroundLaunchService(manager).enqueue_from_request(
             request, trigger=trigger, checkpoint=_make_checkpoint(),
@@ -780,3 +779,24 @@ async def test_detached_children_from_independent_connections_compete_for_the_la
 def test_durable_task_cannot_charge_two_repositories():
     with pytest.raises(ValueError, match="two budgets"):
         TaskBudgetRoot.from_references(turn_id="origin", task_id="parent")
+
+
+def test_handoff_compares_the_checkpoint_base_revision_to_the_live_run():
+    request, checkpoint = _make_request(), _make_checkpoint()
+    checkpoint.instructions = RunInstructions("detached chat task", base_revision=3)
+    with pytest.raises(PermissionError, match="admitted root"):
+        build_spec_from_request(request, trigger=request.context.active_run.trigger, checkpoint=checkpoint)
+
+
+def test_resume_keeps_the_base_revision_after_supplements():
+    from magi.agent.execution.function_calling import AgentRunRequest
+    from magi.agent.turn_input import UserTurnInput
+
+    checkpoint = _make_checkpoint()
+    checkpoint.instructions = RunInstructions("detached chat task", base_revision=3).append("More detail")
+    request = AgentRunRequest.headless(
+        turn=UserTurnInput(text="detached chat task", attachments=[], user_id="u1", session_id="s1"),
+        selected_tools=[], user_id="u1", session_id="s1", turn_id="turn-1", checkpoint=checkpoint,
+    )
+    assert request.run_revision == 3
+    assert request.checkpoint.instructions.version == 4

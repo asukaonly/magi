@@ -223,14 +223,14 @@ async def test_chat_redrive_reopens_the_original_budget_in_a_new_actor(chat_db_p
         await reserve_task_worker_launches()
     reopened = ChatStore(db_path=path)
     second, replay = await _admit_root(reopened, 1)
-    assert initial.session_run_id and replay.session_run_id != initial.session_run_id
+    assert initial.active_run.run_id and replay.active_run.run_id != initial.active_run.run_id
     async with second.execution_scope(replay):
         budget = current_task_budget()
         assert budget is not None
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
         attempt = AuxiliaryDispatch().attributes
         assert (attempt["root_kind"], attempt["root_id"], attempt["branch_id"]) == (
-            "chat", "turn-root", replay.session_run_id,
+            "chat", "turn-root", replay.active_run.run_id,
         )
         await consume_task_llm_calls()
     state = await reopened.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=9, max_worker_launches=2)
@@ -248,7 +248,7 @@ async def test_passive_chat_events_cannot_claim_the_session_budget(chat_db_path,
     )
     passive = await agent.build_context(await agent.merge_facts([event]))
     async with task_execution_budget_scope(
-        root=TaskBudgetRoot("chat", "turn-root"), store=store, branch_id=initial.session_run_id,
+        root=TaskBudgetRoot("chat", "turn-root"), store=store, branch_id=initial.active_run.run_id,
     ):
         original = current_task_budget()
         assert original is not None
@@ -256,7 +256,7 @@ async def test_passive_chat_events_cannot_claim_the_session_budget(chat_db_path,
             assert current_task_budget() is None
             assert "root_id" not in AuxiliaryDispatch().attributes
         assert current_task_budget() is original
-        assert AuxiliaryDispatch().attributes["branch_id"] == initial.session_run_id
+        assert AuxiliaryDispatch().attributes["branch_id"] == initial.active_run.run_id
 
 
 @pytest.mark.asyncio
@@ -269,7 +269,7 @@ async def test_only_the_live_admitted_command_can_bind_a_chat_budget(chat_db_pat
     if change == "redrive":
         await _admit_root(ChatStore(db_path=path), 1)
     elif change == "revision":
-        context.session_run_revision += 1
+        context.active_run.revision += 1
     elif change == "missing":
         context.latest_fact = None
     else:
@@ -416,6 +416,6 @@ async def test_a_second_actor_cannot_claim_the_same_attempt(chat_db_path, bound_
         await other.build_context(await other.merge_facts([initial.latest_fact]))
     assert other._session_run_coordinator.get_active_run("session-budget") is None
     turn = await store.get_turn("turn-root")
-    assert turn.run_id == initial.session_run_id and turn.status == "running"
+    assert turn.run_id == initial.active_run.run_id and turn.status == "running"
     async with agent.execution_scope(initial):
-        assert AuxiliaryDispatch().attributes["branch_id"] == initial.session_run_id
+        assert AuxiliaryDispatch().attributes["branch_id"] == initial.active_run.run_id

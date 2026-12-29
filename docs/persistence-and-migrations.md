@@ -708,7 +708,10 @@ cannot establish authority by attempting a merge.
 Managed replies carry this exact claim through presentation, asset preparation
 and final acceptance. The relational commit requires the same running root,
 user, session, delivery command and revision. Callers cannot assign the run,
-revision or disposition at reply time. A lost binding produces no transcript,
+revision or disposition at reply time. Native notifications and receipt
+storage take their destination, turn and execution identity from the accepted
+claim. A different content turn cannot be delivered under that claim.
+A lost binding produces no transcript,
 reaction, memory outbox or channel delivery. Non-chat-generated messages use
 the separate unmanaged write, which excludes every turn with a delivery ledger.
 

@@ -13,6 +13,7 @@ import pytest
 from _shared.run_inputs import scripted_control
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
 from magi.agent.execution.function_calling import required_recall
@@ -39,7 +40,7 @@ def admit(text, **kwargs):
     context = SimpleNamespace(
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=turn, latest_user_message=text, session_id="s", user_id="owner",
-        session_run_id="run", session_run_revision=1, runtime_key="chat:s", history=[],
+        active_run=AgentRun("s", "run", revision=1), runtime_key="chat:s", history=[],
     )
     decision = ChatTurnAdmissionService().resolve(context)
     assert decision.execution_mode is None
@@ -404,7 +405,6 @@ async def run_owner_handler(runtime, question):
         ),
     ))
     assert "memory_query" in request.selected_tools
-    context.active_run = None
     context.control = null_run_control()
     context.active_persona_id = None
     with bind_use(await turn_memory_use(context, None)) as use:
@@ -774,7 +774,7 @@ async def test_owner_can_narrow_both_chat_and_later_tool_calls_to_conversation(m
 
     monkeypatch.setattr(get_config().agent.memory, "external_memory_use", policy)
     context, _ = admit(question)
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     use = await turn_memory_use(context, None)
     assert use.permits_private("owner") and not use.allows_external
     with bind_use(use):
@@ -785,7 +785,7 @@ async def test_owner_can_narrow_both_chat_and_later_tool_calls_to_conversation(m
             assert not lookup.allows_event({"user_id": "owner", "source": "chat",
                                             "metadata_json": {"source_connection_id": "import"}})
     context, _ = admit("聊聊我的相册")
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     assert (await turn_memory_use(context, None)).allows_external == (policy == "chat_association")
 
 @pytest.mark.asyncio
@@ -800,7 +800,7 @@ async def test_owner_selection_drives_one_composite_read_and_is_revocable_betwee
     selection = RecordSelection(include_chat=False, sources=(source,), start=100, end=200)
     context, decision = admit("把上周的决定整理成一份周报。", record_selection=selection)
     assert decision.initial_read and not decision.initial_read.respond
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     active = {source: "inbox"}
     use = await turn_memory_use(context, None, resolve_source=active.get)
     assert not use.allows_external and use.explicit_lookup
@@ -856,7 +856,7 @@ async def test_selected_lookup_respects_explicit_refusal_before_resolving_source
     source = RecordSource(source_name="notes", connection_id="private", connection_revision=1)
     selection = RecordSelection(include_chat=False, sources=(source,))
     context, decision = admit(instruction, record_selection=selection)
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     touched = []
     use = await turn_memory_use(context, None, resolve_source=lambda value: touched.append(value) or "id")
     assert bool(touched) is allowed
@@ -880,7 +880,7 @@ async def test_requested_prior_user_statement_is_read_without_elevating_scope(te
     from magi.chat.task_agent.memory_access import turn_memory_use
 
     context, decision = admit(text)
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     use = await turn_memory_use(context, None)
     assert decision.initial_read and not decision.initial_read.respond
     assert use.chat_only and not use.explicit_lookup
@@ -974,7 +974,7 @@ async def test_need_for_evidence_is_independent_of_source_authority(monkeypatch,
 
     monkeypatch.setattr(get_config().agent.memory, "external_memory_use", policy)
     context, decision = admit(question)
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     assert decision.initial_read.query == question and decision.initial_read.respond is None
     with bind_use(await turn_memory_use(context, None)) as use:
         assert not use.explicit_lookup
@@ -1003,7 +1003,7 @@ async def test_query_only_requires_the_owners_actual_scope(monkeypatch, question
 
     monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "query_only")
     context, decision = admit(question)
-    context.active_run = context.active_persona_id = None
+    context.active_persona_id = None
     assert decision.requires_memory_evidence is read
     with bind_use(await turn_memory_use(context, None)) as use:
         assert not use.allows_external

@@ -111,14 +111,14 @@ def _chat_sse_seam(runtime_trace_store: RuntimeTraceStore):
 
     channel = ChatSseChannel(trace_store=runtime_trace_store)
 
-    async def _seam(*, session_id, user_id, content, exclude_chat_sse, **scope):
+    async def _seam(*, claim, content, exclude_chat_sse):
         if exclude_chat_sse:
             return DeliveryFanoutResult()
         target = ChannelTarget(
             channel_type="chat_sse",
             external_chat_id="",
-            magi_session_id=session_id,
-            magi_user_id=user_id,
+            magi_session_id=claim.owner.session_id,
+            magi_user_id=claim.owner.user_id,
         )
         receipt = await channel.deliver(target, content)
         return DeliveryFanoutResult(receipts=(receipt,))
@@ -1842,7 +1842,7 @@ async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_
     await _create_admitted_user_turn(chat_store, turn_id="input", message_text="Also inspect billing", command_id=102)
     context, result = _plain_non_streamed_context_and_result(turn_id="root")
     claim = ChatRunClaim(
-        ChatInputOwner("session-1", "local_user", ChatInputAttempt("root", 0, 101)), context.session_run_id, 0,
+        ChatInputOwner("session-1", "local_user", ChatInputAttempt("root", 0, 101)), context.active_run.run_id, 0,
     )
     assert await chat_store.claim_admitted_run(claim=claim, updated_at_ms=1710000000003)
     committed = await service.merge_run_inputs(claim=claim, inputs=(ChatInputAttempt("input", 0, 102),))
@@ -1968,8 +1968,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         history=[],
         conversation_history=[],
         recent_tool_errors=[],
-        session_run_id="run-1",
-        session_run_revision=0,
         latest_user_message="hello",
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=UserMessagePayload(
@@ -2557,8 +2555,6 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         history=[],
         conversation_history=[],
         recent_tool_errors=[],
-        session_run_id="run-cancelled",
-        session_run_revision=0,
         latest_user_message="hello",
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=UserMessagePayload(
@@ -2977,7 +2973,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
         content=b"photo",
     )
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
-    context.session_run_id = None
     context.latest_user_message = "Tell me a joke."
     result.response_text = "Why did the chicken cross the road?"
     result.streamed = True
@@ -3077,8 +3072,6 @@ def _plain_non_streamed_context_and_result(*, turn_id: str = "turn-1"):
         history=[],
         conversation_history=[],
         recent_tool_errors=[],
-        session_run_id="run-1",
-        session_run_revision=0,
         latest_user_message="hello",
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=UserMessagePayload(
@@ -3155,10 +3148,10 @@ async def test_finalization_only_releases_its_own_live_revision() -> None:
         get_event_emitter=_FakeEventEmitter, session_runs=sessions,
     )
     context, _ = _plain_non_streamed_context_and_result()
-    context.session_run_revision = 1
+    context.active_run.revision = 1
     await service._finalize_session_run(context)
     assert sessions.get_active_run("session-1") is not None
-    context.session_run_revision = 0
+    context.active_run.revision = 0
     await service._finalize_session_run(context)
     assert sessions.get_active_run("session-1") is None
 
@@ -3324,8 +3317,8 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
         assert await chat_store.cancel_user_turn_delivery_if_active(
             expected_attempt=ChatInputAttempt(turn_id, 0, 101),
             expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
-            run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
+            run_id=context.active_run.run_id,
+            run_revision=context.active_run.revision,
             reason="user_cancel",
             updated_at_ms=1710000000500,
         )
@@ -3398,8 +3391,8 @@ async def test_durable_outcome_wins_before_late_cancel(
         assert not await chat_store.cancel_user_turn_delivery_if_active(
             expected_attempt=ChatInputAttempt(turn_id, 0, 101),
             expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
-            run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
+            run_id=context.active_run.run_id,
+            run_revision=context.active_run.revision,
             reason="user_cancel",
             updated_at_ms=1710000000600,
         )
@@ -3500,8 +3493,8 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
         assert await chat_store.cancel_user_turn_delivery_if_active(
             expected_attempt=ChatInputAttempt(turn_id, 0, 101),
             expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
-            run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
+            run_id=context.active_run.run_id,
+            run_revision=context.active_run.revision,
             reason="user_cancel",
             updated_at_ms=1710000000500,
         )
@@ -3513,8 +3506,8 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
             status="cancelled", ended_at_ms=1710000000500,
             user_message=context.latest_user_message,
             mode="agent_run",
-            run_id=context.session_run_id,
-            run_revision=context.session_run_revision,
+            run_id=context.active_run.run_id,
+            run_revision=context.active_run.revision,
             error_summary="user_cancel",
         )
         return DeliveryPlan(session_id=turn.session_id, user_id=turn.user_id, targets=())
@@ -3584,7 +3577,6 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
     context, _ = _plain_non_streamed_context_and_result(turn_id="turn-root")
     context.session_id = active_run.session_id
     context.latest_fact.payload["session_id"] = context.latest_payload.session_id = context.session_id
-    context.session_run_id = active_run.run_id
     context.active_run = active_run
 
     await service._finalize_session_run(context)
@@ -3640,7 +3632,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
     context, _ = _plain_non_streamed_context_and_result(turn_id="turn-root")
     context.session_id = active_run.session_id
     context.latest_fact.payload["session_id"] = context.latest_payload.session_id = context.session_id
-    context.session_run_id = active_run.run_id
     context.active_run = active_run
 
     try:
@@ -3832,8 +3823,7 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
     assert len(seam_calls) == 1, seam_calls
     content = seam_calls[0]["content"]
     assert seam_calls[0]["scope"] == {
-        "session_id": context.session_id, "user_id": context.user_id,
-        "session_run_id": context.session_run_id, "session_run_revision": context.session_run_revision,
+        "claim": context.active_run.claim,
         "exclude_chat_sse": False,
     }
     persisted = seam_calls[0]["persisted"]
@@ -3998,21 +3988,6 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         runtime_trace_store=runtime_trace_store,
         delivery=reply_port(_fake_seam),
     )
-    context = ChatRuntimeContext(
-        latest_fact=None,
-        recent_facts=[],
-        batch_facts=[],
-        agent_id="local_user",
-        agent_type="chat",
-        runtime_key="chat:local_user",
-        user_id="local_user",
-        session_id="session-1",
-        history_key="local_user::session-1",
-        history=[],
-        conversation_history=[],
-        latest_user_message="explain rhythm",
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-    )
     result = ExecutionResult(
         mode=None,
         response_text="part one part two",
@@ -4041,9 +4016,8 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
     )
 
     await service._emit_segmented_agent_response_notifications(
-        context=context,
+        claim=_admitted_sessions("turn-seg").get_active_run("session-1").claim,
         result=result,
-        turn_id="turn-seg",
         response_plan=response_plan,
         messages=messages,
         trace_summary=None,
@@ -4103,7 +4077,7 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
     )
     seam_calls: list[dict[str, Any]] = []
 
-    async def _partially_failing_seam(*, content, exclude_chat_sse, session_id, **scope):
+    async def _partially_failing_seam(*, content, exclude_chat_sse, claim):
         seam_calls.append(
             {
                 "content": content,
@@ -4114,7 +4088,7 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
             channel_id="chat_sse",
             external_message_id=None,
             delivered_at_ms=100 + len(seam_calls),
-            magi_session_id=session_id,
+            magi_session_id=claim.owner.session_id,
         )
         if failure_mode == "raised_first" and len(seam_calls) == 1:
             raise RuntimeError("native notification unavailable")

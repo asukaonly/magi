@@ -40,7 +40,6 @@ async def running(chat_store, monkeypatch):
     run = context.active_run = agent._session_run_coordinator.handle_user_turn(
         context.latest_payload, source_fact=context.latest_fact,
     )
-    context.session_run_id = run.run_id
     assert await chat_store.claim_admitted_run(claim=run.claim, updated_at_ms=1710000000003)
     return agent, context
 
@@ -80,7 +79,7 @@ async def test_stale_run_cannot_cancel_a_new_owner(running, chat_store, mismatch
     agent, context = running
     turn = await chat_store.get_turn("turn-1")
     await chat_store.upsert_turn(replace(
-        turn, run_id="other" if mismatch in {"run", "cancelled"} else context.session_run_id,
+        turn, run_id="other" if mismatch in {"run", "cancelled"} else context.active_run.run_id,
         run_revision=1 if mismatch == "revision" else 0,
         user_id="other" if mismatch == "foreign" else turn.user_id,
         status="cancelled" if mismatch == "cancelled" else turn.status,
@@ -154,7 +153,7 @@ async def test_committed_cancellation_persists_identity_and_survives_trace_failu
     fact = await _follow_up(chat_store, disposition="replace")
     assert await agent.add_fact(fact)
     old = await chat_store.get_turn("turn-1")
-    assert (old.run_id, old.run_revision, old.status) == (context.session_run_id, 0, "cancelled")
+    assert (old.run_id, old.run_revision, old.status) == (context.active_run.run_id, 0, "cancelled")
     assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == "terminal"
     live = agent._session_run_coordinator.get_active_run("session-1")
     assert live.status == "cancelling"
@@ -176,10 +175,10 @@ async def test_delayed_cancel_ack_does_not_signal_a_new_session_run(running, cha
         session_id="session-1", user_id="local_user", requested_by="user", anchor_turn_id="turn-1",
     )
     active = coordinator.get_active_run("session-1")
-    assert result["run_id"] == old.session_run_id
+    assert result["run_id"] == old.active_run.run_id
     assert active.root_turn_id == "new" and active.status == "running"
-    assert agent._run_cleanup.children.cancel_run_workers.await_args.args[0].run_id == old.session_run_id
-    assert agent._run_cleanup.plans.cancel_run_plan.await_args.kwargs["run_id"] == old.session_run_id
+    assert agent._run_cleanup.children.cancel_run_workers.await_args.args[0].run_id == old.active_run.run_id
+    assert agent._run_cleanup.plans.cancel_run_plan.await_args.kwargs["run_id"] == old.active_run.run_id
 
 
 @pytest.mark.parametrize("text", ["stop", "This belongs to the other session."])
@@ -209,7 +208,7 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
         assert await chat_store.cancel_user_turn_delivery_if_active(
             expected_attempt=ChatInputAttempt("turn-1", 0, 101) if issue == "closed_root" else None,
             turn_id=turn_id, expected_session_id="session-1", expected_user_id="local_user",
-            run_id=context.session_run_id if issue == "closed_root" else None,
+            run_id=context.active_run.run_id if issue == "closed_root" else None,
             run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
         )
     if issue == "redriven":
@@ -286,7 +285,7 @@ async def test_replaced_session_owner_rejects_late_reply_before_delivery(
     def rotate():
         sessions._run_store.create_active_run(
             "session-1", root_turn_id="turn-1", root_attempt=ChatInputAttempt("turn-1", 1, 202),
-            run_id=context.session_run_id if moment == "same_id_new_attempt" else "other",
+            run_id=context.active_run.run_id if moment == "same_id_new_attempt" else "other",
         )
 
     async def plan(ctx):
@@ -319,7 +318,7 @@ async def test_reconciliation_transfers_unconsumed_commands_only_when_the_root_h
         assert await chat_store.cancel_user_turn_delivery_if_active(
             turn_id="turn-1", expected_attempt=context.active_run.root_attempt,
             expected_session_id="session-1", expected_user_id="local_user",
-            run_id=context.session_run_id, run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
+            run_id=context.active_run.run_id, run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
         )
     elif status == "partial":
         turn = await chat_store.get_turn("turn-1")
@@ -329,7 +328,7 @@ async def test_reconciliation_transfers_unconsumed_commands_only_when_the_root_h
     run = agent._session_run_coordinator.get_active_run("session-1")
     if status == "active":
         release.assert_not_awaited()
-        assert run.run_id == context.session_run_id
+        assert run.run_id == context.active_run.run_id
         assert [item.turn_id for item in run.pending_turns] == ["next"]
     else:
         assert run is None
@@ -348,7 +347,7 @@ async def test_obsolete_finalizer_cannot_disarm_the_next_command(running, change
     _, result = _plain_non_streamed_context_and_result()
     sessions = agent._session_run_coordinator
     new = sessions._run_store.create_active_run(
-        "session-1", root_turn_id="turn-1", run_id=context.session_run_id,
+        "session-1", root_turn_id="turn-1", run_id=context.active_run.run_id,
         revision=1 if change == "revision" else 0,
         root_attempt=ChatInputAttempt("turn-1", 1, 202) if change == "admission" else context.active_run.root_attempt,
     )

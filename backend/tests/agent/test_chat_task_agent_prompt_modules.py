@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.task_agents.handlers import (
     ChatRuntimeContext,
     CapabilitySelection,
@@ -175,7 +176,7 @@ class TestChatTaskAgentPromptModules(unittest.IsolatedAsyncioTestCase):
             runtime_key="chat:u-chat",
             user_id="u-chat",
             session_id="s-1",
-            session_run_id="run-core-contract",
+            active_run=AgentRun("s-1", "run-core-contract"),
             history_key="u-chat::s-1",
             history=[{"role": "user", "content": "你好"}],
             conversation_history=[{"role": "user", "content": "你好"}],

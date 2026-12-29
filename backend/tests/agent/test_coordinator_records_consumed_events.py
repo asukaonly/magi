@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import pytest
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.task_agents.handlers import (
     ChatRuntimeContext,
@@ -88,8 +89,7 @@ def _build_context(
             dict(fact.payload),
             fallback_user_id=user_id,
         ),
-        session_run_id=run_id,
-        session_run_revision=revision,
+        active_run=AgentRun(session_id, run_id, revision=revision) if run_id else None,
     )
     return ctx
 

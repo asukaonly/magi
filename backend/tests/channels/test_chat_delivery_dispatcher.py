@@ -10,6 +10,11 @@ from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.endpoints import EndpointRef, IngressContext
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
+
+
+def _accepted() -> ChatRunClaim:
+    return ChatRunClaim(ChatInputOwner("s1", "u1", ChatInputAttempt("turn-1", 0, 1)), "run-1", 1)
 
 
 class _StubRouter:
@@ -99,8 +104,8 @@ async def test_deliver_final_response_only_notifies_the_native_surface() -> None
         user_prefs_provider=_prefs,
     )
     result = await dispatcher.deliver_final_response(
-        session_id="s1", user_id="u1", session_run_id="run-1", session_run_revision=1,
-        content=DeliveryContent(text="second segment"),
+        claim=_accepted(),
+        content=DeliveryContent(text="second segment", turn_id="turn-1"),
     )
 
     assert [target.channel_type for target in router.deliveries[0]] == [
@@ -115,7 +120,7 @@ async def test_reply_uses_recorded_connection_and_thread() -> None:
     router = _StubRouter()
     endpoint = EndpointRef("account-2", "telegram", "group-1", "topic-3")
     request = SimpleNamespace(context=SimpleNamespace(
-        session_id="s1", session_run_id="", user_id="u1", user_prefs={},
+        session_id="s1", user_id="u1", user_prefs={},
         active_run=SimpleNamespace(trigger=SimpleNamespace(
             ingress=IngressContext("message", "event-1", endpoint, endpoint),
         )),
@@ -169,8 +174,8 @@ async def test_final_delivery_reuses_committed_targets_and_content(runtime_paths
     dispatcher = ChatDeliveryDispatcher.from_registry(channel_registry=registry, outbox=store)
     for _ in range(2):
         result = await dispatcher.deliver_final_response(
-            session_id="s1", user_id="u1", session_run_id=None, session_run_revision=0,
-            content=DeliveryContent("changed", message_id="m1"), exclude_chat_sse=True,
+            claim=_accepted(),
+            content=DeliveryContent("changed", message_id="m1", turn_id="turn-1"), exclude_chat_sse=True,
         )
         assert result.pending
         assert not result.failures
@@ -180,3 +185,14 @@ async def test_final_delivery_reuses_committed_targets_and_content(runtime_paths
     target, content = received[0]
     assert target.external_chat_id == "group" and target.external_thread_id == "0"
     assert content.text == "hello"
+
+
+@pytest.mark.asyncio
+async def test_other_turn_cannot_use_an_accepted_delivery_claim() -> None:
+    router = _StubRouter()
+    dispatcher = ChatDeliveryDispatcher(delivery_router=router)
+    with pytest.raises(ValueError, match="turn"):
+        await dispatcher.deliver_final_response(
+            claim=_accepted(), content=DeliveryContent(text="other turn", turn_id="other"),
+        )
+    assert router.deliveries == []

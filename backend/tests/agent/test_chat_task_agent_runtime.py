@@ -597,7 +597,7 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     first_fact.delivery_attempt_no = 0
     first_fact.runtime_command_id = 101
     first_context = await agent.build_context(await agent.merge_facts([first_fact]))
-    assert first_context.session_run_id is not None
+    assert first_context.active_run.run_id is not None
 
     result = await agent.execute_request(
         first_context,
@@ -627,8 +627,8 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     second_context = await agent.build_context(await agent.merge_facts([second_fact]))
 
     # The second admitted message owns a fresh root.
-    assert second_context.session_run_id is not None
-    assert second_context.session_run_id != first_context.session_run_id
+    assert second_context.active_run.run_id is not None
+    assert second_context.active_run.run_id != first_context.active_run.run_id
     assert second_context.active_run is not None
     assert second_context.active_run.root_turn_id == "turn-2"
 
@@ -903,7 +903,7 @@ async def test_strict_cancel_waits_for_run_admission_boundary(control_store, mon
 
         active_run = agent._session_run_coordinator.get_active_run("s-chat")
         assert active_run is not None
-        assert active_run.run_id == context.session_run_id
+        assert active_run.run_id == context.active_run.run_id
         assert active_run.status == "cancelling"
         assert active_run.cancel_anchor_turn_id == "turn-root"
         assert agent._fact_queue.empty()
@@ -990,11 +990,11 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
         result = await asyncio.wait_for(detach_task, timeout=1.0)
 
         assert result is not None
-        assert result["run_id"] == context.session_run_id
+        assert result["run_id"] == context.active_run.run_id
         assert detach_signal.is_requested()
         active_run = agent._session_run_coordinator.get_active_run("s-chat")
         assert active_run is not None
-        assert active_run.run_id == context.session_run_id
+        assert active_run.run_id == context.active_run.run_id
     finally:
         agent.release_run_admission.set()
         if detach_task is not None and not detach_task.done():

@@ -48,7 +48,6 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(chat_store, turn_id="turn", message_text=question)
     run = context.active_run = sessions.handle_user_turn(context.latest_payload, source_fact=context.latest_fact)
-    context.session_run_id, context.session_run_revision = run.run_id, run.revision
     control = context.control = null_run_control()
     consumed = AsyncMock()
     assert await chat_store.claim_admitted_run(claim=run.claim, updated_at_ms=1710000000003)
@@ -129,7 +128,6 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     active = context.active_run = sessions.handle_user_turn(
         context.latest_payload, source_fact=context.latest_fact,
     )
-    context.session_run_id = active.run_id
     control = context.control = null_run_control()
     assert await chat_store.claim_admitted_run(claim=active.claim, updated_at_ms=1710000000003)
     control.input_queue = sessions.create_run_input_queue(active.claim, merge_inputs=post.merge_run_inputs)

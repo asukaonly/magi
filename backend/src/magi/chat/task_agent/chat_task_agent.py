@@ -447,8 +447,6 @@ class ChatTaskAgent(
             latest_payload=classified.payload,
             user_message_generation=classified.source_fact.user_message_generation,
             active_run=active_run,
-            session_run_id=active_run.run_id if active_run is not None else None,
-            session_run_revision=active_run.revision if active_run is not None else 0,
             reply_context=context_inputs.reply_context,
             recall_feedback=context_inputs.recall_feedback,
             session_summary=context_inputs.history_context.session_summary,
@@ -514,18 +512,14 @@ class ChatTaskAgent(
     async def _task_budget_scope(self, context: ChatRuntimeContext) -> AsyncIterator[None]:
         store = self._chat_store
         if store is None:
-            async with task_execution_budget_scope(branch_id=context.session_run_id):
+            run = context.active_run
+            async with task_execution_budget_scope(branch_id=run.run_id if run else None):
                 yield
             return
 
         await self._raise_if_execution_cancelled(context)
         run = current_owner(self._session_run_coordinator, context)
-        snapshot = context.active_run
-        if (
-            run is None or run.status != "running" or run.root_attempt is None or snapshot is None
-            or (snapshot.run_id, snapshot.revision, snapshot.root_attempt, snapshot.trigger)
-            != (run.run_id, run.revision, run.root_attempt, run.trigger)
-        ):
+        if run is None or run.status != "running" or run.root_attempt is None:
             raise TaskAgentBatchDiscarded
         async with task_execution_budget_scope(
             root=TaskBudgetRoot("chat", run.root_attempt.turn_id), branch_id=run.run_id, store=store,

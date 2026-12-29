@@ -85,7 +85,6 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
                 capabilities=SimpleNamespace(tools=[]),
                 context=SimpleNamespace(
                     active_run=AgentRun("session", checkpoint.run_id, root_turn_id=checkpoint.turn_id, trigger=trigger),
-                    session_run_id=checkpoint.run_id, session_run_revision=0,
                     user_id="owner",
                     session_id="session",
                     latest_user_message=f"goal-{index}",
