@@ -163,9 +163,7 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
         agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
         plan_delivery=dispatcher.resolve_delivery_plan,
     )
-    prepared = SimpleNamespace(turn_id="t")
-    await service._prepare_chat_delivery_state(context, prepared)
-    assert prepared.delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
+    assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
     prefs.assert_awaited_once_with("owner")
 
 
@@ -241,9 +239,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
             agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
             plan_delivery=dispatcher.resolve_delivery_plan,
         )
-        prepared = SimpleNamespace(turn_id="t")
-        await service._prepare_chat_delivery_state(context, prepared)
-        assert prepared.delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
+        assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
         prefs.assert_awaited_once_with("owner")
     else:
         assert run.before_dispatch is None

@@ -330,3 +330,33 @@ async def test_outbound_intent_prevents_rewriting_an_incomplete_reply(replies):
     assert await store.get_message("replacement") is None
     delivery, = await store.list_outbound_deliveries(message_id="partial")
     assert delivery.state == "pending"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["valid", "stale", "missing", "unavailable"])
+async def test_notification_reads_only_the_accepted_turn_summary(replies, mode):
+    store, service, context, _, send = replies
+    full_reads = []
+    observed = []
+    summary = {"turn_id": "first", "trace_available": True, "headline": "Done"}
+
+    class Summaries:
+        async def aget_trace_summary(self, *, user_id, session_id, turn_id):
+            observed.append((user_id, session_id, turn_id, (await store.get_turn(turn_id)).status))
+            if mode == "unavailable":
+                raise OSError("Offline")
+            if mode == "missing":
+                return None
+            return summary if mode == "valid" else {**summary, "turn_id": "second"}
+
+        def get_trace_snapshot(self, **kwargs):
+            full_reads.append(kwargs)
+            return {"summary": summary, "context_sent": {"private": "not for notifications"}}
+
+    service._trace_read_service = Summaries()
+    await service.handle(context, ExecutionResult(mode=None, response_text="yes", turn_id="first"))
+    assert full_reads == []
+    assert observed == [("owner", "s", "first", "completed")]
+    content = send.await_args.kwargs["content"]
+    assert content.trace_available is (mode == "valid")
+    assert content.trace_summary == (summary if mode == "valid" else None)

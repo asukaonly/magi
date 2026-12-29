@@ -2,14 +2,40 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
+
+from magi.core.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class TraceSummaryReader(Protocol):
+    async def aget_trace_summary(
+        self, *, user_id: str, session_id: str, turn_id: str,
+    ) -> dict[str, Any] | None: ...
 
 
 class ChatPostprocessTraceNotificationMixin:
     """Emit runtime notifications for chat outcomes and trace updates."""
 
     _runtime_notifier: Any
-    _trace_read_service: Any
+    _trace_read_service: TraceSummaryReader | None
+
+    async def _read_trace_summary(
+        self, *, user_id: str, session_id: str, turn_id: str | None,
+    ) -> dict[str, Any] | None:
+        """A notification never needs the model input or the full trace tree."""
+        if self._trace_read_service is None or not turn_id:
+            return None
+        try:
+            summary = await self._trace_read_service.aget_trace_summary(
+                user_id=user_id, session_id=session_id, turn_id=turn_id,
+            )
+        except Exception as exc:
+            # A diagnostic read cannot change the delivery of an accepted reply.
+            logger.warning("Chat trace summary unavailable", turn_id=turn_id, error_type=type(exc).__name__)
+            return None
+        return summary if summary and summary.get("turn_id") == turn_id else None
 
     async def _emit_trace_update_notification(
         self,
@@ -18,16 +44,9 @@ class ChatPostprocessTraceNotificationMixin:
         session_id: str,
         turn_id: str | None,
     ) -> None:
-        trace_summary: dict[str, Any] | None = None
-        if self._trace_read_service and turn_id:
-            try:
-                trace_summary = await self._trace_read_service.aget_trace_summary(
-                    user_id=user_id,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                )
-            except Exception:
-                pass
+        trace_summary = await self._read_trace_summary(
+            user_id=user_id, session_id=session_id, turn_id=turn_id,
+        )
         await self._runtime_notifier.emit_trace_update(
             user_id=user_id,
             session_id=session_id,
@@ -72,4 +91,4 @@ class ChatPostprocessTraceNotificationMixin:
         )
 
 
-__all__ = ["ChatPostprocessTraceNotificationMixin"]
+__all__ = ["ChatPostprocessTraceNotificationMixin", "TraceSummaryReader"]

@@ -2329,6 +2329,9 @@ attachment observations. Ordinary failure logs use error types and counts.
 Function-calling diagnostics never serialize the execution or replay envelope.
 Provider payload inspection belongs to the separate opt-in raw logger, while
 authenticated trace details keep their own session-scoped projection.
+Tool and reply notifications read only the asynchronous turn summary.
+The final notification reads it after acceptance. It never loads the private
+model context, and missing diagnostics cannot prevent delivery.
 
 ## Persistence Boundaries
 

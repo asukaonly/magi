@@ -56,9 +56,12 @@ class PreparedChatReply:
     history_stored: bool = False
     memory_updated: bool = False
     trace_summary: dict[str, Any] | None = None
-    trace_available: bool = False
     committed_messages: list[ChatMessageRecord] = field(default_factory=list)
     delivery_plan: DeliveryPlan | None = None
+
+    @property
+    def trace_available(self) -> bool:
+        return self.trace_summary is not None and self.trace_summary.get("trace_available") is True
 
     @property
     def turn_id(self) -> str:

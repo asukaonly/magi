@@ -40,6 +40,7 @@ from .postprocess.capability_projection import ChatPostprocessCapabilityMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace import ChatPostprocessTraceMixin
+from .postprocess.trace_notifications import TraceSummaryReader
 from .postprocess.utils import resolve_started_at_ms
 from .postprocess.message_payloads import resolve_reaction_text
 from .postprocess.terminal import failure_notice, response_state, terminal_reply
@@ -48,7 +49,6 @@ from .session_run_decisions import TurnSupersession
 if TYPE_CHECKING:
     from magi.agent.response_rhythm import ResponseRhythmPlanner
     from magi.agent.post_turn_understanding import PostTurnUnderstandingService
-    from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
 
 logger = get_logger(__name__)
 
@@ -80,7 +80,7 @@ class ChatPostProcessService(
         get_event_emitter: Callable[[], Any],
         unified_memory=None,
         post_turn_understanding_service: PostTurnUnderstandingService | None = None,
-        trace_read_service: "ChatTraceReadService | None" = None,
+        trace_read_service: TraceSummaryReader | None = None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
         chat_read_service_factory: Callable[[], Any] | None = None,
@@ -237,7 +237,7 @@ class ChatPostProcessService(
     def _wire_output_components(
         self,
         *,
-        trace_read_service: "ChatTraceReadService | None",
+        trace_read_service: TraceSummaryReader | None,
         runtime_trace_store: RuntimeTraceStore | None,
         chat_store: ChatRepository | None,
         chat_read_service_factory: Callable[[], Any] | None,
@@ -315,7 +315,7 @@ class ChatPostProcessService(
 
         prepared.now_ms = now_wall_ms()
         if prepared.has_message:
-            await self._prepare_chat_delivery_state(context, prepared)
+            prepared.delivery_plan = await self._resolve_delivery_plan(context)
         if not await self._persist_chat_response_outcome(
             context,
             result,
@@ -330,6 +330,10 @@ class ChatPostProcessService(
                 "Failed to publish committed chat response trace",
                 turn_id=prepared.turn_id,
                 exc_info=True,
+            )
+        if prepared.has_message:
+            prepared.trace_summary = await self._read_trace_summary(
+                user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
             )
         await self._finalize_session_run(context)
         return await self._deliver_chat_response_outcome(context, result, prepared)
@@ -465,37 +469,10 @@ class ChatPostProcessService(
             terminal_error=prepared.terminal_error,
         )
 
-    async def _prepare_chat_delivery_state(
-        self,
-        context: ChatRuntimeContext,
-        prepared: PreparedChatReply,
-    ) -> None:
-        prepared.trace_summary, prepared.trace_available = self._resolve_trace_summary(
-            context=context,
-            turn_id=prepared.turn_id,
-        )
-        if self._plan_delivery is not None:
-            prepared.delivery_plan = context.owner_recall_delivery_plan or await self._plan_delivery(context)
-
-    def _resolve_trace_summary(
-        self,
-        *,
-        context: ChatRuntimeContext,
-        turn_id: str | None,
-    ) -> tuple[dict[str, Any] | None, bool]:
-        if self._trace_read_service and turn_id:
-            try:
-                snapshot = self._trace_read_service.get_trace_snapshot(
-                    user_id=context.user_id,
-                    session_id=context.session_id,
-                    turn_id=turn_id,
-                )
-                if isinstance(snapshot, dict):
-                    summary = snapshot.get("summary")
-                    return summary, bool(snapshot.get("summary", {}).get("trace_available"))
-            except Exception as exc:
-                logger.debug("Failed to fetch trace snapshot for AI_RESPONSE event: %s", exc)
-        return None, False
+    async def _resolve_delivery_plan(self, context: ChatRuntimeContext) -> DeliveryPlan | None:
+        if context.owner_recall_delivery_plan is not None:
+            return context.owner_recall_delivery_plan
+        return await self._plan_delivery(context) if self._plan_delivery is not None else None
 
     async def _persist_chat_response_outcome(
         self,
