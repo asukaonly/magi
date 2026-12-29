@@ -1,13 +1,4 @@
-"""Tests for ChannelsModule lifecycle (Phase G+1, Task 5).
-
-Verifies:
-- ChatSseChannel is always registered under the "chat_sse" key,
-  even when no plugin channels are loaded.
-- NotificationRelay is no longer instantiated or started by
-  ``_start_channels`` (Phase G+1 retires the polling relay path —
-  delivery flows through DeliveryRouter on the write path now).
-- Plugin-supplied channels keep working alongside chat_sse.
-"""
+"""Exercise chat feed registration with and without external plugins."""
 
 from __future__ import annotations
 from magi_plugin_sdk.run_trigger import RunTrigger
@@ -42,7 +33,7 @@ from magi.channels.lifecycle import ChannelsModule
 from magi.channels.session_mapper import ChannelSessionMapper
 from magi.events.runtime_queue import SQLiteRuntimeCommandQueue
 from magi.utils.runtime import RuntimePaths
-from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.channels import (
     Channel,
     ChannelInboundClearStrategy,
@@ -152,10 +143,10 @@ class _FakePluginChannel(Channel):
     async def stop(self) -> None:
         return None
 
-    async def send_message(
+    async def deliver(
         self, target: ChannelTarget, content: OutboundContent
-    ) -> None:
-        return None
+    ) -> DeliveryReceipt:
+        return DeliveryReceipt(target.channel_type, "native", 1, target.magi_session_id, content.delivery_id)
 
     async def send_typing_indicator(self, target: ChannelTarget) -> None:
         return None

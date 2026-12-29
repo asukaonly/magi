@@ -565,6 +565,7 @@ Example:
 
 ```python
 from contextlib import asynccontextmanager
+import time
 
 from magi_plugin_sdk import ExtensionFieldSpec, Plugin
 from magi_plugin_sdk.channels import (
@@ -576,9 +577,10 @@ from magi_plugin_sdk.channels import (
     ChannelTarget,
     OutboundContent,
 )
+from magi_plugin_sdk.delivery import DeliveryReceipt
 
 
-class ExampleChannel(Channel):
+class ExampleChannel(Channel[OutboundContent]):
     inbound_clear_strategy = ChannelInboundClearStrategy.PROVIDER_TIME
 
     def __init__(self) -> None:
@@ -601,8 +603,16 @@ class ExampleChannel(Channel):
     async def stop(self) -> None:
         return None
 
-    async def send_message(self, target: ChannelTarget, content: OutboundContent) -> None:
-        _ = target, content
+    async def deliver(self, target: ChannelTarget, content: OutboundContent) -> DeliveryReceipt:
+        external_id = await self._send_all(target, content)
+        return DeliveryReceipt(
+            channel_id=self.channel_type, external_message_id=external_id,
+            delivered_at_ms=int(time.time() * 1000), magi_session_id=target.magi_session_id,
+            delivery_id=content.delivery_id,
+        )
+
+    async def _send_all(self, target: ChannelTarget, content: OutboundContent) -> str:
+        raise NotImplementedError("Confirm all parts with the provider before returning")
 
     async def send_typing_indicator(self, target: ChannelTarget) -> None:
         _ = target
@@ -1516,7 +1526,11 @@ an uncertain playback result must not cause an automatic repeated physical actio
 
 ### Confirming durable message delivery
 
-SDK 0.2.4 sends accepted assistant messages with a stable `DeliveryContent.delivery_id`.
+Every messaging channel implements `deliver`. The worker receives `OutboundContent`
+with text, attachments, formatting and a stable `delivery_id` for durable sends.
+The host keeps `DeliveryContent` for its own outbox and desktop rendering. A
+messaging worker never receives the local trace, persona, UX plan or raw message
+payload as part of a delivery or revision. A text-only callback is insufficient.
 A channel must use the supplied `ChannelTarget` address (including thread), return
 its own contribution ID, and echo `target.magi_session_id` and `content.delivery_id`
 in `DeliveryReceipt`. The host scopes the channel ID to the plugin connection.

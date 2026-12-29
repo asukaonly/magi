@@ -61,65 +61,6 @@ async def test_nonstreamed_reply_preserves_turn_in_the_notification_feed(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_chat_sse_channel_deliver_writes_to_emitter_and_returns_receipt() -> None:
-    """deliver() pushes the content to the chat event emitter and
-    returns a receipt with the chat session/turn ID as external_message_id."""
-    emitted: list = []
-
-    async def _emit(session_id: str, payload: dict) -> str:
-        """Stub emitter that captures and returns a fake message_id."""
-        emitted.append((session_id, payload))
-        return f"chat_msg_{len(emitted)}"
-
-    ch = ChatSseChannel(emit_to_chat=_emit)
-    # channel_type is now just the scheme; session_id comes from magi_session_id
-    target = ChannelTarget(
-        channel_type="chat_sse",
-        external_chat_id="",
-        magi_session_id="s1",
-        magi_user_id="u1",
-    )
-    content = DeliveryContent(text="hi from agent")
-
-    receipt = await ch.deliver(target, content)
-
-    assert len(emitted) == 1
-    assert emitted[0][0] == "s1"  # session_id from magi_session_id
-    assert "hi from agent" in str(emitted[0][1])
-    assert receipt.channel_id == "chat_sse"
-    assert receipt.magi_session_id == "s1"
-    assert receipt.external_message_id == "chat_msg_1"
-
-
-@pytest.mark.asyncio
-async def test_chat_sse_channel_send_message_legacy_path_still_works() -> None:
-    """Legacy send_message (without DeliveryReceipt return) still works."""
-    emitted = []
-
-    async def _emit(session_id, payload):
-        emitted.append((session_id, payload))
-        return "x"
-
-    ch = ChatSseChannel(emit_to_chat=_emit)
-    from magi_plugin_sdk.channels import OutboundContent
-    target = ChannelTarget(
-        channel_type="chat_sse",
-        external_chat_id="",
-        magi_session_id="s2",
-        magi_user_id="u2",
-    )
-    result = await ch.send_message(target, OutboundContent(text="legacy text"))
-    assert result is None
-    assert len(emitted) == 1
-
-
-# ---------------------------------------------------------------------------
-# Phase G+1: trace_store-backed delivery — chat UI consumes via runtime_trace
-# notifications (agent_response / agent_response_chunk channels).
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("text,is_final,seq", [("hello", False, 0), ("", True, 5)])
 async def test_sse_streaming_delivery_reaches_trace_store_through_router(
     stub_trace_store, monkeypatch, text, is_final, seq
@@ -161,66 +102,6 @@ async def test_sse_streaming_delivery_reaches_trace_store_through_router(
 
 
 @pytest.mark.asyncio
-async def test_deliver_chunk_falls_back_to_emit_when_no_trace_store() -> None:
-    """When no trace_store is wired but an emit_to_chat is, deliver_chunk
-    synthesizes a chunk-shaped payload through the legacy emit path."""
-    captured: list = []
-
-    async def emit(session_id: str, payload: dict) -> str:
-        captured.append((session_id, payload))
-        return "synthetic_id"
-
-    ch = ChatSseChannel(emit_to_chat=emit)
-    target = ChannelTarget(
-        channel_type="chat_sse",
-        external_chat_id="",
-        magi_session_id="s1",
-        magi_user_id="u1",
-    )
-    await ch.deliver_chunk(target, DeliveryChunk(text="hi", is_final=False, seq=0))
-
-    assert len(captured) == 1
-    assert captured[0][0] == "s1"
-    assert captured[0][1]["text"] == "hi"
-    assert captured[0][1]["is_final"] is False
-
-
-@pytest.mark.asyncio
-async def test_default_emit_omits_payload_when_full_content_logging_is_disabled(
-    monkeypatch,
-) -> None:
-    logged: list[tuple[object, ...]] = []
-
-    class _Logger:
-        def info(self, *args: object) -> None:
-            logged.append(args)
-
-    monkeypatch.setattr("magi.core.logger.get_logger", lambda _name: _Logger())
-    monkeypatch.setattr(
-        "magi.utils.diagnostic_logging.full_content_logging_enabled",
-        lambda: False,
-    )
-
-    await chat_sse_module._default_emit(
-        "session-1",
-        {"text": "SSE-CONTENT-CANARY", "is_final": False},
-    )
-
-    assert "SSE-CONTENT-CANARY" not in str(logged)
-    assert "payload_fields" in str(logged)
-    assert "is_final" in str(logged)
-    assert "text" in str(logged)
-
-
-# ---------------------------------------------------------------------------
-# Phase G+1 Step 1: DeliveryContent/DeliveryChunk carry the richer
-# agent_response fields so ChatSseChannel can become the single canonical
-# writer (replacing ChatRuntimeNotifier). Fields default to None → omitted,
-# so existing callers see zero behavior change.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("rich", [False, True])
 async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
     stub_trace_store, monkeypatch, rich
@@ -251,7 +132,7 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
         else {}
     )
     attachments = ({"kind": "image", "uri": "image.png"},) if rich else ()
-    content = DeliveryContent(text="full reply", attachments=attachments, **extras)
+    content = DeliveryContent(text="full reply", attachments=attachments, delivery_id="key", **extras)
     router = DeliveryRouter(
         channel_registry=SimpleNamespace(get=lambda key: ch if key == "chat_sse" else None)
     )
@@ -263,6 +144,7 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
             external_message_id=None,
             delivered_at_ms=123456,
             magi_session_id="s1",
+            delivery_id="key",
         ),
     )
     assert len(stub_trace_store.records) == 1
@@ -331,3 +213,31 @@ def test_delivery_content_round_trips_convergence_fields() -> None:
     assert restored.message_id == "m1"
     assert restored.trace_available is True
     assert restored.ux_plan == {"a": 1}
+
+
+def test_sse_requires_an_actual_notification_store() -> None:
+    with pytest.raises(TypeError):
+        ChatSseChannel()
+    with pytest.raises(ValueError, match="notification"):
+        ChatSseChannel(trace_store=None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [None, 0, True, OSError("not committed")])
+async def test_sse_never_confirms_an_uncommitted_notification(outcome, caplog) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from magi.channels.delivery_router import DeliveryRouter
+
+    append = AsyncMock(side_effect=[outcome])
+    channel = ChatSseChannel(trace_store=SimpleNamespace(append_notification=append))
+    target = ChannelTarget("chat_sse", "", magi_session_id="session", magi_user_id="user")
+    router = DeliveryRouter(channel_registry=SimpleNamespace(get=lambda _: channel))
+    result = await router.fanout_deliver(
+        content=DeliveryContent(text="SECRET-REPLY", delivery_id="key"), targets=[target],
+    )
+    assert result.receipts == ()
+    failure, = result.failures
+    assert failure.delivery_attempted
+    append.assert_awaited_once()
+    assert "SECRET-REPLY" not in caplog.text

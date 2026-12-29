@@ -1,13 +1,6 @@
-"""Lifecycle module for external messaging channels.
+"""Register the host feed and messaging channels at service startup.
 
-Phase G+1: the legacy ``NotificationRelay`` polling path is retired —
-delivery now flows through ``DeliveryRouter`` on the write path. This
-module always registers ``ChatSseChannel`` under the ``"chat_sse"`` key
-so the chat UI keeps receiving streaming/final notifications even when
-no plugin channels are loaded.
-
-The ``_relay`` / ``_relay_task`` fields are kept as ``None`` for
-backward-compat with any external diagnostics that probe them.
+The chat feed remains available independently of plugin registration.
 """
 
 from __future__ import annotations
@@ -160,11 +153,7 @@ class ChannelsModule(LifecycleModule):
         )
         self._context = context
         self._synthesize = synthesize
-        # Retired in Phase G+1 — kept as None so external diagnostics that
-        # probe ``module._relay`` / ``module._relay_task`` don't AttributeError.
-        self._relay_task = None
         self._registry = None
-        self._relay = None
         self._session_mapper = None
         self._receipts_store = None
         self._chat_delivery_dispatcher = None

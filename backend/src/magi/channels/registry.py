@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from magi_plugin_sdk.channels import ChannelInboundClearStrategy
 from magi_plugin_sdk.audio import AudioOutputChannel
+from magi_plugin_sdk.delivery import DeliveryContent
 
 from ..core.logger import get_logger
 from .base import Channel
@@ -19,7 +20,7 @@ class CurrentChannelRegistry:
     def __init__(self, resolve: Callable[[], ChannelRegistry | None]) -> None:
         self._resolve = resolve
 
-    def get(self, channel_type: str) -> Channel | None:
+    def get(self, channel_type: str) -> Channel[DeliveryContent] | None:
         current = self._resolve()
         return current.get(channel_type) if current is not None else None
 
@@ -32,10 +33,10 @@ class ChannelRegistry:
     """Tracks registered channels and manages their lifecycle."""
 
     def __init__(self) -> None:
-        self._channels: dict[str, Channel | AudioOutputChannel] = {}
+        self._channels: dict[str, Channel[DeliveryContent] | AudioOutputChannel] = {}
         self._disabled_channel_types: set[str] = set()
 
-    def register(self, channel: Channel | AudioOutputChannel) -> None:
+    def register(self, channel: Channel[DeliveryContent] | AudioOutputChannel) -> None:
         if not isinstance(channel, (Channel, AudioOutputChannel)):
             raise TypeError("Channel must implement a messaging or audio output contract")
         ctype = channel.channel_type
@@ -60,7 +61,7 @@ class ChannelRegistry:
         self._channels[ctype] = channel
         logger.info("Channel registered", channel_type=ctype)
 
-    def get(self, channel_type: str) -> Channel | None:
+    def get(self, channel_type: str) -> Channel[DeliveryContent] | None:
         if channel_type in self._disabled_channel_types:
             return None
         channel = self._channels.get(channel_type)
@@ -80,7 +81,7 @@ class ChannelRegistry:
             if ctype not in self._disabled_channel_types and isinstance(channel, AudioOutputChannel)
         ]
 
-    def all_channels(self) -> list[Channel]:
+    def all_channels(self) -> list[Channel[DeliveryContent]]:
         return [
             channel
             for channel_type, channel in self._channels.items()

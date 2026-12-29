@@ -20,6 +20,7 @@ import pytest
 
 from magi.channels.delivery_router import DeliveryRouter
 from magi_plugin_sdk import ControlRequest
+from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.channels import Channel, ChannelTarget, OutboundContent
 
 
@@ -49,8 +50,8 @@ class _ChannelStub(Channel):
     async def stop(self) -> None:
         pass
 
-    async def send_message(self, target, content: OutboundContent) -> None:
-        pass
+    async def deliver(self, target, content: OutboundContent) -> DeliveryReceipt:
+        return DeliveryReceipt(target.channel_type, "native", 1, target.magi_session_id, content.delivery_id)
 
     async def send_typing_indicator(self, target) -> None:
         pass

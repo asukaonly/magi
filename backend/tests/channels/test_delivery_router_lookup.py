@@ -27,7 +27,6 @@ class _RecordingChannel(Channel):
 
     async def start(self): return None
     async def stop(self): return None
-    async def send_message(self, target, content): return None
     async def send_typing_indicator(self, target): return None
 
     async def deliver(self, target, content):
@@ -36,6 +35,7 @@ class _RecordingChannel(Channel):
             channel_id=self._type,
             external_message_id=f"{self._type}_{len(self.delivered)}",
             delivered_at_ms=1000,
+            magi_session_id=target.magi_session_id, delivery_id=content.delivery_id,
         )
 
     async def retract(self, receipt):
@@ -73,7 +73,7 @@ async def test_direct_channel_lookup_preserves_healthy_delivery_and_unattempted_
     assert channel.delivered == [(good, content)]
     assert result.receipts == (
         DeliveryReceipt(
-            channel_id="chat_sse", external_message_id="chat_sse_1", delivered_at_ms=1000
+            channel_id="chat_sse", external_message_id="chat_sse_1", delivered_at_ms=1000, magi_session_id="s1"
         ),
     )
     assert len(result.failures) == 1

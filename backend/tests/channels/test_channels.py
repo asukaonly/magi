@@ -18,6 +18,7 @@ from magi.channels.contracts import (
 )
 from magi.channels.registry import ChannelRegistry
 from magi.channels.session_mapper import ChannelSessionMapper as _ChannelSessionMapper
+from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.channels import (
     ChannelInboundClearStrategy,
     ChannelInboundClearRequest,
@@ -74,7 +75,6 @@ class FakeChannel(Channel):
         self._name = name
         self.started = False
         self.stopped = False
-        self.sent: list[tuple[ChannelTarget, OutboundContent]] = []
 
     @property
     def channel_type(self) -> str:
@@ -86,8 +86,8 @@ class FakeChannel(Channel):
     async def stop(self) -> None:
         self.stopped = True
 
-    async def send_message(self, target: ChannelTarget, content: OutboundContent) -> None:
-        self.sent.append((target, content))
+    async def deliver(self, target: ChannelTarget, content: OutboundContent) -> DeliveryReceipt:
+        return DeliveryReceipt(target.channel_type, "native", 1, target.magi_session_id, content.delivery_id)
 
     async def send_typing_indicator(self, target: ChannelTarget) -> None:
         pass
@@ -446,9 +446,6 @@ class TestChannelSessionMapper:
             row.magi_session_id for row in saved[1:]
         }
         assert len(session_provisioner.created) == 3
-
-
-# NotificationRelay tests removed in Phase G+4 — class deleted (retired by Phase G+1).
 
 
 @pytest.mark.asyncio

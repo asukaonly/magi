@@ -7,7 +7,8 @@ from dataclasses import replace
 from typing import Any
 import uuid
 
-from magi_plugin_sdk.channels import Channel
+from magi_plugin_sdk.channels import Channel, ChannelTarget
+from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.audio import (
     AudioClip, AudioOutputChannel, AudioOutputTarget, AudioPlaybackReceipt, AudioTargetInfo,
 )
@@ -187,7 +188,7 @@ def tool_proxy_type(owner: Any, descriptor: dict[str, Any]) -> type[Tool]:
     return ConnectionTool
 
 
-class ChannelProxy(Channel):
+class ChannelProxy(Channel[DeliveryContent]):
     def __init__(self, owner: Any, descriptor: dict[str, Any]) -> None:
         self.owner, self.descriptor = owner, descriptor
         for name, value in descriptor.items():
@@ -210,20 +211,14 @@ class ChannelProxy(Channel):
         self.owner._channel_active = False
         await self.owner.invoke("channel", "stop")
 
-    async def send_message(self, target: Any, content: Any) -> None:
-        await self.owner.invoke("channel", "send_message", self._worker_value(target), content)
-
     async def send_typing_indicator(self, target: Any) -> None:
         await self.owner.invoke("channel", "send_typing_indicator", self._worker_value(target))
 
-    async def deliver(self, target: Any, content: Any) -> Any:
-        from magi_plugin_sdk.delivery import DeliveryReceipt
-
-        receipt = await self.owner.invoke("channel", "deliver", self._worker_value(target), content)
-        if not isinstance(receipt, DeliveryReceipt) or receipt.channel_id != self.descriptor["channel_type"]:
-            raise ValueError("Channel returned an unrelated delivery receipt")
-        if content.delivery_id is not None and (
-            receipt.delivery_id != content.delivery_id or receipt.magi_session_id != target.magi_session_id
+    async def deliver(self, target: ChannelTarget, content: DeliveryContent) -> DeliveryReceipt:
+        receipt = await self.owner.invoke("channel", "deliver", self._worker_value(target), content.outbound())
+        if not isinstance(receipt, DeliveryReceipt) or not receipt.matches(
+            channel_id=self.descriptor["channel_type"], session_id=target.magi_session_id,
+            delivery_id=content.delivery_id,
         ):
             raise ValueError("Channel receipt does not identify the requested delivery")
         return replace(receipt, channel_id=self.channel_type)
@@ -231,10 +226,20 @@ class ChannelProxy(Channel):
     async def deliver_chunk(self, target: Any, chunk: Any) -> None:
         await self.owner.invoke("channel", "deliver_chunk", self._worker_value(target), chunk)
 
-    async def revise(self, receipt: Any, new_content: Any) -> Any:
+    async def revise(self, receipt: DeliveryReceipt, new_content: DeliveryContent) -> DeliveryReceipt:
+        if not receipt.external_message_id:
+            raise ValueError("A channel revision requires a provider message identity")
         result = await self.owner.invoke(
-            "channel", "revise", self._worker_value(receipt, "channel_id"), new_content
+            "channel", "revise", self._worker_value(receipt, "channel_id"), new_content.outbound()
         )
+        if not isinstance(result, DeliveryReceipt) or (
+            result.external_message_id != receipt.external_message_id
+            or not result.matches(
+                channel_id=self.descriptor["channel_type"], session_id=receipt.magi_session_id,
+                delivery_id=new_content.delivery_id,
+            )
+        ):
+            raise ValueError("Channel revision does not identify the requested message")
         return replace(result, channel_id=self.channel_type)
 
     async def retract(self, receipt: Any) -> None:

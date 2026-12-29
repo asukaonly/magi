@@ -800,9 +800,16 @@ class TestChannel(Channel):
     async def start(self):
         self.generation=await self.dispatcher.read_current_clear_generation()
     async def stop(self): pass
-    async def send_message(self,target,content): pass
     async def send_typing_indicator(self,target): pass
     async def deliver(self,target,content):
+        from magi_plugin_sdk.channels import OutboundContent
+        assert type(content) is OutboundContent
+        if content.delivery_id == "stable-delivery":
+            assert content.attachments == ({"id": "file"},)
+            assert content.formatting == "plaintext"
+            assert content.text == "durable"
+            assert not hasattr(content, "trace_summary")
+            assert not hasattr(content, "message_payload")
         return DeliveryReceipt(channel_id=self.channel_type,external_message_id=str(self.generation),delivered_at_ms=1,magi_session_id=target.magi_session_id,delivery_id=content.delivery_id)
     @asynccontextmanager
     async def inbound_clear_boundary(self,request):
@@ -883,7 +890,10 @@ class TestPlugin(Plugin):
         assert receipt.channel_id == channel.channel_type
         receipt = await channel.deliver(
             ChannelTarget(channel_type=channel.channel_type, external_chat_id="chat", magi_session_id="own-session"),
-            DeliveryContent(text="durable", delivery_id="stable-delivery"),
+            DeliveryContent(
+                text="durable", delivery_id="stable-delivery", formatting="plaintext", attachments=({"id": "file"},),
+                message_payload={"private": "note"}, trace_summary={"internal": "trace"},
+            ),
         )
         assert receipt.delivery_id == "stable-delivery"
         assert receipt.magi_session_id == "own-session"

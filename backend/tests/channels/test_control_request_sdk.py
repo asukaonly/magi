@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from magi_plugin_sdk import ControlRequest
+from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.channels import Channel, ChannelTarget, OutboundContent
 
 
@@ -41,10 +42,10 @@ class _Bare(Channel):
     async def stop(self) -> None:
         pass
 
-    async def send_message(
+    async def deliver(
         self, target: ChannelTarget, content: OutboundContent
-    ) -> None:
-        pass
+    ) -> DeliveryReceipt:
+        return DeliveryReceipt(target.channel_type, "native", 1, target.magi_session_id, content.delivery_id)
 
     async def send_typing_indicator(self, target: ChannelTarget) -> None:
         pass

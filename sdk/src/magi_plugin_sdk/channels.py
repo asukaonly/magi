@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, AsyncContextManager, Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Any, AsyncContextManager, Generic, Literal, Protocol, TypeAlias, TypeVar, runtime_checkable
 
 if TYPE_CHECKING:
     from .control import ControlRequest
-    from .delivery import DeliveryChunk, DeliveryContent, DeliveryReceipt
+    from .delivery import DeliveryChunk, DeliveryReceipt
 
 
 @dataclass(slots=True)
@@ -131,15 +130,14 @@ class ChannelInboundContext:
     clear_generation: int
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class OutboundContent:
-    """Normalize response content sent to an external platform."""
+    """Only the content, formatting and delivery key intended for a messaging provider."""
 
     text: str
-    is_final: bool = True
-    is_streaming_chunk: bool = False
-    reply_to_external_id: str | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+    attachments: tuple[dict[str, Any], ...] = ()
+    formatting: Literal["markdown", "plaintext", "blocks", "html"] = "markdown"
+    delivery_id: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(slots=True)
@@ -337,30 +335,22 @@ class ChannelControlPortProtocol(Protocol):
         """Handle ``message`` if it is a control command, else return ``None``."""
 
 
-class Channel(ABC):
-    """A bidirectional messaging channel connected to an external platform.
+_Payload = TypeVar("_Payload", bound=OutboundContent, contravariant=True)
 
-    Phase G additions:
-    - Capability flags (class attributes): ``supports_streaming``,
-      ``supports_revision``, ``supports_attachments``.
-    - ``deliver(target, content)`` — modern delivery returning a
-      ``DeliveryReceipt``. Defaults to wrapping ``send_message`` so
-      existing implementations keep working.
-    - ``revise(receipt, new_content)`` — edit an already-delivered
-      message. Defaults to ``NotImplementedError`` so the host knows
-      to fall back to "send correction" semantics.
-    - ``retract(receipt)`` — delete an already-delivered message.
-      Defaults to ``NotImplementedError`` for the same reason.
+
+class Channel(ABC, Generic[_Payload]):
+    """A bidirectional channel that confirms the complete requested output.
+
+    Plugin channels consume OutboundContent. The host can specialize the
+    content for local rendering before projecting it at a process boundary.
     """
 
-    # === Phase G capability flags (override in subclass) ===
     supports_streaming: bool = False
     # True only when the provider deduplicates the same delivery_id across restarts.
     supports_idempotent_delivery: bool = False
     supports_revision: bool = False
     supports_attachments: bool = True  # most channels support text + attachments
 
-    # === Phase H+2 control-plane capability flag (override in subclass) ===
     # ``True`` if the channel implements ``deliver_control_request`` —
     # used by the host's DeliveryRouter.fanout_control_request to skip
     # channels that haven't opted in, instead of catching
@@ -386,10 +376,6 @@ class Channel(ABC):
     @abstractmethod
     async def stop(self) -> None:
         """Gracefully stop the platform connection."""
-
-    @abstractmethod
-    async def send_message(self, target: ChannelTarget, content: OutboundContent) -> None:
-        """Deliver a message to an external chat via the platform API."""
 
     @abstractmethod
     async def send_typing_indicator(self, target: ChannelTarget) -> None:
@@ -420,28 +406,9 @@ class Channel(ABC):
             "inbound_clear_boundary"
         )
 
-    async def deliver(
-        self,
-        target: "ChannelTarget",
-        content: "DeliveryContent",
-    ) -> "DeliveryReceipt":
-        """Phase G delivery. Default: wrap legacy ``send_message``.
-
-        Subclasses that want the receipt's ``external_message_id`` to
-        carry a real channel-native ID (Telegram message_id, Slack ts)
-        should override this method directly.
-        """
-        from .delivery import DeliveryReceipt
-
-        legacy_content = OutboundContent(text=content.text)
-        await self.send_message(target, legacy_content)
-        return DeliveryReceipt(
-            channel_id=target.channel_type,
-            external_message_id=None,  # legacy channels have no native id
-            delivered_at_ms=int(time.time() * 1000),
-            magi_session_id=target.magi_session_id,
-            delivery_id=content.delivery_id,
-        )
+    @abstractmethod
+    async def deliver(self, target: ChannelTarget, content: _Payload) -> DeliveryReceipt:
+        """Confirm the whole delivery or raise if any part is missing or uncertain."""
 
     async def deliver_chunk(
         self,
@@ -462,7 +429,7 @@ class Channel(ABC):
     async def revise(
         self,
         receipt: "DeliveryReceipt",
-        new_content: "DeliveryContent",
+        new_content: _Payload,
     ) -> "DeliveryReceipt":
         """Phase G edit. Default: NotImplementedError.
 

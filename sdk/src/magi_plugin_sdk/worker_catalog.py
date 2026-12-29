@@ -44,7 +44,6 @@ CHANNEL_METHODS = frozenset(
     {
         "start",
         "stop",
-        "send_message",
         "send_typing_indicator",
         "deliver",
         "deliver_chunk",

@@ -237,9 +237,3 @@ class ChannelSessionMapper:
 
     async def update_notification_cursor(self, channel_type: str, external_chat_id: str, notification_id: int) -> None:
         await self._repository.update_notification_cursor(channel_type, external_chat_id, notification_id)
-
-    async def get_relay_cursor(self, state_key: str) -> int:
-        return await self._repository.get_relay_cursor(state_key)
-
-    async def update_relay_cursor(self, state_key: str, notification_id: int) -> None:
-        await self._repository.update_relay_cursor(state_key, notification_id)

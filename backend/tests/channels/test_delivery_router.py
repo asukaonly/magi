@@ -27,9 +27,6 @@ class _RecordingChannel(Channel):
     async def stop(self) -> None:
         return None
 
-    async def send_message(self, target, content):
-        return None
-
     async def send_typing_indicator(self, target):
         return None
 
@@ -39,6 +36,7 @@ class _RecordingChannel(Channel):
             channel_id=self._id,
             external_message_id=f"msg_{len(self.delivered)}",
             delivered_at_ms=1000 + len(self.delivered),
+            magi_session_id=target.magi_session_id, delivery_id=content.delivery_id,
         )
 
     async def revise(self, receipt, content):
@@ -254,7 +252,7 @@ async def test_fanout_deliver_reports_channel_without_receipt() -> None:
     assert result.receipts == ()
     assert len(result.failures) == 1
     assert result.failures[0].target == target
-    assert "returned no delivery receipt" in str(result.failures[0].error)
+    assert "returned no matching delivery receipt" in str(result.failures[0].error)
     assert result.failures[0].delivery_attempted is True
 
 
@@ -324,3 +322,27 @@ async def test_fanout_retract_isolates_registry_lookup_failure() -> None:
     )
 
     assert healthy.retracted == [healthy_receipt]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_id", [None, "own"])
+@pytest.mark.parametrize("change", [
+    {"channel_id": "different"}, {"delivery_id": "different"}, {"magi_session_id": "different"},
+    {"delivered_at_ms": False}, {"delivered_at_ms": -1},
+])
+async def test_fanout_never_accepts_an_unrelated_receipt(request_id, change):
+    from dataclasses import replace
+
+    class Unrelated(_RecordingChannel):
+        async def deliver(self, target, content):
+            return replace(await super().deliver(target, content), **change)
+
+    target = ChannelTarget("mail", "recipient", magi_session_id="session")
+    channel = Unrelated("mail")
+    router = DeliveryRouter(channel_registry=_ChannelRegistryStub({"mail": channel}))
+    content = DeliveryContent("body", delivery_id=request_id, attachments=({"id": "image"},))
+    result = await router.fanout_deliver(content=content, targets=[target])
+    assert not result.receipts
+    failure, = result.failures
+    assert failure.delivery_attempted
+    assert channel.delivered == [(target, content)]

@@ -44,7 +44,6 @@ def test_delivery_receipt_wire_identity_keeps_session_scope_and_is_immutable(
 
 @pytest.fixture
 def channel():
-    from unittest.mock import AsyncMock
     from magi_plugin_sdk.channels import Channel
 
     class RecordingChannel(Channel):
@@ -58,43 +57,13 @@ def channel():
         async def stop(self):
             pass
 
-        async def send_message(self, target, content):
-            pass
+        async def deliver(self, target, content):
+            raise AssertionError("A revision must not send a new message")
 
         async def send_typing_indicator(self, target):
             pass
 
-    instance = RecordingChannel()
-    instance.send_message = AsyncMock()
-    return instance
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("send_fails", [False, True])
-async def test_base_delivery_forwards_text_and_only_returns_receipt_after_send(
-    channel, monkeypatch, send_fails
-):
-    from types import SimpleNamespace
-    from magi_plugin_sdk.channels import ChannelTarget, OutboundContent
-
-    monkeypatch.setattr("magi_plugin_sdk.channels.time", SimpleNamespace(time=lambda: 123.456))
-    target = ChannelTarget(channel_type="recording", external_chat_id="room-1")
-    content = DeliveryContent(text="hello")
-    if send_fails:
-        channel.send_message.side_effect = OSError("send failed")
-        with pytest.raises(OSError, match="send failed"):
-            await channel.deliver(target, content)
-    else:
-        receipt = await channel.deliver(target, content)
-        assert receipt == DeliveryReceipt(
-            channel_id="recording", external_message_id=None, delivered_at_ms=123456
-        )
-    channel.send_message.assert_awaited_once_with(
-        ChannelTarget(
-            channel_type="recording", external_chat_id="room-1", magi_user_id="", magi_session_id=""
-        ),
-        OutboundContent(text="hello"),
-    )
+    return RecordingChannel()
 
 
 @pytest.mark.asyncio
@@ -114,4 +83,31 @@ async def test_base_revision_operations_reject_without_advertising_support(chann
     arguments = (receipt, DeliveryContent(text="updated")) if operation == "revise" else (receipt,)
     with pytest.raises(NotImplementedError, match=operation):
         await getattr(channel, operation)(*arguments)
-    channel.send_message.assert_not_awaited()
+
+
+def test_only_full_delivery_is_a_channel_contract() -> None:
+    from magi_plugin_sdk.channels import Channel
+    from magi_plugin_sdk.worker_catalog import CHANNEL_METHODS
+
+    assert "deliver" in Channel.__abstractmethods__
+    assert "send_message" not in vars(Channel)
+    assert "send_message" not in CHANNEL_METHODS
+
+
+def test_worker_payload_is_limited_to_intended_output() -> None:
+    from dataclasses import asdict
+    from magi_plugin_sdk.channels import OutboundContent
+    from magi_plugin_sdk.transport import ProtocolError, decode, encode
+
+    content = DeliveryContent(
+        "approved", attachments=({"id": "file"},), formatting="plaintext", delivery_id="stable",
+        message_id="message", message_payload={"private": "note"}, turn_id="turn",
+        persona_id="persona", trace_summary={"internal": True}, ux_plan={"private": "plan"},
+    )
+    outbound = decode(encode(content.outbound()))
+    assert type(outbound) is OutboundContent
+    assert asdict(outbound) == {
+        "text": "approved", "attachments": ({"id": "file"},), "formatting": "plaintext", "delivery_id": "stable",
+    }
+    with pytest.raises(ProtocolError):
+        encode(content)

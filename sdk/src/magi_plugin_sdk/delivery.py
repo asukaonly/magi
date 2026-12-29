@@ -1,20 +1,12 @@
-"""Phase G delivery types: ``DeliveryReceipt`` and ``DeliveryContent``.
-
-These belong on the SDK boundary because plugins authoring channel
-adapters (Telegram, Weixin, future Slack/email) need to return / accept
-them. ``DeliveryReceipt`` lets the host later call ``revise`` or
-``retract`` against a specific delivered message.
-
-Phase I will extend ``DeliveryContent`` with multi-modal
-``ContentBlock`` support; Phase G stays text + attachments.
-"""
+"""Delivery records and the host's full chat presentation."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from .audio import AudioOutputTarget, AudioPlaybackReceipt, AudioPlaybackState
+from .channels import OutboundContent
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,8 +34,14 @@ class DeliveryReceipt:
 
     def confirms(self, *, channel_id: str, session_id: str, delivery_id: str) -> bool:
         """Identify one durable delivery, independently of provider retry support."""
+        return bool(delivery_id) and self.matches(
+            channel_id=channel_id, session_id=session_id, delivery_id=delivery_id,
+        )
+
+    def matches(self, *, channel_id: str, session_id: str, delivery_id: str | None) -> bool:
+        """Match the exact request, including the absence of a durable key."""
         return bool(
-            channel_id and session_id and delivery_id
+            channel_id and (delivery_id is None or (session_id and delivery_id))
             and self.channel_id == channel_id and self.magi_session_id == session_id
             and self.delivery_id == delivery_id
             and type(self.delivered_at_ms) is int and self.delivered_at_ms > 0
@@ -111,22 +109,9 @@ class DeliveryChunk:
 
 
 @dataclass(frozen=True, slots=True)
-class DeliveryContent:
-    """Phase G payload: text + attachments + formatting hint.
+class DeliveryContent(OutboundContent):
+    """Host delivery with chat presentation fields excluded from worker RPC."""
 
-    Phase I will replace this with a multi-modal ``list[ContentBlock]``;
-    Phase G keeps the shape narrow so existing ``Channel.send_message``
-    implementations can map ``DeliveryContent → OutboundContent`` with
-    no information loss.
-    """
-
-    text: str
-    attachments: tuple[dict[str, Any], ...] = ()
-    formatting: Literal["markdown", "plaintext", "blocks", "html"] = "markdown"
-    # Phase G+1 convergence fields. Default ``None`` → channels that don't
-    # supply them omit them from the wire payload (zero behavior change). These
-    # let ChatSseChannel carry the full ``agent_response`` payload that
-    # ChatRuntimeNotifier.emit_agent_response used to own.
     turn_id: str | None = None
     message_id: str | None = None
     message_kind: str | None = None
@@ -136,7 +121,12 @@ class DeliveryContent:
     ux_plan: dict[str, Any] | None = None
     message_payload: dict[str, Any] | None = None
     orchestration_id: str | None = None
-    delivery_id: str | None = None
+
+    def outbound(self) -> OutboundContent:
+        """Project only the requested output for a messaging worker."""
+        return OutboundContent(
+            text=self.text, attachments=self.attachments, formatting=self.formatting, delivery_id=self.delivery_id,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {

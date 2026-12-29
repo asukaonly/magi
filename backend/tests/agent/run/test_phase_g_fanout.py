@@ -25,9 +25,6 @@ class _RecordingChannel(Channel):
     async def stop(self):
         return None
 
-    async def send_message(self, target, content):
-        return None
-
     async def send_typing_indicator(self, target):
         return None
 
@@ -37,6 +34,7 @@ class _RecordingChannel(Channel):
             channel_id=self._type,
             external_message_id=f"{self._type}_{len(self.delivered)}",
             delivered_at_ms=1000,
+            magi_session_id=target.magi_session_id, delivery_id=content.delivery_id,
         )
 
     async def retract(self, receipt):

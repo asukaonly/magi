@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from .channels import Channel
+from .channels import Channel, OutboundContent
 from .audio import AudioOutputChannel
 from .context import PluginContext
 from .runtime import InvocationIdentity, OperationResult, OperationSpec, PluginConnection
@@ -204,7 +204,7 @@ class Plugin:
         """Return ``(importer_id, importer, HistoryImporterSpec)`` tuples."""
         return []
 
-    def get_channel(self) -> Channel | AudioOutputChannel | None:
+    def get_channel(self) -> Channel[OutboundContent] | AudioOutputChannel | None:
         """Return an optional channel adapter instance contributed by this plugin."""
         return None
 

@@ -67,7 +67,7 @@ _TYPE_NAMES = {
     sources: "SourceSpec ContentBlock ActivityFacet SourceActivity SourceNarration TimelinePresentation SourceMemoryPolicy SourceRecall SourceOutput SourceOutputMetadata SourceSyncContext L2BatchPolicy SourceIngestionMetadata",
     tools: "ParameterType ToolErrorCode ToolParameter ToolSchema ToolExecutionContext ToolResult",
     channels: "ChannelTarget ChannelInboundClearStrategy ChannelProviderTimeEvidence ChannelCursorClearProof ChannelInboundClearRequest InboundMessage ChannelInboundRejectionReason ChannelInboundContext OutboundContent ChannelSessionMapping ChannelConfig ChannelMessageDispatchOutcome ChannelControlCommandResult",
-    delivery: "DeliveryReceipt DeliveryChunk DeliveryContent",
+    delivery: "DeliveryReceipt DeliveryChunk",
     history_imports: "HistoryImporterSpec HistoryImportRecord HistoryImportSource HistoryImportParseResult",
     user_content: "UserContentClearRequest UserContentClearContext",
     runtime: "PluginConnection CapabilityGrant InvocationIdentity ResourceRef SourceCoverageScope SourceCoverage SourceChange SourceChangeBatch CapabilityReadiness OperationSpec OperationResult PluginHandshake ConnectionStatus",

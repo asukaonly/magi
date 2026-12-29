@@ -1,24 +1,11 @@
-"""DeliveryRouter — Phase G fanout dispatcher.
-
-Routes an ``AgentRun``'s reply to ≥1 channels via ``Channel.deliver``,
-collects ``DeliveryReceipt``s for later ``revise`` / ``retract`` ops.
-
-Replaces the 1:1 ``NotificationRelay`` polling pattern. NotificationRelay
-remains as a backward-compat thin wrapper that delegates here.
-
-Channel lookup (Phase G+2):
-    ``DeliveryRouter`` resolves a target to a channel via a plain
-    ``registry.get(target.channel_type)`` lookup. ``channel_type`` is
-    the scheme only ("chat_sse", "telegram"), never a composite key.
-    Per-run context (``magi_session_id``, ``magi_user_id``) rides on
-    dedicated ``ChannelTarget`` fields and is consumed by the channel
-    implementation, not by the router.
-"""
+"""Fan out requested output and attribute each receipt to its exact destination."""
 
 from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Protocol
+
+from magi_plugin_sdk.delivery import DeliveryReceipt
 
 from ..core.logger import get_logger
 from ..delivery.contracts import DeliveryFailure, DeliveryFanoutResult
@@ -26,7 +13,7 @@ from ..delivery.contracts import DeliveryFailure, DeliveryFanoutResult
 if TYPE_CHECKING:
     from magi_plugin_sdk.channels import Channel, ChannelTarget
     from magi_plugin_sdk.control import ControlRequest
-    from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent, DeliveryReceipt
+    from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 
 logger = get_logger(__name__)
 
@@ -34,7 +21,7 @@ logger = get_logger(__name__)
 class ChannelRegistryProtocol(Protocol):
     """Minimal interface DeliveryRouter needs from the ChannelRegistry."""
 
-    def get(self, channel_id: str) -> "Channel | None": ...
+    def get(self, channel_id: str) -> "Channel[DeliveryContent] | None": ...
 
 
 class DeliveryRouter:
@@ -52,12 +39,7 @@ class DeliveryRouter:
     def __init__(self, *, channel_registry: ChannelRegistryProtocol) -> None:
         self._channel_registry = channel_registry
 
-    def _resolve(self, target_channel_type: str) -> "Channel | None":
-        """Direct registry lookup. ``channel_type`` is the SCHEME — composite
-        keys are not interpreted. (Phase G+2: every target carries per-run
-        context in ``magi_session_id``/``magi_user_id`` fields instead of
-        encoding it inside ``channel_type``.)
-        """
+    def _resolve(self, target_channel_type: str) -> "Channel[DeliveryContent] | None":
         return self._channel_registry.get(target_channel_type)
 
     async def fanout_deliver(
@@ -120,18 +102,20 @@ class DeliveryRouter:
                     error=exc,
                     delivery_attempted=True,
                 )
-            if receipt is None:
-                error = RuntimeError(
-                    f"Channel {target.channel_type!r} returned no delivery receipt"
+            if not isinstance(receipt, DeliveryReceipt) or not receipt.matches(
+                channel_id=target.channel_type, session_id=target.magi_session_id, delivery_id=content.delivery_id,
+            ):
+                receipt_error = RuntimeError(
+                    f"Channel {target.channel_type!r} returned no matching delivery receipt"
                 )
                 logger.warning(
-                    "DeliveryRouter: channel.deliver returned no receipt "
+                    "DeliveryRouter: channel.deliver returned no matching receipt "
                     "| channel_type=%r",
                     target.channel_type,
                 )
                 return None, DeliveryFailure(
                     target=target,
-                    error=error,
+                    error=receipt_error,
                     delivery_attempted=True,
                 )
             return receipt, None
