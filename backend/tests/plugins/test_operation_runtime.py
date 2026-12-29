@@ -597,7 +597,7 @@ async def test_validity_is_rechecked_after_admission_before_handler(setup):
     handler = AsyncMock()
     registry.register(plugin_id="test", connection_id="conn_a", spec=spec(max_request_age_seconds=30), handler=handler)
     identity = build_host_invocation(connections["conn_a"], trigger="user", accepted_at_ms=99000)
-    context = ToolExecutionContext(agent_id="test", invocation=identity)
+    context = ToolExecutionContext(agent_id="test", invocation=identity, connection=connections["conn_a"])
     binding = next(iter(registry._entries.values()))
     assert await registry.admit(binding, {"payload": 1}, context) is None
     now[0] += 31000

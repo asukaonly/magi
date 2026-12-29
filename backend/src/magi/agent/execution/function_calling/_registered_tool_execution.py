@@ -267,7 +267,9 @@ class _RegisteredToolExecutor:
             ToolCall as _ServiceToolCall,
         )
 
-        async def authorize_final_call(call: _ServiceToolCall) -> ToolResult | None:
+        async def authorize_final_call(
+            call: _ServiceToolCall, context: ToolExecutionContext,
+        ) -> ToolResult | None:
             final_request = replace(request, arguments=dict(call.args))
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):

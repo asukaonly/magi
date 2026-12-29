@@ -168,7 +168,7 @@ class CommandRunner:
             if not still_available():
                 raise PermissionError("The command is no longer available")
 
-        async def authorize(request: ToolCall) -> ToolResult | None:
+        async def authorize(request: ToolCall, context: ToolExecutionContext) -> ToolResult | None:
             nonlocal effective
             if not still_available():
                 return _denied("The command is no longer available.")
@@ -176,6 +176,7 @@ class CommandRunner:
             return await self._authorize(effective, context)
 
         context = self._execution_context(call, recheck)
+
         async def invoke() -> ToolResult:
             if not still_available():
                 return _denied("The command is no longer available.")

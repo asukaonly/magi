@@ -184,52 +184,70 @@ class SourceProxy(Source):
         return call
 
 
+class ProcessTool(Tool):
+    """Dispatch worker methods under the original host invocation."""
+
+    def __init__(self, owner: Any, descriptor: dict[str, Any]) -> None:
+        self._owner = owner
+        self._descriptor = descriptor
+        super().__init__()
+
+    def _init_schema(self) -> None:
+        self.schema = self._descriptor["schema"].model_copy(deep=True)
+
+    def _identity(self, context: ToolExecutionContext) -> InvocationIdentity:
+        identity = context.invocation
+        if (
+            identity is None
+            or identity.plugin_id != self._owner.plugin_id
+            or identity.connection_id != self._owner.connection.connection_id
+        ):
+            raise PermissionError("Plugin tool invocation requires the original host identity")
+        return identity
+
+    async def _call(
+        self, method: str, value: ToolResult | dict[str, Any], context: ToolExecutionContext,
+    ) -> ToolResult:
+        result = await self._owner.invoke(
+            self._descriptor["target"], method, value, context,
+            identity=self._identity(context), timeout=self.get_schema().timeout,
+        )
+        if not isinstance(result, ToolResult):
+            raise ValueError("Malformed worker tool result")
+        return result
+
+    async def execute(
+        self, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> ToolResult:
+        return await self._call("execute", parameters, context)
+
+    async def validate_invocation(
+        self, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> tuple[bool, str | None]:
+        valid, reason = await self._owner.invoke(
+            self._descriptor["target"], "validate_parameters", parameters,
+            identity=self._identity(context),
+        )
+        if type(valid) is not bool or (reason is not None and not isinstance(reason, str)):
+            raise ValueError("Malformed tool validation result")
+        return valid, reason
+
+    async def after_execution(
+        self, result: ToolResult, context: ToolExecutionContext
+    ) -> ToolResult:
+        return await self._call("after_execution", result, context)
+
+    async def clear_user_content(self) -> None:
+        await self._owner.invoke(self._descriptor["target"], "clear_user_content")
+
+
 def tool_proxy_type(owner: Any, descriptor: dict[str, Any]) -> type[Tool]:
-    class ProcessTool(Tool):
-        def _init_schema(self) -> None:
-            self.schema = descriptor["schema"].model_copy(deep=True)
+    class ConnectionTool(ProcessTool):
+        def __init__(self) -> None:
+            super().__init__(owner, descriptor)
 
-        def _identity(self, context: ToolExecutionContext) -> InvocationIdentity:
-            identity = context.invocation
-            if (
-                identity is None
-                or identity.plugin_id != owner.plugin_id
-                or identity.connection_id != owner.connection.connection_id
-            ):
-                raise PermissionError("Plugin tool invocation requires the original host identity")
-            return identity
-
-        async def execute(
-            self, parameters: dict[str, Any], context: ToolExecutionContext
-        ) -> ToolResult:
-            return await owner.invoke(
-                descriptor["target"],
-                "execute",
-                parameters,
-                context,
-                identity=self._identity(context),
-                timeout=self.schema.timeout,
-            )
-
-        async def validate_parameters(self, parameters: dict[str, Any]) -> Any:
-            return await owner.invoke(descriptor["target"], "validate_parameters", parameters)
-
-        async def after_execution(
-            self, result: ToolResult, context: ToolExecutionContext
-        ) -> ToolResult:
-            return await owner.invoke(
-                descriptor["target"],
-                "after_execution",
-                result,
-                context,
-                identity=self._identity(context),
-            )
-
-        async def clear_user_content(self) -> None:
-            await owner.invoke(descriptor["target"], "clear_user_content")
-
-    ProcessTool.__name__ = "ProcessTool_" + descriptor["schema"].name
-    return ProcessTool
+    ConnectionTool.__name__ = "ProcessTool_" + descriptor["schema"].name
+    return ConnectionTool
 
 
 class ChannelProxy(Channel):

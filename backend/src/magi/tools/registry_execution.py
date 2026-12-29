@@ -301,14 +301,32 @@ class ToolRegistryExecutionMixin(ABC):
         self,
         dispatch: ToolDispatch,
         parameters: dict[str, Any],
+        context: ToolExecutionContext,
     ) -> ToolResult | None:
+        from magi.plugins.operations import BoundOperationTool
+
         candidate = deepcopy(parameters)
-        valid, error_msg = await dispatch.registration.tool.validate_parameters(candidate)
+        tool = dispatch.registration.tool
+        if isinstance(tool, BoundOperationTool):
+            if context.before_dispatch is not None:
+                try:
+                    await context.before_dispatch()
+                except (PermissionError, RuntimeError):
+                    return _failure_result(
+                        error="The original source is unavailable.", error_code=ToolErrorCode.POLICY_BLOCKED,
+                    )
+            if not self._current(dispatch):
+                return _stale_dispatch_result()
+            rejection = await tool.validate_source(candidate, context)
+            if rejection is not None:
+                return rejection
+        else:
+            valid, error_msg = await tool.validate_parameters(candidate)
+            if not valid:
+                return _invalid_parameters_result(error_msg or "Invalid tool parameters")
         if candidate != parameters:
             return _invalid_parameters_result("Validation must not change authorized arguments")
-        if valid:
-            return None
-        return _invalid_parameters_result(error_msg or "Invalid tool parameters")
+        return None
 
     def _check_approval(
         self, dispatch: ToolDispatch, parameters: dict[str, Any], context: ToolExecutionContext,
@@ -337,7 +355,7 @@ class ToolRegistryExecutionMixin(ABC):
         schema: ToolSchema,
     ) -> ToolResult:
         async def execute() -> ToolResult:
-            invalid = await self._validate_invocation_parameters(dispatch, parameters)
+            invalid = await self._validate_invocation_parameters(dispatch, parameters, context)
             if invalid is not None:
                 return invalid
             name = dispatch.name

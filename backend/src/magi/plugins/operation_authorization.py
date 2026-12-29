@@ -12,6 +12,7 @@ from magi_plugin_sdk.runtime import (
     CapabilityReadiness,
     ConnectionStatus,
     InvocationIdentity,
+    InvocationTrigger,
     OperationSpec,
     PluginConnection,
 )
@@ -24,7 +25,7 @@ from ..identity import CANONICAL_LOCAL_USER
 def build_host_invocation(
     connection: PluginConnection,
     *,
-    trigger: str,
+    trigger: InvocationTrigger,
     task_id: str | None = None,
     session_id: str | None = None,
     invocation_id: str | None = None,

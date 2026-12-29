@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.capability_tools import CapabilityServices
+from magi_plugin_sdk.runtime import InvocationTrigger
 from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
 from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 
@@ -69,7 +70,7 @@ def resolve_adapter(
 
 
 def bind_external_agent(
-    selected: SelectedProvider, request: DelegateRequest, *, trigger: str,
+    selected: SelectedProvider, request: DelegateRequest, *, trigger: InvocationTrigger,
 ) -> PluginExternalAgentAdapter:
     identity = build_host_invocation(
         selected.connection, trigger=trigger, task_id=request.delegation_id, session_id=request.session_id,

@@ -1150,3 +1150,53 @@ async def test_worker_callback_retains_only_its_host_invocation_context(plugin_s
             marker.reset(token)
     finally:
         proxy._callbacks.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_worker_validation_and_result_use_original_caller(plugin_setup):
+    from magi.agent.execution.plugin_operation_invoker import build_plugin_operation_invoker
+    from magi.plugins.operation_authorization import build_host_invocation
+    from magi.plugins.operations import PluginOperationRegistry
+    from magi.tools.registry import ToolRegistry
+
+    manifest, connection, _ = plugin_setup
+    await asyncio.to_thread(Path(manifest.plugin_dir, "plugin.py").write_text, PLUGIN + '''
+class EchoTool(EchoTool):
+    def _init_schema(self):
+        self.schema = ToolSchema(name="probe", description="Probe", category="test",
+                                 effect_class="read_only", effect_replay_policy="read_only")
+
+    async def validate_parameters(self, parameters):
+        await get_host().call("test.echo", "allowed", {"phase": "validate"})
+        return True, None
+
+    async def after_execution(self, result, context):
+        await get_host().call("test.echo", "allowed", {"phase": "result"})
+        return result
+''')
+    broker = CapabilityBroker(connection, (CapabilityGrant(
+        grant_id="echo", connection_id=connection.connection_id, capability="test.echo", scopes=["allowed"],
+    ),))
+    observations = []
+
+    async def echo(identity, resource, payload):
+        observations.append((identity, payload.get("phase", "execute")))
+        return {"ok": True}
+
+    broker.register("test.echo", echo)
+    proxy = ProcessPluginProxy(*plugin_setup, broker=broker)
+    try:
+        tools = ToolRegistry()
+        registry = PluginOperationRegistry(
+            tools, invoke_tool=build_plugin_operation_invoker(tools), get_connection=lambda _: connection,
+            authorize=lambda *_: True,
+        )
+        registry.register_tool(
+            plugin_id=manifest.plugin_id, connection_id=connection.connection_id, tool_class=proxy.get_tools()[0],
+        )
+        caller = build_host_invocation(connection, trigger="user", session_id="session", task_id="job")
+        result = await registry.invoke(connection.connection_id, "probe", {}, identity=caller)
+        assert result.status == "succeeded", result
+        assert observations == [(caller, phase) for phase in ("validate", "execute", "result")]
+    finally:
+        await proxy.shutdown()

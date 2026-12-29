@@ -70,6 +70,9 @@ class CapabilityGrant(RuntimeModel):
         return value
 
 
+InvocationTrigger = Literal["user", "model", "schedule", "ingress", "system"]
+
+
 class InvocationIdentity(RuntimeModel):
     """Trusted caller identity attached by the host, never by plugin arguments."""
 
@@ -79,7 +82,7 @@ class InvocationIdentity(RuntimeModel):
     principal_id: RuntimeIdentifier
     task_id: str | None = None
     session_id: str | None = None
-    trigger: Literal["user", "model", "schedule", "ingress", "system"]
+    trigger: InvocationTrigger
     accepted_at_ms: int | None = Field(default=None, gt=0)
 
 
@@ -191,7 +194,7 @@ class OperationSpec(RuntimeModel):
     description: str = Field(min_length=1, max_length=4096)
     input_schema: dict[str, JsonValue]
     output_schema: dict[str, JsonValue]
-    triggers: list[Literal["user", "model", "schedule", "ingress", "system"]] = Field(min_length=1)
+    triggers: list[InvocationTrigger] = Field(min_length=1)
     required_capabilities: list[str] = Field(default_factory=list)
     effect: Literal["read_only", "local_write", "external_write", "destructive"]
     replay: Literal["read_only", "idempotent", "idempotent_with_key", "non_idempotent", "reconcilable"]
@@ -245,6 +248,7 @@ __all__ = [
     "CapabilityReadiness",
     "ConnectionStatus",
     "InvocationIdentity",
+    "InvocationTrigger",
     "OperationResult",
     "OperationSpec",
     "PluginConnection",

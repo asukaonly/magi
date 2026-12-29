@@ -8,9 +8,9 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional
-from magi_plugin_sdk.runtime import InvocationIdentity
+from magi_plugin_sdk.runtime import InvocationIdentity, InvocationTrigger
 from magi_plugin_sdk.tools import ToolResult
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
@@ -63,8 +63,8 @@ class InvocationContext:
     tool_category: str
     task_context: TaskContext
     execution_context: ToolExecutionContext
-    authorize_call: Callable[[ToolCall], Awaitable[ToolResult | None]] | None = None
-    trigger: str = "model"
+    authorize_call: Callable[[ToolCall, ToolExecutionContext], Awaitable[ToolResult | None]] | None = None
+    trigger: InvocationTrigger = "model"
     effect_receipt: ToolEffectReceipt | None = None
     instruction_current: Callable[[], bool] | None = None
 
@@ -114,7 +114,7 @@ class ToolInvocationService:
         self._tool_registry = tool_registry
 
     async def invoke(self, call: ToolCall, ctx: InvocationContext) -> ToolResult:
-        from magi.plugins.operations import _BoundOperationTool
+        from magi.plugins.operations import BoundOperationTool
 
         entry = self._tool_registry.lookup_registration(call.name)
         if entry is None:
@@ -129,9 +129,12 @@ class ToolInvocationService:
 
         if ctx.effect_receipt is not None:
             ctx.effect_receipt.metadata = declared_capability(tool, entry.name, arguments=call.args)
-        operation_tool = tool if isinstance(tool, _BoundOperationTool) else None
+        operation_tool = tool if isinstance(tool, BoundOperationTool) else None
         if operation_tool is not None:
-            ctx = operation_tool.prepare_invocation(ctx)
+            prepared = operation_tool.prepare_invocation(ctx.execution_context, ctx.task_context, ctx.trigger)
+            if isinstance(prepared, ToolResult):
+                return prepared
+            ctx = replace(ctx, execution_context=prepared)
         runtime = _build_invocation_runtime(ctx)
         hook_result = await _apply_pre_tool_hook(call, runtime)
         if hook_result.denied_result is not None:
@@ -152,7 +155,7 @@ class ToolInvocationService:
         if revoked():
             return _revoked_result(call)
         if ctx.authorize_call is not None:
-            denial = await ctx.authorize_call(call)
+            denial = await ctx.authorize_call(call, ctx.execution_context)
             if denial is not None:
                 return denial
             if revoked():
@@ -163,7 +166,7 @@ class ToolInvocationService:
         if ctx.effect_receipt is not None:
             ctx.effect_receipt.metadata = metadata
         if operation_tool is not None:
-            denial = await operation_tool.admit_operation(dict(call.args), ctx)
+            denial = await operation_tool.admit_operation(dict(call.args), ctx.execution_context)
             if denial is not None:
                 return denial
 

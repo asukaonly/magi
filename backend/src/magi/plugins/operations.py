@@ -12,19 +12,22 @@ import time
 import inspect
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
-from typing import Any, Protocol, TypeVar
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator, ValidationError
 from magi.core.json_schema import compile_local_schema, validate_json
 from magi_plugin_sdk.runtime import (
     InvocationIdentity,
+    InvocationTrigger,
     OperationResult,
     OperationSpec,
     PluginConnection,
     ResourceRef,
 )
 from magi_plugin_sdk.tools import Tool, ToolResult, ToolSchema
+from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 from magi_plugin_sdk.capabilities import HOST_METHODS, HostMethod
 
 from .operation_progress import publish_operation_progress
@@ -34,14 +37,14 @@ from ..core.tool_context import ToolExecutionContext
 from ..events.domain_payloads import TaskContext
 
 
-class _OperationInvocationContext(Protocol):
-    """Structural host port; plugin admission does not import the agent runtime."""
-    task_context: TaskContext
-    execution_context: ToolExecutionContext
-    trigger: str
+class OperationTools(Protocol):
+    """Host registry functions required for installing and revoking operations."""
 
+    def register(
+        self, tool_class: type[Tool], *, owner_id: object, plugin_id: str, tool_instance: Tool,
+    ) -> Callable[[], None]: ...
 
-_InvocationContextT = TypeVar("_InvocationContextT", bound=_OperationInvocationContext)
+    def get_tool(self, tool_name: str) -> Tool | None: ...
 
 
 OperationInvoker = Callable[[str, dict[str, Any], InvocationIdentity, ToolExecutionContext], Awaitable[ToolResult]]
@@ -54,7 +57,14 @@ def _failure(code: str, message: str, *, uncertain: bool = False) -> OperationRe
     )
 
 
-@dataclass(frozen=True)
+def _refusal(result: OperationResult) -> ToolResult:
+    """Only a host rejection before the handler starts proves no effect."""
+    refusal = ToolResult.from_operation(result)
+    refusal.metadata["effect_state"] = "none"
+    return refusal
+
+
+@dataclass(frozen=True, eq=False)
 class _OperationBinding:
     plugin_id: str
     connection_id: str
@@ -72,7 +82,7 @@ class PluginOperationRegistry:
 
     def __init__(
         self,
-        tool_registry: Any,
+        tool_registry: OperationTools,
         *,
         get_connection: Callable[[str], PluginConnection | None],
         invoke_tool: OperationInvoker | None = None,
@@ -116,12 +126,6 @@ class PluginOperationRegistry:
             raise ValueError("Operation input schema must describe an object")
         if allow_disabled and spec.triggers != ["user"]:
             raise ValueError("Setup operations require the host user trigger")
-        if (spec.effect == "read_only") != (spec.replay == "read_only"):
-            raise ValueError("Read-only effect and replay declarations must agree")
-        if spec.replay == "idempotent_with_key" and not getattr(
-            spec, "idempotency_key_parameter", None
-        ):
-            raise ValueError("Idempotent operations must declare their key parameter")
         binding = _OperationBinding(
             plugin_id,
             connection_id,
@@ -133,18 +137,10 @@ class PluginOperationRegistry:
             source_tool,
             allow_disabled,
         )
-        registry = self
-
-        class BoundOperationTool(_BoundOperationTool):
-            def __init__(self) -> None:
-                self._operation_registry = registry
-                self._operation_binding = binding
-                super().__init__()
-
         dispose_tool = self._tools.register(
-            BoundOperationTool, owner_id=connection_id, plugin_id=plugin_id
+            BoundOperationTool, owner_id=connection_id, plugin_id=plugin_id,
+            tool_instance=BoundOperationTool(self, binding),
         )
-        key = (connection_id, spec.operation_id)
         self._entries[key] = binding
 
         def dispose() -> None:
@@ -170,7 +166,7 @@ class PluginOperationRegistry:
             raise ValueError("Plugin reads and writes must be registered as distinct operations")
         if schema.effect_class == "unknown" or schema.effect_replay_policy == "unknown":
             raise ValueError(f"Plugin tool {schema.name} must declare its effect and replay policy")
-        values = dict(
+        spec = OperationSpec(
             operation_id=schema.name,
             description=schema.description,
             input_schema=schema.json_input_schema(),
@@ -179,17 +175,12 @@ class PluginOperationRegistry:
             effect=schema.effect_class,
             replay=schema.effect_replay_policy,
             timeout_seconds=schema.timeout,
+            idempotency_key_parameter=schema.effect_idempotency_key_parameter,
         )
-        if schema.effect_idempotency_key_parameter:
-            values["idempotency_key_parameter"] = schema.effect_idempotency_key_parameter
-        spec = OperationSpec(**values)
 
         async def handler(
             parameters: dict[str, Any], context: ToolExecutionContext
         ) -> OperationResult:
-            valid, reason = await tool.validate_parameters(parameters)
-            if not valid:
-                return _failure("INVALID_PARAMETERS", reason or "Invalid tool parameters")
             result = await tool.after_execution(await tool.execute(parameters, context), context)
             status = result.operation_status or ("succeeded" if result.success else "failed")
             if (
@@ -229,6 +220,8 @@ class PluginOperationRegistry:
         binding = self._entries.get((connection_id, operation_id))
         if binding is None:
             return _failure("OPERATION_NOT_FOUND", "Operation is not registered")
+        if not self._installed(binding):
+            return _failure("OPERATION_REVOKED", "Operation registration was revoked")
         execution = context or ToolExecutionContext(agent_id=identity.principal_id)
         execution = execution.model_copy(
             update={
@@ -253,109 +246,85 @@ class PluginOperationRegistry:
                 message="Operation was cancelled",
             )
         return OperationResult(
-            status=getattr(result, "operation_status", None)
-            or ("succeeded" if result.success else "failed"),
+            status=result.operation_status or ("succeeded" if result.success else "failed"),
             value=result.data,
             model_text=result.model_text,
-            resources=getattr(result, "resources", []),
+            resources=result.resources,
             error_code=result.error_code,
             message=result.error,
         )
 
-    async def admit(
-        self,
-        binding: _OperationBinding,
-        parameters: dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult | None:
-        """Validate authority and inputs before the durable effect intent is written."""
-        identity = context.invocation
-        connection = self._get_connection(binding.connection_id)
+    def _installed(self, binding: _OperationBinding) -> bool:
+        tool = self._tools.get_tool(binding.registered_name)
+        return (
+            self._entries.get((binding.connection_id, binding.spec.operation_id)) is binding
+            and isinstance(tool, BoundOperationTool) and tool.binding is binding
+        )
+
+    def _current(self, binding: _OperationBinding, connection: PluginConnection) -> bool:
+        return (
+            connection.plugin_id == binding.plugin_id
+            and connection.connection_id == binding.connection_id
+            and (connection.enabled or binding.allow_disabled)
+            and self._installed(binding)
+            and self._get_connection(binding.connection_id) == connection
+        )
+
+    async def check_access(
+        self, binding: _OperationBinding, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> OperationResult | None:
+        """Recheck the original principal, registration, connection revision and live grants."""
+        identity, connection = context.invocation, context.connection
         if (
-            identity is None
-            or identity.plugin_id != binding.plugin_id
-            or identity.connection_id != binding.connection_id
+            identity is None or connection is None
+            or identity.plugin_id != binding.plugin_id or identity.connection_id != binding.connection_id
         ):
-            return ToolResult.from_operation(
-                _failure(
-                    "INVOCATION_IDENTITY_INVALID",
-                    "Invocation does not own this operation",
-                )
-            )
-        if (
-            connection is None
-            or connection.plugin_id != binding.plugin_id
-            or (not connection.enabled and not binding.allow_disabled)
-        ):
-            return ToolResult.from_operation(
-                _failure("CONNECTION_DISABLED", "Operation connection is unavailable")
-            )
-        if self._entries.get((binding.connection_id, binding.spec.operation_id)) is not binding:
-            return ToolResult.from_operation(
-                _failure("OPERATION_REVOKED", "Operation registration was revoked")
-            )
+            return _failure("INVOCATION_IDENTITY_INVALID", "Invocation does not own this operation")
         if identity.trigger not in binding.spec.triggers:
-            return ToolResult.from_operation(
-                _failure("TRIGGER_NOT_ALLOWED", "Operation does not allow this trigger")
-            )
+            return _failure("TRIGGER_NOT_ALLOWED", "Operation does not allow this trigger")
         if await context.is_cancelled():
-            return ToolResult.from_operation(
-                OperationResult(status="cancelled", error_code="CANCELLED")
-            )
+            return OperationResult(status="cancelled", error_code="CANCELLED")
+        if not self._current(binding, connection):
+            return _failure("OPERATION_REVOKED", "Operation or connection was replaced")
+        authorize = self._authorize if connection.enabled else getattr(self._authorize, "authorize_setup", None)
+        if not callable(authorize):
+            return _failure("PERMISSION_DENIED", "Operation requires host authorization")
+        decision = authorize(identity, connection, binding.spec, deepcopy(parameters))
+        if inspect.isawaitable(decision):
+            decision = await decision
+            if not self._current(binding, connection):
+                return _failure("OPERATION_REVOKED", "Operation or connection was replaced")
+        if decision is not True:
+            return _failure("PERMISSION_DENIED", "Operation is not authorized")
+        return self._check_freshness(binding, identity)
+
+    async def admit(
+        self, binding: _OperationBinding, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> ToolResult | None:
+        """Validate final arguments and resolve the original acceptance time before the ledger."""
         try:
             validate_json(binding.input_validator, parameters)
         except (ValidationError, ValueError, TypeError):
-            return ToolResult.from_operation(
-                _failure(
-                    "INVALID_PARAMETERS",
-                    "Operation input does not match its JSON schema",
-                )
-            )
-        if self._authorize is None:
-            return ToolResult.from_operation(
-                _failure(
-                    "PERMISSION_DENIED",
-                    "Operation capabilities require host authorization",
-                )
-            )
-        if self._authorize is not None:
-            authorize = (
-                getattr(self._authorize, "authorize_setup", None)
-                if not connection.enabled
-                else self._authorize
-            )
-            if not callable(authorize):
-                return ToolResult.from_operation(
-                    _failure("PERMISSION_DENIED", "Setup requires host catalog authorization")
-                )
-            decision = authorize(identity, connection, binding.spec, parameters)
-            decision = await decision if inspect.isawaitable(decision) else decision
-            if decision is not True:
-                return ToolResult.from_operation(
-                    _failure("PERMISSION_DENIED", "Operation is not authorized")
-                )
-        if binding.spec.max_request_age_seconds is not None:
-            if self._resolve_acceptance is not None:
-                accepted = await self._resolve_acceptance(context)
-                context.invocation = identity.model_copy(update={"accepted_at_ms": accepted})
-            rejection = self._check_freshness(binding, context)
-            if rejection is not None:
-                return rejection
-        context.connection = connection
-        return None
+            return _refusal(_failure("INVALID_PARAMETERS", "Operation input does not match its JSON schema"))
+        identity = context.invocation
+        if identity is not None and binding.spec.max_request_age_seconds is not None and self._resolve_acceptance:
+            accepted = await self._resolve_acceptance(context)
+            context.invocation = identity.model_copy(update={"accepted_at_ms": accepted})
+        rejection = await self.check_access(binding, parameters, context)
+        return _refusal(rejection) if rejection is not None else None
 
-    def _check_freshness(self, binding: _OperationBinding, context: ToolExecutionContext) -> ToolResult | None:
+    def _check_freshness(self, binding: _OperationBinding, identity: InvocationIdentity) -> OperationResult | None:
         max_age = binding.spec.max_request_age_seconds
         if max_age is None:
             return None
-        accepted = context.invocation.accepted_at_ms if context.invocation is not None else None
+        accepted = identity.accepted_at_ms
         now = self._clock_ms()
         if accepted is None or accepted > now:
-            return ToolResult.from_operation(_failure(
-                "COMMAND_ORIGIN_UNAVAILABLE", "Operation requires a trusted request acceptance time"))
+            return _failure(
+                "COMMAND_ORIGIN_UNAVAILABLE", "Operation requires a trusted request acceptance time")
         if now - accepted >= max_age * 1000:
-            return ToolResult.from_operation(_failure(
-                "COMMAND_EXPIRED", "The request is too old to execute this operation"))
+            return _failure(
+                "COMMAND_EXPIRED", "The request is too old to execute this operation")
         return None
 
     async def execute(
@@ -365,16 +334,10 @@ class PluginOperationRegistry:
         context: ToolExecutionContext,
     ) -> ToolResult:
         """Execute a validated handler and preserve output uncertainty."""
-        # Admission can be followed by a ledger write or a permission wait.
-        # Recheck immediately before invoking the external handler.
-        rejection = self._check_freshness(binding, context)
-        if rejection is not None:
-            rejection.metadata["effect_state"] = "none"
-            return rejection
+        if context.invocation is None or context.connection is None:
+            return _refusal(_failure("INVOCATION_REQUIRED", "Operation requires a host invocation"))
         active = True
-
-        # This lease belongs only to this registered tool invocation. Declaring
-        # an operation, injecting a port or changing worker context cannot mint it.
+        entered = False
         identity = context.invocation.model_copy(deep=True)
         connection = context.connection.model_copy(deep=True)
 
@@ -382,8 +345,7 @@ class PluginOperationRegistry:
             return (
                 active
                 and binding.source_tool is not None
-                and self._entries.get((binding.connection_id, binding.spec.operation_id)) is binding
-                and self._get_connection(binding.connection_id) == connection
+                and self._current(binding, connection)
                 and isinstance(self._authorize, HostServiceAuthorizer)
                 and self._authorize.authorize_host_service(
                     identity, connection, binding.spec, parameters, method,
@@ -394,15 +356,14 @@ class PluginOperationRegistry:
             if (
                 not active
                 or await context.is_cancelled()
-                or self._entries.get((binding.connection_id, binding.spec.operation_id))
-                is not binding
+                or not self._current(binding, connection)
             ):
                 raise PermissionError("Operation progress publisher is no longer active")
             json.dumps(payload, allow_nan=False)
             if len(json.dumps(payload)) > 65536:
                 raise ValueError("Operation progress exceeds the size limit")
             if self._publish_progress is not None:
-                await self._publish_progress(context.invocation, payload)
+                await self._publish_progress(identity, payload)
 
         context = context.model_copy(update={
             "progress": progress,
@@ -410,8 +371,16 @@ class PluginOperationRegistry:
             "host_service_authorize": authorize_host_service,
         })
 
+        async def dispatch() -> OperationResult:
+            nonlocal entered
+            rejection = await self.check_access(binding, parameters, context)
+            if rejection is not None:
+                return rejection
+            entered = True
+            return await binding.handler(deepcopy(parameters), context)
+
         async def invoke_handler() -> OperationResult:
-            task = asyncio.create_task(binding.handler(parameters, context))
+            task = asyncio.create_task(dispatch())
 
             watcher = (
                 asyncio.create_task(context.cancellation.wait())
@@ -438,6 +407,8 @@ class PluginOperationRegistry:
             result = await asyncio.wait_for(
                 asyncio.shield(handler_task), binding.spec.timeout_seconds
             )
+            if not entered:
+                return _refusal(result)
             result = OperationResult.model_validate(result)
             if result.status == "succeeded":
                 validate_json(binding.output_validator, result.value)
@@ -447,7 +418,7 @@ class PluginOperationRegistry:
                     or self._validate_resource is None
                 ):
                     raise ValueError("Operation returned an unauthorized resource")
-                valid = self._validate_resource(context.invocation, resource)
+                valid = self._validate_resource(identity, resource)
                 valid = await valid if inspect.isawaitable(valid) else valid
                 if valid is not True:
                     raise ValueError("Operation resource is unavailable")
@@ -459,34 +430,38 @@ class PluginOperationRegistry:
             result = _failure(
                 "TIMEOUT",
                 "Operation timed out",
-                uncertain=binding.spec.effect != "read_only",
+                uncertain=entered and binding.spec.effect != "read_only",
             )
         except (ValidationError, ValueError, TypeError):
             result = _failure(
                 "INVALID_OPERATION_OUTPUT",
                 "Operation output does not match its contract",
-                uncertain=binding.spec.effect != "read_only",
+                uncertain=entered and binding.spec.effect != "read_only",
             )
         except Exception:
             result = _failure(
                 "OPERATION_EXECUTION_ERROR",
                 "Operation execution failed",
-                uncertain=binding.spec.effect != "read_only",
+                uncertain=entered and binding.spec.effect != "read_only",
             )
         finally:
             active = False
             if not handler_task.done():
                 handler_task.cancel()
             await finish_cleanup(asyncio.gather(handler_task, return_exceptions=True))
-        return ToolResult.from_operation(result)
+        return ToolResult.from_operation(result) if entered else _refusal(result)
 
 
-class _BoundOperationTool(Tool):
-    _operation_registry: PluginOperationRegistry
-    _operation_binding: _OperationBinding
+class BoundOperationTool(Tool):
+    """Carry the installed operation and its exact connection through one invocation."""
+
+    def __init__(self, registry: PluginOperationRegistry, binding: _OperationBinding) -> None:
+        self._operation_registry = registry
+        self.binding = binding
+        super().__init__()
 
     def _init_schema(self) -> None:
-        binding = self._operation_binding
+        binding = self.binding
         spec = binding.spec
         source = binding.source_tool
         self.schema = (
@@ -504,94 +479,94 @@ class _BoundOperationTool(Tool):
         self.schema.timeout = spec.timeout_seconds + 1
         self.schema.effect_class = spec.effect
         self.schema.effect_replay_policy = spec.replay
-        self.schema.effect_idempotency_key_parameter = getattr(
-            spec, "idempotency_key_parameter", None
-        )
+        self.schema.effect_idempotency_key_parameter = spec.idempotency_key_parameter
         self.schema.metadata = {
             **self.schema.metadata,
             "invocation_triggers": list(spec.triggers),
         }
 
-    def prepare_invocation(self, ctx: _InvocationContextT) -> _InvocationContextT:
-        """Attach host caller identity without accepting identities from arguments."""
-        binding = self._operation_binding
-        identity = ctx.execution_context.invocation
-        if identity is None:
-            from .operation_authorization import build_host_invocation
+    def prepare_invocation(
+        self, execution: ToolExecutionContext, task: TaskContext, trigger: InvocationTrigger,
+    ) -> ToolExecutionContext | ToolResult:
+        """Pin host identity and connection before any hook or permission suspension."""
+        from .operation_authorization import build_host_invocation
 
-            connection = self._operation_registry._get_connection(binding.connection_id)
-            if connection is None:
-                raise ValueError("Operation connection is unavailable")
-            identity = build_host_invocation(
-                connection,
-                trigger=ctx.trigger,
-                task_id=ctx.task_context.task_id,
-                session_id=ctx.task_context.session_id,
-            )
-        execution = ctx.execution_context.model_copy(update={
+        connection = self._operation_registry._get_connection(self.binding.connection_id)
+        if (
+            connection is None or connection.plugin_id != self.binding.plugin_id
+            or connection.connection_id != self.binding.connection_id
+            or (not connection.enabled and not self.binding.allow_disabled)
+        ):
+            return ToolResult.from_operation(_failure(
+                "CONNECTION_DISABLED", "Operation connection is unavailable",
+            ))
+        identity = execution.invocation or build_host_invocation(
+            connection, trigger=trigger, task_id=task.task_id, session_id=task.session_id,
+        )
+        if (
+            identity.plugin_id != self.binding.plugin_id or identity.connection_id != self.binding.connection_id
+            or (task.user_id and identity.principal_id != task.user_id)
+            or identity.trigger != trigger or identity.session_id != task.session_id or identity.task_id != task.task_id
+        ):
+            return ToolResult.from_operation(_failure(
+                "INVOCATION_IDENTITY_INVALID", "Invocation does not match the caller and operation",
+            ))
+        if identity.trigger not in self.binding.spec.triggers:
+            return ToolResult.from_operation(_failure(
+                "TRIGGER_NOT_ALLOWED", "Operation does not allow this trigger",
+            ))
+        return execution.model_copy(update={
             "invocation": identity,
+            "connection": connection.model_copy(deep=True),
             "env_vars": {
-                **ctx.execution_context.env_vars,
-                "user_id": ctx.task_context.user_id or identity.principal_id,
-                "session_id": ctx.task_context.session_id or "",
-                "turn_id": ctx.task_context.turn_id or "",
+                **execution.env_vars,
+                "user_id": identity.principal_id,
+                "session_id": task.session_id or "",
+                "turn_id": task.turn_id or "",
             },
         })
-        return replace(ctx, execution_context=execution)
 
     async def admit_operation(
-        self, parameters: dict[str, Any], ctx: _OperationInvocationContext
+        self, parameters: dict[str, Any], execution: ToolExecutionContext,
     ) -> ToolResult | None:
-        identity = ctx.execution_context.invocation
-        if ctx.task_context.user_id and identity.principal_id != ctx.task_context.user_id:
-            return ToolResult.from_operation(
-                _failure(
-                    "INVOCATION_IDENTITY_INVALID",
-                    "Invocation principal does not match the caller",
-                )
-            )
-        if identity.trigger != ctx.trigger:
-            return ToolResult.from_operation(
-                _failure(
-                    "INVOCATION_IDENTITY_INVALID",
-                    "Invocation trigger does not match the caller",
-                )
-            )
-        if identity.session_id != ctx.task_context.session_id:
-            return ToolResult.from_operation(
-                _failure("INVOCATION_IDENTITY_INVALID", "Invocation session does not match the caller")
-            )
-        return await self._operation_registry.admit(
-            self._operation_binding, dict(parameters), ctx.execution_context
-        )
+        return await self._operation_registry.admit(self.binding, parameters, execution)
 
-    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
-        try:
-            validate_json(self._operation_binding.input_validator, parameters)
-            return True, None
-        except (ValidationError, ValueError, TypeError):
-            return False, "Operation input does not match its JSON schema"
+    async def validate_source(
+        self, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> ToolResult | None:
+        """Admit any call to a contributed validator under the original identity."""
+        from .process_proxies import ProcessTool
+
+        source = self.binding.source_tool
+        if source is None:
+            return None
+        rejection = await self._operation_registry.check_access(self.binding, parameters, context)
+        if rejection is not None:
+            return _refusal(rejection)
+        if isinstance(source, ProcessTool):
+            valid, reason = await source.validate_invocation(parameters, context)
+        else:
+            valid, reason = await source.validate_parameters(parameters)
+        if not valid:
+            return _refusal(_failure("INVALID_PARAMETERS", reason or "Invalid tool parameters"))
+        return None
 
     async def execute(
-        self, parameters: dict[str, Any], context: ToolExecutionContext
+        self, parameters: dict[str, Any], context: PublicToolExecutionContext,
     ) -> ToolResult:
-        if context.connection is None:
-            return ToolResult.from_operation(
+        if not isinstance(context, ToolExecutionContext):
+            return _refusal(
                 _failure(
                     "INVOCATION_REQUIRED",
                     "Operation requires the host invocation service",
                 )
             )
-        return await self._operation_registry.execute(self._operation_binding, parameters, context)
-
-    def list_config_specs(self) -> list[Any]:
-        source = self._operation_binding.source_tool
-        return source.list_config_specs() if source else []
+        return await self._operation_registry.execute(self.binding, parameters, context)
 
     async def clear_user_content(self) -> None:
-        source = self._operation_binding.source_tool
+        source = self.binding.source_tool
         if source:
             await source.clear_user_content()
 
 
-__all__ = ["PluginOperationRegistry", "OperationHandler"]
+__all__ = ["BoundOperationTool", "PluginOperationRegistry", "OperationHandler"]

@@ -302,6 +302,13 @@ The typed contract lives in:
 ## Base Plugin Contract
 
 Register tools with the SDK's `ToolSchema` or contribute typed operations.
+A connection-bound operation captures the host invocation and connection revision
+before hooks. Permission and evidence checks attach to that exact execution
+context. Validation RPCs carry the same invocation as execution and result
+processing. Host policy rechecks the registered operation, connection, grants
+and request age before calling a contributed validator and again on handler
+entry. A host refusal before entry proves no effect. Interruption or an invalid
+output after a write handler starts leaves an uncertain outcome.
 Provider function definitions are outbound projections of registered tools.
 The host does not turn a provider definition into a plugin or infer its
 validation contract from a subset of schema keywords.

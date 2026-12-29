@@ -371,7 +371,7 @@ async def test_delivery_is_bound_to_authorized_recipient_before_adapter_mutates_
     receipt = DeliveryReceipt("work", "remote", 100, "session-1", "key").to_dict()
     registry = _Registry(policy="non_idempotent", results=[])
 
-    async def authorize(call):
+    async def authorize(call, context):
         call.args = dict(call.args, recipient="after")
 
     async def execute(name, authorized, context):
