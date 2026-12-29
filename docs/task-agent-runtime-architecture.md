@@ -2417,6 +2417,10 @@ may cross groups and auxiliary calls may be retried. Neither group decision
 counts nor retry counts should be added to the dispatch total. The tool-facing
 reader omits both the provider input and the task ledger.
 
+The desktop drawer preserves recorded tree order, including iterations, plan
+nodes and dispatches. It never manufactures plan nodes from dispatch rows.
+Pending and unknown observations are distinct from active work.
+
 The desktop trace header describes this turn. Its task usage disclosure shows
 the observed decision count, provider requests, auxiliary requests, retries,
 known tokens and missing measurements for the task. It identifies groups by

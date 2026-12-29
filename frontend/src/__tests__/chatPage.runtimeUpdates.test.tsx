@@ -42,7 +42,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-1',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: '工具链已完成',
             active_steps: 0,
@@ -87,7 +87,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-trace-open',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,
@@ -512,7 +512,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-hidden',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: '工具链已完成',
             active_steps: 0,
@@ -595,7 +595,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-prominent',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'completed',
             headline: '任务链路已生成',
             active_steps: 0,
@@ -776,7 +776,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-hidden-history',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: '工具链已完成',
             active_steps: 0,
@@ -977,7 +977,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-2',
           trace_summary: {
             turn_id: 'turn-2',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: '工具链已完成',
             active_steps: 0,
@@ -1013,7 +1013,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-interrupted',
           trace_summary: {
             turn_id: 'turn-interrupted',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'interrupted',
             headline: 'Interrupted by a newer turn',
             active_steps: 0,
@@ -1055,7 +1055,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-running',
           trace_summary: {
             turn_id: 'turn-running',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,
@@ -1106,7 +1106,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-running',
           trace_summary: {
             turn_id: 'turn-running',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,
@@ -1176,7 +1176,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-interim-actions',
           trace_summary: {
             turn_id: 'turn-interim-actions',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,
@@ -1235,7 +1235,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-interim-todo',
           trace_summary: {
             turn_id: 'turn-interim-todo',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 1,
@@ -1291,7 +1291,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-running',
           trace_summary: {
             turn_id: 'turn-running',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,
@@ -1363,7 +1363,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-plan-preview',
           trace_summary: {
             turn_id: 'turn-plan-preview',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 2,

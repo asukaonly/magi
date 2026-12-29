@@ -1054,7 +1054,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
           turn_id: replyTurnId,
           trace_summary: {
             turn_id: replyTurnId,
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: 'Completed',
             active_steps: 0,

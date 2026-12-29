@@ -500,7 +500,7 @@ defineChatPageSuite('ChatPage control cards', () => {
           turn_id: 'turn-tail-placeholder',
           trace_summary: {
             turn_id: 'turn-tail-placeholder',
-            mode: 'orchestration',
+            mode: 'agent_run',
             status: 'running',
             headline: '正在分析项目',
             active_steps: 1,
@@ -598,7 +598,7 @@ defineChatPageSuite('ChatPage control cards', () => {
       'turn-cancelled',
       normalizeTraceSummary({
         turn_id: 'turn-cancelled',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'cancelled',
         headline: '已取消执行',
         active_steps: 0,

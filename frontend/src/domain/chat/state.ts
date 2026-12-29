@@ -22,7 +22,6 @@ export {
   normalizeMessageLabel,
 } from '@/domain/chat/state.history';
 export {
-  flattenPlanningNodeForDisplay,
   normalizeTraceNode,
   normalizeTraceSnapshot,
   normalizeTraceSummary,

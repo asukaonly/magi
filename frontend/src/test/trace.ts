@@ -12,9 +12,9 @@ export function chatTrace(turnId = 'view', sessionId = 'session', userId = 'loca
   return {
     ...scope, success: true,
     trace: {
-      ...scope, ...lineage, status: 'completed', mode: 'agent_loop', started_at: 1, ended_at: 2,
+      ...scope, ...lineage, status: 'completed', mode: 'agent_run', started_at: 1, ended_at: 2,
       summary: {
-        ...lineage, turn_id: turnId, mode: 'agent_loop', status: 'completed', headline: 'Run completed',
+        ...lineage, turn_id: turnId, mode: 'agent_run', status: 'completed', headline: 'Run completed',
         active_steps: 0, completed_steps: 1, failed_steps: 0, duration_seconds: 1,
         trace_available: true, plan_summary: null, runtime_metrics: { model_calls: 2 },
         total_input_tokens: 7, total_output_tokens: 5, total_reasoning_tokens: 0,

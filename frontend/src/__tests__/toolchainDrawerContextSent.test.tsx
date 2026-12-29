@@ -83,3 +83,47 @@ describe('P1-D2 ToolchainDrawer Context Sent panel', () => {
     expect(screen.getByText('Recent Authorized Activity (Background Only)')).toBeInTheDocument();
   });
 });
+
+
+describe('execution tree display', () => {
+  const show = (nodes: Array<{ kind: string; status: string; label: string }>) => {
+    const response = chatTrace();
+    const root = response.trace.root;
+    const children = nodes.map((node, index) => ({ ...root, ...node, id: String(index), children: [] }));
+    const snapshot = normalizeTraceSnapshot({
+      ...response,
+      trace: { ...response.trace, root: { ...root, children } },
+    });
+    render(<ToolchainDrawer open onOpenChange={() => {}} loading={false} snapshot={snapshot}
+      title="Call Trace" subtitle="Trace subtitle" />);
+  };
+
+  it('keeps a recorded plan where its owner put it', () => {
+    show([{ kind: 'planning', label: 'Original plan', status: 'partial' }]);
+    expect(screen.getByRole('button', { name: /Original plan.*statusPartial/ })).toBeInTheDocument();
+  });
+
+  it('keeps iterations and actual dispatch outcomes in order without adding a planning step', () => {
+    show([
+      { kind: 'iteration', label: 'Observed step', status: 'partial' },
+      { kind: 'dispatch', label: 'Observed dispatch', status: 'uncertain' },
+      { kind: 'response', label: 'Accepted reply', status: 'completed' },
+    ]);
+    const rows = screen.getAllByRole('button', { name: /Observed step|Observed dispatch|Accepted reply/ });
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('chat.trace.statusPartial');
+    expect(rows[1]).toHaveTextContent('chat.trace.statusUncertain');
+    expect(rows[2]).toHaveTextContent('chat.trace.statusCompleted');
+    expect(screen.queryByText('chat.trace.kindPlanning')).not.toBeInTheDocument();
+  });
+
+  it('does not advertise running work on pending or unknown observations', () => {
+    show([
+      { kind: 'attempt', label: 'Waiting', status: 'pending' },
+      { kind: 'attempt', label: 'No receipt', status: 'unrecognized' },
+    ]);
+    expect(screen.getByRole('button', { name: /Waiting.*statusPending/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /No receipt.*statusUnknown/ })).toBeInTheDocument();
+    expect(screen.queryByText('chat.trace.statusRunning')).not.toBeInTheDocument();
+  });
+});

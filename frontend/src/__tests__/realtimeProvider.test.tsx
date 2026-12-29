@@ -139,7 +139,7 @@ describe('RealtimeProvider', () => {
           turn_id: 'turn-trace',
           trace_summary: {
             turn_id: 'turn-trace',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'running',
             headline: 'Tracing execution',
             active_steps: 1,
@@ -191,7 +191,7 @@ describe('RealtimeProvider', () => {
           trace_available: true,
           trace_summary: {
             turn_id: 'turn-no-bubble',
-            mode: 'function_calling',
+            mode: 'agent_run',
             status: 'completed',
             headline: 'Execution finished',
             active_steps: 0,

@@ -15,7 +15,6 @@ import {
   buildSystemSuggestionTriggerText,
   createPendingTurn,
   type ChatTimelineMessage,
-  flattenPlanningNodeForDisplay,
   normalizeHistoryMessages,
   normalizeTraceSnapshot,
   normalizeTraceSummary,
@@ -229,7 +228,7 @@ describe('chat trace state helpers', () => {
       timestamp: 1001,
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-runtime',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
         active_steps: 1,
@@ -333,7 +332,7 @@ describe('chat trace state helpers', () => {
       },
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-user',
-        mode: 'function_calling',
+        mode: 'agent_run',
         status: 'interrupted',
         headline: 'Interrupted by newer turn',
         active_steps: 0,
@@ -506,7 +505,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn-running',
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-running',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
         active_steps: 2,
@@ -636,7 +635,7 @@ describe('chat trace state helpers', () => {
         turnId: `turn-${state}`,
         traceSummary: normalizeTraceSummary({
           turn_id: `turn-${state}`,
-          mode: 'orchestration',
+          mode: 'agent_run',
           status: 'running',
           headline: 'Processing files',
           active_steps: 2,
@@ -696,7 +695,7 @@ describe('chat trace state helpers', () => {
       traceAvailable: true,
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-running-panel',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
         active_steps: 2,
@@ -790,7 +789,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn-semantic-plan-progress',
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-semantic-plan-progress',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'running',
         headline: 'Organizing files',
         active_steps: 0,
@@ -832,7 +831,7 @@ describe('chat trace state helpers', () => {
       traceDisplayMode: 'prominent',
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn-interim-running',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'running',
         headline: '正在分析项目',
         active_steps: 1,
@@ -969,7 +968,7 @@ describe('chat trace state helpers', () => {
     const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000);
     const summary = normalizeTraceSummary({
       turn_id: 'turn_1',
-      mode: 'orchestration',
+      mode: 'agent_run',
       status: 'running',
       headline: '正在执行工具链',
       active_steps: 2,
@@ -994,7 +993,7 @@ describe('chat trace state helpers', () => {
       'turn_weather',
       normalizeTraceSummary({
         turn_id: 'turn_weather',
-        mode: 'function_calling',
+        mode: 'agent_run',
         status: 'running',
         headline: 'Running tool chain',
         active_steps: 1,
@@ -1013,7 +1012,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn_weather',
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn_weather',
-        mode: 'function_calling',
+        mode: 'agent_run',
         status: 'completed',
         headline: 'Tool chain completed',
         active_steps: 0,
@@ -1047,7 +1046,7 @@ describe('chat trace state helpers', () => {
     );
     const summary = normalizeTraceSummary({
       turn_id: 'turn_hidden',
-      mode: 'function_calling',
+      mode: 'agent_run',
       status: 'running',
       headline: '正在执行工具链',
       active_steps: 1,
@@ -1083,7 +1082,7 @@ describe('chat trace state helpers', () => {
         },
         traceSummary: normalizeTraceSummary({
           turn_id: 'turn-hidden',
-          mode: 'function_calling',
+          mode: 'agent_run',
           status: 'completed',
           headline: '工具链已完成',
           active_steps: 0,
@@ -1121,7 +1120,7 @@ describe('chat trace state helpers', () => {
         },
         traceSummary: normalizeTraceSummary({
           turn_id: 'turn-prominent',
-          mode: 'function_calling',
+          mode: 'agent_run',
           status: 'completed',
           headline: '工具链已完成',
           active_steps: 0,
@@ -1266,7 +1265,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn_1',
       traceSummary: normalizeTraceSummary({
         turn_id: 'turn_1',
-        mode: 'orchestration',
+        mode: 'agent_run',
         status: 'completed',
         headline: '工具链已完成',
         active_steps: 0,
@@ -1343,7 +1342,7 @@ describe('chat trace state helpers', () => {
         trace_available: true,
         trace_summary: {
           turn_id: 'turn_2',
-          mode: 'function_calling',
+          mode: 'agent_run',
           status: 'running',
           headline: '正在执行工具链',
           active_steps: 1,
@@ -1492,7 +1491,7 @@ describe('chat trace state helpers', () => {
       'turn_user_only',
       normalizeTraceSummary({
         turn_id: 'turn_user_only',
-        mode: 'function_calling',
+        mode: 'agent_run',
         status: 'interrupted',
         headline: 'Interrupted by a newer turn',
         active_steps: 0,
@@ -1631,128 +1630,6 @@ describe('chat trace state helpers', () => {
       appliedBy: 'user',
       source: 'manual',
       createdAtMs: 1100,
-    });
-  });
-
-  it('preserves the planning node in the trace tree for drawer display', () => {
-    const root = flattenPlanningNodeForDisplay({
-      id: 'turn_1:root',
-      kind: 'root',
-      label: '工具链',
-      status: 'running',
-      startedAt: 1,
-      endedAt: null,
-      resultPreview: '',
-      error: null,
-      metadata: {},
-      children: [
-        {
-          id: 'turn_1:planning',
-          kind: 'planning',
-          label: '任务编排',
-          status: 'running',
-          startedAt: 1,
-          endedAt: null,
-          resultPreview: '',
-          error: null,
-          metadata: {},
-          children: [
-            {
-              id: 'turn_1:worker:1',
-              kind: 'worker',
-              label: 'scan backend',
-              status: 'running',
-              startedAt: 1,
-              endedAt: null,
-              resultPreview: '',
-              error: null,
-              metadata: {},
-              children: [],
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(root.children).toHaveLength(1);
-    expect(root.children[0].kind).toBe('planning');
-    expect(root.children[0].label).toBe('任务编排');
-  });
-
-  it('synthesizes a planning node from raw dispatch rows when the backend snapshot is still unshaped', () => {
-    const root = flattenPlanningNodeForDisplay({
-      id: 'turn_2:root',
-      kind: 'root',
-      label: 'Tool chain',
-      status: 'completed',
-      startedAt: 10,
-      endedAt: 20,
-      resultPreview: '',
-      error: null,
-      metadata: {},
-      children: [
-        {
-          id: 'turn_2:intent',
-          kind: 'intent',
-          label: 'Intent resolution',
-          status: 'completed',
-          startedAt: 10,
-          endedAt: 11,
-          resultPreview: '',
-          error: null,
-          metadata: {},
-          children: [],
-        },
-        {
-          id: 'turn_2:dispatch:1',
-          kind: 'dispatch',
-          label: 'Worker dispatch',
-          status: 'completed',
-          startedAt: 11,
-          endedAt: 11,
-          resultPreview: 'Compare Magi and Hindsight memory systems',
-          error: null,
-          metadata: {},
-          children: [],
-        },
-        {
-          id: 'turn_2:iteration:1',
-          kind: 'iteration',
-          label: 'Round 1',
-          status: 'completed',
-          startedAt: 12,
-          endedAt: 19,
-          resultPreview: '',
-          error: null,
-          metadata: { iteration: 1 },
-          children: [],
-        },
-        {
-          id: 'turn_2:response',
-          kind: 'response',
-          label: 'Response emission',
-          status: 'completed',
-          startedAt: 19,
-          endedAt: 20,
-          resultPreview: 'Final answer ready',
-          error: null,
-          metadata: {},
-          children: [],
-        },
-      ],
-    });
-
-    expect(root.children).toHaveLength(3);
-    expect(root.children.map((child) => child.kind)).toEqual(['intent', 'planning', 'response']);
-    expect(root.children[1]).toMatchObject({
-      kind: 'planning',
-      label: 'Task orchestration',
-      metadata: { synthetic: true, hidden_iteration_count: 1 },
-    });
-    expect(root.children[1].children[0]).toMatchObject({
-      kind: 'dispatch',
-      label: 'Compare Magi and Hindsight memory systems',
-      resultPreview: '',
     });
   });
 });

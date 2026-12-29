@@ -27,7 +27,6 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import {
-  flattenPlanningNodeForDisplay,
   type NormalizedExecutionTraceContextSent,
   type NormalizedExecutionTraceNode,
   type NormalizedExecutionTraceSnapshot,
@@ -152,16 +151,16 @@ const statusIcon = (status: string) => {
 const kindIcon = (kind: string) => {
   if (kind === 'root') return <Layers3 className="h-4 w-4" />;
   if (kind === 'planning') return <Workflow className="h-4 w-4" />;
-  if (kind === 'tool' || kind === 'tool_call') return <Hammer className="h-4 w-4" />;
-  if (kind === 'llm' || kind === 'llm_call') return <Cpu className="h-4 w-4" />;
-  if (kind === 'skill' || kind === 'skill_call') return <BookOpen className="h-4 w-4" />;
+  if (kind === 'tool') return <Hammer className="h-4 w-4" />;
+  if (kind === 'llm') return <Cpu className="h-4 w-4" />;
+  if (kind === 'skill') return <BookOpen className="h-4 w-4" />;
   if (kind === 'intent' || kind === 'intent_resolution') return <Search className="h-4 w-4" />;
   if (kind === 'response' || kind === 'rhythm') return <MessageSquare className="h-4 w-4" />;
   return <Workflow className="h-4 w-4" />;
 };
 
 const nodeTitle = (node: NormalizedExecutionTraceNode, t: TFunction<'app'>): string => {
-  if (node.kind === 'llm' || node.kind === 'llm_call') {
+  if (node.kind === 'llm') {
     return t('chat.trace.node.coreModelProcessing');
   }
   return formatTraceLabel(node.label, node.kind, t);
@@ -169,13 +168,13 @@ const nodeTitle = (node: NormalizedExecutionTraceNode, t: TFunction<'app'>): str
 
 const nodeSubtitle = (node: NormalizedExecutionTraceNode): string => {
   const meta = asRecord(node.metadata);
-  if (node.kind === 'tool' || node.kind === 'tool_call') {
+  if (node.kind === 'tool') {
     return String(meta.tool_name || '').trim();
   }
-  if (node.kind === 'llm' || node.kind === 'llm_call') {
+  if (node.kind === 'llm') {
     return String(meta.model || '').trim();
   }
-  if (node.kind === 'skill' || node.kind === 'skill_call') {
+  if (node.kind === 'skill') {
     return String(meta.skill_name || '').trim();
   }
   return String(node.resultPreview || '').trim();
@@ -260,7 +259,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
   const metadataDefaultOpen = node.status === 'failed' || node.status === 'running';
   const hasModelInfo = hasValue(meta.model) || hasValue(meta.provider);
   const hasTokenInfo = Boolean(meta.input_tokens || meta.output_tokens || meta.reasoning_tokens);
-  const isSkillNode = node.kind === 'skill' || node.kind === 'skill_call';
+  const isSkillNode = node.kind === 'skill';
   const skillAllowedTools = isSkillNode ? asStringArray(meta.allowed_tools) : [];
 
   return (
@@ -478,13 +477,9 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
 }) => {
   const { t } = useTranslation('app');
   const [expandedNodeIds, setExpandedNodeIds] = React.useState<Set<string>>(() => new Set());
-  const displayRoot = React.useMemo(
-    () => (snapshot?.root ? flattenPlanningNodeForDisplay(snapshot.root) : null),
-    [snapshot],
-  );
   const rows = React.useMemo(
-    () => (displayRoot ? flattenTraceRows(displayRoot) : []),
-    [displayRoot],
+    () => (snapshot ? flattenTraceRows(snapshot.root) : []),
+    [snapshot],
   );
 
   React.useEffect(() => {

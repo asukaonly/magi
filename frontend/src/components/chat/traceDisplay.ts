@@ -13,30 +13,20 @@ export const formatTraceStatus = (status: string, t: TFunction<'app'>): string =
   if (status === 'cancelled') return t('chat.trace.statusCancelled');
   if (status === 'interrupted') return t('chat.trace.statusInterrupted');
   if (status === 'merged') return t('chat.trace.statusMerged');
-  return t('chat.trace.statusRunning');
-};
-
-export const formatTraceMode = (mode: string, t: TFunction<'app'>): string => {
-  if (mode === 'orchestration') return t('chat.trace.modeOrchestration');
-  if (mode === 'agent_run') return t('chat.trace.modeAgentRun');
-  if (mode === 'function_calling') return t('chat.trace.modeFunctionCalling');
-  if (mode === 'agent_loop') return t('chat.trace.modeAgentLoop');
-  return mode || '--';
+  if (status === 'running') return t('chat.trace.statusRunning');
+  if (status === 'pending') return t('chat.trace.statusPending');
+  return t('chat.trace.statusUnknown');
 };
 
 export const formatTraceKind = (kind: string, t: TFunction<'app'>): string => {
   const mapping: Record<string, string> = {
     root: 'chat.trace.kindRoot',
     planning: 'chat.trace.kindPlanning',
-    parallel_group: 'chat.trace.kindParallelGroup',
     worker: 'chat.trace.kindWorker',
     tool: 'chat.trace.kindTool',
-    tool_call: 'chat.trace.kindTool',
     iteration: 'chat.trace.kindIteration',
     llm: 'chat.trace.kindLlm',
-    llm_call: 'chat.trace.kindLlm',
     skill: 'chat.trace.kindSkill',
-    skill_call: 'chat.trace.kindSkill',
     response: 'chat.trace.kindResponse',
     rhythm: 'chat.trace.kindRhythm',
     dispatch: 'chat.trace.kindDispatch',
