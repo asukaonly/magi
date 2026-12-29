@@ -57,14 +57,19 @@ def refuses_read(payload: UserMessagePayload) -> bool:
     return declines_record_lookup(payload.content, selected=payload.record_selection is not None)
 
 
+def narrows_active_read(payload: UserMessagePayload) -> bool:
+    """An explicit restriction invalidates the current read even if it arrives with other data."""
+    return refuses_read(payload) or restricts_to_chat(payload.content)
+
+
 def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> bool:
-    """Only plain text can join a run. A refusal must still reach the active read."""
+    """Only unscoped plain text may join an unscoped run."""
     if any((
         payload.attachments, payload.reply_to_message_id, payload.reply_feedback_scope, payload.recall_feedback,
         payload.first_context, payload.skill_invocation, payload.reasoning_preference, has_turn_record_scope(payload),
     )):
         return False
-    return not scoped_run or declines_record_lookup(payload.content)
+    return not scoped_run and not refuses_read(payload)
 
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:

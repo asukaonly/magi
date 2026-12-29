@@ -17,13 +17,25 @@ from .delivery_dispatch import ChatDeliveryDispatchPort
 from .session_run_decisions import SessionFactDecision
 from .session_run_lifecycle import SessionRunLifecycleMixin
 from .session_turn_queue import SessionRunTurnQueueMixin
-from .record_lookup import has_turn_record_scope
+from .record_lookup import has_turn_record_scope, narrows_active_read
 from .run_store import SessionRunStore
 from .run_input_queue import RunInputQueue
 from .session_run_decisions import TurnSupersession
 from magi.agent.task_agents.handlers.run_contracts import RUN_REPLACE_DISPOSITION
 
 logger = get_logger(__name__)
+
+
+def replacement_reason(payload: UserMessagePayload, active: AgentRun) -> str | None:
+    """Keep changes to the owner's read authority out of the old working surface."""
+    if payload.turn_id and payload.turn_id == active.root_turn_id:
+        return None
+    if payload.run_disposition == RUN_REPLACE_DISPOSITION:
+        return "user_replace"
+    if (active.trigger and active.trigger.requester == payload.user_id
+            and narrows_active_read(payload)):
+        return "record_scope_changed"
+    return None
 
 
 class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
@@ -349,13 +361,10 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 source_fact=source_fact,
             )
 
-        if (
-            str(getattr(payload, "run_disposition", "message") or "message")
-            .strip()
-            .lower()
-            == RUN_REPLACE_DISPOSITION
-        ):
+        reason = replacement_reason(payload, active_run)
+        if reason:
             return self._replace_active_run_message(
+                reason=reason,
                 payload=payload,
                 turn_id=turn_id,
                 source_fact=source_fact,
@@ -434,6 +443,7 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
     def _replace_active_run_message(
         self,
         *,
+        reason: str,
         payload: UserMessagePayload,
         turn_id: str,
         source_fact: FactRecord | None,
@@ -452,7 +462,7 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         active_run = self.request_cancel(
             session_id=payload.session_id,
             requested_by="user",
-            reason="user_replace",
+            reason=reason,
             anchor_turn_id=current_run.root_turn_id,
         )
         return SessionFactDecision(

@@ -27,6 +27,7 @@ from magi.agent.task_agents.handlers.run_contracts import (
 from .cancel_protocol import is_strict_cancel_text
 from .record_lookup import accepts_plain_input
 from .session_run_decisions import TurnSupersession
+from .session_run_coordinator import replacement_reason
 
 logger = get_logger(__name__)
 
@@ -402,11 +403,6 @@ class ChatSessionControlMixin:
             raise RuntimeError("Unsafe chat run could not be cleared for replay")
         return True
 
-    async def _request_ingress_cancel(self, fact: FactRecord) -> bool:
-        """Handle a strict text cancel before the fact queue drains."""
-        async with self._chat_execution_admission_boundary():
-            return await self._request_ingress_cancel_at_admission_boundary(fact)
-
     async def _request_ingress_cancel_at_admission_boundary(
         self,
         fact: FactRecord,
@@ -475,10 +471,11 @@ class ChatSessionControlMixin:
             fact.payload if isinstance(fact.payload, dict) else {},
             fallback_user_id=self.agent_id,
         )
-        if payload.run_disposition != RUN_REPLACE_DISPOSITION:
-            return False
         active_run = self._session_run_coordinator.get_active_run(payload.session_id)
         if active_run is None or active_run.status not in {"running", "cancelling"}:
+            return False
+        reason = replacement_reason(payload, active_run)
+        if reason is None:
             return False
         decision = self._session_run_coordinator.handle_user_turn(
             payload,
@@ -489,7 +486,7 @@ class ChatSessionControlMixin:
         if not await self._mark_session_turn_cancelled(
             active_run,
             turn_id=active_run.root_turn_id,
-            reason="user_replace",
+            reason=reason,
             expected_session_id=payload.session_id,
             expected_user_id=payload.user_id,
         ):

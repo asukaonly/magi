@@ -697,12 +697,19 @@ async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("root_scope", "incoming_scope", "expected_input"), [
-    ("selected", "", False), ("", "selected", False), ("chat", "", False), ("", "chat", False),
+    ("selected", "", False), ("", "selected", False), ("chat", "", False), ("", "chat", True),
     ("selected", "selected", False), ("selected", "decline", True),
     ("selected", "stop", True), ("chat", "stop", True),
 ])
-async def test_active_inputs_do_not_inherit_or_replace_one_turn_record_scopes(root_scope, incoming_scope, expected_input):
+async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn(
+    root_scope, incoming_scope, expected_input, monkeypatch,
+):
     from magi.core.record_selection import RecordSelection
+
+    monkeypatch.setattr(
+        "magi.control.provider.resolve_control_session_store",
+        lambda: SimpleNamespace(current_run_plan=lambda *args, **kwargs: None),
+    )
 
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
 
@@ -724,6 +731,15 @@ async def test_active_inputs_do_not_inherit_or_replace_one_turn_record_scopes(ro
     assert [p.turn_id for p in active.pending_turns] == (["next"] if expected_input else [])
     assert agent._fact_queue.qsize() == (0 if expected_input else 1)
     assert "record_selection" not in active.trigger.payload
+    if expected_input:
+        assert active.status == "cancelling" and active.cancel_reason == "record_scope_changed"
+        ids = dict(session_id="s-chat", run_id=active.run_id, revision=active.revision)
+        queue = agent._session_run_coordinator.create_run_input_queue(**ids, root_turn_id="root", on_consumed=None)
+        assert await queue.drain() == []
+        completed, pending = agent._session_run_coordinator.complete_run_with_pending_inputs(**ids)
+        assert completed and [(item.turn_id, item.content) for item in pending] == [("next", message(incoming_scope))]
+    else:
+        assert active.status == "running"
 
 
 @pytest.mark.asyncio

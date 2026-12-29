@@ -695,6 +695,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   in model context. The model generates the answer and can request further
   evidence. A checkpoint does not initiate a second host read. These bounded
   Chinese and English patterns cannot resolve every indirect question.
+- an owner refusal or new conversation-only restriction invalidates an active
+  run at ingress. The coordinator requests cancellation before the next wait,
+  cancels owned work, and reserves the entire incoming turn for fresh admission
+  through the delivery ledger. This works during a read, an approval wait, or
+  before answer commit. A restriction is never acknowledged as a merged input
+  into the cancelled run. A structured source selection belongs to its own root.
 - for model-selected memory reads, the system prompt asks for the original
   personal question before answering, preserving explicit scope without
   guessing extra filters. The turn-level persona guidance distinguishes casual
