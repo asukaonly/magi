@@ -10,7 +10,7 @@ from magi.core.tool_context import ToolExecutionContext
 
 from ..contracts import BatchJobStatus
 from ..store import default_batch_store
-from ._runtime import owned_job, resolve_driver, unavailable, wake_job
+from ._runtime import concurrency_report, owned_job, resolve_driver, unavailable, wake_job
 
 
 class BatchControlTool(Tool):
@@ -21,7 +21,7 @@ class BatchControlTool(Tool):
             name="batch_control", category="automation", dangerous=True,
             description=(
                 "Check an existing batch or pause/resume the whole job at the user's request. "
-                "Status lists versioned review items. Pause stops new claims and asks active tasks to stop. "
+                "Status separates requested and effective concurrency from active runs and lists versioned review items. Pause stops new claims and asks active tasks to stop. "
                 "Resume restarts pending work. Unconfirmed items still require batch_review."
             ),
             effect_class="local_write", effect_replay_policy="idempotent",
@@ -67,6 +67,7 @@ class BatchControlTool(Tool):
         return ToolResult(success=True, data={
             "job_id": job.job_id, "status": current.status.value, "counts": await store.status_counts(job.job_id),
             "model_calls": current.llm_calls, "model_call_limit": current.max_llm_calls,
+            **concurrency_report(current),
             "active_runs": len(await store.lease_owners(job.job_id)),
             "review_items": [
                 {"item_id": item.item_id, "review_version": item.updated_at_ms,

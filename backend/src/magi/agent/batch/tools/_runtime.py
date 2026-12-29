@@ -40,6 +40,18 @@ def resolve_driver(tool: Tool, store: BatchStore) -> BatchDriver | None:
     return BatchDriver(manager, tool_registry=tool._tool_registry_ref, store_factory=lambda: store)
 
 
+def concurrency_report(job: BatchJob) -> dict[str, int | None]:
+    """Describe the current lease policy independently of actual active owners."""
+    manager = get_optional_background_task_manager()
+    return {
+        "requested_concurrency": job.concurrency,
+        "effective_concurrency": (
+            job.concurrency_limit(manager.max_concurrent)
+            if manager is not None and manager.accepting_work else None
+        ),
+    }
+
+
 def unavailable() -> ToolResult:
     return ToolResult(
         success=False, error="Background service unavailable", error_code="UNAVAILABLE",
@@ -61,9 +73,11 @@ async def wake_job(driver: BatchDriver, store: BatchStore, job_id: str, **detail
         return ToolResult(
             success=False, error=f"Batch command recorded but dispatch failed ({type(exc).__name__}). Check status.",
             error_code="BATCH_DISPATCH_FAILED",
-            data={**data, "status": job.status.value if job else "missing"},
+            data={**data, **(concurrency_report(job) if job else {}), "status": job.status.value if job else "missing"},
         )
     job = await store.get_job(job_id)
     if job is None:
         return ToolResult(success=False, error="Batch unavailable", error_code="NOT_FOUND", data=data)
-    return ToolResult(success=True, data={**data, "status": job.status.value, "started": started})
+    return ToolResult(success=True, data={
+        **data, **concurrency_report(job), "status": job.status.value, "started": started,
+    })

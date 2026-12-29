@@ -381,6 +381,7 @@ async def test_disabled_background_preserves_status_without_admitting_any_comman
     before = await control.execute(status, _ctx())
     item, = before.data["review_items"]
     assert before.data["status"] == "paused"
+    assert before.data["effective_concurrency"] is None
     review = await batch_review_tool.BatchReviewTool().execute({
         "job_id": job.job_id, "item_id": item["item_id"], "review_version": item["review_version"],
         "decision": "approve",
@@ -475,3 +476,29 @@ async def test_report_schema_rejects_invalid_nested_updates_before_any_write(sto
         result = await tool.execute(params, _ctx(task_id="A"))
         assert result.error_code == "INVALID_PARAMETERS"
         assert await store.status_counts(job.job_id) == {"running": 2}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pool,expected", [(1, 1), (2, 1), (3, 2), (4, 3), (8, 7), (12, 8)])
+async def test_effective_concurrency_matches_admission_and_tracks_pool_changes(store, tmp_path, pool, expected):
+    manager = _runtime.get_optional_background_task_manager()
+    manager.max_concurrent = pool
+    for i in range(124):
+        (tmp_path / f"{i}.mkv").touch()
+    context = _ctx(workspace=tmp_path)
+    created = await _batch_create_tool().execute({
+        "handler_prompt": "Review each item.",
+        "seed_spec": {"source": "fs", "root": str(tmp_path), "patterns": ["*.mkv"]},
+        "concurrency": 8,
+    }, context)
+    assert created.success
+    assert created.data["requested_concurrency"] == 8
+    assert created.data["started"] == created.data["effective_concurrency"] == expected
+    assert manager.enqueue.await_count == expected
+    manager.max_concurrent = 2
+    control = batch_control_tool.BatchControlTool()
+    status = await control.execute({"action": "status", "job_id": created.data["job_id"]}, context)
+    assert status.success
+    assert status.data["active_runs"] == expected
+    assert status.data["requested_concurrency"] == 8
+    assert status.data["effective_concurrency"] == 1

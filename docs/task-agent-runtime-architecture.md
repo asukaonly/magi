@@ -2681,6 +2681,15 @@ any command is persisted. A dispatch failure returns the durable job ID and
 fences runnable work for inspection. An interrupted enqueue releases only
 claims without a durable task. Status remains available while disabled.
 
+Creation, review, resume and status report `requested_concurrency` (the durable
+request) and `effective_concurrency` (the current per-job lease cap, or null
+while background admission is unavailable). These count independent runs,
+each of which may hold several items. The driver and the report share the
+same calculation. A job leaves one slot in the shared pool when possible and
+can still run in a one-slot pool. A two-slot pool therefore allows one run
+per job. Status also reports actual lease owners as `active_runs`. A lower cap
+does not revoke existing leases or guarantee immediate free capacity.
+
 Only the originating foreground conversation can inspect review payloads or
 change job state. The host registers `batch_control` for paged status, whole-job
 pause and explicit resume. A pause fences claims before cancelling current

@@ -61,9 +61,8 @@ class BatchCreateTool(Tool):
                 ToolParameter(
                     name="concurrency", type=ParameterType.INTEGER, required=False, default=3, min_value=1,
                     description=(
-                        "How many items to process in parallel (independent background "
-                        "runs). Default 3; capped by the global background concurrency, "
-                        "always leaving one slot for other tasks."
+                        "Requested parallel background runs, default 3. The returned effective_concurrency "
+                        "is the per-job cap after reserving one shared slot when possible."
                     ),
                 ),
             ],

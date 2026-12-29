@@ -112,11 +112,6 @@ class BatchDriver:
 
         return enqueue
 
-    def _effective_n(self, job: Any) -> int:
-        """Batch's in-flight cap: honor job.concurrency, never exceed the global
-        pool minus one reserved slot, but always allow at least 1."""
-        return max(1, min(job.concurrency, self._manager.max_concurrent - 1))
-
     def attach(self) -> None:
         """Install the single lease authority before pending tasks can resume."""
         self._manager.register_trigger_guard("batch", self.verify_lease)
@@ -147,7 +142,7 @@ class BatchDriver:
             raise BackgroundTaskAdmissionBlockedError("Background service unavailable")
         tools = await self._admit_job(store, job)
         return await replenish_job(
-            store, job, enqueue_run=self._enqueue_admitted(tools), target_n=self._effective_n(job),
+            store, job, enqueue_run=self._enqueue_admitted(tools), target_n=job.concurrency_limit(self._manager.max_concurrent),
         )
 
     async def resume_running_jobs(self) -> int:

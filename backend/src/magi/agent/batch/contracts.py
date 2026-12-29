@@ -94,6 +94,10 @@ class BatchJob:
     max_llm_calls: int | None = None
     llm_calls: int = 0
 
+    def concurrency_limit(self, pool_size: int) -> int:
+        """Bound leases for this job and leave one shared slot when possible."""
+        return min(self.concurrency, max(1, pool_size - 1))
+
 
 @dataclass(frozen=True, slots=True)
 class BatchItem:
