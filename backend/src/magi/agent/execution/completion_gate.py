@@ -76,6 +76,14 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
+        if any(item.failed_after_commit for item in evidence):
+            return CompletionDecision(
+                outcome=CompletionOutcome.BLOCKED,
+                reason_code="failed_after_commit",
+                observations=("A tool made changes before failing. Reconcile those changes before continuing.",),
+                evidence_refs=refs,
+            )
+
         pending_jobs = _pending_shell_jobs(evidence)
         if pending_jobs:
             return CompletionDecision(

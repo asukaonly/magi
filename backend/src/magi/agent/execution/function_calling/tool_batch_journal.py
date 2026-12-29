@@ -133,7 +133,7 @@ class FunctionCallingToolBatchJournal:
         ctx: StepExecutionContext,
         iteration: int,
         stopped: bool = False,
-    ) -> None:
+    ) -> ToolExecutionEvidence:
         result = record.result
         if not stopped and record.tool_call.name == "agent" and isinstance(result.data, dict):
             result.data = with_instruction_coverage(
@@ -245,7 +245,7 @@ class FunctionCallingToolBatchJournal:
                     },
                 )
         if stopped:
-            return
+            return evidence
         await self._driver._emit_loop_event(
             {
                 "stage": "tool_executed",
@@ -279,6 +279,7 @@ class FunctionCallingToolBatchJournal:
             tool_call=record.tool_call,
             result=result,
         )
+        return evidence
 
     @staticmethod
     async def _append_child_run_events(

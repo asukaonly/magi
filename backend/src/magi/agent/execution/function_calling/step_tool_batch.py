@@ -11,7 +11,7 @@ from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
 from ..tool_progress import can_revisit_read, failure_prerequisite, observe_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
-from .responses import blocked_lookup
+from .responses import blocked_lookup, committed_failure_message
 from .step_models import (
     FunctionCallingStepOutcome,
     FunctionCallingStepState,
@@ -408,12 +408,17 @@ class FunctionCallingToolBatchExecutor:
             await self._apply_reasoning_depth_request(state=state, record=record, iteration=iteration)
         else:
             self._record_tool_failure(state, record)
-        await self._journal.record_execution(
+        evidence = await self._journal.record_execution(
             state=state,
             record=record,
             ctx=ctx,
             iteration=iteration,
         )
+        if evidence.failed_after_commit:
+            return FunctionCallingStepOutcome(
+                status="blocked", failure_reason="failed_after_commit", iteration=iteration,
+                content=committed_failure_message(state.owner_input, [evidence]),
+            )
         if result.error_code == "UNVERIFIED_INPUT":
             return blocked_lookup(iteration, "unverified_input")
         return None

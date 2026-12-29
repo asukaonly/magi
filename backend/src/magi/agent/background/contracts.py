@@ -334,7 +334,7 @@ class BackgroundTask:
 
     @property
     def needs_reconciliation(self) -> bool:
-        if self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}:
+        if self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending", "failed_after_commit"}:
             return True
         if self.result_payload.get("delivery_status") == "uncertain":
             return True

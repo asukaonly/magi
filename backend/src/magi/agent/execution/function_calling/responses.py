@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from ....utils.model_context_messages import build_working_context_message
@@ -27,6 +28,13 @@ def build_final_response_messages(messages: list[dict[str, Any]]) -> list[dict[s
     )
     assert guidance is not None
     return [*messages, guidance]
+
+
+async def replace_stream_text(text: str, *, label: str) -> None:
+    if get_stream_sink() is not None:
+        await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label=label))
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text=text))
+        await emit_stream_event(LLMStreamEvent(kind="text_flush"))
 
 
 def blocked_lookup(iteration: int, problem: str) -> FunctionCallingStepOutcome:
@@ -97,10 +105,16 @@ def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: st
     return str(t(f"chat.action.{key}", language=language))
 
 
+def committed_failure_message(user_input: str, evidence: list[ToolExecutionEvidence]) -> str:
+    return unconfirmed_message(user_input, key="failed_after_commit")
+
+
 def blocked_outcome_message(
     decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
+    if decision.reason_code == "failed_after_commit":
+        return committed_failure_message(user_input, evidence)
     if decision.reason_code in {"uncertain_effect", "unverified_effect"}:
         return unconfirmed_message(user_input, key="uncertain")
     if decision.reason_code in {"missing_action_receipt", "insufficient_read_scope"}:

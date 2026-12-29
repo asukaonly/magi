@@ -1344,6 +1344,10 @@ It enforces these current invariants:
   conflict. Retain the receipts from successful earlier restorations;
 - settings mutations verify their saved values by reading them back. Their
   scoped receipts cannot validate unrelated files or unknown effects;
+- an effect reported as committed by a failed operation counts as applied,
+  including partial rollbacks. Stop the batch, preserve the failed operation
+  and settled effect separately, and require reconciliation. A resumed run
+  with that evidence cannot report success or automatically repeat the work;
 - a native command's normal exit proves execution ended, without requiring an
   unrelated file check. It does not clear declared file obligations or an
   existing failed mutation check. An automatically continued job requires its

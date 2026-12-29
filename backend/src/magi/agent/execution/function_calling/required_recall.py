@@ -13,14 +13,13 @@ from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
 from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
-from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.memory.answer_support import FactLimit
 from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
 from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
-from .responses import blocked_lookup
+from .responses import blocked_lookup, replace_stream_text
 from .run_input import AgentRunRequest
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .step_tool_batch import FunctionCallingToolBatchExecutor
@@ -69,13 +68,6 @@ def _lookup_problem(result: ToolCallResult) -> str | None:
     return None
 
 
-async def replace_lookup_stream(text: str) -> None:
-    if get_stream_sink() is not None:
-        await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="memory_lookup"))
-        await emit_stream_event(LLMStreamEvent(kind="text_delta", text=text))
-        await emit_stream_event(LLMStreamEvent(kind="text_flush"))
-
-
 async def guard_printed_lookup(response: dict[str, Any]) -> None:
     """Sanitize a printed invocation before the transcript, journal and final reply."""
     assistant = response.get("assistant_message")
@@ -91,7 +83,7 @@ async def guard_printed_lookup(response: dict[str, Any]) -> None:
     if isinstance(assistant, dict):
         response["assistant_message"] = discard_narration(assistant)
     if text:
-        await replace_lookup_stream(text)
+        await replace_stream_text(text, label="memory_lookup")
 
 
 async def failed_lookup_step(

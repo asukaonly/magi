@@ -48,6 +48,11 @@ class ToolExecutionEvidence:
     effect_state: ToolEffectState | None = None
 
     @property
+    def failed_after_commit(self) -> bool:
+        """A committed effect does not turn a failed operation into a successful one."""
+        return not self.success and self.effect_state is ToolEffectState.SUCCEEDED
+
+    @property
     def uncertain(self) -> bool:
         return self.error_code == "TOOL_EFFECT_UNCERTAIN" or self.effect_state in {
             ToolEffectState.ATTEMPTING, ToolEffectState.UNCERTAIN,

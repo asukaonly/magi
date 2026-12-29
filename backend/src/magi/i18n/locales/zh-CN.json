@@ -15,6 +15,7 @@
       "plan_unavailable": "我暂时无法读取任务计划，没能核实每一步的完成情况。",
       "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",
       "plan_incomplete": "我还没能核实计划中所有必做步骤是否都已完成。",
+      "failed_after_commit": "操作失败前已发生部分更改。我已停止后续操作，请先核对实际结果再重试。",
       "validation_incomplete": "最新改动还没通过全部必要检查，请先核验再使用。",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
       "verified": "已核实 {verified}。",

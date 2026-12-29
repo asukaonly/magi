@@ -219,11 +219,13 @@ class ToolInvocationService:
                     await finish_cleanup(_finish_effect_from_result(effect_attempt, result))
                     if (effect_attempt is None and ctx.effect_receipt is not None
                             and not result.success
-                            and _effect_state_from_result(result) is ToolEffectState.FAILED_NO_EFFECT
                             and resolve_tool_capability_metadata(
                                 self._tool_registry, call.name, arguments=call.args,
                             ).replay_policy.requires_ledger):
-                        ctx.effect_receipt.state = ToolEffectState.FAILED_NO_EFFECT
+                        # A local invocation without a ledger may still return an explicit settlement.
+                        settled = _effect_state_from_result(result)
+                        if settled is not ToolEffectState.UNCERTAIN:
+                            ctx.effect_receipt.state = settled
                     snapshot = _build_tool_execution_snapshot(result, runtime)
                     _apply_tool_result_to_span(span, snapshot)
                     await _dispatch_post_tool_hook(call, runtime, snapshot)

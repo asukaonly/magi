@@ -38,8 +38,10 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
-from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step, replace_lookup_stream
-from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
+from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step
+from .responses import (
+    blocked_outcome_message, committed_failure_message, exhausted_task_outcome, replace_stream_text, terminal_step_outcome,
+)
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -115,6 +117,11 @@ class FunctionCallingLoopRunner:
         self._repair_model_message_protocol(state, phase="run_start")
         await self._sync_model_context(state)
         await self._journal.start(state, run_input)
+        if any(item.failed_after_commit for item in state.tool_evidence):
+            return ExecutionOutcome(
+                status="blocked", delivery_status="none", failure_reason="failed_after_commit",
+                content=committed_failure_message(state.owner_input, state.tool_evidence), iterations=state.iteration,
+            )
         if run_input.initial_read is not None:
             boundary = await self._poll_control_boundary(state, control, run_input)
             if boundary is not None:
@@ -466,9 +473,10 @@ class FunctionCallingLoopRunner:
                 step_outcome=step_outcome,
                 run_input=run_input,
             )
-        if step_outcome.status == "blocked" and (step_outcome.failure_reason or "").startswith("lookup_"):
+        if step_outcome.status == "blocked":
             state.message_payload.clear()
-            await replace_lookup_stream(step_outcome.content)
+            label = "memory_lookup" if (step_outcome.failure_reason or "").startswith("lookup_") else "execution_blocked"
+            await replace_stream_text(step_outcome.content, label=label)
         return terminal_step_outcome(state, step_outcome)
 
     async def _evaluate_proposed_final(

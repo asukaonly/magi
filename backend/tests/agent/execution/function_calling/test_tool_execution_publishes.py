@@ -274,3 +274,76 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
     valid = await call("A.txt")
     assert valid.success, valid.error
     assert plans.current_run_plan("session-1", run_id="run-1").status.value == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("durable", [False, True])
+async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
+    runtime, runtime_paths_with_schema, monkeypatch, durable,
+):
+    import json
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from magi.agent.background import BackgroundTaskStore
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.completion_gate import CompletionGate
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+    from magi.agent.execution.function_calling.run_input import AgentRunRequest
+    from magi.agent.execution.function_calling.step_tool_batch import FunctionCallingToolBatchExecutor
+    from magi.agent.execution.reasoning import ReasoningState
+    from magi.agent.turn_input import UserTurnInput
+    from magi.control.run_control import null_run_control
+    from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+
+    original, _ = runtime
+    host = FunctionCallingOrchestrator(
+        original.tool_registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    if durable:
+        ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+        host.tool_registry.bind_tool_effect_ledger(ledger)
+    tool = host.tool_registry.get_tool("echo")
+    tool.schema.effect_class = "local_write"
+    tool.schema.effect_replay_policy = "reconcilable"
+    invoked = []
+
+    async def execute(parameters, context):
+        invoked.append(parameters["text"])
+        return ToolResult(
+            success=False, error="failure after publication", metadata={"effect_state": "committed"},
+        )
+
+    monkeypatch.setattr(tool, "execute", execute)
+    monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(side_effect=AssertionError("Unexpected replay")))
+    runner = FunctionCallingLoopRunner(host)
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="Apply changes"), selected_tools=["echo"], user_id="owner",
+        session_id="s", turn_id="t", system_prompt=f"Test\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
+    )
+    state = runner._build_initial_state(request)
+    state.reasoning_state = ReasoningState.start(state.reasoning_policy)
+    _, outcome = await FunctionCallingToolBatchExecutor(host)._execute_tool_batch(
+        state=state, iteration=1, iteration_started_at_ms=None, cancel_token=null_run_control().abort_token,
+        tool_calls=[ToolCall(id=str(i), name="echo", arguments={"text": str(i)}) for i in range(2)],
+        ctx=StepExecutionContext(
+            user_message="Apply changes", user_id="owner", session_id="s", turn_id="t",
+            run_id=request.run_id, run_revision=0, execution_preset="chat", execution_agent_id="chat:owner",
+            execution_workspace=None,
+        ),
+    )
+    assert invoked == ["0"]
+    assert outcome.status == "blocked" and outcome.failure_reason == "failed_after_commit"
+    snapshot = host._build_checkpoint(state, reason="suspend", note="")
+    checkpoint = AgentRunCheckpoint.from_dict(json.loads(json.dumps(snapshot.to_dict())))
+    decision = CompletionGate().evaluate(
+        policy=request.completion_policy, evidence=checkpoint.tool_evidence, repair_iterations=0,
+    )
+    assert not decision.repairable and decision.reason_code == "failed_after_commit"
+    resumed = await host.run(replace(request, checkpoint=checkpoint))
+    assert resumed.status == "blocked" and resumed.failure_reason == "failed_after_commit"
+    assert resumed.effects.applied == 1 and not resumed.effects.uncertain
+    assert resumed.content == outcome.content and "failure after publication" not in resumed.content
+    assert invoked == ["0"]
+    await drain_pending()
