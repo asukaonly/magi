@@ -82,7 +82,6 @@ class FunctionCallingToolBatchJournal:
                 LLMStreamEvent(
                     kind="status_update",
                     text=status_text,
-                    source="assistant_tool_call",
                     step_label="tool_call_narration",
                 )
             )

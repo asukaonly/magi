@@ -67,7 +67,7 @@ async def _chat(
         host.provider_bridge._operations._emit_usage_event = AsyncMock()
         async with task_execution_budget_scope(max_llm_calls=budget) as accounting:
             await prepay_task_llm_calls(2)
-            async with stream_scope(emit if streaming else None, source="chat"):
+            async with stream_scope(emit if streaming else None):
                 result = await host._call_llm_with_tools(
                     "system", [{"role": "user", "content": "Which one?"}],
                     [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}],

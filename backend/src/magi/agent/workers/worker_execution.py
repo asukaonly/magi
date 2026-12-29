@@ -12,7 +12,6 @@ from ...agent.turn_input import UserTurnInput
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
 from ...core.logger import get_logger
-from ...llm.streaming_events import stream_source
 from .worker_state import WorkerRunState
 from ..execution.child_result import ChildRunResult, child_delivery
 from ..execution.function_calling.types import ExecutionOutcome
@@ -83,16 +82,15 @@ class WorkerExecutionMixin:
         execution_workspace: str,
     ) -> Any:
         executor = self._build_worker_executor(run_state)
-        async with stream_source("worker"):
-            return await executor.run(
-                _build_agent_run_request(
-                    run_state,
-                    prompt_layers=prompt_layers,
-                    selected_tools=selected_tools,
-                    max_iterations=max_iterations,
-                    execution_workspace=execution_workspace,
-                )
+        return await executor.run(
+            _build_agent_run_request(
+                run_state,
+                prompt_layers=prompt_layers,
+                selected_tools=selected_tools,
+                max_iterations=max_iterations,
+                execution_workspace=execution_workspace,
             )
+        )
 
     def _build_worker_executor(self, run_state: WorkerRunState) -> FunctionCallingOrchestrator:
         host = cast(_WorkerExecutionHostProtocol, self)

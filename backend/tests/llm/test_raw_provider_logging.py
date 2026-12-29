@@ -168,7 +168,7 @@ async def test_stream_logs_sdk_chunks_before_reasoning_separation(
     async def sink(event):
         emitted.append(event)
 
-    async with stream_scope(sink, source="chat"):
+    async with stream_scope(sink):
         if with_tools:
             result = await bridge.chat_with_tools_stream(**kwargs, tools=tool_catalog("lookup"))
             assert result.provider_response.content == "answer"

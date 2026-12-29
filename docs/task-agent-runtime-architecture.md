@@ -2093,6 +2093,9 @@ turn. The desktop projects live responses, message upserts and history with
 the same turn and message identity rules. A final reply may take over only
 its own transient slot. A delayed chunk cannot reopen a settled reply.
 One `ChatPreviewStream` owns the turn's expression filter and preview sequence.
+The common engine entry detaches inherited sinks for every non-root run.
+A child, skill, batch or background run can write its own execution trace.
+It cannot send progress, text or stream boundaries to the parent transcript.
 It passes only typed, public events to the channel. Only that publisher
 absorbs transient delivery failures. A stop or withdrawal at the stream
 guard interrupts the producer before its next step. A provider's `done` ends

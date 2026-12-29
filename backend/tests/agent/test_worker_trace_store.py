@@ -196,7 +196,7 @@ async def test_worker_trace_store_persists_llm_and_tool_rows(
 
 
 @pytest.mark.asyncio
-async def test_worker_run_marks_stream_events_as_worker_source(
+async def test_worker_run_does_not_publish_into_parent_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: list[LLMStreamEvent] = []
@@ -204,46 +204,39 @@ async def test_worker_run_marks_stream_events_as_worker_source(
     async def sink(event: LLMStreamEvent) -> None:
         captured.append(event)
 
-    class FakeFunctionCallingOrchestrator:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        async def run(self, run_input) -> ExecutionOutcome:
-            _ = run_input
-            await emit_stream_event(LLMStreamEvent(kind="text_delta", text="worker json leak"))
-            await emit_stream_event(
-                LLMStreamEvent(
-                    kind="tool_call_start",
-                    tool_call_id="call-worker",
-                    tool_name="web-search",
-                )
+    async def run(self, request, *, control) -> ExecutionOutcome:
+        assert request.parent_run_id == "run-1"
+        await emit_stream_event(LLMStreamEvent(kind="status_update", text="private worker progress"))
+        await emit_stream_event(LLMStreamEvent(kind="done"))
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text="worker json leak"))
+        await emit_stream_event(
+            LLMStreamEvent(
+                kind="tool_call_start",
+                tool_call_id="call-worker",
+                tool_name="web-search",
             )
-            return ExecutionOutcome(
-                status="completed",
-                delivery_status="completed",
-                content=(
-                    '{"result_status":"success","summary":"done",'
-                    '"findings":[],"evidence":[],"records":[],"gaps":[],"next_steps":[],'
-                    '"failure_reason":null}'
-                ),
-            )
+        )
+        return ExecutionOutcome(
+            status="completed",
+            delivery_status="completed",
+            content=(
+                '{"result_status":"success","summary":"done",'
+                '"findings":[],"evidence":[],"records":[],"gaps":[],"next_steps":[],'
+                '"failure_reason":null}'
+            ),
+        )
 
     manager = AgentTool().coordinator
     manager.configure(llm_adapter=object())
     manager._emit_worker_completed_trace = AsyncMock()
     manager._emit_worker_failed_trace = AsyncMock()
-    from magi.agent.workers import worker_execution as worker_execution_module
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
     from magi.agent.workers.worker_prompting import WorkerPromptLayers
 
-    monkeypatch.setattr(
-        worker_execution_module,
-        "FunctionCallingOrchestrator",
-        FakeFunctionCallingOrchestrator,
-    )
-
+    monkeypatch.setattr(FunctionCallingLoopRunner, "run", run)
     run_state = _run_state()
 
-    async with stream_scope(sink, source="chat"):
+    async with stream_scope(sink):
         await manager._run_worker(
             run_state=run_state,
             prompt_layers=WorkerPromptLayers(
@@ -255,6 +248,7 @@ async def test_worker_run_marks_stream_events_as_worker_source(
             execution_workspace="/tmp",
         )
 
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text="parent"))
+
     assert run_state.status == "completed"
-    assert [event.kind for event in captured] == ["tool_call_start"]
-    assert captured[0].source == "worker"
+    assert [(event.kind, event.text) for event in captured] == [("text_delta", "parent")]

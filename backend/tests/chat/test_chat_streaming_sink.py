@@ -193,7 +193,7 @@ async def test_close_drains_inflight_preview_then_rejects_copied_context():
         await release.wait()
         await emit_stream_event(LLMStreamEvent(kind="text_delta", text="late"))
 
-    async with stream_scope(sink, source="chat"):
+    async with stream_scope(sink):
         first = asyncio.create_task(emit_stream_event(LLMStreamEvent(kind="text_delta", text="first")))
         await asyncio.wait_for(running.wait(), 2)
         close = asyncio.create_task(sink.close())

@@ -539,7 +539,6 @@ class FunctionCallingLoopRunner:
         await emit_stream_event(
             LLMStreamEvent(
                 kind="text_reset",
-                source="chat",
                 step_label="completion_repair",
             )
         )
@@ -605,7 +604,6 @@ class FunctionCallingLoopRunner:
                         if decision.reason_code == "validation_failed"
                         else "Verifying the completed changes before finishing."
                     ),
-                    source="chat",
                     step_label="completion_repair",
                 )
             )
@@ -677,7 +675,6 @@ class FunctionCallingLoopRunner:
             LLMStreamEvent(
                 kind="status_update",
                 text="Repair budget exhausted; the run is blocked.",
-                source="chat",
                 step_label="completion_repair_exhausted",
             )
         )

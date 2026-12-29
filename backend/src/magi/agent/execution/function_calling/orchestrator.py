@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, cast
 
 from ..instructions import RunInstructions
 from ....llm.base import LLMAdapter
+from ....llm.streaming_events import stream_scope
 from ....llm.provider_bridge import LLMProviderBridge
 from ....llm.provider_bridge.cache_policy import split_on_boundary
 from ....runtime_trace import RuntimeTraceStore
@@ -377,7 +379,10 @@ class FunctionCallingOrchestrator:
         ))
         try:
             root_limit = DEFAULT_TASK_MAX_LLM_CALLS if request.is_root_chat else UNATTENDED_TASK_MAX_LLM_CALLS
-            async with task_execution_budget_scope(max_llm_calls=root_limit, branch_id=request.run_id):
+            async with (
+                task_execution_budget_scope(max_llm_calls=root_limit, branch_id=request.run_id),
+                nullcontext() if request.is_root_chat else stream_scope(None),
+            ):
                 effective = request.control or null_run_control()
                 if not request.is_root_chat and effective.detach_signal is not None:
                     effective = replace(effective, detach_signal=None)

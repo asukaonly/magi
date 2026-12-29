@@ -1,45 +1,10 @@
-"""Tests for stream source filtering and think-tag scrubbing."""
+"""Test think-tag scrubbing across stream boundaries."""
 
 from __future__ import annotations
-
 
 import pytest
 
 from magi.llm.provider_bridge.streaming import ThinkTagScrubber
-from magi.llm.streaming_events import (
-    LLMStreamEvent,
-    emit_stream_event,
-    stream_scope,
-    stream_source,
-)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "source,visible",
-    [("chat", True), ("planner", False), ("aggregator", True), ("failure_status", True)],
-)
-async def test_stream_visibility_filters_text_but_preserves_control_events(source, visible):
-    captured = []
-
-    async def sink(event):
-        captured.append(event)
-
-    async with stream_scope(sink, source="chat"):
-        async with stream_source(source):
-            for kind in ["text_delta", "reasoning_delta", "status_update", "tool_call_start"]:
-                await emit_stream_event(
-                    LLMStreamEvent(kind=kind, text=kind, tool_call_id="tool", tool_name="search")
-                )
-        await emit_stream_event(LLMStreamEvent(kind="text_delta", text="restored chat"))
-    kinds = (
-        ["text_delta", "reasoning_delta", "status_update", "tool_call_start"]
-        if visible
-        else ["status_update", "tool_call_start"]
-    )
-    assert [(event.kind, event.source, event.text) for event in captured] == [
-        (kind, source, kind) for kind in kinds
-    ] + [("text_delta", "chat", "restored chat")]
 
 
 @pytest.mark.parametrize(

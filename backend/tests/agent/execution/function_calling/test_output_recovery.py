@@ -211,7 +211,7 @@ async def test_tool_stream_retry_discards_partial_question_and_text(monkeypatch)
 
     async with task_execution_budget_scope(max_llm_calls=3) as budget:
         await prepay_task_llm_calls(2)
-        async with stream_scope(sink, source="chat"):
+        async with stream_scope(sink):
             result = await host._call_llm_with_tools("system", [{"role": "user", "content": "hello"}], [
                 {"type": "function", "function": {"name": "ask_user_question", "parameters": {"type": "object"}}},
             ])
@@ -258,7 +258,7 @@ async def test_transport_count_matches_billed_attempts(monkeypatch, streaming, p
     host = FunctionCallingOrchestrator(SimpleNamespace(), llm_adapter=adapter)
     async with adapter._client, task_execution_budget_scope(max_llm_calls=8) as accounting:
         await prepay_task_llm_calls(2)
-        async with stream_scope(AsyncMock() if streaming else None, source="chat"):
+        async with stream_scope(AsyncMock() if streaming else None):
             with pytest.raises(Exception) as caught:
                 await host._call_llm_with_tools(
                     "system", [{"role": "user", "content": "hello"}],

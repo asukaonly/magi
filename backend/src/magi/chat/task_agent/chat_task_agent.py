@@ -787,7 +787,7 @@ class ChatTaskAgent(
                 persona_id=context.active_persona_id,
             )
         try:
-            async with stream_scope(sink, source="chat"):
+            async with stream_scope(sink):
                 return await self._coordinator.execute_request(request)
         except TaskAgentBatchDiscarded:
             raise
