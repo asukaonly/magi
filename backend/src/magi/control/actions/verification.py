@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from magi.events.record_access import declines_record_lookup, instruction_text
+from magi.events.literals import instruction_text
+from magi.events.record_access import declines_record_lookup
 
 _RECORD = re.compile(
     r"(?:查|从|核对|验证|参考)(?:阅|看|我的)?(?:以往|保存的|聊天|历史)?记录|记忆|历史记录|之前(?:说|选|提|给|告诉)|上次|上回|原值|之前的|以前的|核对记录|"

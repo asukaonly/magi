@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from magi.events.record_access import mask_quoted
+from magi.events.literals import QUOTED, mask_quoted, quoted_literal
 
 from .calendar import without_calendar
 from .goals import Action, ActionGoal
@@ -40,7 +40,6 @@ _NOT_DISPATCH = re.compile(
     r"|^(?:能|可以|适合)(?:直接)?发给[^。！？]{1,32}的[那这]?(?:种|话)?$"
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
-_QUOTED_COPY = re.compile(r'["“「`][^"”」`\n]*["”」`]')
 _NEGATED_REQUEST = re.compile(
     r"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I,
 )
@@ -79,8 +78,9 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
 }
 
 
+_NAMED_PATH = re.compile(r"[^\n]{1,400}\.[a-zA-Z0-9]{1,12}")
 _PATH = re.compile(
-    r'(?P<quote>[\x60"“「])(?P<path>[^\x60"”」\n]{1,400}\.[a-zA-Z0-9]{1,12})[\x60"”」]'
+    rf"(?P<quoted>{QUOTED.pattern})"
     r"|(?:[a-zA-Z]:)?(?:[~./\\a-zA-Z0-9_-]{1,512}[/\\])?[a-zA-Z0-9_~.-]{1,255}\.[a-zA-Z][a-zA-Z0-9]{0,11}(?![a-zA-Z0-9])"
 )
 _ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
@@ -92,18 +92,25 @@ _RECIPIENT = re.compile(
 _TASK_ID = re.compile(r"(?:任务|待办|\btask\b|\bto-?do\b)\s*(?:ID\s*[:：=]?\s*|#)([a-zA-Z0-9_-]+)", re.I)
 
 
+def _path(match: re.Match[str]) -> str:
+    if match["quoted"] is None:
+        return match[0]
+    literal = match[0][1:-1]
+    return literal if _NAMED_PATH.fullmatch(literal) else ""
+
+
 def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     """Unquoted names with spaces and ambiguous pronouns stay unspecified."""
     if kind in {"file", "save"}:
-        values = [m["path"] or m[0] for m in _PATH.finditer(_ADDRESS.sub("", text))]
+        values = [value for m in _PATH.finditer(_ADDRESS.sub("", text)) if (value := _path(m))]
     elif kind == "send":
-        outside = _QUOTED_COPY.sub(" ", text)
+        outside = QUOTED.sub(" ", text)
         values = _ADDRESS.findall(outside) or [
             next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(outside)
         ]
         values = [s.rstrip(".") for s in values if s.lower() not in {"me", "a", "an", "the", "我", "她", "他", "他们"}]
     elif kind == "task":
-        values = _TASK_ID.findall(text)
+        values = _TASK_ID.findall(mask_quoted(text))
     else:
         values = []
     return tuple(dict.fromkeys(values))
@@ -111,7 +118,7 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
 
 def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
     # Ignore quoted verbs, but preserve literal filenames and message contents.
-    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), clause)
+    masked = mask_quoted(clause, fill=" ")
     for kind, pattern in _REQUESTS.items():
         if match := pattern.search(masked):
             yield match.start(), kind
@@ -127,15 +134,15 @@ def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
     elif direct := _DIRECT_READ.match(masked):
         # A single syllable is a request only with a direct file object.
         obj = clause[direct.end():].lstrip()
-        if _FILE_REFERENT.match(obj) or _PATH.match(obj):
+        if _FILE_REFERENT.match(obj) or ((path := _PATH.match(obj)) and _path(path)):
             yield direct.start("verb"), "file"
 
 
 def _action_clauses(text: str) -> Iterator[str]:
     """Preserve commands outside the message, including a later explicit send."""
     # Split outside quoted payloads while binding targets to the original text.
-    masked = _QUOTED_COPY.sub(lambda m: "\ufffc" * len(m[0]), text)
-    if not _MESSAGE_DRAFT.search(text):
+    masked = mask_quoted(text)
+    if not _MESSAGE_DRAFT.search(masked):
         if not _draft(text):
             start = 0
             for separator in _CLAUSE_BREAK.finditer(masked):
@@ -181,7 +188,7 @@ def _draft(text: str) -> bool:
         r"^(?:请|帮我|给我|麻烦你|please )*(?:写(?:入|到)|write\b)", start, re.I,
     ):
         return False
-    return bool(_DRAFT.search(start) or start.startswith(('“', '「', '"', '`')))
+    return bool(_DRAFT.search(start) or quoted_literal(text.strip()))
 
 
 _CORRECTION = re.compile(
@@ -192,11 +199,11 @@ _INDEPENDENT = re.compile(r"分别|分开发|\bseparately\b", re.I)
 
 def _instructions(text: str) -> Iterator[str]:
     """Keep modifiers with their verb. A second command starts its own instruction."""
-    for line in text.splitlines():
-        for raw in _action_clauses(line.strip()):
+    for line in re.finditer(r"[^\r\n]+", mask_quoted(text)):
+        for raw in _action_clauses(text[line.start():line.end()].strip()):
             if not raw.strip():
                 continue
-            masked = _QUOTED_COPY.sub(lambda m: "\ufffc" * len(m[0]), raw)
+            masked = mask_quoted(raw)
             start = 0
             has_verb = False
             for part in re.finditer(r"[^，,]+", masked):
@@ -262,8 +269,8 @@ def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
         # A path after both verbs can refer to both operations.
         targeted = clause[start:end] if kind == "save" else part
         targets = explicit_targets(kind, targeted) or explicit_targets(kind, clause) or ("",)
-        if kind == "send" and len(targets) == 1 and _INDEPENDENT.search(_QUOTED_COPY.sub("", part)):
-            payloads = _QUOTED_COPY.findall(part)
+        if kind == "send" and len(targets) == 1 and _INDEPENDENT.search(QUOTED.sub("", part)):
+            payloads = QUOTED.findall(part)
             if len(payloads) > 1:
                 for body in payloads:
                     yield ActionGoal.parse(kind, body, targets[0], index=index)

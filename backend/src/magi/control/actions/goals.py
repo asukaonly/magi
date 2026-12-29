@@ -8,11 +8,12 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from magi.events.literals import QUOTED, mask_quoted
+
 from .calendar import Calendar, without_calendar
 
 Action = Literal["file", "save", "task", "reminder", "send"]
 
-_QUOTED = re.compile(r'["“「\x60]([^"”」\x60\n]+)["”」\x60]')
 _STATUS = (
     ("completed", r"完成|\b(?:complete|completed|done)\b"),
     ("cancelled", r"取消|\bcancel(?:led)?\b"),
@@ -72,13 +73,15 @@ class ActionGoal:
 
     @classmethod
     def parse(cls, kind: Action, text: str, target: str = "", *, index: int = 0) -> ActionGoal:
-        quoted = next((m[1] for m in _QUOTED.finditer(text) if kind == "send" or m[1] != target), "")
+        literals = (m[0][1:-1] for m in QUOTED.finditer(text))
+        quoted = next((value for value in literals if value and (kind == "send" or value != target)), "")
+        outside = mask_quoted(text)
         goal = cls(kind, target, instruction_index=index)
         if kind == "file":
             return cls(
                 kind, target, instruction_index=index,
-                first_line=bool(re.search(r"第一行|first line", text, re.I)),
-                full_file=bool(re.search(r"全文|完整|所有内容|entire file|whole file", text, re.I)),
+                first_line=bool(re.search(r"第一行|first line", outside, re.I)),
+                full_file=bool(re.search(r"全文|完整|所有内容|entire file|whole file", outside, re.I)),
             )
         if kind in {"save", "send"}:
             if quoted:
@@ -87,10 +90,10 @@ class ActionGoal:
         if kind == "task":
             return cls(
                 kind, target, quoted, instruction_index=index,
-                operation=next((op for op, pattern in _TASK_OP if re.search(pattern, text, re.I)), ""),
-                status=next((s for s, pattern in _STATUS if re.search(pattern, text, re.I)), ""),
+                operation=next((op for op, pattern in _TASK_OP if re.search(pattern, outside, re.I)), ""),
+                status=next((s for s, pattern in _STATUS if re.search(pattern, outside, re.I)), ""),
             )
-        return cls(kind, target, quoted or _subject(text), Calendar.parse(text), instruction_index=index)
+        return cls(kind, target, quoted or _subject(text), Calendar.parse(outside), instruction_index=index)
 
     def amend(self, revision: ActionGoal) -> ActionGoal:
         """Revise one existing obligation, retaining its other literal constraints."""

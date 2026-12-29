@@ -921,3 +921,31 @@ def test_event_reference_cannot_take_over_a_separate_instruction(text, kind, tar
     else:
         assert [(g.kind, g.target) for g in constraints.required] == [(kind, target)]
         assert receipt_gap(text, "Done.", [])
+
+
+@pytest.mark.parametrize("pair", ["“”", "‘’", "「」", "『』", '""', "''", "\x60\x60"])
+def test_literal_boundaries_agree_for_action_targets_payloads_and_claims(pair):
+    start, end = pair
+    body = "提醒我开会，别发给小李。\n再发给张三。contact@example.com"
+    literal = start + body + end
+    query = f"发给小王{literal}。"
+    assert [(g.kind, g.target, g.content_digest) for g in requested_actions(query)] == [
+        ("send", "小王", hashlib.sha256(body.encode()).hexdigest()),
+    ]
+    assert receipt_gap(query, "已发给小王。", [_delivery("wrong", "one")])
+    assert not receipt_gap(query, "已发给小王。", [_delivery(body, "one")])
+    assert not receipt_gap("请列举成功的例子。", f"例子有{start}好的。消息已发送。{end}", [])
+    assert receipt_gap("请列举成功的例子。", f"例子有{literal}。消息已发送。", [])
+    path = "release notes.md"
+    assert [g.target for g in requested_actions(f"读{start}{path}{end}。")] == [path]
+
+
+@pytest.mark.parametrize("pair", ["“”", "‘’", "「」", "『』", '""', "''", "\x60\x60"])
+def test_quoted_command_as_operand_does_not_suppress_the_outer_request(pair):
+    literal = pair[0] + "请发给小李" + pair[1]
+    assert not requested_actions(literal)
+    assert [(g.kind, g.target) for g in requested_actions(f"{literal}发给小王。")] == [("send", "小王")]
+
+
+def test_apostrophes_are_not_opening_quotes():
+    assert [g.target for g in requested_actions("Read John's report.txt. Send Ana a message.")] == ["report.txt", "Ana"]

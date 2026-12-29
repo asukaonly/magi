@@ -6,7 +6,8 @@ import re
 
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.task_agents.common import UserMessagePayload
-from magi.events.record_access import declines_record_lookup, mask_quoted, question_text, quoted_literal, restricts_to_chat
+from magi.events.literals import mask_quoted, quoted_literal
+from magi.events.record_access import declines_record_lookup, question_text, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 from .record_answer import render_record_answer

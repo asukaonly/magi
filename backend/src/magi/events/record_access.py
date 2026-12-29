@@ -4,24 +4,7 @@ from __future__ import annotations
 
 import re
 
-_QUOTED = re.compile(
-    r"""“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<!\w)'[^']*'(?!\w)|\x60[^\x60]*\x60"""
-)
-
-
-def mask_quoted(text: str) -> str:
-    """Keep source offsets while hiding punctuation and commands inside labels."""
-    return _QUOTED.sub(lambda match: "\ufffc" * len(match[0]), text)
-
-
-def quoted_literal(text: str) -> bool:
-    return _QUOTED.fullmatch(text) is not None
-
-
-def instruction_text(text: str) -> str:
-    """Exclude quoted utterances from intent matching while retaining a label's position."""
-    return _QUOTED.sub("…", text).strip()
-
+from .literals import instruction_text
 
 # A refusal may identify a private record or end a pending search without
 # naming the source again. An unrelated object must not close the read.

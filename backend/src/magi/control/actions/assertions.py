@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from magi.events.literals import QUOTED, mask_quoted
 from magi.events.record_access import declines_record_lookup
 
 from .calendar import Calendar, without_calendar
 from .goals import Action, ActionGoal
-from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _QUOTED_COPY, _draft, explicit_targets, requested_actions
+from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _draft, explicit_targets, requested_actions
 
 # Scope verbs to their own domain. Looking something up is not a claim
 # that the requested reminder was set or the message was delivered.
@@ -180,7 +181,7 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
 
 def _claim(kind: Action, clause: str, target: str) -> ActionGoal:
     if kind == "reminder":
-        if detail := _reminder_detail(clause, _QUOTED_COPY.sub("", clause)):
+        if detail := _reminder_detail(clause, QUOTED.sub("", clause)):
             return detail
         # A bare confirmation can restate the clock without restating the title.
         if not re.search(r"的(?:提醒|闹钟|日程)|提醒[你我]|remind (?:you|me) to", clause, re.I):
@@ -233,7 +234,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     if not reply or (_draft(text) and not goals and not _MESSAGE_DRAFT.search(text)):
         return AssertionReview()
     requested = {g.kind for g in goals}
-    masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), reply)
+    masked = mask_quoted(reply, fill=" ")
     claims: list[ActionGoal] = []
     details: list[ActionGoal] = []
     single_reminder = sum(g.kind == "reminder" for g in goals) == 1

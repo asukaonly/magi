@@ -1440,7 +1440,10 @@ A reply may abbreviate the name of an already matched file. Attachment names
 are separate from workspace paths. A quoted read
 example, a question about an earlier action or a negated instruction does
 not establish an obligation. Distinguish the object of a reported action
-from the destination of a new instruction or prohibition. Split a
+from the destination of a new instruction or prohibition. Use the same
+quoted literal boundaries for owner restrictions, read operands, action
+targets and proof. Preserve the exact quoted data, including line breaks,
+without promoting its words to new actions, claims or recipients. Split a
 negative follow-up outside quoted payloads so its targets cannot replace or
 expand the preceding obligation. Bind read requirements to the observed
 object. Repeated instructions for one literal path must all hold for its
