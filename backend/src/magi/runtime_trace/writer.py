@@ -152,6 +152,7 @@ class RuntimeTraceWriter:
         attrs = payload.attributes or {}
         if not attrs.get("model") and not attrs.get("provider"):
             return
+        depth = str(attrs.get("thinking_depth", "none"))
         await self.record_llm_call(
             TraceLlmCallRecord(
                 span_id=payload.span_id,
@@ -164,8 +165,8 @@ class RuntimeTraceWriter:
                 reasoning_tokens=self._int_attr(attrs, "reasoning_tokens"),
                 cache_read_tokens=self._int_attr(attrs, "cache_read_tokens"),
                 cache_write_tokens=self._int_attr(attrs, "cache_write_tokens"),
-                thinking_enabled=self._bool_attr(attrs, "thinking_enabled"),
-                thinking_depth=str(attrs.get("thinking_depth", "none")),
+                thinking_enabled=depth != "none",
+                thinking_depth=depth,
                 request_preview=attrs.get("request_preview"),
                 response_preview=attrs.get("response_preview"),
                 thinking_content=attrs.get("thinking_content"),

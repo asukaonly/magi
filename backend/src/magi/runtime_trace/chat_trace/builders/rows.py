@@ -72,6 +72,7 @@ def _apply_llm_metadata(metadata: dict[str, Any], llm_call: dict[str, Any]) -> N
             "cache_read_tokens": safe_int(llm_call.get("cache_read_tokens"), default=0),
             "cache_write_tokens": safe_int(llm_call.get("cache_write_tokens"), default=0),
             "thinking_enabled": bool(llm_call.get("thinking_enabled")),
+            "thinking_depth": llm_call.get("thinking_depth"),
             "request_preview": request_preview or None,
             "response_preview": response_preview or None,
             "thinking_content": llm_call.get("thinking_content") or None,

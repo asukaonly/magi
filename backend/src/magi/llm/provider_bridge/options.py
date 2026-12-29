@@ -454,7 +454,7 @@ class ProviderBridgeOptionsMixin:
         tools: list[dict[str, Any]] | None,
         messages: list[dict[str, Any]] | None = None,
         cache_whole_system: bool = False,
-    ) -> Dict[str, Any] | None:
+    ) -> Dict[str, Any]:
         """Attach sanitized prompt-cache diagnostics to the event context."""
         config = get_config()
         lifecycle = getattr(config, "lifecycle", None)

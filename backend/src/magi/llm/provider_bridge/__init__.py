@@ -103,8 +103,9 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
         started_at = time.time()
-        event_context = enrich_event_context_with_turn_trace(self._plain_chat_event_context(
-            event_context, system_prompt=system_prompt, messages=messages, cache_system=False,
+        depth = _requested_depth(thinking_depth)
+        event_context = enrich_event_context_with_turn_trace(self._request_context(
+            event_context, system_prompt=system_prompt, messages=messages, depth=depth,
         ))
         stream = self._operations.chat_response_stream(
             system_prompt=system_prompt,
@@ -114,7 +115,7 @@ class LLMProviderBridge:
             json_mode=json_mode,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
-            thinking_depth=_requested_depth(thinking_depth),
+            thinking_depth=depth,
             priority=priority,
         )
         try:
@@ -187,11 +188,8 @@ class LLMProviderBridge:
         cache boundary.
         """
         depth = _requested_depth(thinking_depth)
-        event_context = self._plain_chat_event_context(
-            event_context,
-            system_prompt=system_prompt,
-            messages=messages,
-            cache_system=cache_system,
+        event_context = self._request_context(
+            event_context, system_prompt=system_prompt, messages=messages, depth=depth, cache_system=cache_system,
         )
         started_at = time.time()
         try:
@@ -233,11 +231,8 @@ class LLMProviderBridge:
     ) -> ProviderResponse:
         """Unified tool-calling chat call."""
         depth = _requested_depth(thinking_depth)
-        event_context = self._prepare_tool_request(
-            event_context,
-            system_prompt,
-            tools,
-            messages,
+        event_context = self._request_context(
+            event_context, system_prompt=system_prompt, tools=tools, messages=messages, depth=depth,
         )
         started_at = time.time()
         try:
@@ -262,41 +257,32 @@ class LLMProviderBridge:
             )
             raise
 
-    def _prepare_tool_request(
+    def _request_context(
         self,
-        event_context: Optional[Dict[str, Any]],
-        system_prompt: str,
-        tools: List[Dict[str, Any]],
-        messages: List[Dict[str, Any]],
-    ) -> Optional[Dict[str, Any]]:
-        profile = getattr(self.llm, "model_context", None)
-        if (
-            not tools or (profile is not None and profile.supports_tool_calls is False)
-            or (getattr(self.llm, "is_plugin_provider", False) is not True and getattr(self.llm, "_client", None) is None)
-        ):
-            raise ToolTransportUnavailable("Provider cannot accept native tools")
-        return self._operations._with_cache_observation(
-            attribute_model_work(event_context),
-            system_prompt=system_prompt,
-            tools=tools,
-            messages=messages,
-        )
-
-    def _plain_chat_event_context(
-        self,
-        event_context: Optional[Dict[str, Any]],
+        event_context: dict[str, Any] | None,
         *,
         system_prompt: str,
-        messages: List[Dict[str, Any]],
-        cache_system: bool,
-    ) -> Optional[Dict[str, Any]]:
-        return self._operations._with_cache_observation(
+        messages: list[dict[str, Any]],
+        depth: ThinkingDepth,
+        tools: list[dict[str, Any]] | None = None,
+        cache_system: bool = False,
+    ) -> dict[str, Any]:
+        if tools is not None:
+            profile = getattr(self.llm, "model_context", None)
+            if (
+                not tools or (profile is not None and profile.supports_tool_calls is False)
+                or (getattr(self.llm, "is_plugin_provider", False) is not True and getattr(self.llm, "_client", None) is None)
+            ):
+                raise ToolTransportUnavailable("Provider cannot accept native tools")
+        context = self._operations._with_cache_observation(
             attribute_model_work(event_context),
             system_prompt=system_prompt,
-            tools=[],
+            tools=tools or [],
             messages=messages,
             cache_whole_system=cache_system,
         )
+        context["thinking_depth"] = self.resolve_effective_reasoning_depth(depth).value
+        return context
 
     async def _run_plain_chat_response(
         self,
@@ -462,11 +448,8 @@ class LLMProviderBridge:
         response.
         """
         depth = _requested_depth(thinking_depth)
-        event_context = self._prepare_tool_request(
-            event_context,
-            system_prompt,
-            tools,
-            messages,
+        event_context = self._request_context(
+            event_context, system_prompt=system_prompt, tools=tools, messages=messages, depth=depth,
         )
         started_at = time.time()
         try:

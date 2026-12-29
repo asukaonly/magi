@@ -2475,9 +2475,10 @@ A tool-only response contributes names without arguments. Only model spans
 use `request_preview` and `response_preview`. The generic trace writer maps
 them to its input and output columns. All four decision paths derive usage and
 context-window measurements from the returned `ProviderUsage`. Missing usage
-leaves the measurement unknown. The decision records the enabled depth resolved
-by the request dialect and elapsed time including retry waits. Each dispatch
-records its own latency. Metadata cannot override these values.
+leaves the measurement unknown. Both the decision and each dispatch record
+the effective reasoning depth resolved by the request dialect. The decision
+includes retry waits in elapsed time. Each dispatch records its own latency.
+Caller metadata cannot override these values.
 A model span has one token breakdown, `input_tokens` and `output_tokens`.
 The trace writer and cost projection read the same fields. The cost projection
 owns translation into the usage ledger's prompt and completion columns.

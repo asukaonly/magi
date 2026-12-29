@@ -318,3 +318,40 @@ async def test_streamed_final_answer_reuses_normalized_provider_counts():
     assert trace["output_tokens"] == attempt.payload["output_tokens"] == usage["completion_tokens"] == 7
     assert trace["reasoning_tokens"] == attempt.payload["reasoning_tokens"] == usage["reasoning_tokens"] == 2
     assert trace["cache_read_tokens"] == usage["cache_read_tokens"] == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_span_depth_matches_sent_effort(monkeypatch, stream, tools):
+    from unittest.mock import AsyncMock
+
+    from magi.runtime_trace.writer import RuntimeTraceWriter
+
+    bus = SimpleNamespace(publish=AsyncMock())
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    requests = []
+    payload = list(events(tools=tools)) if stream else response(tools=tools)
+    async with client_for([payload], requests) as client:
+        bridge = bridge_for(client)
+        params = dict(
+            system_prompt="sys", messages=[{"role": "user", "content": "hello"}],
+            thinking_depth=ThinkingDepth.NONE,
+            event_context={"thinking_depth": "max", "thinking_enabled": False},
+        )
+        if tools:
+            invoke = bridge.chat_with_tools_stream if stream else bridge.chat_with_tools
+            await invoke(**params, tools=tool_catalog("write"))
+        elif stream:
+            assert [event async for event in bridge.chat_response_stream(**params)]
+        else:
+            await bridge.chat_response(**params)
+    bus.publish.assert_awaited_once()
+    payload = bus.publish.await_args.args[0].data
+    store = AsyncMock()
+    await RuntimeTraceWriter(store).project_span_completed(payload)
+    row = store.upsert_llm_call.await_args.args[0]
+    assert row.thinking_depth == requests[0][1]["reasoning"]["effort"] == "low"
+    assert row.thinking_enabled
+    assert row.response_preview == ("Requested tools: lookup" if tools else "hello")
+    assert row.response_preview == store.upsert_span.await_args.args[0].output_preview

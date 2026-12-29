@@ -513,7 +513,7 @@ class ProviderBridgeResponseMixin:
             **{
                 key: context[key] for key in (
                     "root_kind", "root_id", "branch_id", "dispatch_id", "decision_id", "step_index", "instruction_version",
-                    "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved",
+                    "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved", "thinking_depth",
                 ) if key in context
             },
         }
