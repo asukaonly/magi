@@ -248,7 +248,12 @@ inputs and transformations require clarification. Explicit new owner input
 can provide its own value only when the latest complete follow-up is an
 explicit replacement matching the proposed value. Never infer a replacement
 from a final line in a multi-line prompt, model output or repair message.
-Retained evidence never waives live authorization.
+For a memory-derived proposal, the latest complete message must identify
+one property. After a revision, a fresh read can establish the revised
+subject but cannot silently reselect the original subject. Ask to resolve
+ambiguous follow-ups before reusing a stored value for action. This check
+does not apply to ordinary discussion. Retained evidence never waives live
+authorization.
 
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 

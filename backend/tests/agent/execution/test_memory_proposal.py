@@ -130,6 +130,7 @@ def test_same_question_switching_only_the_source_changes_the_accepted_value():
 @pytest.mark.parametrize("case", [
     "exact", "wrong", "guess", "corrected", "conflict", "same_batch", "denied", "during_approval", "during_validation",
     "validation_mutation", "approval_mutation", "example", "follow_up", "quoted_follow_up",
+    "revised_target", "old_target", "old_literal",
 ])
 async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_paths_with_schema):
     registry = ToolRegistry()
@@ -212,6 +213,16 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
                 content=replacement if case == "follow_up" else example, metadata={"turn_id": "supplement"},
             ))
 
+    if case in {"revised_target", "old_target", "old_literal"}:
+        findings.append(original("My reference for East Pier is X-9.", ref="east"))
+        await control.input_queue.push(RunInputMessage(
+            content=(replacement if case == "old_literal" else
+                     "What is my reference for East Pier? Verify it before sending."),
+            metadata={"turn_id": "supplement"},
+        ))
+        if case == "revised_target":
+            body["text"] = "X-9"
+
     async def reply(**kwargs):
         invocations.append(1)
         if len(invocations) > 1:
@@ -233,11 +244,14 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
         turn_id="sample", system_prompt="Check the records", selected_tools=["memory_query", "send_message"],
         initial_read=None if case == "same_batch" else InitialRead(QUESTION), before_dispatch=recheck, max_iterations=4,
     )
-    assert sent == ([body] if case in {"exact", "follow_up"} else [])
+    assert sent == ([body] if case in {"exact", "follow_up", "revised_target"} else [])
     if case == "follow_up":
         assert len(prompts) == 1 and prompts[0].arguments == body
         return
-    if case in {"wrong", "guess", "corrected", "conflict", "same_batch", "example", "quoted_follow_up"}:
+    if case in {
+        "wrong", "guess", "corrected", "conflict", "same_batch", "example", "quoted_follow_up",
+        "old_target", "old_literal",
+    }:
         assert not prompts and len(invocations) == 1
         assert result.status == "blocked" and result.delivery_status == "none"
         assert result.failure_reason == "lookup_unverified_input"
@@ -245,9 +259,10 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
     else:
         assert len(prompts) == 1
         assert prompts[0].allow_once_only
-        assert "West Pier" in prompts[0].to_dict()["preview"]
-        assert "West Pier" not in (prompts[0].preview or "")
-        if case == "exact":
+        expected_subject = "East Pier" if case == "revised_target" else "West Pier"
+        assert expected_subject in prompts[0].to_dict()["preview"]
+        assert expected_subject not in (prompts[0].preview or "")
+        if case in {"exact", "revised_target"}:
             assert prompts[0].arguments == body
 
 
@@ -261,3 +276,37 @@ def test_bound_input_is_single_use_even_if_the_tool_is_read_only():
     context.protect_input("read", {"name": "B"}, lambda: True)
     assert not context.consume_input("read", {"name": "A"})
     assert not context.consume_input("read", {"name": "B"})
+
+
+@pytest.mark.parametrize(("text", "value"), [
+    ("What is my reference for East Pier? Verify it before sending.", "X-3"),
+    ("Use X-3 instead.", "X-3"),
+    ("不对，就查另一个。", None),
+    ("Don't send it.", None),
+    ("No, East Pier.", None),
+])
+def test_latest_owner_input_supersedes_a_matching_old_property(text, value):
+    page = read(original(), original("My reference for East Pier is X-3.", ref="east"), revision=1)
+    for candidate in ("Z-19", "X-3"):
+        if candidate == value:
+            propose([page], candidate, follow_ups=(text,))
+        else:
+            with pytest.raises(UnverifiedInput):
+                propose([page], candidate, follow_ups=(text,))
+
+
+def test_target_change_requires_a_new_observation_of_the_latest_property():
+    row = original("My reference for East Pier is X-3.", ref="east")
+    follow_ups = ("Use NEW instead.", "What is my reference for East Pier? Verify it before sending.")
+    with pytest.raises(UnverifiedInput):
+        propose([read(row, revision=1)], "X-3", follow_ups=follow_ups)
+    with pytest.raises(UnverifiedInput):
+        propose([read(row, revision=2)], "NEW", follow_ups=follow_ups)
+    supported = propose([read(row, revision=2)], "X-3", follow_ups=follow_ups)
+    assert supported.literal.subject == "East Pier"
+
+
+def test_multiple_property_questions_do_not_authorize_reusing_the_first_answer():
+    query = "What is my reference for West Pier? What is my reference for East Pier? Verify my records and send it."
+    with pytest.raises(UnverifiedInput):
+        propose([read(original())], "Z-19", question=query)

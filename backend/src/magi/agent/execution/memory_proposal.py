@@ -63,14 +63,14 @@ def verify_proposal(
     if not requires_record_check(instructions.text, has_read=bool(reads), consequential=consequential):
         return None
     proposed = _proposed_input(name, arguments)
-    if proposed is not None and instructions.follow_ups and supplies_replacement(instructions.follow_ups[-1], proposed[1]):
+    if proposed is not None and instructions.follow_ups and supplies_replacement(instructions.current, proposed[1]):
         return None
     pages = [
         ReleasedPage(row.evidence_id, row.result["recall"], row.released_records)
         for row in reads if row.success and row.instruction_version == instructions.version
         and isinstance(row.result, dict) and isinstance(row.result.get("recall"), dict)
     ]
-    literal = verify_literal(instructions.text, pages)
+    literal = verify_literal(instructions.current, pages)
     if literal is None or proposed is None or proposed[1] != literal.value:
         raise UnverifiedInput(
             "No single current original establishes this parameter for the requested subject and property. "

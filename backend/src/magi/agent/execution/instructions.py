@@ -35,6 +35,11 @@ class RunInstructions:
         return 1 + len(self.follow_ups)
 
     @property
+    def current(self) -> str:
+        """Only a complete, current message can identify a property for exact reuse."""
+        return self.follow_ups[-1] if self.follow_ups else self.initial
+
+    @property
     def text(self) -> str:
         return "\n".join((self.initial, *self.follow_ups))
 

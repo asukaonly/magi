@@ -122,7 +122,10 @@ def _current_owner_record(row: Mapping[str, Any]) -> bool:
 
 def verify_literal(request: str, pages: Iterable[ReleasedPage]) -> VerifiedLiteral | None:
     """Check one requested property across pages before comparing any proposed value."""
-    question = re.split(r"[?？\n]", request, maxsplit=1)[0].strip()
+    questions = re.split(r"[?？]+", request)
+    if len(questions) > 2:
+        return None
+    question = questions[0].strip()
     # A verification command may name the property without a separate question.
     if zh := re.match(
         r"(?:请|先|帮我|从(?:我的)?(?:记录|记忆)中?)*(?:核实|核对|查证)(?:一下)?"
