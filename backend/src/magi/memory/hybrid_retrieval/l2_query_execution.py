@@ -24,6 +24,7 @@ from .l2_subdomain_retrievers import (
     retrieve_snapshots,
 )
 from .models import L2Conditions, TimeRange
+from .retained_scope import current_retained_scope
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +164,8 @@ async def _retrieve_l2_channels(
             limit=conditions.limit,
             config=getattr(host, "_config", None),
             trace=assertion_retrieval_trace,
-            llm_provider_bridge=getattr(host, "_llm_provider_bridge", None),
+            # A scoped search verifies full lineage after local ranking.
+            llm_provider_bridge=None if current_retained_scope() else getattr(host, "_llm_provider_bridge", None),
         )
         if conditions.include_assertions and plan.fact_abstention_reason is None
         else _empty_list()

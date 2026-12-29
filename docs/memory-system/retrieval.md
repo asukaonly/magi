@@ -1156,6 +1156,17 @@ underlying original against current device permissions, withdrawal barriers
 and corrections. A shelf lookup has no effect on regular history access.
 Changes invalidate pending selection offers and search continuations.
 
+Hybrid retrieval intersects a preexisting source scope with the current
+seal snapshot before fetching active or archived candidates. Without a prior
+selection it may still return fully sourced claims and summaries. While any
+seal exists, L2 ranks locally, verifies complete source coverage before
+fusion and drops unattributed fields. Direct event reads, aggregate facets,
+related chat turns and summary backlinks follow the same exclusions. The
+service discards a response if its seal revision changed during the query.
+Live source evidence also checks this revision before release. These rules
+cover retrieval. They do not rewrite a conversation or erase text already
+present in a model's active context.
+
 ### Experience evidence and user corrections
 
 Experience findings carry a separate user annotation, generated interpretation,

@@ -44,6 +44,7 @@ class RetainedSourceScope:
 
     key: tuple[str, ...]
     allows: Callable[[dict[str, Any]], bool] = field(repr=False)
+    verify_derivatives: bool = False
 
     async def restrict_verified(
         self, payload: RetrievalPayload, *, memory: Any, request: RetrievalQuery,

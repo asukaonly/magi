@@ -11,6 +11,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from .handlers import L1Handler, execute_plan
 from .debug_detail import log_detail
 from .retained_scope import current_retained_scope
+from .seal_scope import verify_l2
 from .models import L2Conditions, LayerQueryPlan, RetrievalPayload, RetrievalQuery
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,8 @@ class HybridRetrievalPlanExecutionMixin:
         label: str = "Plan",
     ) -> None:
         """Execute layer query plans in parallel and merge results into *payload*."""
-        if current_retained_scope() is not None:
+        scope = current_retained_scope()
+        if scope is not None and not scope.verify_derivatives:
             # Derived-layer rankers cannot establish exact ownership before scoring.
             plans = [plan for plan in plans if plan.layer == "L1"]
         if not plans:
@@ -110,7 +112,8 @@ class HybridRetrievalPlanExecutionMixin:
         l3, l4 = host._l3, host._l4
         # Every reflection is evidence-backed. A current skill is cross-session
         # advice unless the caller selects a specific source or domain.
-        if plan.layer == "L3" or (plan.layer == "L4" and (request.source_filters or request.domain_filters)):
+        scope = current_retained_scope()
+        if plan.layer == "L3" or (plan.layer == "L4" and (scope or request.source_filters or request.domain_filters)):
             from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
             from ..recall_events import govern_summary_evidence
 
@@ -123,7 +126,7 @@ class HybridRetrievalPlanExecutionMixin:
                 l3 = l3.with_source_check(check)
             if plan.layer == "L4" and l4 is not None:
                 l4 = l4.with_source_check(check)
-        return await execute_layer_plan(
+        result = await execute_layer_plan(
             plan,
             l1=l1,
             l2=host._l2,
@@ -132,6 +135,9 @@ class HybridRetrievalPlanExecutionMixin:
             session_id=request.session_id,
             user_id=request.user_id,
         )
+        if plan.layer == "L2" and scope and scope.verify_derivatives:
+            return await verify_l2(scope, result, memory=host._memory, request=request)
+        return result
 
     def _record_plan_result(
         self,

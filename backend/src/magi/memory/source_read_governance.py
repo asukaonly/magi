@@ -12,6 +12,7 @@ import aiosqlite
 from ..core.sqlite import sqlite_connection_async
 from .clear_generation import memory_clear_state_on_connection
 from .retained_governance import withdrawn_source_references
+from .sealed_originals import read_seals
 from .source_event_governance import (
     business_source_references, matching_time_range_forget_barriers, plugin_object_identity,
     source_revision_identity,
@@ -25,6 +26,7 @@ class ReadBoundary:
     cutoff_at: float
     forget_signature: tuple[int, float]
     visibility: tuple[Any, ...] = field(compare=False)
+    seal_revision: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,10 +79,13 @@ class SourceReadGovernance:
 
         generation, cutoff = await memory_clear_state_on_connection(db)
         rows = await db.execute_fetchall(
-            "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM memory_forget_operations"
+            """SELECT COUNT(*), COALESCE(MAX(updated_at), 0),
+                      (SELECT seal_revision FROM history_visibility WHERE singleton_id=1)
+               FROM memory_forget_operations"""
         )
         return ReadBoundary(self.memory.memory_operation_epoch(), generation, cutoff,
-                            (int(rows[0][0]), float(rows[0][1])), await visibility_revision(db))
+                            (int(rows[0][0]), float(rows[0][1])), await visibility_revision(db),
+                            seal_revision=int(rows[0][2]))
 
     async def capture(self) -> ReadBoundary:
         async with self.memory.memory_operation_guard():
@@ -117,6 +122,11 @@ class SourceReadGovernance:
                 if current != boundary or (derived and current.visibility != boundary.visibility):
                     return False
                 references = tuple(ref for read in reads for ref in read.references())
+                seals = await read_seals(db)
+                if not seals.events.isdisjoint(references) or any(
+                    read.source_type == "manual_entry" and read.source_item_id in seals.entries for read in reads
+                ):
+                    return False
                 if await withdrawn_source_references(db, references) or await _has_time_barrier(db, times):
                     return False
 

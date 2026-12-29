@@ -16,6 +16,7 @@ from .clear_generation import memory_clear_generation_on_connection
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .privacy_filter import should_exclude_event_from_llm
 from .retained_governance import blocked_source_references, history_references, source_forget_ranges
+from .sealed_originals import read_seals
 
 Row = dict[str, Any]
 Pair = tuple[Row, Row]
@@ -100,9 +101,10 @@ async def governed_chat_ids(db: aiosqlite.Connection, rows: Sequence[Row]) -> se
     if "*" in blocked:
         return set()
     ranges = await source_forget_ranges(db)
+    seals = await read_seals(db)
     return {
         row["event_id"] for row in rows
-        if blocked.isdisjoint(references[row["event_id"]])
+        if seals.allows(row) and blocked.isdisjoint(references[row["event_id"]])
         and not any(start <= row["timestamp"] <= end for start, end in ranges)
     }
 

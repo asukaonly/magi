@@ -10,6 +10,8 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
 from ..event_retrieval import capture_search_coverage
+from ..sealed_originals import seal_state, snapshot
+from .seal_scope import exclude_sealed
 from ..use_context import current_use, native_chat
 from ..context_scope import (
     ContextScopeResolver,
@@ -229,11 +231,15 @@ class HybridRetrievalService(
                 ("chat", use.cache_partition, *(inherited.key if inherited else ())),
                 lambda row: native_chat(row) and use.allows_event(row) and (inherited is None or inherited.allows(row)),
             )
+        seals = await snapshot(self._memory)
+        scope = exclude_sealed(seals, scope)
         with bind_retained_scope(scope), timing_scope() as durations, capture_search_coverage() as coverage:
             result = await measure("total", self._preview(request) if preview else self._query(request))
             if use:
                 await use.recheck()
             result.trace["timing_ms"] = dict(durations)
+            if seals.revision != (await seal_state(self._memory))[0]:
+                return RetrievalPayload(trace={"visibility_changed": True})
             if coverage.lexical:
                 result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(coverage.lexical)}
             if coverage.vector:

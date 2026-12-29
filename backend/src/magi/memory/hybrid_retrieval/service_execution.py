@@ -153,7 +153,10 @@ class HybridRetrievalExecutionMixin(
             l1=l1,
         ))
         if scope := current_retained_scope():
-            payload = scope.restrict(payload)
+            if scope.verify_derivatives:
+                payload = await scope.restrict_verified(payload, memory=host._memory, request=request)
+            else:
+                payload = scope.restrict(payload)
         else:
             await self._maybe_supplement_activity_summary(host, decision, mode_plan, request, payload)
         prior_ids: set[str] = set()

@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
+from .sealed_originals import snapshot
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .statements import annotate_statements, scope_chat_originals
 from .use_context import current_use, private_original
@@ -76,7 +77,14 @@ async def govern_summary_evidence(
             candidates.append(summary)
             evidence_ids.update(dict.fromkeys(lineage))
 
-    accept = recall_event_filter(request, scopes, verify_backlinks=verify_backlinks)
+    if not evidence_ids:
+        return []
+    eligible = recall_event_filter(request, scopes, verify_backlinks=verify_backlinks)
+    seals = await snapshot(memory)
+
+    def accept(row: dict[str, Any]) -> bool:
+        return seals.allows(row) and eligible(row)
+
     allowed: set[str] = set()
     l1 = getattr(memory, "l1", None)
     archives = getattr(memory, "archives", None)
@@ -109,8 +117,9 @@ async def govern_recall_events(
     scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
     retained = current_retained_scope()
     start, end = event_bounds(time_range)
+    seals = await snapshot(memory)
     selected = [event for event in events
-        if not is_profile_audit_source(event.get("source"))
+        if seals.allows(event) and not is_profile_audit_source(event.get("source"))
         and _matches_recall_scope(event, request, scopes, retained)
         and (start is None or float(event.get("timestamp") or 0) >= start)
         and (end is None or float(event.get("timestamp") or 0) <= end)]
