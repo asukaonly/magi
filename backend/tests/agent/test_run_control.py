@@ -8,8 +8,7 @@ import pytest
 from magi.control.run_control import (
     DetachRequested,
     DetachSignal,
-    RunInputInbox,
-    RunInputMessage,
+    null_run_control,
 )
 from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
@@ -18,40 +17,10 @@ from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
 
 
 @pytest.mark.asyncio
-async def test_input_queue_drains_fifo_without_replaying_consumed_messages():
-    inbox = RunInputInbox()
-    assert inbox.is_empty()
-    messages = [
-        RunInputMessage(content="first", reason="clarification", metadata={"id": 1}),
-        RunInputMessage(content="second", metadata={"id": 2}),
-    ]
-    for message in messages:
-        await inbox.push(message)
-    assert not inbox.is_empty()
-    assert await inbox.drain() == messages
-    assert inbox.is_empty()
-    assert await inbox.drain() == []
-    later = RunInputMessage(content="later")
-    await inbox.push(later)
-    assert await inbox.drain() == [later]
-
-
-@pytest.mark.asyncio
-async def test_input_queue_concurrent_producers_do_not_lose_messages() -> None:
-    inbox = RunInputInbox()
-
-    async def push_batch(prefix: str, count: int) -> None:
-        for i in range(count):
-            await inbox.push(RunInputMessage(content=f"{prefix}-{i}"))
-
-    await asyncio.gather(push_batch("a", 5), push_batch("b", 5))
-
-    drained = await inbox.drain()
-    assert len(drained) == 10
-    assert {msg.content for msg in drained} == {
-        *(f"a-{i}" for i in range(5)),
-        *(f"b-{i}" for i in range(5)),
-    }
+async def test_control_without_admission_has_no_input_writer():
+    reader = null_run_control().input_queue
+    assert reader.is_empty() and not await reader.drain()
+    assert not hasattr(reader, "push")
 
 
 @pytest.mark.asyncio

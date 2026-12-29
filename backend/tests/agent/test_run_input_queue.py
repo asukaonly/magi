@@ -135,3 +135,30 @@ async def test_no_live_root_authority_must_stop_the_decision(rotate):
     with pytest.raises(CancellationRaised):
         await _reader(store, merge).drain()
     assert [p.attempt for p in store.get_active_run("session").pending_turns] == [INPUT]
+
+
+async def test_concurrent_producers_preserve_per_sender_order_across_drains():
+    store = _prepare()
+    admitted = []
+
+    async def producer(start):
+        for i in range(start, start + 5):
+            attempt = ChatInputAttempt(str(i), 0, i)
+            store.append_pending_turn("session", attempt)
+            admitted.append(attempt)
+            await asyncio.sleep(0)
+
+    async def merge(**kwargs):
+        await asyncio.sleep(0)
+        return tuple(_committed(attempt) for attempt in kwargs["inputs"])
+
+    reader = _reader(store, merge)
+    assert reader.is_empty()
+    tasks = [asyncio.create_task(producer(i)) for i in (10, 20)]
+    await asyncio.sleep(0)
+    first = await reader.drain()
+    await asyncio.gather(*tasks)
+    later = await reader.drain()
+    assert first and later and reader.is_empty()
+    assert [item.metadata["turn_id"] for item in first + later] == [item.turn_id for item in admitted]
+    assert len(admitted) == 10 and await reader.drain() == []

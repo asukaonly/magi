@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.run_inputs import scripted_control
+
 from agent.permission_helpers import AllowAllPermissionGateway
 from agent.agent_run_helpers import StubToolNames
 
@@ -20,7 +22,7 @@ from magi.agent.execution.task_budget import reserve_task_llm_calls, task_execut
 from magi.runtime_trace.ids import model_span_id
 from magi.agent.turn_input import UserTurnInput
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
-from magi.control.run_control import DetachSignal, RunInputInbox, RunInputMessage, null_run_control
+from magi.control.run_control import DetachSignal, RunInputMessage, null_run_control
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.llm.provider_bridge.models import ProviderUsage
@@ -217,9 +219,8 @@ async def test_meter_reconstructs_budget_without_private_data(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("intervention", ["handoff", "steer", "new_target", "exhausted"])
 async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_steering(monkeypatch, intervention):
-    control = null_run_control()
+    control, inputs = scripted_control()
     control.detach_signal = DetachSignal()
-    control.input_queue = RunInputInbox()
 
     class Reads(_Reads):
         async def execute(self, dispatch, arguments, context):
@@ -227,7 +228,7 @@ async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_st
             if len(self.reads) == 3 and intervention in {"handoff", "exhausted"}:
                 control.detach_signal.request()
             if len(self.reads) == 4 and intervention == "steer":
-                await control.input_queue.push(RunInputMessage(content="Read the new document instead"))
+                inputs.append(RunInputMessage(content="Read the new document instead"))
             return result
 
     registry = Reads("stuck")

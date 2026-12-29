@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.run_inputs import scripted_control
+
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
@@ -934,16 +936,16 @@ async def test_supplement_continues_the_same_read_once(chat_runtime, question, w
     from magi.control.run_control import RunInputMessage
 
     host, retrieve = chat_runtime
-    control = null_run_control()
+    control, inputs = scripted_control()
     message = RunInputMessage(content="请用英文回答。")
 
     async def lookup(*args, **kwargs):
         if when == "during":
-            await control.input_queue.push(message)
+            inputs.append(message)
         return _guided()
 
     if when == "before":
-        await control.input_queue.push(message)
+        inputs.append(message)
     retrieve.side_effect = lookup
     host._call_llm_with_tools.return_value = {"content": "The ferry leaves from Qinglu."}
     result = await run(chat_runtime, question, control=control)

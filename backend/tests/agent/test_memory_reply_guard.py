@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.run_inputs import scripted_control
+
 from magi.agent.execution.initial_read import InitialRead
 from magi.chat.task_agent.record_answer import render_record_answer
 
@@ -179,10 +181,10 @@ async def test_an_unsolicited_native_tool_call_cannot_bypass_a_blocked_turn(chat
 @pytest.mark.asyncio
 @pytest.mark.parametrize("explicit", [True, False])
 async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
-    from magi.control.run_control import RunInputMessage, null_run_control
+    from magi.control.run_control import RunInputMessage
 
-    control = null_run_control()
-    await control.input_queue.push(RunInputMessage(content="先别查我的记录。"))
+    control, inputs = scripted_control()
+    inputs.append(RunInputMessage(content="先别查我的记录。"))
     chat._call_llm_with_tools.side_effect = [request(), reply("好的，不会查找。")]
     result = await run_agent(
         chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
@@ -204,12 +206,12 @@ async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
     "Don't use my records.", "别查了。", "先别再看邮件了。", "Stop searching.", "Stop checking my inbox.",
 ])
 async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat, withdrawal):
-    from magi.control.run_control import RunInputMessage, null_run_control
+    from magi.control.run_control import RunInputMessage
 
-    control = null_run_control()
+    control, inputs = scripted_control()
 
     async def deliver_and_decline(*, tool_call, **kwargs):
-        await control.input_queue.push(RunInputMessage(content=withdrawal))
+        inputs.append(RunInputMessage(content=withdrawal))
         return ToolCallResult(tool_call.id, tool_call.name, True, data={
             "recall": {"status": "found", "findings": [{"statement": "Private ferry."}]},
         })

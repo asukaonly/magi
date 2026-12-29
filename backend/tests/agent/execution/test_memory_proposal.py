@@ -6,6 +6,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
+
+from _shared.run_inputs import scripted_control
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
 from agent.agent_run_helpers import run_agent
@@ -21,7 +23,7 @@ from magi.control.common import InteractionBroker
 from magi.control.permission.classifier import RiskClassifier
 from magi.control.permission.gateway import PermissionGateway, UserPromptResponse
 from magi.control.permission.rules import PermissionRuleStore
-from magi.control.run_control import RunInputMessage, null_run_control
+from magi.control.run_control import RunInputMessage
 from magi.control.settings import ControlSettings, PermissionMode
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.memory.evidence.released import record_key
@@ -200,7 +202,7 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
     host = FunctionCallingOrchestrator(registry, active_model_provider=lambda: model, permission_gateway=gateway)
     body = {"channel_id": "work", "recipient": "Kai", "delivery_id": "once", "text": "Z-19" if case != "wrong" else "X-9"}
 
-    control = null_run_control()
+    control, inputs = scripted_control()
     replacement = "Use X-9 instead."
     question = QUESTION
     if case in {"example", "follow_up", "quoted_follow_up"}:
@@ -209,13 +211,13 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
         if case == "example":
             question += "\n" + example
         else:
-            await control.input_queue.push(RunInputMessage(
+            inputs.append(RunInputMessage(
                 content=replacement if case == "follow_up" else example, metadata={"turn_id": "supplement"},
             ))
 
     if case in {"revised_target", "old_target", "old_literal"}:
         findings.append(original("My reference for East Pier is X-9.", ref="east"))
-        await control.input_queue.push(RunInputMessage(
+        inputs.append(RunInputMessage(
             content=(replacement if case == "old_literal" else
                      "What is my reference for East Pier? Verify it before sending."),
             metadata={"turn_id": "supplement"},

@@ -2063,6 +2063,8 @@ The pending queue retains the exact attempt and command identity without a
 second copy of the text. At the next model-step boundary `RunInputQueue` asks
 the chat repository to commit the matching inputs against the admitted root.
 It injects only committed, visible transcript text as `RunInputMessage`.
+A run without an admitted input source gets an empty reader. There is no
+writable in-process inbox on the runtime control bundle.
 A failed transaction leaves the ordered queue intact. Arrivals during the
 write remain pending. The store signals a lost root separately from an empty
 input batch. The former stops the pending decision, including the release of

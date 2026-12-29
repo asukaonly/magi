@@ -7,6 +7,7 @@ from contextvars import Context
 from types import SimpleNamespace
 
 import pytest
+from _shared.run_inputs import ScriptedInputs
 from agent.agent_run_helpers import StubToolNames, run_agent
 
 from magi.agent.execution.function_calling import (
@@ -18,7 +19,6 @@ from magi.agent.execution.function_calling import (
 from magi.control.run_control import (
     DetachRequested,
     DetachSignal,
-    RunInputInbox,
     RunInputMessage,
     null_run_control,
 )
@@ -88,11 +88,11 @@ async def test_execute_with_tools_injects_run_inputs_before_next_llm_call(
     orchestrator = _build_orchestrator()
     _patch_trace_and_event_helpers(monkeypatch, orchestrator)
 
-    inbox = RunInputInbox()
+    inbox = ScriptedInputs()
     # Push an input *before* the run starts so the first iteration
     # already sees it — this mimics the chat handler routing a follow-up
     # into an in-flight run at the boundary preceding the next LLM call.
-    await inbox.push(RunInputMessage(content="use Python, not JavaScript"))
+    inbox.append(RunInputMessage(content="use Python, not JavaScript"))
 
     llm_call_messages: list[list[dict[str, object]]] = []
 
@@ -152,10 +152,10 @@ async def test_normal_completion_sends_only_user_content_without_checkpoint(
 
     orchestrator = _build_orchestrator()
     _patch_trace_and_event_helpers(monkeypatch, orchestrator)
-    inbox = RunInputInbox()
+    inbox = ScriptedInputs()
     if with_empty_inputs:
-        await inbox.push(RunInputMessage(content="   "))
-        await inbox.push(RunInputMessage(content=""))
+        inbox.append(RunInputMessage(content="   "))
+        inbox.append(RunInputMessage(content=""))
     captured = []
 
     async def model_call(*, messages, **kwargs):

@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from _shared.run_inputs import scripted_control
+
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
@@ -15,7 +17,7 @@ from magi.chat.contracts import ChatSessionRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.model_context_port import ChatModelContextPort
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
-from magi.control.run_control import RunInputMessage, null_run_control
+from magi.control.run_control import RunInputMessage
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.tools.builtin.file_read_tool import FileReadTool
@@ -50,7 +52,7 @@ async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
         )
     )
     port = ChatModelContextPort(store=store, session_id="demo", revision=0)
-    control = null_run_control()
+    control, inputs = scripted_control()
     registry = ToolRegistry()
     registry.register(FileReadTool)
     resolved = ResolvedModel(
@@ -71,7 +73,7 @@ async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
         results = [message["tool_call_id"] for message in messages if message["role"] == "tool"]
         seen.append((str(messages).count(CORRECTION), calls == results, len(results)))
         if n == 2:
-            await control.input_queue.push(RunInputMessage(content=CORRECTION, metadata={"turn_id": "t2"}))
+            inputs.append(RunInputMessage(content=CORRECTION, metadata={"turn_id": "t2"}))
         if len(results) == rounds:
             return ProviderResponse(content="Done.")
         path = tmp_path / f"demo-{n}.txt"
@@ -128,14 +130,14 @@ async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_targ
     from magi.agent.execution.function_calling.types import ToolCall
     from magi.tools.builtin.file_write_tool import FileWriteTool
 
-    control = null_run_control()
+    control, inputs = scripted_control()
     correction = RunInputMessage(content="改成读取 B.txt。", metadata={"turn_id": "t2"})
     (tmp_path / "B.txt").write_text("b")
 
     class SteeringGateway(AllowAllPermissionGateway):
         async def gate(self, **kwargs):
             if at_approval and kwargs["tool_name"] == "file_write":
-                await control.input_queue.push(correction)
+                inputs.append(correction)
             return await super().gate(**kwargs)
 
     registry = ToolRegistry()
@@ -152,7 +154,7 @@ async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_targ
         seen.append(str(kwargs["messages"]))
         if len(seen) == 1:
             if not at_approval:
-                await control.input_queue.push(correction)
+                inputs.append(correction)
             call = ToolCall("w", "file_write", {"path": "A.txt", "content": "stale"})
         elif len(seen) == 2:
             call = ToolCall("r", "file_read", {"path": "B.txt"})
@@ -187,7 +189,7 @@ async def test_followup_added_during_final_resets_stream_and_prevents_unverified
 
     registry = ToolRegistry()
     registry.register(FileReadTool)
-    control = null_run_control()
+    control, inputs = scripted_control()
     host = FunctionCallingOrchestrator(
         registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
         permission_gateway=AllowAllPermissionGateway(),
@@ -198,7 +200,7 @@ async def test_followup_added_during_final_resets_stream_and_prevents_unverified
     async def decide(**kwargs):
         streamed.append(get_stream_sink() is not None)
         if len(streamed) == 1:
-            await control.input_queue.push(RunInputMessage(content="请打开 notes.md 文件。"))
+            inputs.append(RunInputMessage(content="请打开 notes.md 文件。"))
             text = "Earlier answer."
         else:
             assert "Earlier answer." not in str(kwargs["messages"])
@@ -233,8 +235,8 @@ async def test_decline_and_steering_are_checkpointed_separately_from_repair_mess
     )
     state = runner._build_initial_state(request)
     state.reasoning_state = ReasoningState.start(state.reasoning_policy)
-    control = null_run_control()
-    await control.input_queue.push(RunInputMessage(content="改为 B.txt。先别查我的记录。"))
+    control, inputs = scripted_control()
+    inputs.append(RunInputMessage(content="改为 B.txt。先别查我的记录。"))
     await runner._poll_control_boundary(state, control, request)
     from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
     state.messages.append(build_runtime_message(ModelContextItemKind.RUNTIME_CONTROL, "Read C.txt."))

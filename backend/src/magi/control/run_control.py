@@ -1,58 +1,18 @@
-"""Runtime control primitives for long-running orchestrator runs.
+"""Cooperative controls for a single execution.
 
-This module complements :mod:`magi.control.cancel` by providing two
-cooperative signals that live *alongside* (not instead of) a cancel
-token:
+RunControl carries cancellation, withdrawal, suspension, handoff and a
+read-only source of follow-up instructions. Only the admitting caller can
+bind the source. Chat authorizes each delivery through its repository.
+Headless runs and unbound controls have no pending input.
 
-* :class:`RunInputInbox` — a thread-safe FIFO queue of user-authored
-  follow-up messages that the chat layer can push into an already
-  running orchestrator loop. The orchestrator drains the inbox at each
-  safe step boundary and appends the contents to model history before
-  the next LLM call. Routine mid-run clarifications ("use Python not
-  JS", "also include 2023 data") therefore extend the current run
-  without a separate semantic classifier.
-
-* :class:`DetachSignal` — a one-shot flag the chat layer can set when
-  the run should stop occupying the foreground chat turn and hand its
-  message history over to a background worker. When the orchestrator
-  observes it at a tool boundary, it returns a ``detached``
-  :class:`ExecutionOutcome` carrying the full ``messages`` list. The
-  chat post-processor then builds a :class:`BackgroundTaskSpec` seeded
-  with those messages so the background executor can resume from the
-  exact same LLM turn without re-running the work that was already
-  completed.
-
-* :class:`RunControl` — bundle of all five cooperative signals
-  (``CancelToken``, ``DetachSignal``, ``RunInputInbox``, ``RetractSignal``,
-  ``SuspendSignal``) passed as one parameter to every node in a run.
-  Construct with :func:`null_run_control` for tests / default callers.
-
-Boundary choice
----------------
-Both primitives are polled at the **top of each orchestrator iteration**
-— i.e. after the previous iteration's tool batch has been executed and
-its ``tool`` messages appended, but **before** the next LLM call. That
-point is already the one where :class:`CancelToken` is polled, and it
-is the only point in the loop where the full in-progress state
-collapses to a serialisable ``messages: list[dict]``. Keeping all three
-signals on the same boundary avoids partially-applied inputs (e.g. a
-message injected after the LLM chose tools but before the tool batch
-ran) and rules out any need for coroutine-level checkpointing.
-
-Thread/loop safety
-------------------
-Both classes are designed to be produced by one coroutine (the chat
-handler) and consumed by another (the orchestrator loop), running on
-the same event loop. Internal state is plain ``deque`` / ``bool`` with
-an ``asyncio.Lock`` guarding :class:`RunInputInbox` mutations so producers
-and consumers can race without corruption. Neither primitive performs
-any IO.
+Immediate signals interrupt provider I/O. Graceful signals and committed
+instructions are consumed at step boundaries. The control and its signals
+share the owning event loop.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -72,7 +32,6 @@ __all__ = [
     "RetractSignal",
     "RunControl",
     "ControlReason",
-    "RunInputInbox",
     "RunInputReader",
     "RunInputMessage",
     "SuspendRequested",
@@ -110,38 +69,16 @@ class RunInputReader(Protocol):
     async def drain(self) -> list[RunInputMessage]: ...
 
 
-class RunInputInbox:
-    """FIFO queue of :class:`RunInputMessage` entries awaiting injection.
+class _NoInputs:
+    """No writer or queue exists when the caller has no admission source."""
 
-    Producers call :meth:`push`; consumers call :meth:`drain` at each
-    tool boundary and receive every message enqueued since the previous
-    drain. The inbox does not block — draining an empty inbox returns
-    an empty list synchronously.
-    """
-
-    __slots__ = ("_queue", "_lock")
-
-    def __init__(self) -> None:
-        self._queue: deque[RunInputMessage] = deque()
-        self._lock = asyncio.Lock()
-
-    async def push(self, message: RunInputMessage) -> None:
-        """Enqueue ``message`` for the next drain."""
-        async with self._lock:
-            self._queue.append(message)
+    __slots__ = ()
 
     async def drain(self) -> list[RunInputMessage]:
-        """Pop and return every pending message in FIFO order."""
-        async with self._lock:
-            if not self._queue:
-                return []
-            drained = list(self._queue)
-            self._queue.clear()
-            return drained
+        return []
 
     def is_empty(self) -> bool:
-        """Best-effort, lock-free emptiness probe (may race)."""
-        return not self._queue
+        return True
 
 
 @dataclass(slots=True, frozen=True)
@@ -404,7 +341,7 @@ def null_run_control() -> RunControl:
         detach_signal=None,
         retract_signal=RetractSignal(),
         suspend_signal=SuspendSignal(),
-        input_queue=RunInputInbox(),
+        input_queue=_NoInputs(),
     )
 
 

@@ -4,13 +4,13 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-
+from _shared.run_inputs import scripted_control
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.turn_input import UserTurnInput
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
-from magi.control.run_control import RunInputMessage, null_run_control
+from magi.control.run_control import RunInputMessage
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.tools.registry import ToolRegistry
@@ -23,7 +23,7 @@ SECOND = "Keep it as a draft."
 
 
 async def test_corrections_while_child_runs_reach_parent_without_upgrading_child_results(tmp_path):
-    control = null_run_control()
+    control, inputs = scripted_control()
     registry = ToolRegistry()
     registry.register(AgentTool)
     resolved = ResolvedModel(
@@ -41,7 +41,7 @@ async def test_corrections_while_child_runs_reach_parent_without_upgrading_child
         launching = call.arguments["action"] == "launch"
         if launching:
             for i, text in enumerate((FIRST, SECOND)):
-                await control.input_queue.push(RunInputMessage(content=text, metadata={"turn_id": f"extra{i}"}))
+                inputs.append(RunInputMessage(content=text, metadata={"turn_id": f"extra{i}"}))
         return ToolCallResult(
             tool_call_id=call.id, tool_name="agent", success=True,
             data={"worker_id": "worker_demo", "child_run_id": "kid", "parent_run_id": "parent",
@@ -121,8 +121,8 @@ async def test_parallel_receipts_survive_resume_and_do_not_borrow_a_later_assign
         )
 
     state.tool_evidence.append(launch({"children": [child("one"), child("two")]}))
-    control = null_run_control()
-    await control.input_queue.push(RunInputMessage(content=SECOND))
+    control, inputs = scripted_control()
+    inputs.append(RunInputMessage(content=SECOND))
     await runner._poll_control_boundary(state, control, request)
     state.tool_evidence.append(launch(child("new")))
     snapshot = host._build_checkpoint(state, reason="suspend", note="")

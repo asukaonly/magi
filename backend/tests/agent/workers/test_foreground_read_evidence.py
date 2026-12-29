@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from _shared.run_inputs import scripted_control
+
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.action_binding import ActionReceipt
 from magi.agent.execution.child_result import ForegroundDelivery
@@ -18,7 +20,7 @@ from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.runtime_tools import AgentTool
 from magi.agent.turn_input import UserTurnInput
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
-from magi.control.run_control import RunInputMessage, null_run_control
+from magi.control.run_control import RunInputMessage
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.tools.builtin.file_read_tool import FileReadTool
@@ -73,7 +75,7 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
         registry, active_model_provider=lambda: resolved, permission_gateway=AllowAllPermissionGateway(),
         runtime_trace_store=AsyncMock(append_run_event=AsyncMock(side_effect=events.append)),
     )
-    control = null_run_control()
+    control, inputs = scripted_control()
     proposals = []
     parent_messages = []
 
@@ -89,7 +91,7 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
                 proposals.append(path)
                 return _call("file_read", path=path, limit=5 if case == "prefix" else 256)
             if case == "wrong_revision":
-                await control.input_queue.push(RunInputMessage(content="Check again after the update."))
+                inputs.append(RunInputMessage(content="Check again after the update."))
             partial = case == "partial" or (case == "mixed" and name == "east.txt")
             return _report(name, "partial" if partial else "success")
 
