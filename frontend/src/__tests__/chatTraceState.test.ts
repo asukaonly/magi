@@ -1,3 +1,4 @@
+import { upsertTimelineMessage } from '@/domain/chat/timeline';
 import { latestAnsweredExchange } from '@/domain/chat/turn-completion';
 import { chatTrace, turnProgress } from '@/test/trace';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
@@ -12,7 +13,7 @@ import {
   projectChatTimelineRow,
 } from '@/domain/chat/presentation';
 import {
-  applyAgentResponse,
+  normalizeHistoryMessage,
   applyTurnUxPlan,
   createPendingTurn,
   type ChatTimelineMessage,
@@ -32,10 +33,11 @@ describe('chat trace state helpers', () => {
       attachment_id: 'sticker-copy', kind: 'image' as const,
       original_name: 'sticker.gif', mime_type: 'image/gif', size_bytes: 256,
     }];
-    const live = applyAgentResponse([], {
-      content: '', attachments, messageId: 'sticker-message', messageKind: 'assistant_final',
-      turnId: 'sticker-turn', timestamp: 1000,
-    });
+    const live = upsertTimelineMessage([], normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
+      content: '', attachments, message_id: 'sticker-message', message_kind: 'assistant_final',
+      turn_id: 'sticker-turn', timestamp: 1000,
+    }));
     const restored = normalizeHistoryMessages([{
       role: 'assistant', kind: 'assistant', content: '', attachments, timestamp: 1000,
       message_id: 'sticker-message', message_kind: 'assistant_final', turn_id: 'sticker-turn',
@@ -73,85 +75,58 @@ describe('chat trace state helpers', () => {
   });
 
   it('appends rhythm segments for the same turn instead of replacing earlier segments', () => {
-    const first = applyAgentResponse([], {
+    const first = upsertTimelineMessage([], normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '先接住问题。',
       timestamp: 1000,
-      messageId: 'msg-rhythm-1',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
+      message_id: 'msg-rhythm-1',
+      message_kind: 'assistant_rhythm_segment',
+      turn_id: 'turn-rhythm',
       payload: { rhythm: { segment_index: 0, segment_count: 2 } },
-    });
+    }));
 
-    const second = applyAgentResponse(first, {
+    const second = upsertTimelineMessage(first, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '再说明核心答案。',
       timestamp: 1200,
-      messageId: 'msg-rhythm-2',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
+      message_id: 'msg-rhythm-2',
+      message_kind: 'assistant_rhythm_segment',
+      turn_id: 'turn-rhythm',
       payload: { rhythm: { segment_index: 1, segment_count: 2 } },
-    });
+    }));
 
     expect(second).toHaveLength(2);
     expect(second.map((message) => message.content)).toEqual(['先接住问题。', '再说明核心答案。']);
   });
 
-  it('keeps rhythm segments when the canonical compatibility event arrives later', () => {
-    const first = applyAgentResponse([], {
-      content: '先接住问题。',
-      timestamp: 1000,
-      messageId: 'msg-rhythm-1',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
-      payload: { rhythm: { segment_index: 0, segment_count: 2 } },
-    });
-    const second = applyAgentResponse(first, {
-      content: '再说明核心答案。',
-      timestamp: 1200,
-      messageId: 'msg-rhythm-2',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
-      payload: { rhythm: { segment_index: 1, segment_count: 2 } },
-    });
-
-    const afterCanonicalEvent = applyAgentResponse(second, {
-      content: '先接住问题。\n再说明核心答案。',
-      timestamp: 1300,
-      turnId: 'turn-rhythm',
-    });
-
-    expect(afterCanonicalEvent).toHaveLength(2);
-    expect(afterCanonicalEvent.map((message) => message.messageKind)).toEqual([
-      'assistant_rhythm_segment',
-      'assistant_rhythm_segment',
-    ]);
-    expect(afterCanonicalEvent.map((message) => message.content)).toEqual(['先接住问题。', '再说明核心答案。']);
-  });
-
   it('keeps delivered rhythm segments when a competing final arrives', () => {
-    const first = applyAgentResponse([], {
+    const first = upsertTimelineMessage([], normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '先接住问题。',
       timestamp: 1000,
-      messageId: 'msg-rhythm-1',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
+      message_id: 'msg-rhythm-1',
+      message_kind: 'assistant_rhythm_segment',
+      turn_id: 'turn-rhythm',
       payload: { rhythm: { segment_index: 0, segment_count: 2 } },
-    });
-    const second = applyAgentResponse(first, {
+    }));
+    const second = upsertTimelineMessage(first, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '再说明核心答案。',
       timestamp: 1200,
-      messageId: 'msg-rhythm-2',
-      messageKind: 'assistant_rhythm_segment',
-      turnId: 'turn-rhythm',
+      message_id: 'msg-rhythm-2',
+      message_kind: 'assistant_rhythm_segment',
+      turn_id: 'turn-rhythm',
       payload: { rhythm: { segment_index: 1, segment_count: 2 } },
-    });
+    }));
 
-    const afterFallback = applyAgentResponse(second, {
+    const afterFallback = upsertTimelineMessage(second, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '先接住问题。\n再说明核心答案。',
       timestamp: 1300,
-      messageId: 'msg-final',
-      messageKind: 'assistant_final',
-      turnId: 'turn-rhythm',
-    });
+      message_id: 'msg-final',
+      message_kind: 'assistant_final',
+      turn_id: 'turn-rhythm',
+    }));
 
     expect(afterFallback).toEqual(second);
   });
@@ -983,14 +958,15 @@ describe('chat trace state helpers', () => {
       'turn_weather', normalizeHistoryMessages(turnProgress('turn_weather').messages),
     );
 
-    const next = applyAgentResponse(withTraceStatus, {
+    const next = upsertTimelineMessage(withTraceStatus, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant',
       content: '要继续查询天气，请先配置和风天气 API Key。',
       timestamp: 2000,
-      messageId: 'msg-weather-final',
-      messageKind: 'assistant_final',
-      turnId: 'turn_weather',
-      traceAvailable: true,
-    });
+      message_id: 'msg-weather-final',
+      message_kind: 'assistant_final',
+      turn_id: 'turn_weather',
+      trace_available: true,
+    }));
 
     expect(next).toHaveLength(2);
     expect(next[0].kind).toBe('user');
@@ -1015,57 +991,41 @@ describe('chat trace state helpers', () => {
   });
 
   it('hides trace entry helper output when trace display mode is none', () => {
-    const hiddenMessage = applyAgentResponse(
-      createPendingTurn('Analyze this repo', 'turn-hidden', 1000),
-      {
-        content: '整理好了',
-        timestamp: 2000,
-        turnId: 'turn-hidden',
-        uxPlan: {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'none',
-        },
-        traceAvailable: true,
-      }
-    )[1];
+    const hiddenMessage = upsertTimelineMessage(createPendingTurn('Analyze this repo', 'turn-hidden', 1000), normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn-hidden', message_kind: 'assistant_final',
+      content: '整理好了',
+      timestamp: 2000,
+      turn_id: 'turn-hidden',
+      trace_display_mode: 'none',
+      trace_available: true,
+    }))[1];
 
     expect(shouldShowTraceEntry(hiddenMessage)).toBe(false);
   });
 
   it('keeps trace entry helper enabled for prominent trace display', () => {
-    const prominentMessage = applyAgentResponse(
-      createPendingTurn('Analyze this repo', 'turn-prominent', 1000),
-      {
-        content: '整理好了',
-        timestamp: 2000,
-        turnId: 'turn-prominent',
-        uxPlan: {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'prominent',
-          allowTraceCollapse: true,
-        },
-        traceAvailable: true,
-      }
-    ).find((message) => message.kind === 'assistant')!;
+    const prominentMessage = upsertTimelineMessage(createPendingTurn('Analyze this repo', 'turn-prominent', 1000), normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn-prominent', message_kind: 'assistant_final',
+      content: '整理好了',
+      timestamp: 2000,
+      turn_id: 'turn-prominent',
+      trace_display_mode: 'prominent', allow_trace_collapse: true,
+      trace_available: true,
+    })).find((message) => message.kind === 'assistant')!;
 
     expect(prominentMessage.traceDisplayMode).toBe('prominent');
     expect(shouldShowTraceEntry(prominentMessage)).toBe(true);
   });
 
   it('keeps trace entry helper enabled for collapsible direct replies', () => {
-    const directReply = applyAgentResponse(
-      createPendingTurn('你好', 'turn-direct', 1000),
-      {
-        content: '你好，我在。',
-        timestamp: 2000,
-        turnId: 'turn-direct',
-        uxPlan: {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'collapsible',
-        },
-        traceAvailable: true,
-      }
-    ).find((message) => message.kind === 'assistant')!;
+    const directReply = upsertTimelineMessage(createPendingTurn('你好', 'turn-direct', 1000), normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn-direct', message_kind: 'assistant_final',
+      content: '你好，我在。',
+      timestamp: 2000,
+      turn_id: 'turn-direct',
+      trace_display_mode: 'collapsible',
+      trace_available: true,
+    })).find((message) => message.kind === 'assistant')!;
 
     expect(directReply.traceDisplayMode).toBe('collapsible');
     expect(shouldShowTraceEntry(directReply)).toBe(true);
@@ -1132,15 +1092,17 @@ describe('chat trace state helpers', () => {
   });
 
   it('keeps a real interim card when the final assistant answer arrives', () => {
-    const initial = applyAgentResponse(createPendingTurn('Analyze this repo', 'turn_1', 1000), {
-      turnId: 'turn_1', content: '稍等我查一下', messageId: 'interim', messageKind: 'assistant_interim',
-    });
-    const next = applyAgentResponse(initial, {
+    const initial = upsertTimelineMessage(createPendingTurn('Analyze this repo', 'turn_1', 1000), normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', timestamp: 1200,
+      turn_id: 'turn_1', content: '稍等我查一下', message_id: 'interim', message_kind: 'assistant_interim',
+    }));
+    const next = upsertTimelineMessage(initial, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn_1', message_kind: 'assistant_final',
       content: 'Here is the final answer.',
       timestamp: 2000,
-      turnId: 'turn_1',
-      traceAvailable: true,
-    });
+      turn_id: 'turn_1',
+      trace_available: true,
+    }));
 
     expect(next).toHaveLength(3);
     expect(next[1].messageKind).toBe('assistant_interim');
@@ -1168,11 +1130,12 @@ describe('chat trace state helpers', () => {
       },
     ];
 
-    const next = applyAgentResponse(initial, {
+    const next = upsertTimelineMessage(initial, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn_todo', message_kind: 'assistant_final',
       content: 'Here is the final answer.',
       timestamp: 2000,
-      turnId: 'turn_todo',
-    });
+      turn_id: 'turn_todo',
+    }));
 
     expect(next).toHaveLength(3);
     expect(next[1]).toMatchObject({
@@ -1190,9 +1153,10 @@ describe('chat trace state helpers', () => {
 
   it('does not assign an unanchored reply to the last user', () => {
     const initial = createPendingTurn('Analyze this repo', 'turn_9', 1000);
-    const next = applyAgentResponse(initial, {
-      turnId: '  ', content: 'Unanchored reply', timestamp: 2000,
-    });
+    const next = upsertTimelineMessage(initial, normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'unanchored', message_kind: 'assistant_final',
+      turn_id: '  ', content: 'Unanchored reply', timestamp: 2000,
+    }));
     expect(next).toBe(initial);
   });
 
@@ -1300,10 +1264,11 @@ describe('chat trace state helpers', () => {
   });
 
   it('normalizes recalled memory summary from live assistant payloads', () => {
-    const next = applyAgentResponse([], {
-      turnId: 'turn-memory', content: 'You visited it 12 times.',
+    const next = upsertTimelineMessage([], normalizeHistoryMessage({
+      role: 'assistant', kind: 'assistant', message_id: 'reply-turn-memory',
+      turn_id: 'turn-memory', content: 'You visited it 12 times.',
       timestamp: 1000,
-      messageKind: 'assistant_final',
+      message_kind: 'assistant_final',
       payload: {
         recalled_memory_summary: {
           coverage_kind: 'exhaustive',
@@ -1312,7 +1277,7 @@ describe('chat trace state helpers', () => {
           domain: 'browser',
         },
       },
-    });
+    }));
 
     expect(next[0].recalledMemorySummary).toEqual({
       coverageKind: 'exhaustive',

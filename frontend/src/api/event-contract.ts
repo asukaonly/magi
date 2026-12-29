@@ -47,6 +47,10 @@ function readChatMessageFields(value: unknown): ChatHistoryMessage | null {
   if (!parsed.success || (parsed.data.trace_summary && parsed.data.trace_summary.turn_id !== parsed.data.turn_id)) {
     return null;
   }
+  const row = parsed.data;
+  if (row.turn_id != null && !row.turn_id.trim()) return null;
+  if ((row.message_kind === 'assistant_final' || row.message_kind === 'assistant_rhythm_segment')
+      && (row.role !== 'assistant' || !row.message_id?.trim())) return null;
   return parsed.data;
 }
 
@@ -100,12 +104,18 @@ export function isCurrentHide(data: unknown): data is Events['ProductMessageHidd
   return validateProductMessageHidden(data) && currentChange(data);
 }
 
+const responsePlan = z.object({
+  assistant_surface_mode: z.literal('final_only').optional(),
+  trace_display_mode: nullableText,
+  allow_trace_collapse: z.boolean().optional(),
+}).nullish();
+
 export function readCurrentResponse(data: unknown) {
   if (!validateProductResponseDisplay(data) || !currentTurn(data)) return null;
-  const mode = data.ux_plan?.assistant_surface_mode;
-  if (mode !== undefined && mode !== 'final_only') return null;
+  const plan = responsePlan.safeParse(data.ux_plan);
+  if (!plan.success) return null;
   const attachments = z.array(attachmentSchema).safeParse(data.attachments ?? []);
-  return attachments.success ? { ...data, attachments: attachments.data } : null;
+  return attachments.success ? { ...data, ux_plan: plan.data, attachments: attachments.data } : null;
 }
 
 export function isCurrentPreview(data: unknown): data is Events['ProductResponsePreview'] {
@@ -114,8 +124,7 @@ export function isCurrentPreview(data: unknown): data is Events['ProductResponse
 }
 
 export function isCurrentPresentation(data: unknown): data is Events['ProductTurnPresentation'] {
-  return validateProductTurnPresentation(data) && currentTurn(data)
-    && (data.ux_plan.assistant_surface_mode === 'none' || data.ux_plan.assistant_surface_mode === 'reaction_only');
+  return validateProductTurnPresentation(data) && currentTurn(data);
 }
 
 const contextUsageSchema = z.object({

@@ -23,13 +23,32 @@ describe('conversation store', () => {
       role: 'assistant', kind: 'assistant', timestamp: 10, content: 'done',
     });
     const payload = {
-      sessionId: 'other', turnId: 't', messageId: 'm', messageKind: 'assistant_final',
-      timestamp: 10, content: 'done',
+      user_id: 'local_user', session_id: 'other', turn_id: 't', message_id: 'm', message_kind: 'assistant_final',
+      timestamp: 10, content: 'done', is_final: true,
     };
-    store.receiveAgentResponse(payload);
-    store.receiveAgentResponse(payload);
+    for (let i = 0; i < 2; i++) expect(applyRealtimeStoreProjection({ event: 'agent_response', data: payload })).toBe(true);
     expect(useConversationStore.getState().messagesBySession.other).toHaveLength(1);
     expect(useConversationStore.getState().unreadBySession.other).toBe(1);
+  });
+
+  it('uses server milliseconds for session summaries and ignores delayed previews in ordering', () => {
+    const store = useConversationStore.getState();
+    const sessionId = 'current';
+    const session = () => useConversationStore.getState().sessionsById[sessionId];
+    store.upsertSession({
+      session_id: sessionId, title: 'Saved', last_message_preview: 'Earlier', last_timestamp: 1700000000000,
+      message_count: 100, last_user_message_preview: '', title_overridden: false, workspace_path: null,
+    });
+    const receipt = { user_id: 'local_user', session_id: sessionId, turn_id: 't', message_id: 'm',
+      message_kind: 'assistant_final', timestamp: 1700000010, content: 'Next', is_final: true };
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: receipt })).toBe(true);
+    expect(session()).toMatchObject({ last_timestamp: 1700000010000, last_message_preview: 'Next', message_count: 100 });
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      ...receipt, turn_id: 'past', message_id: 'old', timestamp: 1700000000, content: 'Earlier',
+    } })).toBe(true);
+    expect(session().last_message_preview).toBe('Next');
+    store.appendPendingTurn({ sessionId, turnId: 'future', input: 'Hi', timestamp: 1700000020000 });
+    expect(session().last_timestamp).toBe(1700000020000);
   });
 
   it('rejects a response advertising a trace for another turn', () => {
@@ -50,7 +69,10 @@ describe('conversation store', () => {
     const store = useConversationStore.getState();
     store.appendPendingTurn({ sessionId: 's', turnId: 't', input: 'hi', timestamp: 1 });
     if (mode === 'final_only') {
-      store.receiveAgentResponse({ sessionId: 's', turnId: 't', messageId: 'm', content: 'done', timestamp: 2 });
+      applyRealtimeStoreProjection({ event: 'agent_response', data: {
+        user_id: 'local_user', is_final: true, message_kind: 'assistant_final',
+        session_id: 's', turn_id: 't', message_id: 'm', content: 'done', timestamp: 2
+      } });
     } else {
       store.applyTurnUxPlan({ sessionId: 's', turnId: 't', uxPlan: mode === 'none' ? { assistantSurfaceMode: mode } : { assistantSurfaceMode: mode, reactionEmoji: '👌' } });
     }
@@ -75,12 +97,13 @@ describe('conversation store', () => {
     const store = useConversationStore.getState();
 
     store.setCurrentSessionId('session-a');
-    store.receiveAgentResponse({
-      sessionId: 'session-b',
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true, message_id: 'reply-turn-b', message_kind: 'assistant_final',
+      session_id: 'session-b',
       content: 'hello',
       timestamp: Date.now(),
-      turnId: 'turn-b',
-    });
+      turn_id: 'turn-b',
+    } });
 
     expect(useConversationStore.getState().unreadBySession['session-b']).toBe(1);
   });
@@ -471,25 +494,25 @@ describe('conversation store', () => {
   });
 
   it('preserves persona identity when later realtime updates omit it', () => {
-    const store = useConversationStore.getState();
-
-    store.receiveAgentResponse({
-      sessionId: 'session-a',
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true,
+      session_id: 'session-a',
       content: 'draft',
       timestamp: Date.now(),
-      turnId: 'turn-a',
-      messageId: 'msg-a',
-      messageKind: 'assistant_final',
-      personaId: 'persona-seven',
-    });
-    store.receiveAgentResponse({
-      sessionId: 'session-a',
+      turn_id: 'turn-a',
+      message_id: 'msg-a',
+      message_kind: 'assistant_final',
+      persona_id: 'persona-seven',
+    } });
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true,
+      session_id: 'session-a',
       content: 'updated',
       timestamp: Date.now() + 1,
-      turnId: 'turn-a',
-      messageId: 'msg-a',
-      messageKind: 'assistant_final',
-    });
+      turn_id: 'turn-a',
+      message_id: 'msg-a',
+      message_kind: 'assistant_final',
+    } });
 
     const message = useConversationStore.getState().messagesBySession['session-a']?.[0];
 
@@ -549,23 +572,23 @@ describe('conversation store', () => {
   });
 
   it('clears unread count when a session becomes active', () => {
-    const store = useConversationStore.getState();
-
-    store.receiveAgentResponse({
-      sessionId: 'session-b',
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true, message_id: 'reply-turn-b', message_kind: 'assistant_final',
+      session_id: 'session-b',
       content: 'hello',
       timestamp: Date.now(),
-      turnId: 'turn-b',
-    });
-    store.receiveAgentResponse({
-      sessionId: 'session-b',
+      turn_id: 'turn-b',
+    } });
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true, message_id: 'reply-turn-c', message_kind: 'assistant_final',
+      session_id: 'session-b',
       content: 'again',
       timestamp: Date.now() + 1,
-      turnId: 'turn-c',
-    });
+      turn_id: 'turn-c',
+    } });
 
-    store.setCurrentSessionId('session-b');
-
+    expect(useConversationStore.getState().unreadBySession['session-b']).toBe(2);
+    useConversationStore.getState().setCurrentSessionId('session-b');
     expect(useConversationStore.getState().unreadBySession['session-b']).toBe(0);
   });
 
@@ -620,73 +643,27 @@ describe('conversation store', () => {
     expect(useConversationStore.getState().currentSessionId).toBe('session-a');
   });
 
-  it('keeps the richer local final answer when a history refresh only returns a status placeholder', () => {
+  it('lets a newer scoped history retire a delivered reply without reviving a local copy', () => {
     const store = useConversationStore.getState();
-
-    store.receiveHistory('session-a', [
-      {
-        id: 'turn-1-user',
-        role: 'user',
-        kind: 'user',
-        content: 'question',
-        timestamp: 1000,
-        turnId: 'turn-1',
-      },
-      {
-        id: 'turn-1-status',
-        role: 'assistant',
-        kind: 'status',
-        content: 'Tool chain completed',
-        timestamp: 1001,
-        turnId: 'turn-1',
-        traceAvailable: true,
-      },
-    ]);
-
-    store.receiveAgentResponse({
-      sessionId: 'session-a',
-      content: 'final answer',
-      timestamp: 1002,
-      turnId: 'turn-1',
-    });
-
-    store.receiveHistory('session-a', [
-      {
-        id: 'turn-1-user-refresh',
-        role: 'user',
-        kind: 'user',
-        content: 'question',
-        timestamp: 1000,
-        turnId: 'turn-1',
-      },
-      {
-        id: 'turn-1-status-refresh',
-        role: 'assistant',
-        kind: 'status',
-        content: 'Tool chain completed',
-        timestamp: 1001,
-        turnId: 'turn-1',
-        traceAvailable: true,
-      },
-    ]);
-
-    expect(useConversationStore.getState().messagesBySession['session-a']).toEqual([
-      expect.objectContaining({
-        id: 'turn-1-user-refresh',
-        role: 'user',
-        kind: 'user',
-        content: 'question',
-        timestamp: 1000,
-        turnId: 'turn-1',
-      }),
-      expect.objectContaining({
-        role: 'assistant',
-        kind: 'assistant',
-        content: 'final answer',
-        turnId: 'turn-1',
-        messageKind: 'assistant_final',
-      }),
-    ]);
+    const user = {
+      id: 'input', messageId: 'input', role: 'user' as const, kind: 'user' as const, content: 'question',
+      timestamp: 1000, turnId: 'turn-1',
+    };
+    const status = {
+      id: 'status', role: 'assistant' as const, kind: 'status' as const, content: 'Working',
+      timestamp: 1001, turnId: 'turn-1',
+    };
+    store.receiveHistory('session-a', [user, status], 4);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true, session_id: 'session-a', content: 'final answer',
+      timestamp: 1002, turn_id: 'turn-1', message_id: 'answer', message_kind: 'assistant_final',
+    } })).toBe(true);
+    store.receiveHistory('session-a', [user, status], 3);
+    expect(useConversationStore.getState().messagesBySession['session-a']?.map(row => row.messageId))
+      .toEqual(['input', 'answer']);
+    store.receiveHistory('session-a', [user], 5);
+    expect(useConversationStore.getState().messagesBySession['session-a']?.map(row => row.messageId))
+      .toEqual(['input']);
   });
 
   it('keeps persisted interim, plan, and final messages together after history rehydration', () => {
@@ -853,10 +830,9 @@ describe('conversation store', () => {
   });
 
   it('preserves assistant attachments from realtime agent responses', () => {
-    const store = useConversationStore.getState();
-
-    store.receiveAgentResponse({
-      sessionId: 'session-a',
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true,
+      session_id: 'session-a',
       content: '照片已准备好',
       attachments: [
         {
@@ -867,10 +843,10 @@ describe('conversation store', () => {
         },
       ],
       timestamp: Date.now(),
-      turnId: 'turn-photo',
-      messageId: 'msg-photo-final',
-      messageKind: 'assistant_final',
-    });
+      turn_id: 'turn-photo',
+      message_id: 'msg-photo-final',
+      message_kind: 'assistant_final',
+    } });
 
     expect(
       useConversationStore.getState().messagesBySession['session-a']?.find((message) => message.turnId === 'turn-photo')

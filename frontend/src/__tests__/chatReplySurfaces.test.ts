@@ -1,8 +1,8 @@
+import { upsertTimelineMessage } from '@/domain/chat/timeline';
 import { describe, expect, it } from 'vitest';
 import {
-  applyAgentResponse,
   applyTurnUxPlan,
-  normalizeTurnUxPlan,
+  normalizeTurnPresentation,
   type ChatTimelineMessage,
 } from '@/domain/chat/state';
 
@@ -28,7 +28,7 @@ describe('accepted turn presentation', () => {
     { assistant_surface_mode: 'reaction_only', reaction_emoji: 34 },
     { assistant_surface_mode: 'reaction_only', reaction_emoji: '   ' },
   ])('rejects malformed plans %j', raw => {
-    expect(normalizeTurnUxPlan(raw)).toBeNull();
+    expect(normalizeTurnPresentation(raw)).toBeNull();
   });
 
   it.each(['none', 'reaction_only'] as const)('retires only transient output for %s', mode => {
@@ -51,18 +51,18 @@ describe('accepted turn presentation', () => {
 
 
 describe('delivery identity', () => {
-  const result = { content: 'Saved', turnId: 't', messageId: 'a', messageKind: 'assistant_final' };
+  const result: ChatTimelineMessage = { ...reply, content: 'Saved', turnId: 't', messageId: 'a', messageKind: 'assistant_final' };
 
   it('never consumes progress from a different turn', () => {
     const progress: ChatTimelineMessage = { ...status, turnId: 'other' };
-    const next = applyAgentResponse([user, progress], result);
+    const next = upsertTimelineMessage([user, progress], result);
     expect(next.map(item => item.id)).toEqual(['u', 'a', 'progress']);
     expect(next[2]).toEqual(progress);
   });
 
   it('keeps a question and plan next to the reply and replaces only the stream', () => {
     const ask = { ...reply, id: 'ask', messageId: 'ask', messageKind: 'ask_request', content: 'Which branch?' };
-    const next = applyAgentResponse([user, ask, plan, slot], result);
+    const next = upsertTimelineMessage([user, ask, plan, slot], result);
     expect(next.map(item => item.id)).toEqual(['u', 'ask', 'plan', 'a']);
     expect(next[1]).toEqual(ask);
     expect(next[3].streaming).toBeFalsy();
@@ -70,13 +70,13 @@ describe('delivery identity', () => {
 
   it('does not cross turn boundaries on a repeated segment ID', () => {
     const initial = [user, { ...reply, messageKind: 'assistant_rhythm_segment' }];
-    expect(applyAgentResponse(initial, {
+    expect(upsertTimelineMessage(initial, {
       ...result, turnId: 'other', messageKind: 'assistant_rhythm_segment', content: 'different',
     })).toEqual(initial);
   });
 
   it('rejects another final identity for one accepted turn', () => {
     const initial = [user, reply];
-    expect(applyAgentResponse(initial, { ...result, messageId: 'other', content: 'different' })).toEqual(initial);
+    expect(upsertTimelineMessage(initial, { ...result, id: 'other', messageId: 'other', content: 'different' })).toEqual(initial);
   });
 });

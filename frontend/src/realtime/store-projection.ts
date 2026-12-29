@@ -6,10 +6,9 @@ import {
 } from '@/api/event-contract';
 import { isRecord } from '@/utils/value-guards';
 import {
-  normalizeHistoryMessages,
-  normalizeTurnUxPlan,
+  normalizeHistoryMessage,
+  normalizeTurnPresentation,
 } from '@/domain/chat/state';
-import { normalizeChatTimestamp } from '@/domain/chat/timestamps';
 import { invalidateChatHistorySession } from '@/hooks/chatRetryInvalidation';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { useNotificationStore } from '@/stores/notifications';
@@ -40,25 +39,23 @@ export const applyRealtimeStoreProjection = (
   if (eventName === 'turn_execution_control') return isCurrentTurnControl(message.data);
 
   if (eventName === 'agent_response') {
-    const payload = readCurrentResponse(message.data);
-    if (!payload) return false;
-    const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
-    if (payload.ux_plan?.assistant_surface_mode !== undefined && !uxPlan) return false;
-    if (uxPlan && uxPlan.assistantSurfaceMode !== 'final_only') return false;
-    conversationStore.receiveAgentResponse({
-      sessionId: payload.session_id,
-      turnId: payload.turn_id,
-      content: payload.content,
-      attachments: payload.attachments,
-      timestamp: normalizeChatTimestamp(payload.timestamp),
-      messageId: payload.message_id,
-      messageKind: payload.message_kind,
-      personaId: payload.persona_id ?? undefined,
-      traceAvailable: payload.trace_available,
-      uxPlan,
-      payload: payload.message_payload,
-    });
-    return true;
+    const data = readCurrentResponse(message.data);
+    if (!data) return false;
+    return conversationStore.upsertMessage(data.session_id, normalizeHistoryMessage({
+      role: 'assistant',
+      kind: 'assistant',
+      message_id: data.message_id,
+      message_kind: data.message_kind,
+      turn_id: data.turn_id,
+      timestamp: data.timestamp,
+      persona_id: data.persona_id,
+      content: data.content,
+      attachments: data.attachments,
+      payload: data.message_payload,
+      trace_available: data.trace_available,
+      trace_display_mode: data.ux_plan?.trace_display_mode,
+      allow_trace_collapse: data.ux_plan?.allow_trace_collapse,
+    }));
   }
 
   if (eventName === 'agent_response_chunk') {
@@ -97,9 +94,7 @@ export const applyRealtimeStoreProjection = (
     const payload = readCurrentUpsert(message.data);
     if (!payload) return false;
     const { session_id: sessionId, session_summary: session } = payload;
-    const normalizedMessage = normalizeHistoryMessages([payload.message])[0];
-    if (!normalizedMessage) return false;
-    conversationStore.upsertMessage(sessionId, normalizedMessage);
+    if (!conversationStore.upsertMessage(sessionId, normalizeHistoryMessage(payload.message))) return false;
     if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
     return true;
   }
@@ -118,8 +113,8 @@ export const applyRealtimeStoreProjection = (
   if (eventName === 'turn_ux_plan') {
     if (!isCurrentPresentation(message.data)) return false;
     const { session_id: sessionId, turn_id: turnId } = message.data;
-    const uxPlan = normalizeTurnUxPlan(message.data.ux_plan);
-    if (!uxPlan || uxPlan.assistantSurfaceMode === 'final_only') return false;
+    const uxPlan = normalizeTurnPresentation(message.data.ux_plan);
+    if (!uxPlan) return false;
     conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
     return true;
   }

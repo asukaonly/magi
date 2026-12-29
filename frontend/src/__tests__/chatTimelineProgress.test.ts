@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getExecutionActionState, projectChatTimelineMessage } from '@/domain/chat/presentation';
 import {
-  applyAgentResponse, applyTurnUxPlan, createPendingTurn, normalizeHistoryMessages, type ChatTimelineMessage,
+  applyTurnUxPlan, createPendingTurn, normalizeHistoryMessages, type ChatTimelineMessage,
 } from '@/domain/chat/state';
 import { mergeHistorySnapshot, upsertTimelineMessage } from '@/domain/chat/timeline';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
@@ -16,6 +16,10 @@ const control = (message: ChatTimelineMessage) => getExecutionActionState(messag
 });
 
 describe('timeline ownership of drafts and progress', () => {
+  const answer: ChatTimelineMessage = {
+    turnId, id: 'answer', messageId: 'answer', messageKind: 'assistant_final', role: 'assistant',
+    kind: 'assistant', timestamp: 20, content: 'Final', streaming: false,
+  };
   it.each(['streaming', 'flushed'])('retains %s text across a nonterminal history refresh', state => {
     const messages = state === 'streaming' ? draft() : applyStreamTextFlush(draft(), { turnId }).messages;
     const latest = active();
@@ -38,7 +42,7 @@ describe('timeline ownership of drafts and progress', () => {
   });
 
   it('discards stale running metadata when the accepted reply takes the draft slot', () => {
-    const final = applyAgentResponse(draft(), { turnId, content: 'Final', messageId: 'answer', timestamp: 20 });
+    const final = upsertTimelineMessage(draft(), answer);
     expect(final[1].runState?.state).not.toBe('running');
     expect(final[1].traceSummary?.status).not.toBe('running');
     expect(control(final[1])).toMatchObject({ executionState: 'completed', showDetachButton: false });
@@ -48,7 +52,7 @@ describe('timeline ownership of drafts and progress', () => {
 
   it('keeps the status of an accepted partial result across duplicate delivery', () => {
     const partial = normalizeHistoryMessages(turnProgress(turnId, { state: 'partial' }).messages);
-    const delivered = applyAgentResponse(partial, { turnId, content: 'Receipt', messageId: 'answer', timestamp: 20 });
+    const delivered = upsertTimelineMessage(partial, { ...answer, content: 'Receipt' });
     expect(delivered[1].runState?.state).toBe('partial');
     const other = upsertTimelineMessage(delivered, { ...delivered[1], runState: null, traceSummary: null });
     expect(other[1].runState?.state).toBe('partial');

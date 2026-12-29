@@ -2,13 +2,11 @@ import { create } from 'zustand';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
 import type { ChatAttachment, ChatSessionListItem } from '@/api';
 import {
-  applyAgentResponse,
   applyTurnUxPlan as applyTurnUxPlanUpdate,
   createPendingTurn,
   type ChatTimelineMessageLabel,
   type ChatTimelineMessage,
   type ChatTimelineReplyPreview,
-  type ResponsePlan,
   type TurnPresentation,
 } from '@/domain/chat/state';
 import { isTranscriptMessage } from '@/domain/chat/presentation';
@@ -22,6 +20,7 @@ import {
 } from '@/stores/conversation-read-cursors';
 import {
   canMergeTimelineMessage,
+  isReply,
   mergeHistorySnapshot,
   upsertTimelineMessage,
 } from '@/domain/chat/timeline';
@@ -36,20 +35,6 @@ import {
   type StreamTextFlushPayload,
   type StreamTextResetPayload,
 } from '@/stores/conversation-streaming';
-
-type AgentResponsePayload = {
-  sessionId: string;
-  content: string;
-  attachments?: ChatAttachment[];
-  timestamp: number;
-  messageId?: string;
-  messageKind?: string | null;
-  personaId?: string | null;
-  turnId: string;
-  traceAvailable?: boolean;
-  uxPlan?: ResponsePlan | null;
-  payload?: Record<string, unknown> | null;
-};
 
 type PendingTurnPayload = {
   sessionId: string;
@@ -80,10 +65,9 @@ type ConversationState = {
   removeSessionFromList: (sessionId: string) => void;
   receiveTurnProgress: (sessionId: string, turnId: string, messages: ChatTimelineMessage[], historyVersion?: number) => void;
   receiveHistory: (sessionId: string, messages: ChatTimelineMessage[], historyVersion?: number | null) => void;
-  upsertMessage: (sessionId: string, message: ChatTimelineMessage) => void;
+  upsertMessage: (sessionId: string, message: ChatTimelineMessage) => boolean;
   appendPendingTurn: (payload: PendingTurnPayload) => void;
   applyTurnUxPlan: (payload: TurnUxPlanPayload) => void;
-  receiveAgentResponse: (payload: AgentResponsePayload) => void;
   appendStreamTextDelta: (payload: StreamTextDeltaPayload & { sessionId: string }) => void;
   appendStreamTextFlush: (payload: StreamTextFlushPayload & { sessionId: string }) => void;
   appendStreamTextReset: (payload: StreamTextResetPayload & { sessionId: string }) => void;
@@ -180,7 +164,7 @@ const upsertSessionSummary = (
   };
 };
 
-export const useConversationStore = create<ConversationState>((set) => ({
+export const useConversationStore = create<ConversationState>((set, get) => ({
   ...emptyState,
   setCurrentSessionId: (sessionId) => set((state) => {
     if (sessionId) {
@@ -322,39 +306,40 @@ export const useConversationStore = create<ConversationState>((set) => ({
       },
     };
   }),
-  upsertMessage: (sessionId, message) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
+  upsertMessage: (sessionId, message) => {
+    if (!sessionId) return false;
+    const state = get();
+    const previous = state.messagesBySession[sessionId] || [];
+    const messages = upsertTimelineMessage(previous, message);
+    if (messages === previous) return false;
     const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);
-    const previousMessages = state.messagesBySession[sessionId] || [];
-    const hadExistingMessage = previousMessages.some((existing) => canMergeTimelineMessage(existing, message));
-    const nextMessages = upsertTimelineMessage(previousMessages, message);
-    if (nextMessages === previousMessages) return state;
-    const shouldIncrementUnread = (
-      state.currentSessionId !== sessionId
-      && !hadExistingMessage
-      && isUnreadWorthyMessage(message)
+    const session = ensured.sessionsById[sessionId];
+    const active = state.currentSessionId === sessionId;
+    const received = isReply(message);
+    const alreadyVisible = previous.some(existing =>
+      isUnreadWorthyMessage(existing) && canMergeTimelineMessage(existing, message),
     );
-    if (state.currentSessionId === sessionId) {
-      persistSessionReadCursor(sessionId, ensured.sessionsById[sessionId], nextMessages);
-    }
-    return {
-      currentSessionId: state.currentSessionId,
-      sessionsById: ensured.sessionsById,
-      orderedSessionIds: ensured.orderedSessionIds,
-      messagesBySession: {
-        ...state.messagesBySession,
-        [sessionId]: nextMessages,
-      },
+    const notify = !alreadyVisible && isUnreadWorthyMessage(message);
+    const { timestamp } = message;
+    const updated = received && timestamp >= session.last_timestamp
+      ? upsertSessionSummary(ensured.sessionsById, ensured.orderedSessionIds, {
+        ...session,
+        last_message_preview: message.content.trim() || session.last_message_preview,
+        last_timestamp: timestamp,
+      })
+      : ensured;
+
+    if (active) persistSessionReadCursor(sessionId, updated.sessionsById[sessionId], messages);
+    set({
+      ...updated,
+      messagesBySession: { ...state.messagesBySession, [sessionId]: messages },
       unreadBySession: {
         ...state.unreadBySession,
-        [sessionId]: shouldIncrementUnread
-          ? (state.unreadBySession[sessionId] || 0) + 1
-          : (state.currentSessionId === sessionId ? 0 : state.unreadBySession[sessionId] || 0),
+        [sessionId]: active ? 0 : (state.unreadBySession[sessionId] || 0) + Number(notify),
       },
-    };
-  }),
+    });
+    return true;
+  },
   appendPendingTurn: ({ sessionId, input, turnId, timestamp, attachments, replyTo, payload }) => set((state) => {
     const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);
     const previousMessages = state.messagesBySession[sessionId] || [];
@@ -382,7 +367,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
         workspace_path: null,
       }),
       last_user_message_preview: previewText,
-      last_timestamp: Math.floor(timestamp / 1000),
+      last_timestamp: timestamp,
     };
     persistSessionReadCursor(sessionId, nextSession, nextMessages);
     return {
@@ -422,59 +407,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
       unreadBySession: {
         ...state.unreadBySession,
         [sessionId]: state.currentSessionId === sessionId ? 0 : state.unreadBySession[sessionId] || 0,
-      },
-    };
-  }),
-  receiveAgentResponse: ({ sessionId, content, attachments, timestamp, messageId, messageKind, personaId, turnId, traceAvailable, uxPlan, payload }) => set((state) => {
-    const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);
-    const previousMessages = state.messagesBySession[sessionId] || [];
-    const nextMessages = applyAgentResponse(previousMessages, {
-      content,
-      attachments,
-      timestamp,
-      messageId,
-      messageKind,
-      personaId,
-      turnId,
-      traceAvailable,
-      uxPlan,
-      payload,
-    });
-    if (nextMessages === previousMessages) return state;
-    const lastMessagePreview = content.trim() || ensured.sessionsById[sessionId]?.last_message_preview || '';
-    const sessionSummary: ChatSessionListItem = {
-      ...(ensured.sessionsById[sessionId] || {
-        session_id: sessionId,
-        title: 'New Chat',
-        last_message_preview: '',
-        last_user_message_preview: '',
-        title_overridden: false,
-        last_timestamp: 0,
-        message_count: 0,
-        workspace_path: null,
-      }),
-      session_id: sessionId,
-      last_message_preview: lastMessagePreview,
-      last_timestamp: Math.floor(timestamp / 1000),
-      message_count: nextMessages.length,
-    };
-    const nextSummaryState = upsertSessionSummary(ensured.sessionsById, ensured.orderedSessionIds, sessionSummary);
-    const active = state.currentSessionId === sessionId;
-    const alreadyVisible = previousMessages.some(message => message.turnId === turnId
-      && (messageId ? message.messageId === messageId : message.messageKind === (messageKind || 'assistant_final')));
-    if (active) {
-      persistSessionReadCursor(sessionId, sessionSummary, nextMessages);
-    }
-    return {
-      sessionsById: nextSummaryState.sessionsById,
-      orderedSessionIds: nextSummaryState.orderedSessionIds,
-      messagesBySession: {
-        ...state.messagesBySession,
-        [sessionId]: nextMessages,
-      },
-      unreadBySession: {
-        ...state.unreadBySession,
-        [sessionId]: active ? 0 : (state.unreadBySession[sessionId] || 0) + Number(!alreadyVisible),
       },
     };
   }),
@@ -574,9 +506,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
             last_message_preview: lastVisibleMessage?.content || '',
             last_user_message_preview: lastVisibleUserMessage?.content || '',
             message_count: visibleMessages.length,
-            last_timestamp: visibleMessages.length > 0
-              ? Math.floor((visibleMessages[visibleMessages.length - 1]?.timestamp || 0) / 1000)
-              : 0,
+            last_timestamp: visibleMessages.reduce((latest, row) => Math.max(latest, row.timestamp), 0),
           },
         }
         : state.sessionsById,

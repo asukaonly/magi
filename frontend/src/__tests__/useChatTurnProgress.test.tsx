@@ -1,3 +1,4 @@
+import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messagesApi } from '@/api';
@@ -82,9 +83,10 @@ describe('scoped turn reads', () => {
       if (boundary === 'unmount') unmount();
       if (boundary === 'reconcile') result.current({ ...hint, state: 'completed' }, 'reconcile');
       if (boundary === 'delete') invalidateChatHistorySession('session-1');
-      if (boundary === 'final') chat().receiveAgentResponse({
-        sessionId: 'session-1', turnId: 'turn', messageId: 'receipt', content: 'Kept', timestamp: 2,
-      });
+      if (boundary === 'final') applyRealtimeStoreProjection({ event: 'agent_response', data: {
+        user_id: 'local_user', is_final: true, message_kind: 'assistant_final',
+        session_id: 'session-1', turn_id: 'turn', message_id: 'receipt', content: 'Kept', timestamp: 2,
+      } });
       if (boundary === 'newer') chat().receiveHistory('session-1', messages(), 11);
       if (boundary === 'list') chat().upsertSession({ ...chat().sessionsById['session-1'], history_version: 11 });
       const previous = messages();

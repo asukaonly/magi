@@ -260,7 +260,7 @@ describe('chat retry lifecycle', () => {
     );
     window.localStorage.setItem(
       centerStorageKey('magi.chat.readCursors.v1'),
-      JSON.stringify({ 'session-a': { messageCount: 1, lastTimestamp: 1 } }),
+      JSON.stringify({ 'session-a': { messageCount: 1 } }),
     );
     window.localStorage.setItem(centerStorageKey('magi.chat.readCursors.initialized.v1'), 'true');
     window.localStorage.setItem(

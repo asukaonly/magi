@@ -4,7 +4,6 @@ import type {
   ChatReplyPreview,
 } from '@/api';
 import type {
-  ChatMessageKind,
   ChatTimelineMessage,
   ChatTimelineMessageLabel,
   ChatTimelineReplyPreview,
@@ -128,48 +127,33 @@ export const normalizeMessageLabel = (
   };
 };
 
-export const normalizeHistoryMessages = (messages: ChatHistoryMessage[]): ChatTimelineMessage[] => {
-  const normalizedMessages: ChatTimelineMessage[] = [];
-
-  messages.forEach((message, index) => {
-    const kind = (message.kind || message.role) as ChatMessageKind;
-    const traceSummary = message.trace_summary ? normalizeTraceSummary(message.trace_summary) : null;
-    const normalizedMessage: ChatTimelineMessage = {
-      id: String(message.message_id || `${message.turn_id || 'history'}-${index}-${kind}`),
-      role: message.role === 'user' ? 'user' : 'assistant',
-      kind,
-      content: message.content,
-      timestamp: normalizeChatTimestamp(message.timestamp),
-      messageId: message.message_id || undefined,
-      messageKind: message.message_kind || null,
-      personaId: message.persona_id || null,
-      turnId: message.turn_id || undefined,
-      traceDisplayMode: message.trace_display_mode || null,
-      allowTraceCollapse: Boolean(message.allow_trace_collapse),
-      attachments: Array.isArray(message.attachments) ? message.attachments : undefined,
-      replyTo: normalizeReplyPreview(message.reply_to),
-      label: normalizeMessageLabel(message.label),
-      traceSummary,
-      traceAvailable: Boolean(message.trace_available || traceSummary?.traceAvailable),
-      runState: message.run_state || null,
-      recalledMemories: normalizeRecalledMemories(
-        message.payload && typeof message.payload === 'object'
-          ? (message.payload as Record<string, unknown>).recalled_memories
-          : null,
-      ),
-      recalledMemorySummary: normalizeRecalledMemorySummary(
-        message.payload && typeof message.payload === 'object'
-          ? (message.payload as Record<string, unknown>).recalled_memory_summary
-          : null,
-      ),
-      payload:
-        message.payload && typeof message.payload === 'object'
-          ? (message.payload as Record<string, unknown>)
-          : null,
-    };
-
-    normalizedMessages.push(normalizedMessage);
-  });
-
-  return normalizedMessages;
+export const normalizeHistoryMessage = (message: ChatHistoryMessage, index = 0): ChatTimelineMessage => {
+  const kind = message.kind ?? message.role;
+  const traceSummary = message.trace_summary ? normalizeTraceSummary(message.trace_summary) : null;
+  return {
+    id: message.message_id || `${message.turn_id || 'history'}-${index}-${kind}`,
+    role: message.role,
+    kind,
+    content: message.content,
+    timestamp: normalizeChatTimestamp(message.timestamp),
+    messageId: message.message_id ?? undefined,
+    messageKind: message.message_kind ?? null,
+    personaId: message.persona_id ?? null,
+    turnId: message.turn_id ?? undefined,
+    traceDisplayMode: message.trace_display_mode ?? null,
+    allowTraceCollapse: message.allow_trace_collapse,
+    attachments: message.attachments,
+    replyTo: normalizeReplyPreview(message.reply_to),
+    label: normalizeMessageLabel(message.label),
+    traceSummary,
+    traceAvailable: traceSummary?.traceAvailable || message.trace_available,
+    runState: message.run_state ?? null,
+    recalledMemories: normalizeRecalledMemories(message.payload?.recalled_memories),
+    recalledMemorySummary: normalizeRecalledMemorySummary(message.payload?.recalled_memory_summary),
+    payload: message.payload ?? null,
+  };
 };
+
+export const normalizeHistoryMessages = (messages: ChatHistoryMessage[]): ChatTimelineMessage[] => (
+  messages.map(normalizeHistoryMessage)
+);

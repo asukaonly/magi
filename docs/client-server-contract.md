@@ -232,7 +232,11 @@ The desktop client validates chat events against their generated product
 schemas and the active account before changing the transcript, retiring a
 message, or settling a pending request. Message and session identities must
 also agree inside the event. An invalid update can trigger a history refresh
-but cannot complete a pending turn.
+but cannot complete a pending turn. An accepted reply updates the same row
+by message ID on both the live and history paths. Only the owning turn can
+settle. Durable history and session timestamps are milliseconds. The client
+converts event timestamps from seconds at the boundary and preserves the
+server's total message count across partial pages.
 
 The drawer owns one read for the selected session and turn. A matching
 diagnostic update or final response, a sequence gap, or a reconnect can wake

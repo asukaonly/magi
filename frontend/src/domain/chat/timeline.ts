@@ -86,7 +86,7 @@ export const canMergeTimelineMessage = (
   if (isTurnPlaceholder(existing)) {
     return isReply(incoming) || isTurnPlaceholder(incoming) || incoming.messageKind === 'assistant_interim';
   }
-  return !previousId && existing.messageKind === 'assistant_final' && incoming.messageKind === 'assistant_final';
+  return false;
 };
 
 export const mergeTimelineMessage = (
@@ -134,6 +134,8 @@ export const upsertTimelineMessage = (
   messages: ChatTimelineMessage[],
   incoming: ChatTimelineMessage,
 ): ChatTimelineMessage[] => {
+  if (isReply(incoming) && !incoming.messageId?.trim()) return messages;
+  if (incoming.turnId != null && !incoming.turnId.trim()) return messages;
   if (incoming.turnId && isTurnPlaceholder(incoming) && messages.some(message =>
     message.turnId === incoming.turnId && (hasSettledSurface(message)
       || (isTerminalRunState(message.runState?.state) && !isTerminalRunState(incoming.runState?.state))),
@@ -160,11 +162,7 @@ export const mergeHistorySnapshot = (
   existingMessages: ChatTimelineMessage[],
   snapshotMessages: ChatTimelineMessage[],
 ): ChatTimelineMessage[] => {
-  const localReplies = new Set(existingMessages
-    .filter(item => item.turnId && isReply(item) && !item.messageId).map(item => item.turnId));
-  const mergedSnapshot = snapshotMessages.filter(message =>
-    !isTurnPlaceholder(message) || !localReplies.has(message.turnId),
-  ).map((message) => {
+  const mergedSnapshot = snapshotMessages.map((message) => {
     const existingMatch = existingMessages.find((current) => canMergeTimelineMessage(current, message));
     return existingMatch ? mergeTimelineMessage(existingMatch, message) : message;
   });

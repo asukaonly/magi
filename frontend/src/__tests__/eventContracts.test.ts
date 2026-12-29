@@ -202,3 +202,25 @@ describe('product event ownership', () => {
     expect(useConversationStore.getState().messagesBySession).toEqual({});
   });
 });
+
+
+describe('committed reply identity', () => {
+  it.each(['agent_response', 'chat_message_upserted'])('rejects a conflicting %s before it can complete a different turn', event => {
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: current(examples.response) })).toBe(true);
+    const data = event === 'agent_response'
+      ? { ...current(examples.response), turn_id: 'other' }
+      : { ...current(examples.upsert), message: { ...examples.message, turn_id: 'other' } };
+    const before = useConversationStore.getState();
+    expect(applyRealtimeStoreProjection({ event, data })).toBe(false);
+    expect(useConversationStore.getState()).toBe(before);
+  });
+
+  it('requires stored reply IDs in history and permits anonymous status cards', () => {
+    const anonymous = { ...examples.message, message_id: null };
+    expect(() => parseChatMessage(anonymous)).toThrow();
+    expect(parseChatMessage({ ...examples.message, turn_id: null }).turn_id).toBeNull();
+    expect(() => parseChatMessage({ ...examples.message, turn_id: ' ' })).toThrow();
+    expect(() => parseChatMessage({ ...examples.message, role: 'user', kind: 'user' })).toThrow();
+    expect(parseChatMessage({ ...anonymous, message_kind: null, kind: 'status' }).kind).toBe('status');
+  });
+});

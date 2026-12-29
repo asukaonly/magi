@@ -4,7 +4,6 @@ import type { ChatTimelineMessage } from '@/domain/chat/state';
 
 export type ReadCursor = {
   messageCount: number;
-  lastTimestamp: number;
 };
 
 const READ_CURSOR_STORAGE_KEY = 'magi.chat.readCursors.v1';
@@ -43,7 +42,6 @@ export const loadReadCursors = (): Record<string, ReadCursor> => {
       const cursor = value as Record<string, unknown>;
       cursors[sessionId] = {
         messageCount: normalizeNonNegativeInteger(cursor.messageCount),
-        lastTimestamp: normalizeNonNegativeInteger(cursor.lastTimestamp),
       };
     }
     return cursors;
@@ -89,13 +87,6 @@ export const clearConversationReadCursors = (): boolean => {
   }
 };
 
-const latestTimestampFromMessages = (messages: ChatTimelineMessage[]): number => (
-  messages.reduce((latest, message) => {
-    const timestamp = normalizeNonNegativeInteger(message.timestamp);
-    return Math.max(latest, Math.floor(timestamp / 1000));
-  }, 0)
-);
-
 export const buildReadCursor = (
   session: ChatSessionListItem | undefined,
   messages: ChatTimelineMessage[] | undefined,
@@ -104,11 +95,7 @@ export const buildReadCursor = (
     normalizeNonNegativeInteger(session?.message_count),
     normalizeNonNegativeInteger(messages?.length),
   );
-  const lastTimestamp = Math.max(
-    normalizeNonNegativeInteger(session?.last_timestamp),
-    latestTimestampFromMessages(messages || []),
-  );
-  return { messageCount, lastTimestamp };
+  return { messageCount };
 };
 
 export const persistSessionReadCursor = (

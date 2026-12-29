@@ -1,17 +1,13 @@
-import { hasSettledSurface, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
+import { hasSettledSurface, isTurnPlaceholder } from './timeline';
 import { isRecord } from '@/utils/value-guards';
 import type {
   ChatAttachment,
   ChatRunState,
 } from '@/api';
-import {
-  normalizeRecalledMemories,
-  normalizeRecalledMemorySummary,
-} from '@/domain/chat/state.history';
 import type { NormalizedExecutionTraceSummary } from '@/domain/chat/state.trace';
-import { normalizeChatTimestamp } from '@/domain/chat/timestamps';
 
 export {
+  normalizeHistoryMessage,
   normalizeHistoryMessages,
   normalizeMessageLabel,
 } from '@/domain/chat/state.history';
@@ -118,29 +114,12 @@ export type TurnPresentation =
   | { assistantSurfaceMode: 'none' }
   | { assistantSurfaceMode: 'reaction_only'; reactionEmoji: string };
 
-export type ResponsePlan = {
-  assistantSurfaceMode: 'final_only';
-  traceDisplayMode?: string | null;
-  allowTraceCollapse?: boolean;
-};
-
-export const normalizeTurnUxPlan = (raw: unknown): TurnPresentation | ResponsePlan | null => {
+export const normalizeTurnPresentation = (raw: unknown): TurnPresentation | null => {
   if (!isRecord(raw)) return null;
-  const {
-    assistant_surface_mode: assistantSurfaceMode,
-    trace_display_mode: traceDisplayMode,
-    allow_trace_collapse: allowTraceCollapse,
-    reaction_emoji: reactionEmoji,
-  } = raw;
-  if (traceDisplayMode != null && typeof traceDisplayMode !== 'string') return null;
-  if (allowTraceCollapse !== undefined && typeof allowTraceCollapse !== 'boolean') return null;
-  if (assistantSurfaceMode === 'reaction_only') {
-    if (typeof reactionEmoji !== 'string' || !reactionEmoji.trim()) return null;
-    return { assistantSurfaceMode, reactionEmoji: reactionEmoji.trim() };
-  }
+  const { assistant_surface_mode: assistantSurfaceMode, reaction_emoji: emoji } = raw;
   if (assistantSurfaceMode === 'none') return { assistantSurfaceMode };
-  if (assistantSurfaceMode !== 'final_only') return null;
-  return { assistantSurfaceMode, traceDisplayMode, allowTraceCollapse };
+  if (assistantSurfaceMode !== 'reaction_only' || typeof emoji !== 'string' || !emoji.trim()) return null;
+  return { assistantSurfaceMode, reactionEmoji: emoji.trim() };
 };
 
 export const createPendingTurn = (
@@ -181,46 +160,4 @@ export const applyTurnUxPlan = (
         || (message.messageKind && message.messageKind !== 'user_text')) return message;
       return { ...message, presentation: plan, traceDisplayMode: 'none', allowTraceCollapse: false };
     });
-};
-
-export const applyAgentResponse = (
-  messages: ChatTimelineMessage[],
-  payload: {
-    content: string;
-    attachments?: ChatAttachment[];
-    timestamp?: number;
-    messageId?: string;
-    messageKind?: string | null;
-    personaId?: string | null;
-    turnId: string;
-    traceAvailable?: boolean;
-    uxPlan?: ResponsePlan | null;
-    payload?: Record<string, unknown> | null;
-  },
-): ChatTimelineMessage[] => {
-  const turnId = payload.turnId.trim();
-  if (!turnId) return messages;
-  const messageKind = payload.messageKind?.trim() || 'assistant_final';
-  const uxPlan = payload.uxPlan;
-  const messageId = payload.messageId?.trim();
-  const timestamp = normalizeChatTimestamp(payload.timestamp);
-  return upsertTimelineMessage(messages, {
-    id: messageId || `${turnId}-assistant-${timestamp}`,
-    role: 'assistant',
-    kind: 'assistant',
-    content: payload.content,
-    attachments: payload.attachments?.length ? payload.attachments : undefined,
-    timestamp,
-    messageId,
-    messageKind,
-    personaId: payload.personaId?.trim() || null,
-    turnId,
-    streaming: false,
-    traceDisplayMode: uxPlan?.traceDisplayMode,
-    allowTraceCollapse: uxPlan?.allowTraceCollapse,
-    traceAvailable: payload.traceAvailable,
-    recalledMemories: normalizeRecalledMemories(payload.payload?.recalled_memories),
-    recalledMemorySummary: normalizeRecalledMemorySummary(payload.payload?.recalled_memory_summary),
-    payload: payload.payload ?? null,
-  });
 };

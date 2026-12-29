@@ -1,3 +1,4 @@
+import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,10 +77,11 @@ describe('RealtimeProvider', () => {
   });
   it('retires old citations on a memory change while keeping independent chat text', () => {
     render(<RealtimeProvider><div /></RealtimeProvider>);
-    useConversationStore.getState().receiveAgentResponse({
-      sessionId: 'work', turnId: 'reply-1', content: 'independent answer', timestamp: 10, messageId: 'msg-1',
-      payload: { recalled_memories: [{ text: 'private-marker' }], other: 'preserved' },
-    });
+    applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user', is_final: true, message_kind: 'assistant_final',
+      session_id: 'work', turn_id: 'reply-1', content: 'independent answer', timestamp: 10, message_id: 'msg-1',
+      message_payload: { recalled_memories: [{ text: 'private-marker' }], other: 'preserved' },
+    } });
     expect(JSON.stringify(useConversationStore.getState().messagesBySession)).toContain('private-marker');
     act(() => bridgeListener?.({ event: 'state.changed', data: { resource: 'memory' } }));
     const messages = useConversationStore.getState().messagesBySession.work;
