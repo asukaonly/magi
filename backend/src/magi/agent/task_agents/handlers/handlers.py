@@ -16,7 +16,7 @@ from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
-from ....agent.execution.action_claims import requires_claim_review
+from magi.control.actions.assertions import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
 from ....llm.cancellable_client import pre_poll_run_control
 from magi.i18n import catalog_reply_locale, get_current_language, t

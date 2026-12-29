@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..action_claims import requires_claim_review
+from magi.control.actions.assertions import requires_claim_review
+from magi.control.actions.requirements import requested_actions
 from ..tool_metadata import ToolEffectClass
 from ..task_budget import task_step_limit
 from ..tool_progress import ToolProgress
@@ -102,3 +103,8 @@ class StepExecutionContext:
     execution_agent_id: str
     execution_workspace: str | None
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
+    instruction_version: int = 0
+    action_goal_ids: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.action_goal_ids = tuple(g.fingerprint() for g in requested_actions(self.user_message))

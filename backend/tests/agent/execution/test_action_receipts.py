@@ -9,7 +9,8 @@ import os
 import pytest
 
 from magi.agent.execution.action_binding import bind_actions
-from magi.agent.execution.action_claims import requested_actions, requires_claim_review
+from magi.control.actions.assertions import requires_claim_review
+from magi.control.actions.requirements import requested_actions
 from magi.agent.execution.action_receipts import receipt_gap
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
@@ -669,3 +670,91 @@ def test_general_message_and_specific_message_cannot_compete_for_the_same_receip
     question = "给小王发条消息。再发给小王“甲”。"
     assert not action_coverage(question, [first, second]).missing
     assert action_coverage(question, [first]).missing
+
+
+@pytest.mark.parametrize(("question", "claim", "accepted"), [
+    ("明天上午十点提醒我给外婆打电话。", "设好了，明天上午十点给外婆打电话。", True),
+    ("明天上午十点提醒我去医院。", "已设置明天上午十点去医院的提醒。", False),
+    ("设置一个明天上午十点去医院的提醒。", "已安排。", False),
+    ("明天上午十点提醒我给外婆打电话。", "已设置明天上午十点去医院的提醒。", False),
+    ("明天上午十点提醒我给外婆打电话。", "周五上午十点提醒你给外婆打电话。", False),
+    ("周三上午十点提醒我给外婆打电话。", "提醒已经安排好了。", True),
+    ("本周三上午十点提醒我给外婆打电话。", "设好了。", True),
+    ("下周三上午十点提醒我给外婆打电话。", "设好了。", False),
+    ("周五上午十点提醒我给外婆打电话。", "已设好周五上午十点的提醒。", False),
+    ("星期三日本时间上午十点提醒我给外婆打电话。", "已设置。", False),
+    ("一会提醒我给外婆打电话。", "提醒已经安排好了。", False),
+    ("今天下午提醒我给外婆打电话。", "设好了。", False),
+    ("明天提醒我给外婆打电话。", "已安排，后天上午十点。", False),
+])
+def test_calendar_and_literal_title_are_independent_in_both_directions(question, claim, accepted):
+    assert requires_claim_review(question)
+    assert (receipt_gap(question, claim, [_receipt(item=ITEM)]) is None) is accepted
+
+
+def test_english_subject_weekday_and_zone_round_trip():
+    proof = _receipt(item={**ITEM, "title": "call my aunt"})
+    assert not receipt_gap("Remind me to call my aunt on Wednesday at 10 AM.", "Done.", [proof])
+    for subject in ["call my aunt on Friday at 10 AM", "call my uncle on Wednesday at 10 AM",
+                    "call my aunt on Wednesday at 10 AM UTC"]:
+        assert receipt_gap(f"Remind me to {subject}.", "Done.", [proof])
+
+
+@pytest.mark.parametrize(("question", "reply"), [
+    ("读一下 A.txt。", "读好了，也给小王发了消息。"),
+    ("读一下 A.txt。不要发给小王。", "读完了，已发给小王。"),
+    ("读一下 A.txt。", "读了A.txt并已发送给小王。"),
+    ("读一下 A.txt。", "读完了，消息已发给小王。"),
+    ("Read A.txt.", "I read A.txt and sent it to Bob."),
+    ("读一下 A.txt。", "读完了。提醒已经安排好了。"),
+    ("读一下 A.txt。", "读完了。已保存到 B.txt。"),
+    ("请不要发给小王。", "消息已发给小王。"),
+    ("给我发条消息。", "我没办法访问通讯录，不过消息已发出。"),
+    ("一会提醒我喝水。", "提醒已经安排好了。"),
+])
+@pytest.mark.asyncio
+async def test_unproved_extra_claim_cannot_reach_the_terminal_answer(question, reply):
+    from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
+
+    run = AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
+                          system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
+    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[],
+                                     tool_evidence=[_read("/work/A.txt")] if "A.txt" in question else [],
+                                     owner_input=question, iteration=1)
+    assert state.hold_answer
+    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
+        run_input=run,
+    )
+    terminal = await FunctionCallingRunJournal(object()).record_terminal(state, outcome)
+    assert not terminal.succeeded and terminal.delivery_status != "completed"
+    assert reply not in terminal.content and "小王" not in terminal.content
+
+
+@pytest.mark.parametrize("original,withdrawal", [
+    ("读一下 A.txt。", "不用读了，直接回复收到。"),
+    ("明天上午十点提醒我给外婆打电话。", "不用提醒了，直接回复收到。"),
+])
+def test_withdrawal_drops_one_domain_but_does_not_validate_a_claim(original, withdrawal):
+    text = f"{original}\n{withdrawal}"
+    assert not receipt_gap(text, "收到。", [])
+    assert not requested_actions(text)
+    assert receipt_gap(text, "消息已经发送。", [])
+    assert receipt_gap(f"读一下 B.txt。{original}\n{withdrawal}", "收到。", []) == (
+        "file" if "提醒" in original else None
+    )
+
+
+def test_dispatch_scope_survives_checkpoint_and_cannot_be_lent_to_a_revision():
+    from dataclasses import replace
+
+    before = "读一下 A.txt。"
+    goal, = requested_actions(before)
+    earlier = replace(_read("/work/B.txt"), instruction_version=3, action_goal_ids=(goal.fingerprint(),))
+    restored = ToolExecutionEvidence.from_dict(earlier.to_dict())
+    assert restored.instruction_version == 3
+    assert receipt_gap(before + "\n改为读一下 B.txt。", "读完了。", [restored])
+    kept = replace(_read("/work/A.txt"), action_goal_ids=(goal.fingerprint(),))
+    assert not receipt_gap(before + "\n只输出一行。", "读完了。", [kept])
+    assert receipt_gap(before + "\n改为读一下 A.txt。", "读完了。", [kept])
+    assert not receipt_gap("读一下 B.txt。", "读完了。", [_read("/work/B.txt")])

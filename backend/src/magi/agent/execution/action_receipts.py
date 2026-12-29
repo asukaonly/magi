@@ -2,35 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from magi.control.actions.assertions import review_assertions, unsupported_read_claim
+from magi.control.actions.goals import ActionGoal
+from magi.control.actions.requirements import requested_actions
 from magi.i18n import catalog_reply_locale, get_current_language, t
 from magi.utils.path_utils import resolve_path_from_workspace
 
 from .action_binding import ActionReceipt
-from .action_claims import (
-    ActionGoal, claims_draft_delivery, disclaims_action, explicit_targets, requested_actions, unsupported_read_claim,
-)
-from .action_time import matches_time
 from .evidence import ToolExecutionEvidence
-
-_QUOTED = re.compile(r'["“「\x60]([^"”」\x60\n]{1,300})["”」\x60]')
-_STATUS = (
-    ("completed", r"完成|\b(?:complete|completed|done)\b"),
-    ("cancelled", r"取消|\bcancel(?:led)?\b"),
-    ("waiting", r"等待|\bwaiting\b"),
-    ("active", r"进行中|\bactive\b"),
-)
-_TASK_OP = (
-    ("delete", r"删除|\bdelete\b"),
-    ("create", r"新建|创建|添加|加个|记个|\b(?:create|add)\b"),
-    ("update", r"修改|更新|\bupdate\b"),
-)
 
 
 def _file_matches(target: str, receipt: ActionReceipt, *, display: bool) -> bool:
@@ -59,46 +43,30 @@ def _clock(evidence: list[ToolExecutionEvidence], entry: ToolExecutionEvidence) 
     return entry.created_at_ms / 1000, ""
 
 
-def _task_matches(text: str, receipt: ActionReceipt) -> bool:
-    operation = next((op for op, pattern in _TASK_OP if re.search(pattern, text, re.I)), None)
-    if operation and operation != receipt.operation:
-        return False
-    state = next((status for status, pattern in _STATUS if re.search(pattern, text, re.I)), None)
-    return state is None or state == receipt.status
-
-
 def _matches(
     goal: ActionGoal, receipt: ActionReceipt, *, reference: float, client_zone: str, display: bool = False,
 ) -> bool:
     if receipt.kind != goal.kind or not receipt.confirmed:
         return False
-    text = goal.clause
-    if goal.kind in {"save", "send"}:
-        body = _QUOTED.search(text)
-        if body and body[1] != goal.target and hashlib.sha256(body[1].encode()).hexdigest() != receipt.content_digest:
-            return False
+    if goal.content_digest and goal.content_digest != receipt.content_digest:
+        return False
     if goal.kind in {"file", "save"}:
         if not _file_matches(goal.target, receipt, display=display):
             return False
-        if goal.kind == "file":
-            if re.search(r"第一行|first line", text, re.I) and receipt.offset != 0:
-                return False
-            if re.search(r"全文|完整|所有内容|entire file|whole file", text, re.I):
-                return receipt.offset == 0 and receipt.complete
-        return True
+        if (goal.first_line or goal.full_file) and receipt.offset != 0:
+            return False
+        return not goal.full_file or receipt.complete
     if goal.target and goal.target != receipt.target:
         return False
-    if goal.kind == "send":
-        return True
-    label = _QUOTED.search(text)
-    if label and label[1].strip() != receipt.label:
+    if goal.operation and goal.operation != receipt.operation:
         return False
-    if goal.kind == "task":
-        return _task_matches(text, receipt)
-    subject = re.search(r"(?:点(?:半)?|分|:\d{2}|提醒我)\s*([^，。！？\d]{1,40}?)的提醒", text)
-    if subject and subject[1].strip() not in receipt.label:
+    if goal.status and goal.status != receipt.status:
         return False
-    return matches_time(text, receipt, reference=reference, client_zone=client_zone)
+    if not goal.matches_label(receipt.label):
+        return False
+    if goal.calendar:
+        return goal.calendar.matches(receipt.instant, receipt.zone, reference=reference, client_zone=client_zone)
+    return True
 
 
 _BoundReceipt = tuple[ActionReceipt, ToolExecutionEvidence]
@@ -110,9 +78,14 @@ def _read_coverage(pages: list[_BoundReceipt]) -> _BoundReceipt:
     first, entry = pages[0]
     end = first.range_end
     complete = first.complete
-    for page, _ in pages[1:]:
+    for page, source in pages[1:]:
         if page.offset > end:
             break
+        if source.action_goal_ids is not None:
+            common = source.action_goal_ids if entry.action_goal_ids is None else tuple(
+                goal for goal in entry.action_goal_ids if goal in source.action_goal_ids
+            )
+            entry = replace(entry, action_goal_ids=common)
         end = max(end, page.range_end)
         complete |= page.complete
     return replace(first, range_end=end, complete=complete), entry
@@ -240,34 +213,42 @@ def action_coverage(
 ) -> ActionCoverage:
     """Check every requested target against settled, non-superseded evidence."""
     goals = requested_actions(user_input)
-    if reply and not any(g.kind == "send" for g in goals) and claims_draft_delivery(user_input, reply):
-        goals += (ActionGoal("send", ""),)
-    if not goals or (reply and disclaims_action(goals, reply)):
+    review = review_assertions(user_input, reply, goals)
+    if review.limitation or not (goals or review.claims):
         return ActionCoverage(())
     available = _current(evidence, refs)
-    candidates: list[list[int]] = []
-    kinds = {g.kind for g in goals}
-    for goal in goals:
-        candidates.append([])
-        for index, (receipt, entry) in enumerate(available):
-            now, zone = _clock(evidence, entry)
-            if not _matches(goal, receipt, reference=now, client_zone=zone):
-                continue
-            same_kind = [g for g in goals if g.kind == goal.kind]
-            if reply and len(same_kind) == 1:
-                if goal.kind == "reminder" and not matches_time(reply, receipt, reference=now, client_zone=zone):
-                    continue
-                if (len(kinds) == 1 or goal.kind in {"send", "task"}) and any(
-                    not _matches(ActionGoal(goal.kind, "", target), receipt, reference=now, client_zone=zone, display=True)
-                    for target in explicit_targets(goal.kind, reply[:400])
-                ):
-                    continue
-            candidates[-1].append(index)
-    assigned = _assign(candidates)
-    return ActionCoverage(tuple(
+    clocks = [_clock(evidence, entry) for _, entry in available]
+
+    def candidates(goal: ActionGoal, *, display: bool) -> list[int]:
+        goal_id = goal.fingerprint()
+        return [
+            i for i, (receipt, entry) in enumerate(available)
+            if (display or refs is not None or entry.action_goal_ids is None or goal_id in entry.action_goal_ids)
+            and _matches(goal, receipt, reference=clocks[i][0], client_zone=clocks[i][1], display=display)
+        ]
+
+    assigned = _assign([candidates(goal, display=False) for goal in goals])
+    checks = [
         ActionCheck(goal, available[assigned[i]][1].evidence_id if i in assigned else None)
         for i, goal in enumerate(goals)
-    ))
+    ]
+    # Check the answer independently. A claim about an already requested
+    # action must cite one of the receipts that actually proved that request.
+    by_kind = {g.kind for g in goals}
+    used = set(assigned.values())
+    claimed = _assign([
+        [index for index in candidates(claim, display=True) if claim.kind not in by_kind or index in used]
+        for claim in review.claims
+    ])
+    for idx, claim in enumerate(review.claims):
+        if idx in claimed:
+            continue
+        if claim.kind not in by_kind:
+            # Never display a target supplied only by an untrusted answer.
+            checks.append(ActionCheck(ActionGoal(claim.kind), None))
+        elif not any(c.goal.kind == claim.kind and not c.evidence_id for c in checks):
+            checks = [ActionCheck(c.goal, None) if c.goal.kind == claim.kind else c for c in checks]
+    return ActionCoverage(tuple(checks))
 
 
 def receipt_gap(user_input: str, response: str, evidence: list[ToolExecutionEvidence]) -> str | None:

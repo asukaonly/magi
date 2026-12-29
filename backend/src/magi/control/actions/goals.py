@@ -1,0 +1,104 @@
+"""Typed direct-action requirements. Text alone never grants authority."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass
+from typing import Literal
+
+from .calendar import Calendar, without_calendar
+
+Action = Literal["file", "save", "task", "reminder", "send"]
+
+_QUOTED = re.compile(r'["“「\x60]([^"”」\x60\n]{1,300})["”」\x60]')
+_STATUS = (
+    ("completed", r"完成|\b(?:complete|completed|done)\b"),
+    ("cancelled", r"取消|\bcancel(?:led)?\b"),
+    ("waiting", r"等待|\bwaiting\b"),
+    ("active", r"进行中|\bactive\b"),
+)
+_TASK_OP = (
+    ("delete", r"删除|\bdelete\b"),
+    ("create", r"新建|创建|添加|加个|记个|\b(?:create|add)\b"),
+    ("update", r"修改|更新|\bupdate\b"),
+)
+
+
+_COMMAND = re.compile(
+    r"^(?:(?:好的?|请你?|麻烦你?|再|然后|帮我|给我|替我|为我|我要|我想|记得|到时|在|于|已(?:经)?|我|帮你|为你|给你)\s*)*"
+    r"(?:(?:设(?:置)?|加|创建|安排|订|建|定)(?:好|了|完成)?(?:一个|个|一下)?)?\s*"
+)
+_REMINDER_WORD = re.compile(
+    r"^(?:提醒[我你]|叫我)(?:一下)?\s*|(?:的?(?:提醒|闹钟|日程|日历))(?:已经|已)?(?:安排|设置|设定)?(?:好|了|啦)*$"
+)
+_EN_COMMAND = re.compile(
+    r"^(?:please\s+)?(?:(?:remind (?:me|you)|(?:set|create|schedule|add)(?: an?| the)?"
+    r" (?:reminder|alarm|event))(?:\s+(?:me|to|for|about))?\b|(?:the |your )?(?:reminder|alarm|event)"
+    r" (?:has been |is )?(?:set|scheduled))", re.I,
+)
+
+
+def _subject(text: str) -> str:
+    """Remove command and calendar syntax in either order. Retain the literal subject."""
+    text = re.split(r"[，,](?=(?:设好|完成|办好|记好|到时|然后|届时|请|并|告诉我))", text, maxsplit=1)[0]
+    text = without_calendar(text).strip(" ，,。.！!：:")
+    text = re.sub(r"\s+", " ", text)
+    if _EN_COMMAND.match(text):
+        text = _EN_COMMAND.sub("", text).strip()
+        text = re.sub(r"\b(?:at|on|for)\s*(?=$|\b(?:to|at|on)\b)", "", text, flags=re.I)
+        text = re.sub(r"^(?:to|for|about)\b", "", text.strip(), flags=re.I)
+    else:
+        text = _COMMAND.sub("", text, count=1).strip()
+        text = _REMINDER_WORD.sub("", text).strip()
+    return text.strip(" ，,。.!！:：").strip()
+
+
+@dataclass(frozen=True, slots=True)
+class ActionGoal:
+    """The same literal constraints apply to a request, plan objective and answer."""
+
+    kind: Action
+    target: str = ""
+    subject: str = ""
+    calendar: Calendar | None = None
+    content_digest: str = ""
+    status: str = ""
+    operation: str = ""
+    first_line: bool = False
+    full_file: bool = False
+    source_line: int = 0
+
+    @classmethod
+    def parse(cls, kind: Action, text: str, target: str = "", *, line: int = 0) -> ActionGoal:
+        quoted = next((m[1] for m in _QUOTED.finditer(text) if m[1] != target), "")
+        goal = cls(kind, target, source_line=line)
+        if kind == "file":
+            return cls(
+                kind, target, source_line=line,
+                first_line=bool(re.search(r"第一行|first line", text, re.I)),
+                full_file=bool(re.search(r"全文|完整|所有内容|entire file|whole file", text, re.I)),
+            )
+        if kind in {"save", "send"}:
+            if quoted:
+                return cls(kind, target, source_line=line, content_digest=hashlib.sha256(quoted.encode()).hexdigest())
+            return goal
+        if kind == "task":
+            return cls(
+                kind, target, quoted, source_line=line,
+                operation=next((op for op, pattern in _TASK_OP if re.search(pattern, text, re.I)), ""),
+                status=next((s for s, pattern in _STATUS if re.search(pattern, text, re.I)), ""),
+            )
+        return cls(kind, target, quoted or _subject(text), Calendar.parse(text), source_line=line)
+
+    def fingerprint(self) -> str:
+        """Bind proof to a literal objective without publishing source words."""
+        data = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(data.encode()).hexdigest()
+
+    def matches_label(self, value: str) -> bool:
+        if not self.subject:
+            return True
+        label = _subject(value) if self.kind == "reminder" and value.startswith(("提醒我", "提醒你")) else value
+        return self.subject.casefold() == label.strip(" 。.!！").casefold()

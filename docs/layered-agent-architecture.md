@@ -172,6 +172,9 @@ Responsibilities:
 - session execution-control state (ask/question, plan-mode, todo, detach) and its store
 - interaction registry (pending-interaction futures; the `InteractionBroker` core) and timeout semantics
 - permission gateway, rules, and risk state (execution gating)
+- typed action requirements shared by input, plan objectives and proposed replies in
+  `control/actions/`. Recognized wording adds proof obligations only. It cannot
+  select a tool, grant permission or establish that an action happened.
 - control-event emission (state changes published on the message bus)
 
 Primary packages:

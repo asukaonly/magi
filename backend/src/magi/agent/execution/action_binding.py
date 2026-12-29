@@ -9,15 +9,15 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
+from magi.control.actions.goals import Action
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi.utils.path_utils import resolve_path_from_workspace
 
-Action = Literal["file", "save", "task", "reminder", "send"]
 _FILE_TOOLS = frozenset({"file_read", "file_edit", "file_write", "read_chat_attachment"})
 RECEIPT_TOOLS = _FILE_TOOLS | EXTERNAL_SEND_NAMES | {"personal_task_update", "schedule"}
 

@@ -44,6 +44,7 @@ PLUGIN_INSTALL_FILES=(
   "${STRICT_ASYNC_FILES[@]}" "${STRICT_STORAGE_FILES[@]}"
 
 TYPE_GATE_DIRS=(
+  magi/control/actions
   magi/agent/execution/function_calling
   magi/chat/task_agent/postprocess
   magi/agent/workers
@@ -82,10 +83,8 @@ TYPE_GATE_DIRS=(
 
 TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
-  magi/agent/execution/action_claims.py
   magi/agent/execution/action_receipts.py
   magi/agent/execution/action_binding.py
-  magi/agent/execution/action_time.py
   magi/agent/execution/child_preset.py
   magi/agent/execution/child_result.py
   magi/agent/execution/context_compactor.py

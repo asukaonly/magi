@@ -238,7 +238,7 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
 )
 async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch, device, pref, message, expected):
     from magi import i18n
-    from magi.agent.execution.action_claims import unconfirmed_message
+    from magi.agent.execution.function_calling.responses import unconfirmed_message
     from magi.agent.task_agents.common import CapabilitySelection
     from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
     from magi.chat.task_agent.chat_task_agent import ChatTaskAgent

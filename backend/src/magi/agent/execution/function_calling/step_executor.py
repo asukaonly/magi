@@ -54,6 +54,7 @@ class FunctionCallingStepExecutor:
         token = cancel_token if cancel_token is not None else null_cancel_token()
         ctx = StepExecutionContext(
             user_message=user_message,
+            instruction_version=state.instruction_version,
             user_id=user_id,
             session_id=session_id,
             run_id=run_id,

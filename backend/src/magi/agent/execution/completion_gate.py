@@ -76,19 +76,6 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
-        gap = receipt_gap(user_input, final_response, evidence)
-        if gap:
-            read_scope = gap in {"tasks_only", "history"}
-            return CompletionDecision(
-                outcome=CompletionOutcome.BLOCKED,
-                reason_code="insufficient_read_scope" if read_scope else "missing_action_receipt",
-                observations=(
-                    "The available record scope does not support this conclusion."
-                    if read_scope else "No matching confirmed action receipt was available.",
-                ),
-                evidence_refs=refs,
-            )
-
         pending_jobs = _pending_shell_jobs(evidence)
         if pending_jobs:
             return CompletionDecision(
@@ -184,6 +171,19 @@ class CompletionGate:
                 reason_code="validation_required",
                 observations=(
                     "The run changed state or used an unknown-effect capability. Run an appropriate verification step after the latest effect before presenting a final answer.",
+                ),
+                evidence_refs=refs,
+            )
+
+        gap = receipt_gap(user_input, final_response, evidence)
+        if gap:
+            read_scope = gap in {"tasks_only", "history"}
+            return CompletionDecision(
+                outcome=CompletionOutcome.BLOCKED,
+                reason_code="insufficient_read_scope" if read_scope else "missing_action_receipt",
+                observations=(
+                    "The available record scope does not support this conclusion."
+                    if read_scope else "No matching confirmed action receipt was available.",
                 ),
                 evidence_refs=refs,
             )

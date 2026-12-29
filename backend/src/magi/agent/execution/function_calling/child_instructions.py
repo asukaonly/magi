@@ -10,7 +10,7 @@ from typing import Any
 from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message
 from ....utils.path_utils import resolve_path_from_workspace
 from ..action_binding import ActionReceipt
-from ..action_claims import requested_actions
+from magi.control.actions.requirements import requested_actions
 from ..evidence import ToolExecutionEvidence
 
 

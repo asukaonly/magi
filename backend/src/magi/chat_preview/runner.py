@@ -15,7 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import AsyncIterator, Iterable, Protocol
 
-from magi.agent.execution.action_claims import requires_claim_review, unconfirmed_message
+from magi.control.actions.assertions import requires_claim_review
+from magi.agent.execution.function_calling.responses import unconfirmed_message
 from magi.agent.execution.action_receipts import receipt_gap
 from magi.utils.model_context_messages import (
     build_runtime_world_state_message,

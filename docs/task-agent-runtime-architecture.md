@@ -1321,14 +1321,18 @@ delivery obligation. Checkpointed digests bind those identities without
 adding message bodies to public receipts. Match goals to evidence one to one,
 so a general goal cannot consume the only receipt for a more specific one.
 Number duplicate destinations in partial summaries by request order.
-This coalescing applies to the
-registered delivery contract, not to arbitrary commands or remote tools.
+This coalescing applies only to the registered delivery contract.
 
 For direct file reads and saves, personal-task changes, reminders and sends,
 the host holds the reply until it has checked each requested action separately.
 Concrete paths, recipients, task IDs and requested status, quoted content and
-explicit clock or timezone constraints must match current-run evidence. A
-verified interaction clock takes precedence over the service clock. The same
+explicit subjects, weekdays, calendar dates, clocks and zones must match
+current-run evidence. Vague times cannot certify a precise instant. At each
+decision, bind the accepted instruction version and digests of its individual
+objectives to the invocation evidence. A later correction cannot borrow a
+receipt for a newly introduced objective. An explicit withdrawal drops its
+corresponding obligation without requiring the cancelled action to execute.
+A verified interaction clock takes precedence over the service clock. The same
 policy applies to the cited evidence for a completed plan objective. Reading
 a different object, citing proposed prose and looking up an existing schedule
 cannot prove a change. An unverified proposal is discarded. A compound request
@@ -1352,6 +1356,16 @@ requested reads without demanding another file. Distinct targets and
 independent unnamed requests still require separate evidence. Questions,
 explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer
 a recipient from a pronoun. These checks do not decide access or choose tools.
+
+The input and plan vocabulary lives in `control/actions/`. It produces typed
+constraints for both the original request and independent assertions in the
+proposed reply. Check each against the same private receipts. An affirmative
+external-action claim needs proof even on a read-only request, after a
+negative instruction or beside a limitation. Omit quoted examples. Reject
+unsupported content without exposing invented destinations. Check unsettled
+effects and required verification before accepting any proposal. A
+clarification can be delivered without proof of completion, but the journal
+still accounts for the outstanding request.
 
 Explicit, verified feedback on an assistant message also holds the reply
 until completion. Post-turn learning has no receipt yet. The host removes

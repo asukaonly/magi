@@ -147,6 +147,8 @@ class FunctionCallingToolBatchJournal:
         )
         evidence = ToolExecutionEvidence(
             tool_name=record.tool_call.name,
+            instruction_version=ctx.instruction_version,
+            action_goal_ids=ctx.action_goal_ids,
             success=(result.effect_state is ToolEffectState.SUCCEEDED) if stopped else result.success,
             effect_state=result.effect_state,
             effect_class=metadata.effect_class.value,

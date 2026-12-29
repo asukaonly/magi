@@ -8,7 +8,6 @@ from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
-from ..action_claims import unconfirmed_message
 from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
 from ..evidence import EffectCounts, ToolExecutionEvidence
@@ -86,17 +85,23 @@ def exhausted_task_outcome(
     )
 
 
+def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: str | None = None) -> str:
+    """Keep unsupported assertions out of user-facing fallback text."""
+    language = locale or get_current_language(default="") or catalog_reply_locale(user_input)
+    return str(t(f"chat.action.{key}", language=language))
+
+
 def blocked_outcome_message(
     decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
     if decision.reason_code in {"uncertain_effect", "unverified_effect"}:
         return unconfirmed_message(user_input, key="uncertain")
-    gap = receipt_gap(user_input, content, evidence)
-    if gap == "partial":
-        return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
-    if gap:
-        return unconfirmed_message(user_input, key=gap)
+    if decision.reason_code in {"missing_action_receipt", "insufficient_read_scope"}:
+        gap = receipt_gap(user_input, content, evidence)
+        if gap == "partial":
+            return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
+        return unconfirmed_message(user_input, key=gap or "unconfirmed")
     if decision.reason_code == "plan_governance_unavailable":
         return unconfirmed_message(user_input, key="plan_unavailable")
     if decision.reason_code == "shell_job_pending":
