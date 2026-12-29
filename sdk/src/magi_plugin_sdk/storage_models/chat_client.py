@@ -8,11 +8,17 @@ class ClientModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+TurnState = Literal[
+    "queued", "running", "cancelling", "detaching", "completed", "failed", "cancelled",
+    "blocked", "partial", "uncertain", "interrupted", "merged", "discarded", "superseded",
+]
+
+
 class TurnSnapshot(ClientModel):
     session_id: str
     turn_id: str
     acceptance: Literal["accepted", "absent", "retired"]
-    state: Literal["queued", "running", "cancelling", "detaching", "completed", "failed", "cancelled", "blocked", "partial", "uncertain", "interrupted", "merged", "discarded", "superseded"] | None
+    state: TurnState | None
     terminal: bool
     response_complete: bool
     presentation_ends_at_ms: int | None

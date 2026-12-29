@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from magi_chat_storage.statements import statement, mysql_ascii_lower
 
+from magi_chat_storage.host import ChatStorageHost
 from magi_chat_storage.relational import ChatRow, ChatReadConnection, ChatReadDatabase
 
 from magi_plugin_sdk.storage_models.chat_session_errors import ChatSessionCreationConflict, ChatSessionNotFound
@@ -132,6 +133,7 @@ def _rhythm_message_ids_for_turns(
 
 
 class _ChatSessionOperationsHost(Protocol):
+    host: ChatStorageHost
     database: ChatReadDatabase
 
     def _get_conn(self) -> ChatReadConnection: ...

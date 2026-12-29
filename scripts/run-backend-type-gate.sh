@@ -189,10 +189,7 @@ BOUNDARY_TARGETS=(
   magi/core/tool_context.py magi/agent/execution/child_context.py magi/agent/child_owner.py
   # agent
   magi/memory/post_turn_history.py magi/chat/task_agent/previous_exchange.py
-  "$ROOT_DIR/chat-storage/src/magi_chat_storage/messages.py"
-  "$ROOT_DIR/chat-storage/src/magi_chat_storage/relational_store.py"
-  "$ROOT_DIR/chat-storage/src/magi_chat_storage/run_inputs.py"
-  "$ROOT_DIR/chat-storage/src/magi_chat_storage/turns.py"
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage"
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage_models/chat_input.py"
   magi/agent/post_turn_batch.py magi/memory/l0/working/workbench.py
   magi/agent/asset_refs.py magi/agent/background/contracts.py magi/agent/background/executor.py

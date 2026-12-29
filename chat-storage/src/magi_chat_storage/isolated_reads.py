@@ -19,13 +19,14 @@ class IsolatedChatReads:
             raise AttributeError(name)
         prototype = getattr(RelationalChatReadRepository, name)
         if inspect.iscoroutinefunction(prototype):
-            async def call(**kwargs: Any) -> Any:
+            async def call_async(**kwargs: Any) -> Any:
                 reader = RelationalChatReadRepository(database=self.database, host=self.host)
                 try:
                     return await getattr(reader, name)(**kwargs)
                 finally:
                     await finish_cleanup(asyncio.to_thread(reader.close))
-            return call
+            return call_async
+
         def call(**kwargs: Any) -> Any:
             reader = RelationalChatReadRepository(database=self.database, host=self.host)
             try:

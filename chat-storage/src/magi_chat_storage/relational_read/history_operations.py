@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from magi_chat_storage.statements import statement
 
+from magi_chat_storage.host import ChatStorageHost
 from magi_chat_storage.relational import ChatRow, ChatReadConnection, ChatReadDatabase
 
 from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentLocation
@@ -89,6 +90,7 @@ def _build_turn_run_state(turn: ChatRow) -> dict[str, object] | None:
 
 
 class _ChatHistoryOperationsHost(Protocol):
+    host: ChatStorageHost
     database: ChatReadDatabase
     _runtime_paths: Any
 

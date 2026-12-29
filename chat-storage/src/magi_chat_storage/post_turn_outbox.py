@@ -99,9 +99,10 @@ async def _feedback_receipts(db: AsyncChatConnection, batch_id: str) -> tuple[Po
         if not isinstance(payload, dict) or "reply_feedback_scope" not in payload:
             continue
         outcome = row["outcome_id"]
-        scope = payload.get("reply_feedback_scope")
+        raw_scope = payload["reply_feedback_scope"]
+        scope = raw_scope if isinstance(raw_scope, str) else ""
         valid = (
-            isinstance(scope, str) and row["is_visible"] and row["owner"]
+            scope and row["is_visible"] and row["owner"]
             and row["owner"] == row["persona_id"] and row["reply_to_message_id"]
             and row["reply_to_message_id"] == payload.get("feedback_target_message_id")
             and payload.get("feedback_target_turn_id") and outcome not in receipts

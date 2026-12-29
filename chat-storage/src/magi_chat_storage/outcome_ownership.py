@@ -54,9 +54,9 @@ async def fetch_unmanaged_outcome_owner(
 
 def attempt_matches(row: ChatRow, attempt: ChatInputAttempt) -> bool:
     return (
-        row["turn_id"] == attempt.turn_id
-        and row["delivery_attempt_no"] == attempt.delivery_attempt_no
-        and row["current_command_id"] == attempt.runtime_command_id
+        row["turn_id"], row["delivery_attempt_no"], row["current_command_id"],
+    ) == (
+        attempt.turn_id, attempt.delivery_attempt_no, attempt.runtime_command_id,
     )
 
 
