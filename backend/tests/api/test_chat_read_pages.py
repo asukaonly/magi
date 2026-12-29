@@ -605,3 +605,37 @@ async def test_history_and_scoped_turn_agree_on_when_a_revision_is_stable(reader
     page = await reader.aget_history_page("user", "chat")
     same = await reader.aget_history_page("user", "chat", known_revision=page["revision"])
     assert same["not_modified"] is turn.terminal
+
+
+def test_control_projection_reads_the_bound_agent_without_starting_one(reader, client, monkeypatch):
+    from magi.bootstrap import chat_storage
+    from magi.agent.runtime.types import TaskAgentType
+    from magi.chat.execution_controls import ActiveTurnControls
+    from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
+
+    _insert_chat_turn(
+        reader.repository.database.path, turn_id="turn", session_id="chat", user_id="user",
+        run_disposition="root", status="running", run_id="branch", run_revision=4,
+    )
+    seed_messages(reader, 1, turn_id="turn")
+    claim = ChatRunClaim(ChatInputOwner("chat", "user", ChatInputAttempt("turn", 1, 18)), "branch", 4)
+    agents = {}
+    manager = SimpleNamespace(get_agent=lambda kind, key: agents.get((kind, key)))
+    runtime = SimpleNamespace(get_task_agent_manager=lambda: manager)
+    monkeypatch.setattr(chat_storage, "get_optional_agent_runtime", lambda: runtime)
+    monkeypatch.setattr(reader, "_control_reader", chat_storage._read_controls)
+
+    def controls():
+        response = client.get("/api/messages/history", params={"session_id": "chat", "user_id": "user"})
+        assert response.status_code == 200
+        messages = response.json()["messages"]
+        assert [item["kind"] for item in messages] == ["user", "status"]
+        return messages[1]["run_state"]["can_detach"]
+
+    assert controls() is False
+    agents[(TaskAgentType.CHAT, "chat")] = SimpleNamespace(
+        current_session_controls=lambda _user, _session: ActiveTurnControls(claim, "detach_ready")
+    )
+    assert controls() is True
+    agents.clear()
+    assert controls() is False

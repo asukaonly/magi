@@ -1073,10 +1073,12 @@ def test_get_display_history_includes_turn_run_state(tmp_path):
         "run_id": "run-1",
         "run_revision": 2,
         "run_disposition": "root",
-        "can_cancel": False,
-        "can_detach": False,
         "error_text": None,
         "completed_at_ms": 1200,
+    }
+    page = service.get_history_page("u1", "s1", limit=10)
+    assert page["messages"][0]["run_state"] == {
+        **history[0].run_state, "can_cancel": False, "can_detach": False,
     }
 
 

@@ -83,8 +83,6 @@ def _build_turn_run_state(turn: ChatRow) -> dict[str, object] | None:
         "run_id": run_id or None,
         "run_revision": int(turn["run_revision"] or 0),
         "run_disposition": turn["run_disposition"],
-        "can_cancel": bool(run_id) and status in {"running", "cancelling"},
-        "can_detach": bool(run_id) and status == "running",
         "error_text": turn["error_text"],
         "completed_at_ms": turn["completed_at_ms"],
     }
@@ -307,7 +305,8 @@ def _build_trace_status_message(
         session_id=session_id,
         turn_id=turn_id,
     )
-    if summary is None:
+    state = metadata.run_state_by_turn.get(turn_id)
+    if summary is None and not (state and state["state"] == "running" and state["run_disposition"] == "root"):
         return None
     preferences = metadata.ux_preferences.get(turn_id, {})
     return ChatDisplayMessage(
@@ -320,7 +319,7 @@ def _build_trace_status_message(
         allow_trace_collapse=bool(preferences.get("allow_trace_collapse", False)),
         trace_summary=summary,
         trace_available=bool(summary and summary.get("trace_available")),
-        run_state=metadata.run_state_by_turn.get(turn_id),
+        run_state=state,
     )
 
 

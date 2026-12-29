@@ -14,6 +14,7 @@ from magi.core.logger import get_logger
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn, RUN_REPLACE_DISPOSITION
+from magi.chat.execution_controls import ActiveTurnControls
 from .fact_classifier import ClassifiedFact
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .record_lookup import has_turn_record_scope, narrows_active_read
@@ -86,6 +87,28 @@ class SessionRunCoordinator:
     def unregister_active_run_control(self, run: AgentRun, control: RunControl) -> None:
         self._run_store.unregister_active_run_control(run, control)
 
+    def _control_owner(self, user_id: str, session_id: str) -> tuple[AgentRun, RunControl] | None:
+        run = self._run_store.get_active_run(session_id)
+        if run is None or run.status != "running" or run.trigger is None or run.trigger.requester != user_id:
+            return None
+        control = self._run_store.get_active_run_control(run)
+        if control is None or control.retract_signal.is_requested():
+            return None
+        return run, control
+
+    def current_session_controls(self, user_id: str, session_id: str) -> ActiveTurnControls | None:
+        owner = self._control_owner(user_id, session_id)
+        if owner is None:
+            return None
+        run, control = owner
+        claim = run.claim
+        if claim is None:
+            return None
+        signal = control.detach_signal
+        if signal is None:
+            return ActiveTurnControls(claim, "cancel_only")
+        return ActiveTurnControls(claim, "detaching" if signal.is_requested() else "detach_ready")
+
     def request_detach(
         self,
         session_id: str,
@@ -97,18 +120,13 @@ class SessionRunCoordinator:
         note: str = "",
     ) -> AgentRun | None:
         """Request that the active run detach to background at the next boundary."""
-        normalized_session_id = str(session_id or "").strip()
-        if not normalized_session_id:
+        owner = self._control_owner(user_id, session_id.strip())
+        if owner is None:
             return None
-        active_run = self._run_store.get_active_run(normalized_session_id)
-        if (
-            active_run is None or active_run.status != "running"
-            or active_run.trigger is None or active_run.trigger.requester != user_id
-            or (anchor_turn_id is not None and active_run.root_turn_id != anchor_turn_id)
-        ):
+        active_run, control = owner
+        if anchor_turn_id is not None and active_run.root_turn_id != anchor_turn_id:
             return None
-        control = self._run_store.get_active_run_control(active_run)
-        if control is None or control.detach_signal is None or control.retract_signal.is_requested():
+        if control.detach_signal is None:
             return None
         signal = control.detach_signal
         if not signal.is_requested():

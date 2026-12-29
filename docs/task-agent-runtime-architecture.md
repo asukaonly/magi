@@ -2166,6 +2166,13 @@ Stopping before dispatch leaves no effect. A dispatched action without a receipt
 remains uncertain under the ledger's replay policy. A known receipt survives
 cancellation as status-only evidence without the tool payload, model messages,
 or follow-up actions.
+Storage projects the durable run identity and outcome. The chat application
+adds action availability to a history page only for the same user, session,
+turn, running root and revision with a live control. Reading a page never
+starts an agent. A registered cancellation token enables Stop. Moving work
+to the background requires a bound detach signal. Withdrawal and handoff
+in progress expose no new actions. A run can appear before diagnostics are
+recorded, with no trace summary.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its

@@ -355,3 +355,93 @@ async def test_obsolete_finalizer_cannot_disarm_the_next_command(running, change
     sessions.register_active_run_control(new, control)
     await agent.finalize_result(context, result)
     assert sessions.get_active_run_control(new) is control
+
+
+async def test_history_does_not_offer_actions_based_on_database_status_alone(running, runtime_paths_with_schema):
+    from _shared.chat_stores import build_chat_reader
+
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
+    try:
+        page = await reader.aget_history_page("local_user", "session-1")
+        state = page["messages"][0]["run_state"]
+        assert state["state"] == "running" and state["run_id"]
+        assert (state["can_cancel"], state["can_detach"]) == (False, False)
+    finally:
+        reader.close()
+
+
+async def test_history_control_window_follows_the_live_owner(running, runtime_paths_with_schema):
+    from _shared.chat_stores import build_chat_reader
+    from magi.control.run_control import DetachSignal
+
+    agent, context = running
+    sessions = agent._session_run_coordinator
+    control = null_run_control()
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema, control_reader=agent.current_session_controls)
+    sessions.register_active_run_control(context.active_run, control)
+    try:
+        assert agent.current_session_controls("other", context.session_id) is None
+        assert agent.current_session_controls(context.user_id, "other") is None
+
+        def availability(page):
+            messages = page["messages"]
+            assert [(m["kind"], m["trace_summary"]) for m in messages] == [("user", None), ("status", None)]
+            assert messages[0]["run_state"] == messages[1]["run_state"]
+            state = messages[0]["run_state"]
+            return state["state"], state["can_cancel"], state["can_detach"]
+
+        first = await reader.aget_history_page("local_user", "session-1")
+        assert availability(first) == ("running", True, False)
+        control.detach_signal = DetachSignal()
+        page = reader.get_history_page("local_user", "session-1", known_revision=first["revision"])
+        assert availability(page) == ("running", True, True)
+        assert await agent.request_session_detach(
+            session_id=context.session_id, user_id=context.user_id, requested_by="user",
+            anchor_turn_id=context.active_run.root_turn_id,
+        )
+        assert availability(await reader.aget_history_page("local_user", "session-1")) == ("detaching", False, False)
+        sessions.unregister_active_run_control(context.active_run, control)
+        assert availability(await reader.aget_history_page("local_user", "session-1")) == ("running", False, False)
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("changed", ["user", "session", "turn", "run", "revision", "withdrawal"])
+async def test_history_refuses_a_different_live_claim(running, changed, runtime_paths_with_schema):
+    from _shared.chat_stores import build_chat_reader
+    from magi.control.run_control import DetachSignal
+
+    agent, context = running
+    sessions = agent._session_run_coordinator
+    control = null_run_control()
+    control.detach_signal = DetachSignal()
+    sessions.register_active_run_control(context.active_run, control)
+    if changed == "withdrawal":
+        control.retract_signal.request()
+
+    def read(user_id, session_id):
+        available = agent.current_session_controls(user_id, session_id)
+        if changed == "withdrawal":
+            return available
+        claim = available.claim
+        owner = claim.owner
+        if changed == "user":
+            claim = replace(claim, owner=replace(owner, user_id="another"))
+        elif changed == "session":
+            claim = replace(claim, owner=replace(owner, session_id="another"))
+        elif changed == "turn":
+            attempt = replace(owner.attempt, turn_id="another")
+            claim = replace(claim, owner=replace(owner, attempt=attempt))
+        elif changed == "run":
+            claim = replace(claim, run_id="other")
+        else:
+            claim = replace(claim, revision=claim.revision + 1)
+        return replace(available, claim=claim)
+
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema, control_reader=read)
+    try:
+        page = await reader.aget_history_page("local_user", "session-1")
+        states = [m["run_state"] for m in page["messages"]]
+        assert states and all(not s["can_cancel"] and not s["can_detach"] for s in states)
+    finally:
+        reader.close()

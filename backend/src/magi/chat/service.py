@@ -26,6 +26,7 @@ from ..utils.runtime import RuntimePaths
 from .asset_gc import ChatAssetGC
 from .cleanup_plan import ChatCleanupPlan
 from .contracts import ChatContextUsageSnapshot, ChatUserTurnDeliveryRecord
+from .execution_controls import ControlReader, project_controls
 from .ownership_ports import ChatAssetOwnership
 from .workspace_preferences import RecentWorkspaceRepository
 
@@ -50,9 +51,11 @@ class ChatService:
         runtime_paths: RuntimePaths,
         code_gc: CodeAgentArtifactGC | None = None,
         workspace_gc: WorkspaceSessionArtifactGC | None = None,
+        control_reader: ControlReader | None = None,
     ) -> None:
         self._runtime_paths = runtime_paths
         self.repository = repository
+        self._control_reader = control_reader
         self.trace_content = trace_content
         self._asset_gc = asset_gc
         self._code_agent_artifact_gc = code_gc or CodeAgentArtifactGC()
@@ -65,6 +68,7 @@ class ChatService:
     def _run_isolated(self, operation: Callable[[ChatService], Result]) -> Result:
         service = ChatService(
             repository=self.repository.fork(),
+            control_reader=self._control_reader,
             trace_content=self.trace_content,
             asset_gc=self._asset_gc,
             runtime_paths=self._runtime_paths,
@@ -215,9 +219,10 @@ class ChatService:
         known_revision: str | None = None,
         turn_id: str | None = None,
     ) -> dict[str, Any]:
-        return await self.repository.aget_history_page(
+        page = await self.repository.aget_history_page(
             user_id, session_id, limit, before, known_revision, turn_id
         )
+        return project_controls(page, user_id, session_id, self._control_reader)
 
     def get_history_page(
         self,
@@ -228,9 +233,10 @@ class ChatService:
         known_revision: str | None = None,
         turn_id: str | None = None,
     ) -> dict[str, Any]:
-        return self.repository.get_history_page(
+        page = self.repository.get_history_page(
             user_id, session_id, limit, before, known_revision, turn_id
         )
+        return project_controls(page, user_id, session_id, self._control_reader)
 
     async def alist_workspace_paths(self, user_id: str) -> list[str]:
         return await self.repository.alist_workspace_paths(user_id)

@@ -11,6 +11,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInpu
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import FactQueue
 from magi.agent.trace import now_wall_ms
+from magi.chat.execution_controls import ActiveTurnControls
 from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_READY,
 )
@@ -541,6 +542,9 @@ class ChatSessionControlMixin:
             "cancel_anchor_turn_id": cancellation_turn_id,
             "cancelled_child_ids": cancelled_child_ids,
         }
+
+    def current_session_controls(self, user_id: str, session_id: str) -> ActiveTurnControls | None:
+        return self._session_run_coordinator.current_session_controls(user_id, session_id)
 
     async def request_session_detach(
         self,
