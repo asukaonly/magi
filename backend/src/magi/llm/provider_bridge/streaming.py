@@ -19,12 +19,11 @@ from ...core.model_priority import LLMRequestPriority
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
 from .tool_streaming import ProviderBridgeToolStreamingMixin
 from .tool_protocol import UnexpectedToolCallError
-from .billing import capture_billing_context
+from .billing import begin_dispatch
 from .logging import RawProviderResponseLogger
 from .models import ProviderUsage
 from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
-from ...runtime_trace import enrich_event_context_with_turn_trace
 
 
 def _compact_trace_preview(value: Any, *, limit: int = 240) -> str:
@@ -71,13 +70,6 @@ class ProviderBridgeChatStreamingMixin:
     ) -> AsyncGenerator[LLMStreamEvent, None]:
         """Streaming variant of chat_response()."""
         host = cast(ProviderBridgeStreamingHostProtocol, self)
-        event_context = host._with_cache_observation(
-            event_context,
-            system_prompt=system_prompt,
-            tools=[],
-            messages=messages,
-        )
-        event_context = enrich_event_context_with_turn_trace(event_context)
         depth = thinking_depth if thinking_depth is not None else ThinkingDepth.MEDIUM
         state = _ChatStreamState(started_at=time.time())
 
@@ -89,6 +81,7 @@ class ProviderBridgeChatStreamingMixin:
             timeout_seconds = await host.dispatch_timeout(timeout_seconds)
             plugin = getattr(host.llm, "is_plugin_provider", False) is True
             if plugin:
+                begin_dispatch(event_context)
                 source = host.llm.stream_response(
                     system_prompt=system_prompt,
                     messages=messages,
@@ -173,7 +166,7 @@ class ProviderBridgeChatStreamingMixin:
             timeout_seconds=timeout_seconds,
             thinking_depth=thinking_depth,
         )
-        capture_billing_context(event_context, anthropic_kwargs)
+        begin_dispatch(event_context, anthropic_kwargs)
         stream = await host.llm._client.messages.create(**anthropic_kwargs)
         in_thinking = False
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
@@ -302,6 +295,7 @@ class ProviderBridgeChatStreamingMixin:
             chat_kwargs["model"] = host.llm.model_name
             stream = self._stream_openai_client_chat(host, chat_kwargs, state, event_context=event_context)
         else:
+            begin_dispatch(event_context, chat_kwargs)
             stream = self._stream_openai_adapter_chat(host, chat_kwargs, state)
         async with aclosing(stream):
             async for event_payload in stream:
@@ -347,7 +341,7 @@ class ProviderBridgeChatStreamingMixin:
         *,
         event_context: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
-        capture_billing_context(event_context, chat_kwargs)
+        begin_dispatch(event_context, chat_kwargs)
         stream = await create_completion(
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
         )

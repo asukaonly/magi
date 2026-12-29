@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Protocol, cast
 from ..streaming_events import LLMStreamEvent, emit_stream_event
 from .tool_protocol import anthropic_tool_options, require_tool_channel, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ToolStreamResult
-from .billing import capture_billing_context
+from .billing import begin_dispatch
 from .logging import RawProviderResponseLogger
 from .responses import google_tool_signature, is_blank_chat_part
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
@@ -93,6 +93,7 @@ class ProviderBridgeToolStreamingMixin:
         await require_model_capacity(event_context)
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
+            begin_dispatch(event_context)
             return await cast(_PluginResponseProviderProtocol, host.llm).stream_tool_response(
                 system_prompt=system_prompt,
                 messages=messages,
@@ -148,7 +149,7 @@ class ProviderBridgeToolStreamingMixin:
             thinking_depth=thinking_depth,
             timeout_seconds=timeout_seconds,
         )
-        capture_billing_context(event_context, anthropic_kwargs)
+        begin_dispatch(event_context, anthropic_kwargs)
         stream = await host.llm._client.messages.create(**anthropic_kwargs)
         state = _AnthropicToolStreamState()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
@@ -450,7 +451,7 @@ class ProviderBridgeToolStreamingMixin:
             timeout_seconds=timeout_seconds,
             event_context=event_context,
         )
-        capture_billing_context(event_context, kwargs)
+        begin_dispatch(event_context, kwargs)
         stream = await create_completion(
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
         )

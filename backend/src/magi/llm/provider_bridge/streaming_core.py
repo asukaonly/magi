@@ -108,16 +108,6 @@ class ProviderBridgeStreamingHostProtocol(Protocol):
         self, kwargs: dict[str, Any], event_context: dict[str, Any] | None
     ) -> dict[str, Any]: ...
 
-    def _with_cache_observation(
-        self,
-        event_context: dict[str, Any] | None,
-        *,
-        system_prompt: str,
-        tools: list[dict[str, Any]] | None,
-        messages: list[dict[str, Any]] | None = None,
-        cache_whole_system: bool = False,
-    ) -> dict[str, Any] | None: ...
-
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> ProviderUsage | None: ...
 
     def _extract_openai_stream_usage(self, usage_data: Any) -> ProviderUsage | None: ...

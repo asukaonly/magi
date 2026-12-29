@@ -2036,6 +2036,20 @@ A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The
 attempt is a host invocation, not proof of network delivery or billing.
+The provider bridge assigns a distinct dispatch ID after admission and
+recipient checks. The usage subscriber persists that ID once, with root
+kind, root key, branch, purpose, decision and attempt when present. A
+decision can have multiple dispatches. Retrieval and other auxiliary
+calls inherit the scope without using a main decision, and retain their
+own deadline and any unattended budget. Queue expiry has no dispatch.
+Interrupted dispatches may have unknown usage. The usage store reports
+observed decisions, dispatches, retries, auxiliary calls, known tokens and
+unmetered calls by task. Costs stay grouped by currency. This projection
+survives restart, is subject to usage retention and full clear, and cannot
+grant capacity. Private usage-only operations drop task linkage. The
+measurement ends at the adapter boundary. It cannot observe provider
+internal retries or guarantee durable metering across a mid-call crash.
+
 Each native completion normalizes provider token counts once. Streaming
 notifications, final-answer context accounting and run events use these counts,
 including cache input and nested reasoning tokens. Missing input or output is

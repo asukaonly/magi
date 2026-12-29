@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Protocol, cast
 
-from .billing import capture_billing_context
+from .billing import begin_dispatch
 from .logging import (
     RawProviderResponseLogger,
     build_provider_test_log_context as _build_provider_test_log_context,
@@ -186,6 +186,7 @@ class ProviderBridgeRequestMixin:
             await before_dispatch()
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
+            begin_dispatch(event_context)
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
                 messages=messages,
@@ -225,7 +226,7 @@ class ProviderBridgeRequestMixin:
             request_type="anthropic_messages",
             request=anthropic_kwargs,
         )
-        capture_billing_context(request.event_context, anthropic_kwargs)
+        begin_dispatch(request.event_context, anthropic_kwargs)
         response = await host.llm._client.messages.create(**anthropic_kwargs)
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         parsed_response = host._parse_anthropic_response(response, allow_calls=False)
@@ -255,7 +256,7 @@ class ProviderBridgeRequestMixin:
             request_type="openai_chat_completions",
             request=chat_kwargs,
         )
-        capture_billing_context(request.event_context, chat_kwargs)
+        begin_dispatch(request.event_context, chat_kwargs)
         response = await create_completion(
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
         )
@@ -293,6 +294,7 @@ class ProviderBridgeRequestMixin:
             request_type="adapter_chat",
             request=chat_kwargs,
         )
+        begin_dispatch(request.event_context, chat_kwargs)
         content = await host.llm.chat(**chat_kwargs)
         provider_response = ProviderResponse(content=content)
         _log_provider_test_response(host, request.event_context, provider_response)
@@ -366,6 +368,7 @@ class ProviderBridgeRequestMixin:
         await require_model_capacity(event_context)
         timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
+            begin_dispatch(event_context)
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
                 messages=messages,
@@ -390,7 +393,7 @@ class ProviderBridgeRequestMixin:
             anthropic_kwargs = host._apply_provider_options(
                 anthropic_kwargs, thinking_depth
             )
-            capture_billing_context(event_context, anthropic_kwargs)
+            begin_dispatch(event_context, anthropic_kwargs)
             response = await host.llm._client.messages.create(**anthropic_kwargs)
             RawProviderResponseLogger(host.llm, event_context).log_response(response)
             return host._parse_anthropic_response(response, allow_calls=True)
@@ -414,7 +417,7 @@ class ProviderBridgeRequestMixin:
         kwargs = host._apply_provider_options(kwargs, thinking_depth)
         kwargs = host._apply_cache_routing(kwargs, event_context)
 
-        capture_billing_context(event_context, kwargs)
+        begin_dispatch(event_context, kwargs)
         response = await create_completion(
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
         )

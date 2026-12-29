@@ -325,6 +325,6 @@ async def _background_task_budget_scope(
         if root is None and store is not None:
             root = TaskBudgetRoot("background", task.task_id)
     async with task_execution_budget_scope(
-        root=root, store=store, max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
+        root=root, branch_id=task.task_id, store=store, max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
     ):
         yield

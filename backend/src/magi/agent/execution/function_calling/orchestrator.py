@@ -372,7 +372,7 @@ class FunctionCallingOrchestrator:
         ))
         try:
             root_limit = DEFAULT_TASK_MAX_LLM_CALLS if request.is_root_chat else UNATTENDED_TASK_MAX_LLM_CALLS
-            async with task_execution_budget_scope(max_llm_calls=root_limit):
+            async with task_execution_budget_scope(max_llm_calls=root_limit, branch_id=request.run_id):
                 effective = request.control or null_run_control()
                 if not request.is_root_chat and effective.detach_signal is not None:
                     effective = replace(effective, detach_signal=None)

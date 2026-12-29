@@ -158,6 +158,9 @@ class LLMUsageSubscriber:
         )
         return {
             "request_id": str(attrs.get("request_id") or payload.span_id),
+            **{key: attrs[key] for key in (
+                "root_kind", "root_id", "branch_id", "dispatch_id", "decision_id", "attempt",
+            ) if key in attrs},
             "provider": provider,
             "model": model,
             "request_kind": str(attrs.get("request_kind") or "unknown"),

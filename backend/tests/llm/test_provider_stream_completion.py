@@ -444,7 +444,10 @@ async def test_closing_answer_after_one_delta_closes_nested_provider_stream(prov
             assert closed.is_set()
 
         await asyncio.wait_for(consume_one(), 5)
-        bridge._operations._emit_usage_event.assert_not_awaited()
+        bridge._operations._emit_usage_event.assert_awaited_once()
+        usage = bridge._operations._emit_usage_event.await_args.kwargs
+        assert usage["event_context"]["dispatch_id"]
+        assert not usage["success"] and usage["usage"] is None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("content,expected,hidden", [

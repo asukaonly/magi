@@ -5,16 +5,18 @@ This module centralizes API differences between OpenAI-compatible models
 (OpenAI/GLM) and Anthropic, so business layers can use one unified interface.
 """
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
+from magi.runtime_trace import enrich_event_context_with_turn_trace
 from magi.core.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
-from ..background_budget import BackgroundBudgetExceededError, attribute_model_work
+from ..background_budget import attribute_model_work
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
-from ..request_budget import ModelWaitExpired, current_model_budget
+from ..request_budget import current_model_budget
 from ..concurrency_limiter import (
     ForegroundReservation,
     LLMConcurrencyLimiter,
@@ -163,7 +165,9 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
         started_at = time.time()
-        event_context = attribute_model_work(event_context)
+        event_context = enrich_event_context_with_turn_trace(self._plain_chat_event_context(
+            event_context, system_prompt=system_prompt, messages=messages, cache_system=False,
+        ))
         stream = self._operations.chat_response_stream(
             system_prompt=system_prompt,
             messages=messages,
@@ -177,8 +181,10 @@ class LLMProviderBridge:
         )
         try:
             async for event in stream:
+                if event.kind == "done":
+                    event_context.pop("dispatch_id", None)
                 yield event
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat_stream", streaming=True
             )
@@ -270,10 +276,7 @@ class LLMProviderBridge:
                 provider_response, started_at, depth, event_context, messages, allow_calls=False
             )
             return provider_response
-        except ModelWaitExpired:
-            # Queue expiry is counted in the request trace, not as a provider call.
-            raise
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat"
             )
@@ -328,7 +331,7 @@ class LLMProviderBridge:
                 provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return provider_response
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat_with_tools"
             )
@@ -452,7 +455,7 @@ class LLMProviderBridge:
 
     async def _record_chat_failure(
         self,
-        exc: Exception,
+        exc: BaseException,
         started_at: float,
         event_context: Optional[Dict[str, Any]],
         messages: List[Dict[str, Any]],
@@ -462,7 +465,7 @@ class LLMProviderBridge:
     ) -> None:
         if streaming and isinstance(exc, UnexpectedToolCallError):
             await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="unexpected_tool_call"))
-        if isinstance(exc, (ModelDispatchRejected, BackgroundBudgetExceededError)):
+        if not (event_context or {}).get("dispatch_id"):
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
         latency_ms = int((time.time() - started_at) * 1000)
@@ -472,6 +475,12 @@ class LLMProviderBridge:
                 exc.usage = self._operations._extract_openai_stream_usage(exc.usage)
                 exc.usage_format = "normalized"
             usage = exc.usage
+        if not isinstance(exc, Exception):
+            await self._operations._emit_usage_event(
+                success=False, latency_ms=latency_ms, usage=None,
+                event_context=event_context, error="Model request interrupted",
+            )
+            return
         log_provider_call_failure(
             self.llm,
             exc,
@@ -583,7 +592,7 @@ class LLMProviderBridge:
                 result.provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return result
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat_with_tools_stream", streaming=True
             )

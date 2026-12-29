@@ -572,7 +572,7 @@ class ProviderBridgeResponseMixin:
             "request_kind": str(context.get("request_kind") or "chat"),
             **{
                 key: context[key] for key in (
-                    "root_id", "branch_id", "decision_id", "step_index", "instruction_version",
+                    "root_kind", "root_id", "branch_id", "dispatch_id", "decision_id", "step_index", "instruction_version",
                     "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved",
                 ) if key in context
             },

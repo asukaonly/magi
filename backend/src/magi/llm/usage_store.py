@@ -261,29 +261,14 @@ class LLMUsageStore:
                 await db.execute(
                     """
                     INSERT INTO llm_usage (
-                        request_id,
-                        provider,
-                        model,
-                        request_kind,
-                        prompt_tokens,
-                        completion_tokens,
-                        total_tokens,
-                        cache_read_tokens,
-                        cache_write_tokens,
-                        cache_write_1h_tokens,
-                        usage_available,
-                        latency_ms,
-                        ttft_ms,
-                        cost_usd,
-                        cost_currency,
-                        success,
-                        error,
-                        correlation_id,
-                        session_id,
-                        turn_id,
-                        agent_id,
-                        created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        request_id, provider, model, request_kind,
+                        prompt_tokens, completion_tokens, total_tokens,
+                        cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
+                        usage_available, latency_ms, ttft_ms, cost_usd, cost_currency,
+                        success, error, correlation_id, session_id, turn_id, agent_id, created_at,
+                        root_kind, root_id, branch_id, dispatch_id, decision_id, attempt
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(dispatch_id) WHERE dispatch_id IS NOT NULL DO NOTHING
                     """,
                     (
                         str(payload.get("request_id") or ""),
@@ -310,6 +295,8 @@ class LLMUsageStore:
                         payload.get("turn_id"),
                         payload.get("agent_id"),
                         float(payload.get("created_at") or time.time()),
+                        payload.get("root_kind"), payload.get("root_id"), payload.get("branch_id"),
+                        payload.get("dispatch_id"), payload.get("decision_id"), payload.get("attempt"),
                     ),
                 )
                 await db.commit()
@@ -319,6 +306,40 @@ class LLMUsageStore:
             get_background_llm_budget_guard().invalidate()
         except Exception:
             pass
+
+    async def get_task_usage(self, *, root_kind: str, root_id: str) -> dict[str, Any]:
+        """Report observed provider activity separately from the root reservation ledger."""
+        async with self.user_content_operation():
+            async with sqlite_connection_async(str(self._db_path), profile="readonly") as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    """
+                    WITH ledger AS (
+                        SELECT * FROM llm_usage WHERE root_kind = ? AND root_id = ? AND dispatch_id IS NOT NULL
+                    )
+                    SELECT branch_id, request_kind, provider, model, cost_currency,
+                           (SELECT count(DISTINCT decision_id) FROM ledger) AS root_decisions,
+                           count(*) AS dispatches, count(DISTINCT decision_id) AS decisions,
+                           count(*) FILTER (WHERE attempt > 1) AS retries,
+                           count(*) FILTER (WHERE decision_id IS NULL) AS auxiliary,
+                           count(*) FILTER (WHERE usage_available = 0) AS unmetered,
+                           sum(CASE WHEN usage_available THEN total_tokens ELSE 0 END) AS known_tokens,
+                           sum(cost_usd) FILTER (WHERE usage_available AND cost_currency IS NOT NULL) AS known_cost
+                    FROM ledger
+                    GROUP BY branch_id, request_kind, provider, model, cost_currency
+                    ORDER BY branch_id, request_kind, provider, model, cost_currency
+                    """, (root_kind, root_id),
+                ) as cursor:
+                    groups = [dict(row) for row in await cursor.fetchall()]
+        observed_decisions = 0
+        for group in groups:
+            observed_decisions = group.pop("root_decisions")
+        return {
+            "groups": groups,
+            "observed_decisions": observed_decisions,
+            **{key: sum(row[key] for row in groups)
+               for key in ("dispatches", "retries", "auxiliary", "unmetered", "known_tokens")},
+        }
 
     async def get_tokens_since(
         self,

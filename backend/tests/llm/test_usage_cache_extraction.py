@@ -189,7 +189,7 @@ def test_mixed_5m_and_1h_writes_split_correctly() -> None:
 
 
 def test_sdk_extra_dict_fields_and_request_ttl_reach_billing_event():
-    from magi.llm.provider_bridge.billing import capture_billing_context
+    from magi.llm.provider_bridge.billing import begin_dispatch
 
     raw = NS(prompt_tokens=1000, completion_tokens=0, total_tokens=1000,
              prompt_tokens_details={'cached_tokens': 200, 'cache_write_tokens': 500})
@@ -197,7 +197,7 @@ def test_sdk_extra_dict_fields_and_request_ttl_reach_billing_event():
     mixin.llm = NS(model_name='kimi-k3.1-pro', base_url='https://api.moonshot.cn/v1')
     mixin._provider_name = lambda: 'kimi'
     context = {}
-    capture_billing_context(context, {'extra_body': {'prompt_cache_options': {'ttl': '1h'}}})
+    begin_dispatch(context, {'extra_body': {'prompt_cache_options': {'ttl': '1h'}}})
     attrs = mixin._usage_event_attributes(context=context, usage=M._extract_openai_usage(NS(usage=raw)))
     assert attrs['cache_write_1h_tokens'] == 500
     assert attrs['cache_read_tokens'] == 200

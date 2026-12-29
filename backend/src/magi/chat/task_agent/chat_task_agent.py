@@ -695,7 +695,10 @@ class ChatTaskAgent(
         language = context.conversation_language = ConversationLanguage.configured()
         locale = language.catalog_locale(getattr(context, "latest_user_message", ""))
         root_turn_id = await self._resolve_context_root_turn_id(context)
-        async with self._task_budget_scope(root_turn_id), run_memory_scope(context, getattr(self, "_coordinator", None)):
+        async with (
+            self._task_budget_scope(root_turn_id, getattr(context, "session_run_id", None)),
+            run_memory_scope(context, getattr(self, "_coordinator", None)),
+        ):
             with language_context(locale):
                 yield
 
@@ -720,14 +723,11 @@ class ChatTaskAgent(
         return ""
 
     @asynccontextmanager
-    async def _task_budget_scope(
-        self,
-        root_turn_id: str,
-    ) -> AsyncIterator[None]:
+    async def _task_budget_scope(self, root_turn_id: str, branch_id: str | None) -> AsyncIterator[None]:
         store = self._durable_task_budget_store()
         if root_turn_id and store is not None:
             async with task_execution_budget_scope(
-                root=TaskBudgetRoot("chat", root_turn_id),
+                root=TaskBudgetRoot("chat", root_turn_id), branch_id=branch_id,
                 store=store,
             ):
                 yield
@@ -737,7 +737,7 @@ class ChatTaskAgent(
             # partially wired store must deny model/worker reservations instead
             # of silently resetting a fresh per-admission allowance.
             raise RuntimeError("Durable chat task budget root identity is unavailable")
-        async with task_execution_budget_scope():
+        async with task_execution_budget_scope(branch_id=branch_id):
             yield
 
     def _durable_task_budget_store(self) -> TaskExecutionBudgetStore | None:

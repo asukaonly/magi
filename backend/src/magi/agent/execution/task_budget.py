@@ -12,6 +12,8 @@ from uuid import uuid4
 from magi.core.deadline import current_deadline
 from magi.core.model_priority import effective_model_priority
 
+from magi.llm.work_attribution import ModelWork, model_work_scope
+
 from ..budget_root import TaskBudgetRoot
 
 
@@ -249,6 +251,7 @@ async def task_execution_budget_scope(
     max_llm_calls: int = DEFAULT_TASK_MAX_LLM_CALLS,
     max_worker_launches: int = DEFAULT_TASK_MAX_WORKER_LAUNCHES,
     root: TaskBudgetRoot | None = None,
+    branch_id: str | None = None,
     store: TaskExecutionBudgetStore | None = None,
 ) -> AsyncIterator[TaskExecutionBudget]:
     """Create or rehydrate a root budget and add an isolated reservation frame."""
@@ -273,7 +276,13 @@ async def task_execution_budget_scope(
     )
     frames_token = _TASK_LLM_RESERVATION_FRAMES.set((*inherited_frames, frame))
     try:
-        yield budget
+        owner = ModelWork(
+            root_kind=budget.root.kind if budget.root else "local",
+            root_id=budget.root.key if budget.root else budget.trace_id,
+            branch_id=branch_id or uuid4().hex,
+        )
+        with model_work_scope(owner):
+            yield budget
     finally:
         try:
             await _release_prepaid_frame(frame.frame_id, budget=budget)
@@ -289,7 +298,8 @@ def fresh_task_execution_budget_context() -> Iterator[None]:
     budget_token = _CURRENT_TASK_BUDGET.set(None)
     frames_token = _TASK_LLM_RESERVATION_FRAMES.set(())
     try:
-        yield
+        with model_work_scope(None):
+            yield
     finally:
         _TASK_LLM_RESERVATION_FRAMES.reset(frames_token)
         _CURRENT_TASK_BUDGET.reset(budget_token)

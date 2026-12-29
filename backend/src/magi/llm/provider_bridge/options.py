@@ -461,6 +461,7 @@ class ProviderBridgeOptionsMixin:
         llm_usage = getattr(lifecycle, "llm_usage", None)
         settings = getattr(llm_usage, "cache_observability", None)
         context: Dict[str, Any] = dict(event_context or {})
+        context.pop("dispatch_id", None)
         provider_id = getattr(self.llm, "provider_instance_id", None) or self._provider_name()
         provider_settings = config.llm.providers.get(provider_id)
         if provider_settings is not None:

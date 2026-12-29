@@ -3,9 +3,13 @@
 import time
 from typing import Any
 
+from ..work_attribution import mark_dispatch
 
-def capture_billing_context(context: dict[str, Any] | None, kwargs: dict[str, Any]) -> None:
-    if context is None:
+
+def begin_dispatch(context: dict[str, Any] | None, kwargs: dict[str, Any] | None = None) -> None:
+    """Stamp the adapter handoff after request construction and before any I/O."""
+    mark_dispatch(context)
+    if context is None or kwargs is None:
         return
     body = {**kwargs, **(kwargs.get("extra_body") or {})}
     messages = body.get("messages") or []
