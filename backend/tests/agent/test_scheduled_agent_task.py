@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.agent.background.contracts import BackgroundTaskTriggerSource
 from magi.agent.scheduled_agent_task import (
     UserAgentTaskScheduleContributor,
     build_background_spec_from_schedule,
@@ -74,10 +73,6 @@ def test_build_background_spec_from_schedule() -> None:
     assert spec.workspace_path == "D:/code/magi"
     assert spec.timeout_seconds == 900
     assert spec.max_iterations == 12
-    assert spec.trigger_source is BackgroundTaskTriggerSource.SCHEDULE
-    # ADR-0004 P3: scheduler also speaks RunTrigger (additive, alongside the
-    # legacy trigger_source enum).
-    assert spec.trigger is not None
     assert spec.trigger.trigger_type == "scheduled"
     assert spec.trigger.requester == "user-1"
     assert spec.trigger.correlation == ["agent-task:test"]

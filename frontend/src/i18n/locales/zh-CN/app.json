@@ -305,6 +305,7 @@
       "backend_restart": "服务在保存任务结果前重启了。",
       "uncertain": "操作结果尚未确认。请先在目标位置核对，避免重复执行。",
       "failed": "任务未能完成。",
+      "origin_review": "无法确认任务来源。请先核对已执行的操作，再决定是否重新发起。",
       "authorization_expired": "授权已失效。如需继续，请在原会话重新发起任务。",
       "background_disabled": "后台任务已关闭。",
       "cancelled": "任务已停止。"

@@ -7,6 +7,7 @@ from pathlib import Path
 from alembic import command
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTaskSpec
 from magi.db.runner import MIGRATION_TARGETS, _build_config
 
@@ -17,6 +18,7 @@ def _target():
 
 def _create_legacy_terminal_row(connection: sqlite3.Connection) -> None:
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "user-1", "background"),
         user_id="user-1",
         session_id="session-1",
         origin_turn_id="turn-1",

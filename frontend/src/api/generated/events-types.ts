@@ -34,7 +34,11 @@ export interface components {
             timeout_seconds: number | null;
             /** Title */
             title: string;
-            trigger_source: components["schemas"]["BackgroundTaskTriggerSource"];
+            /**
+             * Trigger Type
+             * @enum {string}
+             */
+            trigger_type: "user_message" | "user_steer" | "user_retract" | "user_command" | "external_inbound" | "scheduled" | "batch" | "source_event" | "agent_self" | "child_run" | "child_run_completed" | "background_resume" | "unverified";
             /** User Id */
             user_id: string;
         };
@@ -73,12 +77,6 @@ export interface components {
          * @enum {string}
          */
         BackgroundTaskStatus: "pending" | "running" | "cancelling" | "cancelled" | "succeeded" | "partial" | "failed" | "suspended_waiting_user";
-        /**
-         * BackgroundTaskTriggerSource
-         * @description How a task was launched. Used for auditing and dispatcher metrics.
-         * @enum {string}
-         */
-        BackgroundTaskTriggerSource: "planner" | "classifier" | "user" | "manual" | "rule" | "schedule";
         /** BackgroundTaskView */
         BackgroundTaskView: {
             /** Attempt Index */
@@ -86,11 +84,11 @@ export interface components {
             /** Can Retry */
             can_retry: boolean;
             /** Cancel Reason */
-            cancel_reason: ("authorization_expired" | "background_disabled" | "cancelled") | null;
+            cancel_reason: ("origin_review" | "authorization_expired" | "background_disabled" | "cancelled") | null;
             /** Created At */
             created_at: number;
             /** Error */
-            error: ("timeout" | "backend_restart" | "uncertain" | "failed" | "daily_limit" | "usage_unknown") | null;
+            error: ("origin_review" | "timeout" | "backend_restart" | "uncertain" | "failed" | "daily_limit" | "usage_unknown") | null;
             execution: components["schemas"]["BackgroundExecutionCounts"] | null;
             /** Finished At */
             finished_at: number | null;

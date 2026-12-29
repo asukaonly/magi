@@ -4,6 +4,7 @@ import sqlite3
 
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -20,6 +21,7 @@ from magi.control.cancel import EventCancelToken
 
 def _spec() -> BackgroundTaskSpec:
     return BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "user-1", "background"),
         user_id="user-1",
         session_id="session-1",
         origin_turn_id="turn-1",
@@ -224,19 +226,24 @@ async def test_cancellation_preserves_effect_receipts_but_never_late_content(run
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("source", "expected"), [
-    ("user", "medium"), ("manual", "medium"), ("schedule", "low"), ("rule", "low"),
+    ("user_message", "medium"), ("user_command", "medium"), ("scheduled", "low"), ("agent_self", "low"),
 ])
 async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_schema, source, expected):
     from dataclasses import replace
 
-    from magi.agent.background.contracts import BackgroundTaskTriggerSource
     from magi.agent.execution.task_budget import task_budget_snapshot, task_execution_budget_scope
     from magi.core.deadline import current_deadline
     from magi.core.model_priority import effective_model_priority
     from magi.llm.background_budget import attribute_model_work
 
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    spec = replace(_spec(), trigger_source=BackgroundTaskTriggerSource(source))
+    spec = replace(
+        _spec(), trigger=RunTrigger(
+            source, None, "user-1", "foreground" if expected == "medium" else "background",
+        ),
+        execution_preset={"scheduled": "scheduled", "user_command": "skill"}.get(source, "background"),
+        allow_memory_lookup=source != "scheduled",
+    )
     task = BackgroundTask.new(spec)
     await store.create_task(task)
     seen = {}
@@ -251,7 +258,7 @@ async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_sch
     result = await executor.execute(task, EventCancelToken())
     assert result.status is BackgroundTaskStatus.SUCCEEDED
     assert seen["model_priority"] == expected
-    prefix = {"schedule": "background:scheduled:", "rule": "background:unattended:"}.get(source, "")
+    prefix = {"scheduled": "background:scheduled:", "agent_self": "background:unattended:"}.get(source, "")
     assert seen["attribution"]["request_kind"] == prefix + "function_calling:chat_tools"
     assert attribute_model_work(None) is None
     assert seen["deadline_source"] == "background_attempt"

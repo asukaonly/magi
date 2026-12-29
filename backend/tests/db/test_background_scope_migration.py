@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from alembic import command
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.budget_root import TaskBudgetRoot
 
 from magi.agent.background import (
@@ -70,9 +71,7 @@ async def test_restart_fences_v5_scope_and_preserves_history_and_budgets(tmp_pat
             assert original.spec.agent_run_checkpoint is None
             assert original.spec.budget_root is None
             assert len(await store.list_events("pending")) == 1
-            assert {c.task.task_id for c in await store.list_pending_completions()} == {
-                "pending", "running", "cancelling",
-            }
+            assert not await store.list_pending_completions()
         finally:
             await manager.stop()
     run.assert_not_called()
@@ -95,12 +94,12 @@ async def test_restart_fences_v5_scope_and_preserves_history_and_budgets(tmp_pat
 
 @pytest.mark.parametrize("value", [0, -1, True, "4", 1.5])
 def test_iteration_limit_never_silently_changes_on_restore(value):
-    spec = BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
+    spec = BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "u", "background"), user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
     with pytest.raises(ValueError, match="iteration"):
         BackgroundTaskSpec.from_dict({**spec.to_dict(), "max_iterations": value})
 
 def test_unset_iteration_limit_round_trips_without_adding_a_step_cap():
-    spec = BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
+    spec = BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "u", "background"), user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
     assert spec.max_iterations is None
     assert BackgroundTaskSpec.from_dict(spec.to_dict()).max_iterations is None
 
@@ -113,9 +112,12 @@ async def test_fence_only_unbound_handoffs_and_their_frozen_replies(tmp_path):
     command.upgrade(config, "v6")
     checkpoint = {"run_id": "r", "messages": ["private"]}
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "u", "background"),
         user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g", run_id="r",
         budget_root=TaskBudgetRoot("chat", "t"), agent_run_checkpoint=checkpoint, max_iterations=27,
     ).to_dict()
+    spec.pop("model_audience")
+    spec["trigger_source"] = "rule"
     with sqlite3.connect(path) as db:
         for key, root in (("missing", None), ("other", "other"), ("bound", "t")):
             stored = {**spec, "task_budget_root_turn_id": root}
@@ -129,7 +131,7 @@ async def test_fence_only_unbound_handoffs_and_their_frozen_replies(tmp_path):
                 INSERT INTO background_task_completion_intents(
                     task_id, attempt_index, task_json, state, created_at, composed_body
                 ) VALUES (?,0,?, 'processing',1,'reply')
-            """, (key, json.dumps({"spec": stored})))
+            """, (key, json.dumps({"task_id": key, "attempt_index": 0, "status": "succeeded", "result_payload": {}, "created_at": 1, "updated_at": 2, "spec": stored})))
 
     command.upgrade(config, "head")
     store = BackgroundTaskStore(db_path=str(path))

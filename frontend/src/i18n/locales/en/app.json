@@ -305,6 +305,7 @@
       "backend_restart": "The service restarted before the result was saved.",
       "uncertain": "The result is uncertain. Check the destination before repeating the action.",
       "failed": "The task could not be completed.",
+      "origin_review": "The task origin could not be verified. Check any existing effects before starting a new request.",
       "authorization_expired": "Authorization expired. Start a new request in the original conversation.",
       "background_disabled": "Background tasks are disabled.",
       "cancelled": "The task was stopped."

@@ -286,7 +286,7 @@ describe('chat retry lifecycle', () => {
         title: 'Private task',
         goal: 'Private goal',
         selected_tools: [],
-        trigger_source: 'user',
+        trigger_type: 'user_message',
         priority: 0,
         max_iterations: 1,
         timeout_seconds: null,

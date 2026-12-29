@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from magi_plugin_sdk.run_trigger import RunTriggerType
 
 from ..execution.evidence import EffectCounts
 from ..execution.task_budget import TaskCallUsage
-from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus, BackgroundTaskTriggerSource
+from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus
 
-TaskProblem = Literal["timeout", "backend_restart", "uncertain", "failed", "daily_limit", "usage_unknown"]
+TaskProblem = Literal["origin_review", "timeout", "backend_restart", "uncertain", "failed", "daily_limit", "usage_unknown"]
 TaskStop = Literal["call_limit", "step_limit", "safety_limit", "no_progress"]
 _LIMIT_REASONS: dict[str, TaskStop] = {
     "task_budget_finalization": "call_limit",
@@ -20,7 +21,7 @@ _LIMIT_REASONS: dict[str, TaskStop] = {
     "loop_safety_limit": "safety_limit",
     "no_tool_progress": "no_progress",
 }
-TaskCancellation = Literal["authorization_expired", "background_disabled", "cancelled"]
+TaskCancellation = Literal["origin_review", "authorization_expired", "background_disabled", "cancelled"]
 
 
 def display_goal(task: BackgroundTask) -> str:
@@ -34,6 +35,8 @@ def display_goal(task: BackgroundTask) -> str:
 def task_problem(task: BackgroundTask) -> TaskProblem | None:
     if task.status != BackgroundTaskStatus.FAILED:
         return None
+    if not task.spec.origin_matches:
+        return "origin_review"
     if task.needs_reconciliation:
         return "uncertain"
     if task.error == "daily_background_token_budget_exceeded":
@@ -50,6 +53,8 @@ def task_problem(task: BackgroundTask) -> TaskProblem | None:
 def task_cancellation(task: BackgroundTask) -> TaskCancellation | None:
     if task.status not in {BackgroundTaskStatus.CANCELLED, BackgroundTaskStatus.CANCELLING}:
         return None
+    if not task.spec.origin_matches:
+        return "origin_review"
     if task.cancel_reason == "authorization_expired":
         return "authorization_expired"
     if task.cancel_reason == "background_disabled":
@@ -66,7 +71,7 @@ class BackgroundTaskDetails(BaseModel):
     title: str
     goal: str
     selected_tools: list[str]
-    trigger_source: BackgroundTaskTriggerSource
+    trigger_type: RunTriggerType
     priority: int
     max_iterations: int | None
     timeout_seconds: int | None
@@ -128,7 +133,7 @@ class BackgroundTaskView(BaseModel):
             spec=BackgroundTaskDetails(
                 user_id=spec.user_id, session_id=spec.session_id, origin_turn_id=spec.origin_turn_id,
                 title=spec.title, goal=display_goal(task), selected_tools=spec.selected_tools,
-                trigger_source=spec.trigger_source, priority=int(spec.model_priority), max_iterations=spec.max_iterations,
+                trigger_type=spec.trigger.trigger_type, priority=int(spec.model_priority), max_iterations=spec.max_iterations,
                 timeout_seconds=spec.timeout_seconds,
             ),
             status=task.status, attempt_index=task.attempt_index, can_retry=can_retry,

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 import pytest
 
 from magi.agent.background import (
     BackgroundTask,
     BackgroundTaskSpec,
     BackgroundTaskStatus,
-    BackgroundTaskTriggerSource,
     broadcast_background_task_state_changed,
 )
 from magi.agent.background import notifications as notifications_module
@@ -31,7 +31,7 @@ def _make_task(status: BackgroundTaskStatus) -> BackgroundTask:
         title="Demo",
         goal="g",
         selected_tools=[],
-        trigger_source=BackgroundTaskTriggerSource.RULE,
+        trigger=RunTrigger("agent_self", None, "u1", "background"),
     )
     task = BackgroundTask.new(spec)
     task.status = status

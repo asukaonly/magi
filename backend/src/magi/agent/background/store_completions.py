@@ -729,6 +729,8 @@ class BackgroundTaskCompletionStoreMixin:
         db: aiosqlite.Connection,
         task: BackgroundTask,
     ) -> None:
+        if not task.spec.origin_matches:
+            return
         await db.execute(
             """
             INSERT OR IGNORE INTO background_task_completion_intents (

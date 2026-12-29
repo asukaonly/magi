@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from functools import partial
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
@@ -23,7 +24,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
     broadcast_background_task_state_changed,
 )
 from magi.agent.background import notifications as notifications_module
@@ -50,7 +50,7 @@ def _make_spec() -> BackgroundTaskSpec:
         title="Draft proposal",
         goal="Draft the proposal and share a summary.",
         selected_tools=["web_search"],
-        trigger_source=BackgroundTaskTriggerSource.PLANNER,
+        trigger=RunTrigger("agent_self", None, "alice", "background"),
     )
 
 

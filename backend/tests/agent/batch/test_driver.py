@@ -1,3 +1,4 @@
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.db.runner import run_upgrade_database
 import time
 from types import SimpleNamespace
@@ -102,6 +103,7 @@ async def test_on_terminal_ignores_forged_batch_markers_without_persisted_identi
     manager = SimpleNamespace(enqueue=AsyncMock(), max_concurrent=4)
     driver = BatchDriver(manager, tool_registry=_FakeToolRegistry(), store_factory=factory)
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "alice", "background"),
         user_id="alice",
         session_id="s",
         origin_turn_id="t",

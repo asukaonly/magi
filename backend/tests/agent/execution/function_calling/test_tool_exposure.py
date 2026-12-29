@@ -1,5 +1,6 @@
 """Exercise contextual admission with real tool schemas and scoped runtime stores."""
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 import json
 from types import SimpleNamespace
 
@@ -90,6 +91,7 @@ def _state(host, request, selected=None):
 async def _task(store, *, user="alice", session="session-a", status=BackgroundTaskStatus.RUNNING):
     task = BackgroundTask.new(
         BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, user, "background"),
             user_id=user,
             session_id=session,
             origin_turn_id="turn-a",

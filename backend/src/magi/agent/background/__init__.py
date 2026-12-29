@@ -13,7 +13,6 @@ from .contracts import (
     BackgroundTaskEvent,
     BackgroundTaskSpec,
     BackgroundTaskStatus,
-    BackgroundTaskTriggerSource,
 )
 from .executor import (
     BackgroundTaskExecutor,
@@ -62,7 +61,6 @@ __all__ = [
     "BackgroundTaskSpec",
     "BackgroundTaskStatus",
     "BackgroundTaskStore",
-    "BackgroundTaskTriggerSource",
     "TERMINAL_BACKGROUND_TASK_STATUSES",
     "build_background_run_fn",
     "build_spec_from_request",

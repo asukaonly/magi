@@ -124,8 +124,24 @@
             "title": "Title",
             "type": "string"
           },
-          "trigger_source": {
-            "$ref": "#/components/schemas/BackgroundTaskTriggerSource"
+          "trigger_type": {
+            "enum": [
+              "user_message",
+              "user_steer",
+              "user_retract",
+              "user_command",
+              "external_inbound",
+              "scheduled",
+              "batch",
+              "source_event",
+              "agent_self",
+              "child_run",
+              "child_run_completed",
+              "background_resume",
+              "unverified"
+            ],
+            "title": "Trigger Type",
+            "type": "string"
           },
           "user_id": {
             "title": "User Id",
@@ -139,7 +155,7 @@
           "title",
           "goal",
           "selected_tools",
-          "trigger_source",
+          "trigger_type",
           "priority",
           "max_iterations",
           "timeout_seconds"
@@ -223,19 +239,6 @@
         "title": "BackgroundTaskStatus",
         "type": "string"
       },
-      "BackgroundTaskTriggerSource": {
-        "description": "How a task was launched. Used for auditing and dispatcher metrics.",
-        "enum": [
-          "planner",
-          "classifier",
-          "user",
-          "manual",
-          "rule",
-          "schedule"
-        ],
-        "title": "BackgroundTaskTriggerSource",
-        "type": "string"
-      },
       "BackgroundTaskView": {
         "additionalProperties": false,
         "properties": {
@@ -251,6 +254,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "origin_review",
                   "authorization_expired",
                   "background_disabled",
                   "cancelled"
@@ -271,6 +275,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "origin_review",
                   "timeout",
                   "backend_restart",
                   "uncertain",

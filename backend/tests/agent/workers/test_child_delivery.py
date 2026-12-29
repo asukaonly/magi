@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
@@ -148,6 +149,7 @@ async def test_cancel_and_read_require_original_owner_and_lineage(children):
     tool, manager, loop = children
     key = await launch(tool, "success")
     other = await manager.enqueue(BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "test", "background"),
         user_id="test", session_id="demo", origin_turn_id="root", parent_run_id="parent",
         goal="PRIVATE", title="PRIVATE",
     ))

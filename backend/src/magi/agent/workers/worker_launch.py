@@ -9,12 +9,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Protocol, cast
 
+from magi_plugin_sdk.run_trigger import RunTrigger
+
 from ...core.tool_scope import scoped_tools
 from ...core.logger import get_logger
 from ...tools.schema import ToolErrorCode, ToolResult
 from ..execution.child_context import ChildLaunchContext
 from ..background.manager import BackgroundTaskAdmissionBlockedError
-from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from ..background.contracts import BackgroundTask, BackgroundTaskSpec
 from magi.control.cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
 from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
@@ -59,6 +61,7 @@ class _WorkerStartSpec:
     target_task_agent_type: str
     target_task_agent_id: str
     parent_run_id: str | None
+    foreground_parent: bool
     run_revision: int
     ownership: str
     owner_run_id: str | None
@@ -173,6 +176,11 @@ class WorkerLaunchMixin:
             origin_turn_id=spec.turn_id or "",
             title=spec.description,
             goal=spec.prompt,
+            trigger=RunTrigger(
+                trigger_type="child_run", source_channel="agent", requester=spec.user_id,
+                priority="foreground" if spec.foreground_parent else "background",
+                correlation=[spec.parent_run_id] if spec.parent_run_id else [],
+            ),
             selected_tools=selected_tools,
             system_prompt=prompt_layers.system_prompt,
             working_context=prompt_layers.working_context,
@@ -185,7 +193,6 @@ class WorkerLaunchMixin:
             parent_run_id=spec.parent_run_id,
             final_response_json_mode=True,
             workspace_path=spec.execution_workspace,
-            trigger_source=BackgroundTaskTriggerSource.RULE,
             max_iterations=spec.max_iterations,
             budget_root=budget.root if budget is not None else None,
             context_sources=(
@@ -433,6 +440,7 @@ def _bind_worker(
         target_task_agent_type=parent_type,
         target_task_agent_id=parent_id,
         parent_run_id=parent_run_id,
+        foreground_parent=context.execution_preset == "chat",
         run_revision=run_revision,
         ownership="background" if background else "parent",
         owner_run_id=None if background else parent_run_id,

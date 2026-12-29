@@ -25,7 +25,7 @@ from ..scheduler.service import SchedulerService
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 from .background import BackgroundTaskAdmissionBlockedError
-from .background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource, ScheduledTaskActive
+from .background.contracts import BackgroundTask, BackgroundTaskSpec, ScheduledTaskActive
 
 
 ScheduleReader = Callable[[str], Awaitable[ScheduleDefinition | None]]
@@ -36,7 +36,7 @@ async def verify_scheduled_scope(task: BackgroundTask, *, read_schedule: Schedul
     spec = task.spec
     trigger = spec.trigger
     if (
-        not trigger or trigger.requester != spec.user_id or trigger.correlation != [spec.origin_turn_id]
+        not spec.origin_matches or trigger.correlation != [spec.origin_turn_id]
         or spec.execution_preset != "scheduled" or spec.allow_memory_lookup
         or bool(spec.session_id) != bool(spec.workspace_path)
         or (not spec.session_id and spec.user_id != CANONICAL_LOCAL_USER)
@@ -81,7 +81,6 @@ def _spec_for_schedule(schedule: ScheduleDefinition, run_id: str) -> BackgroundT
         workspace_path=origin.workspace_path if origin else None,
         execution_preset="scheduled",
         allow_memory_lookup=False,
-        trigger_source=BackgroundTaskTriggerSource.SCHEDULE,
         trigger=RunTrigger(
             trigger_type="scheduled",
             source_channel="scheduler",

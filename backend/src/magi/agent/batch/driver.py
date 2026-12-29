@@ -20,7 +20,7 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 
 from ...llm.background_budget import BACKGROUND_BUDGET_STOPS
 from ..background import (
-    BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskSpec, BackgroundTaskTriggerSource,
+    BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskSpec,
 )
 from ..background.contracts import BackgroundTaskStatus
 from .contracts import BatchJobStatus, BatchRunIdentity
@@ -69,7 +69,6 @@ class BatchDriver:
             execution_preset="batch",
             workspace_path=job.seed_spec.get("root"),
             allow_memory_lookup=False,
-            trigger_source=BackgroundTaskTriggerSource.RULE,
             trigger=RunTrigger(
                 trigger_type="batch",
                 source_channel="batch",

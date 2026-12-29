@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
@@ -128,6 +129,7 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
         )
         return await manager.enqueue(
             BackgroundTaskSpec(
+                trigger=RunTrigger("agent_self", None, "demo" if label == "A" else other_user, "background"),
                 user_id="demo" if label == "A" else other_user,
                 session_id="session-" + label,
                 run_id="run-" + label,

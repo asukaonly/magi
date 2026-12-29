@@ -2,22 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, get_args
 from .endpoints import IngressContext
 
-RUN_TRIGGER_TYPES = frozenset({
-    "user_message",          # user posted in chat
-    "user_steer",            # user augmented an active run
-    "user_retract",          # user retracted an earlier event (run is a recompute)
-    "scheduled",             # scheduler fired
-    "external_inbound",      # external channel (iMessage/Slack) delivered to us
-    "source_event",          # filesystem/calendar/monitoring event
-    "agent_self",            # agent's own callback / follow-up
-    "child_run_completed",   # child run finished, parent should aggregate
-    "background_resume",     # background executor resuming a detached run
-    "batch",                 # batch driver launching a per-item run
-})
-
+RunTriggerType = Literal[
+    "user_message", "user_steer", "user_retract", "user_command", "external_inbound",
+    "scheduled", "batch", "source_event", "agent_self", "child_run", "child_run_completed",
+    "background_resume", "unverified",
+]
+RUN_TRIGGER_TYPES = frozenset(get_args(RunTriggerType))
 RUN_TRIGGER_PRIORITIES = frozenset({"foreground", "background", "deferred"})
 
 
@@ -28,7 +21,7 @@ class RunTrigger:
     Carried on ``AgentRun.trigger`` so observability, delivery, and retract
     propagation can preserve provenance.
     """
-    trigger_type: str
+    trigger_type: RunTriggerType
     source_channel: str | None
     requester: str
     priority: str
@@ -37,12 +30,20 @@ class RunTrigger:
     ingress: IngressContext | None = None
 
     def __post_init__(self) -> None:
-        if self.trigger_type not in RUN_TRIGGER_TYPES:
+        if not isinstance(self.requester, str) or not self.requester.strip():
+            raise ValueError("Run trigger requires a requester")
+        if self.source_channel is not None and not isinstance(self.source_channel, str):
+            raise ValueError("Run trigger source channel must be a string")
+        if not isinstance(self.correlation, list) or not all(isinstance(key, str) for key in self.correlation):
+            raise ValueError("Run trigger correlation must be a string list")
+        if not isinstance(self.payload, dict):
+            raise ValueError("Run trigger payload must be an object")
+        if not isinstance(self.trigger_type, str) or self.trigger_type not in RUN_TRIGGER_TYPES:
             raise ValueError(
                 f"RunTrigger.trigger_type must be one of {sorted(RUN_TRIGGER_TYPES)}, "
                 f"got {self.trigger_type!r}"
             )
-        if self.priority not in RUN_TRIGGER_PRIORITIES:
+        if not isinstance(self.priority, str) or self.priority not in RUN_TRIGGER_PRIORITIES:
             raise ValueError(
                 f"RunTrigger.priority must be one of {sorted(RUN_TRIGGER_PRIORITIES)}, "
                 f"got {self.priority!r}"
@@ -65,11 +66,11 @@ class RunTrigger:
             trigger_type=d["trigger_type"],
             source_channel=d.get("source_channel"),
             requester=d["requester"],
-            priority=d.get("priority", "foreground"),
-            correlation=list(d.get("correlation") or []),
-            payload=dict(d.get("payload") or {}),
+            priority=d["priority"],
+            correlation=d.get("correlation", []),
+            payload=d.get("payload", {}),
             ingress=IngressContext.from_dict(d["ingress"]) if d.get("ingress") is not None else None,
         )
 
 
-__all__ = ["RUN_TRIGGER_PRIORITIES", "RUN_TRIGGER_TYPES", "RunTrigger"]
+__all__ = ["RUN_TRIGGER_PRIORITIES", "RUN_TRIGGER_TYPES", "RunTrigger", "RunTriggerType"]

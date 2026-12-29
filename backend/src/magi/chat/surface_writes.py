@@ -128,7 +128,7 @@ class ChatSurfaceWriteService:
         user_id: str,
         session_id: str,
         title: str,
-        trigger_source: str,
+        trigger_type: str,
         skill_name: str,
         invocation_text: str,
     ) -> None:
@@ -137,7 +137,7 @@ class ChatSurfaceWriteService:
             "background_task_id": task_id,
             "background_task_status": "pending",
             "background_task_title": title,
-            "trigger_source": trigger_source,
+            "trigger_type": trigger_type,
             "skill_name": skill_name,
             "invocation_text": invocation_text,
         }

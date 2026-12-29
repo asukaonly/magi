@@ -34,7 +34,6 @@ from .contracts import (
     BackgroundTask,
     BackgroundTaskSpec,
     BackgroundTaskStatus,
-    BackgroundTaskTriggerSource,
 )
 from .executor import BackgroundTaskRunFn, BackgroundTaskRunResult
 from .manager import BackgroundTaskManager
@@ -106,7 +105,6 @@ def build_spec_from_request(
             rules_to_strings(getattr(request, "skill_preapproval_rules", ()))
         ),
         workspace_path=workspace_path,
-        trigger_source=BackgroundTaskTriggerSource.from_trigger(trigger),
         trigger=trigger,
         timeout_seconds=timeout_seconds,
         max_iterations=checkpoint.step_limit if max_iterations is None else min(max_iterations, checkpoint.step_limit),
@@ -160,7 +158,6 @@ def build_background_run_fn(
     batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None = None,
     run_plan_store: Any,
     execution_agent_id_prefix: str = "background",
-    intent_label: str = "background",
 ) -> BackgroundTaskRunFn:
     """Return a :class:`BackgroundTaskRunFn` bound to ``orchestrator``.
 
@@ -173,9 +170,7 @@ def build_background_run_fn(
 
     The ``execution_agent_id`` forwarded to the orchestrator is
     ``f"{execution_agent_id_prefix}:{task.task_id}"`` so runtime-trace
-    rows can be filtered back to a single background task per the
-    observability requirement in ``docs/dev/background-task-design.md``
-    §15.
+    rows can be filtered back to a single background task.
     """
 
     async def _run(task: BackgroundTask, cancel_token: CancelToken) -> BackgroundTaskRunResult:
@@ -215,12 +210,12 @@ def build_background_run_fn(
                     parent_run_id=spec.parent_run_id,
                     turn_id=spec.origin_turn_id or None,
                     max_iterations=spec.max_iterations,
-                    execution_preset=spec.execution_preset or intent_label,
+                    execution_preset=spec.execution_preset,
                     execution_agent_id=execution_agent_id,
                     execution_workspace=spec.workspace_path,
                     runtime_world_state=build_runtime_world_state(
                         agent_id=execution_agent_id,
-                        agent_type=spec.execution_preset or intent_label,
+                        agent_type=spec.execution_preset,
                         workspace_path=spec.workspace_path,
                     ),
                     working_context=spec.working_context,

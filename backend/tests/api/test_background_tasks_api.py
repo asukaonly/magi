@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.background import (
     BackgroundTask,
@@ -17,7 +18,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.api.routers import background_tasks as background_tasks_module
 from magi.api.routers.background_tasks import background_tasks_router
@@ -72,9 +72,9 @@ def _make_spec(**overrides) -> BackgroundTaskSpec:
         title="Demo",
         goal="Do things",
         selected_tools=[],
-        trigger_source=BackgroundTaskTriggerSource.RULE,
     )
     defaults.update(overrides)
+    defaults.setdefault("trigger", RunTrigger("agent_self", None, defaults["user_id"], "background"))
     return BackgroundTaskSpec(**defaults)
 
 
@@ -314,7 +314,8 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
     tc, manager, store = client
     task = BackgroundTask.new(_make_spec(
         run_id="run-1", origin_owner_ref="PRIVATE sender", requires_authorization=True,
-        goal="PRIVATE model instruction", execution_preset="child_explore",
+        goal="PRIVATE model instruction", execution_preset="child_explore", parent_run_id="PRIVATE parent",
+        trigger=RunTrigger("child_run", None, "u1", "foreground", ["PRIVATE parent"]),
         workspace_path="PRIVATE path", working_context="PRIVATE working",
         ephemeral_context="PRIVATE ephemeral", system_prompt="PRIVATE system",
         budget_root=TaskBudgetRoot("chat", "t1"),
@@ -352,5 +353,6 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
         "effects": {"applied": 0, "failed_no_effect": 1, "uncertain": 0},
     }
     assert listing["error"] == "failed"
+    assert listing["spec"]["trigger_type"] == "child_run"
     assert "origin_owner_ref" not in listing["spec"] and "result_payload" not in listing
     assert "payload" not in detail["events"][0]

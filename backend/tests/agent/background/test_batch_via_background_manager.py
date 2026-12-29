@@ -11,6 +11,7 @@ chain — is the real code. This is the most we can verify without a live magi+L
 """
 from __future__ import annotations
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 from magi.db.runner import run_upgrade_database
@@ -208,6 +209,7 @@ async def test_restart_joins_pending_owner_and_cancel_requires_review(runtime_pa
     manager, driver = await boot()
     try:
         await manager.enqueue(BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "u", "background"),
             user_id="u", session_id="s", origin_turn_id="t", title="block", goal="block",
         ))
         await asyncio.wait_for(blocked.wait(), 2)

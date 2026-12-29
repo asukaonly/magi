@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from ..execution.context_fingerprint import stable_hash
-from .contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from .contracts import BackgroundTask, BackgroundTaskSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,12 +29,11 @@ class DispatchAuthority:
         self._guards[trigger_type] = guard
 
     def is_managed(self, spec: BackgroundTaskSpec) -> bool:
-        trigger_type = spec.trigger.trigger_type if spec.trigger else None
+        trigger_type = spec.trigger.trigger_type
         return (
             spec.execution_preset in {"batch", "scheduled"}
-            or spec.trigger_source is BackgroundTaskTriggerSource.SCHEDULE
             or trigger_type in {"batch", "scheduled"}
-            or (trigger_type is not None and trigger_type in self._guards)
+            or trigger_type in self._guards
         )
 
     async def _verify_trigger(self, task: BackgroundTask) -> None:
@@ -43,9 +42,8 @@ class DispatchAuthority:
             return
         trigger = spec.trigger
         if (
-            not trigger or trigger.requester != spec.user_id or trigger.trigger_type not in self._guards
-            or trigger.trigger_type != spec.execution_preset or spec.allow_memory_lookup
-            or (spec.trigger_source is BackgroundTaskTriggerSource.SCHEDULE) != (trigger.trigger_type == "scheduled")
+            not spec.origin_matches or trigger.trigger_type not in self._guards
+            or trigger.trigger_type != spec.execution_preset
         ):
             raise PermissionError("Background task has no matching trigger authority")
         await self._guards[trigger.trigger_type](task)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 
@@ -127,7 +128,7 @@ async def test_serial_order_survives_restart_and_cancelling_a_middle_member(runt
         return BackgroundTaskRunResult()
 
     def spec(goal):
-        return BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
+        return BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "u", "background"), user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
 
     manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
@@ -176,7 +177,7 @@ async def test_stop_during_group_inserts_rolls_back_before_publication(runtime_p
     try:
         with pytest.raises(asyncio.CancelledError):
             await manager.enqueue_group([
-                BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
+                BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "u", "background"), user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
                 for goal in ("a", "b")
             ], parallel=True, cancel_token=token)
         assert await store.count_tasks() == 0

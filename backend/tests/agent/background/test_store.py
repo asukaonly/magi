@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from _shared.sqlite_privacy import assert_sqlite_fragment_absent
 from magi.agent.background import (
     BackgroundTask,
@@ -9,7 +10,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.agent.execution.tool_effects import (
     ToolEffectIntent,
@@ -25,7 +25,7 @@ def _make_spec(
     origin_turn_id: str = "turn-root",
     title: str = "Deep research",
     goal: str = "Research the latest papers on transformer distillation.",
-    trigger_source: BackgroundTaskTriggerSource = BackgroundTaskTriggerSource.PLANNER,
+    trigger: RunTrigger | None = None,
     selected_tools: list[str] | None = None,
     timeout_seconds: int | None = 900,
 ) -> BackgroundTaskSpec:
@@ -36,7 +36,7 @@ def _make_spec(
         title=title,
         goal=goal,
         selected_tools=list(selected_tools or ["web_search", "deep_research"]),
-        trigger_source=trigger_source,
+        trigger=trigger or RunTrigger("agent_self", None, user_id, "background"),
         timeout_seconds=timeout_seconds,
     )
 
@@ -99,7 +99,7 @@ async def test_create_and_get_task_round_trip(store: BackgroundTaskStore) -> Non
     assert await store.get_task("missing") is None
     spec = _make_spec(
         selected_tools=["a", "b"],
-        trigger_source=BackgroundTaskTriggerSource.USER,
+        trigger=RunTrigger("user_message", "chat_sse", "user-1", "foreground"),
         timeout_seconds=None,
     )
     spec.system_prompt = "stable prompt"

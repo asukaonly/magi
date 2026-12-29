@@ -462,10 +462,12 @@ def build_event_examples() -> dict:
         last_user_message_preview="Hi", title_overridden=False, last_timestamp=1000, message_count=2,
     )
     from magi.agent.background.presentation import BackgroundTaskView
+    from magi_plugin_sdk.run_trigger import RunTrigger
     task = BackgroundTask(
         task_id="fixture-task", spec=BackgroundTaskSpec(
             user_id="fixture-user", session_id="fixture-session", origin_turn_id="fixture-turn",
             title="Task", goal="Inspect workspace", run_id="fixture-run",
+            trigger=RunTrigger("user_message", "chat_sse", "fixture-user", "foreground"),
         ), status=BackgroundTaskStatus.SUSPENDED_WAITING_USER, created_at=1.0, updated_at=1.0,
     )
     with patch.object(notifications.time, "time", return_value=1.0):

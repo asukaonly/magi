@@ -15,7 +15,7 @@ import json
 from typing import Any
 from uuid import uuid4
 
-from ...agent.background import BackgroundTask, BackgroundTaskStatus, BackgroundTaskTriggerSource
+from ...agent.background import BackgroundTask, BackgroundTaskStatus
 from ...agent.batch.contracts import BatchJobStatus, BatchRunIdentity
 from ...agent.batch.store import default_batch_store
 from ...agent.trace import now_wall_ms
@@ -25,7 +25,6 @@ from ..identity import canonical_intent_json
 
 logger = get_logger(__name__)
 
-_HIGH_URGENCY_TRIGGERS = {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
 _MAX_COMPLETION_DRAIN_ITEMS = 500
 
 _STATUS_TO_KIND = {
@@ -77,7 +76,7 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     spec = task.spec
     session_id = str(spec.session_id or "").strip()
     user_id = str(spec.user_id or "").strip()
-    if not session_id or not user_id:
+    if not session_id or not user_id or not spec.origin_matches:
         return None
     kind = _STATUS_TO_KIND.get(task.status)
     if kind is None:
@@ -99,12 +98,12 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
         "background_task_status": task.status.value,
         "background_task_title": title,
         "background_task_attempt": int(getattr(task, "attempt_index", 0)),
-        "trigger_source": spec.trigger_source.value,
+        "trigger_type": spec.trigger.trigger_type,
     }
     code_agent_delegations = _code_agent_delegations(task)
     if code_agent_delegations:
         payload["code_agent_delegations"] = code_agent_delegations
-    urgency = Urgency.HIGH if spec.trigger_source in _HIGH_URGENCY_TRIGGERS else Urgency.NORMAL
+    urgency = Urgency.HIGH if spec.interactive_request else Urgency.NORMAL
     attempt_index = int(getattr(task, "attempt_index", 0))
     pending_message_id = None
     if attempt_index == 0:
@@ -115,7 +114,7 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
         requires_authorization=spec.requires_authorization,
         origin_owner_ref=(
             spec.origin_owner_ref
-            if spec.requires_authorization and spec.trigger and spec.trigger.trigger_type == "external_inbound"
+            if spec.requires_authorization and spec.trigger.trigger_type == "external_inbound"
             and spec.trigger.requester == user_id
             and task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}
             else None

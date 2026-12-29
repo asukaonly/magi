@@ -7,7 +7,6 @@ import { validateBackgroundTaskView, validateBackgroundTaskEventView } from '../
 export type BackgroundTaskStatus = components['schemas']['BackgroundTaskStatus'];
 
 /** Which upstream signal caused a task to be spawned in the background. */
-export type BackgroundTaskTriggerSource = components['schemas']['BackgroundTaskTriggerSource'];
 
 export type BackgroundTaskSpecDTO = components['schemas']['BackgroundTaskDetails'];
 export type BackgroundTaskDTO = components['schemas']['BackgroundTaskView'];

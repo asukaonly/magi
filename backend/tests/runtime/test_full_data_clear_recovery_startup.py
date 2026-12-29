@@ -3,6 +3,7 @@ from __future__ import annotations
 from dependency_injector import providers
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import (
     BackgroundTask,
     BackgroundTaskSpec,
@@ -70,6 +71,7 @@ async def _seed_interrupted_runtime(
     )
     task = BackgroundTask.new(
         BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "local-user", "background"),
             user_id="local-user",
             session_id="recovery-session",
             origin_turn_id="turn-before-crash",

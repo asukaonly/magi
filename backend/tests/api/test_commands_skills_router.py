@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from magi.agent.background.contracts import (
     BackgroundTask,
     BackgroundTaskSpec,
-    BackgroundTaskTriggerSource,
 )
 from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
 from magi.api.routers import commands as commands_module
@@ -178,7 +177,7 @@ def _stub_chat_writer(monkeypatch):
             user_id: str,
             session_id: str,
             title: str,
-            trigger_source: str,
+            trigger_type: str,
             skill_name: str,
             invocation_text: str,
         ) -> None:
@@ -186,7 +185,7 @@ def _stub_chat_writer(monkeypatch):
                 "background_task_id": task_id,
                 "background_task_status": "pending",
                 "background_task_title": title,
-                "trigger_source": trigger_source,
+                "trigger_type": trigger_type,
                 "skill_name": skill_name,
                 "invocation_text": invocation_text,
             }
@@ -228,7 +227,8 @@ def test_run_skill_as_background_enqueues_task(client):
     assert spec.session_id == "s1"
     assert spec.max_iterations is None
     assert spec.workspace_path == "/tmp/work"
-    assert spec.trigger_source == BackgroundTaskTriggerSource.MANUAL
+    assert spec.trigger.trigger_type == "user_command"
+    assert spec.trigger.requester == spec.user_id
     assert spec.pending_message_id == body["pending_message_id"]
     assert "Scan workspace" in spec.goal
     assert spec.goal.endswith("for security issues.")

@@ -16,7 +16,7 @@ const DEFAULT_SPEC: BackgroundTaskSpecDTO = {
   title: 'Task',
   goal: 'Goal',
   selected_tools: [],
-  trigger_source: 'planner',
+  trigger_type: 'agent_self',
   priority: 0,
   max_iterations: 10,
   timeout_seconds: 600,

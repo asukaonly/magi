@@ -10,6 +10,7 @@ Verifies:
 """
 
 from __future__ import annotations
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 from _shared.chat_stores import build_chat_reader
 
@@ -33,7 +34,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.control.cancel import CancelToken
@@ -599,7 +599,7 @@ async def test_pending_global_clear_recovery_closes_real_chat_and_channel_stores
             title="Private task",
             goal="Private task goal",
             selected_tools=[],
-            trigger_source=BackgroundTaskTriggerSource.PLANNER,
+            trigger=RunTrigger("agent_self", None, "local_user", "background"),
         )
     )
     await background_store.create_task(background_task)

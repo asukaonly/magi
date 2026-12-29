@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import pytest
 
@@ -180,6 +181,7 @@ async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_p
         first = await wiring.manager.enqueue(schedule("default"))
         second = await wiring.manager.enqueue(schedule("scheduled", timeout_seconds=1))
         last = await wiring.manager.enqueue(BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "owner", "background"),
             user_id="owner", session_id="session", origin_turn_id="queued", title="queued",
             goal="queued", timeout_seconds=1,
         ))

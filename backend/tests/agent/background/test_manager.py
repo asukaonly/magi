@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 from typing import Awaitable, Callable
@@ -12,7 +13,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.background.manager import (
@@ -36,7 +36,7 @@ def _make_spec(
         title="Demo task",
         goal="do something",
         selected_tools=[],
-        trigger_source=BackgroundTaskTriggerSource.PLANNER,
+        trigger=RunTrigger("agent_self", None, user_id, "background"),
         pending_message_id=pending_message_id,
     )
 
@@ -1353,6 +1353,7 @@ async def test_live_authorization_is_bound_to_queued_attempt(runtime_paths_with_
     manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(done)
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "u", "background"),
         user_id="u", session_id="s", origin_turn_id="t", title="test", goal="test", before_dispatch=guard,
     )
     assert "before_dispatch" not in spec.to_dict()

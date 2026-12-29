@@ -156,7 +156,7 @@ async def test_background_pending_message_publishes_a_manageable_handle_once(cha
         task_id="task-1", message_id=message_id, user_id="u1",
         session_id="s1",
         title="/deep-scan",
-        trigger_source="manual",
+        trigger_type="user_command",
         skill_name="deep-scan",
         invocation_text="/deep-scan",
     )

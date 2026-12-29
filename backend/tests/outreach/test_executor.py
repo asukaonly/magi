@@ -1,3 +1,4 @@
+from magi_plugin_sdk.run_trigger import RunTrigger
 import asyncio
 import json
 from pathlib import Path
@@ -249,6 +250,7 @@ async def test_background_code_delegation_survives_into_chat_history(
     ]
     task = BackgroundTask.new(
         BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "u1", "background"),
             user_id="u1",
             session_id="s1",
             origin_turn_id="turn-contract-code-agent",

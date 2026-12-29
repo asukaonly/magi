@@ -7,6 +7,7 @@ from pathlib import Path
 from alembic import command
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTaskSpec
 from magi.db.runner import MIGRATION_TARGETS, _build_config
 
@@ -31,6 +32,7 @@ async def test_v3_preserves_legacy_tasks_and_initializes_usable_budgets(tmp_path
     command.upgrade(config, "v2")
 
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "user-1", "background"),
         user_id="user-1",
         session_id="session-1",
         origin_turn_id="turn-1",
@@ -91,6 +93,7 @@ def test_budget_downgrade_preserves_tasks_and_refuses_used_capacity(
     config = _build_config(target, db_path)
     command.upgrade(config, "v3")
     spec = BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "user-1", "background"),
         user_id="user-1",
         session_id="session-1",
         origin_turn_id="",

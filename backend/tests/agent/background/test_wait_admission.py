@@ -6,13 +6,14 @@ import asyncio
 
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTaskManager, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.config.models import BackgroundTasksSettings
 
 
 def _spec(key):
-    return BackgroundTaskSpec(user_id="owner", session_id=key, origin_turn_id="", title=key, goal=key)
+    return BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "owner", "background"), user_id="owner", session_id=key, origin_turn_id="", title=key, goal=key)
 
 
 @pytest.mark.asyncio
@@ -112,6 +113,7 @@ async def test_queued_answer_cannot_outlive_attempt_or_revoked_grant(runtime_pat
     await manager.start()
     try:
         task = await manager.enqueue(BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "owner", "background"),
             user_id="owner", session_id="one", origin_turn_id="", title="one", goal="one",
             timeout_seconds=2 if stop == "expired" else 20, before_dispatch=verify,
         ))

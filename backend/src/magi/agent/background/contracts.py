@@ -1,8 +1,7 @@
 """Dataclasses and enums describing a background task and its event log.
 
-These types are the serialization boundary between the runtime layer (phases
-1+) and the persistence layer (phase 0). They intentionally carry no
-behavior — the store owns IO, the manager owns lifecycle transitions.
+Specs validate execution scope and carry one structured trigger. The store
+owns I/O and the manager owns lifecycle transitions.
 """
 
 from __future__ import annotations
@@ -69,56 +68,14 @@ class BackgroundTaskStatus(str, Enum):
         return self in self.terminal()
 
 
-class BackgroundTaskTriggerSource(str, Enum):
-    """How a task was launched. Used for auditing and dispatcher metrics."""
-
-    PLANNER = "planner"  # LLM planner returned run_in_background=true
-    CLASSIFIER = "classifier"  # long-task classifier (LLM slow path)
-    USER = "user"  # user message explicitly asked for background
-    MANUAL = "manual"  # UI "move to background" action
-    RULE = "rule"  # dispatcher rule fast-path match
-    SCHEDULE = "schedule"  # scheduler-created agent task
-
-    @classmethod
-    def from_trigger(cls, trigger: "RunTrigger | None") -> "BackgroundTaskTriggerSource":
-        """Derive the coarse launch-source enum from a unified ``RunTrigger``.
-
-        ADR-0004 P3 makes ``RunTrigger`` the source of truth for run
-        provenance; this folds its ``trigger_type`` down to the legacy
-        auditing enum so a background task launched from a detaching chat run
-        keeps its origin in metrics instead of being blanket-tagged. The rich
-        provenance (e.g. the external channel) still lives on the ``trigger``
-        itself — this is only the coarse bucket.
-
-        A ``None`` trigger (a run predating trigger propagation) yields
-        ``MANUAL`` — the historical detach default. Unknown / future trigger
-        types degrade to ``RULE`` rather than raising.
-        """
-        if trigger is None:
-            return cls.MANUAL
-        return _TRIGGER_SOURCE_BY_TRIGGER_TYPE.get(trigger.trigger_type, cls.RULE)
-
-
-# trigger_type → coarse BackgroundTaskTriggerSource. Defined at module level
-# (resolved at call time by ``from_trigger``) so the mapping table is visible
-# and testable on its own. Trigger types absent here fall through to ``RULE``.
-_TRIGGER_SOURCE_BY_TRIGGER_TYPE: dict[str, BackgroundTaskTriggerSource] = {
-    "user_message": BackgroundTaskTriggerSource.USER,
-    "user_steer": BackgroundTaskTriggerSource.USER,
-    "user_retract": BackgroundTaskTriggerSource.USER,
-    "external_inbound": BackgroundTaskTriggerSource.USER,
-    "scheduled": BackgroundTaskTriggerSource.SCHEDULE,
-    "background_resume": BackgroundTaskTriggerSource.MANUAL,
-    "source_event": BackgroundTaskTriggerSource.RULE,
-    "agent_self": BackgroundTaskTriggerSource.RULE,
-    "child_run_completed": BackgroundTaskTriggerSource.RULE,
-    "batch": BackgroundTaskTriggerSource.RULE,
-}
+_INTERACTIVE_TRIGGERS = frozenset({
+    "user_message", "user_steer", "user_retract", "user_command", "external_inbound",
+})
 
 
 @dataclass(slots=True)
 class BackgroundTaskSpec:
-    """Immutable input used to (re-)launch a background task.
+    """Admitted input used to (re-)launch a background task.
 
     A spec is created once at dispatch time and is preserved verbatim across
     retries; the mutable state lives on :class:`BackgroundTask`.
@@ -129,6 +86,7 @@ class BackgroundTaskSpec:
     origin_turn_id: str
     title: str
     goal: str
+    trigger: RunTrigger
     run_id: str = field(default_factory=lambda: uuid4().hex)
     selected_tools: list[str] = field(default_factory=list)
     skill_preapproval_rules: tuple[str, ...] = ()
@@ -142,11 +100,6 @@ class BackgroundTaskSpec:
     final_response_json_mode: bool = False
     context_sources: tuple[dict[str, Any], ...] = ()
     workspace_path: str | None = None
-    trigger_source: BackgroundTaskTriggerSource = BackgroundTaskTriggerSource.RULE
-    # ADR-0004 P3: unified RunTrigger provenance carried alongside the legacy
-    # trigger_source enum (additive). PR-3 will fold trigger_source into this so
-    # chat / scheduler / batch all describe their run the same way.
-    trigger: RunTrigger | None = None
     max_iterations: int | None = None
     timeout_seconds: int | None = None
     budget_root: TaskBudgetRoot | None = None
@@ -169,11 +122,17 @@ class BackgroundTaskSpec:
     When set, ``persist_completion_message`` will mark the pending row
     replaced by the freshly written completion row, so the UI displays
     exactly one entry for the task across its lifecycle.
-    Only set by the ``/api/commands/run-skill-as-background`` flow
-    today; legacy detach paths leave it ``None``.
+    The forked skill command owns this placeholder.
     """
 
     def __post_init__(self) -> None:
+        if not isinstance(self.trigger, RunTrigger):
+            raise ValueError("Background work requires a structured run trigger")
+        if self.model_audience is not None and (
+            len(self.model_audience) != 2
+            or not all(isinstance(item, str) and item.strip() for item in self.model_audience)
+        ):
+            raise ValueError("Invalid background model audience")
         if self.max_iterations is not None and (type(self.max_iterations) is not int or self.max_iterations <= 0):
             raise ValueError("Background iteration limit must be a positive integer")
         if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
@@ -181,7 +140,10 @@ class BackgroundTaskSpec:
         if self.execution_preset == "chat":
             raise ValueError("A background task cannot run as an interactive chat")
         self.selected_tools = scoped_tools(self.execution_preset, self.selected_tools, memory=self.allow_memory_lookup)
-        self.requires_authorization = self.requires_authorization or self.before_dispatch is not None
+        self.requires_authorization = (
+            self.requires_authorization or self.before_dispatch is not None
+            or self.model_audience is not None or self.trigger.trigger_type == "unverified"
+        )
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:
             return
@@ -192,17 +154,40 @@ class BackgroundTaskSpec:
             raise ValueError("Background checkpoint must match the spec run_id")
 
     @property
+    def origin_matches(self) -> bool:
+        """Check stored provenance independently of the live dispatch grant."""
+        kind = self.trigger.trigger_type
+        if self.trigger.requester != self.user_id or kind == "unverified":
+            return False
+        if self.execution_preset in {"scheduled", "batch"} or kind in {"scheduled", "batch"}:
+            return (
+                kind == self.execution_preset and not self.allow_memory_lookup
+                and self.trigger.priority != "foreground"
+            )
+        if kind == "child_run" or self.execution_preset.startswith("child_"):
+            return bool(
+                kind == "child_run" and self.execution_preset.startswith("child_")
+                and self.parent_run_id and self.trigger.correlation == [self.parent_run_id]
+            )
+        if self.execution_preset == "skill" or kind == "user_command":
+            return kind == "user_command" and self.execution_preset == "skill"
+        return self.execution_preset == "background"
+
+    @property
+    def interactive_request(self) -> bool:
+        return (
+            self.origin_matches and self.trigger.trigger_type in _INTERACTIVE_TRIGGERS
+            and self.trigger.priority == "foreground"
+        )
+
+    @property
     def unattended_origin(self) -> str | None:
-        """Only explicit foreground handoffs retain an interactive origin."""
+        """A budget root accounts for work and never grants interactive authority."""
         if self.execution_preset in {"scheduled", "batch"}:
             return self.execution_preset
-        if self.trigger_source is BackgroundTaskTriggerSource.SCHEDULE:
-            return "scheduled"
-        if self.trigger is not None and self.trigger.priority != "foreground":
-            return "unattended"
-        if (
-            (self.budget_root is not None and self.budget_root.kind == "chat")
-            or self.trigger_source in {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
+        if self.interactive_request or (
+            self.origin_matches and self.trigger.trigger_type == "child_run"
+            and self.trigger.priority == "foreground"
         ):
             return None
         return "unattended"
@@ -215,6 +200,8 @@ class BackgroundTaskSpec:
     async def verify_access(self) -> None:
         """Never resume protected model input using a serialized grant."""
         remaining_seconds()
+        if not self.origin_matches:
+            raise PermissionError("Background task origin requires review")
         if self.requires_authorization and self.before_dispatch is None:
             raise PermissionError("Background authorization expired")
         if self.before_dispatch is not None:
@@ -244,8 +231,7 @@ class BackgroundTaskSpec:
             "final_response_json_mode": self.final_response_json_mode,
             "context_sources": [deepcopy(item) for item in self.context_sources],
             "workspace_path": self.workspace_path,
-            "trigger_source": self.trigger_source.value,
-            "trigger": self.trigger.to_dict() if self.trigger else None,
+            "trigger": self.trigger.to_dict(),
             "max_iterations": self.max_iterations,
             "timeout_seconds": (
                 int(self.timeout_seconds) if self.timeout_seconds is not None else None
@@ -262,11 +248,16 @@ class BackgroundTaskSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BackgroundTaskSpec":
-        return cls(
+        if not isinstance(data.get("trigger"), dict):
+            raise ValueError("Missing structured background trigger")
+        audience = data["model_audience"]
+        if audience is not None and not isinstance(audience, list):
+            raise ValueError("Invalid background model audience")
+        spec = cls(
             requires_authorization=data["requires_authorization"] is not False,
             origin_owner_ref=data.get("origin_owner_ref"),
             allow_memory_lookup=data["allow_memory_lookup"] is True,
-            model_audience=tuple(data["model_audience"]) if data["model_audience"] is not None else None,
+            model_audience=tuple(audience) if audience is not None else None,
             user_id=str(data["user_id"]),
             session_id=str(data["session_id"]),
             origin_turn_id=str(data["origin_turn_id"]),
@@ -294,12 +285,7 @@ class BackgroundTaskSpec:
             workspace_path=(
                 str(data["workspace_path"]) if data.get("workspace_path") is not None else None
             ),
-            trigger_source=BackgroundTaskTriggerSource(
-                str(data.get("trigger_source") or BackgroundTaskTriggerSource.RULE.value)
-            ),
-            trigger=(
-                RunTrigger.from_dict(data["trigger"]) if data.get("trigger") is not None else None
-            ),
+            trigger=RunTrigger.from_dict(data["trigger"]),
             serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=data["max_iterations"],
             timeout_seconds=data.get("timeout_seconds"),
@@ -317,6 +303,9 @@ class BackgroundTaskSpec:
                 else None
             ),
         )
+        if data.keys() - spec.to_dict().keys():
+            raise ValueError("Unexpected background spec fields")
+        return spec
 
 
 @dataclass(slots=True)

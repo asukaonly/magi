@@ -11,7 +11,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.background.manager import BackgroundTaskManager
@@ -29,6 +28,8 @@ async def test_completion_routing_uses_trigger_instead_of_goal(monkeypatch, is_b
     task = _task(BackgroundTaskStatus.SUCCEEDED)
     task.spec.goal = "BATCH_JOB_ID: wrong-job\nBATCH_LEASE_OWNER is a field"
     if is_batch:
+        task.spec.execution_preset = "batch"
+        task.spec.allow_memory_lookup = False
         task.spec.trigger = RunTrigger(
             trigger_type="batch", source_channel="batch", requester="u1",
             priority="background", correlation=["real-job"],
@@ -54,7 +55,7 @@ async def test_completion_routing_uses_trigger_instead_of_goal(monkeypatch, is_b
 def _task(
     status,
     *,
-    trigger=BackgroundTaskTriggerSource.USER,
+    trigger="user_message",
     summary="done",
     error="",
     attempt_index=0,
@@ -63,7 +64,7 @@ def _task(
 ):
     spec = BackgroundTaskSpec(user_id="u1", session_id="s1", origin_turn_id=origin_turn_id,
                               title="Find flights", goal="g", selected_tools=[],
-                              trigger_source=trigger,
+                              trigger=RunTrigger(trigger, None, "u1", "foreground" if trigger == "user_message" else "background"),
                               pending_message_id=pending_message_id)
     task = BackgroundTask.new(spec)
     task.status = status
@@ -79,7 +80,7 @@ def _task(
     [
         (
             BackgroundTaskStatus.SUCCEEDED,
-            BackgroundTaskTriggerSource.USER,
+            "user_message",
             "done",
             "",
             OutreachKind.TASK_COMPLETED,
@@ -88,7 +89,7 @@ def _task(
         ),
         (
             BackgroundTaskStatus.FAILED,
-            BackgroundTaskTriggerSource.USER,
+            "user_message",
             "",
             "boom",
             OutreachKind.TASK_FAILED,
@@ -97,7 +98,7 @@ def _task(
         ),
         (
             BackgroundTaskStatus.SUCCEEDED,
-            BackgroundTaskTriggerSource.RULE,
+            "agent_self",
             "done",
             "",
             OutreachKind.TASK_COMPLETED,
@@ -122,7 +123,7 @@ def test_task_completion_intents_preserve_status_trigger_and_delivery_identity(
         "background_task_status": status.value,
         "background_task_title": "Find flights",
         "background_task_attempt": 0,
-        "trigger_source": trigger.value,
+        "trigger_type": trigger,
     }
 
 
@@ -185,7 +186,7 @@ def test_retry_attempts_have_distinct_stable_delivery_identities():
 
 
 def test_missing_session_returns_none():
-    spec = BackgroundTaskSpec(user_id="", session_id="", origin_turn_id="t", title="x", goal="g")
+    spec = BackgroundTaskSpec(trigger=RunTrigger("agent_self", None, "u1", "background"), user_id="u1", session_id="", origin_turn_id="t", title="x", goal="g")
     task = BackgroundTask.new(spec)
     task.status = BackgroundTaskStatus.SUCCEEDED
     assert task_to_intent(task) is None

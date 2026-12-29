@@ -25,8 +25,8 @@ class BatchRunIdentity:
     lease_owner: str
 
     @classmethod
-    def from_trigger(cls, trigger: RunTrigger | None) -> BatchRunIdentity | None:
-        if trigger is None or trigger.trigger_type != "batch":
+    def from_trigger(cls, trigger: RunTrigger) -> BatchRunIdentity | None:
+        if trigger.trigger_type != "batch":
             return None
         if len(trigger.correlation) != 1:
             raise ValueError("Batch trigger must identify exactly one job")
@@ -48,7 +48,7 @@ class BatchRunIdentity:
             and spec.workspace_path == job.seed_spec.get("root")
             and spec.execution_preset == "batch" and not spec.allow_memory_lookup
             and spec.budget_root is None and spec.agent_run_checkpoint is None
-            and spec.trigger is not None and spec.trigger.requester == job.owner
+            and spec.origin_matches and spec.trigger.requester == job.owner
         )
 
 

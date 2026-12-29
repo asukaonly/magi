@@ -45,7 +45,7 @@ class BackgroundTaskRowStoreMixin:
                     await self._insert_event_row(db, BackgroundTaskEvent.transition(
                         task_id=task.task_id, attempt_index=task.attempt_index,
                         from_status=None, to_status=BackgroundTaskStatus.PENDING,
-                        message=task.spec.trigger_source.value,
+                        message=task.spec.trigger.trigger_type,
                     ))
                 if cancel_token and await cancel_token.is_cancelled():
                     raise asyncio.CancelledError

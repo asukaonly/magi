@@ -14,7 +14,6 @@ from magi.agent.background import (
     BackgroundTaskSpec,
     BackgroundTaskStatus,
     BackgroundTaskStore,
-    BackgroundTaskTriggerSource,
 )
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.background.launch import (
@@ -171,7 +170,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.selected_tools == ["web-search"]
     assert spec.workspace_path == expected_workspace
     assert spec.trigger == request.context.active_run.trigger
-    assert spec.trigger_source is BackgroundTaskTriggerSource.USER
+    assert spec.interactive_request
     assert spec.budget_root == TaskBudgetRoot("chat", "turn-xyz")
     assert spec.run_id == "run-detached"
     assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz").to_dict()
@@ -247,10 +246,8 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
     assert stored.spec.goal == "deep research job"
     assert stored.spec.selected_tools == ["web-search"]
     assert stored.spec.origin_turn_id == "turn-7"
-    assert stored.spec.trigger_source is BackgroundTaskTriggerSource.USER
-    assert (stored.spec.trigger.to_dict() if stored.spec.trigger else None) == (
-        trigger.to_dict() if trigger else None
-    )
+    assert stored.spec.interactive_request
+    assert stored.spec.trigger == trigger
     assert result.mode is None
     assert result.turn_id == "turn-7"
     assert result.message_payload == {
@@ -341,7 +338,7 @@ async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
         working_context="run-local guidance",
         ephemeral_context="launch snapshot",
         workspace_path="/w",
-        trigger_source=BackgroundTaskTriggerSource.RULE,
+        trigger=RunTrigger("agent_self", None, "u1", "background"),
         max_iterations=7,
         timeout_seconds=600,
     )
@@ -393,6 +390,7 @@ async def test_run_fn_rejects_blocked_agent_outcome() -> None:
 
     task = BackgroundTask.new(
         BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "u", "background"),
             user_id="u",
             session_id="s",
             origin_turn_id="t",
@@ -425,7 +423,7 @@ async def test_run_fn_passes_cancel_token_through() -> None:
         origin_turn_id="t",
         title="T",
         goal="g",
-        trigger_source=BackgroundTaskTriggerSource.RULE,
+        trigger=RunTrigger("agent_self", None, "u", "background"),
     )
     from magi.agent.background.contracts import BackgroundTask
 
@@ -461,7 +459,8 @@ async def test_standalone_run_rehydrates_task_budget_across_retries(
             origin_turn_id="",
             title="T",
             goal="g",
-            trigger_source=BackgroundTaskTriggerSource.SCHEDULE,
+            trigger=RunTrigger("scheduled", "scheduler", "u", "background"),
+            execution_preset="scheduled", allow_memory_lookup=False,
         )
     )
     await store.create_task(task)
@@ -509,7 +508,7 @@ async def test_chat_background_run_continues_root_turn_budget(
             origin_turn_id="turn-root",
             title="T",
             goal="g",
-            trigger_source=BackgroundTaskTriggerSource.MANUAL,
+            trigger=RunTrigger("user_message", "chat_sse", "u", "foreground"),
             budget_root=TaskBudgetRoot("chat", "turn-root"),
         )
     )
@@ -569,7 +568,7 @@ async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -
         goal="please analyse the repo",
         run_id="run-1",
         selected_tools=["web-search"],
-        trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        trigger=RunTrigger("user_message", "chat_sse", "u1", "foreground", ["turn-1"]),
         budget_root=TaskBudgetRoot("chat", "turn-1"),
         agent_run_checkpoint=checkpoint.to_dict(),
     )
@@ -601,7 +600,7 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
         title="T",
         goal="g",
         run_id="run-detached",
-        trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        trigger=RunTrigger("user_message", "chat_sse", "u", "foreground"),
         budget_root=TaskBudgetRoot("chat", "t") if has_checkpoint else None,
         agent_run_checkpoint=checkpoint,
     )
@@ -697,6 +696,7 @@ async def test_loop_termination_does_not_imply_business_success(delivery, status
         function_calling_orchestrator=_RecordingOrchestrator(outcome), run_plan_store=ControlSessionStore(),
     )
     task = BackgroundTask.new(BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "u", "background"),
         user_id="u", session_id="s", origin_turn_id="t", title="T", goal="g",
     ))
     result = await run_fn(task, null_cancel_token())
@@ -746,6 +746,7 @@ async def test_detached_children_from_independent_connections_compete_for_the_la
     path = str(runtime_paths_with_schema.background_tasks_db_path)
     store = BackgroundTaskStore(db_path=path)
     parent = BackgroundTask.new(BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, "u", "background"),
         user_id="u", session_id="s", origin_turn_id="", title="Root", goal="Bounded work",
     ))
     await store.create_task(parent)
@@ -753,6 +754,7 @@ async def test_detached_children_from_independent_connections_compete_for_the_la
 
     async def child():
         task = BackgroundTask.new(BackgroundTaskSpec(
+            trigger=RunTrigger("agent_self", None, "u", "background"),
             user_id="u", session_id="s", origin_turn_id="", title="Branch", goal="Read",
             budget_root=TaskBudgetRoot("background", parent.task_id), parent_run_id=parent.spec.run_id,
         ))

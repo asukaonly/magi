@@ -644,7 +644,7 @@ class BackgroundTaskManager:
             self.accepting_work
             and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
             and task.spec.agent_run_checkpoint is None
-            and not task.spec.requires_authorization
+            and task.spec.origin_matches and not task.spec.requires_authorization
             and not self._authority.is_managed(task.spec)
             and not task.needs_reconciliation
         )

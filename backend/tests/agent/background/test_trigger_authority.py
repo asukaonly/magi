@@ -7,24 +7,22 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 
 from magi.agent.background import (
     BackgroundTask, BackgroundTaskManager, BackgroundTaskSpec, BackgroundTaskStatus,
-    BackgroundTaskStore, BackgroundTaskTriggerSource,
+    BackgroundTaskStore,
 )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["scheduled", "batch"])
-@pytest.mark.parametrize("failure", ["missing_owner", "no_trigger", "mismatched_preset", "wrong_owner", "memory"])
+@pytest.mark.parametrize("failure", ["missing_owner", "foreground", "mismatched_preset", "wrong_owner", "memory"])
 async def test_missing_or_inconsistent_trigger_never_falls_back_to_ordinary_execution(
     runtime_paths_with_schema, kind, failure,
 ):
     spec = BackgroundTaskSpec(
         user_id="owner", session_id="s", origin_turn_id="origin", title="title", goal="goal",
-        trigger_source=(BackgroundTaskTriggerSource.SCHEDULE if kind == "scheduled"
-                        else BackgroundTaskTriggerSource.RULE),
         execution_preset="background" if failure == "mismatched_preset" else kind,
         allow_memory_lookup=failure == "memory",
-        trigger=None if failure == "no_trigger" else RunTrigger(
-            trigger_type=kind, source_channel=kind, priority="background",
+        trigger=RunTrigger(
+            trigger_type=kind, source_channel=kind, priority="foreground" if failure == "foreground" else "background",
             requester="other" if failure == "wrong_owner" else "owner",
         ),
     )

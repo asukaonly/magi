@@ -995,6 +995,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
 | `background_tasks` | `v6` | fence pre-upgrade work without a verifiable live grant. Preserve history and budgets, discard and scrub unbound completion snapshots, cancel protected pending rows on recovery and require a new request instead of retry |
 | `background_tasks` | `v7` | fence checkpoints lacking a matching chat budget, scrub unbound private replay and delivery data, keep history and counters |
+| `background_tasks` | `v8` | convert the task and its exact frozen completion to one structured run trigger, retire unverifiable origins and stale deliveries without resetting execution counters |
 | `batch` | `v3` | retire handler aliases and item lease clocks, fence unfinished pre-upgrade work |
 | `batch` | `v4` | meter the whole job across leases. Pause prior unmetered attempts and require review for in-flight items |
 | `channels` | `v3` | connection and thread scoped session bindings |

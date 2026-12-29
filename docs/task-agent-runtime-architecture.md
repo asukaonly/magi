@@ -2479,6 +2479,18 @@ service. Disabled startup settles queued attempts as cancelled in the same
 transaction as recovery of lost attempts. It reconciles and pauses batch
 manifests without starting a dispatcher. History and cleanup remain available.
 Admission, grouped launches and retry all require an accepting manager.
+
+One structured `RunTrigger` records the requester, priority, correlation
+and ingress for each background spec. A chat handoff retains the admitted
+trigger. Forked skills use `user_command`. Child runs record the parent run
+and its interactive origin explicitly. Budget identities only attribute and
+limit consumption. The task view exposes the trigger type and derived model
+priority. Live guards continue to own schedule and batch authorization.
+Migration validates the task and its frozen completion together. If the
+origin cannot be established, the task remains in history with an unverified
+origin. It cannot dispatch, retry or publish completion content. Interrupted
+work in this state needs a new user instruction. Historical counters survive.
+
 A protected run cannot be retried with only a persisted grant marker.
 Restart cancels queued attempts whose in-process grant has expired before
 notifying any attempt listeners. Batch and scheduled runs require a matching

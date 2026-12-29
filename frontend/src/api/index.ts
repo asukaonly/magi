@@ -132,7 +132,6 @@ export type {
   BackgroundTaskEventDTO,
   BackgroundTaskSpecDTO,
   BackgroundTaskStatus,
-  BackgroundTaskTriggerSource,
   CancelBackgroundTaskResponse,
   DismissBackgroundTaskResponse,
   GetBackgroundTaskResponse,

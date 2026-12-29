@@ -28,10 +28,8 @@ from pydantic import BaseModel, Field
 
 from ... import i18n as core_i18n
 from ...agent.budget_root import TaskBudgetRoot
-from ...agent.background.contracts import (
-    BackgroundTaskSpec,
-    BackgroundTaskTriggerSource,
-)
+from magi_plugin_sdk.run_trigger import RunTrigger
+from ...agent.background.contracts import BackgroundTaskSpec
 from ...agent.background.manager import BackgroundTaskAdmissionBlockedError
 from ...agent.background.provider import resolve_background_task_manager
 from ...control.permission.provider import get_permission_gateway
@@ -243,7 +241,10 @@ def _background_skill_spec(
         ),
         workspace_path=request.workspace_path,
         execution_preset="skill",
-        trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        trigger=RunTrigger(
+            trigger_type="user_command", source_channel="commands", requester=request.user_id,
+            priority="foreground", correlation=[request.origin_turn_id] if request.origin_turn_id else [],
+        ),
         max_iterations=request.max_iterations,
         timeout_seconds=request.timeout_seconds,
         budget_root=TaskBudgetRoot("chat", request.origin_turn_id.strip()) if request.origin_turn_id else None,
@@ -299,7 +300,7 @@ async def run_skill_as_background(
             user_id=request.user_id,
             session_id=request.session_id,
             title=title,
-            trigger_source=BackgroundTaskTriggerSource.MANUAL.value,
+            trigger_type=spec.trigger.trigger_type,
             skill_name=expansion.name,
             invocation_text=expansion.invocation_text,
         )

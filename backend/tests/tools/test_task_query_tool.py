@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTask, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
 from magi.tools.builtin.task_query_tool import TaskQueryTool
@@ -30,6 +31,7 @@ def task_context(runtime_paths_with_schema, monkeypatch):
 
 async def _task(store, *, user="alice", session="session-a", status=BackgroundTaskStatus.PENDING):
     task = BackgroundTask.new(BackgroundTaskSpec(
+        trigger=RunTrigger("agent_self", None, user, "background"),
         user_id=user, session_id=session, origin_turn_id="turn-a", title="Research",
         goal="Prepare a report", system_prompt="PRIVATE SYSTEM PROMPT",
         working_context="PRIVATE RUNTIME CONTEXT",
@@ -131,10 +133,19 @@ async def test_no_cross_session_task_read_when_private_lookup_is_disabled(task_c
 @pytest.mark.parametrize("preset", ["batch", "child_explore", "skill", "scheduled", "background"])
 async def test_queries_do_not_replay_private_or_assembled_instructions(task_context, preset):
     store, context = task_context
+    origins = {
+        "background": RunTrigger("agent_self", None, "alice", "background"),
+        "batch": RunTrigger("batch", "batch", "alice", "background", ["job"], {"lease_owner": "a"}),
+        "scheduled": RunTrigger("scheduled", "scheduler", "alice", "background", ["turn-a"]),
+        "child_explore": RunTrigger("child_run", None, "alice", "foreground", ["parent"]),
+        "skill": RunTrigger("user_command", "commands", "alice", "foreground", ["turn-a"]),
+    }
     task = BackgroundTask.new(BackgroundTaskSpec(
+        trigger=origins[preset], allow_memory_lookup=preset not in {"batch", "scheduled"},
+        parent_run_id="parent" if preset == "child_explore" else None,
         user_id="alice", session_id="session-a", origin_turn_id="turn-a", title="Research",
         execution_preset=preset, goal="PRIVATE prompt", requires_authorization=preset == "background",
-    ))
+    ), task_id="a")
     task.status = BackgroundTaskStatus.FAILED
     task.error = "PRIVATE raw exception"
     task.summary = "PRIVATE result" if preset in {"batch", "background"} else "Visible findings"
