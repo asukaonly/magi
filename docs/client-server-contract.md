@@ -232,7 +232,10 @@ The desktop client validates chat events against their generated product
 schemas and the active account before changing the transcript, retiring a
 message, or settling a pending request. Message and session identities must
 also agree inside the event. An invalid update can trigger a history refresh
-but cannot complete a pending turn. An accepted reply updates the same row
+but cannot complete a pending turn. Session lists and history must match
+the requested user and, where applicable, session and turn even for an
+empty page. A page's context usage belongs to the same user and session.
+An accepted reply updates the same row
 by message ID on both the live and history paths. History rows and upserted
 rows always include `attachments` as an array, empty for a text-only
 message or status card. Only the owning turn can

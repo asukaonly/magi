@@ -2,6 +2,7 @@ import { parseTraceResponse, type ExecutionTraceSummary, type TraceResponse } fr
 import { type LifecycleWire, parseConfirmed } from '../lifecycle-contract';
 import { type ClientWire, parseTurnSnapshot, parseSendConfirmation } from '../client-contract';
 import { validateClearHistoryResponse, validateDeleteMessageResponse, validateDeleteSessionResponse } from '../generated/lifecycle-validators';
+import { ApiContractError } from '../config-contract';
 import { parseChatSession, parseConversationHistory, parseSessionList } from '../event-contract';
 /**
  * Messages API.
@@ -234,9 +235,14 @@ export const messagesApi = {
   /** Get conversation history */
   getHistory: async (userId: string = DEFAULT_USER_ID, sessionId: string, page: ChatPageQuery = {}): Promise<ConversationHistory> => {
     const response = await api.get<unknown>('/messages/history', {
-      params: { user_id: userId, session_id: sessionId, ...page },
+      params: { ...page, user_id: userId, session_id: sessionId },
     });
-    return parseConversationHistory(response);
+    const history = parseConversationHistory(response);
+    if (history.user_id !== userId || history.session_id !== sessionId
+        || (page.turn_id !== undefined && history.messages.some(row => row.turn_id !== page.turn_id))) {
+      throw new ApiContractError('History response identity mismatch');
+    }
+    return history;
   },
 
   /** Clear conversation history */
@@ -423,9 +429,11 @@ export const messagesApi = {
     page: Pick<ChatPageQuery, 'before' | 'known_revision'> = {},
   ): Promise<SessionListResponse> => {
     const response = await api.get<unknown>('/messages/sessions', {
-      params: { user_id: userId, limit, ...page },
+      params: { ...page, user_id: userId, limit },
     });
-    return parseSessionList(response);
+    const list = parseSessionList(response);
+    if (list.user_id !== userId) throw new ApiContractError('Session list response identity mismatch');
+    return list;
   },
 
   getTrace: async (

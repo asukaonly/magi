@@ -17,6 +17,7 @@ import {
 
 const record = z.record(z.string(), z.unknown());
 const text = z.string().trim().min(1);
+const identity = z.string().regex(/\S/);
 const nullableText = z.string().nullable().optional();
 export const attachmentSchema = z.object({
   attachment_id: text, kind: text, original_name: z.string(),
@@ -128,7 +129,7 @@ export function isCurrentPresentation(data: unknown): data is Events['ProductTur
 }
 
 const contextUsageSchema = z.object({
-  session_id: text, turn_id: text,
+  session_id: identity, turn_id: identity,
   used_tokens: z.number().finite().nonnegative(), window_size: z.number().finite().nonnegative(),
   input_capacity: z.number().int().nonnegative(), threshold: z.number().finite().nonnegative(),
   measurement: z.enum(['actual', 'estimated']), model_provider: nullableText, model_id: nullableText,
@@ -144,7 +145,7 @@ export function readCurrentContextUsage(data: unknown) {
 const sessionSchema = z.unknown().transform(parseChatSession);
 const historyMessageSchema = z.unknown().transform(parseChatMessage);
 const historyContextUsageSchema = contextUsageSchema.extend({
-  updated_at_ms: z.number().finite(),
+  user_id: identity, updated_at_ms: z.number().finite(),
 });
 const pageFields = {
   revision: text,
@@ -157,7 +158,7 @@ function validPageMetadata(page: { not_modified: boolean; has_more: boolean; nex
 }
 export function parseSessionList(value: unknown): SessionListResponse {
   if (!validateSessionPageResponse(value)) throw new ApiContractError('Invalid session page response');
-  const parsed = z.object({ ...pageFields, user_id: text, sessions: z.array(sessionSchema), count: z.number().int().nonnegative() }).safeParse(value);
+  const parsed = z.object({ ...pageFields, user_id: identity, sessions: z.array(sessionSchema), count: z.number().int().nonnegative() }).safeParse(value);
   if (!parsed.success || !validPageMetadata(parsed.data) || parsed.data.count !== parsed.data.sessions.length) throw new ApiContractError('Invalid session list response');
   return parsed.data;
 }
@@ -165,9 +166,13 @@ export function parseConversationHistory(value: unknown): ConversationHistory {
   if (!validateHistoryPageResponse(value)) throw new ApiContractError('Invalid history page response');
   const parsed = z.object({
     ...pageFields,
-    user_id: text, session_id: text, messages: z.array(historyMessageSchema), count: z.number().int().nonnegative(),
+    user_id: identity, session_id: identity, messages: z.array(historyMessageSchema), count: z.number().int().nonnegative(),
     history_version: z.number().int().nonnegative(), context_usage: historyContextUsageSchema.nullable(),
   }).safeParse(value);
   if (!parsed.success || !validPageMetadata(parsed.data) || parsed.data.count !== parsed.data.messages.length) throw new ApiContractError('Invalid conversation history response');
+  const usage = parsed.data.context_usage;
+  if (usage && (usage.user_id !== parsed.data.user_id || usage.session_id !== parsed.data.session_id)) {
+    throw new ApiContractError('History context usage identity mismatch');
+  }
   return parsed.data;
 }

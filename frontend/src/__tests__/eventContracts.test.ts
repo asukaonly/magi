@@ -4,7 +4,7 @@ import { validateProductEvent, validateProductTurnControl } from '@/api/generate
 import { messagesApi } from '@/api/modules/messages';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import examples from '../../../contracts/api/frontend-events-examples.json';
-import { parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent } from '@/api/event-contract';
+import { parseConversationHistory, parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent } from '@/api/event-contract';
 import { resetRealtimeChatProjectionRetirementForTests } from '@/realtime/chat-projection-retirement';
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { useConversationStore } from '@/stores/conversation-store';
@@ -225,5 +225,41 @@ describe('committed reply identity', () => {
     expect(() => parseChatMessage({ ...examples.message, turn_id: ' ' })).toThrow();
     expect(() => parseChatMessage({ ...examples.message, role: 'user', kind: 'user' })).toThrow();
     expect(parseChatMessage({ ...anonymous, message_kind: null, kind: 'status' }).kind).toBe('status');
+  });
+});
+
+
+describe('history request ownership', () => {
+  const { historyPage: history, sessionPage: list } = examples;
+
+  it('rejects a different owner even on a page with no items', async () => {
+    get.mockResolvedValueOnce({ ...list, sessions: [], count: 0 });
+    await expect(messagesApi.listSessions()).rejects.toThrow('identity');
+    for (const page of [{ ...history, user_id: 'other' }, { ...history, session_id: 'other' }]) {
+      get.mockResolvedValueOnce({ ...page, messages: [], count: 0 });
+      await expect(messagesApi.getHistory(history.user_id, history.session_id)).rejects.toThrow('identity');
+    }
+  });
+
+  it('keeps every returned row within a requested turn', async () => {
+    get.mockResolvedValueOnce(history);
+    await expect(messagesApi.getHistory(history.user_id, history.session_id, { turn_id: 'other' }))
+      .rejects.toThrow('identity');
+    get.mockResolvedValueOnce(history);
+    await expect(messagesApi.getHistory(history.user_id, history.session_id, { turn_id: 'fixture-turn' }))
+      .resolves.toEqual(history);
+  });
+
+  it('requires the context meter to refer to its history owner', async () => {
+    const usage = { ...examples.usage };
+    const { timestamp: _timestamp, ...context } = usage;
+    for (const other of [{ user_id: 'other' }, { session_id: 'other' }]) {
+      get.mockResolvedValueOnce({ ...history, context_usage: { ...context, ...other } });
+      await expect(messagesApi.getHistory(history.user_id, history.session_id)).rejects.toThrow();
+    }
+    get.mockResolvedValueOnce({ ...history, context_usage: context });
+    const page = await messagesApi.getHistory(history.user_id, history.session_id);
+    expect(page.context_usage).toEqual(context);
+    expect(parseConversationHistory(JSON.parse(JSON.stringify(page)))).toEqual(page);
   });
 });
