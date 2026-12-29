@@ -130,7 +130,16 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
         assert "Query attention_watch_query before claiming" in request.system_prompt
         assert "Never imply continuous coverage" in request.system_prompt
     assert handler._deps.context_service.calls[0]["tools"] == selected_tools
-    schema = MemoryQueryTool().to_claude_format()["input_schema"]
+    from _shared.provider_tools import provider_tools
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(MemoryQueryTool)
+    definitions = await provider_tools(registry, request.selected_tools)
+    assert bool(definitions) == expected_count
+    schema = MemoryQueryTool().get_schema().json_input_schema()
+    if expected_count:
+        assert definitions[0]["input_schema"] == schema
     for parameter in ("query", "query_mode"):
         description = schema["properties"][parameter]["description"]
         assert description not in request.working_context

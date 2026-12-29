@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
-import json
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,7 @@ from magi.core.tool_capabilities import ToolCapabilities
 from magi_plugin_sdk.providers import ExternalAgentEvent, ExternalAgentResult
 from magi_plugin_sdk.runtime import PluginConnection
 
-from magi.agent.execution.function_calling.tools import build_tools_parameter
+from _shared.provider_tools import provider_tools
 from magi.plugins.providers import PluginProviderRegistry
 from magi.tools.builtin import delegate_to_external_coder_tool as module
 from magi.tools.builtin.delegate_to_external_coder_tool import (
@@ -67,7 +66,7 @@ def _register_agent(providers, provider_id="account:coder", *, kind="external_ag
     return agent, dispose
 
 
-def _assert_adapter_choices(tool, registry, expected):
+async def _assert_adapter_choices(tool, registry, expected):
     assert (
         next(parameter for parameter in tool.schema.parameters if parameter.name == "adapter").enum
         == expected
@@ -78,16 +77,12 @@ def _assert_adapter_choices(tool, registry, expected):
         ).enum
         == expected
     )
-    definitions = [
-        tool.to_claude_format()["input_schema"],
-        registry.export_to_claude_format()[0]["input_schema"],
-        build_tools_parameter(registry, ["delegate_to_external_coder"])[0]["function"][
-            "parameters"
-        ],
-    ]
-    for definition in definitions:
-        serialized = json.loads(json.dumps(definition))
-        assert serialized["properties"]["adapter"]["enum"] == expected
+    selected = ["delegate_to_external_coder"]
+    anthropic, = await provider_tools(registry, selected)
+    openai, = await provider_tools(registry, selected, provider="openai")
+    assert anthropic["name"] == openai["function"]["name"] == selected[0]
+    for definition in [anthropic["input_schema"], openai["function"]["parameters"]]:
+        assert definition["properties"]["adapter"]["enum"] == expected
 
 
 def _make_repo(path: Path) -> Path:
@@ -273,29 +268,30 @@ async def test_invalid_delegation_arguments_are_rejected(
     assert field in (res.error or "").lower()
 
 
-def test_provider_addition_removal_and_connection_disable_refresh_all_exports(live_tool):
+@pytest.mark.asyncio
+async def test_provider_addition_removal_and_connection_disable_refresh_all_exports(live_tool):
     tool, registry, providers, connections = live_tool
     builtin_names = ["auto", "claude_code", "codex"]
-    _assert_adapter_choices(tool, registry, builtin_names)
+    await _assert_adapter_choices(tool, registry, builtin_names)
     original = tool.get_schema()
     _, remove_first = _register_agent(providers)
     _, remove_second = _register_agent(providers, "account:second")
     _register_agent(providers, "account:model", kind="model")
-    _assert_adapter_choices(tool, registry, [*builtin_names, "account:coder", "account:second"])
+    await _assert_adapter_choices(tool, registry, [*builtin_names, "account:coder", "account:second"])
     assert original.json_input_schema()["properties"]["adapter"]["enum"] == builtin_names
     snapshot = tool.get_schema()
     next(parameter for parameter in snapshot.parameters if parameter.name == "adapter").enum.append(
         "mutated"
     )
-    _assert_adapter_choices(tool, registry, [*builtin_names, "account:coder", "account:second"])
+    await _assert_adapter_choices(tool, registry, [*builtin_names, "account:coder", "account:second"])
     remove_first()
-    _assert_adapter_choices(tool, registry, [*builtin_names, "account:second"])
+    await _assert_adapter_choices(tool, registry, [*builtin_names, "account:second"])
     connections["account"] = connections["account"].model_copy(update={"enabled": False})
-    _assert_adapter_choices(tool, registry, builtin_names)
+    await _assert_adapter_choices(tool, registry, builtin_names)
     connections["account"] = connections["account"].model_copy(update={"enabled": True})
-    _assert_adapter_choices(tool, registry, [*builtin_names, "account:second"])
+    await _assert_adapter_choices(tool, registry, [*builtin_names, "account:second"])
     remove_second()
-    _assert_adapter_choices(tool, registry, builtin_names)
+    await _assert_adapter_choices(tool, registry, builtin_names)
 
 
 @pytest.mark.asyncio
@@ -333,7 +329,8 @@ async def test_live_provider_passes_real_validation_and_execution_then_revocatio
     assert len(agent.requests) == 1
 
 
-def test_registry_binding_disposer_does_not_remove_new_binding(live_tool):
+@pytest.mark.asyncio
+async def test_registry_binding_disposer_does_not_remove_new_binding(live_tool):
     tool, registry, providers, connections = live_tool
     release_old = providers.bind_tool(tool)
     _register_agent(providers)
@@ -341,9 +338,9 @@ def test_registry_binding_disposer_does_not_remove_new_binding(live_tool):
     _register_agent(replacement, "account:replacement")
     release_new = replacement.bind_tool(tool)
     release_old()
-    _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex", "account:replacement"])
+    await _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex", "account:replacement"])
     release_new()
-    _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex"])
+    await _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex"])
 
 
 def test_auto_default_adapter_picks_first_available_binary() -> None:

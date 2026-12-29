@@ -77,6 +77,23 @@ def setup(runtime_paths_with_schema):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+async def test_host_only_operation_never_enters_provider_request(setup, provider):
+    from _shared.provider_tools import provider_tools
+
+    registry, tools, _, _ = setup
+    for connection, triggers in (("conn_a", ["user"]), ("conn_b", ["model"])):
+        registry.register(
+            plugin_id="test", connection_id=connection, spec=spec(triggers=triggers), handler=AsyncMock(),
+        )
+    assert "conn_a:send" not in tools.list_tools()
+    assert "conn_b:send" in tools.list_tools()
+    item, = await provider_tools(tools, ["conn_a:send", "conn_b:send"], provider=provider)
+    name = item["name"] if provider == "anthropic" else item["function"]["name"]
+    assert tools.resolve_tool_name(name) == "conn_b:send"
+
+
+@pytest.mark.asyncio
 async def test_repeated_cancellation_waits_for_operation_cleanup(setup):
     registry, _tools, _ledger, connections = setup
     started, cleaning, release, cleaned = (asyncio.Event() for _ in range(4))
@@ -450,12 +467,16 @@ async def test_serialized_model_names_resolve_the_exact_connection_and_expire(se
         ),
     )
     assert result.success and calls == ["conn_b"]
-    claude_names = {item["name"] for item in tools.export_to_claude_format()}
-    assert set(aliases.values()) <= claude_names
+    from _shared.provider_tools import provider_tools
+    native = await provider_tools(tools, list(aliases))
+    assert {item["name"] for item in native} == set(aliases.values())
+    assert all(item["input_schema"] == spec().input_schema for item in native)
     dispose()
     assert tools.get_tool(aliases["conn_a:send"]) is None
     assert aliases["conn_a:send"] not in tools._tool_aliases
     assert tools.get_tool(aliases["conn_b:send"]) is not None
+    remaining = await provider_tools(tools, list(aliases))
+    assert [item["name"] for item in remaining] == [aliases["conn_b:send"]]
 
 
 def test_model_alias_cannot_shadow_builtin_registration(setup):

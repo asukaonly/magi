@@ -169,7 +169,8 @@ async def test_disabled_login_retains_real_worker_and_publishes_no_contributions
     assert f"{connection.connection_id}:sample" not in runtime.tools._tools
     assert runtime.tools.list_tools() == []
     assert runtime.tools.get_all_tools_info() == []
-    assert runtime.tools.export_to_claude_format() == []
+    from _shared.provider_tools import provider_tools
+    assert await provider_tools(runtime.tools, [f"{connection.connection_id}:sample"]) == []
     assert runtime.sources.snapshot_user_content_clear_targets() == ()
     assert runtime.configured == [worker]
     resource = await manager.read_plugin_settings_resource(connection.connection_id, "status")

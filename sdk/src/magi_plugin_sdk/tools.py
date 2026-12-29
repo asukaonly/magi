@@ -405,17 +405,6 @@ class Tool(ABC):
             "output_schema": self.schema.output_schema if self.schema else {},
         }
 
-    def to_claude_format(self) -> Dict[str, Any]:
-        """Convert the tool schema to Claude Tool Use API format."""
-        if not self.schema:
-            return {}
-
-        return {
-            "name": self.schema.name,
-            "description": self.schema.description,
-            "input_schema": self.schema.json_input_schema(),
-        }
-
     def is_ready(self) -> bool:
         """Check if the tool is ready to use."""
         return True

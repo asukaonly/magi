@@ -65,20 +65,22 @@ class TestMemoryQueryTool:
             assert getattr(request, key) == value
 
 
-    @pytest.mark.parametrize("format", ["anthropic", "openai"])
-    def test_exported_schema_exposes_only_supported_optional_filters(self, format):
-        from magi.agent.execution.function_calling import FunctionCallingOrchestrator
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("provider", ["anthropic", "openai"])
+    async def test_exported_schema_exposes_only_supported_optional_filters(self, provider):
+        from _shared.provider_tools import provider_tools
         from magi.tools.registry import ToolRegistry
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-        if format == "anthropic":
-            schema = MemoryQueryTool().to_claude_format()["input_schema"]
+        registry = ToolRegistry()
+        registry.register(MemoryQueryTool)
+        item, = await provider_tools(registry, ["memory_query"], provider=provider)
+        if provider == "anthropic":
+            assert item["name"] == "memory_query"
+            schema = item["input_schema"]
         else:
-            registry = ToolRegistry()
-            registry.register(MemoryQueryTool)
-            schema = FunctionCallingOrchestrator(tool_registry=registry)._build_tools_parameter(
-                ["memory_query"]
-            )[0]["function"]["parameters"]
+            assert item["function"]["name"] == "memory_query"
+            schema = item["function"]["parameters"]
         assert schema["required"] == ["query"]
         props = schema["properties"]
         # Keep the essential prompt instruction at the exported tool boundary.

@@ -14,7 +14,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from .registry_execution import ToolRegistryExecutionMixin
-from .registry_formats import ToolRegistryFormatMixin
 from .registry_lookup import ToolRegistryLookupMixin
 from .registry_model_names import ToolRegistryModelNamesMixin
 from .registry_skills import ToolRegistrySkillMixin
@@ -32,7 +31,6 @@ class ToolRegistry(
     ToolRegistryModelNamesMixin,
     ToolRegistrySkillMixin,
     ToolRegistryExecutionMixin,
-    ToolRegistryFormatMixin,
 ):
     """
     Tool registry.

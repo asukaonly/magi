@@ -749,6 +749,11 @@ the first model call. Its inputs are deterministic:
 - model support for tool calling, feature flags, registrations, and effect
   metadata.
 
+An SDK tool owns one JSON input schema. The execution loop selects registered
+tools, checks model invocation eligibility, resolves provider-safe names and
+builds one ordered definition list. Only the provider bridge translates that
+list to its native protocol. The registry has no provider-specific export API.
+
 The user's message text is deliberately not an input to initial capability
 resolution. Ordinary messages with the same deterministic runtime inputs expose
 the same name-sorted tool schemas, so keywords or negation cannot perturb the
