@@ -787,7 +787,10 @@ The desktop WebView retains loaded pages in memory and persists only the latest
 page of up to eight recently read conversations plus the latest session-list
 page. This read cache is bounded to 1 MiB (conservatively measured as UTF-16),
 expires after seven days, and is scoped to server identity, content epoch and
-user. Persisted data is schema-validated before use. Cache contents may include
+user. Persisted data is schema-validated before use. Reloading a cached
+snapshot cannot enable cancellation or handoff. Paging an active root
+refreshes the loaded window to check its live controls even at an unchanged
+history revision. Cache contents may include
 chat text and attachment metadata, but never attachment files, credentials or
 model settings. The server remains authoritative; this is not an offline write
 queue or a full transcript replica.

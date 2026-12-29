@@ -374,3 +374,46 @@ it('keeps chat text offline without retaining or restoring private recall snapsh
   expect(cachedChatHistory('chat')?.data.messages[0].payload).toEqual({});
   expect(centerLocalStorage().getItem(CACHE_KEY)).not.toContain('private-marker');
 });
+
+
+describe('ephemeral chat controls', () => {
+  const activePage = (enabled = true) => {
+    const page = history(['checking'], 'r1', 'older');
+    page.messages[0].run_state = {
+      state: 'running', run_id: 'live', run_disposition: 'root', run_revision: 1,
+      can_cancel: enabled, can_detach: enabled,
+    };
+    return page;
+  };
+  const enabled = (page?: ConversationHistory) => page?.messages.some(
+    item => item.run_state?.can_cancel || item.run_state?.can_detach,
+  );
+  it('returns live controls only on the confirmed read', async () => {
+    const live = activePage();
+    vi.mocked(messagesApi.getHistory).mockResolvedValueOnce(live);
+    const result = await refreshChatHistory('chat');
+    expect(enabled(result.data)).toBe(true);
+    expect(enabled(cachedChatHistory('chat')?.data)).toBe(false);
+    expect(enabled(result.data)).toBe(true);
+    expect(centerLocalStorage().getItem(CACHE_KEY)).not.toContain('"can_detach":true');
+    resetChatReadMemory();
+    expect(enabled(cachedChatHistory('chat')?.data)).toBe(false);
+    resetChatReadMemory();
+    saveHistory(live);
+    expect(enabled(cachedChatHistory('chat')?.data)).toBe(false);
+  });
+
+  it('refreshes transient controls during pagination even when the durable revision is unchanged', async () => {
+    vi.mocked(messagesApi.getHistory)
+      .mockResolvedValueOnce(activePage())
+      .mockResolvedValueOnce(activePage(false))
+      .mockResolvedValueOnce(history(['previous']));
+    expect(enabled((await refreshChatHistory('chat')).data)).toBe(true);
+    const result = await refreshChatHistory('chat', true);
+    expect(historyIds(result.data)).toEqual(['previous', 'checking']);
+    expect(enabled(result.data)).toBe(false);
+    expect(messagesApi.getHistory).toHaveBeenLastCalledWith(DEFAULT_USER_ID, 'chat', {
+      limit: CHAT_PAGE_SIZE, before: 'older',
+    });
+  });
+});

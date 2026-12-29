@@ -68,6 +68,22 @@ function readStored(): Stored {
   return { version: 1, entries: [] };
 }
 
+function requiresControlRead(page: Page): boolean {
+  return 'messages' in page && page.messages.some(({ run_state: run }) =>
+    run?.can_cancel || run?.can_detach || (run?.state === 'running' && run.run_disposition === 'root'));
+}
+
+function withoutLiveControls(data: ConversationHistory): ConversationHistory {
+  return {
+    ...data,
+    messages: data.messages.map((message) => {
+      const state = message.run_state;
+      if (!state?.can_cancel && !state?.can_detach) return message;
+      return { ...message, run_state: { ...state, can_cancel: false, can_detach: false } };
+    }),
+  };
+}
+
 function storeHead(key: string, data: Page, checkedAt: number): void {
   if (key.startsWith('magi.center.unbound.')) return;
   try {
@@ -75,7 +91,8 @@ function storeHead(key: string, data: Page, checkedAt: number): void {
     const refreshCitations = 'messages' in data && data.messages.some(({ payload }) =>
       payload && typeof payload === 'object' && ('recalled_memories' in payload || 'recalled_memory_summary' in payload),
     );
-    entries.unshift({ key, checkedAt, data, refreshCitations });
+    const snapshot = 'messages' in data ? withoutLiveControls(data) : data;
+    entries.unshift({ key, checkedAt, data: snapshot, refreshCitations });
     let historyCount = 0;
     for (let index = 0; index < entries.length;) {
       if (entries[index].key !== keyFor() && ++historyCount > MAX_CACHED_SESSIONS) entries.splice(index, 1);
@@ -125,6 +142,11 @@ function combineHistory(window: Window<ConversationHistory>): ChatReadSnapshot<C
   return { data: { ...head, messages, count: messages.length, has_more: tail.has_more, next_before: tail.next_before }, checkedAt: window.checkedAt, stale: window.stale };
 }
 
+function cachedHistory(window: Window<ConversationHistory>): ChatReadSnapshot<ConversationHistory> {
+  const snapshot = combineHistory(window);
+  return { ...snapshot, data: withoutLiveControls(snapshot.data) };
+}
+
 function combineSessions(window: Window<SessionListResponse>): ChatReadSnapshot<SessionListResponse> {
   const head = window.pages[0];
   const tail = window.pages[window.pages.length - 1];
@@ -142,7 +164,7 @@ export function cachedChatHistory(sessionId: string): ChatReadSnapshot<Conversat
   const window = histories.get(key) ?? restore(key, parseConversationHistory);
   if (!window || window.pages[0].session_id !== sessionId) return undefined;
   retain(histories, key, window);
-  return combineHistory(window);
+  return cachedHistory(window);
 }
 
 export function cachedChatSessions(): ChatReadSnapshot<SessionListResponse> | undefined {
@@ -179,7 +201,7 @@ export function savedOfflineChats(): OfflineChatSnapshot[] {
       sessionId,
       title: existing?.title ?? history.pages[0].messages.find((message) => message.role === 'user')?.content.slice(0, 80) ?? '',
       checkedAt: history.checkedAt,
-      history: combineHistory(history),
+      history: cachedHistory(history),
     });
   }
   return [...items.values()];
@@ -207,22 +229,23 @@ async function readWindow<T extends Page>(
   }
   const run = async (): Promise<Window<T>> => {
     let existing = map.get(key);
-    const pageCount = Math.max(1, existing?.pages.length ?? 1);
+    const refreshControls = existing?.pages.some(requiresControlRead) ?? false;
+    const pageCount = Math.max(1, (existing?.pages.length ?? 0) + (older && refreshControls ? 1 : 0));
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         let pages: T[];
         const tail = existing?.pages[existing.pages.length - 1];
-        if (older && tail && !tail.has_more) return existing!;
-        if (older && tail?.next_before) {
+        if (older && !refreshControls && tail && !tail.has_more) return existing!;
+        if (older && !refreshControls && tail?.next_before) {
           const next = await fetchPage({ before: tail.next_before });
           assertCurrent();
           if (next.not_modified || next.revision !== existing?.pages[0].revision) throw { status: 409 };
           pages = [...existing.pages, next];
         } else {
-          const head = await fetchPage(existing && !existing.refreshCitations ? { known_revision: existing.pages[0].revision } : {});
+          const head = await fetchPage(existing && !refreshControls && !existing.refreshCitations ? { known_revision: existing.pages[0].revision } : {});
           assertCurrent();
           if (head.not_modified) {
-            if (!existing || existing.pages[0].revision !== head.revision) throw new Error('Unowned chat cache validation');
+            if (!existing || refreshControls || existing.pages[0].revision !== head.revision) throw new Error('Unowned chat cache validation');
             pages = existing.pages;
           } else {
             pages = [head];
