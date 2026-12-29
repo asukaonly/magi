@@ -473,7 +473,7 @@ async def test_serialized_model_names_resolve_the_exact_connection_and_expire(se
     assert all(item["input_schema"] == spec().input_schema for item in native)
     dispose()
     assert tools.get_tool(aliases["conn_a:send"]) is None
-    assert aliases["conn_a:send"] not in tools._tool_aliases
+    assert tools.resolve_tool_name(aliases["conn_a:send"]) == aliases["conn_a:send"]
     assert tools.get_tool(aliases["conn_b:send"]) is not None
     remaining = await provider_tools(tools, list(aliases))
     assert [item["name"] for item in remaining] == [aliases["conn_b:send"]]

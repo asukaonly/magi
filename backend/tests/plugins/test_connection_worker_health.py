@@ -150,7 +150,7 @@ def assert_failed(runtime, connection_id):
     assert readiness.status == ConnectionStatus.FAILED
     assert readiness.reason_code == "worker_failed"
     assert runtime.manager.get_connection_plugin(connection_id) is None
-    assert f"{connection_id}:sample" not in runtime.tools._tools
+    assert f"{connection_id}:sample" not in runtime.tools.registered_names()
     assert runtime.sources.get_source(f"{connection_id}:sample") is None
     assert runtime.manager.get_package("sample").healthy is False
 
@@ -161,7 +161,7 @@ async def test_failure_preserves_other_connections_and_package_error_until_recov
     second = manager.create_connection("sample", display_name="Two", enabled=True)
     first_worker = manager.load_connection(first.connection_id)
     second_worker = manager.get_connection_plugin(second.connection_id)
-    second_tool = runtime.tools._tool_instances[f"{second.connection_id}:sample"]
+    second_tool = runtime.tools.get_tool(f"{second.connection_id}:sample")
     sessions = manager.settings_service._sessions
     sessions[(first.connection_id, "login", "one")] = first_worker
     sessions[(second.connection_id, "login", "two")] = second_worker
@@ -170,7 +170,7 @@ async def test_failure_preserves_other_connections_and_package_error_until_recov
     assert_failed(runtime, first.connection_id)
     assert manager.get_package("sample").loaded
     assert manager.get_connection_plugin(second.connection_id) is second_worker
-    assert runtime.tools._tool_instances[f"{second.connection_id}:sample"] is second_tool
+    assert runtime.tools.get_tool(f"{second.connection_id}:sample") is second_tool
     assert runtime.sources.get_source(f"{second.connection_id}:sample") is second_worker.source
     assert manager.connection_readiness(second.connection_id)[0].status == ConnectionStatus.READY
     assert set(manager.settings_service._sessions) == {(second.connection_id, "login", "two")}
@@ -225,12 +225,12 @@ async def test_stale_failure_callback_cannot_remove_replacement(runtime, monkeyp
     assert await asyncio.to_thread(entered.wait, 2)
     try:
         replacement = await manager.reload_connection_async(connection_id)
-        tool = runtime.tools._tool_instances[f"{connection_id}:sample"]
+        tool = runtime.tools.get_tool(f"{connection_id}:sample")
     finally:
         release.set()
     await failure_finished(runtime)
     assert manager.get_connection_plugin(connection_id) is replacement
-    assert runtime.tools._tool_instances[f"{connection_id}:sample"] is tool
+    assert runtime.tools.get_tool(f"{connection_id}:sample") is tool
     assert manager.connection_readiness(connection_id)[0].status == ConnectionStatus.READY
     assert manager.get_package("sample").healthy
     assert replacement.shutdown_loops == []

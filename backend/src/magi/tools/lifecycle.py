@@ -14,8 +14,11 @@ async def clear_session_shell_jobs(user_id: str, session_id: str) -> None:
     from .registry import tool_registry
     from .builtin._platform import native_shell_tool_name
 
+    from .builtin.bash_tool import BashTool
+    from .builtin.powershell_tool import PowerShellTool
+
     shell = tool_registry.get_tool(native_shell_tool_name())
-    if shell is not None:
+    if type(shell) is BashTool or type(shell) is PowerShellTool:
         await shell.jobs.close_scope(user_id=user_id, session_id=session_id)
 
 

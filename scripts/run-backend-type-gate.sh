@@ -381,10 +381,10 @@ BOUNDARY_TARGETS=(
   magi/timeline/device_reads.py magi/timeline/context_bundle_builder.py
   magi/timeline/experiences/suggestions.py magi/timeline/lifecycle.py
   # tools
-  magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
-  magi/tools/builtin/catalog.py magi/tools/discovery_index.py magi/tools/builtin/_platform.py
-  magi/tools/providers magi/tools/registry_stats.py magi/tools/system_tools.py
-  magi/tools/tool_advisory_reranker.py magi/tools/utils
+  magi/tools
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/tools.py"
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/providers.py"
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/capability_tools.py"
   # user_profile
   magi/user_profile
 )

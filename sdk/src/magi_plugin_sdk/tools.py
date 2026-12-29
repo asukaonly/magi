@@ -102,6 +102,10 @@ class ToolParameter(BaseModel):
     )
 
 
+def _output_schema() -> dict[str, JsonValue]:
+    return {"type": ["object", "array", "string", "number", "boolean", "null"]}
+
+
 class ToolSchema(BaseModel):
     """Tool schema."""
 
@@ -115,9 +119,7 @@ class ToolSchema(BaseModel):
     )
     input_schema: dict[str, JsonValue] | None = None
     output_schema: dict[str, JsonValue] = Field(
-        default_factory=lambda: {
-            "type": ["object", "array", "string", "number", "boolean", "null"],
-        }
+        default_factory=_output_schema
     )
     examples: List[Dict[str, Any]] = Field(
         default_factory=list, description="Usage examples"
@@ -280,7 +282,7 @@ class ToolResult(BaseModel):
 class Tool(ABC):
     """Tool base class."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.schema: Optional[ToolSchema] = None
         self._init_schema()
 

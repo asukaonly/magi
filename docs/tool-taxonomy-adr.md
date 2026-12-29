@@ -53,8 +53,12 @@ The SDK context carries only approved facts and operations for the selected tool
 
 ### Invocation boundaries
 
-The registry owns package identity and registration lifetimes. It checks the
-registration again after asynchronous validation and before dispatch. In-process
+One registration owns the tool instance, package, provider binding, owner and
+statistics. Exported function names refer to that exact registration. The
+catalog has no implicit name aliases. Re-registering the same instance
+creates a fresh identity. A disposer can only retire its own contribution.
+The registry checks the registration again after asynchronous validation
+and before dispatch. In-process
 capabilities receive a projected SDK `CapabilityContext` for execution and
 post-processing. A port is selected by the registered implementation and bound
 to the validated invocation. Single-use callbacks expire on return, failure or

@@ -15,7 +15,7 @@ from typing import Any
 
 from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
 from magi_plugin_sdk.deadline import Deadline
-from magi_plugin_sdk.tools import Tool, ToolErrorCode, ToolResult, ToolSchema
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult, ToolSchema
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
 from magi.core.tool_context import ToolExecutionContext
@@ -23,7 +23,7 @@ from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, ha
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
 from .catalog_context import execution_schema
-from .registry_stats import ToolExecutionStats
+from .registry_index import ToolRegistration
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +34,8 @@ _tool_invocation_lineage: contextvars.ContextVar[tuple[int, str] | None] = (
 
 @dataclass(frozen=True)
 class _ToolInvocation:
-    registration: object
-    requested_name: str
-    canonical_name: str
-    tool: Tool
+    registration: ToolRegistration
     schema: ToolSchema
-    stats: ToolExecutionStats
 
 
 def _normalize_tool_name(tool_name: str) -> str:
@@ -142,10 +138,7 @@ def _schema_permission_result(
 class ToolRegistryExecutionMixin(ABC):
     """Execute registered tools and record execution statistics."""
 
-    _tool_registration_tokens: dict[str, object]
-    _tool_package_ids: dict[str, str | None]
-    _tool_instances: dict[str, Tool]
-    _stats: dict[str, ToolExecutionStats]
+    _registrations: dict[str, ToolRegistration]
     _user_content_clear_condition: asyncio.Condition
     _user_content_clear_active: bool
     _active_tool_invocations: int
@@ -157,10 +150,7 @@ class ToolRegistryExecutionMixin(ABC):
     ) -> AbstractContextManager[CapabilityContext]: ...
 
     @abstractmethod
-    def get_tool(self, tool_name: str) -> Tool | None: ...
-
-    @abstractmethod
-    def resolve_tool_name(self, tool_name: str) -> str: ...
+    def _registration(self, name: str) -> ToolRegistration | None: ...
 
     @abstractmethod
     def _is_tool_enabled(self, tool_name: str) -> bool: ...
@@ -277,7 +267,7 @@ class ToolRegistryExecutionMixin(ABC):
 
     async def _clear_registered_user_content(self) -> None:
         results = await asyncio.gather(
-            *(tool.clear_user_content() for tool in self._tool_instances.values()),
+            *(entry.tool.clear_user_content() for entry in tuple(self._registrations.values())),
             return_exceptions=True,
         )
         failures = [result for result in results if isinstance(result, BaseException)]
@@ -291,19 +281,8 @@ class ToolRegistryExecutionMixin(ABC):
         ) from first_failure
 
     def _build_invocation(self, requested_tool_name: str) -> _ToolInvocation | None:
-        canonical_tool_name = self.resolve_tool_name(requested_tool_name)
-        tool = self.get_tool(canonical_tool_name)
-        if not tool:
-            return None
-
-        return _ToolInvocation(
-            registration=self._tool_registration_tokens[canonical_tool_name],
-            requested_name=requested_tool_name,
-            canonical_name=canonical_tool_name,
-            tool=tool,
-            schema=execution_schema(tool),
-            stats=self._stats[canonical_tool_name],
-        )
+        entry = self._registration(requested_tool_name)
+        return _ToolInvocation(entry, execution_schema(entry.tool)) if entry is not None else None
 
     def _check_execution_policy(
         self,
@@ -312,18 +291,18 @@ class ToolRegistryExecutionMixin(ABC):
         context: ToolExecutionContext,
     ) -> ToolResult | None:
         if not run_allows_tool(
-            context.execution_preset, invocation.canonical_name, memory=context.allow_memory_lookup,
+            context.execution_preset, invocation.registration.name, memory=context.allow_memory_lookup,
         ) or (
             context.execution_preset != "chat"
-            and self._tool_package_ids.get(invocation.canonical_name) not in (None, "core-tools")
+            and invocation.registration.package_id not in (None, "core-tools")
         ):
             return _failure_result(
                 error="This tool is not allowed in this run", error_code=ToolErrorCode.POLICY_BLOCKED,
             )
-        if not self._is_tool_enabled(invocation.canonical_name):
-            logger.warning("Tool %s is disabled by configuration", invocation.canonical_name)
+        if not self._is_tool_enabled(invocation.registration.name):
+            logger.warning("Tool %s is disabled by configuration", invocation.registration.name)
             return _failure_result(
-                error=f"Tool {invocation.canonical_name} is disabled by configuration",
+                error=f"Tool {invocation.registration.name} is disabled by configuration",
                 error_code=ToolErrorCode.POLICY_BLOCKED,
             )
 
@@ -334,7 +313,7 @@ class ToolRegistryExecutionMixin(ABC):
         invocation: _ToolInvocation,
         parameters: dict[str, Any],
     ) -> ToolResult | None:
-        valid, error_msg = await invocation.tool.validate_parameters(parameters)
+        valid, error_msg = await invocation.registration.tool.validate_parameters(parameters)
         if valid:
             return None
         return _invalid_parameters_result(error_msg or "Invalid tool parameters")
@@ -343,11 +322,11 @@ class ToolRegistryExecutionMixin(ABC):
         self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult | None:
         """Reject a stale source, destination, implementation or payload before dispatch."""
-        name = invocation.canonical_name
+        name = invocation.registration.name
         # The remote adapter consumes its own approval at the server boundary.
         if name.startswith("mcp__"):
             return None
-        if not context.consume_confirmation(name, parameters, target=invocation.tool):
+        if not context.consume_confirmation(name, parameters, target=invocation.registration.tool):
             return _failure_result(
                 error="This operation requires approval of the exact target and arguments.",
                 error_code=ToolErrorCode.POLICY_BLOCKED,
@@ -369,7 +348,7 @@ class ToolRegistryExecutionMixin(ABC):
             invalid = await self._validate_invocation_parameters(invocation, parameters)
             if invalid is not None:
                 return invalid
-            name = invocation.canonical_name
+            name = invocation.registration.name
             # Validation can suspend after approval. Check the live source
             # and audience again at the last boundary before any invocation.
             if context.before_dispatch is not None:
@@ -380,12 +359,12 @@ class ToolRegistryExecutionMixin(ABC):
                         error="The source or audience could not be revalidated before dispatch.",
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
-            if self._tool_registration_tokens.get(name) is not invocation.registration:
+            if self._registrations.get(name) is not invocation.registration:
                 return _failure_result(error="The registered tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
             blocked = self._check_execution_policy(invocation, display_tool_name, context)
             if blocked is not None:
                 return blocked
-            scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
+            scope_error = workspace_error(invocation.registration.name, parameters, context.workspace)
             if scope_error:
                 return _failure_result(error=scope_error.message, error_code=scope_error.code)
 
@@ -403,7 +382,7 @@ class ToolRegistryExecutionMixin(ABC):
                 if blocked is not None:
                     return blocked
             deadline.remaining()
-            tool = invocation.tool
+            tool = invocation.registration.tool
             binding: AbstractContextManager[PublicToolExecutionContext]
             if isinstance(tool, CapabilityTool):
                 binding = self._bind_capability(tool, parameters, context)
@@ -420,15 +399,15 @@ class ToolRegistryExecutionMixin(ABC):
         effective = max(0.0, min(declared, deadline.expires_at - start_time))
         try:
             result = await deadline.run(execute)
-            invocation.stats.record_call(result.success, time.monotonic() - start_time)
+            invocation.registration.stats.record_call(result.success, time.monotonic() - start_time)
             return result
         except asyncio.TimeoutError:
             execution_time = time.monotonic() - start_time
-            invocation.stats.record_call(False, execution_time)
+            invocation.registration.stats.record_call(False, execution_time)
             return _timeout_result(deadline, declared, effective, execution_time)
         except Exception as e:
             execution_time = time.monotonic() - start_time
-            invocation.stats.record_call(False, execution_time)
+            invocation.registration.stats.record_call(False, execution_time)
             if full_content_logging_enabled():
                 logger.exception("Tool %s execution failed", display_tool_name)
             else:

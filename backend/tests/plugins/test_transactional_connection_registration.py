@@ -106,18 +106,18 @@ def register(reg, package, plugin):
 def test_tool_collision_does_not_overwrite_owner_or_remove_replacement():
     tools = ToolRegistry()
     old = tools.register(SampleTool, owner_id="a")
-    original = tools._tool_instances["sample"]
+    original = tools.get_tool("sample")
     with pytest.raises(ValueError, match="already registered"):
         tools.register(SampleTool, owner_id="b")
-    assert tools._tool_instances["sample"] is original
+    assert tools.get_tool("sample") is original
     assert tools.unregister("sample", owner_id="b") is False
     assert tools.unregister("sample") is False
     old()
     tools.register(SampleTool, owner_id="b")
-    replacement = tools._tool_instances["sample"]
+    replacement = tools.get_tool("sample")
     old()
-    assert tools._tool_instances["sample"] is replacement
-    assert tools._category_index["test"] == ["sample"]
+    assert tools.get_tool("sample") is replacement
+    assert tools.list_tools(category="test") == ["sample"]
 
 
 def test_source_collision_and_stale_disposer_are_owner_safe():
@@ -160,12 +160,12 @@ def test_connections_share_local_tool_names_without_collision(tmp_path):
     second, b = configured(tmp_path, connection_id="a-two")
     register(reg, first, a)
     register(reg, second, b)
-    assert set(tools._tools) == {"a-one:sample", "a-two:sample"}
+    assert set(tools.registered_names()) == {"a-one:sample", "a-two:sample"}
     reg.unregister("a-one")
-    assert set(tools._tools) == {"a-two:sample"}
+    assert set(tools.registered_names()) == {"a-two:sample"}
     with pytest.raises(ValueError, match="already registered"):
         register(reg, second, b)
-    assert set(tools._tools) == {"a-two:sample"}
+    assert set(tools.registered_names()) == {"a-two:sample"}
 
 
 @pytest.mark.parametrize("kinds", [(), ("tool", "source")])
@@ -174,7 +174,7 @@ def test_declaration_mismatch_publishes_nothing(tmp_path, kinds):
     package, plugin = configured(tmp_path, kinds=kinds)
     with pytest.raises(ValueError, match="declaration mismatch"):
         register(reg, package, plugin)
-    assert tools._tools == {}
+    assert tools.registered_names() == ()
     assert sources.list_specs() == []
 
 
@@ -197,11 +197,11 @@ def test_late_hook_failure_rolls_back_all_contributions(tmp_path, unknown):
     package, plugin = configured(tmp_path, kinds=("tool", "source", "hook"), plugin=LatePlugin())
     with pytest.raises(ValueError):
         register(reg, package, plugin)
-    assert set(tools._tools) == {"b-one:sample"}
+    assert set(tools.registered_names()) == {"b-one:sample"}
     assert sources.list_specs() == []
     assert hooks.total() == 0
     reg.unregister("a-one")
-    assert set(tools._tools) == {"b-one:sample"}
+    assert set(tools.registered_names()) == {"b-one:sample"}
 
 
 def test_get_hooks_error_propagates_without_registration(tmp_path):
@@ -213,7 +213,7 @@ def test_get_hooks_error_propagates_without_registration(tmp_path):
     package, plugin = configured(tmp_path, plugin=Broken())
     with pytest.raises(RuntimeError, match="Broken hook"):
         register(reg, package, plugin)
-    assert tools._tools == {}
+    assert tools.registered_names() == ()
 
 
 def test_declared_skill_requires_a_usable_registrar(tmp_path):
@@ -225,7 +225,7 @@ def test_declared_skill_requires_a_usable_registrar(tmp_path):
     package, plugin = configured(tmp_path, kinds=("tool", "skill"), plugin=SkillPlugin())
     with pytest.raises(RuntimeError, match="skill registry is unavailable"):
         register(reg, package, plugin)
-    assert tools._tools == {}
+    assert tools.registered_names() == ()
 
 
 def make_manager(tmp_path, monkeypatch, plugin_type=SamplePlugin):
@@ -286,7 +286,7 @@ async def test_async_reload_waits_for_pending_shutdown(tmp_path, monkeypatch, st
     old = instances[0]
     reloading = asyncio.create_task(manager.reload_connection_async(connection.connection_id))
     await asyncio.wait_for(entered.wait(), 2)
-    assert tools._tools == {}
+    assert tools.registered_names() == ()
     assert len(instances) == 1
     with pytest.raises(RuntimeError, match="shutdown is pending"):
         manager.load_connection(connection.connection_id)
@@ -322,10 +322,10 @@ async def test_package_activation_and_unload_preserve_other_connection(tmp_path,
     assert manager.get_connection_plugin(first.connection_id) is not manager.get_connection_plugin(
         second.connection_id
     )
-    assert set(tools._tools) == {f"{first.connection_id}:sample", f"{second.connection_id}:sample"}
+    assert set(tools.registered_names()) == {f"{first.connection_id}:sample", f"{second.connection_id}:sample"}
     await manager.unload_connection_async(first.connection_id)
     assert manager.iter_loaded_plugins() == [manager.get_connection_plugin(second.connection_id)]
-    assert set(tools._tools) == {f"{second.connection_id}:sample"}
+    assert set(tools.registered_names()) == {f"{second.connection_id}:sample"}
     await manager.shutdown()
 
 
@@ -336,7 +336,7 @@ def test_no_settings_to_connection_migration(tmp_path, monkeypatch):
     manager.load_plugin("a")
     assert manager.connection_store.list() == []
     assert instances == []
-    assert tools._tools == {}
+    assert tools.registered_names() == ()
 
 
 @pytest.mark.parametrize(
@@ -539,3 +539,55 @@ def test_uninstall_requires_explicit_connection_disconnect(tmp_path, monkeypatch
     manager, _, _, _ = make_manager(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="Disconnect plugin connections"):
         manager.uninstall_plugin("a")
+
+
+def test_failed_rename_cannot_mutate_a_live_tool_or_the_replacement():
+    tools = ToolRegistry()
+    tool = SampleTool()
+    previous = tools.register(SampleTool, tool_instance=tool, registered_name="pkg:read")
+    active = tools.registration_guard(tool)
+    exported = tools.exported_tool_name("pkg:read")
+    assert tools.get_tool(exported) is tool
+    with pytest.raises(ValueError, match="already registered"):
+        tools.register(SampleTool, tool_instance=tool, registered_name="pkg:other")
+    assert active()
+    assert tool.get_schema().name == "pkg:read"
+    previous()
+    assert not active()
+    assert tools.get_tool(exported) is None
+    current = tools.register(SampleTool, tool_instance=tool, registered_name="pkg:read")
+    previous()
+    assert not active() and tools.registration_guard(tool)()
+    assert tools.get_tool(exported) is None
+    assert tools.exported_tool_name("pkg:read") == exported
+    assert tools.get_tool(exported) is tool
+    current()
+
+
+def test_skill_contribution_is_unique_even_when_metadata_is_reused(tmp_path):
+    from magi.skills.schema import SkillMetadata
+
+    tools = ToolRegistry()
+    skill = SkillMetadata(name="pkg:inspect", description="A test skill", directory=tmp_path)
+    dispose = tools.register_skill(skill)
+    exported = tools.exported_tool_name(skill.name, skill=True)
+    dispose()
+    assert tools.resolve_tool_name(exported) == exported
+    replacement = tools.register_skill(skill)
+    assert tools.exported_tool_name(skill.name, skill=True) == exported
+    dispose()
+    assert tools.get_skill_metadata(skill.name) is skill
+    assert tools.resolve_tool_name(exported) == "skill_pkg:inspect"
+    replacement()
+    assert tools.resolve_tool_name(exported) == exported
+
+
+def test_registered_names_have_no_implicit_shortcuts():
+    from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
+
+    tools = ToolRegistry()
+    tools.register(AskUserQuestionTool)
+    assert tools.get_tool("ask_user_question") is not None
+    assert tools.get_tool("ask") is None
+    tools.register(SampleTool, registered_name="ask")
+    assert type(tools.get_tool("ask")) is SampleTool

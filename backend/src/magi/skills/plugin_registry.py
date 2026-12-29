@@ -43,9 +43,7 @@ class PluginSkillRegistry:
         name = f"{connection_id or plugin_id}:{skill_id}"
         metadata, dispose_index = self._indexer.register_plugin_skill(name, target)
         try:
-            dispose_tool = self._tool_registry.register_skill(
-                metadata, owner_id=plugin_id
-            )
+            dispose_tool = self._tool_registry.register_skill(metadata)
         except BaseException:
             dispose_index()
             raise

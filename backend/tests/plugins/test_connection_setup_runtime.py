@@ -129,7 +129,7 @@ def setup_runtime(tmp_path, monkeypatch, runtime_paths_with_schema):
 
     def configure_instance(manifest, instance):
         assert instance.manifest is manifest
-        assert f"{instance.connection_id}:sample" not in tools._tools
+        assert f"{instance.connection_id}:sample" not in tools.registered_names()
         configured.append(instance)
 
     manager = PluginManager(
@@ -166,7 +166,7 @@ async def test_disabled_login_retains_real_worker_and_publishes_no_contributions
     assert manager.iter_loaded_plugins() == []
     assert not manager.get_package(connection.plugin_id).loaded
     assert not manager.get_package(connection.plugin_id).enabled
-    assert f"{connection.connection_id}:sample" not in runtime.tools._tools
+    assert f"{connection.connection_id}:sample" not in runtime.tools.registered_names()
     assert runtime.tools.list_tools() == []
     assert runtime.tools.get_all_tools_info() == []
     from _shared.provider_tools import provider_tools
@@ -219,7 +219,7 @@ async def test_enable_drains_setup_before_new_worker_and_disable_updates_project
     assert setup.diagnostics["exit_code"] is not None
     assert connection.connection_id not in manager._setup_instances
     assert len(runtime.configured) == 2
-    assert f"{connection.connection_id}:sample" in runtime.tools._tools
+    assert f"{connection.connection_id}:sample" in runtime.tools.registered_names()
     assert manager.get_package(connection.plugin_id).enabled
     log = runtime.store.context(connection.connection_id).state_dir / "workers.log"
     events = log.read_text().splitlines()
@@ -231,7 +231,7 @@ async def test_enable_drains_setup_before_new_worker_and_disable_updates_project
     assert not disabled.enabled
     assert not manager.get_package(connection.plugin_id).enabled
     assert not manager.get_package(connection.plugin_id).loaded
-    assert not runtime.tools._tools
+    assert not runtime.tools.registered_names()
 
 
 @pytest.mark.asyncio
@@ -265,7 +265,7 @@ async def test_every_teardown_drains_setup_and_revokes_session_bindings(setup_ru
     assert not manager._pending_plugin_shutdowns
     assert not manager.settings_service._sessions
     assert not manager.operation_registry._entries
-    assert not runtime.tools._tools
+    assert not runtime.tools.registered_names()
 
 
 @pytest.mark.asyncio
@@ -290,7 +290,7 @@ async def test_host_configuration_failure_drains_real_worker(setup_runtime, enab
     assert observed[0].diagnostics["exit_code"] is not None
     assert not runtime.manager._setup_instances
     assert runtime.manager.get_connection_plugin(runtime.connection.connection_id) is None
-    assert not runtime.tools._tools
+    assert not runtime.tools.registered_names()
 
 
 def test_scan_reads_settings_only_from_explicit_connection(setup_runtime):
@@ -450,7 +450,7 @@ async def test_real_worker_exit_fails_its_connection_and_allows_replacement(
     assert runtime.store.get_readiness(connection.connection_id)[0].reason_code == "worker_failed"
     assert manager.get_connection_plugin(connection.connection_id) is None
     assert connection.connection_id not in manager._setup_instances
-    assert f"{connection.connection_id}:sample" not in runtime.tools._tools
+    assert f"{connection.connection_id}:sample" not in runtime.tools.registered_names()
     assert runtime.sources.get_source(f"{connection.connection_id}:source") is None
     assert manager.get_package(connection.plugin_id).loaded
     assert manager.get_package(connection.plugin_id).healthy is False
