@@ -234,7 +234,7 @@ describe('RealtimeProvider', () => {
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['sid-1']
         ?.filter(message => message.turnId === 'turn-react');
-      expect(messages).toEqual([expect.objectContaining({ role: 'user', reaction: '👌' })]);
+      expect(messages).toEqual([expect.objectContaining({ role: 'user', presentation: { assistantSurfaceMode: 'reaction_only', reactionEmoji: '👌' } })]);
     });
   });
 

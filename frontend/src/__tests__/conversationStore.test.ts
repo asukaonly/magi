@@ -52,7 +52,7 @@ describe('conversation store', () => {
     if (mode === 'final_only') {
       store.receiveAgentResponse({ sessionId: 's', turnId: 't', messageId: 'm', content: 'done', timestamp: 2 });
     } else {
-      store.applyTurnUxPlan({ sessionId: 's', turnId: 't', uxPlan: { assistantSurfaceMode: mode, reactionEmoji: '👌' } });
+      store.applyTurnUxPlan({ sessionId: 's', turnId: 't', uxPlan: mode === 'none' ? { assistantSurfaceMode: mode } : { assistantSurfaceMode: mode, reactionEmoji: '👌' } });
     }
     const before = useConversationStore.getState().messagesBySession.s;
     store.appendStreamTextReset({ sessionId: 's', turnId: 't' });
@@ -240,10 +240,7 @@ describe('conversation store', () => {
     store.applyTurnUxPlan({
       sessionId: 'session-a',
       turnId: 'turn-a',
-      uxPlan: {
-        assistantSurfaceMode: 'final_only',
-        traceDisplayMode: 'collapsible',
-      },
+      uxPlan: { assistantSurfaceMode: 'none' },
     });
 
     const state = useConversationStore.getState();

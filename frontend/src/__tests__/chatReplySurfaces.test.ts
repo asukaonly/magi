@@ -37,7 +37,7 @@ describe('accepted turn presentation', () => {
       : { assistantSurfaceMode: mode };
     const next = applyTurnUxPlan([user, slot, status, plan, other], 't', incoming);
     expect(next.map(message => message.id)).toEqual(['u', 'plan', 'stream_other']);
-    expect(next[0].reaction).toEqual(incoming.reactionEmoji);
+    expect(next[0].presentation).toEqual(incoming);
     expect(next[1]).toEqual(plan);
     expect(next[2]).toEqual(other);
   });
@@ -45,8 +45,6 @@ describe('accepted turn presentation', () => {
   it.each(['assistant_final', 'assistant_rhythm_segment'])('keeps a %s on a late non-message event', kind => {
     const initial = [user, plan, { ...reply, messageKind: kind }, other];
     expect(applyTurnUxPlan(initial, 't', { assistantSurfaceMode: 'reaction_only', reactionEmoji: '👌' }))
-      .toEqual(initial);
-    expect(applyAgentResponse(initial, { turnId: 't', messageKind: 'assistant_reaction', content: '👌' }))
       .toEqual(initial);
   });
 });

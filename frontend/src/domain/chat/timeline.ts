@@ -49,8 +49,9 @@ export const isReply = (message: ChatTimelineMessage): boolean => (
 );
 
 export function hasSettledSurface(message: ChatTimelineMessage): boolean {
-  return isReply(message) || Boolean(message.reaction)
-    || message.assistantSurfaceMode === 'none' || message.assistantSurfaceMode === 'reaction_only';
+  return isReply(message) || (
+    message.role === 'user' && (message.presentation !== undefined || message.label?.source === 'reaction_only')
+  );
 }
 
 export function closesPreview(message: ChatTimelineMessage): boolean {
@@ -115,7 +116,7 @@ export const mergeTimelineMessage = (
     turnId: incoming.turnId ?? existing.turnId,
     replyTo: incoming.replyTo ?? existing.replyTo ?? null,
     label: incoming.label ?? existing.label ?? null,
-    reaction: incoming.reaction ?? existing.reaction ?? null,
+    presentation: incoming.label?.source === 'reaction_only' ? undefined : incoming.presentation ?? existing.presentation,
     attachments: incoming.attachments ?? existing.attachments,
     traceDisplayMode: incoming.traceDisplayMode ?? existing.traceDisplayMode ?? null,
     allowTraceCollapse: typeof incoming.allowTraceCollapse === 'boolean'

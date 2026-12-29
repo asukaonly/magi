@@ -132,7 +132,6 @@ export const normalizeHistoryMessages = (messages: ChatHistoryMessage[]): ChatTi
   const normalizedMessages: ChatTimelineMessage[] = [];
 
   messages.forEach((message, index) => {
-    const rawMessageKind = String(message.message_kind || '').trim();
     const kind = (message.kind || message.role) as ChatMessageKind;
     const traceSummary = message.trace_summary ? normalizeTraceSummary(message.trace_summary) : null;
     const normalizedMessage: ChatTimelineMessage = {
@@ -168,22 +167,6 @@ export const normalizeHistoryMessages = (messages: ChatHistoryMessage[]): ChatTi
           ? (message.payload as Record<string, unknown>)
           : null,
     };
-
-    if (rawMessageKind === 'assistant_reaction') {
-      const turnId = String(normalizedMessage.turnId || '').trim();
-      const targetIndex = [...normalizedMessages]
-        .map((item, itemIndex) => ({ item, itemIndex }))
-        .reverse()
-        .find(({ item }) => item.role === 'user' && String(item.turnId || '').trim() === turnId)
-        ?.itemIndex;
-      if (targetIndex !== undefined) {
-        normalizedMessages[targetIndex] = {
-          ...normalizedMessages[targetIndex],
-          reaction: normalizedMessage.content,
-        };
-        return;
-      }
-    }
 
     normalizedMessages.push(normalizedMessage);
   });

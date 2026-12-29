@@ -8,7 +8,8 @@ import {
   type ChatTimelineMessageLabel,
   type ChatTimelineMessage,
   type ChatTimelineReplyPreview,
-  type NormalizedTurnUxPlan,
+  type ResponsePlan,
+  type TurnPresentation,
 } from '@/domain/chat/state';
 import { isTranscriptMessage } from '@/domain/chat/presentation';
 import {
@@ -46,7 +47,7 @@ type AgentResponsePayload = {
   personaId?: string | null;
   turnId: string;
   traceAvailable?: boolean;
-  uxPlan?: NormalizedTurnUxPlan | null;
+  uxPlan?: ResponsePlan | null;
   payload?: Record<string, unknown> | null;
 };
 
@@ -63,7 +64,7 @@ type PendingTurnPayload = {
 type TurnUxPlanPayload = {
   sessionId: string;
   turnId: string;
-  uxPlan: NormalizedTurnUxPlan | null;
+  uxPlan: TurnPresentation;
 };
 
 type ConversationState = {
@@ -402,7 +403,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
     };
   }),
   applyTurnUxPlan: ({ sessionId, turnId, uxPlan }) => set((state) => {
-    if (!sessionId || !turnId || !uxPlan) {
+    if (!sessionId || !turnId) {
       return state;
     }
     const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);

@@ -326,7 +326,7 @@ describe('chat trace state helpers', () => {
       kind: 'user',
       content: 'Continue',
       timestamp: 1002,
-      reaction: '👌',
+      presentation: { assistantSurfaceMode: 'reaction_only', reactionEmoji: '👌' },
       replyTo: {
         messageId: 'msg-origin',
         role: 'assistant',
@@ -1004,14 +1004,10 @@ describe('chat trace state helpers', () => {
   });
 
   it('does not add a trace status card when ux plan hides trace display', () => {
-    const initial = applyTurnUxPlan(
-      createPendingTurn('Analyze this repo', 'turn_hidden', 1000),
-      'turn_hidden',
-      {
-        assistantSurfaceMode: 'final_only',
-        traceDisplayMode: 'none',
-      }
-    );
+    const initial = normalizeHistoryMessages([{
+      role: 'user', kind: 'user', message_id: 'input', message_kind: 'user_text', content: 'Analyze this repo',
+      turn_id: 'turn_hidden', timestamp: 1000, trace_display_mode: 'none',
+    }]);
     const next = applyTurnProgress(initial, 'turn_hidden', normalizeHistoryMessages(turnProgress('turn_hidden').messages));
 
     expect(next).toHaveLength(1);
@@ -1020,14 +1016,7 @@ describe('chat trace state helpers', () => {
 
   it('hides trace entry helper output when trace display mode is none', () => {
     const hiddenMessage = applyAgentResponse(
-      applyTurnUxPlan(
-        createPendingTurn('Analyze this repo', 'turn-hidden', 1000),
-        'turn-hidden',
-        {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'none',
-        }
-      ),
+      createPendingTurn('Analyze this repo', 'turn-hidden', 1000),
       {
         content: '整理好了',
         timestamp: 2000,
@@ -1038,22 +1027,14 @@ describe('chat trace state helpers', () => {
         },
         traceAvailable: true,
       }
-    )[0];
+    )[1];
 
     expect(shouldShowTraceEntry(hiddenMessage)).toBe(false);
   });
 
   it('keeps trace entry helper enabled for prominent trace display', () => {
     const prominentMessage = applyAgentResponse(
-      applyTurnUxPlan(
-        createPendingTurn('Analyze this repo', 'turn-prominent', 1000),
-        'turn-prominent',
-        {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'prominent',
-          allowTraceCollapse: true,
-        }
-      ),
+      createPendingTurn('Analyze this repo', 'turn-prominent', 1000),
       {
         content: '整理好了',
         timestamp: 2000,
@@ -1073,14 +1054,7 @@ describe('chat trace state helpers', () => {
 
   it('keeps trace entry helper enabled for collapsible direct replies', () => {
     const directReply = applyAgentResponse(
-      applyTurnUxPlan(
-        createPendingTurn('你好', 'turn-direct', 1000),
-        'turn-direct',
-        {
-          assistantSurfaceMode: 'final_only',
-          traceDisplayMode: 'collapsible',
-        }
-      ),
+      createPendingTurn('你好', 'turn-direct', 1000),
       {
         content: '你好，我在。',
         timestamp: 2000,
@@ -1124,14 +1098,10 @@ describe('chat trace state helpers', () => {
     expect(snapshot?.summary.supersededByTurnId).toBe('turn-3');
   });
 
-  it('updates the turn presentation without manufacturing an answer', () => {
-    const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000);
-    const next = applyTurnUxPlan(initial, 'turn_1', {
-      assistantSurfaceMode: 'final_only',
-      traceDisplayMode: 'collapsible',
-    });
-
-    expect(next).toEqual([{ ...initial[0], traceDisplayMode: 'collapsible' }]);
+  it('marks a silent user turn without creating a message', () => {
+    const input = createPendingTurn('Analyze this repo', 'turn_1', 1000);
+    const plan = { assistantSurfaceMode: 'none' } as const;
+    expect(applyTurnUxPlan(input, 'turn_1', plan)).toEqual([{ ...input[0], traceDisplayMode: 'none', presentation: plan }]);
   });
 
   it('adds a lightweight reaction to the user message for reaction-only turns', () => {
@@ -1143,22 +1113,7 @@ describe('chat trace state helpers', () => {
 
     expect(next).toHaveLength(1);
     expect(next[0].kind).toBe('user');
-    expect(next[0].reaction).toBe('👩🏽‍💻');
-  });
-
-  it('applies persisted assistant reaction payloads without creating an assistant bubble', () => {
-    const initial = createPendingTurn('嗯', 'turn_2', 1000);
-    const next = applyAgentResponse(initial, {
-      content: '👌',
-      timestamp: 2000,
-      messageId: 'msg-reaction-1',
-      messageKind: 'assistant_reaction',
-      turnId: 'turn_2',
-    });
-
-    expect(next).toHaveLength(1);
-    expect(next[0].kind).toBe('user');
-    expect(next[0].reaction).toBe('👌');
+    expect(next[0].presentation).toEqual({ assistantSurfaceMode: 'reaction_only', reactionEmoji: '👩🏽‍💻' });
   });
 
   it('anchors late progress to its actual user turn', () => {
@@ -1427,15 +1382,7 @@ describe('chat trace state helpers', () => {
         timestamp: 1000,
         turn_id: 'turn_reaction',
         kind: 'user',
-      },
-      {
-        message_id: 'msg-reaction',
-        message_kind: 'assistant_reaction',
-        role: 'assistant',
-        content: '👌',
-        timestamp: 1001,
-        turn_id: 'turn_reaction',
-        kind: 'assistant',
+        label: { kind: 'emoji', text: '👌', applied_by: 'assistant', source: 'reaction_only', created_at_ms: 1001 },
       },
     ]);
 
@@ -1446,7 +1393,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn_reaction',
       kind: 'user',
       content: '嗯',
-      reaction: '👌',
+      label: { source: 'reaction_only', text: '👌' },
     });
   });
 

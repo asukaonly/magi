@@ -667,7 +667,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       expect(screen.getAllByText('👌')).toHaveLength(1);
       const turn = useConversationStore.getState().messagesBySession['session-1']
         ?.filter(message => message.turnId === 'turn-3');
-      expect(turn).toEqual([expect.objectContaining({ role: 'user', reaction: '👌' })]);
+      expect(turn).toEqual([expect.objectContaining({ role: 'user', presentation: { assistantSurfaceMode: 'reaction_only', reactionEmoji: '👌' } })]);
     });
   });
 

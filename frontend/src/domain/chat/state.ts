@@ -1,4 +1,4 @@
-import { isReply, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
+import { hasSettledSurface, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
 import { isRecord } from '@/utils/value-guards';
 import type {
   ChatAttachment,
@@ -50,8 +50,7 @@ export interface ChatTimelineMessage {
   messageKind?: string | null;
   personaId?: string | null;
   turnId?: string;
-  reaction?: string | null;
-  assistantSurfaceMode?: NormalizedTurnUxPlan['assistantSurfaceMode'];
+  presentation?: TurnPresentation;
   replyTo?: ChatTimelineReplyPreview | null;
   label?: ChatTimelineMessageLabel | null;
   attachments?: ChatAttachment[];
@@ -115,25 +114,17 @@ export interface ChatTimelineMessageLabel {
   createdAtMs: number;
 }
 
-export interface NormalizedTurnUxPlan {
-  assistantSurfaceMode: 'none' | 'reaction_only' | 'final_only';
+export type TurnPresentation =
+  | { assistantSurfaceMode: 'none' }
+  | { assistantSurfaceMode: 'reaction_only'; reactionEmoji: string };
+
+export type ResponsePlan = {
+  assistantSurfaceMode: 'final_only';
   traceDisplayMode?: string | null;
   allowTraceCollapse?: boolean;
-  reactionEmoji?: string | null;
-}
+};
 
-const applyUxMetadata = (
-  message: ChatTimelineMessage,
-  plan: NormalizedTurnUxPlan,
-): ChatTimelineMessage => ({
-  ...message,
-  traceDisplayMode: plan.traceDisplayMode ?? message.traceDisplayMode ?? null,
-  allowTraceCollapse: typeof plan.allowTraceCollapse === 'boolean'
-    ? plan.allowTraceCollapse
-    : Boolean(message.allowTraceCollapse),
-});
-
-export const normalizeTurnUxPlan = (raw: unknown): NormalizedTurnUxPlan | null => {
+export const normalizeTurnUxPlan = (raw: unknown): TurnPresentation | ResponsePlan | null => {
   if (!isRecord(raw)) return null;
   const {
     assistant_surface_mode: assistantSurfaceMode,
@@ -141,17 +132,14 @@ export const normalizeTurnUxPlan = (raw: unknown): NormalizedTurnUxPlan | null =
     allow_trace_collapse: allowTraceCollapse,
     reaction_emoji: reactionEmoji,
   } = raw;
-  if (
-    assistantSurfaceMode !== 'none'
-    && assistantSurfaceMode !== 'reaction_only'
-    && assistantSurfaceMode !== 'final_only'
-  ) return null;
   if (traceDisplayMode != null && typeof traceDisplayMode !== 'string') return null;
   if (allowTraceCollapse !== undefined && typeof allowTraceCollapse !== 'boolean') return null;
   if (assistantSurfaceMode === 'reaction_only') {
     if (typeof reactionEmoji !== 'string' || !reactionEmoji.trim()) return null;
-    return { assistantSurfaceMode, traceDisplayMode, allowTraceCollapse, reactionEmoji: reactionEmoji.trim() };
+    return { assistantSurfaceMode, reactionEmoji: reactionEmoji.trim() };
   }
+  if (assistantSurfaceMode === 'none') return { assistantSurfaceMode };
+  if (assistantSurfaceMode !== 'final_only') return null;
   return { assistantSurfaceMode, traceDisplayMode, allowTraceCollapse };
 };
 
@@ -181,27 +169,17 @@ export const createPendingTurn = (
 export const applyTurnUxPlan = (
   messages: ChatTimelineMessage[],
   turnId: string,
-  plan: NormalizedTurnUxPlan | null,
+  plan: TurnPresentation,
 ): ChatTimelineMessage[] => {
-  const target = turnId.trim();
-  if (!target || !plan) return messages;
-  if (plan.assistantSurfaceMode === 'final_only') {
-    return messages.map(message => message.turnId === target ? applyUxMetadata(message, plan) : message);
-  }
-
-  const reaction = plan.assistantSurfaceMode === 'reaction_only' ? plan.reactionEmoji?.trim() : undefined;
-  if (plan.assistantSurfaceMode === 'reaction_only' && !reaction) return messages;
-  if (messages.some(message => message.turnId === target && isReply(message))) {
+  if (!turnId || messages.some(message => message.turnId === turnId && hasSettledSurface(message))) {
     return messages;
   }
-
   return messages
-    .filter(message => message.turnId !== target || !isTurnPlaceholder(message))
+    .filter(message => message.turnId !== turnId || !isTurnPlaceholder(message))
     .map(message => {
-      if (message.turnId !== target || message.role !== 'user') return message;
-      return applyUxMetadata({
-        ...message, assistantSurfaceMode: plan.assistantSurfaceMode, reaction: reaction ?? message.reaction,
-      }, { ...plan, traceDisplayMode: 'none' });
+      if (message.turnId !== turnId || message.role !== 'user'
+        || (message.messageKind && message.messageKind !== 'user_text')) return message;
+      return { ...message, presentation: plan, traceDisplayMode: 'none', allowTraceCollapse: false };
     });
 };
 
@@ -216,7 +194,7 @@ export const applyAgentResponse = (
     personaId?: string | null;
     turnId: string;
     traceAvailable?: boolean;
-    uxPlan?: NormalizedTurnUxPlan | null;
+    uxPlan?: ResponsePlan | null;
     payload?: Record<string, unknown> | null;
   },
 ): ChatTimelineMessage[] => {
@@ -224,12 +202,6 @@ export const applyAgentResponse = (
   if (!turnId) return messages;
   const messageKind = payload.messageKind?.trim() || 'assistant_final';
   const uxPlan = payload.uxPlan;
-  if (messageKind === 'assistant_reaction') {
-    return applyTurnUxPlan(messages, turnId, {
-      ...uxPlan, assistantSurfaceMode: 'reaction_only', reactionEmoji: payload.content,
-    });
-  }
-
   const messageId = payload.messageId?.trim();
   const timestamp = normalizeChatTimestamp(payload.timestamp);
   return upsertTimelineMessage(messages, {

@@ -44,6 +44,7 @@ export const applyRealtimeStoreProjection = (
     if (!payload) return false;
     const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
     if (payload.ux_plan?.assistant_surface_mode !== undefined && !uxPlan) return false;
+    if (uxPlan && uxPlan.assistantSurfaceMode !== 'final_only') return false;
     conversationStore.receiveAgentResponse({
       sessionId: payload.session_id,
       turnId: payload.turn_id,
@@ -118,7 +119,7 @@ export const applyRealtimeStoreProjection = (
     if (!isCurrentPresentation(message.data)) return false;
     const { session_id: sessionId, turn_id: turnId } = message.data;
     const uxPlan = normalizeTurnUxPlan(message.data.ux_plan);
-    if (!uxPlan) return false;
+    if (!uxPlan || uxPlan.assistantSurfaceMode === 'final_only') return false;
     conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
     return true;
   }

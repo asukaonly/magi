@@ -61,9 +61,8 @@ export const projectChatTimelineMessage = (
     );
   const replyPreview = isAskRequest ? null : buildReplyPreviewFromMessage(message);
   const canQuickLabel = !isAskRequest && message.role === 'assistant' && Boolean(String(message.messageId || '').trim());
-  const showReactionBadge = message.role === 'user'
-    && Boolean(message.reaction)
-    && message.label?.text !== message.reaction;
+  const reactionText = message.role === 'user' && message.presentation?.assistantSurfaceMode === 'reaction_only'
+    ? message.presentation.reactionEmoji : null;
   const showReplyStrip = Boolean(message.replyTo);
   const showAttachments = Array.isArray(message.attachments) && message.attachments.length > 0;
   const showMessageLabel = Boolean(message.label);
@@ -84,8 +83,8 @@ export const projectChatTimelineMessage = (
         showAttachments,
       },
       belowBubble: {
-        reactionText: message.reaction ?? null,
-        showReactionBadge,
+        reactionText,
+        showReactionBadge: reactionText !== null,
         label: message.label ?? null,
         showMessageLabel,
       },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getExecutionActionState } from '@/domain/chat/presentation';
+import { getExecutionActionState, projectChatTimelineMessage } from '@/domain/chat/presentation';
 import {
-  applyAgentResponse, createPendingTurn, normalizeHistoryMessages, type ChatTimelineMessage,
+  applyAgentResponse, applyTurnUxPlan, createPendingTurn, normalizeHistoryMessages, type ChatTimelineMessage,
 } from '@/domain/chat/state';
 import { mergeHistorySnapshot, upsertTimelineMessage } from '@/domain/chat/timeline';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
@@ -64,10 +64,36 @@ describe('timeline ownership of drafts and progress', () => {
     expect(applyTurnProgress(draft(), turnId, cancelled.slice(0, 1))).toHaveLength(1);
   });
 
-  it('keeps the history reaction and removes the preview after a missed close event', () => {
-    const input = createPendingTurn('Message', turnId, 1)[0];
-    expect(mergeHistorySnapshot(draft(), [{ ...input, reaction: '👌' }])).toEqual([
-      expect.objectContaining({ role: 'user', reaction: '👌' }),
-    ]);
+
+});
+
+
+describe('single reaction target', () => {
+  const [input] = createPendingTurn('Hello', turnId, 1);
+  const accepted = normalizeHistoryMessages([{
+    message_id: 'input', role: 'user', kind: 'user', content: 'Hello', timestamp: 1,
+    message_kind: 'user_text', turn_id: turnId,
+    label: { source: 'reaction_only', applied_by: 'assistant', text: '👌', kind: 'emoji', created_at_ms: 1000 },
+  }])[0];
+  const presentation = { assistantSurfaceMode: 'reaction_only', reactionEmoji: '🫡' } as const;
+
+  it('recognizes the persisted user label after a missed presentation or closing event', () => {
+    const fromHistory = mergeHistorySnapshot(draft(), [accepted]);
+    expect(fromHistory).toHaveLength(1);
+    expect(applyStreamTextDelta(fromHistory, { turnId, textDelta: 'late' }).changed).toBe(false);
+    expect(applyTurnUxPlan(fromHistory, turnId, presentation)).toBe(fromHistory);
+  });
+
+  it('targets the original user input and defers to its durable label on refresh', () => {
+    const answer = { ...input, messageId: 'ask', messageKind: 'ask_response', id: 'ask', content: 'Yes', timestamp: 2000 };
+    const live = applyTurnUxPlan([input, answer], turnId, presentation);
+    expect(live[1]).toBe(answer);
+    const refreshed = mergeHistorySnapshot(live, [accepted, answer]);
+    expect(refreshed.map(message => message.messageId)).toEqual(['input', 'ask']);
+    const row = projectChatTimelineMessage(refreshed[0]);
+    if (row.surface !== 'transcript') throw new Error('The input must stay visible');
+    expect(row.transcript.belowBubble).toMatchObject({
+      label: { text: '👌' }, showMessageLabel: true, showReactionBadge: false, reactionText: null,
+    });
   });
 });
