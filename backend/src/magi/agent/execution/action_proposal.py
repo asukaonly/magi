@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.control.actions.goals import Action, ActionGoal
-from magi.control.actions.requirements import prohibited_actions, requested_actions
+from magi.control.actions.requirements import action_requirements
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
@@ -97,8 +97,8 @@ def consistent_with_request(
         "file_edit", "file_write", "personal_task_update", "schedule",
     }:
         return True
-    required = requested_actions(user_input)
-    forbidden = prohibited_actions(user_input)
+    constraints = action_requirements(user_input)
+    required, forbidden = constraints.required, constraints.forbidden
     if not required and not forbidden:
         return True
     try:
@@ -106,8 +106,12 @@ def consistent_with_request(
             candidates = [goal for goal in required if goal.kind == change.kind]
             if any(
                 goal.kind == change.kind and _same_target(goal, change, workspace)
-                and not any(later.source_line > goal.source_line and _same_target(later, change, workspace)
-                            for later in candidates)
+                and not any(
+                    later.instruction_index > goal.instruction_index
+                    and (not goal.target or later.target)
+                    and _same_target(later, change, workspace)
+                    for later in candidates
+                )
                 for goal in forbidden
             ):
                 return False

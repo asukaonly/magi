@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from .calendar import Calendar, without_calendar
+from .calendar import without_calendar
 from .goals import Action, ActionGoal
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
@@ -45,7 +45,8 @@ _NEGATED_REQUEST = re.compile(
 _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
     rf"|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then |{_NEGATED_REQUEST.pattern}))"
-    rf"|\b(?:and|but|then)\s+(?={_NEGATED_REQUEST.pattern})", re.I,
+    rf"|\b(?:and|but|then)\s+(?=(?:{_NEGATED_REQUEST.pattern}|send\b|remind\b))"
+    r"|(?<=\ufffc)(?:再|然后|接着|并且?)(?=(?:帮我|请)?(?:发|给|提醒|读|保存|写入))", re.I,
 )
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
@@ -74,14 +75,6 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
         r"|\b(?:create|add|mark|update|complete|cancel|delete)\b.{0,48}?\b(?:tasks?|to-?dos?)\b", re.I,
     ),
 }
-@dataclass(frozen=True, slots=True)
-class _Clause:
-    """Explicit user constraints for checking outcomes. Never used for admission."""
-
-    kind: Action
-    clause: str
-    target: str = ""
-    line: int = 0
 
 
 _PATH = re.compile(
@@ -92,16 +85,19 @@ _ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
 _RECIPIENT = re.compile(
     r"(?:发送?给了?|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|了(?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
     r"|\bsend\s+([\w.-]+)\s+(?:an? |the )?(?:message|email|text|mail)\b"
-    r"|\b(?:message|email|text|mail|sent|send (?:it|this|that))\s+to\s+([\w.-]+)", re.I,
+    r"|\b(?:message|email|text|mail|sent|send(?: (?:it|this|that))?)\s+to\s+([\w.-]+)", re.I,
 )
 _TASK_ID = re.compile(r"(?:任务|待办|\btask\b|\bto-?do\b)\s*(?:ID\s*[:：=]?\s*|#)([a-zA-Z0-9_-]+)", re.I)
+
+
 def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     """Unquoted names with spaces and ambiguous pronouns stay unspecified."""
     if kind in {"file", "save"}:
         values = [m["path"] or m[0] for m in _PATH.finditer(_ADDRESS.sub("", text))]
     elif kind == "send":
-        values = _ADDRESS.findall(text) or [
-            next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(_QUOTED_COPY.sub(" ", text))
+        outside = _QUOTED_COPY.sub(" ", text)
+        values = _ADDRESS.findall(outside) or [
+            next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(outside)
         ]
         values = [s.rstrip(".") for s in values if s.lower() not in {"me", "a", "an", "the", "我", "她", "他", "他们"}]
     elif kind == "task":
@@ -157,30 +153,11 @@ def _action_clauses(text: str) -> Iterator[str]:
             if dispatch is None:
                 continue
             start += dispatch.end()
-        elif _NOT_DISPATCH.search(match[0].strip()) or not any(_action_positions(match[0].strip())):
+        elif not _NEGATED_REQUEST.match(match[0].strip()) and (
+            _NOT_DISPATCH.search(match[0].strip()) or not any(_action_positions(match[0].strip()))
+        ):
             continue
         yield text[start:match.end()]
-
-
-def _line_actions(text: str, line: int) -> tuple[_Clause, ...]:
-    """Collect each direct obligation. The model need not first admit it acted."""
-    goals: list[_Clause] = []
-    for part in _action_clauses(text):
-        clause = part.strip()
-        if not clause or _draft(clause) or _NEGATED_REQUEST.match(clause):
-            continue
-        verbs = sorted(_action_positions(clause))
-        for i, (start, kind) in enumerate(verbs):
-            end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
-            part = clause[start if i else 0:end]
-            # A path after both verbs can refer to both operations.
-            targeted = clause[start:end] if kind == "save" else part
-            targets = explicit_targets(kind, targeted) or explicit_targets(kind, clause) or ("",)
-            goals.extend(_Clause(kind, part, target, line) for target in targets)
-    return tuple(goals)
-
-
-_CORRECTION = re.compile(r"^(?:不对[，,]?\s*|(?:请|还是|那就)?改(?:成|为|到|读|看)|换成|更正|actually\b|instead\b)", re.I)
 
 
 _WITHDRAW = re.compile(
@@ -196,67 +173,6 @@ _WITHDRAW_KIND: dict[str, Action] = {
 }
 
 
-def requested_actions(text: str) -> tuple[ActionGoal, ...]:
-    """Revise outstanding objectives without turning a prohibition into a requirement."""
-    goals: list[_Clause] = []
-    calendar: dict[int, list[tuple[int, Calendar]]] = {}
-    for index, source in enumerate(text.splitlines()):
-        line = source.strip()
-        incoming = _line_actions(line, index)
-        if goals and (withdraw := _WITHDRAW.match(line)):
-            kind = _WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()]
-            targets = explicit_targets(kind, re.split(r"[，,。!！;；]", line)[0])
-            goals = [g for g in goals if g.kind != kind or (targets and g.target not in targets)]
-        if _CORRECTION.search(line):
-            replaced = {item.kind for item in incoming}
-            if not incoming and goals:
-                previous = goals[-1]
-                targets = explicit_targets(previous.kind, line)
-                if targets:
-                    goals.pop()
-                    incoming = tuple(replace(previous, target=target, line=index) for target in targets)
-                elif previous.kind == "reminder":
-                    calendar.setdefault(previous.line, []).append((index, Calendar.parse(line)))
-            else:
-                goals = [g for g in goals if g.kind not in replaced]
-        goals.extend(incoming)
-    result = []
-    for raw in _read_requirements(tuple(goals)):
-        goal = ActionGoal.parse(raw.kind, raw.clause, raw.target, line=raw.line)
-        for version, revision in calendar.get(raw.line, ()):
-            if goal.calendar:
-                goal = replace(goal, calendar=goal.calendar.revise(revision), source_line=version)
-        result.append(goal)
-    return tuple(result)
-
-
-def _read_requirements(goals: tuple[_Clause, ...]) -> tuple[_Clause, ...]:
-    """Collect constraints on one observed file before allocating receipts."""
-    limits = {
-        goal for goal in goals if goal.kind == "file" and not goal.target and _READ_LIMIT.match(goal.clause)
-    }
-    if not any(g.kind == "file" and g not in limits for g in goals):
-        return goals
-    scope = [g.clause for g in goals if g in limits]
-    clauses: dict[str, list[str]] = {}
-    for goal in goals:
-        if goal.kind == "file" and goal.target:
-            clauses.setdefault(goal.target, []).append(goal.clause)
-
-    result: list[_Clause] = []
-    for goal in goals:
-        if goal in limits:
-            continue
-        if goal.kind == "file":
-            # Separate unnamed objects still need independent evidence.
-            parts = clauses.pop(goal.target, []) if goal.target else [goal.clause]
-            if not parts:
-                continue
-            goal = replace(goal, clause="\n".join([*parts, *scope]))
-        result.append(goal)
-    return tuple(result)
-
-
 def _draft(text: str) -> bool:
     start = text.strip()[:160]
     if _REQUESTS["save"].search(start) and re.match(
@@ -266,23 +182,138 @@ def _draft(text: str) -> bool:
     return bool(_DRAFT.search(start) or start.startswith(('“', '「', '"', '`')))
 
 
-def prohibited_actions(text: str) -> tuple[ActionGoal, ...]:
-    """Keep explicit prohibitions apart from obligations. Neither conveys permission."""
-    forbidden: list[ActionGoal] = []
-    for index, raw in enumerate(text.splitlines()):
-        line = raw.strip()
-        if _draft(line) and not _MESSAGE_DRAFT.search(line):
-            continue
-        masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), line)
-        for clause in _CLAUSE_BREAK.split(masked):
-            clause = clause.strip()
-            if not _NEGATED_REQUEST.match(clause):
+_CORRECTION = re.compile(
+    r"^(?:不对[，,]?\s*|(?:请|还是|那就)?改(?:成|为|到|(?=读|看|发))|换成|更正|actually\b|instead\b)\s*", re.I,
+)
+_INDEPENDENT = re.compile(r"分别|分开发|\bseparately\b", re.I)
+
+
+def _instructions(text: str) -> Iterator[str]:
+    """Keep modifiers with their verb. A second command starts its own instruction."""
+    for line in text.splitlines():
+        for raw in _action_clauses(line.strip()):
+            if not raw.strip():
                 continue
-            affirmative = _NEGATED_REQUEST.sub("", clause, count=1).strip()
-            kinds = {kind for _, kind in _action_positions(affirmative)}
-            if withdraw := _WITHDRAW.match(clause):
-                kinds.add(_WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()])
-            for kind in kinds:
-                targets = explicit_targets(kind, clause)
-                forbidden.extend(ActionGoal(kind, target, source_line=index) for target in targets or ("",))
-    return tuple(forbidden)
+            masked = _QUOTED_COPY.sub(lambda m: "\ufffc" * len(m[0]), raw)
+            start = 0
+            has_verb = False
+            for part in re.finditer(r"[^，,]+", masked):
+                body = raw[part.start():part.end()].strip()
+                command = any(_action_positions(body)) or bool(_CORRECTION.match(body))
+                if has_verb and command:
+                    yield raw[start:part.start() - 1].strip()
+                    start = part.start()
+                has_verb |= command
+            yield raw[start:].strip()
+
+
+def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
+    verbs = sorted(_action_positions(clause))
+    for i, (start, kind) in enumerate(verbs):
+        end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
+        part = clause[start if i else 0:end]
+        # A path after both verbs can refer to both operations.
+        targeted = clause[start:end] if kind == "save" else part
+        targets = explicit_targets(kind, targeted) or explicit_targets(kind, clause) or ("",)
+        if kind == "send" and len(targets) == 1 and _INDEPENDENT.search(_QUOTED_COPY.sub("", part)):
+            payloads = _QUOTED_COPY.findall(part)
+            if len(payloads) > 1:
+                for body in payloads:
+                    yield ActionGoal.parse(kind, body, targets[0], index=index)
+                continue
+        for target in targets:
+            yield ActionGoal.parse(kind, part, target, index=index)
+
+
+def _withdrawals(clause: str, index: int) -> Iterator[ActionGoal]:
+    """A negated command never contributes a new obligation."""
+    affirmative = _NEGATED_REQUEST.sub("", clause, count=1).strip()
+    kinds = {kind for _, kind in _action_positions(affirmative)}
+    if withdraw := _WITHDRAW.match(clause):
+        kinds.add(_WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()])
+    for kind in sorted(kinds):
+        for target in explicit_targets(kind, clause) or ("",):
+            yield ActionGoal(kind, target, instruction_index=index)
+
+
+def _amend(goals: list[ActionGoal], correction: str, index: int) -> None:
+    """Apply an explicit amendment to the latest matching obligation only."""
+    incoming = list(_direct_goals(correction, index))
+    if not incoming and goals:
+        previous = goals[-1]
+        targets = explicit_targets(previous.kind, correction)
+        incoming = [
+            ActionGoal.parse(previous.kind, correction, target, index=index)
+            for target in targets or (previous.target,)
+        ]
+    if not incoming:
+        return
+    first, *others = incoming
+    for i in reversed(range(len(goals))):
+        if goals[i].kind == first.kind:
+            goals[i] = goals[i].amend(first)
+            break
+    else:
+        goals.append(first)
+    goals.extend(others)
+
+
+def _read_requirements(goals: list[ActionGoal], limits: set[int]) -> Iterator[ActionGoal]:
+    """A permission qualifier constrains reads without requiring an extra file."""
+    scoped = [goal for goal in goals if goal.kind == "file" and goal.instruction_index in limits]
+    reads = [goal for goal in goals if goal.kind == "file" and goal.instruction_index not in limits]
+    if not reads:
+        yield from goals
+        return
+    by_path: dict[str, list[ActionGoal]] = {}
+    for read in reads:
+        if read.target:
+            by_path.setdefault(read.target, []).append(read)
+    for goal in goals:
+        if goal.kind != "file":
+            yield goal
+            continue
+        if goal.instruction_index in limits:
+            continue
+        parts = by_path.pop(goal.target, []) if goal.target else [goal]
+        if parts:
+            yield replace(
+                goal,
+                first_line=any(g.first_line for g in [*parts, *scoped]),
+                full_file=any(g.full_file for g in [*parts, *scoped]),
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class ActionRequirements:
+    """Ordered constraints for dispatch and proof. They never grant permission."""
+
+    required: tuple[ActionGoal, ...]
+    forbidden: tuple[ActionGoal, ...]
+
+
+def action_requirements(text: str) -> ActionRequirements:
+    goals: list[ActionGoal] = []
+    forbidden: list[ActionGoal] = []
+    limits: set[int] = set()
+    for index, clause in enumerate(_instructions(text)):
+        if _NEGATED_REQUEST.match(clause) or _WITHDRAW.match(clause):
+            for withdrawal in _withdrawals(clause, index):
+                forbidden.append(withdrawal)
+                goals = [
+                    g for g in goals if g.kind != withdrawal.kind
+                    or (withdrawal.target and g.target != withdrawal.target)
+                ]
+        elif match := _CORRECTION.match(clause):
+            _amend(goals, clause[match.end():], index)
+        elif not _draft(clause):
+            for goal in _direct_goals(clause, index):
+                if goal.kind == "file" and not goal.target and _READ_LIMIT.match(clause):
+                    limits.add(index)
+                goals.append(goal)
+    return ActionRequirements(tuple(_read_requirements(goals, limits)), tuple(forbidden))
+
+
+def requested_actions(text: str) -> tuple[ActionGoal, ...]:
+    """Return the current obligations for the journal, plan or evidence check."""
+    return action_requirements(text).required

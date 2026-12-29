@@ -1411,6 +1411,13 @@ decision, bind the accepted instruction version and digests of its individual
 objectives to the invocation evidence. A later correction cannot borrow a
 receipt for a newly introduced objective. An explicit withdrawal drops its
 corresponding obligation without requiring the cancelled action to execute.
+Dispatch and completion derive obligations and prohibitions from the same
+ordered instructions. Separate commands and explicitly separate quoted
+messages remain distinct inside a sentence. A quoted body cannot declare
+recipients or commands. Withdrawing a named target leaves the other targets
+in place. An unspecified later target cannot undo that restriction. A
+correction amends the latest matching objective and retains its independent
+constraints, including the date and time on a change of subject.
 A verified interaction clock takes precedence over the service clock. The same
 policy applies to the cited evidence for a completed plan objective. Reading
 a different object, citing proposed prose and looking up an existing schedule

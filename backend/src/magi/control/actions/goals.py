@@ -12,7 +12,7 @@ from .calendar import Calendar, without_calendar
 
 Action = Literal["file", "save", "task", "reminder", "send"]
 
-_QUOTED = re.compile(r'["“「\x60]([^"”」\x60\n]{1,300})["”」\x60]')
+_QUOTED = re.compile(r'["“「\x60]([^"”」\x60\n]+)["”」\x60]')
 _STATUS = (
     ("completed", r"完成|\b(?:complete|completed|done)\b"),
     ("cancelled", r"取消|\bcancel(?:led)?\b"),
@@ -68,29 +68,49 @@ class ActionGoal:
     operation: str = ""
     first_line: bool = False
     full_file: bool = False
-    source_line: int = 0
+    instruction_index: int = 0
 
     @classmethod
-    def parse(cls, kind: Action, text: str, target: str = "", *, line: int = 0) -> ActionGoal:
-        quoted = next((m[1] for m in _QUOTED.finditer(text) if m[1] != target), "")
-        goal = cls(kind, target, source_line=line)
+    def parse(cls, kind: Action, text: str, target: str = "", *, index: int = 0) -> ActionGoal:
+        quoted = next((m[1] for m in _QUOTED.finditer(text) if kind == "send" or m[1] != target), "")
+        goal = cls(kind, target, instruction_index=index)
         if kind == "file":
             return cls(
-                kind, target, source_line=line,
+                kind, target, instruction_index=index,
                 first_line=bool(re.search(r"第一行|first line", text, re.I)),
                 full_file=bool(re.search(r"全文|完整|所有内容|entire file|whole file", text, re.I)),
             )
         if kind in {"save", "send"}:
             if quoted:
-                return cls(kind, target, source_line=line, content_digest=hashlib.sha256(quoted.encode()).hexdigest())
+                return cls(kind, target, instruction_index=index, content_digest=hashlib.sha256(quoted.encode()).hexdigest())
             return goal
         if kind == "task":
             return cls(
-                kind, target, quoted, source_line=line,
+                kind, target, quoted, instruction_index=index,
                 operation=next((op for op, pattern in _TASK_OP if re.search(pattern, text, re.I)), ""),
                 status=next((s for s, pattern in _STATUS if re.search(pattern, text, re.I)), ""),
             )
-        return cls(kind, target, quoted or _subject(text), Calendar.parse(text), source_line=line)
+        return cls(kind, target, quoted or _subject(text), Calendar.parse(text), instruction_index=index)
+
+    def amend(self, revision: ActionGoal) -> ActionGoal:
+        """Revise one existing obligation, retaining its other literal constraints."""
+        if self.kind != revision.kind:
+            raise ValueError("An amendment must refer to the same type of action")
+        calendar = self.calendar
+        if revision.calendar:
+            calendar = calendar.revise(revision.calendar) if calendar else revision.calendar
+        return ActionGoal(
+            self.kind,
+            target=revision.target or self.target,
+            subject=revision.subject or self.subject,
+            calendar=calendar,
+            content_digest=revision.content_digest or self.content_digest,
+            status=revision.status or self.status,
+            operation=revision.operation or self.operation,
+            first_line=revision.first_line or self.first_line,
+            full_file=revision.full_file or self.full_file,
+            instruction_index=revision.instruction_index,
+        )
 
     def fingerprint(self) -> str:
         """Bind proof to a literal objective without publishing source words."""

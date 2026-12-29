@@ -758,3 +758,60 @@ def test_dispatch_scope_survives_checkpoint_and_cannot_be_lent_to_a_revision():
     assert not receipt_gap(before + "\n只输出一行。", "读完了。", [kept])
     assert receipt_gap(before + "\n改为读一下 A.txt。", "读完了。", [kept])
     assert not receipt_gap("读一下 B.txt。", "读完了。", [_read("/work/B.txt")])
+
+
+@pytest.mark.parametrize("query", [
+    "发给小王“甲”，发给小王“乙”。",
+    "发给小王“甲”再发给小王“乙”。",
+    "分别发给小王“甲”和“乙”。",
+    "分别把“甲”、“乙”发给小王。",
+    'Send 小王 a message "甲" and send 小王 a message "乙".',
+])
+def test_distinct_deliveries_survive_clause_joining(query):
+    from magi.agent.execution.action_receipts import action_coverage
+
+    targets = requested_actions(query)
+    assert [g.target for g in targets] == ["小王", "小王"]
+    assert [g.content_digest for g in targets] == [hashlib.sha256(value.encode()).hexdigest() for value in "甲乙"]
+    first, second = _delivery("甲", "one"), _delivery("乙", "two")
+    assert receipt_gap(query, "小王收到了。", [first]) == "partial"
+    assert not receipt_gap(query, "两条消息都发给小王了。", [second, first])
+    assert not action_coverage(query, [first, second]).missing
+
+
+def test_message_body_cannot_add_a_destination_request_or_withdrawal():
+    body = "发给小王，别发给小李。再发给张三。contact@example.com"
+    goals = requested_actions(f"发给小王“{body}”。")
+    assert len(goals) == 1 and goals[0].target == "小王"
+    assert goals[0].content_digest == hashlib.sha256(body.encode()).hexdigest()
+
+
+@pytest.mark.parametrize(("request_text", "target"), [
+    ("发给小王“甲”。发给小李“乙”。\n不要发给小王。", "小李"),
+    ("先发给小李“甲”，再发给小王“乙”，不要发给小李。", "小王"),
+    ("Send Bob a message. Send Ana a message.\nDo not send to Bob.", "Ana"),
+    ("读取 a.txt 和 b.txt。\n不要再读 a.txt。", "b.txt"),
+    ('Read "a.txt" and "b.txt".\nDo not read "a.txt".', "b.txt"),
+])
+def test_named_withdrawal_only_releases_its_own_obligation(request_text, target):
+    assert [item.target for item in requested_actions(request_text)] == [target]
+
+
+@pytest.mark.parametrize("replacement", ["改成去医院。", "改成提醒我去医院。", "改为“去医院”。"])
+def test_subject_correction_keeps_the_time_and_replaces_the_subject(replacement):
+    text = "明天上午十点提醒我给外婆打电话。\n" + replacement
+    goal, = requested_actions(text)
+    assert goal.subject == "去医院"
+    assert receipt_gap(text, "设好了。", [_receipt(item=ITEM)])
+    assert not receipt_gap(text, "设好了。", [_receipt(item={**ITEM, "title": "去医院"})])
+    assert receipt_gap(text, "设好了。", [
+        _receipt(item={**ITEM, "title": "去医院", "remind_at": "2031-01-02T10:00:00+08:00"}),
+    ])
+
+
+def test_correction_of_one_reminder_preserves_independent_objectives():
+    text = "周三上午十点提醒我喝水，周三下午两点提醒我吃药。\n改到下午三点。"
+    first, second = requested_actions(text)
+    assert first.subject == "喝水" and first.calendar.clocks == ((10, 0, None),)
+    assert second.subject == "吃药" and second.calendar.clocks == ((15, 0, None),)
+    assert first.calendar.weekdays == second.calendar.weekdays == ((2, None),)

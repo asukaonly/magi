@@ -88,3 +88,25 @@ async def test_modified_receiver_never_reaches_a_user_confirmation_or_a_tool(mon
     assert result.error_code == "ACTION_REQUEST_MISMATCH" and result.effect_state is None
     approval.assert_not_awaited()
     actual.assert_not_awaited()
+
+
+def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
+    from magi.control.actions.requirements import requested_actions
+
+    text = "发给小王“甲”。发给小李“乙”。\n别发给小李。"
+    assert [g.target for g in requested_actions(text)] == ["小王"]
+    for request, recipient, body, accepted in [
+        (text, "小王", "甲", True),
+        (text, "小李", "乙", False),
+        (text + "\n再发一条消息。", "小李", "乙", False),
+        (text + "\n再发给小李“丙”。", "小李", "丙", True),
+        (text + "\n再发给小李“丙”。", "小李", "乙", False),
+        ("发给小王“甲”。\n改成“乙”。", "小王", "甲", False),
+        ("发给小王“甲”。\n改成“乙”。", "小王", "乙", True),
+        ("发给小王“甲”。\n改发给小李。", "小李", "乙", False),
+        ("发给小王“甲”。\n改发给小李。", "小李", "甲", True),
+    ]:
+        assert consistent_with_request(
+            "send_message", {**_SEND, "recipient": recipient, "text": body}, user_input=request,
+            evidence=[], workspace=None,
+        ) is accepted
