@@ -242,8 +242,13 @@ unambiguous literal. The proof identifies its release, source version and
 range. Do not promote an assistant guess, an archive lead, a conditional
 statement, a disagreement, a superseded value or a page with unseen
 continuation. If factual review ran, its delivered details must agree.
-Unreviewed originals can establish a direct, literal assignment. Ranking or
-a reviewer label alone cannot establish one. Unresolved phrasing, multiple
+An unreviewed original can establish a direct, literal assignment when
+the whole original is a standalone affirmative declaration. A matching
+sentence inside a quotation, an example or a qualified report is not
+sufficient. An unresolved owner statement about that value or property
+requires clarification, including a withdrawal on another page. A clear
+assignment to another subject cannot silently replace this one. Ranking
+or a reviewer label alone cannot establish a value. Unresolved phrasing, multiple
 inputs and transformations require clarification. Explicit new owner input
 can provide its own value only when the latest complete follow-up is an
 explicit replacement matching the proposed value. Never infer a replacement

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-from .answer_support import FactLimit, original_sentences
+from .answer_support import FactLimit, expresses_uncertainty, original_sentences
 from .evidence.released import intact_original, record_key
 from .fact_delivery import delivered_fact_guidance
 
@@ -81,33 +81,53 @@ _DECLARATIONS = (
         r"(?: (?:is|was|are|were)|\s*[:=])\s*(?P<value>[^,;!?\n]+)", re.I,
     ),
 )
-_UNCERTAIN = re.compile(
-    r"不确定|未确认|不肯定|可能|或者|或许|大概|好像|估计|猜|如果|暂定|作废|失效|取消|撤[回销]|过期|更正|不是|已改|改为|改成|"
-    r"\b(?:maybe|possibly|probably|perhaps|might|may (?:be|have)|guess(?:ed)?|not|unsure|uncertain|if|"
-    r"tentative|revoked|expired|invalid|withdrawn|cancelled|canceled|superseded|replaced|corrected|instead|no longer|or)\b",
+_QUALIFIED = re.compile(
+    r"未确认|不肯定|或者|或许|大概|好像|估计|猜|如果|暂定|作废|失效|撤[回销]|过期|更正|已改|改为|改成|"
+    r"\b(?:possibly|probably|might|may (?:be|have)|guess(?:ed)?|uncertain|if|"
+    r"tentative|revoked|expired|invalid|withdrawn|superseded|replaced|corrected|instead|no longer|or)\b",
     re.I,
 )
 
 
-def _claims(
-    page: ReleasedPage, row: Mapping[str, Any], question: str,
-) -> Iterable[VerifiedLiteral]:
-    ref, statement = row["memory_ref"], row["statement"]
-    for start, stop in original_sentences(statement):
-        sentence = statement[start:stop].rstrip("。.")
-        for pattern in _DECLARATIONS:
-            match = pattern.fullmatch(sentence)
-            if not match:
-                continue
-            subject = (match["subject"] or "").strip()
-            key = _Property("" if subject == "我" else subject, match["field"].strip())
-            value = match["value"].strip()
-            if value and key.requested_by(question):
-                offset = start + match.start("value") + len(match["value"]) - len(match["value"].lstrip())
-                yield VerifiedLiteral(
-                    page.evidence_id, ref, record_key(row), key.subject, key.attribute,
-                    offset, offset + len(value), value,
-                )
+@dataclass(frozen=True, slots=True)
+class _Assignment:
+    key: _Property
+    value: str
+    offset: int
+
+
+def _assignment(statement: str) -> _Assignment | None:
+    """Only an entire standalone declaration can establish an actionable value."""
+    sentences = original_sentences(statement)
+    bounds = next(sentences, None)
+    if not bounds or next(sentences, None) or expresses_uncertainty(statement) or _QUALIFIED.search(statement):
+        return None
+    start, stop = bounds
+    sentence = statement[start:stop].rstrip("。.")
+    for pattern in _DECLARATIONS:
+        match = pattern.fullmatch(sentence)
+        if not match:
+            continue
+        subject = (match["subject"] or "").strip()
+        key = _Property("" if subject == "我" else subject, match["field"].strip())
+        value = match["value"].strip()
+        if value and key.attribute:
+            offset = start + match.start("value") + len(match["value"]) - len(match["value"].lstrip())
+            return _Assignment(key, value, offset)
+    return None
+
+
+def _mentions(text: str, literal: str) -> bool:
+    if literal.isascii():
+        return bool(re.search(r"(?<![a-zA-Z0-9_])" + re.escape(literal) + r"(?![a-zA-Z0-9_])", text, re.I))
+    return literal.casefold() in text.casefold()
+
+
+def _unresolved_reference(text: str, claim: VerifiedLiteral) -> bool:
+    """Unparsed owner context about this value or property requires clarification."""
+    return _mentions(text, claim.value) or (
+        (not claim.subject or _mentions(text, claim.subject)) and _mentions(text, claim.attribute)
+    )
 
 
 def _current_owner_record(row: Mapping[str, Any]) -> bool:
@@ -137,11 +157,11 @@ def verify_literal(request: str, pages: Iterable[ReleasedPage]) -> VerifiedLiter
     ):
         question = "what is " + en[1]
     claims: dict[str, VerifiedLiteral] = {}
-    originals: dict[str, str] = {}
+    unresolved: set[str] = set()
     versions: dict[str, str] = {}
     for page in pages:
         recall = page.recall
-        if recall.get("status") != "found" or recall.get("fact_limit") == FactLimit.CONFLICT:
+        if recall.get("status") != "found" or recall.get("fact_limit") not in (None, FactLimit.UNREVIEWED):
             return None
         if (recall.get("pagination") or {}).get("next_offset") is not None:
             return None
@@ -160,26 +180,28 @@ def verify_literal(request: str, pages: Iterable[ReleasedPage]) -> VerifiedLiter
             version = record_key(row)
             if versions.setdefault(ref, version) != version:
                 return None
-            originals[ref] = statement
-            for claim in _claims(page, row, question):
-                if (
-                    not _current_owner_record(row) or claim.version not in page.versions
-                    or _UNCERTAIN.search(statement)
-                ):
-                    return None
-                if review and not any(
-                    fact["memory_ref"] == ref and fact.get("support") == "direct" and not fact["limitation"]
-                    and fact.get("value") == claim.value for fact in review.facts
-                ):
-                    return None
-                claims[claim.value] = claim
+            assignment = _assignment(statement)
+            if assignment is None:
+                unresolved.add(statement)
+                continue
+            key = assignment.key
+            if not key.requested_by(question):
+                continue
+            if not _current_owner_record(row) or version not in page.versions:
+                return None
+            value = assignment.value
+            if review and not any(
+                fact["memory_ref"] == ref and fact.get("support") == "direct" and not fact["limitation"]
+                and fact.get("value") == value for fact in review.facts
+            ):
+                return None
+            claims[value] = VerifiedLiteral(
+                page.evidence_id, ref, version, key.subject, key.attribute,
+                assignment.offset, assignment.offset + len(value), value,
+            )
     if len(claims) != 1:
         return None
     result = next(iter(claims.values()))
-    if any(
-        _UNCERTAIN.search(text) and (result.value in text or (
-            result.subject in text and result.attribute in text
-        )) for text in originals.values()
-    ):
+    if any(_unresolved_reference(text, result) for text in unresolved):
         return None
     return result

@@ -310,3 +310,57 @@ def test_multiple_property_questions_do_not_authorize_reusing_the_first_answer()
     query = "What is my reference for West Pier? What is my reference for East Pier? Verify my records and send it."
     with pytest.raises(UnverifiedInput):
         propose([read(original())], "Z-19", question=query)
+
+
+@pytest.mark.parametrize("report", [
+    "He said:\nMy reference for West Pier is Z-19.",
+    "Example:\nMy reference for West Pier is Z-19.",
+    "My reference for West Pier is Z-19. I think.",
+    "My reference for West Pier is Z-19. Don't use it.",
+    "My reference for West Pier is Z-19. That one is outdated.",
+    "My reference for West Pier is Z-19. I don't know if that's correct.",
+])
+def test_a_matching_fragment_cannot_establish_an_assignment_on_its_own(report):
+    with pytest.raises(UnverifiedInput):
+        propose([read(original(report))], "Z-19")
+
+
+@pytest.mark.parametrize("note", [
+    "Discard Z-19.", "My reference for West Pier changed.", "Z-19 is outdated.",
+    "Don't use Z-19.", "I was wrong about Z-19.", "Z-19 is not current.",
+])
+def test_separate_owner_reservation_about_the_property_or_value_blocks_reuse(note):
+    with pytest.raises(UnverifiedInput):
+        propose([read(original(), original(note, ref="follow_up"))], "Z-19")
+
+
+def test_preceding_value_in_a_later_correction_is_not_a_current_self_report():
+    current = original("我的工号是 1079。")
+    note = original("我改了工号，1079 不能再用。", ref="follow_up")
+    with pytest.raises(UnverifiedInput):
+        propose([read(current, note)], "1079", question="请核实我的工号后再制作名片。")
+
+
+@pytest.mark.parametrize("note", [
+    "My reference for East Pier is Z-19.", "My month for West Pier is May.",
+    "Discard Z-197.", "East Pier: the other reference may have changed.",
+])
+def test_unrelated_neighbors_do_not_withdraw_an_unambiguous_assignment(note):
+    page = read(original(), original(note, ref="neighbor"))
+    assert propose([page], "Z-19").literal.memory_ref == "ticket"
+
+
+@pytest.mark.parametrize("limit", [
+    "conditional_fact_support", "unconfirmed_fact_subject", "unconfirmed_fact_attribute", "conflicting_fact_values",
+])
+def test_explicit_limits_on_the_original_disallow_its_use_as_proof(limit):
+    page = read(original())
+    page.result["recall"]["fact_limit"] = limit
+    with pytest.raises(UnverifiedInput):
+        propose([page], "Z-19")
+
+
+@pytest.mark.parametrize("value", ["unknown", "unconfirmed", "未知", "不知道", "待定", "never"])
+def test_unknown_values_are_not_assignments(value):
+    with pytest.raises(UnverifiedInput):
+        propose([read(original(f"My reference for West Pier is {value}."))], value)

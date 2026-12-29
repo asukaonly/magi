@@ -83,6 +83,11 @@ _STOP = frozenset(
 )
 
 
+def expresses_uncertainty(text: str) -> bool:
+    """A question, negation or explicitly unknown value cannot establish a fact."""
+    return bool(_UNKNOWN.search(text))
+
+
 def is_fact_question(query: str) -> bool:
     return bool(_QUESTION.search(query[:1024]))
 
@@ -200,7 +205,7 @@ class FactSupport:
                 continue
             if level == "insufficient":
                 level = "contextual"
-            if _UNKNOWN.search(clause):
+            if expresses_uncertainty(clause):
                 continue
             if self.event and not self.event.search(clause):
                 continue
@@ -229,7 +234,7 @@ class FactSupport:
             return "possible"
         if self.attribute is not None:
             return None if self._specific_support(text) == "direct" else "context"
-        if _UNKNOWN.search(text):
+        if expresses_uncertainty(text):
             return "context"
         if self.event and not self.event.search(text):
             return "context"
@@ -252,10 +257,11 @@ class FactSupport:
         if not isinstance(span, list) or len(span) != 2 or any(type(i) is not int for i in span):
             return False
         content = str(event.get("content") or "")
-        if tuple(span) not in original_sentences(content):
+        start, end = span
+        if (start, end) not in original_sentences(content):
             return False
-        quote = content[span[0]:span[1]].casefold()
-        if not quote or quote not in text or _UNKNOWN.search(quote):
+        quote = content[start:end].casefold()
+        if not quote or quote not in text or expresses_uncertainty(quote):
             return False
         if self.exact and self.subject[0] not in self._subject_text(quote):
             return False
@@ -274,7 +280,7 @@ class FactSupport:
                 if self.attribute.search(part) and not re.search(r"[?？]|不确定|可能|maybe|perhaps|used to", part):
                     return "direct"
                 continue
-            if _UNKNOWN.search(part):
+            if expresses_uncertainty(part):
                 continue
             if self.attribute is _LOCATED:
                 # A place for another object in the same record is not evidence.
