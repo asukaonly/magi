@@ -27,6 +27,15 @@ from magi.config.llm_registry_models import (
 from magi.config.models import LLMProvider, LLMProviderSettings
 
 
+def test_generation_is_only_available_through_the_image_adapter() -> None:
+    from magi.llm.base import LLMAdapter
+    from magi.llm.openai import OpenAIAdapter
+
+    for model in (LLMAdapter, OpenAIAdapter):
+        assert not hasattr(model, "generate_image")
+    assert callable(OpenAIImagesAdapter.generate)
+
+
 class _FakeImagesClient:
     def __init__(self, response=None, error: Exception | None = None) -> None:
         self.response = response
