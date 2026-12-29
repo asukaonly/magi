@@ -127,8 +127,8 @@ async def test_local_extraction_keeps_restricted_mentions_out_of_remote_queries(
     l1.query_session_event_window.return_value = []
     l1.search_events.return_value = []
     l1.get_pinned_payloads.return_value = {}
-    local = L2LLMService(None)
-    local._get_llm_target = lambda: (SimpleNamespace(base_url="http://localhost:7080"), None)
+    local_adapter = SimpleNamespace(base_url="http://localhost:7080")
+    local = L2LLMService(SimpleNamespace(get=lambda scenario: local_adapter))
     host = L2Pipeline(AsyncMock(), l1_store=l1, entity_catalog=catalog, llm_service=local)
     host.context.load_batch_events = AsyncMock(return_value=[private, public])
     host.extraction._prepare_direct_graph_writes = AsyncMock(return_value=([], 0))
