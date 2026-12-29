@@ -6,51 +6,14 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from ..control.run_control import (
-    RetractRequested,
-    RunControl,
-)
+from ..control.run_control import RunControl, pre_poll_run_control
 from .streaming_events import LLMStreamEvent, get_stream_sink, stream_scope
 
 
-__all__ = [
-    "pre_poll_run_control",
-    "run_interruptible",
-    "CancellationRaised",
-    "RetractRaised",
-]
-
-
-class CancellationRaised(Exception):
-    """Raised when ``CancelToken.is_cancelled()`` returns True during a
-    cancellable LLM call."""
-
-    def __init__(self, reason: str | None) -> None:
-        super().__init__(f"LLM call cancelled: {reason or '(no reason)'}")
-        self.reason = reason
-
-
-class RetractRaised(Exception):
-    """Raised when ``RetractSignal.is_requested()`` is true during a
-    cancellable LLM call."""
-
-    def __init__(self, payload: RetractRequested | None) -> None:
-        super().__init__(f"LLM call retracted: {payload.reason if payload else 'unknown'}")
-        self.payload = payload
+__all__ = ["run_interruptible"]
 
 
 _T = TypeVar("_T")
-
-
-async def pre_poll_run_control(control: RunControl | None) -> None:
-    """Withdrawal wins even when both signals arrive during the same poll."""
-    if control is None:
-        return
-    cancelled = not control.retract_signal.is_requested() and await control.cancel_token.is_cancelled()
-    if control.retract_signal.is_requested():
-        raise RetractRaised(control.retract_signal.payload)
-    if cancelled:
-        raise CancellationRaised(control.cancel_token.reason)
 
 
 async def run_interruptible(control: RunControl | None, operation: Callable[[], Awaitable[_T]]) -> _T:

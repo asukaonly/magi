@@ -111,3 +111,62 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     assert (await chat_store.get_turn("turn")).status == "cancelled"
     assert (await chat_store.get_turn("second")).status not in {"merged", "cancelled", "completed"}
     assert all(item.role == "user" for item in await chat_store.list_messages(session_id=session))
+
+
+@pytest.mark.usefixtures("bound_chat_reader")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [QUESTION, "我之前看的冬季轮渡改线后，从哪坐船？"])
+async def test_redelivery_during_recall_revokes_the_old_decision(
+    question, chat_runtime, chat_store,
+):
+    host, retrieve = chat_runtime
+    agent = ChatTaskAgent(agent_id="local_user", llm_adapter=host.llm, chat_store=chat_store)
+    sessions = agent._session_run_coordinator
+    post = agent._postprocess_service
+    await _create_admitted_user_turn(chat_store, turn_id="turn", message_text=question)
+    context, _ = _plain_non_streamed_context_and_result(turn_id="turn")
+    context.latest_payload.content = context.latest_user_message = context.latest_fact.payload["content"] = question
+    active = context.active_run = sessions.handle_user_turn(
+        context.latest_payload, source_fact=context.latest_fact,
+    ).active_run
+    context.session_run_id = active.run_id
+    control = context.control = null_run_control()
+    ids = dict(session_id=active.session_id, run_id=active.run_id, revision=active.revision)
+    control.cancel_token = SessionRunCancelToken(coordinator=sessions, **ids)
+    control.input_queue = sessions.create_run_input_queue(
+        **ids, root=active.root_attempt, user_id=context.user_id, merge_inputs=post.merge_run_inputs,
+    )
+    context.streaming_chat_enabled = False
+    pending = "Please use English."
+
+    async def rotate(*args, **kwargs):
+        await _create_admitted_user_turn(chat_store, turn_id="second", message_text=pending, command_id=102)
+        newer = _plain_non_streamed_context_and_result(turn_id="second")[0].latest_fact
+        newer.runtime_command_id = 102
+        newer.payload.update(content=pending)
+        assert await agent.add_fact(newer)
+        assert await chat_store.prepare_user_turn_delivery_attempt(
+            turn_id="turn", expected_attempt_no=0, updated_at_ms=1710000001000,
+        )
+        return _guided()
+
+    retrieve.side_effect = rotate
+    host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    handler = AgentRunHandler(SimpleNamespace(
+        model_context_port_factory=None, run_plan_store=SimpleNamespace(current_run_plan=lambda *args, **kwargs: None),
+        background_launch_service=None, session_run_coordinator=sessions, function_calling_orchestrator=host,
+    ))
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
+        capabilities=SimpleNamespace(), selected_tools=["memory_query"], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+    )
+    with bind_use(await turn_memory_use(context, None)):
+        result = await handler.execute(request)
+    retrieve.assert_awaited_once()
+    host._call_llm_with_tools.assert_not_awaited()
+    assert result.execution_outcome["status"] == "cancelled"
+    assert not result.message_payload and not result.response_text
+    assert (await chat_store.get_user_turn_delivery(turn_id="turn")).delivery_state == "ready"
+    assert (await chat_store.get_user_turn_delivery(turn_id="second")).delivery_state == "admitted"
+    completed, remaining = sessions.complete_run_with_pending_inputs(**ids)
+    assert completed and [turn.turn_id for turn in remaining] == ["second"]

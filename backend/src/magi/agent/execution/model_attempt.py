@@ -9,7 +9,7 @@ from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from magi.runtime_trace.run_events import AgentRunEventType
-from magi.llm.interrupts import CancellationRaised, RetractRaised
+from magi.control.run_control import CancellationRaised, RetractRaised
 from magi.llm.output_limit import OutputLimitReached
 from magi.llm.provider_bridge.models import ProviderUsage
 from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError

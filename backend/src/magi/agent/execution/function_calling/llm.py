@@ -22,12 +22,8 @@ from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from ....llm.window_budget import build_context_window_budget, measure_provider_prompt_usage
 from ....core.logger import get_logger
 
-from ....llm.interrupts import (
-    CancellationRaised,
-    RetractRaised,
-    pre_poll_run_control,
-    run_interruptible,
-)
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, pre_poll_run_control
+from ....llm.interrupts import run_interruptible
 from ....llm.provider_bridge import LLMProviderBridge
 from ....memory.privacy_filter import (
     is_local_llm_endpoint,
@@ -41,7 +37,6 @@ from ....runtime_trace.context_sent import (
 from ..context_compactor import ContextCompactor
 from ..model_attempt import ModelDecision, attach_usage
 from ..task_budget import consume_task_llm_calls, reserve_task_llm_calls
-from magi.control.run_control import RunControl
 from .llm_invocation import (
     FunctionCallingLlmRequest,
     LlmInvocationHostProtocol,

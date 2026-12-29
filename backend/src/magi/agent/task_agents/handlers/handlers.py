@@ -14,11 +14,10 @@ from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
-from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
 from magi.control.actions.assertions import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
-from ....llm.interrupts import pre_poll_run_control
+from magi.control.run_control import DetachSignal, RunControl, pre_poll_run_control
 from magi.i18n import catalog_reply_locale, get_current_language, t
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy

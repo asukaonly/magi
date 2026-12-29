@@ -7,7 +7,7 @@ from typing import Protocol
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMergedInput
 from magi.agent.task_agents.handlers.run_contracts import RUN_INPUT_DISPOSITION
-from magi.control.run_control import RunInputMessage
+from magi.control.run_control import CancellationRaised, RunInputMessage
 
 from .run_store import SessionRunStore
 
@@ -36,13 +36,9 @@ class RunInputQueue:
         self._draining = asyncio.Lock()
 
     def _attempts(self) -> tuple[ChatInputAttempt, ...]:
-        active = self._run_store.get_active_run(self._session_id)
-        if (
-            active is None or active.run_id != self._run_id or active.revision != self._revision
-            or active.status != "running" or active.root_turn_id != self._root.turn_id
-        ):
-            return ()
-        return tuple(p.attempt for p in active.pending_turns if p.disposition == RUN_INPUT_DISPOSITION)
+        return self._run_store.pending_inputs(
+            self._session_id, run_id=self._run_id, revision=self._revision, root=self._root,
+        )
 
     def is_empty(self) -> bool:
         return not self._attempts()
@@ -56,10 +52,11 @@ class RunInputQueue:
                 session_id=self._session_id, user_id=self._user_id, root=self._root,
                 run_id=self._run_id, run_revision=self._revision, inputs=attempts,
             )
-            if committed is None or not self._run_store.acknowledge_inputs(
-                self._session_id, run_id=self._run_id, revision=self._revision, attempts=attempts,
-            ):
-                return []
+            if committed is None:
+                raise CancellationRaised("root_superseded")
+            self._run_store.acknowledge_inputs(
+                self._session_id, run_id=self._run_id, revision=self._revision, root=self._root, attempts=attempts,
+            )
             return [
                 RunInputMessage(
                     content=item.content, reason=RUN_INPUT_DISPOSITION,

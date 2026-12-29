@@ -15,7 +15,6 @@ from magi.agent.execution.task_budget import (
     fresh_task_execution_budget_context,
     task_execution_budget_scope,
 )
-from magi.control.run_control import null_run_control
 from magi.chat import ChatReadRepository, ChatRepository
 from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
@@ -61,7 +60,7 @@ from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
 from magi.agent.execution.failures import execution_failure_code
-from magi.llm.interrupts import CancellationRaised, RetractRaised
+from magi.control.run_control import CancellationRaised, RetractRaised, null_run_control
 from .postprocess.terminal import failure_notice
 from .streaming import ChatPreviewStream
 from .runtime_dependencies import (

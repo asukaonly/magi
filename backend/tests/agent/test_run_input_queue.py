@@ -9,6 +9,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from magi.chat.task_agent.run_input_queue import RunInputQueue
 from magi.chat.task_agent.run_store import SessionRunStore
+from magi.control.run_control import CancellationRaised
 
 pytestmark = pytest.mark.asyncio
 
@@ -19,7 +20,7 @@ NEXT = ChatInputAttempt("later", 0, 3)
 
 def _prepare():
     store = SessionRunStore()
-    store.create_active_run("session", run_id="run", revision=1, root_turn_id="root")
+    store.create_active_run("session", run_id="run", revision=1, root_turn_id="root", root_attempt=ROOT)
     return store
 
 
@@ -58,7 +59,10 @@ async def test_stale_queue_does_not_consume_current_revision_input(mismatch):
     before = store.get_active_run("session")
     merge = AsyncMock(return_value=(_committed(INPUT),))
     queue = _reader(store, merge, **mismatch)
-    assert queue.is_empty() and not await queue.drain()
+    with pytest.raises(CancellationRaised):
+        queue.is_empty()
+    with pytest.raises(CancellationRaised):
+        await queue.drain()
     assert store.get_active_run("session") == before
     merge.assert_not_awaited()
     assert [m.content for m in await _reader(store, merge).drain()] == ["Visible follow"]
@@ -87,7 +91,8 @@ async def test_rotation_while_storage_is_busy_cannot_edit_or_inject_into_the_nex
         store.append_pending_turn("session", NEXT)
         return (_committed(INPUT),)
 
-    assert await _reader(store, rotate).drain() == []
+    with pytest.raises(CancellationRaised):
+        await _reader(store, rotate).drain()
     assert [p.attempt for p in store.get_active_run("session").pending_turns] == [NEXT]
 
 
@@ -110,3 +115,23 @@ async def test_acknowledgement_preserves_later_attempts_and_replacements():
     merge.assert_awaited_once()
     assert merge.await_args.kwargs["inputs"] == (newer,)
     assert [p.attempt for p in store.get_active_run("session").pending_turns] == [NEXT]
+
+
+@pytest.mark.parametrize("rotate", [False, True])
+async def test_no_live_root_authority_must_stop_the_decision(rotate):
+    store = _prepare()
+    store.append_pending_turn("session", INPUT)
+    newer = ChatInputAttempt("root", 1, 4)
+
+    async def merge(**kwargs):
+        if rotate:
+            store.create_active_run(
+                "session", run_id="run", revision=1, root_turn_id="root", root_attempt=newer,
+            )
+            store.append_pending_turn("session", INPUT)
+            return (_committed(INPUT),)
+        return None
+
+    with pytest.raises(CancellationRaised):
+        await _reader(store, merge).drain()
+    assert [p.attempt for p in store.get_active_run("session").pending_turns] == [INPUT]

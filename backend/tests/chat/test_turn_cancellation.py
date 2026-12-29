@@ -13,6 +13,7 @@ from agent.test_chat_postprocess_service import (
     _plain_non_streamed_context_and_result,
     chat_store as chat_store,
 )
+from magi.control.run_control import CancellationRaised
 from magi.chat.task_agent import session_control
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 
@@ -213,6 +214,14 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
         )
     before = await chat_store.get_turn("next")
     record = await chat_store.get_user_turn_delivery(turn_id="next")
+    if issue == "closed_root":
+        with pytest.raises(CancellationRaised):
+            await queue.drain()
+        assert not queue.is_empty()
+        assert await chat_store.get_turn("next") == before
+        assert await chat_store.get_user_turn_delivery(turn_id="next") == record
+        agent._postprocess_service.emit_turn_trace.assert_not_awaited()
+        return
     inputs = await queue.drain()
     if issue != "none":
         assert inputs == []

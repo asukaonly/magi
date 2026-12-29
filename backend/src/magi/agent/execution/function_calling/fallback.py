@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from magi.config.models import ThinkingDepth
-from magi.control.run_control import RunControl
-from magi.llm.interrupts import CancellationRaised, RetractRaised, pre_poll_run_control
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, pre_poll_run_control
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..context_fingerprint import effective_context_fingerprint

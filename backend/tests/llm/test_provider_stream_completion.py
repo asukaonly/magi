@@ -281,8 +281,8 @@ async def test_answer_only_request_rejects_native_action_and_retains_usage(provi
 @pytest.mark.parametrize("tools", [False, True])
 async def test_stop_closes_inflight_sdk_stream(provider, tools):
     from magi.control.cancel import EventCancelToken
-    from magi.control.run_control import null_run_control
-    from magi.llm.interrupts import RetractRaised, run_interruptible
+    from magi.control.run_control import RetractRaised, null_run_control
+    from magi.llm.interrupts import run_interruptible
 
     opened, closed = asyncio.Event(), asyncio.Event()
 
@@ -552,8 +552,8 @@ def test_projection_leaves_native_tool_messages_and_signal_intact():
 
 @pytest.mark.asyncio
 async def test_stream_guard_interrupts_before_the_next_provider_step():
-    from magi.control.run_control import null_run_control
-    from magi.llm.interrupts import RetractRaised, run_interruptible
+    from magi.control.run_control import RetractRaised, null_run_control
+    from magi.llm.interrupts import run_interruptible
     from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event
 
     control = null_run_control()

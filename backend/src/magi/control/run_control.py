@@ -63,6 +63,9 @@ if TYPE_CHECKING:
     from magi.control.cancel import CancelToken
 
 __all__ = [
+    "CancellationRaised",
+    "RetractRaised",
+    "pre_poll_run_control",
     "DetachRequested",
     "DetachSignal",
     "RetractRequested",
@@ -335,6 +338,33 @@ class RunControl:
     def abort_token(self) -> CancelToken:
         """Expose both immediate stop signals to actions accepting a CancelToken."""
         return _RunAbortToken(self)
+
+
+class CancellationRaised(Exception):
+    """Stop the current run before it can release another result or action."""
+
+    def __init__(self, reason: str | None) -> None:
+        super().__init__(f"Run cancelled: {reason or '(no reason)'}")
+        self.reason = reason
+
+
+class RetractRaised(Exception):
+    """Stop and retract the execution after a withdrawal."""
+
+    def __init__(self, payload: RetractRequested | None) -> None:
+        super().__init__(f"Run retracted: {payload.reason if payload else 'unknown'}")
+        self.payload = payload
+
+
+async def pre_poll_run_control(control: RunControl | None) -> None:
+    """Withdrawal wins even when both signals arrive during the same poll."""
+    if control is None:
+        return
+    cancelled = not control.retract_signal.is_requested() and await control.cancel_token.is_cancelled()
+    if control.retract_signal.is_requested():
+        raise RetractRaised(control.retract_signal.payload)
+    if cancelled:
+        raise CancellationRaised(control.cancel_token.reason)
 
 
 @dataclass(frozen=True, slots=True)

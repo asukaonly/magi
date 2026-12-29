@@ -43,8 +43,8 @@ from ...utils.model_context_messages import (
     is_user_authored_message,
     is_runtime_owned_context_message,
 )
-from magi.control.run_control import RunControl
-from magi.llm.interrupts import CancellationRaised, RetractRaised, run_interruptible
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl
+from magi.llm.interrupts import run_interruptible
 from . import compaction_prompt
 from .model_attempt import ModelDecision, attach_usage
 from .task_budget import (

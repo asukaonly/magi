@@ -2064,7 +2064,9 @@ second copy of the text. At the next model-step boundary `RunInputQueue` asks
 the chat repository to commit the matching inputs against the admitted root.
 It injects only committed, visible transcript text as `RunInputMessage`.
 A failed transaction leaves the ordered queue intact. Arrivals during the
-write remain pending. A stale attempt cannot advance a new delivery. The old AUGMENT/STEER/DEFER semantic
+write remain pending. The store signals a lost root separately from an empty
+input batch. The former stops the pending decision, including the release of
+any initial read, without consuming later attempts. The old AUGMENT/STEER/DEFER semantic
 classifier and its extra LLM call are retired.
 
 Ingress checks the requester and the admitted delivery attempt before a live

@@ -12,7 +12,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun, PendingTurn, RUN_INPUT_DISPOSITION, RUN_PENDING_DISPOSITIONS, RUN_REPLACE_DISPOSITION,
 )
-from magi.control.run_control import RunControl
+from magi.control.run_control import CancellationRaised, RunControl
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 
@@ -131,17 +131,31 @@ class SessionRunStore:
                 del self._runs[session_id]
             return True, pending
 
+    def _input_owner(
+        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
+    ) -> AgentRun:
+        run = self._matched_run(session_id, run_id, revision)
+        if run is None or run.status != "running" or run.root_attempt != root:
+            raise CancellationRaised("root_superseded")
+        return run
+
+    def pending_inputs(
+        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
+    ) -> tuple[ChatInputAttempt, ...]:
+        """Read the immutable identities without copying the conversation or origin."""
+        with self._lock:
+            run = self._input_owner(session_id, run_id=run_id, revision=revision, root=root)
+            return tuple(p.attempt for p in run.pending_turns if p.disposition == RUN_INPUT_DISPOSITION)
+
     def acknowledge_inputs(
-        self, session_id: str, *, run_id: str, revision: int, attempts: tuple[ChatInputAttempt, ...],
-    ) -> bool:
+        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
+        attempts: tuple[ChatInputAttempt, ...],
+    ) -> None:
         """Drop only the inspected attempts, leaving arrivals during commit in place."""
         with self._lock:
-            run = self._matched_run(session_id, run_id, revision)
-            if run is None or run.status != "running":
-                return False
+            run = self._input_owner(session_id, run_id=run_id, revision=revision, root=root)
             consumed = frozenset(attempts)
             run.pending_turns = [p for p in run.pending_turns if p.attempt not in consumed]
-            return True
 
     async def discard_pending_turn_for_delete(
         self, session_id: str, *, turn_id: str, run_id: str | None, revision: int | None,

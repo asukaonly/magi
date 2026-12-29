@@ -8,11 +8,10 @@ from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
-from ....llm.interrupts import CancellationRaised, RetractRaised
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.control.cancel import CancelToken, null_cancel_token
 from ..model_context_port import ModelContextRunClosedError
-from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
 from .required_recall import guard_printed_lookup
 from .step_models import (

@@ -12,7 +12,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
-from magi.llm.interrupts import CancellationRaised, RetractRaised
+from magi.control.run_control import CancellationRaised, DetachSignal, RetractRaised, null_run_control
 from magi.agent.runtime.types import TaskAgentType
 from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.chat.task_agent import chat_task_agent as chat_task_agent_module
@@ -24,7 +24,6 @@ from magi.agent.task_agents.common import IncomingFactKind
 from magi.agent.task_agents.common.contracts import UserMessagePayload
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.contracts import CHAT_DELIVERY_STATE_QUEUED
-from magi.control.run_control import DetachSignal, null_run_control
 from magi.events.contracts import RuntimeCommandType, UserMessageCommand
 from magi.events.events import EventTypes
 from magi.events.runtime_queue import SQLiteRuntimeCommandQueue
@@ -799,7 +798,8 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
             **ids, root=ChatInputAttempt("root", 0, 301), user_id="u-chat",
             merge_inputs=agent._postprocess_service.merge_run_inputs,
         )
-        assert await queue.drain() == []
+        with pytest.raises(CancellationRaised):
+            await queue.drain()
         completed, pending = agent._session_run_coordinator.complete_run_with_pending_inputs(**ids)
         assert completed and [item.attempt for item in pending] == [ChatInputAttempt("next", 0, 302)]
     else:

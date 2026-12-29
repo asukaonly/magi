@@ -16,8 +16,7 @@ from ....llm.streaming_events import (
     stream_scope,
 )
 from ...turn_input import UserTurnInput
-from magi.control.run_control import RunControl
-from magi.llm.interrupts import CancellationRaised, RetractRaised, pre_poll_run_control
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, pre_poll_run_control
 from ..completion_gate import CompletionGate
 from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash
@@ -370,6 +369,7 @@ class FunctionCallingLoopRunner:
             state,
             control.input_queue,
         )
+        await pre_poll_run_control(control)
         if injected_inputs and state.journal is not None:
             await state.journal.append(
                 AgentRunEventType.CONTROL_RECEIVED,
