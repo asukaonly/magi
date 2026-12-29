@@ -31,3 +31,20 @@ def test_packed_page_stops_before_overflow_and_never_skips_the_next_candidate():
     assert estimate_context_tokens({"question": "Where?", "findings": findings[:1]}) <= 160
     assert fit_finding_page(findings[1:], payload, "Where?") == []
     assert payload.trace[ANCHOR_EXCEEDS_WINDOW]
+
+
+def test_window_overflow_clears_every_evidence_section_and_preserves_routing():
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
+    from magi.memory.retrieval_projection import project_historical_recall
+
+    payload = RetrievalPayload(resolved_mode="episode_recall")
+    for name, value in vars(payload).items():
+        if isinstance(value, list):
+            value.append({"content": name * 10000})
+    ResultFusion().fit_window(payload, "Where?")
+    assert payload.trace[ANCHOR_EXCEEDS_WINDOW]
+    assert payload.resolved_mode == "episode_recall"
+    assert all(not value for value in vars(payload).values() if isinstance(value, list))
+    answer = project_historical_recall(payload=payload, request=RetrievalQuery(query="Where?"))
+    assert answer.query_mode == "episode_recall"
+    assert answer.insufficient_evidence and not answer.findings

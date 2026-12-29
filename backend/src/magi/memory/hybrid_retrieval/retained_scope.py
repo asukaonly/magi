@@ -68,7 +68,7 @@ class RetainedSourceScope:
         """Release only originals in scope and derivatives with fully covered lineage."""
         events = [event for event in payload.l1_events if self.allows(event)]
         allowed = verified if verified is not None else {str(event["event_id"]) for event in events if event.get("event_id")}
-        result = RetrievalPayload(l1_events=events, trace=dict(payload.trace))
+        result = RetrievalPayload(l1_events=events, resolved_mode=payload.resolved_mode, trace=dict(payload.trace))
         for name in ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures"):
             accepted = []
             for item in getattr(payload, name):

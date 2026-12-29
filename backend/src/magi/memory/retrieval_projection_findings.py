@@ -80,7 +80,7 @@ def build_findings(
     because their referenced entity_ids had no canonical name (would
     otherwise leak raw hashes into the user-facing envelope).
     """
-    mode = str(request.query_mode or payload.trace.get("query_mode") or "").strip() or "exact_fact"
+    mode = payload.mode_for(request)
     projected = _project_payload_findings(
         payload=payload,
         request=request,

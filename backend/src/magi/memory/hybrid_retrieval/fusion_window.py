@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
 from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, estimate_context_tokens
@@ -68,9 +67,8 @@ def compact_anchor_metadata(anchor: dict[str, Any]) -> dict[str, Any]:
 
 def mark_anchor_overflow(payload: RetrievalPayload) -> None:
     payload.trace[ANCHOR_EXCEEDS_WINDOW] = True
-    for field in fields(payload):
-        if field.name != "trace":
-            setattr(payload, field.name, [])
+    for name in _PRIORITY:
+        setattr(payload, name, [])
 
 
 def fit_fusion_window(
@@ -81,10 +79,9 @@ def fit_fusion_window(
         mark_anchor_overflow(payload)
         return
     sections = {
-        field.name: getattr(payload, field.name)
-        for field in fields(payload)
-        if field.name != "trace"
-        and not (field.name == "l1_events" and "finding_input_capacity" in payload.trace)
+        name: getattr(payload, name)
+        for name in _PRIORITY
+        if not (name == "l1_events" and "finding_input_capacity" in payload.trace)
     }
     envelope: dict[str, Any] = {"question": question, "evidence": sections}
     before = estimate_context_tokens(envelope)

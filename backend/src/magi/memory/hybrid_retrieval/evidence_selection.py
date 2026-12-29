@@ -8,6 +8,7 @@ from typing import Any
 
 from ..answer_support import requested_fact
 from ..privacy_filter import parse_event_metadata
+from .models import RetrievalPayload
 
 # Only strip conventional copy labels. Amounts, dates, versions, and other
 # changes inside the event text must remain distinct.
@@ -18,11 +19,12 @@ _HISTORY = re.compile(
 )
 
 
-def is_single_fact(question: str, trace: dict[str, Any]) -> bool:
+def is_single_fact(question: str, payload: RetrievalPayload) -> bool:
     """Leave event lists, temporal anchors and exhaustive operations in their original order."""
+    trace = payload.trace
     shape = trace.get("recall_shape") or {}
     return (
-        trace.get("query_mode") == "exact_fact"
+        payload.resolved_mode == "exact_fact"
         and shape.get("operation", "search") == "search"
         and shape.get("desired_coverage") != "exhaustive"
         and shape.get("freshness") != "current"
@@ -66,15 +68,16 @@ def _corroborated_neighbor(event: dict[str, Any]) -> bool:
 
 
 def select_fact_leads(
-    events: list[dict[str, Any]], question: str, trace: dict[str, Any],
+    events: list[dict[str, Any]], question: str, payload: RetrievalPayload,
 ) -> list[dict[str, Any]]:
     """Prefer evidence of the requested field within the reviewed set.
 
     Semantic matches can justify inclusion, never an unconditional answer.
     Preserve reviewed/unreviewed boundaries and the original provenance.
     """
-    if not is_single_fact(question, trace):
+    if not is_single_fact(question, payload):
         return events
+    trace = payload.trace
     requirement = requested_fact(question, trace)
     if requirement is None or not (requirement.field or requirement.attribute):
         return distinct_leads(events)

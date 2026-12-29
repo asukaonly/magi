@@ -23,7 +23,7 @@ async def authorize_experiences(
     selected = {row["experience_id"]: row for row in payload.l2_experiences if row.get("experience_id")}
     # Only the initial candidate pass may expand. A recipient recheck must
     # never restore an item discarded by ranking, a selector or the budget.
-    mode = payload.trace.get("query_mode") or request.query_mode
+    mode = payload.mode_for(request)
     expand = expand and mode in {"episode_recall", "experience_recall"}
     event_ids = [row["event_id"] for row in payload.l1_events if row.get("event_id")] if expand else []
     query = request.query.strip() if expand else ""

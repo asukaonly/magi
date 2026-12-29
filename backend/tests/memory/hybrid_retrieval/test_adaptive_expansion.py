@@ -47,7 +47,7 @@ def _scenario(*, variants=(), timeout=2, episode=False):
     if episode:
         request.interactive_search = True
         decision.recall_shape = RecallShape(desired_coverage="sample")
-    payload = RetrievalPayload(trace={"query_mode": mode, "resolved_query_mode": mode})
+    payload = RetrievalPayload(resolved_mode=mode)
     svc._execute_primary_plans = AsyncMock()
     svc._run_retrieval_backstops = AsyncMock()
     svc._maybe_supplement_cold_archives = AsyncMock()

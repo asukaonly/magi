@@ -397,7 +397,6 @@ async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_ne
 ])
 async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_record(response):
     payload = _payload(40, 0)
-    payload.trace["query_mode"] = "exact_fact"
     originals = deepcopy(payload.l1_events)
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(response)))
     request = RetrievalQuery(query="Which receipt?", for_finding_projection=True, limit=100)

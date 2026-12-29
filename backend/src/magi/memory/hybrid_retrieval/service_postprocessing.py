@@ -12,6 +12,7 @@ from ..use_context import current_use, private_original
 from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .correction_evidence_governance import decide_l1_correction_evidence
 from .debug_detail import DETAIL_LIMIT, event_records, log_detail
+from .manifest_selector import ManifestSelector
 from .model_egress import is_local_retrieval_model
 from .models import RetrievalPayload, RetrievalQuery
 from .service_policy import count_payload_results
@@ -36,7 +37,7 @@ class FusionAudit:
 class _HybridRetrievalPostProcessingHostProtocol(Protocol):
     _config: Any
     _llm_provider_bridge: Any
-    _manifest_selector: Any
+    _manifest_selector: ManifestSelector
     _memory: Any
     _result_fusion: Any
 
@@ -420,7 +421,7 @@ class HybridRetrievalPostProcessingMixin:
         )
         from ..recall_events import govern_recall_events
 
-        historical = str(request.query_mode or payload.trace.get("query_mode") or "") in _HISTORICAL_L1_EVENT_MODES
+        historical = payload.mode_for(request) in _HISTORICAL_L1_EVENT_MODES
         for bundle in payload.l1_evidence_bundles:
             bundle["events"] = [row for row in bundle["events"] if not is_profile_audit_source(row.get("source"))]
             bundle["answer_events"] = await govern_recall_events(

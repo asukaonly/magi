@@ -311,9 +311,9 @@ async def test_standalone_expansion_requires_room_for_another_original():
     async def run(query=request, intent=decision, mode="event_stream", events=None, **layers):
         expansion.reset_mock()
         payload = RetrievalPayload(
-            l1_events=events if events is not None else [event], trace={"resolved_query_mode": mode}, **layers,
+            l1_events=events if events is not None else [event], resolved_mode=mode, **layers,
         )
-        await service._maybe_run_query_expansion(service, intent, query, payload, l1=service._l1)
+        await service._maybe_run_query_expansion(service, replace(intent, query_mode=mode), query, payload, l1=service._l1)
         return payload.trace
 
     with patch.object(service, "_run_query_expansion", expansion):
@@ -388,7 +388,7 @@ async def test_literal_coverage_cannot_skip_reranking_competing_long_records():
     )
     fusion = ResultFusion(config)
     assert [row["event_id"] for row in fusion.apply(RetrievalPayload(l1_events=primary.copy())).l1_events] == ["a"]
-    payload = RetrievalPayload(l1_events=primary, trace={"resolved_query_mode": "event_stream"})
+    payload = RetrievalPayload(l1_events=primary, resolved_mode="event_stream")
 
     async def expand(*, payload, **kwargs):
         payload.l1_events.extend(extra)
@@ -591,25 +591,10 @@ class TestServiceBasicFlow:
         )
         result = await svc.query(_make_request(query=query, query_mode=mode))
         assert isinstance(result, RetrievalPayload)
-        assert {name: value for name, value in vars(result).items() if name != "trace"} == {
-            "l0_workbench": [],
-            "l1_events": [],
-            "l1_evidence_bundles": [],
-            "l1_timeline_summary": [],
-            "l2_entity_cards": [],
-            "l2_relationships": [],
-            "l2_assertions": [],
-            "l3_reflections": [],
-            "l4_procedures": [],
-            "l2_episodes": [],
-            "l2_experiences": [],
-            "l2_state_facts": [],
-            "l2_state_history": [],
-            "structured_results": [],
-        }
+        assert result == RetrievalPayload(resolved_mode="exact_fact", trace=dict(result.trace))
         assert result.trace["requested_query_mode"] == mode
         assert result.trace["resolved_query_mode"] == "exact_fact"
-        assert result.trace["query_mode"] == "exact_fact"
+        assert result.resolved_mode == "exact_fact"
         assert result.trace["intent_source"] == "rule_fallback"
         assert result.trace["layer_result_counts"] == {"L1": 0, "L2": 0, "L3": 0, "L4": 0}
 

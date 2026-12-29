@@ -13,7 +13,7 @@ def _ranked(terms, *, mode="exact_fact", operation="search", question="Find the 
          "metadata": {"source_connection_id": owner}, "reranker_backend": "heuristic"}
         for i, (owner, text) in enumerate(terms)
     ]
-    payload = RetrievalPayload(l1_events=rows, trace={"query_mode": mode, "recall_shape": {"operation": operation}})
+    payload = RetrievalPayload(l1_events=rows, resolved_mode=mode, trace={"recall_shape": {"operation": operation}})
     result = ResultFusion().apply(payload, question=question, finding_limit=100)
     page = project_historical_recall(payload=result, request=RetrievalQuery(query=question, limit=100))
     return [finding["memory_ref"] for finding in sorted(page.findings, key=lambda f: f["_rank"])]
@@ -46,7 +46,7 @@ def test_semantic_field_support_changes_inclusion_without_claiming_certainty():
     question = "Under which road does the gondola travel?"
     for limit in (100, None):
         result = ResultFusion().apply(
-            RetrievalPayload(l1_events=list(rows), trace={"query_mode": "exact_fact"}),
+            RetrievalPayload(l1_events=list(rows), resolved_mode="exact_fact"),
             question=question, finding_limit=limit,
         )
         page = project_historical_recall(payload=result, request=RetrievalQuery(query=question, limit=1))
@@ -73,8 +73,8 @@ def test_dual_path_match_can_compete_with_an_incidental_field(variant_count, bm2
          "retrieval_trace": {"vector_rank": 5, "vector_relevance": .05}},
         {"event_id": "room", "content": "水彩课的房间为玉兰厅。", "reranker_backend": "heuristic"},
     ]
-    trace = {"query_mode": "exact_fact", "query_expansion_count": variant_count}
-    ordered = select_fact_leads(rows, "水彩课在哪个房间？", trace)
+    payload = RetrievalPayload(resolved_mode="exact_fact", trace={"query_expansion_count": variant_count})
+    ordered = select_fact_leads(rows, "水彩课在哪个房间？", payload)
     assert ordered[0]["event_id"] == "room"
     assert ordered[1]["event_id"] == expected
-    assert trace["l1_support_counts"]["direct"] == 1
+    assert payload.trace["l1_support_counts"]["direct"] == 1

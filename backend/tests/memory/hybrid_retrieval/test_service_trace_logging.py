@@ -15,7 +15,7 @@ from magi.memory.hybrid_retrieval.service import (
 def test_log_emits_when_trace_populated(caplog) -> None:
     payload = RetrievalPayload(
         trace={
-            "query_mode": "episode_recall",
+            "resolved_query_mode": "episode_recall",
             "mode_source": "indexical_override",
             "indexical_resolved": True,
             "indexical_cue": "当时",
@@ -33,7 +33,7 @@ def test_log_emits_when_trace_populated(caplog) -> None:
     assert "indexical_cue='当时'" in line
     assert "indexical_resolved=True" in line
     assert "dropped_unresolved_entity_count=3" in line
-    assert "query_mode='episode_recall'" in line
+    assert "resolved_query_mode='episode_recall'" in line
     # Keys not in the allowlist must NOT leak.
     assert "irrelevant_key" not in line
 
@@ -44,7 +44,7 @@ def test_log_emits_when_trace_populated(caplog) -> None:
         ({}, []),
         (
             {
-                "query_mode": "",
+                "resolved_query_mode": "",
                 "indexical_resolved": False,
                 "l1_retrieval_scopes": [],
                 "dropped_unresolved_entity_count": 0,
@@ -53,13 +53,13 @@ def test_log_emits_when_trace_populated(caplog) -> None:
         ),
         (
             {
-                "query_mode": "exact_fact",
+                "resolved_query_mode": "exact_fact",
                 "indexical_resolved": False,
                 "indexical_cue": "",
                 "l1_retrieval_scopes": [],
                 "dropped_unresolved_entity_count": 0,
             },
-            ["retrieval trace: query_mode='exact_fact'"],
+            ["retrieval trace: resolved_query_mode='exact_fact'"],
         ),
     ],
 )
@@ -92,6 +92,6 @@ async def test_public_query_logs_routing_without_private_query_trace(caplog, mon
     lines = [record.getMessage() for record in caplog.records]
     trace_lines = [line for line in lines if line.startswith("retrieval trace:")]
     assert len(trace_lines) == 1
-    assert "query_mode='exact_fact'" in trace_lines[0]
+    assert "resolved_query_mode='exact_fact'" in trace_lines[0]
     assert "mode_source='caller'" in trace_lines[0]
     assert all(canary not in line for line in lines)

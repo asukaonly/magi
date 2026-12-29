@@ -45,14 +45,10 @@ from .service_postprocessing import HybridRetrievalPostProcessingMixin
 logger = logging.getLogger(__name__)
 
 
-# Round 5 I2: trace keys emitted to ops logs so the routing decisions
-# (mode_source, indexical_resolved, etc.) and quality counters
-# (dropped_unresolved_entity_count) are visible without dumping
-# the payload object. Keep this short — log line, not dump.
+# Only approved diagnostic fields may reach operational logs.
 _TRACE_KEYS_LOGGED: tuple[str, ...] = (
-    "query_mode",
+    "resolved_query_mode",
     "mode_source",
-    "inferred_mode",
     "indexical_resolved",
     "indexical_cue",
     "indexical_cue_orphaned",
@@ -74,15 +70,10 @@ class _QueryModeContext:
     indexical: IndexicalResolution
     indexical_trace: Dict[str, Any]
     requested_mode: str | None
-    mode_plan: QueryModePlan
 
     @property
     def mode_explicit(self) -> bool:
         return self.request.query_mode is not None
-
-    @property
-    def resolved_mode(self) -> str:
-        return self.mode_plan.mode
 
 
 def _log_retrieval_trace(payload: "RetrievalPayload") -> None:
@@ -262,9 +253,9 @@ class HybridRetrievalService(
         ctx = self._resolve_query_mode_context(request)
         if ctx.indexical.is_indexical:
             return empty
-        payload = self._build_initial_payload(request, ctx)
-        payload.trace["provisional"] = True
         plan = MODE_REGISTRY["exact_fact"]
+        payload = self._build_initial_payload(ctx, plan)
+        payload.trace["provisional"] = True
         handler = self._effective_l1_for_mode(mode_context=ctx, mode_plan=plan, payload=payload)
         if handler is None:
             return payload
@@ -298,24 +289,19 @@ class HybridRetrievalService(
 
         mode_context = self._resolve_query_mode_context(request)
         request = mode_context.request
-        payload = self._build_initial_payload(request, mode_context)
-
+        intent_input = self._build_intent_input(request)
+        decision = await measure("intent", self._intent_decider.decide(intent_input))
+        mode_plan = MODE_REGISTRY[decision.query_mode]
+        payload = self._build_initial_payload(mode_context, mode_plan)
+        self._record_intent(payload, mode_context, decision)
         if current_retained_scope() is None:
             await self._load_l0_workbench_if_available(request, payload)
 
-        intent_input = self._build_intent_input(request)
         payload.trace["intent_purpose"] = intent_input.purpose
-        decision = await measure("intent", self._intent_decider.decide(intent_input))
-        recall_shape = decision.recall_shape
-        payload.trace["recall_shape"] = recall_shape.to_dict()
+        payload.trace["recall_shape"] = decision.recall_shape.to_dict()
         payload.trace["resolved_time_range"] = (
             {"start": decision.time_range.start, "end": decision.time_range.end, "as_of": decision.time_range.as_of}
             if decision.time_range else {}
-        )
-        mode_plan = self._apply_intent_decision(
-            decision=decision,
-            mode_context=mode_context,
-            payload=payload,
         )
         effective_l1 = self._effective_l1_for_mode(
             mode_context=mode_context,
@@ -337,7 +323,7 @@ class HybridRetrievalService(
             request = dc_replace(request, time_range=payload.trace["resolved_time_range"])
         return await self._finalize_query_result(
             request=request,
-            recall_shape=recall_shape,
+            recall_shape=decision.recall_shape,
             payload=result,
             fact_subject=named_fact_subject(decision, mode_plan.mode),
         )
@@ -384,7 +370,6 @@ class HybridRetrievalService(
             indexical=indexical,
             indexical_trace=trace,
             requested_mode=requested_mode,
-            mode_plan=MODE_REGISTRY[request.query_mode if request.query_mode is not None else "exact_fact"],
         )
 
     @staticmethod
@@ -405,24 +390,21 @@ class HybridRetrievalService(
         return request, indexical, indexical_trace
 
     @staticmethod
-    def _build_initial_payload(
-        request: RetrievalQuery,
-        mode_context: _QueryModeContext,
-    ) -> RetrievalPayload:
-        payload = RetrievalPayload(
+    def _build_initial_payload(mode_context: _QueryModeContext, plan: QueryModePlan) -> RetrievalPayload:
+        request = mode_context.request
+        if request.query_mode is not None and plan.mode != request.query_mode:
+            raise ValueError("Intent decision contradicts the resolved query mode")
+        return RetrievalPayload(
+            resolved_mode=plan.mode,
             trace={
                 "query": request.query,
-                "query_mode": mode_context.resolved_mode,
                 "requested_query_mode": mode_context.requested_mode,
-                "resolved_query_mode": mode_context.resolved_mode,
                 "sources": request.source_filters,
                 "domains": request.domain_filters,
                 "context_scope": dict(request.context_scope or {}),
-            }
+                **mode_context.indexical_trace,
+            },
         )
-        if mode_context.indexical_trace:
-            payload.trace.update(mode_context.indexical_trace)
-        return payload
 
     async def _load_l0_workbench_if_available(
         self,
@@ -452,22 +434,13 @@ class HybridRetrievalService(
         )
 
     @staticmethod
-    def _apply_intent_decision(
-        *,
-        decision: IntentDecision,
-        mode_context: _QueryModeContext,
-        payload: RetrievalPayload,
-    ) -> QueryModePlan:
-        mode = decision.query_mode
-        if mode_context.mode_explicit:
-            if mode != mode_context.resolved_mode:
-                raise ValueError("Intent decision contradicts the resolved query mode")
-        else:
+    def _record_intent(
+        payload: RetrievalPayload, mode_context: _QueryModeContext, decision: IntentDecision,
+    ) -> None:
+        if not mode_context.mode_explicit:
             payload.trace["mode_source"] = "semantic" if decision.source == "llm" else "default"
-            if mode != mode_context.resolved_mode:
+            if decision.query_mode != "exact_fact":
                 payload.trace["mode_auto_inferred"] = True
-            payload.trace["query_mode"] = mode
-            payload.trace["resolved_query_mode"] = mode
         payload.trace["intent_source"] = decision.source
         if decision.degraded_reason:
             payload.trace["intent_degraded_reason"] = decision.degraded_reason
@@ -475,7 +448,6 @@ class HybridRetrievalService(
         payload.trace["planned_layers"] = [
             {"layer": plan.layer, "fallback": plan.is_fallback} for plan in decision.plans
         ]
-        return MODE_REGISTRY[mode]
 
     def _effective_l1_for_mode(
         self,
@@ -523,17 +495,17 @@ class HybridRetrievalService(
         from ..person_references import check_person_references
         from .statement_governance import govern_reported_claims
 
-        mode = payload.trace.get("query_mode") or request.query_mode
+        mode = payload.mode_for(request)
         if recall_shape.operation in {"search", "latest_observation"}:
             identities = await check_person_references(self._memory, request, mode)
             if not identities.complete:
-                return RetrievalPayload(trace={"query_mode": mode, PERSON_CHECK_INCOMPLETE: True})
+                return RetrievalPayload(resolved_mode=mode, trace={PERSON_CHECK_INCOMPLETE: True})
             introductions = identities.ambiguous_introductions
             if introductions:
                 # Keep the search intersection, never widen it to the full catalog or linked context.
                 page = RetrievalPayload(
                     l1_events=[event for event in payload.l1_events if event.get("event_id") in introductions],
-                    trace={"query_mode": mode, AMBIGUOUS_PERSON_REFERENCE: True},
+                    resolved_mode=mode, trace={AMBIGUOUS_PERSON_REFERENCE: True},
                 )
                 page = self._apply_llm_egress_privacy(request=request, payload=page)
                 self._result_fusion.fit_window(page, request.query)

@@ -32,7 +32,7 @@ def _can_omit_redundant_expansion(
     """Limit coverage checks to automatic, ordinary original-record browsing."""
     if intent_purpose(request) != "browse_originals":
         return False
-    mode = payload.trace.get("resolved_query_mode")
+    mode = decision.query_mode
     shape = decision.recall_shape
     if mode == "exact_fact":
         # A mode alone cannot distinguish a search term from a request for proof.
@@ -130,7 +130,7 @@ class HybridRetrievalExecutionMixin(
         requirement = None
         if (host._config.query_expansion_enabled and getattr(decision, "source", None) != "rule_fast_path"
                 and l1 is not None and not request.include_conversation
-                and is_single_fact(request.query, payload.trace)):
+                and is_single_fact(request.query, payload)):
             requirement = requested_fact(request.query, payload.trace)
         check_evidence = requirement is not None or (
             host._config.query_expansion_enabled and l1 is not None

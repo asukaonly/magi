@@ -199,7 +199,7 @@ async def _expand_chat_hits(
         time_range=payload.trace.get("resolved_time_range") or request.time_range, historical=True,
     )
     permitted = {row["event_id"]: row for row in governed if row.get("correction_status") != "later_corrected"}
-    mode = request.query_mode or payload.trace.get("query_mode")
+    mode = payload.mode_for(request)
     historical = mode in {"episode_recall", "experience_recall", "event_stream"}
     for key, pair in valid:
         if key not in permitted or not all(row["event_id"] in permitted for row in pair):
@@ -293,7 +293,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     if not rows and (archives := getattr(memory, "archives", None)) is not None:
         states = await memory.l1.get_raw_event_active_states([request.read_event_id])
         if states.get(request.read_event_id):
-            return RetrievalPayload(trace={"query_mode": mode, "resolved_time_range": time_range})
+            return RetrievalPayload(resolved_mode=mode, trace={"resolved_time_range": time_range})
         archive = await archives.search(
             event_ids=(request.read_event_id,), layer="l1", limit=1,
             start_time=time_range.get("start"), end_time=time_range.get("end"),
@@ -314,7 +314,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         for event in rows
         if not should_exclude_event_from_llm(event, is_local_provider=is_local)
     ]
-    payload = RetrievalPayload(trace={"query_mode": mode, "resolved_time_range": time_range})
+    payload = RetrievalPayload(resolved_mode=mode, trace={"resolved_time_range": time_range})
     if not rows:
         return payload
     event = rows[0]

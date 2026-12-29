@@ -86,6 +86,17 @@ class RetrievalPayload:
     l2_state_history: List[Dict[str, Any]] = field(default_factory=list)
     structured_results: List[Dict[str, Any]] = field(default_factory=list)
     trace: Dict[str, Any] = field(default_factory=dict)
+    resolved_mode: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.resolved_mode is not None:
+            self.trace["resolved_query_mode"] = require_query_mode(self.resolved_mode)
+
+    def mode_for(self, request: RetrievalQuery) -> str:
+        """Use the executed route, or the request plan on a page built without routing."""
+        if self.resolved_mode is not None:
+            return self.resolved_mode
+        return request.query_mode if request.query_mode is not None else "exact_fact"
 
 
 @dataclass

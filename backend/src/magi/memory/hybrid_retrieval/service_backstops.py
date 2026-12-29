@@ -214,7 +214,7 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                 scan=scan,
             )
             # A dated question can ask for the day's events without naming their content.
-            browse = (request.query_mode or getattr(decision, "query_mode", None)) in {
+            browse = payload.mode_for(request) in {
                 "activity_summary", "summary", "event_stream",
             }
             if (

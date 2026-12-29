@@ -51,7 +51,7 @@ def project_historical_recall(
     """
     if payload.trace.get(PERSON_CHECK_INCOMPLETE):
         return HistoricalRecallPayload(
-            status="incomplete", query_mode=_projected_query_mode(payload, request),
+            status="incomplete", query_mode=payload.mode_for(request),
             summary="The person check could not be completed. Do not infer an identity or use a record.",
             insufficient_evidence=True,
             coverage={"kind": "partial", "reason": PERSON_CHECK_INCOMPLETE, "can_claim_total": False},
@@ -61,11 +61,11 @@ def project_historical_recall(
         ids = payload.trace.get("person_introduction_event_ids") or []
         introductions = RetrievalPayload(
             l1_events=[row for row in payload.l1_events if row.get("event_id") in ids],
-            trace=payload.trace,
+            resolved_mode=payload.resolved_mode, trace=payload.trace,
         )
         findings, _ = _build_findings(introductions, request, canonical_names)
         return HistoricalRecallPayload(
-            status="ambiguous", query_mode=_projected_query_mode(payload, request),
+            status="ambiguous", query_mode=payload.mode_for(request),
             summary="Several people share this name. Clarify the person before using a record.",
             findings=findings,
             insufficient_evidence=True,
@@ -77,7 +77,7 @@ def project_historical_recall(
         )
     if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
         return HistoricalRecallPayload(
-            status="ambiguous", query_mode=_projected_query_mode(payload, request),
+            status="ambiguous", query_mode=payload.mode_for(request),
             summary="The highest-ranked evidence exceeds the model input budget. Narrow the question to retrieve it.",
             insufficient_evidence=True,
             coverage={"kind": "partial", "reason": ANCHOR_EXCEEDS_WINDOW, "can_claim_total": False},
@@ -151,7 +151,7 @@ def project_historical_recall(
 
     return HistoricalRecallPayload(
         status=status,
-        query_mode=_projected_query_mode(payload, request),
+        query_mode=payload.mode_for(request),
         summary=summary,
         findings=parts.findings,
         entity_refs=parts.entity_refs,
@@ -230,10 +230,6 @@ def _projection_summary(
         query=query,
         status=status,
     )
-
-
-def _projected_query_mode(payload: RetrievalPayload, request: RetrievalQuery) -> str | None:
-    return request.query_mode or str(payload.trace.get("query_mode") or "") or None
 
 
 def _answering_hints(coverage: dict[str, Any]) -> dict[str, Any]:

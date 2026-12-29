@@ -41,7 +41,7 @@ def needs_question_expansion(
         and not decision.expanded_queries and not decision.planned_day
         and shape.operation == "search" and shape.desired_coverage == "sample"
         and shape.freshness == "retained" and shape.time_basis == "recorded"
-        and payload.trace.get("resolved_query_mode") in {"episode_recall", "exact_fact"}
+        and decision.query_mode in {"episode_recall", "exact_fact"}
         and len(payload.l1_events) >= 3
     ):
         return False
