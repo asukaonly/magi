@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import RLock
 from time import time
 from typing import Protocol
@@ -13,6 +13,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun, PendingTurn, RUN_INPUT_DISPOSITION, RUN_PENDING_DISPOSITIONS, RUN_REPLACE_DISPOSITION,
 )
+from magi.control.cancel import EventCancelToken
 from magi.control.run_control import CancellationRaised, RunControl
 from magi_plugin_sdk.run_trigger import RunTrigger
 
@@ -24,6 +25,7 @@ class TurnForgetter(Protocol):
 @dataclass(slots=True)
 class _LiveRun:
     state: AgentRun
+    cancellation: EventCancelToken = field(default_factory=EventCancelToken)
     control: RunControl | None = None
 
 
@@ -72,6 +74,7 @@ class SessionRunStore:
         if (
             run is None or run.status == "cancelled"
             or run.root_turn_id != expected.root_turn_id or run.root_attempt != expected.root_attempt
+            or (run.trigger.requester if run.trigger else None) != (expected.trigger.requester if expected.trigger else None)
         ):
             return None
         return self._runs[expected.session_id]
@@ -104,31 +107,30 @@ class SessionRunStore:
             run.updated_at = time()
             return item
 
-    def request_cancel(
-        self,
-        session_id: str,
-        *,
-        run_id: str,
-        revision: int,
-        anchor_turn_id: str,
-        requested_by: str,
-        reason: str = "user_cancel",
-        replacement: ChatInputAttempt | None = None,
-    ) -> tuple[AgentRun, RunControl | None] | None:
-        """Latch cancellation, any replacement and the matching control in one critical section."""
+    def owns_run(self, expected: AgentRun) -> bool:
         with self._lock:
-            run = self._matched_run(session_id, run_id, revision)
-            if run is None or run.status == "cancelled" or run.root_turn_id != anchor_turn_id:
+            return self._owner(expected) is not None
+
+    def request_cancel(
+        self, expected: AgentRun, *, requested_by: str, reason: str = "user_cancel",
+        replacement: ChatInputAttempt | None = None,
+    ) -> AgentRun | None:
+        """Latch cancellation, any replacement and the exact owner's signal together."""
+        with self._lock:
+            live = self._owner(expected)
+            if live is None or not live.state.root_turn_id:
                 return None
+            run = live.state
             if replacement is not None:
-                self.append_pending_turn(session_id, replacement, disposition=RUN_REPLACE_DISPOSITION)
+                self.append_pending_turn(run.session_id, replacement, disposition=RUN_REPLACE_DISPOSITION)
             if run.status != "cancelling":
                 run.status = "cancelling"
                 run.cancel_reason = reason
                 run.cancel_requested_by = requested_by
-                run.cancel_anchor_turn_id = anchor_turn_id
+                run.cancel_anchor_turn_id = run.root_turn_id
                 run.cancel_requested_at = run.updated_at = time()
-            return deepcopy(run), self._runs[session_id].control
+                live.cancellation.cancel(reason)
+            return deepcopy(run)
 
     def complete_active_run_with_pending_inputs(
         self, expected: AgentRun,
@@ -198,6 +200,7 @@ class SessionRunStore:
                 raise CancellationRaised("root_superseded")
             if live.control is not None and live.control is not control:
                 raise ValueError("The active execution already owns a control")
+            control.cancel_token = live.cancellation
             live.control = control
 
     def get_active_run_control(self, expected: AgentRun) -> RunControl | None:

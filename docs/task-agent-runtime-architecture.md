@@ -2085,8 +2085,12 @@ their reasoning ceiling cannot exceed the parent's policy or remaining budget.
 
 `SessionRunCoordinator` owns one active foreground run per chat session.
 The process-local `SessionRunStore` owns one state and control together.
-Passive observations cannot take ownership. Signals follow the live root
-and its revision. Only the control's owner can unregister it.
+Passive observations cannot take ownership. Each live root owns a single
+cancellation event. Registration binds that event to the control. Cancellation
+matches the user, session, run, revision, root and admitted attempt, and wakes
+waiters even if the controller is immediately removed. An older execution
+cannot observe another run's cancellation by polling the session. Only the
+control's owner can unregister it.
 It gives each caller a snapshot, latches a replacement and cancellation together,
 and transfers pending inputs to exactly one finisher. Completion matches the
 session, run, revision, root turn and admitted command under the same lock.

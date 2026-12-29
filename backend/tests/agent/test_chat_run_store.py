@@ -38,14 +38,9 @@ async def _seed_attention(
 
 def test_request_cancel_marks_active_run_cancelling() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    root = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
 
-    cancelling_run, _ = store.request_cancel(
-        "session-1",
-        requested_by="local_user",
-        reason="user_cancel",
-        anchor_turn_id="turn-1", run_id="run-1", revision=0,
-    )
+    cancelling_run = store.request_cancel(root, requested_by="local_user")
 
     assert cancelling_run.status == "cancelling"
     assert cancelling_run.cancel_requested_by == "local_user"
@@ -80,7 +75,7 @@ def test_cancel_completion_unregisters_active_run_control() -> None:
     store = SessionRunStore()
     expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(expected, null_run_control())
-    store.request_cancel("session-1", requested_by="local_user", run_id="run-1", revision=0, anchor_turn_id="turn-1")
+    store.request_cancel(expected, requested_by="local_user")
 
     completed = store.complete_active_run_with_pending_inputs(expected)[0]
 
@@ -198,7 +193,7 @@ def test_cancellation_must_match_the_live_run_revision_and_root(run_id, revision
     store = SessionRunStore()
     original = store.create_active_run("s", root_turn_id="root", run_id="r")
     assert store.request_cancel(
-        "s", run_id=run_id, revision=revision, anchor_turn_id=anchor, requested_by="owner",
+        replace(original, run_id=run_id, revision=revision, root_turn_id=anchor), requested_by="owner",
     ) is None
     assert store.get_active_run("s") == original
 
@@ -222,13 +217,8 @@ def test_live_run_stores_own_independent_state_and_controls():
 
 def test_running_revision_clears_previous_cancel_metadata() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
-    store.request_cancel(
-        "session-1",
-        requested_by="local_user",
-        reason="user_cancel",
-        anchor_turn_id="turn-1", run_id="run-1", revision=0,
-    )
+    root = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    store.request_cancel(root, requested_by="local_user")
 
     store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-1")
     active_run = store.get_active_run("session-1")
@@ -267,3 +257,36 @@ def test_control_binding_rejects_stale_snapshots_and_foreign_finalizers() -> Non
     store.unregister_active_run_control(old, control)
     store.unregister_active_run_control(new, null_run_control())
     assert store.get_active_run_control(new) is control
+
+
+@pytest.mark.asyncio
+async def test_cancellation_is_bound_to_the_exact_admission_without_polling():
+    import asyncio
+
+    store = SessionRunStore()
+
+    def bind(attempt):
+        run = store.create_active_run(
+            "session", run_id="shared", root_turn_id="root",
+            root_attempt=ChatInputAttempt("root", attempt, 300 + attempt),
+        )
+        control = null_run_control()
+        store.register_active_run_control(run, control)
+        return run, control
+
+    old, previous = bind(0)
+    current, live = bind(1)
+    assert not store.owns_run(old) and store.owns_run(current)
+    assert store.request_cancel(old, requested_by="user", replacement=ChatInputAttempt("next", 0, 401)) is None
+    assert store.get_active_run("session") == current
+    assert not await live.cancel_token.is_cancelled()
+
+    waiter = asyncio.create_task(live.cancel_token.wait())
+    await asyncio.sleep(0)
+    stopped = store.request_cancel(current, requested_by="user", reason="first")
+    assert stopped is not None
+    assert store.request_cancel(current, requested_by="system", reason="later") == stopped
+    assert store.complete_active_run_with_pending_inputs(current) == (True, [])
+    await asyncio.wait_for(waiter, 1)
+    assert live.cancel_token.reason == "first"
+    assert not await previous.cancel_token.is_cancelled()

@@ -359,8 +359,7 @@ class ChatSessionControlMixin:
         session_id = payload.session_id
         if (
             not active.root_turn_id or not payload.turn_id or not payload.content or not active.trigger
-            or coordinator.get_run_status(session_id=session_id, run_id=active.run_id, revision=active.revision)
-            not in {"running", "cancelling"}
+            or active.session_id != session_id or not coordinator.owns_run(active)
         ):
             return False
         reason = replacement_reason(payload, active)
@@ -379,8 +378,7 @@ class ChatSessionControlMixin:
         if closed is None:
             return False
         cancelling = coordinator.request_cancel(
-            session_id=session_id, run_id=active.run_id, revision=active.revision,
-            anchor_turn_id=active.root_turn_id, requested_by="user", reason=closed.error_text or "user_cancel",
+            active, requested_by="user", reason=closed.error_text or "user_cancel",
             replacement=attempt if reason else None,
         )
         await self._run_cleanup.cancel(active, strict=bool(reason))
@@ -486,9 +484,7 @@ class ChatSessionControlMixin:
                 return None
             if root is not None:
                 self._session_run_coordinator.request_cancel(
-                    session_id=normalized_session_id, requested_by=requested_by,
-                    reason=reason, anchor_turn_id=cancellation_turn_id,
-                    run_id=root.run_id, revision=root.revision,
+                    root, requested_by=requested_by, reason=reason,
                 )
 
         if not target_matches_active_root:

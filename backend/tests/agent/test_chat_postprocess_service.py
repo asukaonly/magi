@@ -2501,10 +2501,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     event_emitter = _FakeEventEmitter()
     sessions = _admitted_sessions("turn-cancelled", "run-cancelled")
     if not stop_status:
-        sessions.request_cancel(
-            session_id="session-1", run_id="run-cancelled", revision=0, anchor_turn_id="turn-cancelled",
-            requested_by="user",
-        )
+        sessions.request_cancel(sessions.get_active_run("session-1"), requested_by="user")
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
@@ -2588,7 +2585,11 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     assert event_emitter.chat_response_events == []
     assert [notification.channel for notification in notifications] == ["execution_control"]
     assert json.loads(notifications[0].payload_json)["state"] == "cancelled"
-    assert sessions.get_run_status(session_id="session-1", run_id="run-cancelled") == (None if stop_status else "cancelled")
+    remaining = sessions.get_active_run("session-1")
+    if stop_status:
+        assert remaining is None
+    else:
+        assert remaining.run_id == "run-cancelled" and remaining.status == "cancelled"
 
 
 @pytest.mark.asyncio
@@ -3436,7 +3437,8 @@ async def test_durable_cancel_blocks_no_message_completion(
     assert outcome.emitted is False
     assert turn is not None
     assert turn.status == "cancelled"
-    assert sessions.get_run_status(session_id="session-1", run_id="run-1") == "running"
+    active = sessions.get_active_run("session-1")
+    assert active.run_id == "run-1" and active.status == "running"
 
 
 @pytest.mark.asyncio

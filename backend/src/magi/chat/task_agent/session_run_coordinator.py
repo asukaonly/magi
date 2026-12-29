@@ -8,21 +8,18 @@ from uuid import uuid4
 from magi.agent.trace import now_wall_ms
 from magi_plugin_sdk.conversation import ConversationEvent
 
-from magi.control.run_control import RetractRequested
+from magi.control.run_control import DetachRequested, RetractRequested, RunControl
 from magi.agent.runtime.contracts import FactRecord
 from magi.core.logger import get_logger
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import UserMessagePayload
-from magi.agent.task_agents.handlers.run_contracts import AgentRun
+from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn, RUN_REPLACE_DISPOSITION
 from .fact_classifier import ClassifiedFact
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .session_run_lifecycle import SessionRunLifecycleMixin
-from .session_turn_queue import SessionRunTurnQueueMixin
 from .record_lookup import has_turn_record_scope, narrows_active_read
 from .run_store import SessionRunStore
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from .run_input_queue import MergeRunInputs, RunInputQueue
-from magi.agent.task_agents.handlers.run_contracts import RUN_REPLACE_DISPOSITION
 
 logger = get_logger(__name__)
 
@@ -47,7 +44,7 @@ class RedactionLog(Protocol):
     async def find_dependents(self, *, session_id: str, message_id: str) -> list[tuple[str, int]]: ...
 
 
-class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
+class SessionRunCoordinator:
     """Own session-scoped active run state and safe-boundary input queuing."""
 
     def __init__(
@@ -60,6 +57,86 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         self._run_store = run_store or SessionRunStore()
         self._delivery_dispatcher = delivery_dispatcher
         self._conversation_log = conversation_log
+
+    def get_active_run(self, session_id: str) -> AgentRun | None:
+        """Return the current active run for one session."""
+        return self._run_store.get_active_run(session_id)
+
+    def owns_run(self, run: AgentRun) -> bool:
+        return self._run_store.owns_run(run)
+
+    def request_cancel(
+        self, run: AgentRun, *, requested_by: str, reason: str = "user_cancel",
+        replacement: ChatInputAttempt | None = None,
+    ) -> AgentRun | None:
+        return self._run_store.request_cancel(
+            run, requested_by=requested_by, reason=reason, replacement=replacement,
+        )
+
+    def complete_run_with_pending_inputs(self, run: AgentRun) -> tuple[bool, list[PendingTurn]]:
+        """Complete one exact run and atomically detach unconsumed inputs."""
+        return self._run_store.complete_active_run_with_pending_inputs(run)
+
+    def register_active_run_control(self, run: AgentRun, control: RunControl) -> None:
+        self._run_store.register_active_run_control(run, control)
+
+    def get_active_run_control(self, run: AgentRun) -> RunControl | None:
+        return self._run_store.get_active_run_control(run)
+
+    def unregister_active_run_control(self, run: AgentRun, control: RunControl) -> None:
+        self._run_store.unregister_active_run_control(run, control)
+
+    def request_detach(
+        self,
+        session_id: str,
+        *,
+        user_id: str,
+        anchor_turn_id: str | None,
+        requested_by: str,
+        reason: str = "user_detach",
+        note: str = "",
+    ) -> AgentRun | None:
+        """Request that the active run detach to background at the next boundary."""
+        normalized_session_id = str(session_id or "").strip()
+        if not normalized_session_id:
+            return None
+        active_run = self._run_store.get_active_run(normalized_session_id)
+        if (
+            active_run is None or active_run.status != "running"
+            or active_run.trigger is None or active_run.trigger.requester != user_id
+            or (anchor_turn_id is not None and active_run.root_turn_id != anchor_turn_id)
+        ):
+            return None
+        control = self._run_store.get_active_run_control(active_run)
+        if control is None or control.detach_signal is None or control.retract_signal.is_requested():
+            return None
+        signal = control.detach_signal
+        if not signal.is_requested():
+            signal.request(
+                DetachRequested(
+                    reason=reason,
+                    requested_by=requested_by,
+                    note=note,
+                )
+            )
+        return active_run
+
+    async def discard_pending_turn_for_message_delete(
+        self,
+        *,
+        session_id: str,
+        turn_id: str,
+        run_id: str | None,
+        revision: int | None,
+    ) -> PendingTurn | None:
+        """Detach one exact unconsumed user turn from its active root run."""
+
+        return await self._run_store.discard_pending_turn_for_delete(
+            session_id,
+            turn_id=turn_id,
+            run_id=run_id,
+            revision=revision,
+        )
 
     def create_run_input_queue(
         self, *, session_id: str, user_id: str, root: ChatInputAttempt,

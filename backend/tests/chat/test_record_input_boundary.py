@@ -23,7 +23,6 @@ from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.chat.task_agent.memory_access import turn_memory_use
 from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from magi.control.cancel import SessionRunCancelToken
 from magi.control.run_control import null_run_control
 from magi.memory.use_context import bind_use
 
@@ -53,7 +52,6 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     context.session_run_id, context.session_run_revision = run.run_id, run.revision
     ids = dict(session_id=session, run_id=run.run_id, revision=run.revision)
     control = context.control = null_run_control()
-    control.cancel_token = SessionRunCancelToken(coordinator=sessions, **ids)
     consumed = AsyncMock()
     control.input_queue = sessions.create_run_input_queue(
         **ids, root=ChatInputAttempt("turn", 0, 101), user_id=owner, merge_inputs=consumed,
@@ -137,10 +135,10 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     context.session_run_id = active.run_id
     control = context.control = null_run_control()
     ids = dict(session_id=active.session_id, run_id=active.run_id, revision=active.revision)
-    control.cancel_token = SessionRunCancelToken(coordinator=sessions, **ids)
     control.input_queue = sessions.create_run_input_queue(
         **ids, root=active.root_attempt, user_id=context.user_id, merge_inputs=post.merge_run_inputs,
     )
+    sessions.register_active_run_control(active, control)
     context.streaming_chat_enabled = False
     pending = "Please use English."
 

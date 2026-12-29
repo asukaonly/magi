@@ -6,7 +6,7 @@ background tasks and child runs. Consumers import it directly.
 Design notes:
 
 * ``is_cancelled`` is ``async`` so implementations may ``await`` on an
-  :class:`asyncio.Event`, look up coordinator state, or perform any
+  :class:`asyncio.Event`, or perform any
   other coroutine-friendly check without blocking the event loop.
 * ``reason`` is best-effort metadata surfaced to callers after
   cancellation (e.g. ``"user_interrupt"``, ``"backend_restart"``).
@@ -27,7 +27,6 @@ __all__ = [
     "CancelReason",
     "NullCancelToken",
     "EventCancelToken",
-    "SessionRunCancelToken",
     "null_cancel_token",
 ]
 
@@ -88,7 +87,7 @@ def null_cancel_token() -> CancelToken:
 class EventCancelToken:
     """A CancelToken backed by an :class:`asyncio.Event`.
 
-    Suitable for background-task workers where the manager flips an
+    Suitable for any run where the owning runtime flips an
     event to request cancellation. ``cancel(reason=...)`` records the
     reason and sets the event atomically.
     """
@@ -116,73 +115,3 @@ class EventCancelToken:
     async def wait(self) -> None:
         """Block until cancellation is requested."""
         await self._event.wait()
-
-
-class SessionRunCancelToken:
-    """A CancelToken bound to a single ``(session_id, run_id, revision)``.
-
-    The token latches when the coordinator reports that exact run as
-    ``cancelling`` or ``cancelled``, or when the session lifecycle explicitly
-    cancels its registered control. Once latched it remains observable after
-    process-local run cleanup. An unrelated replacement or revision mismatch
-    does not cancel an unlatched token. Input and reply transactions verify
-    command ownership independently of the token.
-    """
-
-    __slots__ = (
-        "_coordinator",
-        "_session_id",
-        "_run_id",
-        "_revision",
-        "_reason",
-        "_event",
-    )
-
-    _CANCEL_STATUSES: frozenset[str] = frozenset({"cancelling", "cancelled"})
-
-    def __init__(
-        self,
-        *,
-        coordinator: object,
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ) -> None:
-        self._coordinator = coordinator
-        self._session_id = session_id
-        self._run_id = run_id
-        self._revision = int(revision)
-        self._reason: CancelReason | None = None
-        self._event = asyncio.Event()
-
-    def cancel(self, reason: CancelReason = "cancelled") -> None:
-        """Latch cancellation independently of process-local run cleanup."""
-
-        if self._event.is_set():
-            return
-        self._reason = str(reason or "cancelled")
-        self._event.set()
-
-    async def is_cancelled(self) -> bool:
-        if self._event.is_set():
-            return True
-        status = self._coordinator.get_run_status(  # type: ignore[attr-defined]
-            session_id=self._session_id,
-            run_id=self._run_id,
-            revision=self._revision,
-        )
-        if status in self._CANCEL_STATUSES:
-            self.cancel(f"session_run_{status}")
-            return True
-        return False
-
-    @property
-    def reason(self) -> CancelReason | None:
-        return self._reason
-
-    async def wait(self) -> None:
-        while not await self.is_cancelled():
-            try:
-                await asyncio.wait_for(self._event.wait(), timeout=0.25)
-            except asyncio.TimeoutError:
-                continue

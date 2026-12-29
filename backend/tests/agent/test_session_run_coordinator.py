@@ -8,7 +8,6 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
 from magi.chat.task_agent.fact_classifier import classify_chat_batch
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
-from magi.control.cancel import SessionRunCancelToken
 from magi.control.run_control import DetachSignal, null_run_control
 from magi.events.events import EventTypes
 
@@ -116,19 +115,8 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
         ChatInputAttempt("turn-2", 0, 108),
     )
     control = null_run_control()
-    control.cancel_token = SessionRunCancelToken(
-        coordinator=coordinator,
-        session_id="s-chat",
-        run_id=root.run_id,
-        revision=root.revision,
-    )
     coordinator.register_active_run_control(root, control)
-    cancelling = coordinator.request_cancel(
-        run_id=root.run_id, revision=root.revision,
-        session_id="s-chat",
-        requested_by="user",
-        anchor_turn_id="turn-1",
-    )
+    cancelling = coordinator.request_cancel(root, requested_by="user")
     assert cancelling is not None
 
     first_completed, first_inputs = coordinator.complete_run_with_pending_inputs(cancelling)

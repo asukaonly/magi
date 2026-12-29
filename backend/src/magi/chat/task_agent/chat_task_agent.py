@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING
 
-from magi.control.cancel import SessionRunCancelToken
 from magi.agent.trace import now_wall_ms
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
@@ -317,12 +316,6 @@ class ChatTaskAgent(
                     ):
                         self._session_run_coordinator.complete_run_with_pending_inputs(active_run)
                         raise TaskAgentBatchDiscarded
-                turn_control.cancel_token = SessionRunCancelToken(
-                    coordinator=self._session_run_coordinator,
-                    session_id=classified.session_id,
-                    run_id=active_run.run_id,
-                    revision=active_run.revision,
-                )
                 root = active_run.root_attempt
                 if root is not None:
                     turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(

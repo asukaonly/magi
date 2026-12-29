@@ -306,9 +306,9 @@ BOUNDARY_TARGETS=(
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
   magi/chat/task_agent/prompt_service.py magi/chat/task_agent/recall_feedback_context.py
   magi/chat/task_agent/remember_handler.py magi/chat/task_agent/run_input_queue.py
-  magi/chat/task_agent/run_store.py magi/chat/task_agent/session_run_lifecycle.py
+  magi/chat/task_agent/run_store.py magi/chat/task_agent/session_run_coordinator.py
   magi/chat/task_agent/runtime_contracts.py magi/chat/task_agent/runtime_dependencies.py
-  magi/chat/task_agent/session_turn_queue.py
+  magi/chat/task_agent/chat_task_agent.py
   magi/chat/task_agent/streaming.py magi/chat/task_agent/turn_admission_service.py
   magi/chat/text_attachment_parser.py
   magi/chat/workspace_identity.py magi/chat/workspace_preferences.py
