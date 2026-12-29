@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 import json
 from typing import Any, Optional
 
@@ -47,22 +46,6 @@ def default_trace_label(node_type: str) -> str:
     return str(node_type or "step").replace("_", " ").strip().title() or "Step"
 
 
-def compact_value(value: Any) -> str:
-    if isinstance(value, dict):
-        summary = str(value.get("summary") or value.get("result_preview") or "").strip()
-        if summary:
-            return summary[:240]
-        content_preview = str(
-            value.get("content_preview") or value.get("stdout_preview") or ""
-        ).strip()
-        if content_preview:
-            return content_preview[:240]
-    if isinstance(value, list):
-        return f"{len(value)} items"
-    text = str(value or "").strip()
-    return text[:240]
-
-
 def ms_to_seconds(value: Any) -> Optional[float]:
     if value is None:
         return None
@@ -72,41 +55,19 @@ def ms_to_seconds(value: Any) -> Optional[float]:
         return None
 
 
-def tool_event_status(payload: dict[str, Any]) -> str:
-    if "success" in payload:
-        return "completed" if bool(payload.get("success")) else "failed"
-    result = str(payload.get("result") or "").strip().lower()
-    return "completed" if result == "success" else "failed" if result == "failed" else "running"
+def turn_status(value: object) -> str:
+    if isinstance(value, str) and (value in TERMINAL_CHAT_STATUSES or value in {"pending", "running", "suspended"}):
+        return value
+    return "unknown"
 
 
-def tool_event_result_preview(payload: dict[str, Any]) -> str:
-    if "data" in payload:
-        return compact_value(payload.get("data"))
-    result = str(payload.get("result") or "").strip()
-    if result:
-        return result
-    return compact_value(payload.get("tool_params"))
-
-
-def tool_event_arguments(payload: dict[str, Any]) -> dict[str, Any]:
-    if isinstance(payload.get("arguments"), dict):
-        return payload["arguments"]
-    if isinstance(payload.get("tool_params"), dict):
-        return payload["tool_params"]
-    return {}
-
-
-def normalize_status(status: str) -> str:
-    lowered = str(status or "running").strip().lower()
-    if lowered in {"completed", "ok", "success", "succeeded", "done"}:
+def span_status(value: object) -> str:
+    """Translate the observation protocol without granting it turn authority."""
+    if value == "ok":
         return "completed"
-    if lowered in {"failed", "error", "errored", "timeout", "timed_out"}:
+    if value == "error":
         return "failed"
-    if lowered in TERMINAL_CHAT_STATUSES:
-        return lowered
-    if lowered in {"pending", "suspended"}:
-        return lowered
-    return "running"
+    return turn_status(value)
 
 
 def derive_children_status(children: list[Any]) -> str:
@@ -119,20 +80,6 @@ def derive_children_status(children: list[Any]) -> str:
         if status in statuses:
             return status
     return "completed" if statuses == {"completed"} else "uncertain"
-
-
-def count_step_statuses(statuses: Iterable[str]) -> tuple[int, int, int]:
-    """Only explicitly completed work contributes to the completed count."""
-    active = completed = failed = 0
-    for status in statuses:
-        active += status in {"running", "pending"}
-        completed += status == "completed"
-        failed += status == "failed"
-    return active, completed, failed
-
-
-def is_terminal_status(status: str) -> bool:
-    return status in TERMINAL_CHAT_STATUSES
 
 
 def optional_text(value: Any) -> Optional[str]:

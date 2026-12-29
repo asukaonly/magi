@@ -8,7 +8,8 @@ from magi.core.chat_read_models import assistant_delivery_state
 from magi.runtime_trace.run_events import AgentRunEvent, AgentRunEventType
 
 from .step_projection import project_step_nodes
-from .utils import count_step_statuses, safe_int
+from .summary import count_steps, status_headline
+from .utils import safe_int
 from .models import (
     ExecutionPlanStepSummary,
     ExecutionPlanSummary,
@@ -75,12 +76,12 @@ def project_run_events(
         },
         children=step_nodes,
     )
-    active_steps, completed_steps, failed_steps = _count_steps(step_nodes)
+    active_steps, completed_steps, failed_steps = count_steps(root)
     summary = ExecutionTraceSummary(
         turn_id=turn_id,
-        mode="agent_loop",
+        mode="agent_run",
         status=status,
-        headline=_headline(status=status, events=ordered),
+        headline=status_headline(status, activity=_activity(ordered)),
         active_steps=active_steps,
         completed_steps=completed_steps,
         failed_steps=failed_steps,
@@ -99,14 +100,6 @@ def project_run_events(
         turn_id=turn_id,
         user_id=user_id,
         session_id=session_id,
-        status=status,
-        mode="agent_loop",
-        started_at=started_at_ms / 1000,
-        ended_at=(ended_at_ms / 1000 if ended_at_ms is not None else None),
-        continued_from_turn_id=None,
-        continued_from_trace_id=None,
-        superseded_by_turn_id=None,
-        supersession_reason=None,
         summary=summary,
         root=root,
         task_root_turn_id=_chat_root(ordered, user_id=user_id, session_id=session_id, turn_id=turn_id),
@@ -227,21 +220,7 @@ def _project_metrics(
     }
 
 
-def _headline(*, status: str, events: list[AgentRunEvent]) -> str:
-    if status == "completed":
-        return "Run completed"
-    if status == "partial":
-        return "Partially completed"
-    if status == "uncertain":
-        return "Outcome unconfirmed"
-    if status == "failed":
-        return "Run failed"
-    if status == "cancelled":
-        return "Run cancelled"
-    if status == "suspended":
-        return "Run suspended"
-    if status == "blocked":
-        return "Run blocked"
+def _activity(events: list[AgentRunEvent]) -> str:
     if any(event.event_type is AgentRunEventType.REPAIR_STARTED for event in events):
         return "Repairing and validating"
     if any(event.event_type is AgentRunEventType.CHILD_STARTED for event in events):
@@ -251,28 +230,11 @@ def _headline(*, status: str, events: list[AgentRunEvent]) -> str:
     return "Thinking"
 
 
-def _count_steps(nodes: list[ExecutionTraceNode]) -> tuple[int, int, int]:
-    semantic = [
-        node
-        for node in _walk(nodes)
-        if node.kind in {"attempt", "tool", "worker", "validation", "repair"}
-    ]
-    return count_step_statuses(node.status for node in semantic)
-
-
 def _child_count(events: list[AgentRunEvent], kind: AgentRunEventType) -> int:
     return len({
         str(event.payload.get("child_run_id") or event.event_id)
         for event in events if event.event_type is kind
     })
-
-
-def _walk(nodes: list[ExecutionTraceNode]) -> list[ExecutionTraceNode]:
-    output: list[ExecutionTraceNode] = []
-    for node in nodes:
-        output.append(node)
-        output.extend(_walk(node.children))
-    return output
 
 
 def _coerce_event(value: AgentRunEvent | dict[str, Any]) -> AgentRunEvent:

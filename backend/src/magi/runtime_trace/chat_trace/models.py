@@ -125,14 +125,6 @@ class ExecutionTraceSnapshot:
     turn_id: str
     user_id: str
     session_id: str
-    status: str
-    mode: str
-    started_at: Optional[float]
-    ended_at: Optional[float]
-    continued_from_turn_id: Optional[str]
-    continued_from_trace_id: Optional[str]
-    superseded_by_turn_id: Optional[str]
-    supersession_reason: Optional[str]
     summary: ExecutionTraceSummary
     root: ExecutionTraceNode
     # Admission identity is a private read-side join key. It is never part of the wire snapshot.
@@ -144,14 +136,14 @@ class ExecutionTraceSnapshot:
             "turn_id": self.turn_id,
             "user_id": self.user_id,
             "session_id": self.session_id,
-            "status": self.status,
-            "mode": self.mode,
-            "started_at": self.started_at,
-            "ended_at": self.ended_at,
-            "continued_from_turn_id": self.continued_from_turn_id,
-            "continued_from_trace_id": self.continued_from_trace_id,
-            "superseded_by_turn_id": self.superseded_by_turn_id,
-            "supersession_reason": self.supersession_reason,
+            "status": self.summary.status,
+            "mode": self.summary.mode,
+            "started_at": self.root.started_at,
+            "ended_at": self.root.ended_at,
+            "continued_from_turn_id": self.summary.continued_from_turn_id,
+            "continued_from_trace_id": self.summary.continued_from_trace_id,
+            "superseded_by_turn_id": self.summary.superseded_by_turn_id,
+            "supersession_reason": self.summary.supersession_reason,
             "summary": self.summary.to_dict(),
             "root": self.root.to_dict(),
             **({"context_sent": self.context_sent} if self.context_sent is not None else {}),

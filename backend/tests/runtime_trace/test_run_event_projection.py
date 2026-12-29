@@ -122,7 +122,7 @@ def test_projection_builds_plan_worker_validation_repair_and_metrics() -> None:
     )
 
     assert snapshot is not None
-    assert snapshot.status == "completed"
+    assert snapshot.summary.status == "completed"
     assert snapshot.summary.plan_summary is not None
     assert [step.label for step in snapshot.summary.plan_summary.steps] == ["Inspect", "Fix"]
     assert snapshot.summary.plan_summary.remaining_steps == 1
@@ -388,7 +388,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
 
     assert detail is not None
     snapshot = detail.to_dict()
-    assert snapshot["mode"] == "agent_loop"
+    assert snapshot["mode"] == "agent_run"
     assert snapshot["root"]["metadata"]["canonical_run_events"] is True
     assert snapshot["summary"]["plan_summary"]["steps"][0]["label"] == "Inspect"
     llm_node = snapshot["root"]["children"][0]["children"][0]
@@ -565,7 +565,7 @@ def test_projection_distinguishes_unconfirmed_effects_from_policy_blocks() -> No
     )
 
     assert snapshot is not None
-    assert snapshot.status == "uncertain"
+    assert snapshot.summary.status == "uncertain"
     assert snapshot.root.error == "uncertain_effect"
     assert snapshot.summary.headline == "Outcome unconfirmed"
 
@@ -623,11 +623,11 @@ def test_resume_reopens_a_suspended_journal_until_the_new_terminal_receipt() -> 
         _event(4, AgentRunEventType.MODEL_OUTPUT, step_index=3),
     ]
     view = _view(*events)
-    assert view.status == view.root.status == view.summary.status == "running"
-    assert view.ended_at is None and view.root.ended_at is None
+    assert view.to_dict()["status"] == view.root.status == view.summary.status == "running"
+    assert view.to_dict()["ended_at"] is None and view.root.ended_at is None
     assert view.summary.duration_seconds == 0.3
     finished = _view(*events, _event(5, AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": "completed"}))
-    assert finished.status == "completed" and finished.ended_at == 1.5
+    assert finished.to_dict()["status"] == "completed" and finished.to_dict()["ended_at"] == 1.5
 
 
 def test_repair_stays_open_until_its_own_outcome_across_steps() -> None:
@@ -700,7 +700,7 @@ def test_terminal_parent_does_not_prove_unobserved_children_settled() -> None:
         _event(3, AgentRunEventType.RUN_CANCELLED),
     ]
     view = _view(*events)
-    assert view.status == "cancelled"
+    assert view.to_dict()["status"] == "cancelled"
     assert [step.children[0].status for step in view.root.children] == ["uncertain", "running"]
     assert view.summary.completed_steps == 0
     assert view.summary.runtime_metrics["child_cancellations"] == 0
@@ -714,7 +714,7 @@ def test_unsettled_effect_at_cancellation_does_not_prove_no_dispatch() -> None:
         }),
         _event(3, AgentRunEventType.RUN_CANCELLED),
     )
-    assert view.status == "cancelled"
+    assert view.to_dict()["status"] == "cancelled"
     assert view.root.children[0].children[0].status == "uncertain"
     assert view.summary.active_steps == view.summary.completed_steps == 0
 

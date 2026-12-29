@@ -539,7 +539,7 @@ def test_late_persisted_trace_invalidates_completed_transcript_cache(reader):
         ]
         is True
     )
-    assert refreshed["messages"][0]["trace_summary"]["headline"] == "Tool chain completed"
+    assert refreshed["messages"][0]["trace_summary"]["headline"] == "Run completed"
     with sqlite3.connect(reader.trace_content._db_path) as db:
         db.execute(
             "UPDATE trace_turns SET status='failed', updated_at_ms=3 WHERE trace_id='trace-late'"
@@ -547,7 +547,7 @@ def test_late_persisted_trace_invalidates_completed_transcript_cache(reader):
     failed = reader.get_history_page("user", "chat", 1, known_revision=refreshed["revision"])
     assert failed["not_modified"] is False
     assert failed["revision"] != refreshed["revision"]
-    assert failed["messages"][0]["trace_summary"]["headline"] == "Tool chain failed"
+    assert failed["messages"][0]["trace_summary"]["headline"] == "Run failed"
     with pytest.raises(StalePageCursor):
         reader.get_history_page("user", "chat", 1, before=refreshed["next_before"])
     assert (

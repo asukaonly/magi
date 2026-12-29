@@ -2383,6 +2383,14 @@ a suspended run reopens the journal. Only explicit success contributes to the
 completed step count. Partial, uncertain and cancelled outcomes retain their
 own statuses.
 
+When no run journal exists, the reader builds a tree from the recorded turn
+and its spans. Both projections use host node identities for step counts and
+the recorded outcome for the headline. A provider call ID can recur in another
+step. Preview text never identifies a span or a committed reply. Missing modes
+and unrecognized turn states remain unknown. Only span observations translate
+provider `ok` and `error` statuses. The turn snapshot derives its outcome and
+lineage from its summary and its timestamps from the root.
+
 The authenticated management route `GET /api/messages/trace` returns the
 selected turn's execution snapshot and a separate nullable `task_usage`.
 Only matching run admissions can identify a chat root. The API checks the

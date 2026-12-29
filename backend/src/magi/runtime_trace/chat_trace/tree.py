@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
+
 from ..ids import build_root_span_id
 from .models import ExecutionTraceNode
 from .builders.rows import build_trace_row_node
-from .utils import ms_to_seconds
+from .utils import ms_to_seconds, turn_status
 
 
 def build_runtime_trace_root(
@@ -56,13 +58,14 @@ def build_runtime_trace_root(
     ]
     top_level_nodes.sort(key=lambda item: (float(item.started_at or 0.0), item.id))
 
+    status = turn_status(turn.get("status"))
     root = ExecutionTraceNode(
         id=turn_span_id,
         kind="root",
         label="Tool chain",
-        status=str(turn.get("status") or "running"),
+        status=status,
         started_at=ms_to_seconds(turn.get("started_at_ms")),
-        ended_at=ms_to_seconds(turn.get("ended_at_ms")),
+        ended_at=ms_to_seconds(turn.get("ended_at_ms")) if status in TERMINAL_CHAT_STATUSES else None,
         result_preview=str(turn.get("response_preview") or ""),
         error=str(turn.get("error_summary") or "").strip() or None,
         metadata={
@@ -72,28 +75,14 @@ def build_runtime_trace_root(
         },
     )
     root.children.extend(top_level_nodes)
-    deduplicate_response_emit(root)
     redact_cancelled_response_drafts(root)
     return root
-
-
-def deduplicate_response_emit(root: ExecutionTraceNode) -> None:
-    if len(root.children) < 2:
-        return
-    last = root.children[-1]
-    if last.kind != "response":
-        return
-    previous = root.children[-2]
-    last_preview = (last.result_preview or "").strip()[:200]
-    previous_preview = (previous.result_preview or "").strip()[:200]
-    if last_preview and previous_preview and last_preview == previous_preview:
-        root.children.pop()
 
 
 def redact_cancelled_response_drafts(root: ExecutionTraceNode) -> None:
     """Keep an uncommitted assistant draft out of a cancelled trace."""
 
-    if str(root.status or "").strip().lower() != "cancelled":
+    if root.status != "cancelled":
         return
     root.result_preview = ""
 

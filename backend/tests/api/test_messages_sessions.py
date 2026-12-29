@@ -270,7 +270,7 @@ def _insert_trace_turn(db_path: Path, **values) -> None:
         "session_id": values.get("session_id"),
         "user_id": values.get("user_id"),
         "status": values.get("status", "running"),
-        "mode": values.get("mode", "function_calling"),
+        "mode": values.get("mode", "agent_run"),
         "started_at_ms": values.get("started_at_ms", 0),
         "ended_at_ms": values.get("ended_at_ms"),
         "duration_ms": values.get("duration_ms"),
@@ -2208,7 +2208,7 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
         user_id="u1",
         status="running",
         response_mode="final_only",
-        execution_mode="agent_loop",
+        execution_mode="agent_run",
         created_at_ms=1000,
         updated_at_ms=1010,
     )
@@ -2231,7 +2231,7 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
         session_id="s1",
         user_id="u1",
         status="running",
-        mode="agent_loop",
+        mode="agent_run",
         started_at_ms=1000000,
         updated_at_ms=1010000,
         user_message_preview="start task",
@@ -2426,7 +2426,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         user_id="u1",
         status="completed",
         response_mode="final_only",
-        execution_mode="function_calling",
+        execution_mode="agent_run",
         created_at_ms=2000,
         updated_at_ms=2010,
         completed_at_ms=2010,
@@ -2462,7 +2462,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         session_id="s1",
         user_id="u1",
         status="completed",
-        mode="function_calling",
+        mode="agent_run",
         started_at_ms=2000000,
         ended_at_ms=2010000,
         duration_ms=10000,
@@ -2514,7 +2514,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
 
     assert [item.kind for item in messages] == ["user", "assistant"]
     assert messages[1].trace_available is True
-    assert messages[1].trace_summary["mode"] == "function_calling"
+    assert messages[1].trace_summary["mode"] == "agent_run"
 
     detail = trace_service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_2")
 
@@ -2539,7 +2539,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         session_id="s1",
         user_id="u1",
         status="completed",
-        mode="agent_loop",
+        mode="agent_run",
         started_at_ms=3000000,
         ended_at_ms=3001200,
         duration_ms=1200,
@@ -2651,7 +2651,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
     assert detail is not None
     snapshot = detail.to_dict()
     assert snapshot["summary"]["trace_available"] is True
-    assert snapshot["summary"]["mode"] == "agent_loop"
+    assert snapshot["summary"]["mode"] == "agent_run"
     assert snapshot["summary"]["status"] == "completed"
     assert snapshot["summary"]["duration_seconds"] == 1.2
 
@@ -2678,7 +2678,7 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
         session_id="s1",
         user_id="u1",
         status="completed",
-        mode="agent_loop",
+        mode="agent_run",
         started_at_ms=4000000,
         ended_at_ms=4001000,
         duration_ms=1000,
@@ -2755,7 +2755,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
         session_id="s1",
         user_id="u1",
         status="completed",
-        mode="agent_loop",
+        mode="agent_run",
         started_at_ms=1000,
         ended_at_ms=9000,
         duration_ms=8000,
@@ -2815,7 +2815,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
     assert detail is not None
     snapshot = detail.to_dict()
     assert snapshot["summary"]["trace_available"] is True
-    assert snapshot["summary"]["mode"] == "agent_loop"
+    assert snapshot["summary"]["mode"] == "agent_run"
     assert snapshot["summary"]["status"] == "completed"
     dispatches = snapshot["root"]["children"]
     assert [item["kind"] for item in dispatches] == ["dispatch", "dispatch"]
@@ -2842,7 +2842,7 @@ def test_trace_summary_does_not_count_capability_resolution_as_semantic_step(tmp
         session_id="s1",
         user_id="u1",
         status="running",
-        mode="function_calling",
+        mode="agent_run",
         started_at_ms=1000000,
         updated_at_ms=1005000,
         user_message_preview="plan this",
@@ -2881,7 +2881,7 @@ def test_trace_snapshot_exposes_continuation_metadata(tmp_path):
         session_id="s1",
         user_id="u1",
         status="interrupted",
-        mode="function_calling",
+        mode="agent_run",
         started_at_ms=1000000,
         ended_at_ms=1002000,
         duration_ms=2000,

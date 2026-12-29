@@ -277,7 +277,7 @@ async def test_only_the_returned_attempt_enriches_a_durable_model_step(
     )
     owner = dict(user_id="local_user", session_id="session", turn_id="turn")
     await RuntimeTraceWriter(runtime_trace_store).record_turn(TraceTurnRecord(
-        **owner, trace_id="trace:turn", status="running", mode="agent_loop",
+        **owner, trace_id="trace:turn", status="running", mode="agent_run",
     ))
     async with adapter._client:
         result = await run_agent(

@@ -1222,7 +1222,7 @@ async def test_outcome_writer_persists_assistant_message_payload(
     await writer.commit(
         post_turn_source="conversation",
         admission=await _admitted_reply(chat_store, "turn-asset-refs"),
-        execution_mode="function_calling",
+        execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_text="Here are the candidate assets.",
         attachments=[attachment],

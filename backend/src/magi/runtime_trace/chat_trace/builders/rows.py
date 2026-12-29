@@ -9,10 +9,10 @@ from ..utils import (
     default_trace_label,
     map_trace_kind,
     ms_to_seconds,
-    normalize_status,
     parse_json_object,
     parse_json_value,
     safe_int,
+    span_status,
 )
 
 
@@ -134,7 +134,7 @@ def build_trace_row_node(
         id=str(span.get("span_id") or ""),
         kind=map_trace_kind(node_type),
         label=str(span.get("name") or default_trace_label(node_type)),
-        status=normalize_status(str(span.get("status") or "running")),
+        status=span_status(span.get("status")),
         started_at=ms_to_seconds(span.get("started_at_ms")),
         ended_at=ms_to_seconds(span.get("ended_at_ms")),
         result_preview=resolve_result_preview(

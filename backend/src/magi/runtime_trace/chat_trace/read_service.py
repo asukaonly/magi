@@ -13,24 +13,15 @@ from ...core.logger import get_logger
 from ...utils.runtime import get_runtime_paths
 from ..context_sent import get_context_sent_store
 from .detail_enrichment import enrich_projected_trace
-from .models import ExecutionTraceNode, ExecutionTraceSnapshot
+from .models import ExecutionTraceSnapshot
 from .runtime_rows import TraceRuntimeRowsMixin
 from .run_event_projection import project_run_events
-from .snapshot_builder import TraceSnapshotBuilderMixin
-from .tree import build_runtime_trace_root
-from .utils import (
-    compact_value,
-    is_terminal_status,
-    ms_to_seconds,
-    normalize_status,
-    optional_text,
-    safe_int,
-)
+from .snapshot_builder import build_snapshot_from_trace_rows
 
 logger = get_logger(__name__)
 
 
-class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
+class ChatTraceReadService(TraceRuntimeRowsMixin):
     """Build per-turn execution snapshots from persisted runtime events."""
 
     def __init__(self) -> None:
@@ -138,7 +129,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         tool_calls = self._load_detail_rows(
             table="trace_tools", trace_id=str(turn.get("trace_id") or "")
         )
-        return self._build_snapshot_from_trace_rows(
+        return build_snapshot_from_trace_rows(
             user_id=user_id,
             session_id=session_id,
             turn=turn,
@@ -298,41 +289,6 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         except sqlite3.Error:
             return []
         return [str(row[0]) for row in rows if str(row[0] or "").strip()]
-
-    def _build_runtime_trace_root(
-        self,
-        *,
-        turn: dict[str, Any],
-        spans: list[dict[str, Any]],
-        llm_calls: list[dict[str, Any]],
-        tool_calls: list[dict[str, Any]],
-    ) -> ExecutionTraceNode:
-        return build_runtime_trace_root(
-            turn=turn,
-            spans=spans,
-            llm_calls=llm_calls,
-            tool_calls=tool_calls,
-        )
-
-    def _ms_to_seconds(self, value: Any) -> Optional[float]:
-        return ms_to_seconds(value)
-
-    def _normalize_status(self, status: str) -> str:
-        return normalize_status(status)
-
-    @staticmethod
-    def _is_terminal_status(status: str) -> bool:
-        return is_terminal_status(status)
-
-    @staticmethod
-    def _optional_text(value: Any) -> Optional[str]:
-        return optional_text(value)
-
-    def _compact_value(self, value: Any) -> str:
-        return compact_value(value)
-
-    def _safe_int(self, value: Any, *, default: int) -> int:
-        return safe_int(value, default=default)
 
 
 def get_chat_trace_read_service() -> ChatTraceReadService:
