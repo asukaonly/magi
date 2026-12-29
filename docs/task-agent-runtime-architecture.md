@@ -2051,7 +2051,9 @@ their reasoning ceiling cannot exceed the parent's policy or remaining budget.
 ## Active-Run Input, Replacement, Cancellation, And Detach
 
 `SessionRunCoordinator` owns one active foreground run per chat session.
-The process-local `SessionRunStore` pairs typed run state with live controls.
+The process-local `SessionRunStore` owns one state and control together.
+Passive observations cannot take ownership. Signals follow the live root
+and its revision. Only the control's owner can unregister it.
 It gives each caller a snapshot, latches a replacement and cancellation together,
 and transfers pending inputs to exactly one finisher. Completion matches the
 session, run, revision, root turn and admitted command under the same lock.

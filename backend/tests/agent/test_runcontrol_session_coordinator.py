@@ -18,14 +18,15 @@ def test_store_register_lookup_unregister_roundtrip() -> None:
     store = SessionRunStore()
     control = null_run_control()
 
-    store.register_active_run_control("session_a", "run_1", control)
-    assert store.get_active_run_control("session_a", "run_1") is control
+    run = store.create_active_run("session_a", run_id="run_1")
+    store.register_active_run_control(run, control)
+    assert store.get_active_run_control(run) is control
 
-    store.unregister_active_run_control("session_a", "run_1")
-    assert store.get_active_run_control("session_a", "run_1") is None
+    store.unregister_active_run_control(run, control)
+    assert store.get_active_run_control(run) is None
 
-    store.unregister_active_run_control("session_a", "run_1")
-    assert store.get_active_run_control("session_a", "run_1") is None
+    store.unregister_active_run_control(run, control)
+    assert store.get_active_run_control(run) is None
 
 
 def test_request_retract_returns_false_when_no_active_run() -> None:

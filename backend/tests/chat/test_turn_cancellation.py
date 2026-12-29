@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi.control.run_control import null_run_control
 
 from agent.test_chat_postprocess_service import (
     _create_admitted_user_turn,
@@ -333,3 +334,19 @@ async def test_reconciliation_transfers_unconsumed_commands_only_when_the_root_h
         assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == (
             "admitted" if status == "redriven" else "terminal"
         )
+
+
+@pytest.mark.parametrize("change", ["revision", "admission"])
+async def test_obsolete_finalizer_cannot_disarm_the_next_command(running, change):
+    agent, context = running
+    _, result = _plain_non_streamed_context_and_result()
+    sessions = agent._session_run_coordinator
+    new = sessions._run_store.create_active_run(
+        "session-1", root_turn_id="turn-1", run_id=context.session_run_id,
+        revision=1 if change == "revision" else 0,
+        root_attempt=ChatInputAttempt("turn-1", 1, 202) if change == "admission" else context.active_run.root_attempt,
+    )
+    control = null_run_control()
+    sessions.register_active_run_control(new, control)
+    await agent.finalize_result(context, result)
+    assert sessions.get_active_run_control(new) is control

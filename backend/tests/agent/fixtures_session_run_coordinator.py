@@ -32,7 +32,7 @@ def build_coordinator_with_active_run(
     store = SessionRunStore()
     active = store.create_active_run(session_id, root_turn_id="t1", root_user_message="hi")
     control = null_run_control()
-    store.register_active_run_control(session_id, active.run_id, control)
+    store.register_active_run_control(active, control)
     coord = _build_coordinator(store)
     return coord, control
 

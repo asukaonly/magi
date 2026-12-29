@@ -7,7 +7,7 @@ import pytest
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from magi.chat.task_agent.run_store import SessionRunStore
-from magi.control.run_control import null_run_control
+from magi.control.run_control import CancellationRaised, null_run_control
 from magi.memory.l0.attention import (
     AttentionActionType,
     AttentionKind,
@@ -66,34 +66,26 @@ def test_request_cancel_marks_active_run_cancelling() -> None:
 def test_complete_active_run_clears_session_state() -> None:
     store = SessionRunStore()
     expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
-    store.register_active_run_control(
-        "session-1",
-        "run-1",
-        null_run_control(),
-    )
+    store.register_active_run_control(expected, null_run_control())
     store.append_pending_turn("session-1", ChatInputAttempt("turn-2", 0, 302))
 
     completed = store.complete_active_run_with_pending_inputs(expected)[0]
 
     assert completed is True
     assert store.get_active_run("session-1") is None
-    assert store.get_active_run_control("session-1", "run-1") is None
+    assert store.get_active_run_control(expected) is None
 
 
 def test_cancel_completion_unregisters_active_run_control() -> None:
     store = SessionRunStore()
     expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
-    store.register_active_run_control(
-        "session-1",
-        "run-1",
-        null_run_control(),
-    )
+    store.register_active_run_control(expected, null_run_control())
     store.request_cancel("session-1", requested_by="local_user", run_id="run-1", revision=0, anchor_turn_id="turn-1")
 
     completed = store.complete_active_run_with_pending_inputs(expected)[0]
 
     assert completed is True
-    assert store.get_active_run_control("session-1", "run-1") is None
+    assert store.get_active_run_control(expected) is None
 
 
 def test_replacing_session_root_discards_only_obsolete_controls() -> None:
@@ -101,31 +93,27 @@ def test_replacing_session_root_discards_only_obsolete_controls() -> None:
     old_control = null_run_control()
     new_control = null_run_control()
     expected = store.create_active_run(session_id="session-1", run_id="run-old")
-    store.register_active_run_control("session-1", "run-old", old_control)
+    store.register_active_run_control(expected, old_control)
 
-    store.create_active_run(session_id="session-1", run_id="run-new")
-    store.register_active_run_control("session-1", "run-new", new_control)
+    new = store.create_active_run(session_id="session-1", run_id="run-new")
+    store.register_active_run_control(new, new_control)
 
-    assert store.get_active_run_control("session-1", "run-old") is None
+    assert store.get_active_run_control(expected) is None
     assert store.complete_active_run_with_pending_inputs(expected) == (False, [])
-    assert store.get_active_run_control("session-1", "run-new") is new_control
+    assert store.get_active_run_control(new) is new_control
 
 
 def test_stale_revision_completion_does_not_clear_new_revision_control() -> None:
     store = SessionRunStore()
     expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
-    store.register_active_run_control(
-        "session-1",
-        "run-1",
-        null_run_control(),
-    )
+    store.register_active_run_control(expected, null_run_control())
 
-    store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-1")
+    new = store.create_active_run("session-1", run_id="run-1", revision=1, root_turn_id="turn-1")
     new_control = null_run_control()
-    store.register_active_run_control("session-1", "run-1", new_control)
+    store.register_active_run_control(new, new_control)
 
     assert store.complete_active_run_with_pending_inputs(expected) == (False, [])
-    assert store.get_active_run_control("session-1", "run-1") is new_control
+    assert store.get_active_run_control(new) is new_control
 
 
 def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> None:
@@ -218,18 +206,18 @@ def test_cancellation_must_match_the_live_run_revision_and_root(run_id, revision
 def test_live_run_stores_own_independent_state_and_controls():
     first = SessionRunStore()
     second = SessionRunStore()
-    first.create_active_run(session_id="session-1", run_id="run-1")
+    run = first.create_active_run(session_id="session-1", run_id="run-1")
     control = null_run_control()
-    first.register_active_run_control("session-1", "run-1", control)
+    first.register_active_run_control(run, control)
     first.append_pending_turn("session-1", ChatInputAttempt("first-input", 0, 302))
     assert second.get_active_run("session-1") is None
-    assert second.get_active_run_control("session-1", "run-1") is None
+    assert second.get_active_run_control(run) is None
     other = second.create_active_run(session_id="session-1", run_id="run-2")
     assert second.complete_active_run_with_pending_inputs(other)[0] is True
     active = first.get_active_run("session-1")
     assert active.run_id == "run-1"
     assert [turn.turn_id for turn in active.pending_turns] == ["first-input"]
-    assert first.get_active_run_control("session-1", "run-1") is control
+    assert first.get_active_run_control(run) is control
 
 
 def test_running_revision_clears_previous_cancel_metadata() -> None:
@@ -264,3 +252,18 @@ def test_same_run_id_and_revision_do_not_authorize_a_redriven_command() -> None:
     pending = store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
     assert store.complete_active_run_with_pending_inputs(old) == (False, [])
     assert store.complete_active_run_with_pending_inputs(new) == (True, [pending])
+
+
+def test_control_binding_rejects_stale_snapshots_and_foreign_finalizers() -> None:
+    store = SessionRunStore()
+    old = store.create_active_run("session-1", run_id="run-1", revision=0)
+    new = store.create_active_run("session-1", run_id="run-1", revision=1)
+    control = null_run_control()
+    store.register_active_run_control(new, control)
+    with pytest.raises(CancellationRaised, match="root_superseded"):
+        store.register_active_run_control(old, null_run_control())
+    with pytest.raises(ValueError, match="already owns"):
+        store.register_active_run_control(new, null_run_control())
+    store.unregister_active_run_control(old, control)
+    store.unregister_active_run_control(new, null_run_control())
+    assert store.get_active_run_control(new) is control

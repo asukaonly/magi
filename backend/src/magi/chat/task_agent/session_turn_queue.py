@@ -37,7 +37,7 @@ class SessionRunTurnQueueMixin:
             or (anchor_turn_id is not None and active_run.root_turn_id != anchor_turn_id)
         ):
             return None
-        control = self._run_store.get_active_run_control(normalized_session_id, active_run.run_id)
+        control = self._run_store.get_active_run_control(active_run)
         if control is None or control.detach_signal is None or control.retract_signal.is_requested():
             return None
         signal = control.detach_signal

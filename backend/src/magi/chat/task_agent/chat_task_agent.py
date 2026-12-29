@@ -374,7 +374,7 @@ class ChatTaskAgent(
                         run_id=run_decision.active_run.run_id, revision=run_decision.active_run.revision,
                         merge_inputs=self._postprocess_service.merge_run_inputs,
                     )
-            self._register_turn_control(classified.session_id, run_decision, turn_control)
+                self._session_run_coordinator.register_active_run_control(run_decision.active_run, turn_control)
             await self._after_execution_run_admitted(
                 classified=classified,
                 run_decision=run_decision,
@@ -565,20 +565,6 @@ class ChatTaskAgent(
             control=turn_control,
         )
 
-    def _register_turn_control(
-        self,
-        session_id: str,
-        run_decision: Any,
-        turn_control: Any,
-    ) -> None:
-        if run_decision.active_run is None:
-            return
-        self._session_run_coordinator.register_active_run_control(
-            session_id,
-            run_decision.active_run.run_id,
-            turn_control,
-        )
-
     async def _resolve_context_persona_id(self, latest_payload: object) -> str | None:
         turn_id = str(getattr(latest_payload, "turn_id", "") or "").strip()
         if self._chat_store is not None and turn_id:
@@ -765,13 +751,8 @@ class ChatTaskAgent(
         try:
             await self._postprocess_service.handle(context, result)
         finally:
-            # Unregister the turn's RunControl now that the turn is done.
-            # The bundle's signals (asyncio.Event etc.) are not persistable
-            # so keeping a dead reference accomplishes nothing.
-            if context.session_id and context.session_run_id:
-                self._session_run_coordinator.unregister_active_run_control(
-                    context.session_id, context.session_run_id
-                )
+            if context.active_run is not None:
+                self._session_run_coordinator.unregister_active_run_control(context.active_run, context.control)
 
     async def handle_batch_failure(
         self,

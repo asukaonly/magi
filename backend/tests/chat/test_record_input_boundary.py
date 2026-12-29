@@ -55,7 +55,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     control.input_queue = sessions.create_run_input_queue(
         **ids, root=ChatInputAttempt("turn", 0, 101), user_id=owner, merge_inputs=consumed,
     )
-    sessions.register_active_run_control(session, run.run_id, control)
+    sessions.register_active_run_control(run, control)
     context.streaming_chat_enabled = False
     released = []
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from threading import RLock
 from time import time
 from typing import Protocol
@@ -20,14 +21,19 @@ class TurnForgetter(Protocol):
     async def forget_chat_turn(self, *, session_id: str, turn_id: str) -> int: ...
 
 
+@dataclass(slots=True)
+class _LiveRun:
+    state: AgentRun
+    control: RunControl | None = None
+
+
 class SessionRunStore:
     """Own typed live state and controls without persisting or restoring either."""
 
     def __init__(self, *, workbench_store: TurnForgetter | None = None) -> None:
         self._workbench_store = workbench_store
         self._lock = RLock()
-        self._runs: dict[str, AgentRun] = {}
-        self._run_controls: dict[tuple[str, str], RunControl] = {}
+        self._runs: dict[str, _LiveRun] = {}
 
     def create_active_run(
         self,
@@ -50,18 +56,28 @@ class SessionRunStore:
                 root_turn_id=root_turn_id, root_attempt=root_attempt,
                 root_user_message=root_user_message, trigger=deepcopy(trigger),
             )
-            for key in tuple(self._run_controls):
-                if key[0] == session_id:
-                    del self._run_controls[key]
-            self._runs[session_id] = run
+            self._runs[session_id] = _LiveRun(run)
             return deepcopy(run)
 
     def get_active_run(self, session_id: str) -> AgentRun | None:
         with self._lock:
-            return deepcopy(self._runs.get(session_id))
+            return deepcopy(self._state(session_id))
+
+    def _state(self, session_id: str) -> AgentRun | None:
+        live = self._runs.get(session_id)
+        return live.state if live is not None else None
+
+    def _owner(self, expected: AgentRun) -> _LiveRun | None:
+        run = self._matched_run(expected.session_id, expected.run_id, expected.revision)
+        if (
+            run is None or run.status == "cancelled"
+            or run.root_turn_id != expected.root_turn_id or run.root_attempt != expected.root_attempt
+        ):
+            return None
+        return self._runs[expected.session_id]
 
     def _matched_run(self, session_id: str, run_id: str | None, revision: int | None) -> AgentRun | None:
-        run = self._runs.get(session_id)
+        run = self._state(session_id)
         if (
             run is None or (run_id is not None and run_id != run.run_id)
             or (revision is not None and revision != run.revision)
@@ -73,7 +89,7 @@ class SessionRunStore:
         self, session_id: str, attempt: ChatInputAttempt, *, disposition: str = RUN_INPUT_DISPOSITION,
     ) -> PendingTurn:
         with self._lock:
-            run = self._runs.get(session_id)
+            run = self._state(session_id)
             if run is None or run.status == "cancelled":
                 raise ValueError("A live run is required for pending input")
             if attempt.turn_id == run.root_turn_id or disposition not in RUN_PENDING_DISPOSITIONS:
@@ -112,27 +128,24 @@ class SessionRunStore:
                 run.cancel_requested_by = requested_by
                 run.cancel_anchor_turn_id = anchor_turn_id
                 run.cancel_requested_at = run.updated_at = time()
-            return deepcopy(run), self._run_controls.get((session_id, run_id))
+            return deepcopy(run), self._runs[session_id].control
 
     def complete_active_run_with_pending_inputs(
         self, expected: AgentRun,
     ) -> tuple[bool, list[PendingTurn]]:
         """Transfer current inputs only to the finisher of this exact root."""
-        session_id, run_id = expected.session_id, expected.run_id
         with self._lock:
-            run = self._matched_run(session_id, run_id, expected.revision)
-            if (
-                run is None or run.status == "cancelled"
-                or run.root_turn_id != expected.root_turn_id or run.root_attempt != expected.root_attempt
-            ):
+            live = self._owner(expected)
+            if live is None:
                 return False, []
-            self._run_controls.pop((session_id, run_id), None)
+            live.control = None
+            run = live.state
             pending, run.pending_turns = run.pending_turns, []
             if run.status == "cancelling":
                 run.status = "cancelled"
                 run.updated_at = time()
             else:
-                del self._runs[session_id]
+                del self._runs[run.session_id]
             return True, pending
 
     def _input_owner(
@@ -177,14 +190,23 @@ class SessionRunStore:
             await self._workbench_store.forget_chat_turn(session_id=session_id, turn_id=turn_id)
         return item
 
-    def register_active_run_control(self, session_id: str, run_id: str, control: RunControl) -> None:
+    def register_active_run_control(self, expected: AgentRun, control: RunControl) -> None:
+        """Bind signals to their live owner without replacing another execution."""
         with self._lock:
-            self._run_controls[(session_id, run_id)] = control
+            live = self._owner(expected)
+            if live is None or live.state.status != "running":
+                raise CancellationRaised("root_superseded")
+            if live.control is not None and live.control is not control:
+                raise ValueError("The active execution already owns a control")
+            live.control = control
 
-    def get_active_run_control(self, session_id: str, run_id: str) -> RunControl | None:
+    def get_active_run_control(self, expected: AgentRun) -> RunControl | None:
         with self._lock:
-            return self._run_controls.get((session_id, run_id))
+            live = self._owner(expected)
+            return live.control if live is not None else None
 
-    def unregister_active_run_control(self, session_id: str, run_id: str) -> None:
+    def unregister_active_run_control(self, expected: AgentRun, control: RunControl) -> None:
         with self._lock:
-            self._run_controls.pop((session_id, run_id), None)
+            live = self._owner(expected)
+            if live is not None and live.control is control:
+                live.control = None

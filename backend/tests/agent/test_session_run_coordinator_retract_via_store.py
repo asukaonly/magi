@@ -26,7 +26,7 @@ def _build_coord_with_active_run(
 ):
     store = SessionRunStore()
     active = store.create_active_run(session_id, root_turn_id="t1", root_user_message="hi")
-    store.register_active_run_control(session_id, active.run_id, null_run_control())
+    store.register_active_run_control(active, null_run_control())
     coord = SessionRunCoordinator(
         run_store=store,
         delivery_dispatcher=delivery_dispatcher,
@@ -47,7 +47,7 @@ async def test_request_retract_signals_control_and_cleans_delivered_messages(wit
     from magi.control.run_control import RetractRequested
 
     payload = RetractRequested(reason="user_retract", note="withdraw answer")
-    control = coord._run_store.get_active_run_control("s1", active.run_id)
+    control = coord._run_store.get_active_run_control(active)
     assert control is not None
     assert not control.retract_signal.is_requested()
     assert coord.request_retract(session_id="s1", payload=payload) is True

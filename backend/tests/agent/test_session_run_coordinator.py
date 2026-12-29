@@ -126,11 +126,7 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
         run_id=root.active_run.run_id,
         revision=root.active_run.revision,
     )
-    coordinator.register_active_run_control(
-        "s-chat",
-        root.active_run.run_id,
-        control,
-    )
+    coordinator.register_active_run_control(root.active_run, control)
     cancelling = coordinator.request_cancel(
         run_id=root.active_run.run_id, revision=root.active_run.revision,
         session_id="s-chat",
@@ -156,7 +152,7 @@ def test_request_detach_flags_bound_signal() -> None:
     signal = DetachSignal()
     control = null_run_control()
     control.detach_signal = signal
-    coordinator.register_active_run_control("s-chat", root.active_run.run_id, control)
+    coordinator.register_active_run_control(root.active_run, control)
     for user, anchor in [("other", "turn-1"), ("u-chat", "stale"), ("u-chat", "")]:
         assert coordinator.request_detach(
             "s-chat", user_id=user, anchor_turn_id=anchor, requested_by="user",

@@ -75,30 +75,14 @@ class SessionRunLifecycleMixin:
         """Complete one exact run and atomically detach unconsumed inputs."""
         return self._run_store.complete_active_run_with_pending_inputs(run)
 
-    def register_active_run_control(
-        self,
-        session_id: str,
-        run_id: str,
-        control: RunControl,
-    ) -> None:
-        """Proxy to ``SessionRunStore.register_active_run_control``."""
-        self._run_store.register_active_run_control(session_id, run_id, control)
+    def register_active_run_control(self, run: AgentRun, control: RunControl) -> None:
+        self._run_store.register_active_run_control(run, control)
 
-    def get_active_run_control(
-        self,
-        session_id: str,
-        run_id: str,
-    ) -> "RunControl | None":
-        """Proxy to ``SessionRunStore.get_active_run_control``."""
-        return self._run_store.get_active_run_control(session_id, run_id)
+    def get_active_run_control(self, run: AgentRun) -> RunControl | None:
+        return self._run_store.get_active_run_control(run)
 
-    def unregister_active_run_control(
-        self,
-        session_id: str,
-        run_id: str,
-    ) -> None:
-        """Proxy to ``SessionRunStore.unregister_active_run_control``."""
-        self._run_store.unregister_active_run_control(session_id, run_id)
+    def unregister_active_run_control(self, run: AgentRun, control: RunControl) -> None:
+        self._run_store.unregister_active_run_control(run, control)
 
     def _resolve_turn_id(
         self,

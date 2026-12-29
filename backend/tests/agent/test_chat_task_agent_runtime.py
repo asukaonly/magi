@@ -978,9 +978,7 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
         classified,
         run_decision,
     ) -> None:  # type: ignore[no-untyped-def]
-        control = agent._session_run_coordinator.get_active_run_control(
-            classified.session_id, run_decision.active_run.run_id,
-        )
+        control = agent._session_run_coordinator.get_active_run_control(run_decision.active_run)
         control.detach_signal = detach_signal
         agent.run_admitted.set()
 
@@ -1714,10 +1712,7 @@ async def test_admitted_root_is_cancelled_before_tools_or_model(
         assert cancelled_run is not None
         assert cancelled_run.status == "cancelled"
         assert (
-            agent._session_run_coordinator.get_active_run_control(
-                "s-admitted",
-                cancelled_run.run_id,
-            )
+            agent._session_run_coordinator.get_active_run_control(cancelled_run)
             is None
         )
     finally:
@@ -1866,17 +1861,13 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
     assert before_delivery is not None and before_delivery.delivery_state == "admitted"
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=chat_store)
     run_store = agent._session_run_coordinator._run_store
-    run_store.create_active_run(
+    run = run_store.create_active_run(
         "s-chat",
         root_turn_id="turn-replay",
         root_user_message="Replay me with clean context",
         run_id="run-replay",
     )
-    run_store.register_active_run_control(
-        "s-chat",
-        "run-replay",
-        null_run_control(),
-    )
+    run_store.register_active_run_control(run, null_run_control())
     cancellations: list[dict[str, object]] = []
 
     async def cancel_run(**scope):  # type: ignore[no-untyped-def]
@@ -1890,7 +1881,7 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
         replay_turn_ids=("turn-replay",),
     )
     assert run_store.get_active_run("s-chat") is None
-    assert run_store.get_active_run_control("s-chat", "run-replay") is None
+    assert run_store.get_active_run_control(run) is None
     assert cancellations == [
         {
             "session_id": "s-chat",

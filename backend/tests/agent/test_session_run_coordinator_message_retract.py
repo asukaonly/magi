@@ -60,28 +60,12 @@ def _coord_with_runs(
     session_id: str,
     active_run_id: str,
     conversation_log,
-    extra_controls: dict[str, RunControl] | None = None,
+    control: RunControl | None = None,
 ):
-    """Build a coordinator with one active run + optional extra registered controls.
-
-    ``extra_controls`` lets a test register multiple RunControls for the same
-    session even though only one run is "active" — this mirrors the production
-    case where ``find_dependents`` may return BOTH the currently active run AND
-    historical run_ids that are still registered (e.g., a multi-run scenario).
-    """
     store = SessionRunStore()
-    active = store.create_active_run(
-        session_id, root_turn_id="t1", root_user_message="hi",
-    )
-    # Force the active run to the requested run_id so tests are deterministic.
-    active.run_id = active_run_id
-    store.register_active_run_control(session_id, active_run_id, null_run_control())
-    for run_id, control in (extra_controls or {}).items():
-        store.register_active_run_control(session_id, run_id, control)
-    coord = SessionRunCoordinator(
-        run_store=store, conversation_log=conversation_log,
-    )
-    return coord
+    active = store.create_active_run(session_id, run_id=active_run_id, root_turn_id="t1", root_user_message="hi")
+    store.register_active_run_control(active, control or null_run_control())
+    return SessionRunCoordinator(run_store=store, conversation_log=conversation_log)
 
 
 # ---------------------------------------------------------------------------
@@ -106,45 +90,28 @@ async def test_request_message_retract_appends_redaction_event() -> None:
 
 
 @pytest.mark.asyncio
-async def test_request_message_retract_signals_dependent_active_runs() -> None:
-    """When find_dependents returns active runs, their RetractSignal must
-    be fired."""
-    # r1 is the active run; both r1 and r2 are registered controls.
+async def test_request_message_retract_signals_only_the_live_consumer() -> None:
     r1_control = null_run_control()
-    r2_control = null_run_control()
     log = _RecordingLog(dependents=[("r1", 0), ("r2", 0)])
     coord = _coord_with_runs(
-        session_id="s1",
-        active_run_id="r1",
-        conversation_log=log,
-        extra_controls={"r2": r2_control},
+        session_id="s1", active_run_id="r1", conversation_log=log, control=r1_control,
     )
-    # Replace r1's null control with our trackable one so we can assert.
-    coord._run_store.register_active_run_control("s1", "r1", r1_control)
-
     result = await coord.request_message_retract(session_id="s1", message_id="m1")
     assert result is True
 
     assert r1_control.retract_signal.is_requested()
-    assert r2_control.retract_signal.is_requested()
 
 
 @pytest.mark.asyncio
-async def test_request_message_retract_skips_unregistered_dependents() -> None:
-    """find_dependents may return run_ids that have no live RunControl
-    (completed runs whose control was unregistered). Those are silently
-    skipped — no exception, no signal."""
+async def test_historical_consumers_do_not_signal_the_new_owner() -> None:
     r1_control = null_run_control()
-    log = _RecordingLog(dependents=[("r1", 0), ("unknown-run", 0)])
+    log = _RecordingLog(dependents=[("r2", 0), ("unknown-run", 0)])
     coord = _coord_with_runs(
-        session_id="s1", active_run_id="r1", conversation_log=log,
+        session_id="s1", active_run_id="r1", conversation_log=log, control=r1_control,
     )
-    coord._run_store.register_active_run_control("s1", "r1", r1_control)
-
     result = await coord.request_message_retract(session_id="s1", message_id="m1")
-    # r1 got signaled; unknown-run silently skipped.
-    assert result is True
-    assert r1_control.retract_signal.is_requested()
+    assert result is False
+    assert not r1_control.retract_signal.is_requested()
 
 
 @pytest.mark.asyncio
@@ -199,3 +166,15 @@ async def test_request_message_retract_swallows_find_dependents_failure() -> Non
     assert result is False
     # The append still happened.
     assert len(log.appends) == 1
+
+
+@pytest.mark.asyncio
+async def test_retraction_of_an_earlier_revision_leaves_current_control_untouched():
+    store = SessionRunStore()
+    current = store.create_active_run("s1", run_id="r1", revision=2, root_turn_id="turn")
+    control = null_run_control()
+    store.register_active_run_control(current, control)
+    log = _RecordingLog(dependents=[("r1", 0)])
+    coord = SessionRunCoordinator(run_store=store, conversation_log=log)
+    assert not await coord.request_message_retract(session_id="s1", message_id="m1")
+    assert not control.retract_signal.is_requested()
