@@ -14,7 +14,7 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent.trace import (
     now_wall_ms,
 )
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMergedInput
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMergedInput, ChatRunClaim
 from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.memory.post_turn_contracts import PostTurnSource
@@ -251,15 +251,13 @@ class ChatPostProcessService(
         )
 
     async def merge_run_inputs(
-        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
-        run_revision: int, inputs: tuple[ChatInputAttempt, ...],
+        self, *, claim: ChatRunClaim, inputs: tuple[ChatInputAttempt, ...],
     ) -> tuple[ChatMergedInput, ...] | None:
         """Project only the inputs committed by the owning chat transaction."""
         if self._chat_store is None:
             raise RuntimeError("Merging chat inputs requires a repository")
         merged: tuple[ChatMergedInput, ...] | None = await self._chat_store.merge_admitted_run_inputs(
-            session_id=session_id, user_id=user_id, root=root, run_id=run_id, run_revision=run_revision,
-            inputs=inputs, updated_at_ms=now_wall_ms(),
+            claim=claim, inputs=inputs, updated_at_ms=now_wall_ms(),
         )
         for item in merged or ():
             await self._trace_closed_turn(item.turn)

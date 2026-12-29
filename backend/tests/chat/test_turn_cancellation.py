@@ -41,6 +41,7 @@ async def running(chat_store, monkeypatch):
         context.latest_payload, source_fact=context.latest_fact,
     )
     context.session_run_id = run.run_id
+    assert await chat_store.claim_admitted_run(claim=run.claim, updated_at_ms=1710000000003)
     return agent, context
 
 
@@ -201,8 +202,7 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
     assert await agent.add_fact(fact)
     coordinator = agent._session_run_coordinator
     queue = coordinator.create_run_input_queue(
-        session_id="session-1", user_id="local_user", root=ChatInputAttempt("turn-1", 0, 101),
-        run_id=context.session_run_id, revision=0, merge_inputs=agent._postprocess_service.merge_run_inputs,
+        context.active_run.claim, merge_inputs=agent._postprocess_service.merge_run_inputs,
     )
     if issue in {"cancelled", "closed_root"}:
         turn_id = "next" if issue == "cancelled" else "turn-1"

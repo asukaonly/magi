@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
+
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
@@ -30,11 +32,10 @@ def current_owner(sessions: LiveSessionReader | None, context: ChatRuntimeContex
     ):
         return None
     run = sessions.get_active_run(owner.session_id)
-    if (
-        run is None or run.status == "cancelled" or run.session_id != owner.session_id
-        or run.run_id != context.session_run_id or run.revision != context.session_run_revision
-        or run.root_attempt != owner.attempt or run.root_turn_id != owner.attempt.turn_id
-        or run.trigger is None or run.trigger.requester != owner.user_id
-    ):
+    if run is None or run.status == "cancelled":
         return None
-    return run
+    try:
+        claim = ChatRunClaim(owner, context.session_run_id, context.session_run_revision)
+        return run if run.claim == claim else None
+    except ValueError:
+        return None

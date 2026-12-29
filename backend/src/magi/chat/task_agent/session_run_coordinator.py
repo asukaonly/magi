@@ -18,7 +18,7 @@ from .fact_classifier import ClassifiedFact
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .record_lookup import has_turn_record_scope, narrows_active_read
 from .run_store import SessionRunStore
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatRunClaim
 from .run_input_queue import MergeRunInputs, RunInputQueue
 
 logger = get_logger(__name__)
@@ -138,15 +138,9 @@ class SessionRunCoordinator:
             revision=revision,
         )
 
-    def create_run_input_queue(
-        self, *, session_id: str, user_id: str, root: ChatInputAttempt,
-        run_id: str, revision: int, merge_inputs: MergeRunInputs,
-    ) -> RunInputQueue:
-        """Bind one safe-boundary queue to the root command and its execution."""
-        return RunInputQueue(
-            run_store=self._run_store, session_id=session_id, user_id=user_id, root=root,
-            run_id=run_id, revision=revision, merge_inputs=merge_inputs,
-        )
+    def create_run_input_queue(self, claim: ChatRunClaim, *, merge_inputs: MergeRunInputs) -> RunInputQueue:
+        """Bind the input reader to the same claim accepted by the chat store."""
+        return RunInputQueue(run_store=self._run_store, claim=claim, merge_inputs=merge_inputs)
 
     def request_retract(
         self,

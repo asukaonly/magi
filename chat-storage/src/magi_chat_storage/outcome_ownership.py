@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_ADMITTED
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi_chat_storage.relational import AsyncChatConnection, ChatRow
 
 ACTIVE_TURN_STATUSES = ("queued", "running")
@@ -66,14 +66,27 @@ def command_owner_matches(row: ChatRow, expected: ChatInputOwner) -> bool:
     )
 
 
-def outcome_owner_matches(
-    row: ChatRow, *, expected: ChatInputOwner, run_id: str | None, run_revision: int,
-) -> bool:
+def admitted_owner_matches(row: ChatRow, expected: ChatInputOwner) -> bool:
     return (
         command_owner_matches(row, expected)
         and row["status"] in ACTIVE_TURN_STATUSES
         and row["delivery_state"] == CHAT_DELIVERY_STATE_ADMITTED
-        and run_identity_matches(row, run_id=run_id, run_revision=run_revision)
+    )
+
+
+def holds_run_claim(row: ChatRow, claim: ChatRunClaim) -> bool:
+    return (
+        row["status"] == "running" and row["run_disposition"] == "root"
+        and (row["run_id"], row["run_revision"]) == (claim.run_id, claim.revision)
+        and admitted_owner_matches(row, claim.owner)
+    )
+
+
+def outcome_owner_matches(
+    row: ChatRow, *, expected: ChatInputOwner, run_id: str | None, run_revision: int,
+) -> bool:
+    return admitted_owner_matches(row, expected) and run_identity_matches(
+        row, run_id=run_id, run_revision=run_revision,
     )
 
 

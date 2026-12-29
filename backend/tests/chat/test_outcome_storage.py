@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
@@ -136,13 +136,28 @@ async def _accept_controls(store, monkeypatch) -> None:
     second = await admit("second", 13)
     stop = await admit("stop", 14)
     replacement = await admit("replacement", 15)
-    run = dict(session_id="s1", user_id="u1", root=root, run_id="live", run_revision=0, updated_at_ms=201)
+    claim = ChatRunClaim(ChatInputOwner("s1", "u1", root), "live", 0)
+    run = dict(claim=claim, updated_at_ms=201)
     cancel = dict(
         turn_id="root", expected_session_id="s1", expected_user_id="u1", run_id="live",
         run_revision=0, reason="user_cancel", updated_at_ms=202, expected_attempt=root,
     )
-    for mismatch in (dict(root=replace(root, runtime_command_id=21)), dict(session_id="s2"), dict(user_id="u2")):
-        assert await store.merge_admitted_run_inputs(**(run | mismatch), inputs=(first,)) is None
+    assert await store.merge_admitted_run_inputs(**run, inputs=(first,)) is None
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    assert await store.claim_admitted_run(claim=claim, updated_at_ms=200)
+    claimed = await store.get_turn("root")
+    for forged in (replace(claimed, run_disposition="message"), replace(claimed, status="queued")):
+        await store.upsert_turn(forged)
+        assert not await store.claim_admitted_run(claim=claim, updated_at_ms=200)
+        assert await store.merge_admitted_run_inputs(**run, inputs=(first,)) is None
+    await store.upsert_turn(claimed)
+    for mismatch in (
+        replace(claim, owner=replace(claim.owner, attempt=replace(root, runtime_command_id=21))),
+        replace(claim, owner=replace(claim.owner, user_id="u2")),
+        replace(claim, owner=replace(claim.owner, session_id="s2")),
+        replace(claim, run_id="wrong"), replace(claim, revision=2),
+    ):
+        assert await store.merge_admitted_run_inputs(claim=mismatch, updated_at_ms=201, inputs=(first,)) is None
     assert not await store.merge_admitted_run_inputs(
         **run, inputs=(root, replace(first, delivery_attempt_no=1), replace(first, runtime_command_id=14)),
     )
@@ -217,7 +232,7 @@ async def _bind_root(store):
     owner = ChatInputOwner("s1", "u1", ChatInputAttempt("one", 0, 101))
     async def claim(run_id="first", *, revision=0, expected=owner):
         return await store.claim_admitted_run(
-            owner=expected, run_id=run_id, run_revision=revision, updated_at_ms=150,
+            claim=ChatRunClaim(expected, run_id, revision), updated_at_ms=150,
         )
 
     assert not await claim()

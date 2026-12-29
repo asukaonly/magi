@@ -700,6 +700,10 @@ turn changes from queued to running in that transaction. A second run cannot
 take over the same attempt. Advancing an unfinished attempt clears its old
 live binding in the same transaction as the delivery rotation. It keeps the
 original turn, its budget and the ledger of earlier model dispatches.
+The immutable `ChatRunClaim` identifies the command owner, run ID and revision.
+The same claim binds the process-local input queue and the durable input writer.
+Only a running root holding that claim may merge a follow-up. A queued turn
+cannot establish authority by attempting a merge.
 
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission

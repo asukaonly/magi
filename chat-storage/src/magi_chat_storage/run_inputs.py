@@ -17,13 +17,15 @@ from magi_plugin_sdk.storage_models.chat_input import (
     ChatInputControl,
     ChatInputOwner,
     ChatMergedInput,
+    ChatRunClaim,
 )
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
 
 from .connections import ChatWriteConnections
 from .model_context import ChatModelContextStore
 from .outcome_ownership import (
-    ACTIVE_TURN_STATUSES, attempt_matches, fetch_outcome_owner, outcome_owner_matches, run_identity_matches,
+    ACTIVE_TURN_STATUSES, admitted_owner_matches, attempt_matches, fetch_outcome_owner,
+    holds_run_claim, run_identity_matches,
 )
 from .relational import AsyncChatConnection
 from .turns import ChatTurns
@@ -37,10 +39,7 @@ async def _admitted_input(
     if attempt.turn_id == root.turn_id:
         return None
     row = await fetch_outcome_owner(db, turn_id=attempt.turn_id)
-    if row is None or not outcome_owner_matches(
-        row, expected=ChatInputOwner(root.session_id, root.user_id, attempt),
-        run_id=root.run_id, run_revision=root.run_revision,
-    ):
+    if row is None or not admitted_owner_matches(row, ChatInputOwner(root.session_id, root.user_id, attempt)):
         return None
     turn = ChatTurns.row_to_turn(row)
     if turn.run_id or (turn.run_disposition == "replace" and not replacing):
@@ -109,22 +108,22 @@ class RunInputs:
         self._model_context = model_context
 
     async def claim_admitted_run(
-        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+        self, *, claim: ChatRunClaim, updated_at_ms: int,
     ) -> bool:
         """Bind one running branch to the current command before loading its context."""
-        if not run_id.strip() or run_revision < 0:
-            raise ValueError("A live run requires an identifier and nonnegative revision")
+        owner, run_id, run_revision = claim.owner, claim.run_id, claim.revision
         await self._connections.initialize()
         async with self._connections.session() as db:
             await db.begin_write()
             try:
                 row = await fetch_outcome_owner(db, turn_id=owner.attempt.turn_id)
-                if row is None or not outcome_owner_matches(
-                    row, expected=owner, run_id=run_id, run_revision=run_revision,
+                if (
+                    row is None or not admitted_owner_matches(row, owner)
+                    or (row["run_id"] is not None and not holds_run_claim(row, claim))
                 ):
                     await db.rollback()
                     return False
-                if row["status"] != "running" or not row["run_id"]:
+                if row["run_id"] is None:
                     await db.execute(
                         """
                         UPDATE chat_turns
@@ -141,21 +140,15 @@ class RunInputs:
                 raise
 
     async def merge_admitted_run_inputs(
-        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
-        run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
+        self, *, claim: ChatRunClaim, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
     ) -> tuple[ChatMergedInput, ...] | None:
         """Return accepted inputs in order, or None when the root no longer owns them."""
         await self._connections.initialize()
         async with self._connections.session() as db:
             await db.begin_write()
             try:
-                row = await fetch_outcome_owner(db, turn_id=root.turn_id)
-                if (
-                    row is None or not run_id or not outcome_owner_matches(
-                        row, expected=ChatInputOwner(session_id, user_id, root),
-                        run_id=run_id, run_revision=run_revision,
-                    )
-                ):
+                row = await fetch_outcome_owner(db, turn_id=claim.owner.attempt.turn_id)
+                if row is None or not holds_run_claim(row, claim):
                     await db.rollback()
                     return None
                 anchor = ChatTurns.row_to_turn(row)
@@ -163,7 +156,7 @@ class RunInputs:
                 for attempt in inputs:
                     item = await _admitted_input(db, attempt=attempt, root=anchor)
                     if item is not None:
-                        merged.append(await _merge(db, item, root.turn_id, updated_at_ms))
+                        merged.append(await _merge(db, item, anchor.turn_id, updated_at_ms))
                 await db.commit()
                 return tuple(merged)
             except BaseException:

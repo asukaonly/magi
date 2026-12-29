@@ -310,18 +310,14 @@ class ChatTaskAgent(
             turn_control = null_run_control()
             if active_run is not None:
                 if self._chat_store is not None:
-                    owner = classified.source_fact.chat_input_owner()
-                    if owner is None or not await self._chat_store.claim_admitted_run(
-                        owner=owner, run_id=active_run.run_id, run_revision=active_run.revision, updated_at_ms=now_wall_ms(),
+                    claim = active_run.claim
+                    if claim is None or not await self._chat_store.claim_admitted_run(
+                        claim=claim, updated_at_ms=now_wall_ms(),
                     ):
                         self._session_run_coordinator.complete_run_with_pending_inputs(active_run)
                         raise TaskAgentBatchDiscarded
-                root = active_run.root_attempt
-                if root is not None:
                     turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(
-                        session_id=classified.session_id, user_id=classified.user_id, root=root,
-                        run_id=active_run.run_id, revision=active_run.revision,
-                        merge_inputs=self._postprocess_service.merge_run_inputs,
+                        claim, merge_inputs=self._postprocess_service.merge_run_inputs,
                     )
                 self._session_run_coordinator.register_active_run_control(active_run, turn_control)
 

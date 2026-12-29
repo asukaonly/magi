@@ -9,7 +9,7 @@ from time import time
 from typing import Protocol
 from uuid import uuid4
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatRunClaim
 from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun, PendingTurn, RUN_INPUT_DISPOSITION, RUN_PENDING_DISPOSITIONS, RUN_REPLACE_DISPOSITION,
 )
@@ -150,29 +150,22 @@ class SessionRunStore:
                 del self._runs[run.session_id]
             return True, pending
 
-    def _input_owner(
-        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
-    ) -> AgentRun:
-        run = self._matched_run(session_id, run_id, revision)
-        if run is None or run.status != "running" or run.root_attempt != root:
+    def _input_owner(self, claim: ChatRunClaim) -> AgentRun:
+        run = self._state(claim.owner.session_id)
+        if run is None or run.status != "running" or run.claim != claim:
             raise CancellationRaised("root_superseded")
         return run
 
-    def pending_inputs(
-        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
-    ) -> tuple[ChatInputAttempt, ...]:
+    def pending_inputs(self, claim: ChatRunClaim) -> tuple[ChatInputAttempt, ...]:
         """Read the immutable identities without copying the conversation or origin."""
         with self._lock:
-            run = self._input_owner(session_id, run_id=run_id, revision=revision, root=root)
+            run = self._input_owner(claim)
             return tuple(p.attempt for p in run.pending_turns if p.disposition == RUN_INPUT_DISPOSITION)
 
-    def acknowledge_inputs(
-        self, session_id: str, *, run_id: str, revision: int, root: ChatInputAttempt,
-        attempts: tuple[ChatInputAttempt, ...],
-    ) -> None:
+    def acknowledge_inputs(self, claim: ChatRunClaim, attempts: tuple[ChatInputAttempt, ...]) -> None:
         """Drop only the inspected attempts, leaving arrivals during commit in place."""
         with self._lock:
-            run = self._input_owner(session_id, run_id=run_id, revision=revision, root=root)
+            run = self._input_owner(claim)
             consumed = frozenset(attempts)
             run.pending_turns = [p for p in run.pending_turns if p.attempt not in consumed]
 

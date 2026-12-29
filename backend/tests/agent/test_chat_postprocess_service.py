@@ -8,7 +8,7 @@ import pytest
 
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -1829,10 +1829,11 @@ async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_
     await _create_admitted_user_turn(chat_store, turn_id="root")
     await _create_admitted_user_turn(chat_store, turn_id="input", message_text="Also inspect billing", command_id=102)
     context, result = _plain_non_streamed_context_and_result(turn_id="root")
-    committed = await service.merge_run_inputs(
-        session_id="session-1", user_id="local_user", root=ChatInputAttempt("root", 0, 101),
-        run_id=context.session_run_id, run_revision=0, inputs=(ChatInputAttempt("input", 0, 102),),
+    claim = ChatRunClaim(
+        ChatInputOwner("session-1", "local_user", ChatInputAttempt("root", 0, 101)), context.session_run_id, 0,
     )
+    assert await chat_store.claim_admitted_run(claim=claim, updated_at_ms=1710000000003)
+    committed = await service.merge_run_inputs(claim=claim, inputs=(ChatInputAttempt("input", 0, 102),))
     assert [item.content for item in committed] == ["Also inspect billing"]
     await service.handle(context, result)
     await trace_event_bus.drain()

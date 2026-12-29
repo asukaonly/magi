@@ -7,7 +7,6 @@ import pytest
 
 from _shared.chat_delivery import reply_port
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from agent.test_chat_postprocess_service import (
     ChatPostProcessService, _FakeContextAssembler, _FakeEventEmitter, _chat_sse_seam,
@@ -50,12 +49,10 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     await _create_admitted_user_turn(chat_store, turn_id="turn", message_text=question)
     run = context.active_run = sessions.handle_user_turn(context.latest_payload, source_fact=context.latest_fact)
     context.session_run_id, context.session_run_revision = run.run_id, run.revision
-    ids = dict(session_id=session, run_id=run.run_id, revision=run.revision)
     control = context.control = null_run_control()
     consumed = AsyncMock()
-    control.input_queue = sessions.create_run_input_queue(
-        **ids, root=ChatInputAttempt("turn", 0, 101), user_id=owner, merge_inputs=consumed,
-    )
+    assert await chat_store.claim_admitted_run(claim=run.claim, updated_at_ms=1710000000003)
+    control.input_queue = sessions.create_run_input_queue(run.claim, merge_inputs=consumed)
     sessions.register_active_run_control(run, control)
     context.streaming_chat_enabled = False
     released = []
@@ -134,10 +131,8 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     )
     context.session_run_id = active.run_id
     control = context.control = null_run_control()
-    ids = dict(session_id=active.session_id, run_id=active.run_id, revision=active.revision)
-    control.input_queue = sessions.create_run_input_queue(
-        **ids, root=active.root_attempt, user_id=context.user_id, merge_inputs=post.merge_run_inputs,
-    )
+    assert await chat_store.claim_admitted_run(claim=active.claim, updated_at_ms=1710000000003)
+    control.input_queue = sessions.create_run_input_queue(active.claim, merge_inputs=post.merge_run_inputs)
     sessions.register_active_run_control(active, control)
     context.streaming_chat_enabled = False
     pending = "Please use English."

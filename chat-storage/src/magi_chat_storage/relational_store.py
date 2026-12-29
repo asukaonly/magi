@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any, Iterable, Mapping
 
 from magi_plugin_sdk.storage_models.chat_input import (
-    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput,
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput, ChatRunClaim,
 )
 from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.storage_models.chat import (
@@ -559,19 +559,17 @@ class RelationalChatRepository:
         )
 
     async def claim_admitted_run(
-        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+        self, *, claim: ChatRunClaim, updated_at_ms: int,
     ) -> bool:
         return await self._inputs.claim_admitted_run(
-            owner=owner, run_id=run_id, run_revision=run_revision, updated_at_ms=updated_at_ms,
+            claim=claim, updated_at_ms=updated_at_ms,
         )
 
     async def merge_admitted_run_inputs(
-        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
-        run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
+        self, *, claim: ChatRunClaim, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
     ) -> tuple[ChatMergedInput, ...] | None:
         return await self._inputs.merge_admitted_run_inputs(
-            session_id=session_id, user_id=user_id, root=root, run_id=run_id, run_revision=run_revision,
-            inputs=inputs, updated_at_ms=updated_at_ms,
+            claim=claim, inputs=inputs, updated_at_ms=updated_at_ms,
         )
 
     async def cancel_user_turn_delivery_if_active(

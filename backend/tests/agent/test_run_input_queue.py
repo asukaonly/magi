@@ -1,11 +1,13 @@
 """The safe boundary consumes only committed input attempts from its own live run."""
 
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
+from magi.agent.run_triggers import build_user_message_trigger
 
 from magi.chat.task_agent.run_input_queue import RunInputQueue
 from magi.chat.task_agent.run_store import SessionRunStore
@@ -16,20 +18,21 @@ pytestmark = pytest.mark.asyncio
 ROOT = ChatInputAttempt("root", 0, 1)
 INPUT = ChatInputAttempt("follow", 0, 2)
 NEXT = ChatInputAttempt("later", 0, 3)
+CLAIM = ChatRunClaim(ChatInputOwner("session", "owner", ROOT), "run", 1)
 
 
 def _prepare():
     store = SessionRunStore()
-    store.create_active_run("session", run_id="run", revision=1, root_turn_id="root", root_attempt=ROOT)
+    run = store.create_active_run(
+        "session", run_id="run", revision=1, root_turn_id="root", root_attempt=ROOT,
+        trigger=build_user_message_trigger(source="api", requester="owner", content="hi", turn_id="root"),
+    )
+    assert run.claim == CLAIM
     return store
 
 
-def _reader(store, merge, **overrides):
-    options = dict(
-        session_id="session", user_id="owner", root=ROOT, run_id="run", revision=1,
-        merge_inputs=merge, run_store=store,
-    )
-    return RunInputQueue(**(options | overrides))
+def _reader(store, merge, *, claim=CLAIM):
+    return RunInputQueue(run_store=store, claim=claim, merge_inputs=merge)
 
 
 def _committed(attempt):
@@ -45,20 +48,24 @@ async def test_concurrent_drains_read_the_original_turn_once():
     first, second = await asyncio.gather(queue.drain(), queue.drain())
     assert queue.is_empty() and not second
     merge.assert_awaited_once_with(
-        session_id="session", user_id="owner", root=ROOT, run_id="run", run_revision=1, inputs=(INPUT,),
+        claim=CLAIM, inputs=(INPUT,),
     )
     assert [item.content for item in first] == ["Visible follow"]
     assert first[0].metadata == {"turn_id": "follow", "run_id": "run", "revision": 1}
     assert not hasattr(queue, "push")
 
 
-@pytest.mark.parametrize("mismatch", [{"run_id": "old"}, {"revision": 0}, {"root": NEXT}])
+@pytest.mark.parametrize("mismatch", [
+    replace(CLAIM, run_id="old"), replace(CLAIM, revision=0),
+    replace(CLAIM, owner=replace(CLAIM.owner, attempt=NEXT)),
+    replace(CLAIM, owner=replace(CLAIM.owner, user_id="other")),
+])
 async def test_stale_queue_does_not_consume_current_revision_input(mismatch):
     store = _prepare()
     store.append_pending_turn("session", INPUT)
     before = store.get_active_run("session")
     merge = AsyncMock(return_value=(_committed(INPUT),))
-    queue = _reader(store, merge, **mismatch)
+    queue = _reader(store, merge, claim=mismatch)
     with pytest.raises(CancellationRaised):
         queue.is_empty()
     with pytest.raises(CancellationRaised):
@@ -127,6 +134,7 @@ async def test_no_live_root_authority_must_stop_the_decision(rotate):
         if rotate:
             store.create_active_run(
                 "session", run_id="run", revision=1, root_turn_id="root", root_attempt=newer,
+                trigger=build_user_message_trigger(source="api", requester="owner", content="hi", turn_id="root"),
             )
             store.append_pending_turn("session", INPUT)
             return (_committed(INPUT),)

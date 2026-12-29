@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
 from magi_plugin_sdk.storage_models.chat_input import (
-    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput,
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput, ChatRunClaim,
 )
 from magi_plugin_sdk.storage_models.chat_ownership import ChatConsumedEventsRepository, ChatArtifactRepository
 
@@ -232,12 +232,11 @@ class ChatOutcomeRepository(Protocol):
     ) -> list[ChatMessageRecord] | None: ...
 
     async def claim_admitted_run(
-        self, *, owner: ChatInputOwner, run_id: str, run_revision: int, updated_at_ms: int,
+        self, *, claim: ChatRunClaim, updated_at_ms: int,
     ) -> bool: ...
 
     async def merge_admitted_run_inputs(
-        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
-        run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
+        self, *, claim: ChatRunClaim, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
     ) -> tuple[ChatMergedInput, ...] | None: ...
 
     async def cancel_user_turn_delivery_if_active(

@@ -55,6 +55,22 @@ class ChatInputOwner:
 
 
 @dataclass(frozen=True, slots=True)
+class ChatRunClaim:
+    """Bind an admitted user command to the only live execution that may consume its inputs."""
+
+    owner: ChatInputOwner
+    run_id: str
+    revision: int
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.owner, ChatInputOwner) or not isinstance(self.run_id, str) or not self.run_id.strip()
+            or type(self.revision) is not int or self.revision < 0
+        ):
+            raise ValueError("A live run requires an owner, identifier and nonnegative revision")
+
+
+@dataclass(frozen=True, slots=True)
 class ChatInputControl:
     """One admitted control. A replacement keeps its own delivery open."""
 

@@ -768,10 +768,8 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
     assert "record_selection" not in active.trigger.payload
     if expected_input:
         assert active.status == "cancelling" and active.cancel_reason == "record_scope_changed"
-        ids = dict(session_id="s-chat", run_id=active.run_id, revision=active.revision)
         queue = agent._session_run_coordinator.create_run_input_queue(
-            **ids, root=ChatInputAttempt("root", 0, 301), user_id="u-chat",
-            merge_inputs=agent._postprocess_service.merge_run_inputs,
+            active.claim, merge_inputs=agent._postprocess_service.merge_run_inputs,
         )
         with pytest.raises(CancellationRaised):
             await queue.drain()

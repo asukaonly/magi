@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from time import time
 
 from magi_plugin_sdk.run_trigger import RunTrigger
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 
 RUN_INPUT_DISPOSITION = "message"
 RUN_REPLACE_DISPOSITION = "replace"
@@ -50,3 +50,11 @@ class AgentRun:
     created_at: float = field(default_factory=time)
     updated_at: float = field(default_factory=time)
     trigger: RunTrigger | None = None
+
+    @property
+    def claim(self) -> ChatRunClaim | None:
+        """Only an authenticated live root can own an admitted input queue."""
+        if not self.root_attempt or self.root_attempt.turn_id != self.root_turn_id or not self.trigger:
+            return None
+        owner = ChatInputOwner(self.session_id, self.trigger.requester, self.root_attempt)
+        return ChatRunClaim(owner, self.run_id, self.revision)
