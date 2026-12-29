@@ -63,6 +63,11 @@ the caller. Tool discovery and listing expose requestable entries only. The
 host rechecks eligibility after awaiting memory advisory data. Shell job
 operations are bound to the initiating principal and conversation.
 
+The SDK owns validation of delegation identities and the canonical workspace
+layout. Both execution and cleanup use the same validated paths. Chat retains
+durable artifact ownership and only the host runs deletion for a cleared
+conversation.
+
 ### 4. Enforcement (plugin-isolation contract)
 
 - Forbid capability implementations (`tools.builtin`, `tools.code_agent`, the bundled catalog and external packages) from importing **any** `magi.*` host package, including `magi.control` — uniform, not a special case for control.

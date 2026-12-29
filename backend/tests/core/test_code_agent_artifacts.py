@@ -5,11 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from magi.core.code_agent_artifacts import (
-    CodeAgentArtifactDeletionError,
-    CodeAgentArtifactGC,
-    CodeAgentDelegationReference,
-)
+from magi.core.code_agent_artifacts import CodeAgentArtifactDeletionError, CodeAgentArtifactGC
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentDelegationReference
 
 
 def _run_git(workspace: Path, *arguments: str) -> None:

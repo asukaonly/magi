@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..core.code_agent_artifacts import (
+from magi_plugin_sdk.storage_models.chat_artifacts import (
     CodeAgentDelegationReference,
     normalize_code_agent_delegation_references,
 )

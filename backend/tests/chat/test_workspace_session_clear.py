@@ -7,7 +7,7 @@ import pytest
 
 from _shared.db_schema import apply_chain_schema
 from magi.chat.service import ChatService as ChatReadService
-from magi.core.code_agent_artifacts import WorkspaceSessionArtifactReference
+from magi_plugin_sdk.storage_models.chat_artifacts import WorkspaceSessionArtifactReference
 from magi.utils.runtime import RuntimePaths
 
 

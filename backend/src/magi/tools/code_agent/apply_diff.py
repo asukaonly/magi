@@ -33,10 +33,8 @@ from magi_plugin_sdk.fs import atomic_write_bytes, atomic_write_text
 from magi_plugin_sdk.workspace_cache import EditRecord, resolve_session_cache
 from magi_plugin_sdk.workspace_cache.contracts import SnapshotRef
 
-from ...core.code_agent_artifacts import (
-    CodeAgentArtifactLocator,
-    CodeAgentArtifactPathError,
-)
+from magi_plugin_sdk.code_agent_paths import CodeAgentArtifactLocator
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
 from .workspace import remove_worktree
 
 
@@ -231,7 +229,7 @@ def _validate_patch_files(workspace_root: Path, files: list[str]) -> list[str]:
 
 
 def _apply_paths(workspace_root: Path, session_id: str, delegation_id: str) -> _ApplyPaths:
-    locator = CodeAgentArtifactLocator.resolve(
+    locator = CodeAgentArtifactLocator(
         workspace_root=workspace_root,
         session_id=session_id,
         delegation_id=delegation_id,
@@ -549,7 +547,7 @@ def discard_delegation(
     session_id: str,
     delegation_id: str,
 ) -> None:
-    locator = CodeAgentArtifactLocator.resolve(
+    locator = CodeAgentArtifactLocator(
         workspace_root=workspace_root,
         session_id=session_id,
         delegation_id=delegation_id,

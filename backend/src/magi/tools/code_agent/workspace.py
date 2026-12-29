@@ -16,11 +16,8 @@ from pathlib import Path
 
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
-from ...core.code_agent_artifacts import (
-    CodeAgentArtifactLocator,
-    CodeAgentArtifactPathError,
-    resolve_code_agent_workspace_root,
-)
+from magi_plugin_sdk.code_agent_paths import CodeAgentArtifactLocator, resolve_code_agent_workspace_root
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
 from .errors import NotAGitRepoError
 
 
@@ -49,7 +46,7 @@ def create_worktree(
     session_id: str,
     delegation_id: str,
 ) -> Path:
-    paths = CodeAgentArtifactLocator.resolve(
+    paths = CodeAgentArtifactLocator(
         workspace_root=workspace_root,
         session_id=session_id,
         delegation_id=delegation_id,
@@ -132,7 +129,7 @@ def remove_worktree(*, workspace_root: Path, worktree_path: Path) -> None:
         or relative_parts[3] != "worktrees"
     ):
         raise ValueError("worktree path does not match a delegation scope")
-    paths = CodeAgentArtifactLocator.resolve(
+    paths = CodeAgentArtifactLocator(
         workspace_root=workspace_root,
         session_id=relative_parts[2],
         delegation_id=relative_parts[4],

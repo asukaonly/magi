@@ -20,7 +20,7 @@ from ..core.chat_read_models import (
     SessionWorkspaceUpdateResult,
 )
 from ..core.client_models import TurnSnapshot
-from ..core.code_agent_artifacts import CodeAgentArtifactGC, WorkspaceSessionArtifactGC
+from magi.core.code_agent_artifacts import CodeAgentArtifactGC, WorkspaceSessionArtifactGC
 from ..runtime_trace.content_port import TraceContentRepository
 from ..utils.runtime import RuntimePaths
 from .asset_gc import ChatAssetGC

@@ -21,10 +21,8 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, ValidationError
 
-from ...core.code_agent_artifacts import (
-    CodeAgentArtifactLocator,
-    CodeAgentArtifactPathError,
-)
+from magi_plugin_sdk.code_agent_paths import CodeAgentArtifactLocator
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
 from ...core.logger import get_logger
 from ...tools.code_agent.apply_diff import apply_delegation, discard_delegation
 from ...tools.code_agent.probe import probe_all
@@ -159,7 +157,7 @@ def _code_agent_locator_or_http(
     delegation_id: str,
 ) -> CodeAgentArtifactLocator:
     try:
-        return CodeAgentArtifactLocator.resolve(
+        return CodeAgentArtifactLocator(
             workspace_root=Path(workspace).expanduser(),
             session_id=session_id,
             delegation_id=delegation_id,

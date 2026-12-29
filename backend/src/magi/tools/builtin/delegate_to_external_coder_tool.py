@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, cast
 
-from ...core.code_agent_artifacts import CodeAgentArtifactPathError
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
 from ..code_agent.contracts import (
     AdapterName,
     DelegateRequest,

@@ -7,10 +7,8 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .settings import CodeAgentSettings, ModelChoice
-from ...core.code_agent_artifacts import (
-    normalize_code_agent_delegation_id,
-)
-from ...core.chat_assets.paths import normalize_chat_asset_component
+from magi_plugin_sdk.storage_models.chat_artifacts import normalize_code_agent_delegation_id
+from magi_plugin_sdk.storage_models.chat_asset_keys import normalize_chat_asset_component
 
 AdapterName = Annotated[
     str,

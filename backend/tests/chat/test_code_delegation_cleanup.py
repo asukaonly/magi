@@ -17,7 +17,7 @@ from magi.chat.code_delegation_artifacts import (
 )
 from magi.chat.service import ChatService as ChatReadService
 from magi.core.chat_cleanup import ChatSurfaceCleanupPendingError
-from magi.core.code_agent_artifacts import CodeAgentDelegationReference
+from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentDelegationReference
 from magi.utils.runtime import RuntimePaths
 
 

@@ -2,11 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from magi.core.code_agent_artifacts import (
-    CodeAgentArtifactDeletionError,
-    WorkspaceSessionArtifactGC,
-    WorkspaceSessionArtifactReference,
-)
+from magi.core.code_agent_artifacts import CodeAgentArtifactDeletionError, WorkspaceSessionArtifactGC
+from magi_plugin_sdk.storage_models.chat_artifacts import WorkspaceSessionArtifactReference
 
 
 def test_workspace_session_artifact_gc_removes_only_exact_session(tmp_path: Path) -> None:

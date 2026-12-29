@@ -16,8 +16,8 @@ from magi.core.tool_capabilities import (
 )
 from magi_plugin_sdk.fs import append_jsonl, atomic_write_text
 
-from ...core.code_agent_artifacts import (
-    CodeAgentArtifactLocator,
+from magi_plugin_sdk.code_agent_paths import CodeAgentArtifactLocator
+from magi_plugin_sdk.storage_models.chat_artifacts import (
     CodeAgentArtifactPathError,
     normalize_code_agent_delegation_id,
 )
@@ -166,7 +166,7 @@ class CodeAgentService:
         cancellation: Any | None = None,
     ) -> DelegateResult:
         start = time.monotonic()
-        paths = CodeAgentArtifactLocator.resolve(
+        paths = CodeAgentArtifactLocator(
             workspace_root=req.workspace_root,
             session_id=req.session_id,
             delegation_id=req.delegation_id,
