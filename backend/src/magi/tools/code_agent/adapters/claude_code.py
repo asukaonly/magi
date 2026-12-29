@@ -27,12 +27,12 @@ from ..contracts import (
 )
 from ..probe import probe_one
 from ..runtime_env import build_exec_env
+from ..context_bundle import ContextBundle
 from .base import (
     AdapterRunOutcome,
     CancelToken,
     OnEvent,
     wait_for_run_or_cancel,
-    render_constraints,
     terminate_process,
     persist_log,
     format_stderr_tail,
@@ -68,14 +68,13 @@ class ClaudeCodeAdapter:
         req: DelegateRequest,
         *,
         cwd: Path,
-        bundle_dir: Path,
         stdout_path: Path,
         stderr_path: Path,
         on_event: OnEvent,
         cancel_token: CancelToken,
         binary_path: str,
     ) -> AdapterRunOutcome:
-        argv = self._build_argv(req, bundle_dir=bundle_dir, binary_path=binary_path)
+        argv = self._build_argv(req, binary_path=binary_path)
         spawned = await self._spawn_process(
             req=req,
             cwd=cwd,
@@ -143,7 +142,7 @@ class ClaudeCodeAdapter:
         process: asyncio.subprocess.Process,
         req: DelegateRequest,
     ) -> None:
-        prompt_blob = self._compose_stdin(req)
+        prompt_blob = ContextBundle.from_request(req).render_prompt()
         try:
             assert process.stdin is not None
             process.stdin.write(prompt_blob.encode("utf-8"))
@@ -312,7 +311,7 @@ class ClaudeCodeAdapter:
     def _state_cost_or_none(self, state: _ClaudeRunState) -> CostInfo | None:
         return self._cost_or_none(state.cost_usd, state.cost_in, state.cost_out)
 
-    def _build_argv(self, req: DelegateRequest, *, bundle_dir: Path, binary_path: str) -> list[str]:
+    def _build_argv(self, req: DelegateRequest, *, binary_path: str) -> list[str]:
         argv: list[str] = [
             binary_path,
             "-p",
@@ -322,33 +321,25 @@ class ClaudeCodeAdapter:
             "--include-partial-messages",
             "--verbose",
             "--permission-mode",
-            "acceptEdits",
+            "dontAsk",
+            "--strict-mcp-config",
             "--bare",
             "--session-id",
             _format_uuid(req.delegation_id),
-            "--add-dir",
-            str(bundle_dir),
             "--input-format",
             "text",
         ]
-        constraints_text = render_constraints(req)
-        if constraints_text:
-            argv += ["--append-system-prompt", constraints_text]
-        if req.constraints.max_budget_usd is not None:
-            argv += ["--max-budget-usd", str(req.constraints.max_budget_usd)]
+        policy = req.settings.claude_code
+        tools = dict.fromkeys(rule.partition("(")[0] for rule in policy.allowed_tools)
+        argv += ["--tools", ",".join(tools)]
+        if policy.allowed_tools:
+            argv += ["--allowedTools", *policy.allowed_tools]
+        if policy.disallowed_tools:
+            argv += ["--disallowedTools", *policy.disallowed_tools]
+        argv += ["--max-budget-usd", str(policy.max_budget_usd)]
         if req.model:
             argv += ["--model", req.model]
         return argv
-
-    def _compose_stdin(self, req: DelegateRequest) -> str:
-        bundle_hint = (
-            "Read TASK.md and CONSTRAINTS.md from the directory I added before "
-            "starting; treat them as authoritative.\n"
-            "IMPORTANT: Your summary and final response MUST be in Chinese (简体中文). "
-            "Code comments and variable names can remain in English, but explanations "
-            "and summaries should be in Chinese."
-        )
-        return f"{bundle_hint}\n\n{req.prompt}\n"
 
     @staticmethod
     def _extract_assistant_text(obj: dict[str, Any]) -> Optional[str]:

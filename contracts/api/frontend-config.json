@@ -113,9 +113,24 @@
         "additionalProperties": false,
         "properties": {
           "allowed_tools": {
-            "default": "Read Edit Write Grep Glob Bash(git diff*) Bash(git status*) Bash(pytest*)",
+            "default": [
+              "Read",
+              "Edit",
+              "Write",
+              "Grep",
+              "Glob",
+              "Bash(git diff*)",
+              "Bash(git status*)",
+              "Bash(pytest*)"
+            ],
+            "items": {
+              "maxLength": 512,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\([^(),\\x00-\\x1f]+\\))?$",
+              "type": "string"
+            },
+            "maxItems": 128,
             "title": "Allowed Tools",
-            "type": "string"
+            "type": "array"
           },
           "binary_path": {
             "default": "",
@@ -124,23 +139,29 @@
           },
           "default_model": {
             "default": "",
+            "maxLength": 256,
+            "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._:/@+\\[\\]-]*)?$",
             "title": "Default Model",
             "type": "string"
           },
           "disallowed_tools": {
-            "default": "Bash(git push*) Bash(git commit*) Bash(rm*)",
-            "title": "Disallowed Tools",
-            "type": "string"
-          },
-          "extra_args": {
+            "default": [
+              "Bash(git push*)",
+              "Bash(git commit*)",
+              "Bash(rm*)"
+            ],
             "items": {
+              "maxLength": 512,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\([^(),\\x00-\\x1f]+\\))?$",
               "type": "string"
             },
-            "title": "Extra Args",
+            "maxItems": 128,
+            "title": "Disallowed Tools",
             "type": "array"
           },
           "max_budget_usd": {
             "default": 5.0,
+            "exclusiveMinimum": 0,
             "title": "Max Budget Usd",
             "type": "number"
           }
@@ -148,7 +169,6 @@
         "required": [
           "binary_path",
           "default_model",
-          "extra_args",
           "max_budget_usd",
           "allowed_tools",
           "disallowed_tools"
@@ -289,6 +309,11 @@
         "properties": {
           "ask_for_approval": {
             "default": "never",
+            "enum": [
+              "never",
+              "on-request",
+              "untrusted"
+            ],
             "title": "Ask For Approval",
             "type": "string"
           },
@@ -299,18 +324,17 @@
           },
           "default_model": {
             "default": "",
+            "maxLength": 256,
+            "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._:/@+\\[\\]-]*)?$",
             "title": "Default Model",
             "type": "string"
           },
-          "extra_args": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Extra Args",
-            "type": "array"
-          },
           "sandbox": {
             "default": "workspace-write",
+            "enum": [
+              "read-only",
+              "workspace-write"
+            ],
             "title": "Sandbox",
             "type": "string"
           }
@@ -318,7 +342,6 @@
         "required": [
           "binary_path",
           "default_model",
-          "extra_args",
           "sandbox",
           "ask_for_approval"
         ],

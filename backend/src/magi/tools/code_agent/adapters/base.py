@@ -111,21 +111,6 @@ async def wait_for_run_or_cancel(
             await cancel_task
 
 
-def render_constraints(req: DelegateRequest) -> str:
-    parts: list[str] = []
-    if req.constraints.forbid_git_commit:
-        parts.append("Do not run git commit.")
-    if req.constraints.forbid_git_push:
-        parts.append("Do not run git push.")
-    if req.constraints.forbid_paths:
-        parts.append(
-            "Do not read or modify these paths: "
-            + ", ".join(req.constraints.forbid_paths)
-            + "."
-        )
-    return " ".join(parts)
-
-
 async def terminate_process(
     process: asyncio.subprocess.Process,
     *,
@@ -195,7 +180,6 @@ class CodeAgentAdapter(Protocol):
         req: DelegateRequest,
         *,
         cwd: Path,
-        bundle_dir: Path,
         stdout_path: Path,
         stderr_path: Path,
         on_event: OnEvent,
@@ -210,7 +194,6 @@ __all__ = [
     "CodeAgentAdapter",
     "OnEvent",
     "wait_for_run_or_cancel",
-    "render_constraints",
     "terminate_process",
     "persist_log",
     "format_stderr_tail",

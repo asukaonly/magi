@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from .settings import CodeAgentSettings, ModelChoice
 from ...core.code_agent_artifacts import (
     normalize_code_agent_delegation_id,
 )
@@ -45,11 +46,9 @@ class ProbeResult(_Frozen):
 
 class DelegateConstraints(_Frozen):
     forbid_paths: list[str] = Field(default_factory=list)
-    forbid_network: bool = False
     forbid_git_commit: bool = True
     forbid_git_push: bool = True
     max_budget_usd: Optional[float] = None
-    allow_tools: Optional[list[str]] = None
 
 
 class DelegateRequest(_Frozen):
@@ -60,9 +59,39 @@ class DelegateRequest(_Frozen):
     prompt: str
     files_hint: list[str] = Field(default_factory=list)
     workspace_root: str
-    constraints: DelegateConstraints
+    settings: CodeAgentSettings = Field(exclude=True, repr=False)
     timeout_s: int = Field(ge=10, le=3600)
-    model: Optional[str] = None
+    requested_model: ModelChoice | None = Field(default=None, exclude=True)
+
+    def artifact(self) -> dict[str, Any]:
+        """Record the effective policy without persisting unrelated user settings."""
+        fields = self.model_dump(mode="json")
+        fields["model"] = self.model
+        fields["constraints"] = self.constraints.model_dump(mode="json")
+        if self.adapter in {"codex", "claude_code"}:
+            policy = self.settings.codex if self.adapter == "codex" else self.settings.claude_code
+            fields["policy"] = policy.model_dump(mode="json", exclude={"binary_path", "default_model"})
+        return fields
+
+    @property
+    def model(self) -> str | None:
+        if self.requested_model:
+            return self.requested_model
+        if self.adapter == "codex":
+            return self.settings.codex.default_model or None
+        if self.adapter == "claude_code":
+            return self.settings.claude_code.default_model or None
+        return None
+
+    @property
+    def constraints(self) -> DelegateConstraints:
+        policy = self.settings.constraints
+        return DelegateConstraints(
+            forbid_paths=policy.forbid_paths,
+            forbid_git_commit=policy.forbid_git_commit,
+            forbid_git_push=policy.forbid_git_push,
+            max_budget_usd=self.settings.claude_code.max_budget_usd if self.adapter == "claude_code" else None,
+        )
 
     @field_validator("delegation_id")
     @classmethod

@@ -72,7 +72,7 @@ class _DelegationRunContext:
             "request.json",
             require_delegation=True,
         )
-        atomic_write_text(request_path, json.dumps(self.req.model_dump()))
+        atomic_write_text(request_path, json.dumps(self.req.artifact()))
 
     async def broadcast_event_safely(self, ev: RunEvent) -> None:
         port = self.delegation_events
@@ -180,8 +180,8 @@ class CodeAgentService:
             delegation_id=req.delegation_id,
         )
         paths.validate_existing_scopes()
-        if not load_settings(workspace_root=paths.workspace_root).enabled:
-            return self._unpersisted_failure(req, paths, start, "Code delegation is disabled")
+        if reason := self._settings_error(req):
+            return self._unpersisted_failure(req, paths, start, reason)
         try:
             assert_git_repo(paths.workspace_root)
         except NotAGitRepoError as exc:
@@ -210,8 +210,8 @@ class CodeAgentService:
         context.write_request()
         await context.broadcast_state_safely("started")
 
-        if not load_settings(workspace_root=paths.workspace_root).enabled:
-            return await context.finalize(self._fail(req, context, "Code delegation is disabled"))
+        if reason := self._settings_error(req):
+            return await context.finalize(self._fail(req, context, reason))
         worktree, failure = self._create_worktree_or_failure(req, context)
         if failure is not None:
             return await context.finalize(failure)
@@ -249,6 +249,18 @@ class CodeAgentService:
         )
         self._cleanup_worktree_if_needed(req, worktree)
         return await context.finalize(result)
+
+    @staticmethod
+    def _settings_error(req: DelegateRequest) -> str | None:
+        try:
+            current = load_settings(workspace_root=req.workspace_root)
+        except (OSError, ValueError):
+            return "Invalid code tool settings"
+        if not current.enabled:
+            return "Code delegation is disabled"
+        if current != req.settings:
+            return "Code tool settings changed before dispatch"
+        return None
 
     def _build_run_context(
         self,
@@ -300,12 +312,7 @@ class CodeAgentService:
 
     @staticmethod
     def _write_context_bundle(req: DelegateRequest, bundle_dir: Path) -> None:
-        ContextBundle(
-            bundle_dir=bundle_dir,
-            prompt=req.prompt,
-            files_hint=list(req.files_hint),
-            constraints=req.constraints,
-        ).write()
+        ContextBundle.from_request(req).write(bundle_dir)
 
     def _build_dry_run_result(
         self,
@@ -341,7 +348,7 @@ class CodeAgentService:
         req: DelegateRequest,
     ) -> tuple[CodeAgentAdapter | None, str | None, str | None]:
         adapter = self.adapters_factory().get(req.adapter)
-        if self.provider_registry is not None:
+        if self.provider_registry is not None and adapter is None:
             replacement = self.provider_registry.get("external_agent", req.adapter)
             if replacement is not None:
                 from .adapters.plugin import PluginExternalAgentAdapter
@@ -395,7 +402,6 @@ class CodeAgentService:
             return await adapter.run(
                 req,
                 cwd=worktree,
-                bundle_dir=context.paths.ensure_delegation_child_dir("_bundle"),
                 stdout_path=context.paths.artifact_file(
                     "stdout.log",
                     require_delegation=True,
@@ -444,6 +450,15 @@ class CodeAgentService:
         worktree: Path,
     ) -> tuple[DelegateResult, DiffSnapshot]:
         snapshot = collect_diff(worktree)
+        if (
+            req.adapter == "codex" and req.settings.codex.sandbox == "read-only"
+            and (snapshot.status_porcelain or snapshot.unified_diff)
+        ):
+            outcome = AdapterRunOutcome(
+                exit_code=outcome.exit_code, summary=None, cost=outcome.cost,
+                error="Read-only delegation produced unexpected changes", cancelled=outcome.cancelled,
+            )
+            snapshot = DiffSnapshot(stats=DiffStats())
         patch_path = context.paths.artifact_file(
             "changes.patch",
             require_delegation=True,
@@ -482,7 +497,7 @@ class CodeAgentService:
             settings = load_settings(workspace_root=Path(req.workspace_root))
         except Exception:
             return result
-        if not settings.enabled or not settings.auto_apply:
+        if settings != req.settings or not settings.enabled or not settings.auto_apply:
             return result
         apply_outcome = apply_delegation(
             workspace_root=Path(req.workspace_root),

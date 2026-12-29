@@ -24,7 +24,6 @@ class PluginExternalAgentAdapter:
         req: DelegateRequest,
         *,
         cwd: Path,
-        bundle_dir: Path,
         stdout_path: Path,
         stderr_path: Path,
         on_event: OnEvent,

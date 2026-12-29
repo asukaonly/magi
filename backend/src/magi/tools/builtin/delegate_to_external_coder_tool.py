@@ -13,7 +13,6 @@ from typing import Any, Dict, cast
 from ...core.code_agent_artifacts import CodeAgentArtifactPathError
 from ..code_agent.contracts import (
     AdapterName,
-    DelegateConstraints,
     DelegateRequest,
 )
 from ..code_agent.probe import probe_all
@@ -302,17 +301,6 @@ class DelegateToExternalCoderTool(Tool):
         if isinstance(files_hint, ToolResult):
             return files_hint
 
-        constraints = DelegateConstraints(
-            forbid_paths=list(settings.constraints.forbid_paths),
-            forbid_git_commit=settings.constraints.forbid_git_commit,
-            forbid_git_push=settings.constraints.forbid_git_push,
-            max_budget_usd=(
-                settings.claude_code.max_budget_usd
-                if resolved_adapter == "claude_code"
-                else None
-            ),
-        )
-
         try:
             req = DelegateRequest(
                 delegation_id=uuid.uuid4().hex,
@@ -324,11 +312,9 @@ class DelegateToExternalCoderTool(Tool):
                 workspace_root=str(
                     await asyncio.to_thread(lambda: Path(delegate_input.workspace).expanduser().absolute())
                 ),
-                constraints=constraints,
+                settings=settings,
                 timeout_s=timeout_s,
-                model=(
-                    str(parameters.get("model")) if parameters.get("model") else None
-                ),
+                requested_model=parameters.get("model"),
             )
         except ValueError as exc:
             return _invalid_parameters_result(str(exc))

@@ -27,12 +27,12 @@ from ..contracts import (
 )
 from ..probe import probe_one
 from ..runtime_env import build_exec_env
+from ..context_bundle import ContextBundle
 from .base import (
     AdapterRunOutcome,
     CancelToken,
     OnEvent,
     wait_for_run_or_cancel,
-    render_constraints,
     terminate_process,
     persist_log,
     format_stderr_tail,
@@ -64,7 +64,6 @@ class CodexAdapter:
         req: DelegateRequest,
         *,
         cwd: Path,
-        bundle_dir: Path,
         stdout_path: Path,
         stderr_path: Path,
         on_event: OnEvent,
@@ -75,7 +74,6 @@ class CodexAdapter:
         last_message_path.parent.mkdir(parents=True, exist_ok=True)
         argv = self._build_argv(
             req,
-            bundle_dir=bundle_dir,
             binary_path=binary_path,
             last_message_path=last_message_path,
             working_directory=cwd,
@@ -155,7 +153,7 @@ class CodexAdapter:
     ) -> None:
         try:
             assert process.stdin is not None
-            process.stdin.write(self._compose_stdin(req).encode("utf-8"))
+            process.stdin.write(ContextBundle.from_request(req).render_prompt().encode("utf-8"))
             await process.stdin.drain()
             process.stdin.close()
         except (BrokenPipeError, ConnectionResetError):
@@ -274,7 +272,6 @@ class CodexAdapter:
         self,
         req: DelegateRequest,
         *,
-        bundle_dir: Path,
         binary_path: str,
         last_message_path: Path,
         working_directory: Path,
@@ -282,16 +279,16 @@ class CodexAdapter:
         argv: list[str] = [
             binary_path,
             "exec",
+            "--config",
+            f'approval_policy="{req.settings.codex.ask_for_approval}"',
+            "--config",
+            'approvals_reviewer="user"',
             "--ephemeral",
             "--json",
             "--sandbox",
-            "workspace-write",
-            "--ask-for-approval",
-            "never",
+            req.settings.codex.sandbox,
             "--cd",
             str(working_directory),
-            "--add-dir",
-            str(bundle_dir),
             "--skip-git-repo-check",
             "-o",
             str(last_message_path),
@@ -300,17 +297,6 @@ class CodexAdapter:
             argv += ["--model", req.model]
         argv.append("-")
         return argv
-
-    def _compose_stdin(self, req: DelegateRequest) -> str:
-        bundle_hint = (
-            "Read TASK.md and CONSTRAINTS.md from the directory I added before "
-            "starting; treat them as authoritative.\n"
-            "IMPORTANT: Your summary and final response MUST be in Chinese (简体中文). "
-            "Code comments and variable names can remain in English, but explanations "
-            "and summaries should be in Chinese."
-        )
-        constraints = render_constraints(req)
-        return f"{bundle_hint}\n\n{constraints}\n\n{req.prompt}\n"
 
     @staticmethod
     def _read_last_message(path: Path) -> Optional[str]:

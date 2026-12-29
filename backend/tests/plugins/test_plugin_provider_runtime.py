@@ -23,7 +23,8 @@ from magi.llm.provider_bridge import LLMProviderBridge
 from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 from magi.plugins.providers import PluginProviderRegistry
 from magi.tools.code_agent.adapters.base import CancelToken
-from magi.tools.code_agent.contracts import DelegateConstraints, DelegateRequest
+from magi.tools.code_agent.settings import CodeAgentSettings
+from magi.tools.code_agent.contracts import DelegateRequest
 from magi.tools.code_agent.service import CodeAgentService
 
 
@@ -252,7 +253,7 @@ async def test_external_agent_service_resolves_sdk_adapter_and_cancels(
         adapter="account:coder",
         prompt="Work",
         workspace_root=str(tmp_path),
-        constraints=DelegateConstraints(),
+        settings=CodeAgentSettings(enabled=True),
         timeout_s=10,
     )
     service = CodeAgentService(provider_registry=registry)
@@ -263,7 +264,6 @@ async def test_external_agent_service_resolves_sdk_adapter_and_cancels(
         adapter.run(
             req,
             cwd=tmp_path,
-            bundle_dir=tmp_path,
             stdout_path=tmp_path / "stdout",
             stderr_path=tmp_path / "stderr",
             on_event=emit,

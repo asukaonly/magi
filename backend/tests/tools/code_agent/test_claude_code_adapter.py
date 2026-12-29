@@ -9,8 +9,8 @@ import pytest
 
 from magi.tools.code_agent.adapters.base import CancelToken
 from magi.tools.code_agent.adapters.claude_code import ClaudeCodeAdapter
+from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.code_agent.contracts import (
-    DelegateConstraints,
     DelegateRequest,
     RunEvent,
 )
@@ -61,9 +61,8 @@ def _request(tmp_path: Path) -> DelegateRequest:
         prompt="add max_retries to connect()",
         files_hint=["src/net.py"],
         workspace_root=str(tmp_path),
-        constraints=DelegateConstraints(),
+        settings=CodeAgentSettings(enabled=True),
         timeout_s=30,
-        model=None,
     )
 
 
@@ -118,7 +117,6 @@ async def test_claude_adapter_emits_events_and_summary(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=cwd,
-        bundle_dir=bundle_dir,
         stdout_path=stdout_path,
         stderr_path=stderr_path,
         on_event=on_event,
@@ -152,7 +150,6 @@ async def test_claude_adapter_records_nonzero_exit(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=_noop_on_event,
@@ -168,7 +165,7 @@ def test_build_argv_uses_exact_request_identity_without_session_persistence(tmp_
         update={"delegation_id": "971d75ebd3f54acdb4191a7528ff222d"}
     )
     argv = ClaudeCodeAdapter()._build_argv(
-        request, bundle_dir=tmp_path, binary_path="/usr/bin/claude"
+        request, binary_path="/usr/bin/claude"
     )
     assert argv[argv.index("--session-id") + 1] == "971d75eb-d3f5-4acd-b419-1a7528ff222d"
     assert argv.count("--session-id") == 1
@@ -197,7 +194,6 @@ async def test_claude_adapter_surfaces_stderr_in_error(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=on_event,
@@ -258,7 +254,6 @@ async def test_claude_adapter_filters_noise_without_losing_assistant_or_result(t
     outcome = await ClaudeCodeAdapter().run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=on_event,
@@ -299,7 +294,6 @@ async def test_claude_adapter_runs_env_node_launcher_with_stripped_path(
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=_noop_on_event,

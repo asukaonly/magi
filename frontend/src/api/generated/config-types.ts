@@ -70,9 +70,18 @@ export interface components {
         ClaudeCodeSettings: {
             /**
              * Allowed Tools
-             * @default Read Edit Write Grep Glob Bash(git diff*) Bash(git status*) Bash(pytest*)
+             * @default [
+             *       "Read",
+             *       "Edit",
+             *       "Write",
+             *       "Grep",
+             *       "Glob",
+             *       "Bash(git diff*)",
+             *       "Bash(git status*)",
+             *       "Bash(pytest*)"
+             *     ]
              */
-            allowed_tools: string;
+            allowed_tools: string[];
             /**
              * Binary Path
              * @default
@@ -85,11 +94,13 @@ export interface components {
             default_model: string;
             /**
              * Disallowed Tools
-             * @default Bash(git push*) Bash(git commit*) Bash(rm*)
+             * @default [
+             *       "Bash(git push*)",
+             *       "Bash(git commit*)",
+             *       "Bash(rm*)"
+             *     ]
              */
-            disallowed_tools: string;
-            /** Extra Args */
-            extra_args: string[];
+            disallowed_tools: string[];
             /**
              * Max Budget Usd
              * @default 5
@@ -158,8 +169,9 @@ export interface components {
             /**
              * Ask For Approval
              * @default never
+             * @enum {string}
              */
-            ask_for_approval: string;
+            ask_for_approval: "never" | "on-request" | "untrusted";
             /**
              * Binary Path
              * @default
@@ -170,13 +182,12 @@ export interface components {
              * @default
              */
             default_model: string;
-            /** Extra Args */
-            extra_args: string[];
             /**
              * Sandbox
              * @default workspace-write
+             * @enum {string}
              */
-            sandbox: string;
+            sandbox: "read-only" | "workspace-write";
         };
         /** ConfigResponse */
         ConfigResponse: {

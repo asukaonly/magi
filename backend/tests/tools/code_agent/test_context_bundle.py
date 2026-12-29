@@ -22,11 +22,10 @@ def test_bundle_filters_sensitive_paths_and_keeps_normal_file_hints(tmp_path):
         "AWS_credentials",
     ]
     written = ContextBundle(
-        bundle_dir=tmp_path / "_bundle",
         prompt="Review files",
         files_hint=allowed + blocked,
         constraints=DelegateConstraints(),
-    ).write()
+    ).write(tmp_path / "_bundle")
     assert written.relevant_files_txt.read_text().splitlines() == allowed
     assert written.dropped == blocked
     task = written.task_md.read_text()
@@ -43,11 +42,10 @@ def test_bundle_filters_sensitive_paths_and_keeps_normal_file_hints(tmp_path):
         ({"forbid_git_push": False}, ["- Do not run git commit."]),
         ({"forbid_git_commit": False, "forbid_git_push": False}, []),
         (
-            {"forbid_network": True, "forbid_paths": ["weird/path"], "max_budget_usd": 2.5},
+            {"forbid_paths": ["weird/path"], "max_budget_usd": 2.5},
             [
                 "- Do not run git commit.",
                 "- Do not run git push.",
-                "- Avoid network access; this delegation runs in a network-restricted context.",
                 "- Do not read or modify these paths:",
                 "  - `weird/path`",
                 "- Hard budget: $2.50.",
@@ -57,31 +55,29 @@ def test_bundle_filters_sensitive_paths_and_keeps_normal_file_hints(tmp_path):
 )
 def test_bundle_renders_only_enabled_restrictions(tmp_path, overrides, expected_rules):
     written = ContextBundle(
-        bundle_dir=tmp_path / "_bundle",
         prompt="x",
         files_hint=[],
         constraints=DelegateConstraints(**overrides),
-    ).write()
+    ).write(tmp_path / "_bundle")
     assert written.constraints_md.read_text().splitlines() == ["# Constraints", "", *expected_rules]
 
 
 def test_bundle_rewrites_exact_content_without_accumulating_previous_output(tmp_path):
     bundle = ContextBundle(
-        bundle_dir=tmp_path / "_bundle",
         prompt="Review a",
         files_hint=["a.py"],
         constraints=DelegateConstraints(),
     )
-    bundle.write()
-    first = {path.name: path.read_bytes() for path in bundle.bundle_dir.iterdir()}
+    bundle.write(tmp_path / "_bundle")
+    first = {path.name: path.read_bytes() for path in (tmp_path / "_bundle").iterdir()}
     assert set(first) == {"TASK.md", "RELEVANT_FILES.txt", "CONSTRAINTS.md"}
-    bundle.write()
-    assert {path.name: path.read_bytes() for path in bundle.bundle_dir.iterdir()} == first
+    bundle.write(tmp_path / "_bundle")
+    assert {path.name: path.read_bytes() for path in (tmp_path / "_bundle").iterdir()} == first
     bundle.prompt = "Review b"
     bundle.files_hint = ["b.py"]
     bundle.constraints = DelegateConstraints(forbid_git_commit=False, forbid_git_push=False)
-    bundle.write()
-    assert {path.name: path.read_text() for path in bundle.bundle_dir.iterdir()} == {
+    bundle.write(tmp_path / "_bundle")
+    assert {path.name: path.read_text() for path in (tmp_path / "_bundle").iterdir()} == {
         "TASK.md": "# Task\n\nReview b\n\n## Relevant files\n- b.py\n",
         "RELEVANT_FILES.txt": "b.py\n",
         "CONSTRAINTS.md": "# Constraints\n\n",

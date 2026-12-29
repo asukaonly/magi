@@ -12,13 +12,17 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
-from typing import Any, Iterator, Literal
+from typing import Annotated, Any, Iterator, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ._user_paths import code_agent_settings_path
 
 
+ModelChoice = Annotated[str, StringConstraints(max_length=256, pattern=r"^([a-zA-Z0-9][a-zA-Z0-9._:/@+\[\]-]*)?$")]
+ToolRule = Annotated[str, StringConstraints(
+    max_length=512, pattern=r"^[a-zA-Z][a-zA-Z0-9_]*(\([^(),\x00-\x1f]+\))?$",
+)]
 DefaultAdapterName = Literal["auto", "claude_code", "codex"]
 _SETTINGS_LOCK = RLock()
 
@@ -64,21 +68,22 @@ class _Frozen(BaseModel):
 
 class ClaudeCodeSettings(_Frozen):
     binary_path: str = ""
-    default_model: str = ""
-    extra_args: list[str] = Field(default_factory=list)
-    max_budget_usd: float = 5.0
-    allowed_tools: str = (
-        "Read Edit Write Grep Glob Bash(git diff*) Bash(git status*) Bash(pytest*)"
+    default_model: ModelChoice = ""
+    max_budget_usd: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    allowed_tools: tuple[ToolRule, ...] = Field(
+        default=("Read", "Edit", "Write", "Grep", "Glob", "Bash(git diff*)", "Bash(git status*)", "Bash(pytest*)"),
+        max_length=128,
     )
-    disallowed_tools: str = "Bash(git push*) Bash(git commit*) Bash(rm*)"
+    disallowed_tools: tuple[ToolRule, ...] = Field(
+        default=("Bash(git push*)", "Bash(git commit*)", "Bash(rm*)"), max_length=128,
+    )
 
 
 class CodexSettings(_Frozen):
     binary_path: str = ""
-    default_model: str = ""
-    extra_args: list[str] = Field(default_factory=list)
-    sandbox: str = "workspace-write"
-    ask_for_approval: str = "never"
+    default_model: ModelChoice = ""
+    sandbox: Literal["read-only", "workspace-write"] = "workspace-write"
+    ask_for_approval: Literal["never", "on-request", "untrusted"] = "never"
 
 
 class _TimeoutSettings(_Frozen):
@@ -103,7 +108,7 @@ class CodeAgentSettings(_Frozen):
 
 
 class _ProjectAdapter(_Frozen):
-    default_model: str = ""
+    default_model: ModelChoice = ""
 
 
 class ProjectCodeAgentPreferences(_Frozen):

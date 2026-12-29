@@ -26,18 +26,29 @@
     "settings": {
       "auto_apply": false,
       "claude_code": {
-        "allowed_tools": "Read Edit Write Grep Glob Bash(git diff*) Bash(git status*) Bash(pytest*)",
+        "allowed_tools": [
+          "Read",
+          "Edit",
+          "Write",
+          "Grep",
+          "Glob",
+          "Bash(git diff*)",
+          "Bash(git status*)",
+          "Bash(pytest*)"
+        ],
         "binary_path": "",
         "default_model": "",
-        "disallowed_tools": "Bash(git push*) Bash(git commit*) Bash(rm*)",
-        "extra_args": [],
+        "disallowed_tools": [
+          "Bash(git push*)",
+          "Bash(git commit*)",
+          "Bash(rm*)"
+        ],
         "max_budget_usd": 5.0
       },
       "codex": {
         "ask_for_approval": "never",
         "binary_path": "",
         "default_model": "",
-        "extra_args": [],
         "sandbox": "workspace-write"
       },
       "constraints": {

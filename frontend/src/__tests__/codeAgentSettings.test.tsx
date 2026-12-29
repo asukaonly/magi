@@ -25,6 +25,14 @@ describe('code tool API contract', () => {
     await expect(codeAgentApi.getSettings(null)).rejects.toThrow();
     get.mockResolvedValue({ ...settings, settings: { ...settings.settings, enabled: 'yes' } } as never);
     await expect(codeAgentApi.getSettings(null)).rejects.toThrow();
+    for (const override of [
+      { sandbox: 'unrestricted' }, { ask_for_approval: 'auto' }, { extra_args: ['--example'] },
+    ]) {
+      get.mockResolvedValue({
+        ...settings, settings: { ...settings.settings, codex: { ...settings.settings.codex, ...override } },
+      } as never);
+      await expect(codeAgentApi.getSettings(null)).rejects.toThrow();
+    }
     get.mockResolvedValue(probe as never);
     expect(await codeAgentApi.probe()).toEqual(probe);
     get.mockResolvedValue({ results: { codex: probe.results.codex } } as never);

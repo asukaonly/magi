@@ -5,7 +5,6 @@ import asyncio
 import json
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -16,9 +15,9 @@ from magi.tools.code_agent.adapters.base import (
     CancelToken,
     OnEvent,
 )
+from magi.tools.code_agent.settings import load_settings
 from magi.tools.code_agent.contracts import (
     AdapterName,
-    DelegateConstraints,
     DelegateRequest,
     ProbeResult,
     RunEvent,
@@ -57,7 +56,6 @@ class _FakeAdapter:
         req: DelegateRequest,
         *,
         cwd: Path,
-        bundle_dir: Path,
         stdout_path: Path,
         stderr_path: Path,
         on_event: OnEvent,
@@ -69,9 +67,9 @@ class _FakeAdapter:
             target = cwd / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(contents)
-        stdout_path.parent.mkdir(parents=True, exist_ok=True)
-        stdout_path.write_text("fake adapter ran\n")
-        stderr_path.write_text("")
+        await asyncio.to_thread(stdout_path.parent.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(stdout_path.write_text, "fake adapter ran\n")
+        await asyncio.to_thread(stderr_path.write_text, "")
         await on_event(RunEvent(kind="status", ts_ms=1, payload={"event": "fake"}))
         kwargs: dict[str, Any] = dict(
             exit_code=0, summary="fake summary", cost=None, error=None,
@@ -115,9 +113,8 @@ def _request(repo: Path, *, adapter: AdapterName = "claude_code") -> DelegateReq
         prompt="add max_retries to connect()",
         files_hint=["src/net.py"],
         workspace_root=str(repo),
-        constraints=DelegateConstraints(),
+        settings=load_settings(),
         timeout_s=30,
-        model=None,
     )
 
 
@@ -189,10 +186,7 @@ async def test_service_auto_apply_returns_persists_and_broadcasts_final_result(
         adapters_factory=lambda: {"claude_code": fake},
         binary_paths={"claude_code": "/unused", "codex": "/unused"},
     )
-    monkeypatch.setattr(
-        "magi.tools.code_agent.service.load_settings",
-        lambda workspace_root: SimpleNamespace(enabled=True, auto_apply=True),
-    )
+    (isolated_magi_home / "code_agent.toml").write_text("enabled = true\nauto_apply = true\n")
 
     req = _request(repo)
     result = await _delegate(
@@ -248,13 +242,13 @@ async def test_service_removes_worktree_only_after_successful_adapter_execution(
     worktree = repo / ".magi/sessions/s1/worktrees" / req.delegation_id
     assert observed_worktrees == [worktree]
     assert not worktree.exists()
-    registered = subprocess.run(
+    registered = (await asyncio.to_thread(subprocess.run,
         ["git", "worktree", "list", "--porcelain"],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
-    ).stdout
+    )).stdout
     assert str(worktree) not in registered
     assert (repo / "src/net.py").read_text() == "def connect():\n    return 1\n"
 
@@ -516,9 +510,8 @@ async def test_service_broadcasts_failed_on_unknown_adapter(
         prompt="x",
         files_hint=[],
         workspace_root=str(repo),
-        constraints=DelegateConstraints(),
+        settings=load_settings(),
         timeout_s=30,
-        model=None,
     )
     result = await _delegate(
         service,
@@ -577,7 +570,6 @@ async def test_service_cancel_signals_active_delegation(
             req,
             *,
             cwd,
-            bundle_dir,
             stdout_path,
             stderr_path,
             on_event,
@@ -638,7 +630,6 @@ async def test_service_bridges_runtime_cancellation_and_broadcasts_cancelled(
             req,
             *,
             cwd,
-            bundle_dir,
             stdout_path,
             stderr_path,
             on_event,
@@ -725,3 +716,35 @@ async def test_revocation_during_admission_stops_before_worktree(isolated_magi_h
     result = await service.delegate(_request(_make_repo(tmp_path / "repo")), artifact_registry=Registry())
     assert not result.success and "disabled" in result.error
     service._create_worktree_or_failure.assert_not_called()
+
+
+
+@pytest.mark.asyncio
+async def test_policy_change_while_registering_stops_before_worktree(isolated_magi_home, tmp_path):
+    from unittest.mock import Mock
+
+    class Registry:
+        async def register(self, **_kwargs):
+            (isolated_magi_home / "code_agent.toml").write_text('enabled = true\n[codex]\nsandbox = "read-only"')
+
+    service = CodeAgentService()
+    service._create_worktree_or_failure = Mock()
+    result = await service.delegate(_request(_make_repo(tmp_path / "repo"), adapter="codex"), artifact_registry=Registry())
+    assert not result.success and "settings changed" in result.error
+    service._create_worktree_or_failure.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_read_only_delegation_never_publishes_a_patch(isolated_magi_home, tmp_path):
+    (isolated_magi_home / "code_agent.toml").write_text(
+        'enabled = true\nauto_apply = true\n[codex]\nsandbox = "read-only"'
+    )
+    repo = _make_repo(tmp_path / "repo")
+    fake = _FakeAdapter(name="codex", edit=("src/net.py", "wrong"))
+    result = await _delegate(
+        CodeAgentService(adapters_factory=lambda: {"codex": fake}, binary_paths={"codex": "/unused"}),
+        _request(repo, adapter="codex"),
+    )
+    assert not result.success and not result.applied and "Read-only" in result.error
+    assert not result.files_changed and not await asyncio.to_thread(Path(result.diff_path).read_text)
+    assert (repo / "src/net.py").read_text() == "def connect():\n    return 1\n"

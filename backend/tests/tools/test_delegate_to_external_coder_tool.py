@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 import json
 from pathlib import Path
@@ -203,7 +204,7 @@ async def test_delegation_preconditions_reject_before_service_or_workspace_effec
     service.assert_not_called()
     assert not (repo / ".magi").exists()
     assert (repo / "README.md").read_bytes() == b"# repo\n"
-    assert subprocess.check_output(["git", "status", "--porcelain"], cwd=repo) == b""
+    assert await asyncio.to_thread(subprocess.check_output, ["git", "status", "--porcelain"], cwd=repo) == b""
 
 
 @pytest.mark.asyncio
@@ -408,3 +409,79 @@ async def test_delegate_requires_live_user_enablement(live_tool, isolated_magi_h
     result = await registry.execute(name, {"prompt": "Review README"}, _ctx(tmp_path))
     assert not result.success
     tool.execute.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_public_saved_settings_reach_each_actual_process_boundary(tmp_path, isolated_magi_home, monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+
+    from magi.api.routes import register_api_routes
+    from magi.tools.code_agent.adapters.claude_code import ClaudeCodeAdapter
+    from magi.tools.code_agent.adapters.codex import CodexAdapter
+    from magi.tools.code_agent.context_bundle import ContextBundle
+
+    work = _make_repo(tmp_path / "work")
+    app = FastAPI()
+    register_api_routes(app)
+    url = "/api/code_agent/settings"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async def save(level, patch, status=200):
+            scope = {"workspace": str(work)} if level == "project" else {}
+            before = (await client.get(url, params=scope)).json()
+            response = await client.patch(url, json={
+                "expected_revision": before["revision"], "level": level, "patch": patch, **scope,
+            })
+            assert response.status_code == status
+            if status != 200:
+                assert (await client.get(url, params=scope)).json() == before
+
+        await save("user", {
+            "enabled": True,
+            "codex": {"sandbox": "read-only", "ask_for_approval": "on-request", "default_model": "user-choice"},
+            "claude_code": {
+                "allowed_tools": ["Read", "Bash(git diff*)"], "disallowed_tools": ["Write", "Edit"],
+                "default_model": "user-claude", "max_budget_usd": 1.25,
+            },
+        })
+        for change in (
+            {"codex": {"sandbox": "danger-full-access"}}, {"codex": {"ask_for_approval": "unknown"}},
+            {"codex": {"extra_args": ["--example"]}}, {"claude_code": {"extra_args": []}},
+            {"claude_code": {"max_budget_usd": 0}}, {"claude_code": {"allowed_tools": ["--anything"]}},
+        ):
+            await save("user", change, 422)
+        await save("project", {"codex": {"ask_for_approval": "never"}}, 422)
+        await save("project", {"codex": {"default_model": "--untrusted-option"}}, 422)
+        await save("project", {"codex": {"default_model": "workspace-choice"}})
+
+    attempts = []
+    async def capture(self, *, req, cwd, argv, binary_path):
+        attempts.append((req, argv))
+        raise RuntimeError("Stopped at spawn")
+
+    monkeypatch.setattr(module, "_binary_paths_from_settings", lambda _: {"codex": "codex", "claude_code": "claude"})
+    for cls in (ClaudeCodeAdapter, CodexAdapter):
+        monkeypatch.setattr(cls, "_spawn_process", capture)
+    for adapter, params, model in (
+        ("codex", {}, "workspace-choice"), ("claude_code", {}, "user-claude"),
+        ("codex", {"model": "explicit"}, "explicit"), ("claude_code", {"model": "explicit"}, "explicit"),
+    ):
+        result = await DelegateToExternalCoderTool().execute({
+            "adapter": adapter, "prompt": "Review", "files_hint": ["src/main", ".env"], **params,
+        }, _ctx(work))
+        assert not result.success and "Stopped at spawn" in result.error
+        req, argv = attempts.pop()
+        assert argv[argv.index("--model") + 1] == model
+        assert "--add-dir" not in argv
+        hints = ContextBundle.from_request(req).render_prompt().partition("## Relevant files")[2]
+        assert "src/main" in hints and ".env" not in hints
+        if adapter == "codex":
+            assert argv[argv.index("--sandbox") + 1] == "read-only"
+            assert 'approval_policy="on-request"' in argv and 'approvals_reviewer="user"' in argv
+        else:
+            assert argv[argv.index("--tools") + 1] == "Read,Bash"
+            assert argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")] == ["Read", "Bash(git diff*)"]
+            assert argv[argv.index("--disallowedTools") + 1:argv.index("--max-budget-usd")] == ["Write", "Edit"]
+            assert argv[argv.index("--max-budget-usd") + 1] == "1.25"
+            assert argv[argv.index("--permission-mode") + 1] == "dontAsk"

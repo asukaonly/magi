@@ -4,8 +4,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.code_agent.contracts import (
-    DelegateConstraints,
     DelegateRequest,
     ProbeResult,
     RunEvent,
@@ -35,9 +35,8 @@ def test_delegate_request_rejects_short_delegation_id():
             prompt="x",
             files_hint=[],
             workspace_root="/r",
-            constraints=DelegateConstraints(),
+            settings=CodeAgentSettings(enabled=True),
             timeout_s=60,
-            model=None,
         )
 
 
@@ -55,9 +54,8 @@ def test_delegate_request_rejects_unsafe_session_id(session_id: str) -> None:
             prompt="x",
             files_hint=[],
             workspace_root="/r",
-            constraints=DelegateConstraints(),
+            settings=CodeAgentSettings(enabled=True),
             timeout_s=60,
-            model=None,
         )
 
 
@@ -70,9 +68,8 @@ def test_delegate_request_canonicalizes_delegation_id() -> None:
         prompt="x",
         files_hint=[],
         workspace_root="/r",
-        constraints=DelegateConstraints(),
+        settings=CodeAgentSettings(enabled=True),
         timeout_s=60,
-        model=None,
     )
     assert req.delegation_id == "a" * 32
 

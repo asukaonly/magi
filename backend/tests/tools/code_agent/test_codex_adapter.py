@@ -9,7 +9,8 @@ import pytest
 
 from magi.tools.code_agent.adapters.base import CancelToken
 from magi.tools.code_agent.adapters.codex import CodexAdapter
-from magi.tools.code_agent.contracts import DelegateConstraints, DelegateRequest, RunEvent
+from magi.tools.code_agent.settings import CodeAgentSettings
+from magi.tools.code_agent.contracts import DelegateRequest, RunEvent
 
 
 def _make_fake_codex(
@@ -89,9 +90,8 @@ def _request(tmp_path: Path) -> DelegateRequest:
         prompt="add max_retries to connect()",
         files_hint=["src/net.py"],
         workspace_root=str(tmp_path),
-        constraints=DelegateConstraints(),
+        settings=CodeAgentSettings(enabled=True),
         timeout_s=30,
-        model=None,
     )
 
 
@@ -104,7 +104,6 @@ def test_codex_adapter_targets_isolated_worktree(tmp_path: Path) -> None:
     worktree = tmp_path / "isolated-worktree"
     argv = adapter._build_argv(
         _request(tmp_path),
-        bundle_dir=tmp_path / "_bundle",
         binary_path="/usr/bin/codex",
         last_message_path=tmp_path / "last.txt",
         working_directory=worktree,
@@ -140,7 +139,6 @@ async def test_codex_adapter_summary_from_last_message(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=cwd,
-        bundle_dir=tmp_path / "_bundle",
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=on_event,
@@ -162,7 +160,6 @@ async def test_codex_adapter_records_nonzero_exit(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=_noop_on_event,
@@ -195,7 +192,6 @@ async def test_codex_adapter_surfaces_stderr_in_error(tmp_path: Path) -> None:
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=on_event,
@@ -224,7 +220,6 @@ async def test_codex_adapter_runs_env_node_launcher_with_stripped_path(
     outcome = await adapter.run(
         _request(tmp_path),
         cwd=tmp_path,
-        bundle_dir=tmp_path,
         stdout_path=tmp_path / "stdout.log",
         stderr_path=tmp_path / "stderr.log",
         on_event=_noop_on_event,

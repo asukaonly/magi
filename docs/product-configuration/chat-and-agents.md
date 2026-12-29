@@ -172,13 +172,29 @@ Expected behavior:
 - this screen edits user defaults independently of the selected chat workspace;
   project TOML may override the default adapter, model and task timeout.
   Execution is off until enabled by the user. Only user settings can enable
-  delegation, change executable paths, add arguments, set approval policy or
+  delegation, change executable paths, set tool rules, set approval policy or
   grant automatic application. Invalid project options are rejected before use.
   Passive detection while disabled does not execute a CLI. An explicit rescan
   can run the version probe. Project settings cannot point to a different owner.
   The registry checks user enablement for discovery and again at execution.
   The service checks before registering work and after asynchronous admission,
   and rechecks the current user preference before automatically applying a diff.
+  A changed or invalid settings snapshot stops admission. Auto-apply also
+  requires the approved snapshot to remain current.
+- Model precedence is the per-call choice, the workspace model, the user model
+  and finally the CLI default. An explicit empty model in the merged settings
+  selects the CLI default. Raw extra arguments are rejected. CLI input uses
+  stdin with filtered file hints, without adding a writable artifact directory.
+- Codex accepts `read-only` or `workspace-write` and an explicit
+  `never`, `on-request` or `untrusted` approval policy. The non-interactive
+  process cannot answer human prompts. A request for approval may therefore
+  leave work unperformed. A read-only run returning changes fails and publishes
+  no patch.
+- Claude Code tool rules are arrays with one rule per string. Only the tool
+  names in the allowed list are offered. Preapproved rule patterns and deny
+  rules are passed separately in non-interactive mode. Cost limits are positive.
+  Path and Git instructions in the task bundle are model guidance. Neither
+  that guidance nor a CLI tool list is an operating system sandbox.
 - changes stay in an editable draft until Save; failure retains the draft and
   successful saves display the validated canonical response
 - code tool settings return a revision covering user defaults, project overrides,

@@ -13,8 +13,8 @@ import pytest
 from magi.tools.code_agent.adapters.base import CancelToken
 from magi.tools.code_agent.adapters.claude_code import ClaudeCodeAdapter
 from magi.tools.code_agent.adapters.codex import CodexAdapter
+from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.code_agent.contracts import (
-    DelegateConstraints,
     DelegateRequest,
     RunEvent,
 )
@@ -50,9 +50,8 @@ def _request(tmp_path: Path, *, adapter_name: str, delegation_id: str) -> Delega
         prompt="wait until cancelled",
         files_hint=[],
         workspace_root=str(tmp_path),
-        constraints=DelegateConstraints(),
+        settings=CodeAgentSettings(enabled=True),
         timeout_s=30,
-        model=None,
     )
 
 
@@ -62,8 +61,8 @@ async def _noop_on_event(_event: RunEvent) -> None:
 
 async def _wait_for_pid(pid_path: Path) -> int:
     for _ in range(200):
-        if pid_path.is_file():
-            return int(pid_path.read_text(encoding="utf-8"))
+        if await asyncio.to_thread(pid_path.is_file):
+            return int(await asyncio.to_thread(pid_path.read_text, encoding="utf-8"))
         await asyncio.sleep(0.01)
     raise AssertionError("adapter child process did not start")
 
@@ -119,7 +118,6 @@ async def test_adapter_cooperative_cancel_terminates_child(
                 delegation_id=delegation_id,
             ),
             cwd=tmp_path,
-            bundle_dir=tmp_path,
             stdout_path=tmp_path / "stdout.log",
             stderr_path=tmp_path / "stderr.log",
             on_event=_noop_on_event,
@@ -168,7 +166,6 @@ async def test_adapter_task_cancel_terminates_child(
                 delegation_id=delegation_id,
             ),
             cwd=tmp_path,
-            bundle_dir=tmp_path,
             stdout_path=tmp_path / "stdout.log",
             stderr_path=tmp_path / "stderr.log",
             on_event=_noop_on_event,

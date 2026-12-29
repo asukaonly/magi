@@ -7,7 +7,7 @@ Bundle layout (under ``<delegation_dir>/_bundle/``):
   agent should look at first; sensitive paths (env files, keys, secrets,
   credentials) are removed and reported via ``WrittenBundle.dropped``.
 * ``CONSTRAINTS.md`` - human-readable summary of ``DelegateConstraints``,
-  intended for the external agent's ``--add-dir`` so it can read it.
+  rendered from the same request as the prompt sent over stdin.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import fnmatch
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .contracts import DelegateConstraints
+from .contracts import DelegateConstraints, DelegateRequest
 from magi_plugin_sdk.fs import atomic_write_text
 
 
@@ -47,22 +47,29 @@ class WrittenBundle:
 
 @dataclass
 class ContextBundle:
-    bundle_dir: Path
     prompt: str
     files_hint: list[str]
     constraints: DelegateConstraints
 
-    def write(self) -> WrittenBundle:
-        self.bundle_dir.mkdir(parents=True, exist_ok=True)
+    @classmethod
+    def from_request(cls, req: DelegateRequest) -> ContextBundle:
+        return cls(prompt=req.prompt, files_hint=req.files_hint, constraints=req.constraints)
+
+    def render_prompt(self) -> str:
+        kept, _ = self._partition_paths()
+        return f"{self._render_constraints_md()}\n{self._render_task_md(kept)}"
+
+    def write(self, bundle_dir: Path) -> WrittenBundle:
+        bundle_dir.mkdir(parents=True, exist_ok=True)
         kept, dropped = self._partition_paths()
-        task_md = self.bundle_dir / "TASK.md"
-        relevant = self.bundle_dir / "RELEVANT_FILES.txt"
-        constraints = self.bundle_dir / "CONSTRAINTS.md"
+        task_md = bundle_dir / "TASK.md"
+        relevant = bundle_dir / "RELEVANT_FILES.txt"
+        constraints = bundle_dir / "CONSTRAINTS.md"
         atomic_write_text(task_md, self._render_task_md(kept))
         atomic_write_text(relevant, "\n".join(kept) + ("\n" if kept else ""))
         atomic_write_text(constraints, self._render_constraints_md())
         return WrittenBundle(
-            bundle_dir=self.bundle_dir,
+            bundle_dir=bundle_dir,
             task_md=task_md,
             relevant_files_txt=relevant,
             constraints_md=constraints,
@@ -97,10 +104,6 @@ class ContextBundle:
             lines.append("- Do not run git commit.")
         if self.constraints.forbid_git_push:
             lines.append("- Do not run git push.")
-        if self.constraints.forbid_network:
-            lines.append(
-                "- Avoid network access; this delegation runs in a network-restricted context."
-            )
         if self.constraints.forbid_paths:
             lines.append("- Do not read or modify these paths:")
             for p in self.constraints.forbid_paths:
