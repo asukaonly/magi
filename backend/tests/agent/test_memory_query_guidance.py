@@ -173,7 +173,7 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
     run = handler._build_agent_run_request(
         request, execution_workspace=None, turn_id="turn-1", control=null_run_control(),
     )
-    assert not run.allow_memory_lookup and run.required_memory_query is None
+    assert not run.allow_memory_lookup and run.initial_read is None
     assert run.context_sources[0]["query_capability"] == "unavailable"
 
 
@@ -219,7 +219,7 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
         capabilities=CapabilitySelection(tools=tools, reasoning="test"),
     ))
     assert admission.reported_incident is incident
-    assert admission.verify_personal_fact is not incident and admission.required_memory_query is None
+    assert admission.requires_memory_evidence is not incident
     assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
     assert request.selected_tools == tools
     assert "without a completed query" in request.system_prompt

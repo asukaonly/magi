@@ -7,6 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.agent.execution.initial_read import InitialRead
+from magi.chat.task_agent.record_answer import render_record_answer
+
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import (
     CapabilitySelection, ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
@@ -140,19 +143,20 @@ async def test_inherited_or_unresolved_destinations_disable_only_host_fact_check
     dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
     context = _owner_turn()
     decision = await _coordinator(dispatcher).admit_context(context)
-    assert not decision.verify_personal_fact and decision.allow_memory_lookup
-    assert decision.required_memory_query is None and context.owner_recall_delivery_plan is None
+    assert not decision.requires_memory_evidence and decision.allow_memory_lookup
+    assert context.owner_recall_delivery_plan is None
     prefs.assert_awaited_once_with("owner")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("force_native", [False, True])
-async def test_host_fact_check_pins_native_plan_until_response_persistence(force_native: bool) -> None:
+@pytest.mark.parametrize("text", ["Where did I park yesterday?", "Please check my records for my train seat."])
+async def test_host_fact_check_pins_native_plan_until_response_persistence(force_native: bool, text: str) -> None:
     external = {"delivery_targets": [_EXTERNAL.to_dict()]}
     prefs = AsyncMock(return_value=external if force_native else {})
     dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
-    context = _owner_turn(targets=() if force_native else None)
-    assert (await _coordinator(dispatcher).admit_context(context)).verify_personal_fact
+    context = _owner_turn(text, targets=() if force_native else None)
+    assert (await _coordinator(dispatcher).admit_context(context)).requires_memory_evidence
     prefs.return_value = external
     service = ChatPostProcessService(
         agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
@@ -167,13 +171,13 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", [
-    "How do I make tea?", "Please check my records for my train seat.", "不要查我的记录，我上次去了哪？",
+    "How do I make tea?", "不要查我的记录，我上次去了哪？",
 ])
 async def test_other_turns_do_not_resolve_destinations_early(text: str) -> None:
     prefs = AsyncMock()
     dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
     context = _owner_turn(text)
-    assert not (await _coordinator(dispatcher).admit_context(context)).verify_personal_fact
+    assert not (await _coordinator(dispatcher).admit_context(context)).requires_memory_evidence
     prefs.assert_not_awaited()
 
 
@@ -263,9 +267,9 @@ async def test_ineligible_messages_cannot_request_chat_associations(condition):
     if condition == "decline":
         decision.allow_memory_lookup = False
     elif condition == "verify":
-        decision.verify_personal_fact = True
+        decision.initial_read = InitialRead(context.latest_user_message)
     elif condition == "required":
-        decision.required_memory_query = context.latest_user_message
+        decision.initial_read = InitialRead(context.latest_user_message, render_record_answer)
     elif condition == "feedback":
         context.recall_feedback = SimpleNamespace()
     elif condition == "reply":
@@ -296,7 +300,7 @@ async def test_scope_precedes_retrieval_and_binds_private_reply_to_single_plan()
     use = await owner.memory_use(context)
     with bind_use(use):
         assert use.permits_private("owner") and use.explicit_lookup
-        assert (await owner.admit_context(context)).verify_personal_fact
+        assert (await owner.admit_context(context)).requires_memory_evidence
         assert await owner.pin_owner_delivery(context)
         assert context.owner_recall_delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
     prefs.assert_awaited_once()
@@ -312,7 +316,7 @@ async def test_own_reply_check_does_not_open_external_records():
     use = await owner.memory_use(context)
     with bind_use(use):
         assert not use.explicit_lookup
-        assert (await owner.admit_context(context)).verify_personal_fact
+        assert (await owner.admit_context(context)).requires_memory_evidence
         async with model_lookup("owner") as check:
             assert check.purpose == "chat" and not check.allows_external
 
@@ -326,8 +330,7 @@ async def test_additional_unverified_destination_blocks_even_an_explicit_query()
     with bind_use(await owner.memory_use(context)) as use:
         assert not use.permits_private("owner")
         decision = await owner.admit_context(context)
-        assert not decision.verify_personal_fact and not decision.allow_memory_lookup
-        assert decision.required_memory_query is None
+        assert not decision.requires_memory_evidence and not decision.allow_memory_lookup
         assert context.owner_recall_delivery_plan is None
 
 

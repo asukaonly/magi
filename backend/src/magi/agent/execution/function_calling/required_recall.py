@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
-from dataclasses import replace
-from datetime import datetime
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import uuid4
 
@@ -17,8 +15,7 @@ from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.memory.answer_support import FactLimit
-from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, requests_prior_reply
-from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
+from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
@@ -28,16 +25,11 @@ from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .step_tool_batch import FunctionCallingToolBatchExecutor
 from .types import ToolCall, ToolCallResult
 
-# The entire authorized lookup shares one deadline. Only the retained read
-# owner can repeat an early timeout without repeating a source request.
+# Bound the governed read including asynchronous permission checks.
 _LOOKUP_BUDGET_SECONDS = 8.0
 _TRANSIENT = {"TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE"}
 _DENIED = {"ACCESS_DENIED", "AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
 _UNAVAILABLE = {"CAPABILITY_UNAVAILABLE", "TOOL_NOT_FOUND", "UNKNOWN_TOOL", "TOOL_DISABLED"}
-_PROTOCOL_TEXT = re.compile(
-    r"""</?tool(?:_call|_result)?[\s>]|\bmemory_query\b|["'](?:tool_calls?|function|arguments)["']\s*:""",
-    re.I,
-)
 
 
 def _message(key: str, *, excerpt: str = "", count: int = 0) -> str:
@@ -150,117 +142,6 @@ async def failed_lookup_step(
     return blocked
 
 
-def _quote(finding: dict[str, Any]) -> str:
-    """Quote a whole short statement as inert text, never an executable command."""
-    raw = finding.get("statement")
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > 480 or _PROTOCOL_TEXT.search(raw):
-        return ""
-    # Keep markdown, HTML, links and attachment syntax inert in the chat body.
-    line = " ".join(raw.split())
-    if "://" in line or "<" in line or ">" in line or "`" in line:
-        return ""
-    date = ""
-    timestamp = finding.get("occurred_at")
-    if isinstance(timestamp, (int, float)) and 0 < timestamp < 253402214400:
-        date = datetime.fromtimestamp(timestamp).date().isoformat() + " "
-    return f"{date}`{line}`"
-
-
-def _present_fact(
-    host: Any, result: ToolCallResult, state: FunctionCallingStepState, guidance: FactDelivery,
-) -> str:
-    """Use only the bound originals for an explicit lookup with no generation turn."""
-    limits = {*guidance.missing, *(fact["limitation"] for fact in guidance.facts)}
-    if guidance.strategy == "abstain":
-        return _message("unconfirmed")
-    if guidance.strategy == "clarify" or "conflicting_records" in limits:
-        return _message("ambiguous" if "conflicting_records" in limits else "clarify_identity")
-
-    recall = _recall(result)
-    records = {
-        item.get("memory_ref"): item for item in recall["findings"]
-        if isinstance(item, dict) and isinstance(item.get("memory_ref"), str)
-    }
-    refs = list(dict.fromkeys(
-        fact["memory_ref"] for fact in guidance.facts
-        if fact["support"] == "direct" and not fact["limitation"]
-    ))
-    if not refs and guidance.strategy == "qualify":
-        refs = list(dict.fromkeys(fact["memory_ref"] for fact in guidance.facts))
-    if not refs:
-        return _message("unconfirmed")
-
-    # The quoted record must also be the one the user can reopen or correct.
-    bound = [records[ref] for ref in refs]
-    cited = replace(result, data={"recall": {
-        "findings": bound,
-        "asset_refs": [item for item in recall.get("asset_refs") or [] if item.get("event_id") in refs],
-    }})
-    state.message_payload = host._extract_assistant_message_payload_from_tool_results([cited])
-    excerpt = _quote(bound[0])
-    answer = _message("found", excerpt=excerpt) if excerpt else _message("inspect")
-    if guidance.strategy == "qualify":
-        constraint = next((key for key in (
-            "identity_uncertain", "outcome_unconfirmed", "historical_only",
-        ) if key in limits), "detail_missing")
-        answer += " " + _message(constraint)
-    return answer
-
-
-def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState, *, query: str) -> str:
-    recall = _recall(result)
-    coverage = recall.get("coverage")
-    coverage = coverage if isinstance(coverage, dict) else {}
-    limit = recall.get("fact_limit")
-    archive = coverage.get("archive_coverage")
-    incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale", "skipped"}
-    if recall.get("status") in {"conflicted", "ambiguous"}:
-        return _message("ambiguous")
-    findings = recall.get("findings")
-    if not isinstance(findings, list):
-        return _message("failed")
-    guidance = delivered_fact_guidance(recall, findings)
-    enough = (
-        recall.get("status") == "found"
-        and recall.get("answerability") == "sufficient"
-        and recall.get("insufficient_evidence") is False
-        and not limit
-    )
-    if requests_prior_reply(query):
-        # A matching user message alone never answers "what did you say?".
-        reply = verified_reply_original(findings) if enough and guidance is None else None
-        if reply is None:
-            return _message("incomplete" if incomplete else "unconfirmed")
-        bound = replace(result, data={"recall": {"findings": [reply]}})
-        state.message_payload = host._extract_assistant_message_payload_from_tool_results([bound])
-        excerpt = _quote(reply)
-        answer = _message("prior_reply", excerpt=excerpt) if excerpt else _message("inspect")
-        return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
-    if guidance is not None:
-        answer = _present_fact(host, result, state, guidance)
-        return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
-    if limit in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
-        return _message("incomplete" if incomplete else "missing")
-    total = coverage.get("total_count")
-    if (
-        enough and not incomplete and coverage.get("can_claim_total") is True
-        and isinstance(total, int) and not isinstance(total, bool) and total >= 0
-    ):
-        state.message_payload = host._extract_assistant_message_payload_from_tool_results([result])
-        return _message("count", count=total)
-    if not findings:
-        return _message("incomplete" if incomplete else "missing")
-    # Reuse the existing clickable, reauthorizable citation projection. Do not
-    # promote partial candidates or unresolved subject matches into answer text.
-    state.message_payload = host._extract_assistant_message_payload_from_tool_results([result])
-    if not enough:
-        return _message("incomplete" if incomplete else "partial")
-    first = findings[0]
-    excerpt = _quote(first) if isinstance(first, dict) else ""
-    answer = _message("found", excerpt=excerpt) if excerpt else _message("inspect")
-    return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
-
-
 async def _attempt(
     host: Any,
     state: FunctionCallingStepState,
@@ -302,92 +183,108 @@ async def _attempt(
         return ToolCallResult(call.id, call.name, False, error_code="EXECUTION_ERROR")
 
 
-def personal_fact_call(
-    host: Any, state: FunctionCallingStepState, question: str,
-) -> dict[str, Any] | None:
-    """Pair one host-initiated read with a normal model-facing tool result."""
-    if (
-        not state.verify_personal_fact or state.iteration != 1 or state.tool_evidence
-        or "memory_query" not in state.selected_tool_names or "memory_query" in state.suppressed_tool_names
-        or (state.model_capabilities is not None and not state.model_capabilities.supports_tool_calls)
-        or resolve_tool_capability_metadata(host.tool_registry, "memory_query").effect_class != ToolEffectClass.READ_ONLY
-    ):
-        return None
-    call = ToolCall(uuid4().hex, "memory_query", {"query": question, "retrieval_policy": "memory_only"})
+def read_call_message(call: ToolCall) -> dict[str, Any]:
+    """Represent an admitted read in the native paired tool protocol."""
     return {
-        "tool_calls": [call],
-        "assistant_message": {
-            "role": "assistant", "content": "",
-            "tool_calls": [{
-                "id": call.id, "type": "function",
-                "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)},
-            }],
-        },
+        "role": "assistant", "content": "",
+        "tool_calls": [{
+            "id": call.id, "type": "function",
+            "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)},
+        }],
     }
 
 
-async def execute_required_recall(
-    host: Any, state: FunctionCallingStepState, request: AgentRunRequest, control: RunControl,
-) -> FunctionCallingStepOutcome:
-    """Use the actual invocation/permission stack without synthesizing an LLM turn."""
-    def complete(text: str) -> FunctionCallingStepOutcome:
-        return FunctionCallingStepOutcome(status="completed", iteration=state.iteration, content=text)
+@dataclass(frozen=True, slots=True)
+class ReadObservation:
+    """Hold the result off the working surface until the owner rechecks control."""
 
-    state.iteration += 1
-    query = request.required_memory_query
-    if not query:
-        return complete(_message("clarify"))
+    call: ToolCall
+    result: ToolCallResult
+    evidence: ToolExecutionEvidence
+
+    def release(
+        self, host: Any, state: FunctionCallingStepState, request: AgentRunRequest,
+    ) -> FunctionCallingStepOutcome:
+        read = request.initial_read
+        if read is None or not state.allow_memory_lookup:
+            return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
+        problem = _lookup_problem(self.result)
+        if problem or not _recall(self.result):
+            return _blocked_lookup(state.iteration, problem or "failed")
+        if read.respond and state.instruction_version == request.run_revision:
+            answer = read.respond(read.query, _recall(self.result))
+            if answer.citations is not None:
+                cited = replace(self.result, data={"recall": answer.citations})
+                state.message_payload = host._extract_assistant_message_payload_from_tool_results([cited])
+            return FunctionCallingStepOutcome(status="completed", iteration=state.iteration, content=answer.text)
+        observation = host.postprocessor.project_tool_result(
+            tool_name=self.call.name, result=self.result, evidence_ref=self.evidence.evidence_id,
+        )
+        # Both messages refer to the same call. They enter the working surface together.
+        state.messages.extend([read_call_message(self.call), observation.message])
+        state.message_payload = host._extract_assistant_message_payload_from_tool_results([self.result])
+        return FunctionCallingStepOutcome(status="continue", iteration=state.iteration)
+
+
+async def execute_initial_read(
+    host: Any, state: FunctionCallingStepState, request: AgentRunRequest, control: RunControl,
+) -> ReadObservation | FunctionCallingStepOutcome | None:
+    """Run one admitted read through normal permissions, dispatch checks and effect accounting."""
+    read = request.initial_read
+    if (read is None or request.checkpoint is not None or state.iteration or not state.allow_memory_lookup
+            or request.execution_preset != "chat" or request.parent_run_id is not None
+            or not request.user_id or request.user_id != request.turn.user_id
+            or not request.session_id or request.session_id != request.turn.session_id):
+        return None
+    direct = read.respond is not None and state.instruction_version == request.run_revision
+    if not read.query:
+        if direct and read.respond:
+            state.iteration += 1
+            return FunctionCallingStepOutcome(
+                status="completed", iteration=state.iteration, content=read.respond("", {}).text,
+            )
+        return None
+    offered = "memory_query" in state.selected_tool_names
     unsupported = any(
         rejection.get("tool_name") == "memory_query"
         and rejection.get("reason_code") == "model_tool_calls_unsupported"
         for rejection in request.capability_resolution.get("rejected_tools", [])
     )
-    if not (
-        request.execution_preset == "chat" and request.parent_run_id is None and request.checkpoint is None
-        and request.allow_memory_lookup and "memory_query" not in state.suppressed_tool_names
-        and (request.user_id and request.user_id == request.turn.user_id)
-        and request.session_id == request.turn.session_id
-        and ("memory_query" in state.selected_tool_names or unsupported)
-    ):
+    if not direct and (not offered or state.model_capabilities and not state.model_capabilities.supports_tool_calls):
+        return None
+    state.iteration += 1
+    if "memory_query" in state.suppressed_tool_names or not (offered or direct and unsupported):
         return _blocked_lookup(state.iteration, "unavailable")
     metadata = resolve_tool_capability_metadata(host.tool_registry, "memory_query")
     if metadata.effect_class != ToolEffectClass.READ_ONLY:
         return _blocked_lookup(state.iteration, "unavailable")
-
-    deadline = time.monotonic() + _LOOKUP_BUDGET_SECONDS
-    if await control.abort_token.is_cancelled():
-        return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
-    call = ToolCall(uuid4().hex, "memory_query", {"query": query, "retrieval_policy": "memory_only"})
+    call = ToolCall(uuid4().hex, "memory_query", {"query": read.query, "retrieval_policy": "memory_only"})
+    origin = "explicit_lookup" if direct else "personal_fact_check"
     if state.journal:
         await state.journal.append(
             AgentRunEventType.TOOL_CALL_REQUESTED,
             step_index=state.iteration,
-            payload={"origin": "explicit_lookup", "tool_calls": [
+            payload={"origin": origin, "tool_calls": [
                 {"id": call.id, "name": call.name, "arguments": {"retrieval_policy": "memory_only"}},
             ]},
         )
+    if await control.abort_token.is_cancelled():
+        return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
     started = time.monotonic()
-    if started >= deadline:
-        return _blocked_lookup(state.iteration, "timeout")
-    result = await _attempt(host, state, request, control, call, deadline - started)
-    finished = time.monotonic()
+    result = await _attempt(host, state, request, control, call, _LOOKUP_BUDGET_SECONDS)
+    elapsed = time.monotonic() - started
     if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
         return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
-    if finished >= deadline:
+    if elapsed >= _LOOKUP_BUDGET_SECONDS:
         result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
     evidence = ToolExecutionEvidence(
         tool_name=call.name, tool_call_id=call.id, success=result.success,
         effect_class=metadata.effect_class.value, replay_policy=metadata.replay_policy.value,
-        error_code=result.error_code, result={"status": _recall(result).get("status")},
+        error_code=result.error_code, result=result.data,
     )
-    state.tool_evidence.append(evidence)
     if state.journal:
         await state.journal.append(
             AgentRunEventType.TOOL_RESULT, step_index=state.iteration,
-            payload={**evidence.to_ref().to_dict(), "origin": "explicit_lookup",
-                     "elapsed_ms": round((finished - started) * 1000)},
+            payload={**evidence.to_ref().to_dict(), "origin": origin, "elapsed_ms": round(elapsed * 1000)},
         )
-    problem = _lookup_problem(result)
-    if problem or not _recall(result):
-        return _blocked_lookup(state.iteration, problem or "failed")
-    return complete(_present(host, result, state, query=query))
+    return ReadObservation(call, result, evidence)

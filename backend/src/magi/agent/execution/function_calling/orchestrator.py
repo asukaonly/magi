@@ -555,6 +555,7 @@ class FunctionCallingOrchestrator:
                     "reason": message.reason,
                     "metadata": dict(message.metadata),
                     "model_message": model_message,
+                    "withdraws_record_access": message.withdraws_record_access,
                 }
             )
             logger.info(

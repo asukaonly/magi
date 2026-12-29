@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from magi.core.memory_lookup_policy import declines_record_lookup
+from magi.events.record_access import declines_record_lookup
 from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from .action_binding import Action

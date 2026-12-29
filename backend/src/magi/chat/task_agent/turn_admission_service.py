@@ -9,11 +9,12 @@ from magi.agent.task_agents.handlers.contracts import (
     TurnAdmissionDecision,
     TurnUXPlan,
 )
+from magi.agent.execution.initial_read import InitialRead
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.core.incident_policy import reports_incident
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import asks_own_reply, asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
+from .record_lookup import asks_own_reply, asks_personal_fact, record_command, refuses_read, requires_prior_statement
 
 
 class ChatTurnAdmissionService:
@@ -27,8 +28,7 @@ class ChatTurnAdmissionService:
                 ExecutionMode.FACT_ONLY,
                 "Non-user fact does not start a model-facing run.",
             )
-        required_memory_query = None
-        verify_personal_fact = False
+        initial_read = None
         payload = context.latest_payload
         incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
@@ -60,20 +60,21 @@ class ChatTurnAdmissionService:
                 if payload.record_selection is not None:
                     # A scope is a request to consult those records, not to
                     # replace a composite task with a lookup-only response.
-                    verify_personal_fact = payload.source == "api" and bool(payload.turn_id)
+                    if payload.source == "api" and payload.turn_id:
+                        initial_read = InitialRead(payload.content)
                 else:
-                    required_memory_query = explicit_record_query(payload)
-                    verify_personal_fact = required_memory_query is None and (
+                    initial_read = record_command(payload)
+                    if initial_read is None and (
                         asks_personal_fact(payload) or asks_own_reply(payload) or requires_prior_statement(payload)
-                    )
+                    ):
+                        initial_read = InitialRead(payload.content)
         return _decision(
             "unified_agent_run",
             None,
             "Ordinary user turns enter the unified agent loop without classification.",
             reasoning_preference=_reasoning_preference(context),
-            required_memory_query=required_memory_query,
+            initial_read=initial_read,
             allow_memory_lookup=allow_memory_lookup,
-            verify_personal_fact=verify_personal_fact,
             reported_incident=incident,
             ux_plan=TurnUXPlan(trace_display_mode=TraceDisplayMode.COLLAPSIBLE),
         )
@@ -85,17 +86,15 @@ def _decision(
     reasoning: str,
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO,
     ux_plan: TurnUXPlan | None = None,
-    required_memory_query: str | None = None,
+    initial_read: InitialRead | None = None,
     allow_memory_lookup: bool = True,
-    verify_personal_fact: bool = False,
     reported_incident: bool = False,
 ) -> TurnAdmissionDecision:
     return TurnAdmissionDecision(
         run_kind=run_kind,
         execution_mode=mode,
-        required_memory_query=required_memory_query,
+        initial_read=initial_read,
         allow_memory_lookup=allow_memory_lookup,
-        verify_personal_fact=verify_personal_fact,
         reported_incident=reported_incident,
         reasoning=reasoning,
         reasoning_preference=reasoning_preference,

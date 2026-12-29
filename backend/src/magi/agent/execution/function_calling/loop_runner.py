@@ -9,7 +9,6 @@ from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
-from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
     emit_stream_event,
@@ -39,7 +38,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
-from .required_recall import execute_required_recall, failed_lookup_step
+from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step
 from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
@@ -116,19 +115,24 @@ class FunctionCallingLoopRunner:
         self._repair_model_message_protocol(state, phase="run_start")
         await self._sync_model_context(state)
         await self._journal.start(state, run_input)
-        if run_input.required_memory_query is not None:
+        if run_input.initial_read is not None:
             boundary = await self._poll_control_boundary(state, control, run_input)
             if boundary is not None:
                 return boundary
-            step = await execute_required_recall(self._host, state, run_input, control)
-            await pre_poll_run_control(control)
-            resolved = await self._handle_step_outcome(state=state, step_outcome=step, run_input=run_input)
-            if resolved is None:
-                resolved = ExecutionOutcome(
-                    status="blocked", content="", iterations=state.iteration,
-                    failure_reason="lookup_completion_blocked",
-                )
-            return resolved
+            read = await execute_initial_read(self._host, state, run_input, control)
+            if read is not None:
+                boundary = await self._poll_control_boundary(state, control, run_input)
+                if boundary is not None:
+                    return boundary
+                if isinstance(read, ReadObservation):
+                    step = read.release(self._host, state, run_input)
+                    if step.status != "cancelled":
+                        state.tool_evidence.append(read.evidence)
+                else:
+                    step = read
+                resolved = await self._handle_step_outcome(state=state, step_outcome=step, run_input=run_input)
+                if resolved is not None:
+                    return resolved
         for _ in range(state.iteration, state.step_limit):
             boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
@@ -310,13 +314,6 @@ class FunctionCallingLoopRunner:
             state.all_tools_failed = checkpoint.all_tools_failed
             state.failed_tool_call_fingerprints = set(checkpoint.failed_tool_call_fingerprints)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
-        state.verify_personal_fact = (
-            run_input.verify_personal_fact and run_input.allow_memory_lookup
-            and run_input.execution_preset == "chat" and run_input.parent_run_id is None
-            and checkpoint is None and not run_input.turn.attachments and not run_input.reply_context
-            and bool(run_input.user_id) and run_input.user_id == run_input.turn.user_id
-            and bool(run_input.session_id) and run_input.session_id == run_input.turn.session_id
-        )
         if not run_input.allow_memory_lookup:
             state.suppressed_tool_names.add("memory_query")
         state.run_plan_reader = run_input.run_plan_reader
@@ -376,17 +373,9 @@ class FunctionCallingLoopRunner:
                 payload={"input_count": len(injected_inputs), "instruction_version": state.instruction_version},
             )
         if injected_inputs and run_input.execution_preset == "chat":
-            # The original question is no longer the complete owner request.
-            # Do not start a host read with stale scope, or expose a pending
-            # result to another model invocation after a withdrawal.
-            state.verify_personal_fact = False
-            declined = any(
-                declines_record_lookup(str((item.get("model_message") or {}).get("content") or ""))
-                for item in injected_inputs
-            )
-            if run_input.required_memory_query is not None or (
-                declined and any(item.tool_name == "memory_query" for item in state.tool_evidence)
-            ):
+            declined = any(item["withdraws_record_access"] for item in injected_inputs)
+            if declined and ((run_input.initial_read and run_input.initial_read.respond)
+                             or any(item.tool_name == "memory_query" for item in state.tool_evidence)):
                 state.message_payload.clear()
                 return ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
             if declined:

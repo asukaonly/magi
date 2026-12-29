@@ -90,6 +90,13 @@ class RunInputMessage:
     reason: ControlReason = "follow_up"
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def withdraws_record_access(self) -> bool:
+        """Apply user-event restrictions to directly injected follow-ups as well."""
+        from magi.events.record_access import declines_record_lookup, restricts_to_chat
+
+        return declines_record_lookup(self.content) or restricts_to_chat(self.content)
+
 
 class RunInputInbox:
     """FIFO queue of :class:`RunInputMessage` entries awaiting injection.

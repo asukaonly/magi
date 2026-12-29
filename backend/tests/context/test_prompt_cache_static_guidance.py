@@ -6,6 +6,9 @@ import hashlib
 
 import pytest
 
+from magi.agent.execution.initial_read import InitialRead
+from magi.chat.task_agent.record_answer import render_record_answer
+
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
@@ -147,7 +150,7 @@ async def test_required_evidence_selects_a_written_reply_even_with_a_sticker_cat
     question = "What was my booking code?"
     admission = TurnAdmissionDecision(
         run_kind="unified_agent_run", execution_mode=None, tools=tools,
-        required_memory_query=question if explicit else None, verify_personal_fact=not explicit,
+        initial_read=InitialRead(question, render_record_answer if explicit else None),
     )
     catalog = [{"sticker_id": "st_123456789abcdef012345678", "name": "Thanks"}]
     request = await agent.build_execution_request(

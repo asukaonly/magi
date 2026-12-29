@@ -42,12 +42,11 @@ class FunctionCallingToolBatchExecutor:
         iteration: int,
         iteration_started_at_ms: int | None,
         cancel_token: CancelToken,
-        host_fact_check: bool = False,
     ) -> FunctionCallingStepOutcome:
         tool_calls = response["tool_calls"]
         await self._journal.record_request(
             state=state, tool_calls=tool_calls, response=response,
-            ctx=ctx, iteration=iteration, host_fact_check=host_fact_check,
+            ctx=ctx, iteration=iteration,
         )
         records, terminal_outcome = await self._execute_tool_batch(
             state=state,

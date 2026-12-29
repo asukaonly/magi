@@ -651,13 +651,17 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   only after durable withdrawal completes. Chat history has its own deletion
   operation.
 - a standalone owner request to look up retained personal records carries
-  `required_memory_query` on the unified admission. This is a narrow command
-  grammar for English and Chinese. The run executes the registered read-only
+  an `InitialRead` with an answer function owned by chat. Only the complete
+  standalone grammar can supply an answer. Compound tasks carry the search
+  operand for retrieval and keep the complete user request for generation and
+  completion checks. A later supplement invalidates the standalone answer.
+  The run executes the registered read-only
   `memory_query` with `memory_only`, the current principal and normal tool
   permissions. A model without function calling can still use this operation
   when the registered capability was rejected solely for that model limitation.
-  The tool has one eight-second budget including at most one early transient
-  retry. Cancellation and withdrawal discard pending replies. The run journals
+  The single admitted read has one eight-second deadline. Pending observations
+  stay off the working surface until control is checked again. Cancellation and
+  withdrawal discard pending replies. The run journals
   attempt timing and outcome without adding the tool arguments or record bodies
   to those events. The host uses structured answerability, coverage and existing
   citation references to finalize the reply without a main-model generation
@@ -677,8 +681,7 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   revoke an explicitly selected read. An explicit prohibition on lookup,
   record access or tool use still takes precedence.
 - a short, standalone question with a personal historical anchor and a requested
-  detail can set `verify_personal_fact`. This flag only requires a first
-  evidence read. A question about plans the user already made can have a
+  detail can request an `InitialRead` without a standalone answer. A question about plans the user already made can have a
   historical anchor even when the planned activity is in the future. This
   includes direct first-person questions about an existing day's schedule
   without a past-tense verb. The host leaves date resolution to retrieval.
@@ -688,7 +691,7 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   delivery, quoted commands, previous-answer feedback and opt-outs. The owner,
   session and current text must agree. A crisis or emotional register takes
   precedence. The host skips unrelated implicit recall. On a fresh root chat
-  with the registered read-only capability exposed, an initial tool batch
+  with the registered read-only capability exposed, the same read boundary
   sends the original question and `memory_only` through ordinary permission
   checks. The journal identifies the request as `personal_fact_check` and
   omits the question from the request event. The paired call and result stay

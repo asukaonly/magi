@@ -62,7 +62,6 @@ class FunctionCallingStepState:
     run_plan_reader: RunPlanReader | None = None
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
-    verify_personal_fact: bool = False
     review_feedback: bool = False
 
     @property

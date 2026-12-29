@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 import json
-from types import SimpleNamespace
 
 import anthropic
 import httpx
@@ -13,7 +12,8 @@ from magi_plugin_sdk.storage_models.chat_model_context import (
 )
 from magi.agent.execution.context_compactor import ContextCompactor
 from magi.agent.execution.compaction_prompt import render_summary_transcript
-from magi.agent.execution.function_calling.required_recall import personal_fact_call
+from magi.agent.execution.function_calling.required_recall import read_call_message
+from magi.agent.execution.function_calling.types import ToolCall
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.llm.anthropic import AnthropicAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
@@ -97,14 +97,10 @@ async def test_native_blocks_survive_storage_compaction_and_parallel_results(str
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle), trust_env=False),
     )
     bridge = LLMProviderBridge(adapter)
-    state = SimpleNamespace(
-        verify_personal_fact=True, iteration=1, tool_evidence=[], selected_tool_names=["memory_query"],
-        suppressed_tool_names=set(), model_capabilities=None,
-    )
-    host = personal_fact_call(SimpleNamespace(tool_registry=registry), state, "demo")
+    call = ToolCall("read-id", "memory_query", {"query": "demo", "retrieval_policy": "memory_only"})
     previous = [
-        {"role": "user", "content": "demo"}, host["assistant_message"],
-        {"role": "tool", "tool_call_id": host["tool_calls"][0].id, "content": "evidence"},
+        {"role": "user", "content": "demo"}, read_call_message(call),
+        {"role": "tool", "tool_call_id": call.id, "content": "evidence"},
     ]
     async with adapter._client:
         if stream:

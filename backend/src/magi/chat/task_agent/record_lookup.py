@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import re
 
+from magi.agent.execution.initial_read import InitialRead
 from magi.agent.task_agents.common import UserMessagePayload
-from magi.core.memory_lookup_policy import declines_record_lookup, restricts_to_chat
+from magi.events.record_access import declines_record_lookup, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
-# Match the command at the start only. The rest of the user's question, including
-# all dates, subject names and qualifiers, goes to retrieval without rewriting.
+from .record_answer import render_record_answer
+
 _ACTION_ZH = (
     r"^(?:请(?:你)?|麻烦你?|能否|能不能|可以)?(?:帮我|给我|替我)?"
     r"(?:查找|查查|查|搜搜|搜索|搜|翻翻|翻|找找|找|检索|回忆)(?:一下|下|一查)?\s*"
@@ -31,19 +32,11 @@ _PRIOR = re.compile(
     r"(?:last|previously|once|said|wrote|saved|recorded)\b)",
     re.I,
 )
-# Quotes as instructions, edits, mixed tasks and requests requiring a live
-# check or a narrower account must stay outside this retained-only operation.
-_OTHER_TASK = re.compile(
-    r"[\r\n`]|记忆力|功能怎么|用法|怎么使用|怎么用|是什么意思|不要查|别查|不用查|不许查|别搜|不要搜|别翻|无需查|"
-    r"这句|这段话|改写|翻译|起草|写一|帮我写|然后|顺便|并(?:且|帮我|生成|写|发送|删除)|"
-    r"删除|撤回|清除|清空|不要翻|不想查|别去查|先别|只看|只用|不要用|不要看|"
-    r"联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|只从|仅从|只在|仅在|范围内|"
-    r"\b(?:don't|do not|never|translate|rewrite|draft (?:a|an|the|me)|compose|then|online|web|live|"
-    r"account|usage|ram|leak|delete|forget|clear|only (?:in|from|my|search|check|use|look)|restricted to|"
-    r"and (?:write|send|create|summarize|generate))\b",
-    re.I,
+# Keep prose about commands separate from commands, and do not infer account scope.
+_COMPOUND = re.compile(
+    r"[\r\n\x60]|起草|写一|帮我写|然后|顺便|并(?:且|帮我|生成|写|发送)|"
+    r"\b(?:draft (?:a|an|the|me)|compose|then|and (?:write|send|create|summarize|generate))\b", re.I,
 )
-_COMMAND_EDIT = re.compile(r"改成|\bdraft\b", re.I)
 _TRIM = " \t,:：，。.!！?？"
 
 
@@ -82,18 +75,48 @@ def _standalone_owner(payload: UserMessagePayload) -> bool:
     )
 
 
-def explicit_record_query(payload: UserMessagePayload) -> str | None:
-    """Return the retained query, an empty clarification, or no host obligation."""
-    if not _standalone_owner(payload):
+# A search command can supply an evidence dependency without being the whole task.
+# A terminal response is reserved for a complete standalone question or literal.
+_BOUNDARY = re.compile(r"(?<=[?？])\s*(?=\S)|[，,；;。\n!！]|\.\s+|\s+(?:and|then)\s+|然后|顺便", re.I)
+_INTERROGATIVE = re.compile(
+    r"(?:[^，,。?!？\n]*(?:哪|谁|几|多少|多久|什么|何时|啥|怎么回|有没有|是不是)[^，,。?!？\n]*|"
+    r"(?:who|what|when|where|which|how many|how much)\b[^,?!.\n]+)[?？]?", re.I,
+)
+_LITERAL = re.compile(r'“[^”]+”|「[^」]+」|"[^"]+"')
+_OUT_OF_SCOPE = re.compile(
+    r"不想查|先别|别去查|记忆力|功能怎么|用法|怎么使用|怎么用|是什么意思|这句|这段话|翻译|改写|删除|撤回|清除|清空|"
+    r"只看|只用|不要用|不要看|联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|只从|仅从|只在|仅在|范围内|"
+    r"\b(?:translate|rewrite|online|web|live|account|usage|ram|leak|delete|forget|clear|"
+    r"only (?:in|from|my|search|check|use|look)|restricted to)\b", re.I,
+)
+
+
+def record_command(payload: UserMessagePayload) -> InitialRead | None:
+    """Resolve the user's explicit search operand independently of follow-on work."""
+    if not _standalone_owner(payload) or payload.run_disposition != "message" or refuses_read(payload):
         return None
     text = payload.content.strip()
     match = _COMMAND.match(text) or _PRIOR.match(text)
-    if match is None or _COMMAND_EDIT.search(text) or _OTHER_TASK.search(text):
+    if not match or _OUT_OF_SCOPE.search(text) or _PRIVATE_CREDENTIAL.search(text):
         return None
     if match.groupdict().get("past") and "我" not in match.group():
         return None
-    query = text[match.end():].lstrip(_TRIM)
-    return query if query.strip(_TRIM) else ""
+    operand = text[match.end():].lstrip(_TRIM)
+    if not operand:
+        return InitialRead("", render_record_answer)
+    if _LITERAL.fullmatch(operand):
+        return InitialRead(operand, render_record_answer)
+    clauses = [part.strip() for part in _BOUNDARY.split(operand) if part.strip()]
+    if not clauses or _BOUNDARY.match(operand) or re.match(r"(?:and|then)\b", operand, re.I):
+        return None
+    # Multiple coordinated questions (e.g. a song and artist) share a single read.
+    questions = operand.endswith(("?", "？")) and all(_INTERROGATIVE.fullmatch(part) for part in clauses)
+    nominal = (match.group().lower().endswith((" for", " about"))
+               and re.fullmatch(r"(?:the|a|my|our) [\w -]+[.?]?", operand, re.I))
+    prior = requests_prior_reply(operand) and len(clauses) == 2 and bool(_INTERROGATIVE.fullmatch(clauses[-1]))
+    if (questions or prior or (nominal and len(clauses) == 1)) and not _COMPOUND.search(operand):
+        return InitialRead(operand, render_record_answer)
+    return InitialRead(clauses[0])
 
 
 # Require both a question about a detail and a personal historical anchor.
@@ -147,7 +170,7 @@ def _standalone_question(payload: UserMessagePayload, text: str) -> bool:
         _standalone_owner(payload)
         and payload.run_disposition == "message"
         and len(text) <= 320
-        and not _OTHER_TASK.search(text)
+        and not _OUT_OF_SCOPE.search(text) and not _COMPOUND.search(text)
         and not _EXCLUDE.search(text) and not _PRIVATE_CREDENTIAL.search(text)
     )
 

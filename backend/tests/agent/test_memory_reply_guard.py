@@ -7,6 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.agent.execution.initial_read import InitialRead
+from magi.chat.task_agent.record_answer import render_record_answer
+
 from agent.agent_run_helpers import run_agent
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
 from magi.agent.execution.task_budget import task_execution_budget_scope
@@ -184,7 +187,7 @@ async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
     result = await run_agent(
         chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
         turn=UserTurnInput(text="我上次坐船是在哪？", attachments=[], user_id="owner", session_id="s"),
-        required_memory_query="我上次坐船是在哪？" if explicit else None, verify_personal_fact=not explicit,
+        initial_read=InitialRead("我上次坐船是在哪？", render_record_answer if explicit else None),
         user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
     )
     chat._execute_tool_call.assert_not_awaited()
@@ -216,7 +219,7 @@ async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat, w
     result = await run_agent(
         chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
         turn=UserTurnInput(text="Where did I board the ferry?", attachments=[], user_id="owner", session_id="s"),
-        verify_personal_fact=True, user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
+        initial_read=InitialRead("Where did I board the ferry?"), user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
     )
     chat._execute_tool_call.assert_awaited_once()
     chat._call_llm_with_tools.assert_not_awaited()

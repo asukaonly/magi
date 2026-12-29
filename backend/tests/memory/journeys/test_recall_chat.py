@@ -117,7 +117,7 @@ async def test_replay_owner_admission_honors_lookup_and_refusal(tmp_path: Path) 
         user_projection_repositories=build_user_projection_repositories(str(tmp_path / "memory.db")),
     )
     explicit = await agent.admit_context(owner)
-    assert explicit.required_memory_query == "我上次放在哪？"
+    assert explicit.initial_read.query == "我上次放在哪？"
     assert admission_flags(explicit)["explicit"]
     assert admission_flags(await agent.admit_context(declined)) == {
         "allow_memory_lookup": False, "explicit": False, "verify_personal_fact": False,

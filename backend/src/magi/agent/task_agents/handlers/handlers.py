@@ -457,11 +457,11 @@ class AgentRunHandler:
         streaming_enabled = (
             not guarded
             and getattr(request.context, "streaming_chat_enabled", False)
-            and getattr(request.admission, "required_memory_query", None) is None
+            and not request.admission.requires_memory_evidence
         )
         turn_id = getattr(request.context.latest_payload, "turn_id", None)
         session_id = str(getattr(request.context, "session_id", "") or "").strip()
-        if turn_id and getattr(request.admission, "required_memory_query", None) is None:
+        if turn_id and not (request.admission.initial_read and request.admission.initial_read.respond):
             self_mem = getattr(getattr(request, "prompt_context", None), "self_memory", None)
             excluded_count = int(getattr(self_mem, "recent_life_brief_excluded_count", 0) or 0)
             brief_redacted = bool(getattr(self_mem, "recent_life_brief_redacted", False))
@@ -572,8 +572,7 @@ class AgentRunHandler:
             runtime_world_state=request.runtime_world_state,
             working_context=request.working_context,
             selected_tools=request.selected_tools,
-            required_memory_query=request.admission.required_memory_query,
-            verify_personal_fact=request.admission.verify_personal_fact,
+            initial_read=request.admission.initial_read,
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,

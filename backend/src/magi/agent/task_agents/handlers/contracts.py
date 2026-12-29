@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
 from ....agent.runtime.contracts import FactRecord
+from magi.agent.execution.initial_read import InitialRead
 from magi.control.run_control import RunControl, null_run_control
 from ..common import (
     BaseAdmissionDecision,
@@ -146,15 +147,14 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     tools: list[str] = field(default_factory=list)
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
     capability_resolution: CapabilityResolution | None = None
-    required_memory_query: str | None = None
-    verify_personal_fact: bool = False
+    initial_read: InitialRead | None = None
     reported_incident: bool = False
     allow_memory_lookup: bool = True
 
     @property
     def requires_memory_evidence(self) -> bool:
         """Whether an explicit lookup or a personal fact must ground the response."""
-        return self.required_memory_query is not None or self.verify_personal_fact
+        return self.initial_read is not None
 
 
 @dataclass(slots=True)

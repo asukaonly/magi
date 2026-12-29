@@ -92,14 +92,14 @@ class ChatExecutionCoordinator:
         admission = self._turn_admission_service.resolve(context)
         use = current_use()
         if use and not use.permits_private(context.user_id, context.active_persona_id):
-            admission.verify_personal_fact = False
-            admission.required_memory_query = None
+            admission.initial_read = None
             admission.allow_memory_lookup = False
             return admission
-        if not admission.verify_personal_fact or self._delivery_dispatcher is None:
+        if not admission.initial_read or self._delivery_dispatcher is None:
             return admission
 
-        admission.verify_personal_fact = await self.pin_owner_delivery(context)
+        if not await self.pin_owner_delivery(context):
+            admission.initial_read = None
         return admission
 
     async def pin_owner_delivery(self, context: ChatRuntimeContext) -> bool:

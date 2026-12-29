@@ -12,6 +12,7 @@ from ....context.prompt_lifecycle import (
     require_stable_system_prompt,
     resolve_headless_system_prompt,
 )
+from magi.agent.execution.initial_read import InitialRead
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
 
@@ -62,8 +63,7 @@ class AgentRunRequest:
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
     model_context_port: ModelContextPort | None = None
     current_turn_in_model_context: bool = False
-    required_memory_query: str | None = None
-    verify_personal_fact: bool = False
+    initial_read: InitialRead | None = None
     allow_memory_lookup: bool = True
 
     control: RunControl | None = None

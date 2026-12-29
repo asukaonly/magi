@@ -55,7 +55,7 @@ def admit(text, **kwargs):
     ("Could you look through my old notes for my last trip?", "my last trip?"),
 ])
 def test_preserve_user_question(text, query):
-    assert admit(text)[1].required_memory_query == query
+    assert admit(text)[1].initial_read.query == query
 
 
 @pytest.mark.parametrize("text", [
@@ -69,7 +69,8 @@ def test_preserve_user_question(text, query):
     "Don't look through my records", "Search the web for my ferry", "Search my files for notes",
 ])
 def test_ordinary_negated_quoted_and_mixed_requests_do_not_prequery(text):
-    assert admit(text)[1].required_memory_query is None
+    read = admit(text)[1].initial_read
+    assert read is None or read.respond is None
 
 
 @pytest.mark.parametrize("extras", [
@@ -77,7 +78,7 @@ def test_ordinary_negated_quoted_and_mixed_requests_do_not_prequery(text):
     {"reply_to_message_id": "original"}, {"skill_invocation": {"name": "quoted"}},
 ])
 def test_non_owner_and_feedback_requests_do_not_read_new_evidence(extras):
-    assert admit(QUESTION, **extras)[1].required_memory_query is None
+    assert not admit(QUESTION, **extras)[1].initial_read
 
 
 def recall(statement="冬季最后一班船从青鹭码头出发。", **updates):
@@ -118,7 +119,7 @@ def runtime(chat_runtime):
     chat_runtime[0]._call_llm_with_tools.assert_not_awaited()
 
 
-async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=True, **layers):
+async def run(runtime, text=QUESTION, *, tools=True, token=None, control=None, supports_calls=True, **layers):
     host, _ = runtime
     ctx, admission = admit(text)
     if not supports_calls:
@@ -128,7 +129,7 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=
         selected_tools=["memory_query"] if tools else [], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
         **layers,
     )
-    ctrl = null_run_control()
+    ctrl = control or null_run_control()
     if token:
         ctrl.cancel_token = token
     plans = SimpleNamespace(current_run_plan=lambda session, run_id: None)
@@ -150,7 +151,7 @@ async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, d
     req = retrieve.await_args.args[0]
     assert req.user_id == "owner" and req.session_id is None
     assert req.conversation_context is None
-    assert req.exclude_user_text == question and req.query == admit(question)[1].required_memory_query
+    assert req.exclude_user_text == question and req.query == admit(question)[1].initial_read.query
     assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
     assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}
 
@@ -500,7 +501,7 @@ async def test_registered_query_finds_a_real_record_in_another_session(
 def test_declining_a_lookup_disables_new_reads_for_this_turn(text):
     decision = admit(text)[1]
     assert not decision.allow_memory_lookup
-    assert decision.required_memory_query is None
+    assert decision.initial_read is None or decision.initial_read.respond is None
 
 
 @pytest.mark.parametrize("text", [
@@ -529,8 +530,8 @@ def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
 ])
 def test_natural_question_requires_evidence_without_becoming_an_explicit_command(question):
     decision = admit(question)[1]
-    assert decision.verify_personal_fact and decision.allow_memory_lookup
-    assert decision.required_memory_query is None
+    assert decision.requires_memory_evidence and decision.allow_memory_lookup
+    assert decision.initial_read is None or decision.initial_read.respond is None
     assert decision.run_kind == "unified_agent_run"
 
 
@@ -551,7 +552,8 @@ def test_natural_question_requires_evidence_without_becoming_an_explicit_command
     "请查我的记录，我上次看了哪部电影？",
 ])
 def test_no_host_fact_check_for_advice_examples_scope_or_mixed_requests(question):
-    assert not admit(question)[1].verify_personal_fact
+    read = admit(question)[1].initial_read
+    assert read is None or read.respond is not None
 
 
 @pytest.mark.parametrize("text", [
@@ -566,7 +568,7 @@ def test_no_host_fact_check_for_advice_examples_scope_or_mixed_requests(question
 ])
 def test_personal_question_cannot_override_a_refusal(text):
     decision = admit(text)[1]
-    assert not decision.allow_memory_lookup and not decision.verify_personal_fact
+    assert not decision.allow_memory_lookup and not decision.requires_memory_evidence
 
 
 @pytest.mark.parametrize("extras", [
@@ -575,14 +577,14 @@ def test_personal_question_cannot_override_a_refusal(text):
     {"skill_invocation": {"name": "example"}}, {"run_disposition": "steer"},
 ])
 def test_host_fact_check_requires_standalone_owner_input(extras):
-    assert not admit("Where did I park last night?", **extras)[1].verify_personal_fact
+    assert not admit("Where did I park last night?", **extras)[1].requires_memory_evidence
 
 
 @pytest.mark.parametrize("field", ["user_id", "session_id", "latest_user_message"])
 def test_host_fact_check_requires_matching_ingress(field):
     context, _ = admit("Where did I park last night?")
     setattr(context, field, "replaced")
-    assert not ChatTurnAdmissionService().resolve(context).verify_personal_fact
+    assert not ChatTurnAdmissionService().resolve(context).requires_memory_evidence
 
 
 @pytest.mark.asyncio
@@ -681,7 +683,8 @@ async def test_existing_plan_question_verifies_the_original_detail(chat_runtime,
     "What did I plan for Monday, tasks only?", "What did I plan for Monday, only my to-dos?",
 ])
 def test_plan_advice_or_restriction_does_not_initiate_a_lookup(question):
-    assert not admit(question)[1].verify_personal_fact
+    read = admit(question)[1].initial_read
+    assert read is None or read.respond is not None
 
 
 @pytest.mark.asyncio
@@ -751,7 +754,7 @@ def test_host_lookup_requires_an_exact_turn_binding(field, question):
     context, _ = admit(question)
     setattr(context, field, "different")
     decision = ChatTurnAdmissionService().resolve(context)
-    assert decision.required_memory_query is None and not decision.verify_personal_fact
+    assert decision.initial_read is None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("question", [
@@ -794,7 +797,7 @@ async def test_owner_selection_drives_one_composite_read_and_is_revocable_betwee
     source = RecordSource(connection_id="A", source_name="mail", connection_revision=1)
     selection = RecordSelection(include_chat=False, sources=(source,), start=100, end=200)
     context, decision = admit("把上周的决定整理成一份周报。", record_selection=selection)
-    assert decision.verify_personal_fact and not decision.required_memory_query
+    assert decision.initial_read and not decision.initial_read.respond
     context.active_run = context.active_persona_id = None
     active = {source: "inbox"}
     use = await turn_memory_use(context, None, resolve_source=active.get)
@@ -819,9 +822,9 @@ async def test_owner_selection_drives_one_composite_read_and_is_revocable_betwee
         active.clear()
         with pytest.raises(RuntimeError, match="authorization changed"):
             await use.recheck()
-    assert admit("按记录补充这张表", record_selection=selection, attachments=[{"id": "table"}])[1].verify_personal_fact
+    assert admit("按记录补充这张表", record_selection=selection, attachments=[{"id": "table"}])[1].requires_memory_evidence
     assert not admit("不要查记忆，直接起草", record_selection=selection)[1].allow_memory_lookup
-    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].verify_personal_fact
+    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].requires_memory_evidence
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("instruction", "allowed"), [
@@ -856,7 +859,7 @@ async def test_selected_lookup_respects_explicit_refusal_before_resolving_source
     use = await turn_memory_use(context, None, resolve_source=lambda value: touched.append(value) or "id")
     assert bool(touched) is allowed
     assert decision.allow_memory_lookup is allowed
-    assert decision.verify_personal_fact is allowed
+    assert decision.requires_memory_evidence is allowed
     assert use.explicit_lookup is allowed
     if not allowed:
         assert not use.permits_private("owner")
@@ -877,9 +880,9 @@ async def test_requested_prior_user_statement_is_read_without_elevating_scope(te
     context, decision = admit(text)
     context.active_run = context.active_persona_id = None
     use = await turn_memory_use(context, None)
-    assert decision.verify_personal_fact and decision.required_memory_query is None
+    assert decision.initial_read and not decision.initial_read.respond
     assert use.chat_only and not use.explicit_lookup
-    assert not admit(text, reply_to_message_id="another")[1].verify_personal_fact
+    assert not admit(text, reply_to_message_id="another")[1].requires_memory_evidence
 
 
 @pytest.mark.parametrize("text", [
@@ -889,4 +892,58 @@ async def test_requested_prior_user_statement_is_read_without_elevating_scope(te
     "Based on what I told you last time, do not read my history.",
 ])
 def test_ordinary_hypothetical_or_restricted_task_does_not_oblige_read(text):
-    assert not admit(text)[1].verify_personal_fact
+    assert not admit(text)[1].requires_memory_evidence
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("full_task", "operand"), [
+    ("查我的记录，南栖岛冬季夜航，列成表格。", "南栖岛冬季夜航"),
+    (QUESTION + "帮我生成一份两段的出行说明。", "南栖岛冬季改线后从哪里坐船？"),
+    (QUESTION + "分两行回复。", "南栖岛冬季改线后从哪里坐船？"),
+    ("查我的记录，南栖岛，保存到 route.txt。", "南栖岛"),
+    ("Check my notes for the ferry and make a two-column table.", "the ferry"),
+])
+async def test_a_search_operand_never_replaces_the_owning_task(chat_runtime, full_task, operand):
+    host, retrieve = chat_runtime
+    retrieve.return_value = _guided()
+    host._call_llm_with_tools.return_value = {"content": "| Departure |\n|---|\n| 青鹭码头 |"}
+    outcome = await run(chat_runtime, full_task)
+    retrieve.assert_awaited_once()
+    assert retrieve.await_args.args[0].query == operand
+    host._call_llm_with_tools.assert_awaited_once()
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    assert any(m["role"] == "user" and full_task in str(m) for m in messages)
+    assert any(m["role"] == "tool" and "青鹭码头" in str(m) for m in messages)
+    if "保存" in full_task:
+        assert not outcome.succeeded
+    else:
+        assert outcome.succeeded and "Departure" in outcome.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [QUESTION, "我之前看的冬季轮渡改线后，从哪坐船？"])
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_supplement_continues_the_same_read_once(chat_runtime, question, when):
+    from magi.control.run_control import RunInputMessage
+
+    host, retrieve = chat_runtime
+    control = null_run_control()
+    message = RunInputMessage(content="请用英文回答。")
+
+    async def lookup(*args, **kwargs):
+        if when == "during":
+            await control.input_queue.push(message)
+        return _guided()
+
+    if when == "before":
+        await control.input_queue.push(message)
+    retrieve.side_effect = lookup
+    host._call_llm_with_tools.return_value = {"content": "The ferry leaves from Qinglu."}
+    result = await run(chat_runtime, question, control=control)
+    assert result.succeeded and result.content.startswith("The ferry")
+    retrieve.assert_awaited_once()
+    host._call_llm_with_tools.assert_awaited_once()
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    assert any(m["role"] == "tool" and "青鹭码头" in str(m) for m in messages)
+    assert sum(m["role"] == "user" and m["content"] == message.content for m in messages) == 1
+    assert control.input_queue.is_empty()

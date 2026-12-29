@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
-from magi.core.memory_lookup_policy import restricts_to_chat
+from magi.events.record_access import restricts_to_chat
 from magi.core.record_selection import RecordAccess, SourceResolver
 from magi.delivery.routing import build_delivery_plan
 from magi.memory.use_context import ChatReceipt, OWNER_PRIVATE, UseContext, bind_use
 
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .record_lookup import asks_personal_fact, explicit_record_query, refuses_read, requires_prior_statement
+from .record_lookup import asks_personal_fact, record_command, refuses_read, requires_prior_statement
 
 
 if TYPE_CHECKING:
@@ -147,7 +147,7 @@ async def turn_memory_use(
         owner_id=owner, sender_ref=owner, persona_id=persona, purpose="chat",
         visibility_scope=OWNER_PRIVATE, audience=audience,
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
-            records or explicit_record_query(payload) or asks_personal_fact(payload)
+            records or record_command(payload) or asks_personal_fact(payload)
         )),
         chat_only=chat_only, records=records,
         verify_delivery=verify, chat_receipt=chat_receipt,
