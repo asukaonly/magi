@@ -6,7 +6,8 @@ import magi.config as config_module
 from magi.config.models import AppConfig
 from magi.tools.builtin.weather_tool import WeatherTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
 
 
 def test_registry_list_tools_hides_disabled_builtin_tool(monkeypatch):
@@ -24,7 +25,7 @@ def test_registry_list_tools_hides_disabled_builtin_tool(monkeypatch):
 @pytest.mark.asyncio
 async def test_registry_blocks_disabled_builtin_tool(monkeypatch):
     from unittest.mock import AsyncMock
-    from magi.tools.schema import ToolResult
+    from magi_plugin_sdk.tools import ToolResult
 
     execute = AsyncMock(return_value=ToolResult(success=True, data="weather-result"))
     monkeypatch.setattr(WeatherTool, "execute", execute)

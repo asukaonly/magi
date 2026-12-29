@@ -22,7 +22,7 @@ from magi.memory.hybrid_retrieval.models import RetrievalConfig
 from magi.memory.hybrid_retrieval.router import build_query
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 OBSERVATIONS = [

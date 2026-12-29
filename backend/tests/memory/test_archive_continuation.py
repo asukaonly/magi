@@ -81,7 +81,7 @@ async def test_chat_tool_continues_beyond_first_archive_window_with_model_visibl
     from magi.memory.hybrid_retrieval import build_query
     from magi.memory.tool_context_historical import compact_historical_recall
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
 
     store, template, retrieval = world
     await _batches(store, template, 9)

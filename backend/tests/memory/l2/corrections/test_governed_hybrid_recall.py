@@ -1317,7 +1317,7 @@ async def test_memory_callers_resolve_trusted_workspace_through_real_hybrid_reca
     from magi.memory.context_scope import context_id_for_workspace
     from magi.memory.retrieval_projection import project_historical_recall
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
     from magi.core.tool_capabilities import ToolCapabilities
 
     store = l2_store_with_schema

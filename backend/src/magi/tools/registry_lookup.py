@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
+from magi_plugin_sdk.tools import Tool
+
 from magi.core.tool_scope import run_allows_tool
-from .schema import Tool, ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from .registry_stats import ToolExecutionStats
 
 if TYPE_CHECKING:

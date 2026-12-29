@@ -8,7 +8,7 @@ from _shared.capability_tools import invoke_tool
 from magi.tools.builtin.prepare_chat_attachments_tool import (
     PrepareChatAttachmentsTool,
 )
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_capabilities import ToolCapabilities
 
 

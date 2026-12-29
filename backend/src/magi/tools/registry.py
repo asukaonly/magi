@@ -15,6 +15,7 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import Tool
 
 from magi.core.tool_context import ToolExecutionContext
 
@@ -23,7 +24,6 @@ from .registry_lookup import ToolRegistryLookupMixin
 from .registry_model_names import ToolRegistryModelNamesMixin
 from .registry_skills import ToolRegistrySkillMixin
 from .registry_stats import ToolExecutionStats
-from .schema import Tool
 
 if TYPE_CHECKING:
     from magi.plugins.providers import PluginProviderRegistry

@@ -17,8 +17,6 @@ from ..workers.worker_schema import (
 )
 from magi.tools.registry import ToolRegistry
 
-# Use the SDK contracts directly (SDK-consistent) rather than re-importing the
-# host's magi.tools.schema re-exports.
 from magi_plugin_sdk import Tool, ToolExecutionContext, ToolResult, ToolSchema
 
 

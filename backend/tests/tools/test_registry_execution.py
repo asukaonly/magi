@@ -6,21 +6,11 @@ import asyncio
 from typing import Any, Dict
 
 import pytest
-from magi_plugin_sdk.tools import ToolErrorCode as SDKToolErrorCode
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult, ToolSchema
 
 from magi.tools import registry_execution as registry_execution_module
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import (
-    ToolErrorCode,
-    ToolExecutionContext,
-    ToolResult,
-    ToolSchema,
-)
-
-
-def test_denials_use_the_registered_sdk_codes() -> None:
-    assert ToolErrorCode.POLICY_BLOCKED is SDKToolErrorCode.POLICY_BLOCKED
-    assert ToolErrorCode.RATE_LIMITED is SDKToolErrorCode.RATE_LIMITED
+from magi.core.tool_context import ToolExecutionContext
 
 
 class _BaseTool:

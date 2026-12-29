@@ -23,7 +23,7 @@ from magi.control.run_control import DetachSignal, RunInputInbox, RunInputMessag
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.llm.provider_bridge.models import ProviderUsage
-from magi.tools.schema import ToolResult
+from magi_plugin_sdk.tools import ToolResult
 
 
 class _Reads(StubToolNames):

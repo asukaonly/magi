@@ -132,7 +132,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     from _shared.capability_tools import invoke_tool
     from magi.tools import schedule_context
     from magi.tools.builtin.schedule_tool import ScheduleTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
 
     manager = BackgroundTaskManager(
         store=BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)),

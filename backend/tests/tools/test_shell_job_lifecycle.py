@@ -10,7 +10,7 @@ from magi.chat.runtime_forgetting import ChatRuntimeForgettingCoordinator
 from magi.tools.builtin.bash_tool import BashTool
 from magi.tools.lifecycle import clear_session_shell_jobs
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.mark.asyncio

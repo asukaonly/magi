@@ -24,7 +24,7 @@ from magi.control.settings import ControlSettings, PermissionMode
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.memory.evidence.released import record_key
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import Tool, ToolResult, ToolSchema
+from magi_plugin_sdk.tools import Tool, ToolResult, ToolSchema
 
 QUESTION = "What was my reference for West Pier? Check my records and send it to Kai only if verified."
 

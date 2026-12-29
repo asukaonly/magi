@@ -20,7 +20,7 @@ from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
 from magi.control.tools import EnterPlanModeTool, TodoWriteTool
 from _shared.capability_tools import invoke_tool
 from magi.bootstrap.tool_capabilities import ask_user
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_capabilities import ToolCapabilities
 
 

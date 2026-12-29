@@ -17,7 +17,7 @@ from magi.agent.workers.worker_prompting import WorkerPromptLayers
 from magi.agent.workers.worker_state import WorkerRunState
 from magi.agent.workers.worker_status import WorkerStatusMixin
 from magi.agent.execution.child_context import ChildLaunchContext
-from magi.tools.schema import ToolResult
+from magi_plugin_sdk.tools import ToolResult
 
 
 class _WorkerLaunchHost(WorkerActionMixin, WorkerLaunchMixin, WorkerStatusMixin):

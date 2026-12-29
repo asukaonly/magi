@@ -6,7 +6,8 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any, Dict, Protocol, cast
 
-from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
+from magi.core.tool_context import ToolExecutionContext
 from ..background.contracts import BackgroundTask, BackgroundTaskStatus
 from ..execution.child_preset import child_preset_policy, parse_child_preset
 from ..execution.child_result import ForegroundDelivery

@@ -21,7 +21,7 @@ from magi.agent.execution.function_calling import (
 )
 from magi.config.models import ThinkingDepth
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from magi.tools.schema import ToolResult
+from magi_plugin_sdk.tools import ToolResult
 from magi.agent.turn_input import UserTurnInput
 from magi.utils.model_context_messages import is_working_context_message
 

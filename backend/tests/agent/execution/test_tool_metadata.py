@@ -12,7 +12,7 @@ from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
 from magi.tools.builtin.chat_stickers_tool import ChatStickersTool
 from magi.tools.builtin.schedule_tool import ScheduleTool
 from magi.tools.builtin.system_settings_tool import SystemSettingsTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.mark.parametrize("tool_type,reads,writes", [

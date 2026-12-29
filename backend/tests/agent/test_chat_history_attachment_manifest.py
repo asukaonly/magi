@@ -15,7 +15,7 @@ from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.context_assembler import ChatContextAssembler
 from magi.core.chat_read_models import InvalidPageCursor
 from magi.tools.builtin.read_chat_attachment_tool import ReadChatAttachmentTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.utils.runtime import get_runtime_paths, set_runtime_dir
 
 

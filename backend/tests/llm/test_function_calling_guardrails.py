@@ -10,7 +10,7 @@ from magi.agent.execution.function_calling import FunctionCallingOrchestrator, T
 from magi.llm.base import LLMAdapter
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.skills.schema import SkillResult
-from magi.tools.schema import ToolErrorCode, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from magi.utils.workspace_access import WorkspaceViolation
 
 

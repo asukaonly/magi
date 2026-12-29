@@ -14,7 +14,7 @@ from magi.agent.batch.tools import (
     batch_item_update_tool,
     batch_review_tool,
 )
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.fixture

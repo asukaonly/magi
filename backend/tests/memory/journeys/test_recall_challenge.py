@@ -30,7 +30,7 @@ from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from recall_measurement import StageCapture, evidence_counts
 from test_passive_recall import FIXTURES, assert_source, configure_local_models, observations, sync_sources
 

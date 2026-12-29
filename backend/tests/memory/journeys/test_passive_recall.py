@@ -42,7 +42,7 @@ from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.utils.runtime import RuntimePaths, get_runtime_paths
 from recall_measurement import StageCapture
 

@@ -13,7 +13,7 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 
 from ...core.tool_scope import scoped_tools
 from ...core.logger import get_logger
-from ...tools.schema import ToolErrorCode, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from ..execution.child_context import ChildLaunchContext
 from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec

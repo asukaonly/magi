@@ -12,7 +12,7 @@ class TestTraceQueryTool:
     @pytest.mark.asyncio
     async def test_tool_errors_when_trace_capability_unavailable(self):
         from magi.tools.builtin.trace_query_tool import TraceQueryTool
-        from magi.tools.schema import ToolExecutionContext
+        from magi.core.tool_context import ToolExecutionContext
         from magi.core.tool_capabilities import ToolCapabilities
 
         tool = TraceQueryTool()
@@ -37,7 +37,7 @@ class TestTraceQueryTool:
     @pytest.mark.asyncio
     async def test_tool_returns_recent_previous_turn_trace(self):
         from magi.tools.builtin.trace_query_tool import TraceQueryTool
-        from magi.tools.schema import ToolExecutionContext
+        from magi.core.tool_context import ToolExecutionContext
         from magi.core.tool_capabilities import ToolCapabilities
 
         class _FakeTraceService:
@@ -102,7 +102,7 @@ class TestTraceQueryTool:
         self, include_arguments
     ):
         from magi.tools.builtin.trace_query_tool import TraceQueryTool
-        from magi.tools.schema import ToolExecutionContext
+        from magi.core.tool_context import ToolExecutionContext
         from magi.core.tool_capabilities import ToolCapabilities
 
         class _FakeTraceService:
@@ -182,7 +182,7 @@ class TestTraceQueryTool:
 @pytest.mark.parametrize("field", ["user_id", "session_id"])
 async def test_trace_query_cannot_select_a_different_caller_or_escape_history_opt_out(field):
     from magi.tools.builtin.trace_query_tool import TraceQueryTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
 
     tool = TraceQueryTool()
     context = ToolExecutionContext(agent_id="chat", env_vars={"user_id": "owner", "session_id": "s"})

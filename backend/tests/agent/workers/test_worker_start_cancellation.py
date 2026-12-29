@@ -14,7 +14,7 @@ from magi.agent.runtime.types import TaskAgentType
 from magi.agent.runtime_tools import AgentTool
 from magi.tools.registry import ToolRegistry
 from magi.agent.execution.child_context import ChildLaunchContext
-from magi.tools.schema import ToolResult
+from magi_plugin_sdk.tools import ToolResult
 
 
 class _EmptyWorkerToolRegistry:

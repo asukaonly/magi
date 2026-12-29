@@ -12,7 +12,7 @@ from magi.i18n import language_context
 from magi.tools.builtin.weather_tool import WeatherTool
 from magi.tools.providers.weather.open_meteo import OpenMeteoProvider
 from magi.tools.providers.weather.qweather import QWeatherProvider
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 def test_weather_tool_defaults_to_keyless_open_meteo():

@@ -41,7 +41,7 @@ def _make_fake_mq(fake_payload=None):
 
 
 def _make_context(fake_mq, **kwargs):
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
     caps = ToolCapabilities(memory_query=fake_mq, personal_retrieval=personal_port(fake_mq))
     return ToolExecutionContext(agent_id="agent-1", capabilities=caps, **kwargs)
 

@@ -9,7 +9,7 @@ from _shared.capability_tools import invoke_tool
 from magi.bootstrap.tool_capabilities import _HostChatPort
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.tools.builtin.chat_stickers_tool import ChatStickersTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.mark.asyncio

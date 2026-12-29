@@ -37,7 +37,7 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.tool_context_historical import compact_historical_recall
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 PERSONA_PATH = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"
 USER = "local_user"

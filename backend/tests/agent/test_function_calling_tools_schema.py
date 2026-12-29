@@ -8,7 +8,8 @@ import pytest
 
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
+from magi.core.tool_context import ToolExecutionContext
 
 
 class _Inspect(Tool):

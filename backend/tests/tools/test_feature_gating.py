@@ -7,12 +7,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.tools.schema import (
-    ToolErrorCode,
-    ToolExecutionContext,
-    ToolResult,
-    ToolSchema,
-)
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult, ToolSchema
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.registry import ToolRegistry
 
 

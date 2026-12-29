@@ -19,7 +19,8 @@ from magi.agent.execution.tool_invocation_service import (
     ToolInvocationService,
 )
 from magi.events.domain_payloads import TaskContext
-from magi.tools.schema import ToolExecutionContext, ToolResult
+from magi.core.tool_context import ToolExecutionContext
+from magi_plugin_sdk.tools import ToolResult
 from magi_plugin_sdk.hooks import HookDecision
 
 

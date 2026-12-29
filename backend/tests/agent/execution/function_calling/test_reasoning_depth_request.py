@@ -14,7 +14,7 @@ from magi.agent.execution.function_calling.types import ToolCall, ToolCallResult
 from magi.agent.execution.journal import AgentRunJournal
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningPreference, ReasoningState
 from magi.control.tools import RequestReasoningDepthTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 def _executor() -> FunctionCallingToolBatchExecutor:

@@ -2,14 +2,8 @@ from __future__ import annotations
 
 from magi.skills.schema import SkillMetadata
 from magi.mcp.tool_adapter import build_adapter_class
-from magi.tools.schema import (
-    ParameterType,
-    Tool,
-    ToolExecutionContext,
-    ToolParameter,
-    ToolResult,
-    ToolSchema,
-)
+from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.builtin.weather_tool import WeatherTool
 from magi.tools.discovery_index import ToolDiscoveryCandidate, ToolDiscoveryIndex
 from magi.tools.registry import ToolRegistry

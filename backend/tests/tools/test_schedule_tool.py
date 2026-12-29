@@ -14,7 +14,8 @@ from magi.scheduler import (
 from magi.scheduler.service import SchedulerService
 from magi.tools import schedule_context
 from magi.tools.builtin.schedule_tool import ScheduleTool
-from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
 
 
 def _context(tmp_path) -> ToolExecutionContext:

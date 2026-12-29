@@ -29,7 +29,7 @@ from magi.control.session_store import ControlSessionStore
 from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
 from magi.bootstrap.runtime_tools import register_runtime_tools
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.fixture

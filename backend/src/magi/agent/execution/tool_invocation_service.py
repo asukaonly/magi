@@ -607,7 +607,7 @@ def _effect_denied_result(
     message: str,
     attempt_id: str | None = None,
 ) -> Any:
-    from magi.tools.schema import ToolResult
+    from magi_plugin_sdk.tools import ToolResult
 
     return ToolResult(
         success=False,

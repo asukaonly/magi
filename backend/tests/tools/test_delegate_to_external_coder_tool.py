@@ -21,7 +21,7 @@ from magi.tools.builtin.delegate_to_external_coder_tool import (
 from magi.tools.code_agent.probe import binary_paths_from_settings
 from magi.tools.delegation_context import resolve_adapter
 from magi.tools.code_agent.settings import CodeAgentSettings
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.registry import ToolRegistry
 
 

@@ -39,7 +39,7 @@ def _real_project(**kwargs):
 
 
 def _make_context(fake_mq=None, **kwargs):
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
 
     caps = ToolCapabilities(memory_query=fake_mq, personal_retrieval=personal_port(fake_mq))
     return ToolExecutionContext(agent_id="test", capabilities=caps, **kwargs)
@@ -343,7 +343,7 @@ class TestMemoryQueryTool:
     async def test_tool_returns_error_when_memory_query_port_unavailable(self):
         """Should return an error result when memory_query capability is not wired."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-        from magi.tools.schema import ToolExecutionContext
+        from magi.core.tool_context import ToolExecutionContext
 
         tool = MemoryQueryTool()
         # context with no capabilities

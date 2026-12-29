@@ -6,7 +6,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import ValidationError
 
-from ...tools.schema import ToolErrorCode, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from ..execution.child_context import ChildLaunchContext
 from ..execution.task_budget import TaskBudgetExceeded
 from .handoff import HandoffHost, authorize_handoff

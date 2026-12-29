@@ -251,11 +251,14 @@ def test_host_tool_context_extends_sdk_context():
 
 
 def test_capability_inventory_and_tool_contracts_have_no_second_export_surface():
+    from importlib.util import find_spec
+
     import magi.tools
     import magi.tools.builtin
     from magi.tools.builtin.catalog import CORE_TOOL_CLASSES
 
     symbols = {"Tool", "ToolResult", "ToolSchema", "ToolExecutionContext", "SkillsCreatorTool",
                "DynamicTool", "create_dynamic_tool", *(tool.__name__ for tool in CORE_TOOL_CLASSES)}
+    assert find_spec("magi.tools.schema") is None
     assert symbols.isdisjoint(vars(magi.tools))
     assert symbols.isdisjoint(vars(magi.tools.builtin))

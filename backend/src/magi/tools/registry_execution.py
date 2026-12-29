@@ -15,13 +15,15 @@ from typing import Any
 
 from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
 from magi_plugin_sdk.deadline import Deadline
+from magi_plugin_sdk.tools import Tool, ToolErrorCode, ToolResult, ToolSchema
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
+
+from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool, runs_project_code
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
 from .catalog_context import execution_schema
 from .registry_stats import ToolExecutionStats
-from .schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
 
 logger = logging.getLogger(__name__)
 

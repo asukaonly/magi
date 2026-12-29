@@ -27,7 +27,8 @@ from magi.core.tool_capabilities import ToolCapabilities
 import magi.tools.image_context as image_tool_module
 from magi.utils.runtime import get_runtime_paths
 from magi.tools.builtin.image_generation_tool import ImageGenerationTool
-from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
 
 
 class _FakeAdapter:

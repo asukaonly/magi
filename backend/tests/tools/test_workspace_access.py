@@ -11,7 +11,8 @@ from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.glob_tool import GlobTool
 from magi.tools.builtin.grep_tool import GrepTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
 from magi_plugin_sdk.capability_tools import CapabilityContext
 from magi.utils.runtime import get_default_chat_workspace_path
 from magi.utils.workspace_access import WorkspaceViolation, workspace_error

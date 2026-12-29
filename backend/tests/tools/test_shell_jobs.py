@@ -10,7 +10,7 @@ from magi.control.cancel import EventCancelToken
 from magi.tools.builtin.bash_tool import BashTool
 from magi.tools.builtin.shell_job_tool import ShellJobTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.name == "nt", reason="POSIX shell integration")]
 

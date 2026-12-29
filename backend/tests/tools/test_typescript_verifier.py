@@ -11,7 +11,7 @@ import pytest
 from magi.tools.builtin import _verifiers
 from magi.tools.builtin.verify_tool import VerifyTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 COMPILER = Path(__file__).resolve().parents[3] / "frontend" / "node_modules" / "typescript"
 

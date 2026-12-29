@@ -14,7 +14,7 @@ from magi.events.domain_payloads import SpanCompleted
 from magi.events.events import EventTypes
 from magi.events.tracing import drain_pending
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import Tool, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk.tools import Tool, ToolParameter, ToolResult, ToolSchema
 
 
 class _EchoTool(Tool):

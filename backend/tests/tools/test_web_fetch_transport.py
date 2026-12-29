@@ -13,7 +13,8 @@ from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.config.models import AppConfig, ProviderConfig
 from magi.tools.providers.web_fetch import CurlFetchProvider, PlaywrightFetchProvider
 from magi.tools.providers.web_fetch.http_fetch import HttpFetchProvider
-from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.utils.network_safety import WebFetchPolicyError
 
 

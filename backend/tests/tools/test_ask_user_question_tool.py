@@ -7,7 +7,7 @@ import pytest
 from _shared.capability_tools import invoke_tool
 from magi.control.cancel import EventCancelToken
 from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_capabilities import ControlAskRequest, ToolCapabilities
 from magi_plugin_sdk.capability_tools import AskOutcome
 

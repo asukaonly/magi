@@ -11,7 +11,7 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTask, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
 from magi.tools.builtin.task_query_tool import TaskQueryTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 @pytest.fixture

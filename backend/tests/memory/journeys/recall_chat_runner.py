@@ -31,7 +31,8 @@ from magi.memory.unified_store import UnifiedMemoryStore
 from magi.personality.loader import PersonalityConfig
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext, ToolResult
+from magi.core.tool_context import ToolExecutionContext
+from magi_plugin_sdk.tools import ToolResult
 
 _USER = "local_user"
 _PRESET = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"

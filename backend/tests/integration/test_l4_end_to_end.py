@@ -19,7 +19,7 @@ from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.events.domain_payloads import TaskContext
 from magi.events.tracing import drain_pending
 from magi.memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
-from magi.tools.schema import ToolResult
+from magi_plugin_sdk.tools import ToolResult
 
 
 @pytest.mark.asyncio

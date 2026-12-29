@@ -521,7 +521,7 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
     from magi.core.container import get_container
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.core.tool_context import ToolExecutionContext
 
     user_id = str(CANONICAL_LOCAL_USER)
     options, retrieval = configure_local_models(monkeypatch)

@@ -8,7 +8,7 @@ import pytest
 from _shared.capability_tools import invoke_tool
 from magi.core.chat_assets.mutations import run_chat_asset_mutation
 from magi.tools.builtin.read_chat_attachment_tool import ReadChatAttachmentTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.utils.runtime import get_runtime_paths, set_runtime_dir
 from magi.core.tool_capabilities import ToolCapabilities
 

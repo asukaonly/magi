@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from ...tools.schema import ParameterType, ToolParameter
+from magi_plugin_sdk.tools import ParameterType, ToolParameter
 from ..execution.child_preset import ChildRunPreset
 from .worker_launch_options import ManagementAction
 from .worker_state import (

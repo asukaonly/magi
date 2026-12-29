@@ -19,7 +19,7 @@ from magi.control.run_control import (
     null_run_control,
 )
 from magi.tools.builtin.detach_to_background_tool import DetachToBackgroundTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.agent.turn_input import UserTurnInput
 

@@ -12,7 +12,7 @@ from magi.control.permission import PermissionOutcome, ToolOrigin
 from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule, any_rule_matches
 
-from ....tools.schema import ToolErrorCode
+from magi_plugin_sdk.tools import ToolErrorCode
 from ..invocation_permission import PermissionToolRegistry, authorize_tool
 from .types import ToolCall, ToolCallResult
 

@@ -13,7 +13,8 @@ from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.config.models import AppConfig, ProviderConfig
 from magi.tools.providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
 from magi.tools.utils.network_safety import blocked_url_target_reason
-from magi.tools.schema import ToolExecutionContext, ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
+from magi_plugin_sdk.tools import ToolErrorCode
 
 
 def _context() -> ToolExecutionContext:

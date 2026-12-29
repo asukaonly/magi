@@ -14,7 +14,8 @@ from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.config.memory_models import EmbeddingMode
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext, ToolResult, ToolErrorCode
+from magi.core.tool_context import ToolExecutionContext
+from magi_plugin_sdk.tools import ToolResult, ToolErrorCode
 
 
 def _context(refresh=None) -> ToolExecutionContext:

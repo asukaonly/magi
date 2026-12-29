@@ -13,12 +13,8 @@ from magi.agent.workers.worker_state import WorkerRunState
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import (
-    Tool,
-    ToolExecutionContext,
-    ToolResult,
-    ToolSchema,
-)
+from magi_plugin_sdk.tools import Tool, ToolResult, ToolSchema
+from magi.core.tool_context import ToolExecutionContext
 
 
 class _BlockingTool(Tool):

@@ -8,7 +8,7 @@ from _shared.capability_tools import invoke_tool
 from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.config.models import AppConfig
 from magi.tools.providers.http_errors import ProviderRateLimitError
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 class _FakeProvider:

@@ -21,7 +21,7 @@ from magi.agent.execution.function_calling import (
     FunctionCallingOrchestrator,
     ToolCall,
 )
-from magi.tools.schema import ToolErrorCode, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from magi.tools.builtin.file_info_tool import FileInfoTool
 from magi.tools.builtin.file_list_tool import FileListTool
 from magi.tools.builtin.system_settings_tool import SystemSettingsTool
@@ -575,7 +575,7 @@ async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
     from magi_plugin_sdk.delivery import DeliveryReceipt
     from magi.agent.background import BackgroundTaskStore
     from magi.tools.registry import ToolRegistry
-    from magi.tools.schema import Tool, ToolSchema
+    from magi_plugin_sdk.tools import Tool, ToolSchema
 
     registry = ToolRegistry()
     registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))

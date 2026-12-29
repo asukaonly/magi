@@ -17,7 +17,7 @@ from ...personality.reference_research.ports import (
     ReferenceSearchPort,
 )
 from ...tools.registry import tool_registry
-from ...tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
 
 
 def _invocation_context(task_id: str) -> InvocationContext:

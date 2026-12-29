@@ -41,7 +41,7 @@ def ctx():
 async def test_invocation_result_and_trace_identity_survive_observer_failure(
     fake_bus, fake_registry, ctx, tool_succeeds, publish_fails
 ):
-    from magi.tools.schema import ToolResult
+    from magi_plugin_sdk.tools import ToolResult
 
     expected = ToolResult(
         success=tool_succeeds,

@@ -237,7 +237,8 @@ def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypat
     from magi.tools.registry import ToolRegistry
     from magi.tools.builtin.bash_tool import BashTool
     from magi.tools.builtin.powershell_tool import PowerShellTool
-    from magi.tools.schema import ToolExecutionContext, ToolResult
+    from magi.core.tool_context import ToolExecutionContext
+    from magi_plugin_sdk.tools import ToolResult
 
     registry = ToolRegistry()
     registry.register(BashTool if name == "bash" else PowerShellTool)
