@@ -156,6 +156,9 @@ def _observe_tool(
             status="running", metadata={"tool_call_id": call_id or None},
         )
         nodes.append(tool)
+    span_id = payload.get("span_id")
+    if isinstance(span_id, str) and span_id:
+        tool.source_span_id = span_id
     effect = payload.get("effect_state")
     success = payload.get("status") == "succeeded"
     tool.error = str(metadata.get("error_code") or "").strip() or None
@@ -199,6 +202,9 @@ def _model_decision(event: AgentRunEvent) -> ExecutionTraceNode:
             "thinking_depth": trace.get("thinking_depth"),
         },
     )
+    span_id = trace.get("span_id")
+    if isinstance(span_id, str) and span_id:
+        node.source_span_id = span_id
     if duration_ms > 0 and node.ended_at is not None:
         node.started_at = max(0.0, node.ended_at - duration_ms / 1000)
     return node

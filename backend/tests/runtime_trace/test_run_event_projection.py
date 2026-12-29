@@ -217,6 +217,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
                 step_index=1,
                 payload={
                     "llm_trace": {
+                        "span_id": "llm-1",
                         "provider": "openai",
                         "model": "gpt-test",
                         "duration_ms": 450,
@@ -403,6 +404,9 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
     assert activity["turn-1"]["status"] == "completed"
 
 
+_ROW_SCOPE = {"trace_id": "trace-1", "turn_id": "turn-1"}
+
+
 def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> None:
     snapshot = project_run_events(
         [
@@ -411,7 +415,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 2,
                 AgentRunEventType.MODEL_OUTPUT,
                 step_index=1,
-                payload={"llm_trace": {"model": "gpt-test"}},
+                payload={"llm_trace": {"span_id": "llm-1", "model": "gpt-test"}},
             ),
             _event(
                 3,
@@ -431,6 +435,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 payload={
                     "source": "lookup",
                     "status": "succeeded",
+                    "span_id": "tool-1",
                     "metadata": {"tool_call_id": "call-1"},
                 },
             ),
@@ -441,6 +446,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 payload={
                     "source": "lookup",
                     "status": "succeeded",
+                    "span_id": "tool-2",
                     "metadata": {"tool_call_id": "call-2"},
                 },
             ),
@@ -453,9 +459,10 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
     assert snapshot is not None
 
     merged = enrich_projected_trace(
-        snapshot,
+        snapshot, trace_id="trace-1",
         spans=[
             {
+                **_ROW_SCOPE,
                 "span_id": "iteration-1",
                 "node_type": "iteration",
                 "name": "Iteration 1",
@@ -465,6 +472,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 "ended_at_ms": 1500,
             },
             {
+                **_ROW_SCOPE,
                 "span_id": "llm-1",
                 "parent_span_id": "iteration-1",
                 "node_type": "llm_call",
@@ -474,6 +482,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 "ended_at_ms": 1250,
             },
             {
+                **_ROW_SCOPE,
                 "span_id": "tool-2",
                 "parent_span_id": "iteration-1",
                 "node_type": "tool_call",
@@ -483,6 +492,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 "ended_at_ms": 1500,
             },
             {
+                **_ROW_SCOPE,
                 "span_id": "tool-1",
                 "parent_span_id": "iteration-1",
                 "node_type": "tool_call",
@@ -494,6 +504,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
         ],
         llm_calls=[
             {
+                **_ROW_SCOPE,
                 "span_id": "llm-1",
                 "request_preview": "user request",
                 "response_preview": "uncommitted response",
@@ -501,6 +512,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
         ],
         tool_calls=[
             {
+                **_ROW_SCOPE,
                 "span_id": "tool-2",
                 "tool_call_id": "call-2",
                 "tool_name": "lookup",
@@ -509,6 +521,7 @@ def test_enrichment_uses_tool_call_identity_and_redacts_cancelled_drafts() -> No
                 "result_json": '{"answer":"second"}',
             },
             {
+                **_ROW_SCOPE,
                 "span_id": "tool-1",
                 "tool_call_id": "call-1",
                 "tool_name": "lookup",
@@ -704,3 +717,89 @@ def test_unsettled_effect_at_cancellation_does_not_prove_no_dispatch() -> None:
     assert view.status == "cancelled"
     assert view.root.children[0].children[0].status == "uncertain"
     assert view.summary.active_steps == view.summary.completed_steps == 0
+
+
+def test_trace_details_cannot_move_between_attempts_steps_or_branches() -> None:
+    def answer(step: int, span: str | None) -> AgentRunEvent:
+        return _event(
+            step, AgentRunEventType.MODEL_OUTPUT, step_index=step,
+            payload={"llm_trace": {"model": "answer", "provider": "test", "span_id": span}},
+        )
+
+    spans = [
+        {**_ROW_SCOPE, "span_id": identity, "node_type": "llm_call", "iteration": step, "status": "ok", "name": "answer"}
+        for identity, step in [("retry", 1), ("child", 1), ("actual", 1), ("next", 3), ("unknown", 4)]
+    ]
+    calls = [
+        {**_ROW_SCOPE, "span_id": s["span_id"], "response_preview": f'{s["span_id"]} preview', "model": "answer"}
+        for s in spans
+    ]
+    view = _view(answer(1, "actual"), answer(2, "missing"), answer(3, "next"), answer(4, None))
+    merged = enrich_projected_trace(view, trace_id="trace-1", spans=spans, llm_calls=calls, tool_calls=[])
+    assert merged == (2, 0)
+    assert [row.children[0].result_preview for row in view.root.children] == [
+        "actual preview", "", "next preview", "",
+    ]
+    assert "missing" not in json.dumps(view.to_dict())
+
+
+def test_trace_tool_receipts_require_exact_spans_and_call_ids() -> None:
+    events = [
+        _event(step, AgentRunEventType.TOOL_RESULT, step_index=step, payload={
+            "status": "succeeded", "source": "read_file", "metadata": {"tool_call_id": "reused"},
+            "span_id": span_id,
+        }) for step, span_id in enumerate(["first", "other-call", "third", "absent"], 1)
+    ]
+    spans = [
+        {**_ROW_SCOPE, "span_id": name, "node_type": "tool_call", "iteration": step, "status": "completed", "name": "read_file"}
+        for step, name in enumerate(["first", "other-call", "third", "wrong-run"], 1)
+    ]
+    calls = [
+        {**_ROW_SCOPE, "span_id": s["span_id"], "result_preview": s["span_id"], "tool_name": "read_file",
+         "tool_call_id": "foreign" if s["span_id"] == "other-call" else "reused"}
+        for s in spans
+    ]
+    view = _view(*events)
+    merged = enrich_projected_trace(view, trace_id="trace-1", spans=spans, llm_calls=[], tool_calls=calls)
+    assert merged == (0, 2)
+    assert [row.children[0].result_preview for row in view.root.children] == ["first", "", "third", ""]
+
+
+def test_conflicting_detail_identity_cannot_overwrite_canonical_observations() -> None:
+    view = _view(_event(1, AgentRunEventType.MODEL_OUTPUT, step_index=1, payload={"llm_trace": {
+        "model": "answer", "provider": "test", "span_id": "authorized",
+    }}))
+    span = {**_ROW_SCOPE, "span_id": "authorized", "node_type": "llm_call", "iteration": 1, "status": "ok"}
+    call = {**_ROW_SCOPE, "span_id": "authorized", "model": "answer", "response_preview": "private data"}
+    for spans, calls in [
+        ([span], [call, call]), ([span, span], [call]),
+        ([dict(span, turn_id="foreign")], [call]), ([span], [dict(call, turn_id="foreign")]),
+        ([dict(span, node_type="tool_call")], [call]),
+        ([dict(span, status="error")], [call]),
+        ([dict(span, trace_id="foreign")], [call]), ([span], [dict(call, trace_id="foreign")]),
+        ([dict(span, run_id="foreign")], [call]), ([dict(span, iteration=2)], [call]),
+    ]:
+        assert enrich_projected_trace(view, trace_id="trace-1", spans=spans, llm_calls=calls, tool_calls=[]) == (0, 0)
+        assert "private data" not in json.dumps(view.to_dict())
+
+
+def test_duplicate_provenance_is_not_a_detail_link() -> None:
+    view = _view(*[
+        _event(
+            index, AgentRunEventType.MODEL_OUTPUT, step_index=index,
+            payload={"llm_trace": {"span_id": "shared"}},
+        )
+        for index in (1, 2)
+    ])
+    span = {**_ROW_SCOPE, "span_id": "shared", "node_type": "llm_call", "status": "ok"}
+    call = {**_ROW_SCOPE, "span_id": "shared", "response_preview": "private data"}
+    assert enrich_projected_trace(view, trace_id="trace-1", spans=[span], llm_calls=[call], tool_calls=[]) == (0, 0)
+    assert "private data" not in json.dumps(view.to_dict())
+    single = _view(_event(
+        1, AgentRunEventType.MODEL_OUTPUT, step_index=1,
+        payload={"llm_trace": {"span_id": "shared"}},
+    ))
+    assert enrich_projected_trace(
+        single, trace_id="trace-1", spans=[span], llm_calls=[call], tool_calls=[{**call, "tool_call_id": "id"}],
+    ) == (0, 0)
+    assert "private data" not in json.dumps(single.to_dict())

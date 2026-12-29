@@ -7,6 +7,7 @@ from typing import Any
 
 from ....core.logger import get_logger
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
+from magi.runtime_trace.ids import tool_span_id
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import stable_hash
 from ..tool_progress import BatchProgress
@@ -134,6 +135,7 @@ class FunctionCallingToolBatchJournal:
         stopped: bool = False,
     ) -> ToolExecutionEvidence:
         result = record.result
+        span_id = tool_span_id(ctx.run_id, iteration, record.tool_call.id)
         if not stopped and record.tool_call.name == "agent" and isinstance(result.data, dict):
             result.data = with_instruction_coverage(
                 result.data, state.tool_evidence,
@@ -209,6 +211,7 @@ class FunctionCallingToolBatchJournal:
                 step_index=iteration,
                 payload={
                     **evidence.to_ref().to_dict(),
+                    "span_id": None if stopped else span_id,
                     "call_digest": stable_hash([state.run_id, record.fingerprint]),
                     "observation_chars": 0 if stopped else len(str(state.messages[-1].get("content") or "")),
                     "effect_state": result.effect_state.value if result.effect_state is not None else None,
@@ -271,6 +274,8 @@ class FunctionCallingToolBatchJournal:
             result=result,
         )
         await self._driver._persist_tool_trace(
+            span_id=span_id,
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,

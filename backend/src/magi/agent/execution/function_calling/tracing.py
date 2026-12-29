@@ -165,6 +165,8 @@ class FunctionCallingTracingMixin:
     async def _persist_tool_trace(
         self,
         *,
+        span_id: str,
+        run_id: str,
         turn_id: str | None,
         iteration: int,
         execution_agent_id: str,
@@ -178,7 +180,6 @@ class FunctionCallingTracingMixin:
         ended_at_ms = int(time.time() * 1000)
         duration_ms = max(0, int(round(float(result.execution_time or 0.0) * 1000)))
         started_at_ms = max(0, ended_at_ms - duration_ms)
-        span_id = self._build_tool_span_id(normalized_turn_id, iteration, tool_call.id)
         result_preview = str(result.data or result.error or "")[:240] or None
         result_json_str: str | None = None
         if result.data is not None:
@@ -191,6 +192,7 @@ class FunctionCallingTracingMixin:
         await _write_diagnostic_trace(writer.record_span(
             TraceSpanRecord(
                 span_id=span_id,
+                run_id=run_id,
                 trace_id=self._build_trace_id(normalized_turn_id),
                 turn_id=normalized_turn_id,
                 parent_span_id=self._build_iteration_span_id(normalized_turn_id, iteration),
@@ -236,7 +238,3 @@ class FunctionCallingTracingMixin:
     @staticmethod
     def _build_iteration_span_id(turn_id: str, iteration: int) -> str:
         return f"{turn_id}:iteration:{iteration}"
-
-    @staticmethod
-    def _build_tool_span_id(turn_id: str, iteration: int, tool_call_id: str) -> str:
-        return f"{turn_id}:tool_call:{iteration}:{tool_call_id}"

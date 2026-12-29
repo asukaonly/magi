@@ -12,6 +12,7 @@ from typing import Any
 from magi_plugin_sdk.tools import ToolResult
 
 from magi.core.tool_context import ToolExecutionContext
+from magi.runtime_trace.ids import tool_span_id
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 from ..memory_proposal import InputBasis, UnverifiedInput, verify_proposal
@@ -114,8 +115,8 @@ class _RegisteredToolExecutor:
         normalized_turn_id = str(request.turn_id or "").strip()
         target_task_agent_id = normalized_session_id or request.user_id
         trace_parent_span_id = (
-            self._host._build_tool_span_id(
-                normalized_turn_id,
+            tool_span_id(
+                request.run_id,
                 request.iteration,
                 request.tool_call.id,
             )

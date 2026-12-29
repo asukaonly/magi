@@ -46,6 +46,7 @@ def build_llm_trace(
 def build_llm_response_payload(
     *,
     provider_response: Any | None,
+    span_id: str | None,
     content: str,
     streamed: bool,
     context_compactor: ContextCompactorProtocol,
@@ -63,6 +64,7 @@ def build_llm_response_payload(
         provider_name=provider_name,
     )
     context_usage = None
+    result["llm_trace"]["span_id"] = span_id
     if result["llm_trace"]["usage_available"]:
         context_compactor.record_input_tokens(int(result["llm_trace"].get("input_tokens") or 0))
         context_usage = context_compactor.get_usage()

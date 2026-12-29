@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional
 from sqlite3 import OperationalError
@@ -14,6 +15,7 @@ from magi.agent.execution.function_calling import (
     ToolCallResult,
 )
 from magi.llm.base import LLMAdapter
+from magi.runtime_trace.ids import tool_span_id
 from magi.runtime_trace.store import RuntimeTraceStore
 from magi.agent.turn_input import UserTurnInput
 
@@ -172,6 +174,7 @@ async def test_execute_with_tools_persists_iteration_llm_and_tool_rows(
         user_id="local_user",
         session_id="session-1",
         turn_id="turn-1",
+        run_id="chosen-run",
         conversation_history=[],
         intent="news_query",
         execution_agent_id="chat:local_user",
@@ -179,10 +182,11 @@ async def test_execute_with_tools_persists_iteration_llm_and_tool_rows(
 
     iteration_one = await runtime_trace_store.get_span("turn-1:iteration:1")
     iteration_two = await runtime_trace_store.get_span("turn-1:iteration:2")
-    tool_request_llm = await runtime_trace_store.get_llm_call("turn-1:llm_call:llm_requested_tools:1")
-    final_llm = await runtime_trace_store.get_llm_call("turn-1:llm_call:final_response:2")
-    tool_span = await runtime_trace_store.get_span("turn-1:tool_call:1:call-1")
-    tool_call = await runtime_trace_store.get_tool_call("turn-1:tool_call:1:call-1")
+    identity = tool_span_id("chosen-run", 1, "call-1")
+    tool_span = await runtime_trace_store.get_span(identity)
+    tool_call = await runtime_trace_store.get_tool_call(identity)
+    events = await runtime_trace_store.list_run_events("chosen-run")
+    assert [row["payload"]["span_id"] for row in events if row["event_type"] == "tool_result"] == [identity]
 
     assert outcome.status == "completed"
     assert outcome.content == "final answer"
@@ -191,12 +195,8 @@ async def test_execute_with_tools_persists_iteration_llm_and_tool_rows(
     assert iteration_one.status == "completed"
     assert iteration_two is not None
     assert iteration_two.status == "completed"
-    # D phase 4: function-calling no longer persists trace_llm_calls rows
-    # directly; the canonical llm_call SpanCompleted now flows from
-    # provider_bridge on real LLM calls (mocked away here).
-    assert tool_request_llm is None
-    assert final_llm is None
     assert tool_span is not None
+    assert tool_span.run_id == "chosen-run"
     assert tool_span.node_type == "tool_call"
     assert tool_call is not None
     assert tool_call.tool_name == "web-search"
@@ -238,3 +238,64 @@ async def test_diagnostic_failure_preserves_tool_result_and_final_answer(
     execute_tool.assert_awaited_once()
     assert outcome.status == "completed"
     assert outcome.content == "A complete answer based on the search result."
+
+
+@pytest.mark.asyncio
+async def test_only_the_returned_attempt_enriches_a_durable_model_step(
+    runtime_trace_store: RuntimeTraceStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    from magi.llm import OpenAIAdapter
+    from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
+    from magi.runtime_trace.contracts import TraceTurnRecord
+    from magi.runtime_trace.ids import model_span_id
+    from magi.runtime_trace.subscribers.runtime_trace_subscriber import RuntimeTraceSubscriber
+    from magi.runtime_trace.writer import RuntimeTraceWriter
+
+    bus = SimpleNamespace(publish=AsyncMock())
+    subscriber = RuntimeTraceSubscriber(event_bus=bus, trace_store=runtime_trace_store)
+    bus.publish.side_effect = subscriber._on_span_completed
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    attempts = []
+
+    async def respond(self, request):
+        assert request.url.host == "test.invalid"
+        attempts.append(request)
+        text = "final observation" if len(attempts) > 1 else ""
+        return httpx.Response(200, request=request, json={
+            "id": "synthetic", "object": "chat.completion", "created": 1, "model": "test-model",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": len(attempts), "total_tokens": 12 + len(attempts)},
+        })
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    adapter = OpenAIAdapter(api_key="offline", model="test-model", base_url="https://test.invalid")
+    host = FunctionCallingOrchestrator(
+        llm_adapter=adapter, tool_registry=_DummyToolRegistry(), runtime_trace_store=runtime_trace_store,
+    )
+    owner = dict(user_id="local_user", session_id="session", turn_id="turn")
+    await RuntimeTraceWriter(runtime_trace_store).record_turn(TraceTurnRecord(
+        **owner, trace_id="trace:turn", status="running", mode="agent_loop",
+    ))
+    async with adapter._client:
+        result = await run_agent(
+            host, turn=UserTurnInput(text="Please reply"), system_prompt="You are helpful.",
+            selected_tools=["web-search"], run_id="durable", conversation_history=[], **owner,
+        )
+    await subscriber.drain()
+    assert result.content == "final observation"
+    assert len(attempts) == 2
+    events = await runtime_trace_store.list_run_events("durable")
+    dispatches = [row["payload"] for row in events if row["event_type"] == "model_attempt"]
+    assert len(dispatches) == 2
+    spans = [model_span_id(dispatch) for dispatch in dispatches]
+    assert [call.args[0].data.span_id for call in bus.publish.await_args_list] == spans
+    reader = ChatTraceReadService()
+    reader._runtime_trace_db_path = Path(runtime_trace_store.db_path)
+    value = await reader.aget_trace_snapshot(**owner)
+    assert value is not None
+    node, = value.root.children[0].children
+    assert node.metadata["span_id"] == spans[1] != spans[0]
+    assert node.metadata["response_preview"] == "final observation"
+    assert node.metadata["output_tokens"] == 2

@@ -43,10 +43,9 @@ from ..model_attempt import ModelDecision, attach_usage
 from ..task_budget import consume_task_llm_calls, reserve_task_llm_calls
 from magi.control.run_control import RunControl
 from .llm_invocation import (
-    FinalProviderCallResult,
     FunctionCallingLlmRequest,
     LlmInvocationHostProtocol,
-    ToolsProviderCallResult,
+    ProviderCallResult,
     call_provider_with_tools,
     call_provider_without_tools,
     resolve_tools_request_kind,
@@ -301,7 +300,7 @@ async def _call_llm_with_tools_params(
             ),
         )
         duration_ms = _elapsed_ms(prepared.start_time)
-        result = _build_tools_result(
+        result = _build_provider_result(
             prepared=prepared,
             call_result=call_result,
             thinking_depth=params.thinking_depth,
@@ -356,11 +355,11 @@ async def _call_llm_without_tools_params(
         duration_ms = _elapsed_ms(prepared.start_time)
         log_final_llm_success(
             request_id=prepared.request_id,
-            content=call_result.content,
+            content=call_result.provider_response.content,
             duration_ms=duration_ms,
-            metadata=_provider_response_metadata(call_result),
+            metadata=call_result.provider_response.metadata or {},
         )
-        return _build_final_result(
+        return _build_provider_result(
             prepared=prepared,
             call_result=call_result,
             thinking_depth=params.thinking_depth,
@@ -382,7 +381,7 @@ def _is_blank_chat_step(request: FunctionCallingLlmRequest, result: object) -> b
     """Require a clean provider stop, not just a blanked or stripped completion."""
     if request.execution_preset != "chat" or request.request_kind != "function_calling:chat_tools":
         return False
-    if not isinstance(result, ToolsProviderCallResult):
+    if not isinstance(result, ProviderCallResult):
         return False
     response = result.provider_response
     metadata = response.metadata or {}
@@ -506,15 +505,16 @@ def _build_tools_request(
     )
 
 
-def _build_tools_result(
+def _build_provider_result(
     *,
     prepared: _PreparedLlmCall,
-    call_result: ToolsProviderCallResult,
+    call_result: ProviderCallResult,
     thinking_depth: ThinkingDepth,
     duration_ms: int,
 ) -> Dict[str, Any]:
     return build_llm_response_payload(
         provider_response=call_result.provider_response,
+        span_id=call_result.span_id,
         content=call_result.provider_response.content,
         streamed=call_result.streamed,
         context_compactor=prepared.host._context_compactor,
@@ -541,33 +541,6 @@ def _build_final_response_request(
         execution_agent_id=params.execution_agent_id,
         execution_preset=params.execution_preset,
         iteration=params.iteration,
-    )
-
-
-def _provider_response_metadata(
-    call_result: FinalProviderCallResult,
-) -> Dict[str, Any]:
-    if call_result.provider_response is None:
-        return {}
-    return dict(call_result.provider_response.metadata or {})
-
-
-def _build_final_result(
-    *,
-    prepared: _PreparedLlmCall,
-    call_result: FinalProviderCallResult,
-    thinking_depth: ThinkingDepth,
-    duration_ms: int,
-) -> Dict[str, Any]:
-    return build_llm_response_payload(
-        provider_response=call_result.provider_response,
-        content=call_result.content,
-        streamed=call_result.streamed,
-        context_compactor=prepared.host._context_compactor,
-        thinking_depth=thinking_depth,
-        duration_ms=duration_ms,
-        model_name=prepared.llm.model_name,
-        provider_name=prepared.llm.provider_name,
     )
 
 

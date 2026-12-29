@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, cast
+from typing import Any
 
+from magi.runtime_trace.ids import build_root_span_id, build_trace_id, normalize_turn_id, tool_span_id
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from ._tool_execution_contracts import (
@@ -231,7 +232,6 @@ class _SkillToolExecutor:
         arguments: dict[str, Any],
     ) -> _SkillTraceContext:
         from ....events.tracing import current_trace_context
-        from ....runtime_trace import build_trace_id, normalize_turn_id
 
         normalized_turn_id = normalize_turn_id(request.turn_id)
         trace_id = (
@@ -257,15 +257,14 @@ class _SkillToolExecutor:
     ) -> str | None:
         if not trace_id or not normalized_turn_id:
             return None
-        from ....runtime_trace import build_root_span_id
 
         if request.iteration is not None and request.iteration > 0 and request.tool_call.id:
-            return self._host._build_tool_span_id(
-                normalized_turn_id,
+            return tool_span_id(
+                request.run_id,
                 request.iteration,
                 request.tool_call.id,
             )
-        return cast(str, build_root_span_id(normalized_turn_id))
+        return build_root_span_id(normalized_turn_id)
 
     @staticmethod
     def _build_args_list(arguments: dict[str, Any]) -> list[str]:

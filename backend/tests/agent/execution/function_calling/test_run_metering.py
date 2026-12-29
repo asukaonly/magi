@@ -17,6 +17,7 @@ from magi.agent.execution.function_calling.orchestrator import FunctionCallingOr
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepOutcome
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.task_budget import reserve_task_llm_calls, task_execution_budget_scope
+from magi.runtime_trace.ids import model_span_id
 from magi.agent.turn_input import UserTurnInput
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
 from magi.control.run_control import DetachSignal, RunInputInbox, RunInputMessage, null_run_control
@@ -191,7 +192,11 @@ async def test_meter_reconstructs_budget_without_private_data(
     if case == "same_reason":
         assert registry.reads == [f"private-path-{index}" for index in range(1, 5)]
         assert outcome.delivery_status == "completed"
+    outputs = [row["llm_trace"]["span_id"] for row in records("model_output")]
+    assert len(set(outputs)) == len(outputs) and None not in outputs
+    assert set(outputs).issubset({model_span_id(item) for item in dispatches})
     if case == "blank":
+        assert outputs[0] == model_span_id(dispatches[1]) != model_span_id(dispatches[0])
         assert attempts[1]["attempt"] == 2 and attempts[1]["retry_reason"] == "blank_chat_retry"
         assert attempts[0]["decision_id"] == attempts[1]["decision_id"]
     if expected[1]:

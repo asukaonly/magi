@@ -513,7 +513,7 @@ async def test_revoked_recipient_produces_no_provider_span(monkeypatch):
     ('{"name":"memory_query","arguments":{"query":"private"}}', "", True),
     ("literal 1 < 2 and value <key>", "literal 1 < 2 and value <key>", False),
 ])
-async def test_answer_only_assembly_uses_the_same_prose_boundary(content, expected, hidden):
+async def test_answer_only_assembly_uses_the_same_prose_boundary(content, expected, hidden, monkeypatch):
     from types import SimpleNamespace
     from magi.agent.execution.function_calling.llm_invocation import (
         FunctionCallingLlmRequest, call_provider_without_tools,
@@ -522,13 +522,18 @@ async def test_answer_only_assembly_uses_the_same_prose_boundary(content, expect
     client = _client("openai", [_openai_chunk({"content": content}), _openai_chunk({}, "stop")])
     request = FunctionCallingLlmRequest(
         "call", "chat", "system", [], ThinkingDepth.NONE, 12, "s", "t", "one", "chat", 1,
+        attribution={"decision_id": "decision"},
     )
+    bus = AsyncMock()
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
     async with client, stream_scope(AsyncMock()):
         result = await call_provider_without_tools(
-            SimpleNamespace(provider_bridge=_bridge(client, "openai")), request, json_mode=False,
+            SimpleNamespace(provider_bridge=_bridge(client, "openai", publish_usage=True)), request, json_mode=False,
         )
     assert result.streamed
-    assert result.content == result.provider_response.content == expected
+    bus.publish.assert_awaited_once()
+    assert result.span_id == bus.publish.await_args.args[0].data.span_id
+    assert result.provider_response.content == expected
     assert bool(result.provider_response.metadata.get("printed_memory_lookup")) is hidden
 
 def test_projection_leaves_native_tool_messages_and_signal_intact():

@@ -19,6 +19,7 @@ class ExecutionTraceNode:
     error: Optional[str] = None
     metadata: dict[str, Any] = field(default_factory=dict)
     children: list["ExecutionTraceNode"] = field(default_factory=list)
+    source_span_id: str | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {

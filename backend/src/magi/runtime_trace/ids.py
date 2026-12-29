@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 
 def normalize_turn_id(turn_id: object) -> str:
@@ -17,6 +18,21 @@ def build_trace_id(turn_id: object) -> str:
 def build_root_span_id(turn_id: object) -> str:
     normalized_turn_id = normalize_turn_id(turn_id)
     return f"{normalized_turn_id}:turn" if normalized_turn_id else ""
+
+
+def model_span_id(context: dict[str, Any] | None) -> str | None:
+    """Name one agent attempt, including retries of the same logical decision."""
+    if not context:
+        return None
+    decision, request = context.get("decision_id"), context.get("request_id")
+    if not isinstance(decision, str) or not decision or not isinstance(request, str) or not request:
+        return None
+    return uuid5(NAMESPACE_URL, f"magi:llm:{len(decision)}:{decision}:{request}").hex
+
+
+def tool_span_id(run_id: str, step: int, call_id: str) -> str:
+    """Tool call IDs belong to one step in one run."""
+    return uuid5(NAMESPACE_URL, f"magi:tool:{len(run_id)}:{run_id}:{step}:{call_id}").hex
 
 
 def enrich_event_context_with_turn_trace(
@@ -41,5 +57,7 @@ __all__ = [
     "normalize_turn_id",
     "build_trace_id",
     "build_root_span_id",
+    "model_span_id",
+    "tool_span_id",
     "enrich_event_context_with_turn_trace",
 ]

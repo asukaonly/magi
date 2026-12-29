@@ -115,7 +115,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
                         trace_id=trace_id,
                     )
                     merged_llm, merged_tools = enrich_projected_trace(
-                        projection,
+                        projection, trace_id=trace_id,
                         spans=spans,
                         llm_calls=llm_calls,
                         tool_calls=tool_calls,

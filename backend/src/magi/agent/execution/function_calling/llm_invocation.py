@@ -9,6 +9,7 @@ from ....config.models import ThinkingDepth
 from ....llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderUsage, ToolStreamResult
 from ....llm.streaming_events import get_stream_sink
 from ....runtime_trace import enrich_event_context_with_turn_trace
+from ....runtime_trace.ids import model_span_id
 
 THINKING_LLM_TIMEOUT_SECONDS = 180.0
 
@@ -35,16 +36,10 @@ class FunctionCallingLlmRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class ToolsProviderCallResult:
-    provider_response: Any
-    streamed: bool
-
-
-@dataclass(frozen=True, slots=True)
-class FinalProviderCallResult:
-    content: str
+class ProviderCallResult:
     provider_response: ProviderResponse
     streamed: bool
+    span_id: str | None
 
 
 def build_llm_event_context(request: FunctionCallingLlmRequest) -> dict[str, Any]:
@@ -89,10 +84,10 @@ async def call_provider_with_tools(
     request: FunctionCallingLlmRequest,
     *,
     tools: list[dict[str, Any]],
-) -> ToolsProviderCallResult:
+) -> ProviderCallResult:
     if not tools:
-        plain = await call_provider_without_tools(host, request, json_mode=False)
-        return ToolsProviderCallResult(provider_response=plain.provider_response, streamed=plain.streamed)
+        return await call_provider_without_tools(host, request, json_mode=False)
+    context = build_llm_event_context(request)
     if get_stream_sink() is not None:
         stream_result: ToolStreamResult = await host.provider_bridge.chat_with_tools_stream(
             system_prompt=request.system_prompt,
@@ -105,9 +100,10 @@ async def call_provider_with_tools(
                 request.timeout_seconds,
                 thinking_depth=request.thinking_depth,
             ),
-            event_context=build_llm_event_context(request),
+            event_context=context,
         )
-        return ToolsProviderCallResult(
+        return ProviderCallResult(
+            span_id=model_span_id(context),
             provider_response=stream_result.provider_response,
             streamed=(
                 not stream_result.has_tool_calls
@@ -126,9 +122,9 @@ async def call_provider_with_tools(
             request.timeout_seconds,
             thinking_depth=request.thinking_depth,
         ),
-        event_context=build_llm_event_context(request),
+        event_context=context,
     )
-    return ToolsProviderCallResult(provider_response=provider_response, streamed=False)
+    return ProviderCallResult(provider_response, streamed=False, span_id=model_span_id(context))
 
 
 async def call_provider_without_tools(
@@ -136,7 +132,8 @@ async def call_provider_without_tools(
     request: FunctionCallingLlmRequest,
     *,
     json_mode: bool,
-) -> FinalProviderCallResult:
+) -> ProviderCallResult:
+    context = build_llm_event_context(request)
     kwargs: dict[str, Any] = {
         "system_prompt": request.system_prompt,
         "messages": request.messages,
@@ -146,7 +143,7 @@ async def call_provider_without_tools(
         "timeout_seconds": resolve_llm_timeout(
             request.timeout_seconds, thinking_depth=request.thinking_depth,
         ),
-        "event_context": build_llm_event_context(request),
+        "event_context": context,
     }
     streamed = get_stream_sink() is not None and not json_mode
     if streamed:
@@ -164,15 +161,14 @@ async def call_provider_without_tools(
         )
     else:
         response = await host.provider_bridge.chat_response(**kwargs, json_mode=json_mode)
-    return FinalProviderCallResult(content=response.content, provider_response=response, streamed=streamed)
+    return ProviderCallResult(response, streamed=streamed, span_id=model_span_id(context))
 
 
 __all__ = [
-    "FinalProviderCallResult",
     "FunctionCallingLlmRequest",
     "LlmInvocationHostProtocol",
     "THINKING_LLM_TIMEOUT_SECONDS",
-    "ToolsProviderCallResult",
+    "ProviderCallResult",
     "call_provider_with_tools",
     "call_provider_without_tools",
     "resolve_llm_timeout",

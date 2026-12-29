@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
-from typing import Any, Iterator
+from typing import Any
 
 from .builders.rows import build_trace_row_node
 from .models import ExecutionTraceNode, ExecutionTraceSnapshot
 from .tree import redact_cancelled_response_drafts
-from .utils import safe_int
 
 _LLM_DETAIL_KEYS = {
     "trace_id",
@@ -67,138 +65,69 @@ _DETAIL_OVERRIDE_KEYS = {
 def enrich_projected_trace(
     snapshot: ExecutionTraceSnapshot,
     *,
+    trace_id: str,
     spans: list[dict[str, Any]],
     llm_calls: list[dict[str, Any]],
     tool_calls: list[dict[str, Any]],
 ) -> tuple[int, int]:
-    """Merge detail rows into canonical nodes without changing lifecycle truth.
+    """Join only a unique, explicitly referenced observation in this trace."""
+    span_rows = _unique_rows(spans)
+    details = _unique_rows([*llm_calls, *tool_calls])
+    model_ids = {key for item in llm_calls if isinstance(key := item.get("span_id"), str)}
+    targets: dict[str, tuple[ExecutionTraceNode, int | None] | None] = {}
+    for step in snapshot.root.children:
+        index = step.metadata.get("step_index")
+        for node in (step, *step.children):
+            key = node.source_span_id
+            if key:
+                targets[key] = None if key in targets else (node, index)
 
-    Canonical run events own hierarchy and status. Normalized trace rows own
-    request/response previews and provider execution details.
-    """
-
-    span_by_id = {
-        str(span.get("span_id") or "").strip(): span
-        for span in spans
-        if str(span.get("span_id") or "").strip()
-    }
-    llm_by_span = {
-        str(item.get("span_id") or "").strip(): item
-        for item in llm_calls
-        if str(item.get("span_id") or "").strip()
-    }
-    tool_by_span = {
-        str(item.get("span_id") or "").strip(): item
-        for item in tool_calls
-        if str(item.get("span_id") or "").strip()
-    }
-
-    llm_details: list[tuple[int | None, ExecutionTraceNode]] = []
-    tool_details: dict[str, ExecutionTraceNode] = {}
-    for span in spans:
-        span_id = str(span.get("span_id") or "").strip()
-        llm_call = llm_by_span.get(span_id)
-        tool_call = tool_by_span.get(span_id)
-        if llm_call is None and tool_call is None:
-            continue
-        detail = build_trace_row_node(
-            span=span,
-            llm_call=llm_call,
-            tool_call=tool_call,
-        )
-        iteration = _resolve_iteration(span=span, span_by_id=span_by_id)
-        if iteration is not None:
-            detail.metadata["iteration"] = iteration
-        if llm_call is not None:
-            llm_details.append((iteration, detail))
-        if tool_call is not None:
-            call_id = str(tool_call.get("tool_call_id") or "").strip()
-            if call_id:
-                tool_details[call_id] = detail
-
-    llm_by_iteration: dict[int, deque[ExecutionTraceNode]] = defaultdict(deque)
-    for iteration, detail in llm_details:
-        if iteration is not None:
-            llm_by_iteration[iteration].append(detail)
-    unused_llm = deque(detail for _, detail in llm_details)
-    merged_llm_ids: set[str] = set()
     merged_llm = 0
     merged_tools = 0
-
-    for node, step_index in _walk_with_step(snapshot.root.children):
-        if node.kind == "llm":
-            detail = _take_llm_detail(
-                step_index=step_index,
-                by_iteration=llm_by_iteration,
-                fallback=unused_llm,
-                used=merged_llm_ids,
-            )
-            if detail is not None:
-                _merge_detail(node, detail, allowed_keys=_LLM_DETAIL_KEYS)
-                merged_llm += 1
-        elif node.kind == "tool":
-            call_id = str(node.metadata.get("tool_call_id") or "").strip()
-            detail = tool_details.get(call_id)
-            if detail is not None:
-                _merge_detail(node, detail, allowed_keys=_TOOL_DETAIL_KEYS)
-                merged_tools += 1
+    run_id = snapshot.root.metadata.get("run_id")
+    for key, target in targets.items():
+        span = span_rows.get(key)
+        call = details.get(key)
+        if target is None or span is None or call is None:
+            continue
+        node, index = target
+        if (
+            not trace_id
+            or span.get("trace_id") != trace_id or call.get("trace_id") != trace_id
+            or span.get("turn_id") != snapshot.turn_id or call.get("turn_id") != snapshot.turn_id
+            or span.get("run_id") not in (None, run_id)
+            or span.get("iteration") not in (None, index)
+        ):
+            continue
+        if key in model_ids:
+            if node.kind != "llm" or span.get("node_type") != "llm_call" or span.get("status") not in ("ok", "completed"):
+                continue
+            detail = build_trace_row_node(span=span, llm_call=call, tool_call=None)
+            _merge_detail(node, detail, allowed_keys=_LLM_DETAIL_KEYS)
+            merged_llm += 1
+        else:
+            if (
+                node.kind != "tool" or span.get("node_type") != "tool_call"
+                or not call.get("tool_call_id")
+                or call.get("tool_call_id") != node.metadata.get("tool_call_id")
+                or call.get("tool_name") != (node.metadata.get("tool_name") or node.label)
+            ):
+                continue
+            detail = build_trace_row_node(span=span, llm_call=None, tool_call=call)
+            _merge_detail(node, detail, allowed_keys=_TOOL_DETAIL_KEYS)
+            merged_tools += 1
 
     redact_cancelled_response_drafts(snapshot.root)
     return merged_llm, merged_tools
 
 
-def _walk_with_step(
-    nodes: list[ExecutionTraceNode],
-    step_index: int | None = None,
-) -> Iterator[tuple[ExecutionTraceNode, int | None]]:
-    for node in nodes:
-        current_step = step_index
-        if node.kind == "attempt":
-            value = safe_int(node.metadata.get("step_index"), default=0)
-            current_step = value if value > 0 else None
-        yield node, current_step
-        yield from _walk_with_step(node.children, current_step)
-
-
-def _resolve_iteration(
-    *,
-    span: dict[str, Any],
-    span_by_id: dict[str, dict[str, Any]],
-) -> int | None:
-    current = span
-    visited: set[str] = set()
-    while current:
-        iteration = safe_int(current.get("iteration"), default=0)
-        if iteration > 0:
-            return iteration
-        parent_id = str(current.get("parent_span_id") or "").strip()
-        if not parent_id or parent_id in visited:
-            return None
-        visited.add(parent_id)
-        current = span_by_id.get(parent_id, {})
-    return None
-
-
-def _take_llm_detail(
-    *,
-    step_index: int | None,
-    by_iteration: dict[int, deque[ExecutionTraceNode]],
-    fallback: deque[ExecutionTraceNode],
-    used: set[str],
-) -> ExecutionTraceNode | None:
-    if step_index is not None:
-        candidates = by_iteration.get(step_index)
-        while candidates:
-            detail = candidates.popleft()
-            if detail.id not in used:
-                used.add(detail.id)
-                return detail
-    while fallback:
-        detail = fallback.popleft()
-        if detail.id not in used:
-            used.add(detail.id)
-            return detail
-    return None
+def _unique_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any] | None]:
+    index: dict[str, dict[str, Any] | None] = {}
+    for row in rows:
+        key = row.get("span_id")
+        if isinstance(key, str) and key:
+            index[key] = None if key in index else row
+    return index
 
 
 def _merge_detail(

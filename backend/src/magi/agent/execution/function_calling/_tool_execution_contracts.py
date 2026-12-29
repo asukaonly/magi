@@ -51,8 +51,6 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
 
     def _resolve_permission_gateway(self) -> Any: ...
 
-    def _build_tool_span_id(self, turn_id: str, iteration: int, tool_call_id: str) -> str: ...
-
     async def _gate_tool_call(
         self,
         *,

@@ -17,6 +17,7 @@ from magi.agent.execution.task_budget import (
 )
 from magi.llm import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.runtime_trace.ids import model_span_id
 from magi.llm.request_budget import ModelWaitExpired, interactive_model_budget
 from magi.llm.subscribers.llm_usage_subscriber import LLMUsageSubscriber
 from magi.llm.usage_store import LLMUsageStore
@@ -93,6 +94,11 @@ async def test_real_query_expansion_and_retries_have_one_billable_identity_per_d
     spans = [call.args[0] for call in bus.publish.await_args_list]
     assert len({span.data.attributes["dispatch_id"] for span in spans}) == 5
     await subscriber.drain()
+    assert [s.data.span_id for s in spans[2:4]] == [
+        model_span_id({"decision_id": decision.decision_id, "request_id": request_id})
+        for request_id in ("request", "retry")
+    ]
+    assert spans[2].data.span_id != spans[3].data.span_id
     await subscriber._on_event(spans[-1])
     await subscriber.drain()
     reopened = LLMUsageStore(path)

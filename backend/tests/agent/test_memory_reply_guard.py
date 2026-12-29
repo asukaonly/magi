@@ -154,7 +154,7 @@ async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
     )
     assert not parsed.tool_calls and not parsed.content
     chat._call_llm_with_tools.return_value = build_llm_response_payload(
-        provider_response=parsed, content=parsed.content, streamed=False, thinking_depth=ThinkingDepth.NONE,
+        provider_response=parsed, span_id=None, content=parsed.content, streamed=False, thinking_depth=ThinkingDepth.NONE,
         context_compactor=SimpleNamespace(record_input_tokens=lambda _: None, get_usage=lambda: None),
         duration_ms=1, model_name="fake", provider_name="fake",
     )

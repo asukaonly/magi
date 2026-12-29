@@ -2272,9 +2272,14 @@ suspension, blocked, completion, failure, and cancellation.
 back to normalized trace rows only for non-unified producers. For unified runs,
 canonical events own lifecycle structure and status while normalized model/tool
 rows enrich the matching nodes with input/output previews, execution timing, and
-provider details. The join uses step identity for model calls and tool-call ID
-for tools, then reapplies cancelled-draft redaction. It also joins the current
-canonical plan by `run_id`; the combined projection is the source for:
+provider details. Model outputs reference the exact decision and provider
+attempt via an opaque span ID. Tool results reference a span scoped to the
+run, step and call ID. Only a unique, matching observation inside the owning
+trace and turn can supply detail. Missing or ambiguous references leave
+lifecycle state intact with no guessed previews. Never select an observation
+by arrival order or by a provider call ID alone. The reader reapplies
+cancelled-draft redaction after enrichment and joins the current canonical
+plan by `run_id`. The combined projection supplies these values.
 
 - current plan summary;
 - child, validation, repair, and reasoning nodes;
