@@ -8,7 +8,7 @@ from _shared.capability_tools import invoke_tool
 from _shared.db_schema import apply_chain_schema
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.core.tool_context import ToolExecutionContext
-from magi.runtime_trace.chat_trace import read_service
+from magi.runtime_trace.chat_trace import provider, read_service
 from magi.tools.builtin.trace_query_tool import TraceQueryTool
 
 
@@ -27,7 +27,7 @@ async def test_trace_tool_selects_one_turn_without_replaying_private_session_pay
             db.execute(
                 """INSERT INTO trace_turns (
                     trace_id, turn_id, user_id, session_id, status, mode, started_at_ms, created_at_ms, updated_at_ms
-                ) VALUES (?, ?, ?, ?, 'completed', 'agent_loop', ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, 'completed', 'agent_run', ?, ?, ?)""",
                 ("trace-" + turn, turn, user, session, start, start, updated),
             )
         for turn, started in (("journal", 20), ("empty", 24)):
@@ -43,9 +43,8 @@ async def test_trace_tool_selects_one_turn_without_replaying_private_session_pay
             ) VALUES ('event', 'journal', 1, 'journal', 's', 'owner', 'run_started', '{}', 20)"""
         )
 
-    reader = read_service.ChatTraceReadService()
-    reader._runtime_trace_db_path = path
-    monkeypatch.setattr(read_service, "get_chat_trace_read_service", lambda: reader)
+    reader = read_service.ChatTraceReadService(db_path=path)
+    monkeypatch.setattr(provider, "get_chat_trace_read_service", lambda: reader)
 
     def unrelated(*args, **kwargs):
         raise AssertionError("Trace tools must not read session summaries or model input")

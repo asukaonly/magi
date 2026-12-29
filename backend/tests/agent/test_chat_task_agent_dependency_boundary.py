@@ -58,7 +58,7 @@ def test_chat_trace_dependency_initialization_failure_is_not_hidden(
     from magi.runtime_trace.chat_trace import read_service
 
     class _BrokenChatTraceReadService:
-        def __init__(self) -> None:
+        def __init__(self, *, db_path) -> None:
             raise RuntimeError("trace startup failed")
 
     monkeypatch.setattr(

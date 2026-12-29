@@ -33,7 +33,7 @@ def _private_caller(owner: str) -> PrivateToolCaller:
 
 class _HostTracePort:
     async def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str) -> dict[str, Any] | None:
-        from magi.runtime_trace.chat_trace.read_service import get_chat_trace_read_service
+        from magi.runtime_trace.chat_trace.provider import get_chat_trace_read_service
 
         return await get_chat_trace_read_service().aget_execution_detail(
             user_id=user_id, session_id=session_id, turn_id=turn_id
@@ -42,7 +42,7 @@ class _HostTracePort:
     async def latest_turn_id(
         self, *, user_id: str, session_id: str, before_turn_id: str | None,
     ) -> str | None:
-        from magi.runtime_trace.chat_trace.read_service import get_chat_trace_read_service
+        from magi.runtime_trace.chat_trace.provider import get_chat_trace_read_service
 
         return await get_chat_trace_read_service().latest_turn_id(
             user_id=user_id, session_id=session_id, before_turn_id=before_turn_id,

@@ -2383,6 +2383,13 @@ a suspended run reopens the journal. Only explicit success contributes to the
 completed step count. Partial, uncertain and cancelled outcomes retain their
 own statuses.
 
+The container supplies one chat trace reader with a fixed database path.
+Each session or turn projection opens one read-only SQLite snapshot, without
+creating a missing database. The recorded run ID selects its journal. Events
+must agree on the user, session, turn and run. A mixed journal invalidates
+the projection. Span and model or tool detail rows match both trace and turn.
+The history and tool paths never access the private model-input cache.
+
 When no run journal exists, the reader builds a tree from the recorded turn
 and its spans. Both projections use host node identities for step counts and
 the recorded outcome for the headline. A provider call ID can recur in another

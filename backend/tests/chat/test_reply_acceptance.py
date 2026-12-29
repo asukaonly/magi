@@ -446,8 +446,7 @@ async def test_every_accepted_turn_closes_an_open_trace_exactly_once(traced_repl
     detail = await traces.get_turn("first")
     assert await traces.get_span("first:turn") is None
     from pathlib import Path
-    reader = ChatTraceReadService()
-    reader._runtime_trace_db_path = Path(traces.db_path)
+    reader = ChatTraceReadService(db_path=Path(traces.db_path))
     snapshot = await reader.aget_trace_snapshot(user_id="owner", session_id="s", turn_id="first")
     assert snapshot is not None
     root = snapshot.root

@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
-from ..services import get_chat_trace_read_service
+from ...runtime_trace.chat_trace.provider import get_chat_trace_read_service
 from magi.core.chat_assets.io import (
     aopen_managed_chat_attachment,
     stream_managed_chat_file,

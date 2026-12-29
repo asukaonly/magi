@@ -530,8 +530,7 @@ async def test_child_receipt_settles_the_launched_worker_once_across_poll_steps(
     finally:
         await store.shutdown()
 
-    reader = ChatTraceReadService()
-    reader._runtime_trace_db_path = runtime_paths_with_schema.runtime_trace_db_path
+    reader = ChatTraceReadService(db_path=runtime_paths_with_schema.runtime_trace_db_path)
     detail = await reader.aget_execution_detail(**scope)
     assert detail is not None
     assert detail["status"] == "completed"

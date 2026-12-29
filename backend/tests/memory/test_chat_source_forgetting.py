@@ -14,7 +14,7 @@ import aiosqlite
 import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
-from magi.chat.asset_gc import ChatAssetGC
+from magi.chat.storage.sqlite_database import SqliteChatReadDatabase
 from magi.chat.assistant_memory_projection import (
     ChatAssistantMemoryProjectionService,
 )
@@ -1117,11 +1117,7 @@ async def test_message_delete_forgets_only_that_message_and_blocks_its_replay(
         chat_db=chat_db,
         runtime_paths=runtime_paths,
     )
-    read_service = build_chat_reader()
-    read_service.repository.database.path = chat_db
-    read_service._runtime_paths = runtime_paths
-    read_service._runtime_trace_db_path = runtime_trace_db
-    read_service._asset_gc = ChatAssetGC(runtime_paths=runtime_paths)
+    read_service = build_chat_reader(runtime_paths=runtime_paths, database=SqliteChatReadDatabase(chat_db))
 
     try:
         assert memory.l1 is not None and memory.l2 is not None

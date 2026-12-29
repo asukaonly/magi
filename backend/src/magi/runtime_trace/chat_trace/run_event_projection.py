@@ -41,6 +41,11 @@ def project_run_events(
     if not ordered:
         return None
     run_id = ordered[0].run_id
+    if any(
+        (event.user_id, event.session_id, event.turn_id, event.run_id) != (user_id, session_id, turn_id, run_id)
+        for event in ordered
+    ):
+        return None
     started_at_ms = ordered[0].created_at_ms
     terminal_event = None
     for event in ordered:
@@ -102,20 +107,16 @@ def project_run_events(
         session_id=session_id,
         summary=summary,
         root=root,
-        task_root_turn_id=_chat_root(ordered, user_id=user_id, session_id=session_id, turn_id=turn_id),
+        task_root_turn_id=_chat_root(ordered),
     )
 
 
-def _chat_root(
-    events: list[AgentRunEvent], *, user_id: str, session_id: str, turn_id: str,
-) -> str | None:
+def _chat_root(events: list[AgentRunEvent]) -> str | None:
     """Require all admissions of this journal to name the same owner and durable chat root."""
     root: str | None = None
     for event in events:
         if event.event_type not in {AgentRunEventType.RUN_STARTED, AgentRunEventType.RUN_RESUMED}:
             continue
-        if (event.user_id, event.session_id, event.turn_id) != (user_id, session_id, turn_id):
-            return None
         key = event.payload.get("root_id")
         if event.payload.get("root_kind") != "chat" or not isinstance(key, str) or not key.strip():
             return None

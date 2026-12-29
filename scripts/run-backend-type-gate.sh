@@ -75,7 +75,7 @@ TYPE_GATE_DIRS=(
   magi/memory/l4/retrieval
   magi/memory/l4/storage
   magi/memory/l4/traces
-  magi/runtime_trace/chat_trace/builders
+  magi/runtime_trace/chat_trace
   magi/chat/storage
   magi/chat/user_turn_delivery
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage_models"
@@ -393,7 +393,7 @@ BOUNDARY_TARGETS=(
   magi/plugins/settings_service.py magi/plugins/storage_proxy.py magi/plugins/storage_registry.py
   magi/plugins/storage_runtime.py magi/plugins/user_content_clear_checkpoint.py
   # runtime_trace
-  magi/runtime_trace/chat_trace/models.py magi/runtime_trace/contracts.py magi/runtime_trace/ids.py
+  magi/runtime_trace/chat_trace magi/runtime_trace/contracts.py magi/runtime_trace/ids.py
   magi/runtime_trace/writer.py magi/runtime_trace/trace_records.py
   # scheduler
   magi/scheduler/contracts.py

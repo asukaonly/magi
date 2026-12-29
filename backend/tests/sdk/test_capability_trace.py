@@ -10,13 +10,13 @@ async def test_trace_port_forwards_scope_and_preserves_missing_or_present_result
     monkeypatch, snapshot, turn_id
 ):
     from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
-    from magi.runtime_trace.chat_trace import read_service
+    from magi.runtime_trace.chat_trace import provider
 
     reader = SimpleNamespace(
         aget_execution_detail=AsyncMock(return_value=snapshot),
         latest_turn_id=AsyncMock(return_value=turn_id),
     )
-    monkeypatch.setattr(read_service, "get_chat_trace_read_service", lambda: reader)
+    monkeypatch.setattr(provider, "get_chat_trace_read_service", lambda: reader)
     reset_tool_capabilities()
     try:
         trace = build_tool_capabilities().trace

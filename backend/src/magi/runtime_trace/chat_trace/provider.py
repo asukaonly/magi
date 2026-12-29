@@ -11,4 +11,5 @@ def get_chat_trace_read_service() -> "ChatTraceReadService":
     """Return the container-owned ChatTraceReadService singleton."""
     from ...core.container import get_container
 
-    return get_container().chat_trace_read_service()
+    reader: ChatTraceReadService = get_container().chat_trace_read_service()
+    return reader

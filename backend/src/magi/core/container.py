@@ -65,10 +65,12 @@ def _create_embedding_rebuild_manager():
     return get_embedding_rebuild_manager()
 
 
-def _create_chat_trace_read_service():
+def _create_chat_trace_read_service() -> ChatTraceReadService:
     """Factory function for ChatTraceReadService."""
     from ..runtime_trace.chat_trace.read_service import ChatTraceReadService
-    return ChatTraceReadService()
+    from ..utils.runtime import get_runtime_paths
+
+    return ChatTraceReadService(db_path=get_runtime_paths().runtime_trace_db_path)
 
 
 class Container(containers.DeclarativeContainer):

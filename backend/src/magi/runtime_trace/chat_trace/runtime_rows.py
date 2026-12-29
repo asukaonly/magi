@@ -1,24 +1,48 @@
-"""Runtime trace row loading helpers for chat trace reads."""
+"""Read one consistent, owner-scoped view of the chat execution journal."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+import json
 from pathlib import Path
-from typing import Any, Optional, Protocol, cast
+import sqlite3
+from typing import Any
 
-from ...core.sqlite import connect_sqlite
-
-
-class _TraceRuntimeRowsHost(Protocol):
-    _runtime_trace_db_path: Path
+from ...core.sqlite import connect_sqlite, sqlite_read_only_scope
+from ..run_events import AgentRunEvent
 
 
-class TraceRuntimeRowsMixin:
-    """Load normalized runtime trace rows from SQLite."""
+@dataclass(frozen=True, slots=True)
+class TraceRows:
+    """Queries for one session inside a read-only snapshot."""
 
-    def _latest_turn_id(
-        self, *, user_id: str, session_id: str, before_turn_id: str | None,
-    ) -> str | None:
-        rows = self._query_trace_rows(
+    db: sqlite3.Connection
+    user_id: str
+    session_id: str
+
+    def revision(self) -> str:
+        row = self.db.execute(
+            "SELECT epoch, revision FROM trace_read_revisions WHERE user_id = ? AND session_id = ?",
+            (self.user_id, self.session_id),
+        ).fetchone()
+        return f"{row[0]}:{row[1]}" if row is not None else "empty:0"
+
+    def turn_ids(self) -> list[str]:
+        rows = self.db.execute(
+            """
+            SELECT turn_id FROM trace_turns WHERE user_id = ? AND session_id = ?
+            UNION
+            SELECT turn_id FROM agent_run_manifests
+            WHERE user_id = ? AND session_id = ? AND TRIM(turn_id) <> ''
+            """,
+            (self.user_id, self.session_id, self.user_id, self.session_id),
+        )
+        return [str(row[0]) for row in rows]
+
+    def latest_turn_id(self, before_turn_id: str | None) -> str | None:
+        row = self.db.execute(
             """
             WITH starts AS (
                 SELECT turn_id, started_at_ms AS instant
@@ -39,68 +63,69 @@ class TraceRuntimeRowsMixin:
                OR (candidate.started, candidate.turn_id) < (anchor.started, anchor.turn_id)
             ORDER BY candidate.started DESC, candidate.turn_id DESC LIMIT 1
             """,
-            (user_id, session_id, user_id, session_id, before_turn_id),
-        )
-        return str(rows[0]["turn_id"]) if rows else None
+            (self.user_id, self.session_id, self.user_id, self.session_id, before_turn_id),
+        ).fetchone()
+        return str(row[0]) if row is not None else None
 
-    def _load_trace_turn(self, *, user_id: str, session_id: str, turn_id: str) -> Optional[dict[str, Any]]:
-        rows = self._query_trace_rows(
+    def turn(self, turn_id: str) -> dict[str, Any] | None:
+        row = self.db.execute(
+            "SELECT * FROM trace_turns WHERE user_id = ? AND session_id = ? AND turn_id = ?",
+            (self.user_id, self.session_id, turn_id),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def details(
+        self, *, turn_id: str, trace_id: str,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        def query(sql: str) -> list[dict[str, Any]]:
+            return [dict(row) for row in self.db.execute(sql, (trace_id, turn_id))]
+
+        return (
+            query("SELECT * FROM trace_spans WHERE trace_id = ? AND turn_id = ? ORDER BY started_at_ms, span_id"),
+            query("SELECT * FROM trace_llm_calls WHERE trace_id = ? AND turn_id = ?"),
+            query("SELECT * FROM trace_tools WHERE trace_id = ? AND turn_id = ?"),
+        )
+
+    def journal(
+        self, *, turn_id: str, run_id: str | None,
+    ) -> tuple[list[AgentRunEvent], dict[str, Any] | None]:
+        """Select the bound run first, including when another manifest arrives later."""
+        manifest = self.db.execute(
             """
-            SELECT *
-            FROM trace_turns
-            WHERE user_id = ? AND session_id = ? AND turn_id = ?
-            LIMIT 1
+            SELECT run_id FROM agent_run_manifests
+            WHERE turn_id = ? AND session_id = ? AND user_id = ?
+              AND (? IS NULL OR run_id = ?)
+            ORDER BY created_at_ms DESC, run_id DESC LIMIT 1
             """,
-            (user_id, session_id, turn_id),
+            (turn_id, self.session_id, self.user_id, run_id, run_id),
+        ).fetchone()
+        if manifest is None:
+            return [], None
+        run_id = str(manifest[0])
+        rows = self.db.execute(
+            """SELECT event_id, run_id, sequence, turn_id, session_id, user_id,
+                      event_type, step_index, payload_json, created_at_ms
+               FROM agent_run_events WHERE run_id = ? ORDER BY sequence""",
+            (run_id,),
         )
-        return rows[0] if rows else None
-
-    def _load_session_turns(self, *, user_id: str, session_id: str) -> list[dict[str, Any]]:
-        return self._query_trace_rows(
-            """
-            SELECT *
-            FROM trace_turns
-            WHERE user_id = ? AND session_id = ?
-            ORDER BY updated_at_ms ASC
-            """,
-            (user_id, session_id),
-        )
-
-    def _load_trace_spans(self, *, trace_id: str) -> list[dict[str, Any]]:
-        if not trace_id:
-            return []
-        return self._query_trace_rows(
-            """
-            SELECT *
-            FROM trace_spans
-            WHERE trace_id = ?
-            ORDER BY started_at_ms ASC, span_id ASC
-            """,
-            (trace_id,),
-        )
-
-    def _load_detail_rows(self, *, table: str, trace_id: str) -> list[dict[str, Any]]:
-        if not trace_id:
-            return []
-        return self._query_trace_rows(
-            f"""
-            SELECT *
-            FROM {table}
-            WHERE trace_id = ?
-            """,
-            (trace_id,),
-        )
-
-    def _query_trace_rows(self, query: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
-        host = cast(_TraceRuntimeRowsHost, self)
-        if not host._runtime_trace_db_path.exists():
-            return []
-        conn = connect_sqlite(host._runtime_trace_db_path, profile="hot_write")
-        cur = conn.cursor()
-        cur.execute(query, params)
-        rows = [dict(row) for row in cur.fetchall()]
-        conn.close()
-        return rows
+        events = [
+            AgentRunEvent.from_dict({**row, "payload": json.loads(row["payload_json"])})
+            for row in rows
+        ]
+        plan_row = self.db.execute(
+            "SELECT plan_json FROM run_plans WHERE run_id = ? AND session_id = ?",
+            (run_id, self.session_id),
+        ).fetchone()
+        plan = json.loads(plan_row[0]) if plan_row is not None else None
+        return events, plan if isinstance(plan, dict) else None
 
 
-__all__ = ["TraceRuntimeRowsMixin"]
+@contextmanager
+def read_trace_rows(path: Path, *, user_id: str, session_id: str) -> Iterator[TraceRows | None]:
+    """Keep the manifest, events and all observations on the same SQLite snapshot."""
+    if not path.is_file():
+        yield None
+        return
+    with sqlite_read_only_scope(), closing(connect_sqlite(path)) as db:
+        db.execute("BEGIN")
+        yield TraceRows(db, user_id, session_id)

@@ -613,6 +613,7 @@ Notes:
 - runtime-domain code should prefer explicit constructor or lifecycle injection
 - Chat runtime assembly obtains `ChatTraceReadService` through its domain
   provider and injects the container-owned instance into post-processing.
+  The storage host, API and trace capability use that same domain provider.
   Individual chat agents must not construct their own trace readers.
 - adding a new runtime binding requires a clear ownership reason, not just convenience
 

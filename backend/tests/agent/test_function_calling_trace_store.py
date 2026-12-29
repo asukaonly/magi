@@ -292,8 +292,7 @@ async def test_only_the_returned_attempt_enriches_a_durable_model_step(
     assert len(dispatches) == 2
     spans = [model_span_id(dispatch) for dispatch in dispatches]
     assert [call.args[0].data.span_id for call in bus.publish.await_args_list] == spans
-    reader = ChatTraceReadService()
-    reader._runtime_trace_db_path = Path(runtime_trace_store.db_path)
+    reader = ChatTraceReadService(db_path=Path(runtime_trace_store.db_path))
     value = await reader.aget_trace_snapshot(**owner)
     assert value is not None
     node, = value.root.children[0].children

@@ -1,4 +1,5 @@
 from _shared.chat_inputs import accept_chat_input
+from _shared.db_schema import apply_chain_schema
 from _shared.chat_stores import build_chat_reader
 import json
 import sqlite3
@@ -186,83 +187,6 @@ def _insert_chat_message(db_path: Path, **values) -> None:
     conn.close()
 
 
-def _init_runtime_trace_store(db_path: Path) -> None:
-    conn = sqlite3.connect(str(db_path))
-    cur = conn.cursor()
-    cur.executescript("""
-        CREATE TABLE IF NOT EXISTS trace_turns (
-            trace_id TEXT PRIMARY KEY,
-            turn_id TEXT NOT NULL UNIQUE,
-            session_id TEXT NOT NULL,
-            user_id TEXT NOT NULL,
-            status TEXT NOT NULL,
-            mode TEXT NOT NULL,
-            started_at_ms INTEGER NOT NULL,
-            ended_at_ms INTEGER,
-            duration_ms INTEGER,
-            user_message_preview TEXT,
-            response_preview TEXT,
-            error_summary TEXT,
-            continued_from_turn_id TEXT,
-            continued_from_trace_id TEXT,
-            superseded_by_turn_id TEXT,
-            supersession_reason TEXT,
-            created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS trace_spans (
-            span_id TEXT PRIMARY KEY,
-            trace_id TEXT NOT NULL,
-            turn_id TEXT NOT NULL,
-            parent_span_id TEXT,
-            node_type TEXT NOT NULL,
-            name TEXT NOT NULL,
-            status TEXT NOT NULL,
-            attempt_index INTEGER NOT NULL DEFAULT 1,
-            retry_count INTEGER NOT NULL DEFAULT 0,
-            iteration INTEGER,
-            execution_agent_id TEXT,
-            result_preview TEXT,
-            error_text TEXT,
-            started_at_ms INTEGER NOT NULL,
-            ended_at_ms INTEGER,
-            duration_ms INTEGER,
-            created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS trace_llm_calls (
-            span_id TEXT PRIMARY KEY,
-            trace_id TEXT NOT NULL,
-            turn_id TEXT NOT NULL,
-            provider TEXT NOT NULL,
-            model TEXT NOT NULL,
-            input_tokens INTEGER NOT NULL DEFAULT 0,
-            output_tokens INTEGER NOT NULL DEFAULT 0,
-            reasoning_tokens INTEGER NOT NULL DEFAULT 0,
-            cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-            cache_write_tokens INTEGER NOT NULL DEFAULT 0,
-            thinking_enabled INTEGER NOT NULL DEFAULT 0,
-            request_preview TEXT,
-            response_preview TEXT
-        );
-        CREATE TABLE IF NOT EXISTS trace_tools (
-            span_id TEXT PRIMARY KEY,
-            trace_id TEXT NOT NULL,
-            turn_id TEXT NOT NULL,
-            tool_name TEXT NOT NULL,
-            tool_call_id TEXT,
-            arguments_json TEXT NOT NULL,
-            success INTEGER NOT NULL,
-            execution_time_ms INTEGER,
-            error_code TEXT,
-            error_message TEXT,
-            result_preview TEXT
-        );
-        """)
-    conn.commit()
-    conn.close()
-
-
 def _insert_trace_turn(db_path: Path, **values) -> None:
     payload = {
         "trace_id": values.get("trace_id"),
@@ -436,16 +360,13 @@ def _build_service(tmp_path: Path) -> ChatReadService:
     # container's ChatTraceReadService singleton, whose db paths freeze at
     # construction (the developer's real ~/.magi when run standalone, or a
     # stale tmp dir mid-suite). Pin it to THIS tmp dir with real schema.
-    from _shared.db_schema import apply_chain_schema
     from magi.core.container import get_container
-    from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
 
     trace_db = tmp_path / "runtime_trace.db"
     apply_chain_schema("runtime_trace", trace_db)
     apply_chain_schema("l1", tmp_path / "l1_events.db")
     service.trace_content._db_path = trace_db
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = trace_db
+    trace_service = ChatTraceReadService(db_path=trace_db)
     trace_service._l1_db_path = tmp_path / "l1_events.db"
     container = get_container()
     container.chat_trace_read_service.reset()
@@ -1773,14 +1694,12 @@ def test_update_message_label_persists_and_display_history_returns_label(tmp_pat
     service.trace_content._db_path = tmp_path / "runtime_trace.sqlite3"
     # display-history reads trace data through get_chat_trace_read_service();
     # pin it to a schema-backed tmp trace db like the sibling tests do.
-    from _shared.db_schema import apply_chain_schema
 
     apply_chain_schema("runtime_trace", service.trace_content._db_path)
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = service.trace_content._db_path
+    trace_service = ChatTraceReadService(db_path=service.trace_content._db_path)
     trace_service._l1_db_path = service._l1_db_path
     monkeypatch.setattr(
-        "magi.chat.storage.relational_reader.get_chat_trace_read_service",
+        "magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service",
         lambda: trace_service,
     )
 
@@ -1823,14 +1742,12 @@ def test_hide_message_excludes_it_from_display_history(tmp_path, monkeypatch):
     service.trace_content._db_path = tmp_path / "runtime_trace.sqlite3"
     # display-history reads trace data through get_chat_trace_read_service();
     # pin it to a schema-backed tmp trace db like the sibling tests do.
-    from _shared.db_schema import apply_chain_schema
 
     apply_chain_schema("runtime_trace", service.trace_content._db_path)
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = service.trace_content._db_path
+    trace_service = ChatTraceReadService(db_path=service.trace_content._db_path)
     trace_service._l1_db_path = service._l1_db_path
     monkeypatch.setattr(
-        "magi.chat.storage.relational_reader.get_chat_trace_read_service",
+        "magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service",
         lambda: trace_service,
     )
 
@@ -2179,14 +2096,13 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
     tmp_path, monkeypatch
 ):
     service = _build_service(tmp_path)
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
+    trace_service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
     monkeypatch.setattr(
-        "magi.chat.storage.relational_reader.get_chat_trace_read_service",
+        "magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service",
         lambda: trace_service,
     )
     _init_chat_session_store(service.repository.database.path)
-    _init_runtime_trace_store(trace_service._runtime_trace_db_path)
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
 
     _insert_session(
         service.repository.database.path,
@@ -2225,7 +2141,7 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
         sequence_no=1,
     )
     _insert_trace_turn(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_1",
         turn_id="turn_1",
         session_id="s1",
@@ -2237,7 +2153,7 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
         user_message_preview="start task",
     )
     _insert_trace_span(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_1:worker_dispatch:subtask-1",
         trace_id="trace:turn_1",
         turn_id="turn_1",
@@ -2250,7 +2166,7 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
         duration_ms=0,
     )
     _insert_trace_span(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_1:worker:subtask-1:1",
         trace_id="trace:turn_1",
         turn_id="turn_1",
@@ -2273,10 +2189,9 @@ def test_get_display_history_surfaces_trace_status_instead_of_worker_messages(
 
 def test_get_display_history_includes_control_status_messages(tmp_path, monkeypatch):
     service = _build_service(tmp_path)
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
+    trace_service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
     monkeypatch.setattr(
-        "magi.chat.storage.relational_reader.get_chat_trace_read_service",
+        "magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service",
         lambda: trace_service,
     )
     _init_chat_session_store(service.repository.database.path)
@@ -2397,14 +2312,13 @@ def test_get_display_history_includes_control_status_messages(tmp_path, monkeypa
 
 def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
     service = _build_service(tmp_path)
-    trace_service = ChatTraceReadService()
-    trace_service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
+    trace_service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
     monkeypatch.setattr(
-        "magi.chat.storage.relational_reader.get_chat_trace_read_service",
+        "magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service",
         lambda: trace_service,
     )
     _init_chat_session_store(service.repository.database.path)
-    _init_runtime_trace_store(trace_service._runtime_trace_db_path)
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
 
     _insert_session(
         service.repository.database.path,
@@ -2456,7 +2370,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         sequence_no=2,
     )
     _insert_trace_turn(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_2",
         turn_id="turn_2",
         session_id="s1",
@@ -2470,7 +2384,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         response_preview="answer",
     )
     _insert_trace_span(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_2:iteration:1",
         trace_id="trace:turn_2",
         turn_id="turn_2",
@@ -2484,7 +2398,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         duration_ms=8000,
     )
     _insert_trace_span(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_2:tool_call:1:call-1",
         trace_id="trace:turn_2",
         turn_id="turn_2",
@@ -2499,7 +2413,7 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
         result_preview="success",
     )
     _insert_trace_tool(
-        trace_service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_2:tool_call:1:call-1",
         trace_id="trace:turn_2",
         turn_id="turn_2",
@@ -2529,11 +2443,10 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
 
 
 def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
-    _init_runtime_trace_store(service._runtime_trace_db_path)
+    service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
     _insert_trace_turn(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
         session_id="s1",
@@ -2546,7 +2459,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         response_preview="done",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:capabilities",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2560,7 +2473,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         result_preview="code_research",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker_dispatch:worker_1",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2573,7 +2486,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         duration_ms=0,
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker:worker_1",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2587,7 +2500,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         result_preview="worker finished",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker_llm:worker_1:final_response:1",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2600,7 +2513,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         duration_ms=510,
     )
     _insert_trace_llm_call(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker_llm:worker_1:final_response:1",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2609,7 +2522,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         output_tokens=12,
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker_tool:worker_1:grep",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2623,7 +2536,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         result_preview="match count: 3",
     )
     _insert_trace_tool(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:worker_tool:worker_1:grep",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2632,7 +2545,7 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         result_preview="match count: 3",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_trace:response_emit",
         trace_id="trace:turn_trace",
         turn_id="turn_trace",
@@ -2668,11 +2581,10 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
 
 
 def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_path):
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
-    _init_runtime_trace_store(service._runtime_trace_db_path)
+    service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
     _insert_trace_turn(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_retry",
         turn_id="turn_retry",
         session_id="s1",
@@ -2684,7 +2596,7 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
         duration_ms=1000,
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_retry:worker_dispatch:subtask_1",
         trace_id="trace:turn_retry",
         turn_id="turn_retry",
@@ -2697,7 +2609,7 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
         duration_ms=0,
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_retry:worker_attempt:subtask_1:1",
         trace_id="trace:turn_retry",
         turn_id="turn_retry",
@@ -2713,7 +2625,7 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
         error_text="rate limited",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_retry:worker_attempt:subtask_1:2",
         trace_id="trace:turn_retry",
         turn_id="turn_retry",
@@ -2745,11 +2657,10 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
 
 
 def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
-    _init_runtime_trace_store(service._runtime_trace_db_path)
+    service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
     _insert_trace_turn(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:parallel",
         turn_id="parallel",
         session_id="s1",
@@ -2769,7 +2680,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
     }
     for dispatch, workers in expected.items():
         _insert_trace_span(
-            service._runtime_trace_db_path,
+            tmp_path / "runtime_trace.db",
             span_id=dispatch,
             trace_id="trace:parallel",
             turn_id="parallel",
@@ -2781,7 +2692,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
         )
         for worker, tools in workers.items():
             _insert_trace_span(
-                service._runtime_trace_db_path,
+                tmp_path / "runtime_trace.db",
                 span_id=worker,
                 trace_id="trace:parallel",
                 turn_id="parallel",
@@ -2793,7 +2704,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
             )
             for index, tool in enumerate(tools):
                 _insert_trace_span(
-                    service._runtime_trace_db_path,
+                    tmp_path / "runtime_trace.db",
                     span_id=tool,
                     trace_id="trace:parallel",
                     turn_id="parallel",
@@ -2804,7 +2715,7 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
                     ended_at_ms=3500 + index * 1000,
                 )
                 _insert_trace_tool(
-                    service._runtime_trace_db_path,
+                    tmp_path / "runtime_trace.db",
                     span_id=tool,
                     trace_id="trace:parallel",
                     turn_id="parallel",
@@ -2832,11 +2743,10 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
 
 
 def test_trace_summary_does_not_count_capability_resolution_as_semantic_step(tmp_path):
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
-    _init_runtime_trace_store(service._runtime_trace_db_path)
+    service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
     _insert_trace_turn(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_plan",
         turn_id="turn_plan",
         session_id="s1",
@@ -2848,7 +2758,7 @@ def test_trace_summary_does_not_count_capability_resolution_as_semantic_step(tmp
         user_message_preview="plan this",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_plan:capabilities",
         trace_id="trace:turn_plan",
         turn_id="turn_plan",
@@ -2871,11 +2781,10 @@ def test_trace_summary_does_not_count_capability_resolution_as_semantic_step(tmp
 
 
 def test_trace_snapshot_exposes_continuation_metadata(tmp_path):
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = tmp_path / "runtime_trace.db"
-    _init_runtime_trace_store(service._runtime_trace_db_path)
+    service = ChatTraceReadService(db_path=tmp_path / "runtime_trace.db")
+    apply_chain_schema("runtime_trace", tmp_path / "runtime_trace.db")
     _insert_trace_turn(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         trace_id="trace:turn_2",
         turn_id="turn_2",
         session_id="s1",
@@ -2891,7 +2800,7 @@ def test_trace_snapshot_exposes_continuation_metadata(tmp_path):
         supersession_reason="interrupted",
     )
     _insert_trace_span(
-        service._runtime_trace_db_path,
+        tmp_path / "runtime_trace.db",
         span_id="turn_2:turn",
         trace_id="trace:turn_2",
         turn_id="turn_2",

@@ -48,8 +48,7 @@ async def trace_usage(runtime_paths_with_schema, monkeypatch):
                     "total_tokens": 11, "attempt": 1, "cost_usd": 0.03125, "cost_currency": "CNY",
                 })
         reader = build_chat_reader(runtime_paths=paths)
-        traces = ChatTraceReadService()
-        traces._runtime_trace_db_path = paths.runtime_trace_db_path
+        traces = ChatTraceReadService(db_path=paths.runtime_trace_db_path)
         monkeypatch.setattr(messages_content, "require_chat_read_service", lambda: reader)
         monkeypatch.setattr(messages_content, "get_chat_trace_read_service", lambda: traces)
         with get_container().api_runtime_dependencies.override(ApiRuntimeDependencies(llm_usage_store=store)):

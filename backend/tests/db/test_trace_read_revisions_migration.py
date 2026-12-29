@@ -1,6 +1,5 @@
 """Trace cache revisions follow durable writes and governed erasure."""
 
-from pathlib import Path
 import sqlite3
 
 from alembic import command
@@ -9,12 +8,6 @@ import pytest
 from magi.runtime_trace.persistence.chat_cleanup import SqliteTraceContentRepository
 from magi.db.runner import MIGRATION_TARGETS, _build_config
 from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
-
-
-def trace_reader(path: Path) -> ChatTraceReadService:
-    reader = object.__new__(ChatTraceReadService)
-    reader._runtime_trace_db_path = path
-    return reader
 
 
 def seed_parents(connection: sqlite3.Connection, owner: str, session: str) -> None:
@@ -90,7 +83,7 @@ def trace_db(tmp_path, ensure_db_schema):
 def test_every_trace_projection_table_invalidates_only_its_manifest_owner(
     trace_db, table, insert, update, where
 ):
-    reader = trace_reader(trace_db)
+    reader = ChatTraceReadService(db_path=trace_db)
     other = reader.get_read_revision(user_id="another-user", session_id="another-chat")
     for sql in (
         insert,
@@ -113,7 +106,7 @@ def test_upgrade_seeds_existing_owners_without_rewriting_trace_content(tmp_path)
         seed_parents(connection, "user", "chat")
         connection.execute("UPDATE trace_turns SET response_preview='Saved trace'")
     command.upgrade(config, "v9")
-    reader = trace_reader(path)
+    reader = ChatTraceReadService(db_path=path)
     assert reader.get_read_revision(user_id="user", session_id="chat") != "empty:0"
     with sqlite3.connect(path) as connection:
         assert (
@@ -135,13 +128,13 @@ def test_revision_read_is_indexed_and_never_projects_or_creates_missing_storage(
     tmp_path, trace_db, monkeypatch
 ):
     missing = tmp_path / "missing.db"
-    absent_reader = trace_reader(missing)
+    absent_reader = ChatTraceReadService(db_path=missing)
     assert absent_reader.get_read_revision(user_id="user", session_id="chat") == "empty:0"
     assert (
         absent_reader.get_trace_snapshot(user_id="user", session_id="chat", turn_id="turn") is None
     )
     assert not missing.exists()
-    reader = trace_reader(trace_db)
+    reader = ChatTraceReadService(db_path=trace_db)
     monkeypatch.setattr(
         reader, "get_trace_snapshot", lambda **_: pytest.fail("Revision projected trace tree")
     )
@@ -158,14 +151,14 @@ def test_existing_unmigrated_storage_does_not_report_an_unchanged_empty_revision
     path = tmp_path / "invalid.db"
     sqlite3.connect(path).close()
     with pytest.raises(sqlite3.OperationalError):
-        trace_reader(path).get_read_revision(user_id="user", session_id="chat")
+        ChatTraceReadService(db_path=path).get_read_revision(user_id="user", session_id="chat")
 
 
 def test_global_clear_erases_revision_identity_bytes_and_recreated_owners_get_new_epochs(trace_db):
     marker = "private-trace-revision-session-marker"
     with sqlite3.connect(trace_db) as connection:
         seed_parents(connection, "private-trace-revision-user-marker", marker)
-    reader = trace_reader(trace_db)
+    reader = ChatTraceReadService(db_path=trace_db)
     previous = reader.get_read_revision(
         user_id="private-trace-revision-user-marker", session_id=marker
     )
@@ -188,7 +181,7 @@ def test_global_clear_erases_revision_identity_bytes_and_recreated_owners_get_ne
 
 def test_session_delete_erases_only_its_trace_revision_scope(trace_db):
     cleanup = SqliteTraceContentRepository(trace_db)
-    reader = trace_reader(trace_db)
+    reader = ChatTraceReadService(db_path=trace_db)
     other = reader.get_read_revision(user_id="another-user", session_id="another-chat")
     cleanup.delete_session(user_id="user", session_id="chat")
     assert reader.get_read_revision(user_id="user", session_id="chat") == "empty:0"

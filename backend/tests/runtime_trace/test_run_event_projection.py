@@ -264,7 +264,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
                 "session-1",
                 "user-1",
                 "completed",
-                "agent_loop",
+                "agent_run",
                 1000,
                 1400,
                 400,
@@ -373,8 +373,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
         )
         connection.commit()
 
-    service = ChatTraceReadService()
-    service._runtime_trace_db_path = db_path
+    service = ChatTraceReadService(db_path=db_path)
 
     detail = service.get_trace_snapshot(
         user_id="user-1",
@@ -584,7 +583,7 @@ def test_trace_does_not_promote_incomplete_or_unconfirmed_delivery():
         trace = project_run_events(
             [_event(1, AgentRunEventType.RUN_STARTED),
              _event(2, AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": delivery})],
-            user_id="local_user", session_id="session-1", turn_id="turn-1",
+            user_id="user-1", session_id="session-1", turn_id="turn-1",
         )
         assert trace is not None
         assert trace.summary.status == trace.root.status == expected

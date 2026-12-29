@@ -278,9 +278,8 @@ async def mysql_chat_reader(mysql_chat, monkeypatch):
         password=os.environ["MAGI_MYSQL_CHAT_PASSWORD"], tls=False)
     reads = MysqlChatReadDatabase(settings, center_id="center-test")
     apply_chain_schema("runtime_trace", paths.runtime_trace_db_path)
-    trace = ChatTraceReadService()
-    trace._runtime_trace_db_path = paths.runtime_trace_db_path
-    monkeypatch.setattr("magi.chat.storage.relational_reader.get_chat_trace_read_service", lambda: trace)
+    trace = ChatTraceReadService(db_path=paths.runtime_trace_db_path)
+    monkeypatch.setattr("magi.runtime_trace.chat_trace.provider.get_chat_trace_read_service", lambda: trace)
     reader = build_chat_reader(database=reads, runtime_paths=paths,
         trace_content=SqliteTraceContentRepository(paths.runtime_trace_db_path),
         workspace_preferences=JsonRecentWorkspaceRepository(paths.config_dir / "recent_chat_workspaces.json"))

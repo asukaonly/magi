@@ -220,10 +220,10 @@ def test_exact_turn_lookup_keeps_user_anchor_beyond_last_page(reader):
 
 
 def test_synthetic_status_appears_once_and_active_turns_bypass_conditional_hit(reader, monkeypatch):
-    import magi.chat.storage.relational_reader as history_operations
+    from magi.runtime_trace.chat_trace import provider as trace_provider
 
     monkeypatch.setattr(
-        history_operations,
+        trace_provider,
         "get_chat_trace_read_service",
         lambda: SimpleNamespace(
             get_read_revision=lambda **_: "test:0",
@@ -306,10 +306,10 @@ def test_read_failures_are_unavailable_not_empty_success(reader, client):
 def test_older_user_page_does_not_invent_status_when_assistant_is_on_a_newer_page(
     reader, monkeypatch
 ):
-    import magi.chat.storage.relational_reader as history_operations
+    from magi.runtime_trace.chat_trace import provider as trace_provider
 
     monkeypatch.setattr(
-        history_operations,
+        trace_provider,
         "get_chat_trace_read_service",
         lambda: SimpleNamespace(
             get_read_revision=lambda **_: "test:0",
@@ -435,7 +435,7 @@ def _seed_completed_turn(reader):
 
 
 def test_trace_change_during_projection_retries_before_publishing_revision(reader, monkeypatch):
-    import magi.chat.storage.relational_reader as history_operations
+    from magi.runtime_trace.chat_trace import provider as trace_provider
 
     _seed_completed_turn(reader)
     state = {"revision": "trace:1", "reads": 0}
@@ -448,7 +448,7 @@ def test_trace_change_during_projection_retries_before_publishing_revision(reade
         return {"headline": "New trace", "trace_available": True}
 
     monkeypatch.setattr(
-        history_operations,
+        trace_provider,
         "get_chat_trace_read_service",
         lambda: SimpleNamespace(
             get_read_revision=lambda **_: state["revision"],
@@ -462,7 +462,7 @@ def test_trace_change_during_projection_retries_before_publishing_revision(reade
 
 
 def test_continuous_trace_changes_fail_read_instead_of_caching_mixed_snapshot(reader, monkeypatch):
-    import magi.chat.storage.relational_reader as history_operations
+    from magi.runtime_trace.chat_trace import provider as trace_provider
 
     _seed_completed_turn(reader)
     state = {"revision": 0}
@@ -472,7 +472,7 @@ def test_continuous_trace_changes_fail_read_instead_of_caching_mixed_snapshot(re
         return f"trace:{state['revision']}"
 
     monkeypatch.setattr(
-        history_operations,
+        trace_provider,
         "get_chat_trace_read_service",
         lambda: SimpleNamespace(
             get_read_revision=revision,
