@@ -216,6 +216,11 @@ Every selected original must still be readable. If one is unavailable,
 the whole selection is rejected. Matching messages from one turn share
 one restore handle. Restoring one handle never restores the rest of a batch.
 
+On a paired phone, open the Timeline privacy action on your own sent
+message to review the current state and confirm sealing or restoration.
+This covers the projected turn and preserves any existing keep. A newer
+seal on another device requires a fresh confirmation before restoration.
+
 Open **Sealed records** deliberately to see dates and sources. Opening
 the text of one item leaves it sealed. Restoring puts it back under the
 usual access and selection rules. Neither opening nor restoring widens

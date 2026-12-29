@@ -13,6 +13,7 @@ const READ_ONLY_POSTS: &[&str] = &[
     "/api/timeline/context",
     "/api/timeline/find",
     "/api/timeline/keeps/read",
+    "/api/timeline/seals/chat/read",
     "/api/timeline/reflections/read",
     "/api/timeline/seals/list",
     "/api/timeline/seals/open",
@@ -25,7 +26,10 @@ const READ_ONLY_POSTS: &[&str] = &[
 /// Seal changes also withdraw previously read memory and search evidence.
 pub(super) fn change_resource(path: &str) -> &str {
     match path {
-        "/api/timeline/seals" | "/api/timeline/seals/release" | "/api/timeline/keeps" => "memory",
+        "/api/timeline/seals"
+        | "/api/timeline/seals/chat"
+        | "/api/timeline/seals/release"
+        | "/api/timeline/keeps" => "memory",
         _ => path
             .strip_prefix("/api/")
             .and_then(|rest| rest.split('/').next())
@@ -58,6 +62,7 @@ mod tests {
     fn seal_and_keep_writes_refresh_memory_readers() {
         for path in [
             "/api/timeline/seals",
+            "/api/timeline/seals/chat",
             "/api/timeline/seals/release",
             "/api/timeline/keeps",
         ] {

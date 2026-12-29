@@ -1043,6 +1043,69 @@
         "title": "ChatReference",
         "type": "object"
       },
+      "ChatSeal": {
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "seal": {
+            "title": "Seal",
+            "type": "boolean"
+          },
+          "seal_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seal Id"
+          },
+          "session_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id",
+          "seal",
+          "seal_id"
+        ],
+        "title": "ChatSeal",
+        "type": "object"
+      },
+      "ChatSealStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "seal_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seal Id"
+          }
+        },
+        "required": [
+          "seal_id"
+        ],
+        "title": "ChatSealStatus",
+        "type": "object"
+      },
       "ChatSessionSummary": {
         "description": "Typed session summary returned by the chat read model.",
         "properties": {
@@ -16867,6 +16930,128 @@
           }
         },
         "summary": "Keep Status",
+        "tags": [
+          "Timeline"
+        ]
+      }
+    },
+    "/api/timeline/seals/chat": {
+      "post": {
+        "operationId": "chat_seal_api_timeline_seals_chat_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSeal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSealStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Seal",
+        "tags": [
+          "Timeline"
+        ]
+      }
+    },
+    "/api/timeline/seals/chat/read": {
+      "post": {
+        "operationId": "chat_seal_status_api_timeline_seals_chat_read_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSealStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Seal Status",
         "tags": [
           "Timeline"
         ]

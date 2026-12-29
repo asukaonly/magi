@@ -25,6 +25,86 @@ async def _seal(client, key="first"):
     return result.json()
 
 
+async def test_paired_chat_seal_requires_the_current_handle_even_after_resealing(album):
+    client, memory = album
+    await memory.l1.store(
+        replace(
+            _event("answer", author_type="assistant", turn_id="turn-first", message_id="answer-id"),
+            user_id=CANONICAL_LOCAL_USER,
+        )
+    )
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.post("keeps", json=dict(MESSAGE, keep=True))).status_code == 200
+    status = await client.post("seals/chat/read", json=MESSAGE)
+    assert status.headers["cache-control"] == "no-store" and status.json() == {"seal_id": None}
+    command = dict(MESSAGE, seal=True, seal_id=None)
+    sealed = await client.post("seals/chat", json=command)
+    assert sealed.status_code == 200 and sealed.headers["cache-control"] == "no-store"
+    key = sealed.json()
+    assert set(key) == {"seal_id"} and len(key["seal_id"]) == 32
+    assert (await client.post("seals/chat/read", json=MESSAGE)).json() == key
+    assert (await client.post("seals/chat", json=command)).json() == key
+    assert (await client.post("keeps/read", json=MESSAGE)).status_code == 404
+    for original in ("first", "answer"):
+        assert (await client.get(f"events/{original}/around")).status_code == 404
+    assert (await client.post("seals/release", json=key)).status_code == 200
+    current = await _seal(client, "answer")
+    assert current != key
+    assert (
+        await client.post("seals/chat", json=dict(MESSAGE, seal=False, **key))
+    ).status_code == 409
+    assert (await client.post("seals/chat/read", json=MESSAGE)).json() == current
+    assert (await client.post("seals/chat", json=dict(MESSAGE, seal=False, **current))).json() == {
+        "seal_id": None
+    }
+    assert (await client.post("keeps/read", json=MESSAGE)).json() == {"kept": True}
+    assert (await client.get("events/answer/around")).status_code == 200
+
+
+async def test_chat_seal_never_discloses_another_device_or_unrelated_turn(album, monkeypatch):
+    client, memory = album
+    await memory.l1.store(
+        replace(
+            _event("answer", author_type="assistant", turn_id="turn-first", message_id="answer-id"),
+            user_id=CANONICAL_LOCAL_USER,
+        )
+    )
+    protected = await _seal(client, "private")
+    client.headers["x-magi-client-id"] = "paired"
+    monkeypatch.setenv("MAGI_DATA_EPOCH", "new")
+    client.headers["x-magi-data-epoch"] = "stale"
+    seal = dict(seal=True, seal_id=None)
+    for path, body in (("seals/chat", seal), ("seals/chat/read", {})):
+        assert (await client.post(path, json=dict(MESSAGE, **body))).status_code == 409
+    client.headers["x-magi-data-epoch"] = "new"
+    for update in (
+        {"message_id": "message-private"},
+        {"session_id": "bad"},
+        {"message_id": "answer-id"},
+    ):
+        target = dict(MESSAGE, **update)
+        assert (await client.post("seals/chat/read", json=target)).status_code == 404
+        assert (await client.post("seals/chat", json=dict(target, **seal))).status_code == 404
+    for invalid in (
+        {"seal": False, "seal_id": None},
+        {"seal": True, **protected},
+        {"seal": "true", "seal_id": None},
+        {"seal": False, "seal_id": "bad"},
+        {"seal": True},
+        {**seal, "turn_id": "other"},
+    ):
+        assert (await client.post("seals/chat", json=dict(MESSAGE, **invalid))).status_code == 422
+    assert (
+        await client.post("seals/chat", json=dict(MESSAGE, seal=False, **protected))
+    ).status_code == 409
+    client.headers.clear()
+    assert (await client.post("seals/chat/read", json=MESSAGE)).status_code == 403
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert (
+        await client.post("seals/chat/read", json=dict(MESSAGE, message_id="message-private"))
+    ).json() == protected
+
+
 async def test_selections_are_atomic_and_share_one_restore_handle_per_turn(album):
     client, memory = album
     await memory.l1.store(

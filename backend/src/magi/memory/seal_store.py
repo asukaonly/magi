@@ -21,6 +21,23 @@ class SealStore:
     async def seal(self, event_id: str) -> str:
         return (await self.seal_selection([event_id]))[0]
 
+    async def chat_seal(
+        self, session_id: str, message_id: str, *, seal: bool | None, handle: str | None = None
+    ) -> str | None:
+        """Check the current turn without accepting a caller-supplied event or turn ID."""
+        target = await self.history.chat_seal_target(session_id, message_id)
+        if not target:
+            raise unavailable()
+        event_id, active = target
+        if seal is None:
+            return active
+        if seal:
+            return active or await self.seal(event_id)
+        if not handle or active != handle:
+            raise HistoryChanged
+        await self.release(handle)
+        return None
+
     async def seal_selection(self, event_ids: list[str]) -> list[str]:
         """Verify every original before changing any. A paired turn needs one handle."""
         if not 1 <= len(event_ids) <= 50 or len(set(event_ids)) != len(event_ids):

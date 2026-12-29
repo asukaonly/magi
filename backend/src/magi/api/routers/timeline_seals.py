@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ...memory.seal_store import SealStore
+from ..data_epoch import check_expected_data_epoch
 from .memory.operation_boundary import memory_operation_boundary
+from .timeline_album import ChatReference
 from .timeline_experiences import _result
 from .timeline_history import _history
 
@@ -57,6 +59,21 @@ class SealKey(Command):
     seal_id: Handle
 
 
+class ChatSealStatus(Command):
+    seal_id: Handle | None
+
+
+class ChatSeal(ChatReference):
+    seal: bool
+    seal_id: Handle | None
+
+    @model_validator(mode="after")
+    def match_intent(self) -> "ChatSeal":
+        if self.seal == (self.seal_id is not None):
+            raise ValueError("Only restoration requires the current seal handle")
+        return self
+
+
 class SealItem(SealKey):
     timestamp: float
     source: str
@@ -94,3 +111,23 @@ async def open_seal(body: SealKey, store: Store) -> dict[str, Any]:
 async def release(body: SealKey, store: Store) -> dict[str, bool]:
     await _result(store.release(body.seal_id))
     return {"ok": True}
+
+
+@timeline_seal_router.post(
+    "/seals/chat/read",
+    response_model=ChatSealStatus,
+    dependencies=[Depends(check_expected_data_epoch)],
+)
+async def chat_seal_status(body: ChatReference, store: Store) -> dict[str, str | None]:
+    handle = await _result(store.chat_seal(body.session_id, body.message_id, seal=None))
+    return {"seal_id": handle}
+
+
+@timeline_seal_router.post(
+    "/seals/chat", response_model=ChatSealStatus, dependencies=[Depends(check_expected_data_epoch)]
+)
+async def chat_seal(body: ChatSeal, store: Store) -> dict[str, str | None]:
+    handle = await _result(
+        store.chat_seal(body.session_id, body.message_id, seal=body.seal, handle=body.seal_id)
+    )
+    return {"seal_id": handle}

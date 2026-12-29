@@ -214,6 +214,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/reflections/read": {"POST"},
         "/reflections/unlink": {"POST"},
         "/seals": {"POST"},
+        "/seals/chat": {"POST"},
+        "/seals/chat/read": {"POST"},
         "/seals/list": {"POST"},
         "/seals/open": {"POST"},
         "/seals/release": {"POST"},

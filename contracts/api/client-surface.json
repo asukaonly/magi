@@ -2028,6 +2028,16 @@
     },
     {
       "method": "POST",
+      "path": "/api/timeline/seals/chat",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/seals/chat/read",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
       "path": "/api/timeline/seals/list",
       "surface": "product"
     },

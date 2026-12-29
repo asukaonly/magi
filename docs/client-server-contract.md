@@ -110,6 +110,21 @@ Do not replay an old choice over a newer one made on another device. An
 unavailable original (including pending projection or withdrawal) is not a
 negative receipt. Leave the conversation intact and allow a later check.
 
+### Manage a chat turn from a sent message
+
+Send the same reference and data epoch to `POST /api/timeline/seals/chat/read`.
+The required `seal_id` is null for an available turn or a 32-character
+lowercase hexadecimal handle for its current seal. The service resolves the
+owner's exact projected message and its turn. Clients cannot supply a turn
+ID, a reply or text. An unavailable original has no receipt.
+
+After explicit confirmation, `POST /api/timeline/seals/chat` adds `seal: true`
+and `seal_id: null` to the reference to seal the turn. To restore it, send
+`seal: false` and the exact handle just reviewed. A different current handle
+returns 409. Both return the resulting seal status. Persist the intended
+change before dispatch. Resolve uncertain outcomes by reading the same
+reference again, never by submitting the previous command automatically.
+
 ## Notifications and device push
 
 The durable `/api/notifications` inbox carries an optional typed `target`: a chat,

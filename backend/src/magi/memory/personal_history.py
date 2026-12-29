@@ -194,6 +194,52 @@ class PersonalHistory:
         """Read precisely the requested originals without releasing unavailable records."""
         return await self._originals(event_ids, include_archived=include_archived, reviewing=frozenset())
 
+    async def _sent_message(self, session_id: str, message_id: str, *, check_seal: bool) -> Event | None:
+        ids = await self.memory.l1.list_active_event_ids_by_chat_message(
+            user_id=self.user_id, session_id=session_id, message_id=message_id, limit=2
+        )
+        if len(ids) != 1:
+            return None
+        rows = await self._originals(
+            ids, include_archived=False, reviewing=frozenset(ids) if check_seal else frozenset()
+        )
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        if (
+            row["source"] != "chat" or row["author_type"] != "user"
+            or row.get("source_item_id") != message_id or row.get("session_id") != session_id
+            or row.get("event_type") != "UserMessage"
+        ):
+            return None
+        return row
+
+    async def sent_message(self, session_id: str, message_id: str) -> Event | None:
+        """Resolve a unique available message sent by the owner."""
+        return await self._sent_message(session_id, message_id, check_seal=False)
+
+    async def chat_seal_target(self, session_id: str, message_id: str) -> tuple[str, str | None] | None:
+        """Return references only, even when the other side of the turn was sealed."""
+        revision = await governance_revision(self.memory)
+        row = await self._sent_message(session_id, message_id, check_seal=True)
+        if row is None or not row.get("turn_id"):
+            return None
+        async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
+            matches = await db.execute_fetchall(
+                """SELECT seal_id FROM timeline_seals
+                   WHERE owner_id=? AND session_id=? AND turn_id=?""",
+                (self.user_id, session_id, row["turn_id"]),
+            )
+        handles = [str(match[0]) for match in matches]
+        if len(handles) > 1:
+            return None
+        handle = handles[0] if handles else None
+        if handle and handle not in await self.sealed_originals([handle]):
+            return None
+        if revision != await governance_revision(self.memory):
+            raise HistoryChanged
+        return row["event_id"], handle
+
     async def sealed_originals(self, seal_ids: list[str]) -> dict[str, Event]:
         """Resolve owner-specific shelf handles without bypassing device or withdrawal checks."""
         if not seal_ids:
