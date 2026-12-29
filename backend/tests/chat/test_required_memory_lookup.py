@@ -902,6 +902,13 @@ def test_ordinary_hypothetical_or_restricted_task_does_not_oblige_read(text):
     (QUESTION + "分两行回复。", "南栖岛冬季改线后从哪里坐船？"),
     ("查我的记录，南栖岛，保存到 route.txt。", "南栖岛"),
     ("Check my notes for the ferry and make a two-column table.", "the ferry"),
+    ("查我的记录，“北城，南港”，列成两行。", "“北城，南港”"),
+    ("查我的记录，‘北城，南港’，分成两列。", "‘北城，南港’"),
+    ('Check my notes for "north, then south" and produce a table.', '"north, then south"'),
+    ("查我的记录，南栖岛冬季从哪里坐船并按日期排序？", "南栖岛冬季从哪里坐船"),
+    ("查我的记录，南栖岛冬季从哪里坐船并保存到 route.txt？", "南栖岛冬季从哪里坐船"),
+    ("查我的记录，南栖岛冬季从哪里坐船？可否整理成哪几列？", "南栖岛冬季从哪里坐船？"),
+    ("查我的记录，南栖岛冬季从哪里坐船用两行回复？", "南栖岛冬季从哪里坐船"),
 ])
 async def test_a_search_operand_never_replaces_the_owning_task(chat_runtime, full_task, operand):
     host, retrieve = chat_runtime
@@ -979,6 +986,8 @@ async def test_need_for_evidence_is_independent_of_source_authority(monkeypatch,
     ("不要查我的记录，我上次提交的金额是多少？", False, False),
     ("请查我的记录，我上次提交的金额是多少？", True, True),
     ("Check my notes for the trip and make a table.", True, True),
+    ("Check my records and write an email.", False, False),
+    ("请查我的记录，然后帮我写一段话。", False, False),
     ("帮我回忆我上次看了什么电影", True, False),
     ("翻译“我上次提交的金额是多少？”", False, False),
     ("‘Check my records for the trip’", False, False),
@@ -1001,3 +1010,29 @@ async def test_query_only_requires_the_owners_actual_scope(monkeypatch, question
                 assert check.allows_external is external
         else:
             assert not use.permits_private("owner")
+
+
+@pytest.mark.parametrize(("text", "term"), [
+    ("查我的记录，“南窗，北城”。", "“南窗，北城”"),
+    ("查我的记录，‘怎么用 A’。", "‘怎么用 A’"),
+    ("查我的记录，我上次在哪里买的“记录，时间”？", "我上次在哪里买的“记录，时间”？"),
+    ('Search my notes for "and then".', '"and then"'),
+    ("查我的记录，我上次提交的金额是多少？", "我上次提交的金额是多少？"),
+    (SONG, "9 月 2 日听了哪首歌，谁唱的？"),
+])
+def test_only_a_complete_single_lookup_may_answer_from_a_quoted_operand(text, term):
+    read = admit(text)[1].initial_read
+    assert read and read.respond and read.query == term
+
+
+@pytest.mark.parametrize("text", [
+    "Check my notes for the winter ferry as a table.",
+    "Check my records for the winter ferry to plan a weekend.",
+    "Check my notes: what is the price of each item in JSON?",
+    "查我的记录，谁唱的？我要给谁发消息？",
+    "查我的记录，哪天出发？明天几点提醒我？",
+    "请查我的记录，南栖岛从哪坐船再做计划？",
+])
+def test_more_than_one_sentence_or_an_adjunct_keeps_the_model_turn(text):
+    read = admit(text)[1].initial_read
+    assert read and read.respond is None

@@ -676,7 +676,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   an `InitialRead` with an answer function owned by chat. Only the complete
   standalone grammar can supply an answer. Compound tasks carry the search
   operand for retrieval and keep the complete user request for generation and
-  completion checks. A later supplement invalidates the standalone answer.
+  completion checks. Quoted labels keep their original punctuation and
+  cannot add command boundaries. Coordinated fields in one question may
+  share an answer. A second sentence, a follow-on task or an ambiguous
+  modifier preserves the model turn. A command with no search operand does
+  not grant query-only source access. A later supplement invalidates the
+  standalone answer.
   The run executes the registered read-only
   `memory_query` with `memory_only`, the current principal and normal tool
   permissions. A model without function calling can still use this operation
