@@ -83,7 +83,7 @@ async def test_terminal_job_reader_failure_is_not_reported_as_still_running(tmp_
     from magi.agent.execution.contracts import CompletionOutcome
     from magi.agent.execution.evidence import ToolExecutionEvidence
     from magi.tools.builtin._shell_jobs import ShellJobs
-    from magi.tools.schema import ToolExecutionContext
+    from magi_plugin_sdk.capability_tools import CapabilityContext
 
     manager = ShellJobs("bash")
     release = asyncio.Event()
@@ -93,9 +93,9 @@ async def test_terminal_job_reader_failure_is_not_reported_as_still_running(tmp_
         await release.wait()
         raise OSError("Output reader failed after process cleanup")
 
-    context = ToolExecutionContext(
+    context = CapabilityContext(
         agent_id="chat:session", workspace=str(tmp_path),
-        env_vars={"user_id": "user", "session_id": "session"},
+        caller_user_id="user", caller_session_id="session",
     )
 
     def evidence_for(name, result, effect):

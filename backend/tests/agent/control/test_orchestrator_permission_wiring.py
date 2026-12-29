@@ -35,10 +35,14 @@ class _FakeToolRegistry:
 
     def __init__(self, *, dangerous: bool = False) -> None:
         self._dangerous = dangerous
+        self._target = object()
         self.executed: list[tuple[str, dict[str, Any]]] = []
 
     def is_skill(self, _tool_name: str) -> bool:
         return False
+
+    def get_tool(self, _tool_name: str) -> object:
+        return self._target
 
     def get_tool_info(self, _tool_name: str) -> dict[str, Any]:
         return {"dangerous": self._dangerous}

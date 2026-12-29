@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from magi.tools.builtin.bash_tool import BashTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
+from magi.core.tool_context import ToolExecutionContext
+from magi.tools.registry import ToolRegistry
 
 
 requires_posix_bash = pytest.mark.skipif(
@@ -17,8 +19,8 @@ requires_posix_bash = pytest.mark.skipif(
 )
 
 
-def _ctx(workspace: Path) -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars={})
+def _ctx(workspace: Path) -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace))
 
 
 @pytest.mark.asyncio
@@ -36,17 +38,24 @@ async def test_destructive_blocked_without_confirm(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 @requires_posix_bash
-async def test_destructive_allowed_with_confirm(tmp_path: Path) -> None:
+async def test_destructive_allowed_with_confirm(tmp_path: Path, monkeypatch) -> None:
+    from magi.config import get_config
+
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    registry = ToolRegistry()
+    registry.register(BashTool)
     target = tmp_path / "victim"
     target.mkdir()
     (target / "f").write_text("x")
     args = {"command": f"rm -rf {target}"}
-    ctx = _ctx(tmp_path)
-    assert not (await BashTool().execute({**args, "confirm_destructive": True}, ctx)).success
-    ctx.confirm_invocation("bash", args)
+    ctx = ToolExecutionContext(agent_id="a", workspace=str(tmp_path), permissions=["dangerous_tools"])
+    assert not (await registry.execute("bash", {**args, "confirm_destructive": True}, ctx)).success
+    ctx.confirm_invocation("bash", args, target=object())
+    assert not (await registry.execute("bash", args, ctx)).success
+    ctx.confirm_invocation("bash", args, target=registry.get_tool("bash"))
     assert "confirm_destructive" not in {p.name for p in BashTool().schema.parameters}
-    res = await BashTool().execute(args, ctx)
-    assert not ctx.consume_confirmation("bash", args)
+    res = await registry.execute("bash", args, ctx)
+    assert not (await registry.execute("bash", args, ctx)).success
     assert res.success, res.error
     assert not target.exists()
     assert res.data["risk_level"] == "destructive"
@@ -89,7 +98,7 @@ async def test_chained_destructive_command_never_runs_any_stage(tmp_path):
 
 
 def test_approval_is_private_and_bound_to_exact_command_name_and_directory(tmp_path):
-    ctx = _ctx(tmp_path)
+    ctx = ToolExecutionContext(agent_id="a", workspace=str(tmp_path))
     for name, command, cwd in [
         ("powershell", "first", str(tmp_path)), ("bash", "second", str(tmp_path)),
         ("bash", "first", str(tmp_path / "other")),

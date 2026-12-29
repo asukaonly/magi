@@ -384,4 +384,5 @@ async def test_native_command_needs_enablement_and_permission(transcript, tmp_pa
     gate.assert_awaited_once()
     call.assert_awaited_once()
     context = call.await_args.args[1]
-    assert (context.env_vars["user_id"], context.env_vars["session_id"]) == ("user", "session")
+    assert (context.caller_user_id, context.caller_session_id) == ("user", "session")
+    assert context.env_vars == {}

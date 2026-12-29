@@ -68,6 +68,7 @@ def capability_context(
     from .builtin.find_relevant_tools_tool import FindRelevantToolsTool
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
+    from .shell_context import shell_context
     from .workspace_context import WORKSPACE_TOOLS, workspace_context
 
     scope = InvocationScope()
@@ -75,6 +76,9 @@ def capability_context(
         services = CapabilityServices()
         if type(tool) in WORKSPACE_TOOLS:
             yield workspace_context(scope, tool, parameters, host)
+            return
+        if type(tool) is BashTool or type(tool) is PowerShellTool:
+            yield shell_context(tool, parameters, host)
             return
         if type(tool) is FindRelevantToolsTool:
             query = parameters["query"].strip()

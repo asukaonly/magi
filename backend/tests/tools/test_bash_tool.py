@@ -13,7 +13,8 @@ from magi.tools.builtin.bash_tool import (
     _decode_bounded_stream,
     _decode_process_output_with_encoding,
 )
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
+from magi.tools.shell_context import shell_proxy
 
 
 @pytest.mark.parametrize("shell_name", ["bash", "powershell"])
@@ -73,7 +74,7 @@ async def test_bash_missing_executable_returns_unsupported(
 
     result = await BashTool().execute(
         {"command": "echo hi"},
-        ToolExecutionContext(agent_id="test-agent", workspace="."),
+        CapabilityContext(agent_id="test-agent", workspace="."),
     )
 
     assert result.success is False
@@ -112,7 +113,7 @@ def test_build_subprocess_env_sets_utf8_hints(monkeypatch):
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.delenv("LANG", raising=False)
 
-    env = _build_subprocess_env()
+    env = _build_subprocess_env(shell_proxy())
 
     assert env["PYTHONIOENCODING"] == "utf-8"
     assert env["PYTHONUTF8"] == "1"
@@ -127,7 +128,7 @@ def test_build_subprocess_env_respects_existing_locale(monkeypatch):
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.delenv("PYTHONIOENCODING", raising=False)
 
-    env = _build_subprocess_env()
+    env = _build_subprocess_env(shell_proxy())
 
     if os.name != "nt":
         # Should not clobber an explicit non-UTF-8 locale set by the operator.
@@ -143,7 +144,7 @@ def test_build_subprocess_env_removes_proxy_when_disabled(monkeypatch):
         lambda: SimpleNamespace(network=SimpleNamespace(proxy_url=lambda: None)),
     )
 
-    env = _build_subprocess_env()
+    env = _build_subprocess_env(shell_proxy())
 
     assert "HTTP_PROXY" not in env
     assert "http_proxy" not in env
@@ -155,7 +156,7 @@ def test_build_subprocess_env_uses_configured_proxy(monkeypatch):
         lambda: SimpleNamespace(network=SimpleNamespace(proxy_url=lambda: "http://127.0.0.1:7890")),
     )
 
-    env = _build_subprocess_env()
+    env = _build_subprocess_env(shell_proxy())
 
     assert env["HTTP_PROXY"] == "http://127.0.0.1:7890"
     assert env["HTTPS_PROXY"] == "http://127.0.0.1:7890"
@@ -216,7 +217,7 @@ async def test_bash_timeout_keeps_partial_output_and_bounded_metadata(
     assert (await tool.validate_parameters({"command": "echo hi", "timeout": 3600}))[0]
     result = await tool.execute(
         {"command": "echo hi", "cwd": ".", "timeout": 30},
-        ToolExecutionContext(agent_id="test-agent", workspace="."),
+        CapabilityContext(agent_id="test-agent", workspace="."),
     )
 
     assert result.success is False
@@ -243,6 +244,6 @@ def test_shell_environment_excludes_parent_secrets_and_proxy_credentials(monkeyp
     private = ["MAGI_HOME", "SERVICE_TOKEN", "UNRELATED_CUSTOM_VALUE", "BASH_ENV", "PYTHONPATH", "HTTP_PROXY"]
     for name in private:
         monkeypatch.setenv(name, "parent-only")
-    env = _build_subprocess_env()
+    env = _build_subprocess_env(shell_proxy())
     assert set(private).isdisjoint(env)
     assert not any("password" in value for value in env.values())

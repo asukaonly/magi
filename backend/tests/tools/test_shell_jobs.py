@@ -17,11 +17,13 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.name == "nt", reason="P
 
 def _setup(tmp_path, monkeypatch):
     monkeypatch.setenv("MAGI_CHILD_PROCESS_REGISTRY", str(tmp_path / "children.json"))
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry = ToolRegistry()
     registry.register(BashTool)
     registry.register(ShellJobTool)
     context = ToolExecutionContext(
-        agent_id="chat:session", workspace=str(tmp_path),
+        agent_id="chat:session", workspace=str(tmp_path), permissions=["dangerous_tools"],
         env_vars={"user_id": "user", "session_id": "session"},
     )
     return registry.get_tool("bash"), registry, context
@@ -30,7 +32,7 @@ def _setup(tmp_path, monkeypatch):
 async def test_foreground_deadline_hands_off_live_output_and_terminal_exit(tmp_path, monkeypatch):
     shell, registry, context = _setup(tmp_path, monkeypatch)
     try:
-        started = await shell.execute({"command": "printf started; sleep 1.2; printf finished; exit 1", "timeout": 1}, context)
+        started = await registry.execute("bash", {"command": "printf started; sleep 1.2; printf finished; exit 1", "timeout": 1}, context)
         assert started.success and started.data["status"] == "running"
         assert started.data["risk_level"] in {"read_only", "mutating"}
         assert started.data["stdout"] == "started"
@@ -53,7 +55,7 @@ async def test_foreground_deadline_hands_off_live_output_and_terminal_exit(tmp_p
 async def test_background_service_is_owned_and_explicitly_stoppable(tmp_path, monkeypatch):
     shell, registry, context = _setup(tmp_path, monkeypatch)
     try:
-        started = await shell.execute({"command": "sleep 30", "background": True}, context)
+        started = await registry.execute("bash", {"command": "sleep 30", "background": True}, context)
         assert started.success and started.data["status"] == "running"
         job_id = started.data["job_id"]
         child = context.model_copy(update={"agent_id": "child:helper"})
@@ -79,7 +81,7 @@ async def test_cancellation_terminates_job_and_descendants(tmp_path, monkeypatch
     token = EventCancelToken()
     context.cancellation = token
     try:
-        started = await shell.execute({
+        started = await registry.execute("bash", {
             "command": "(touch ready; while [ ! -e release ]; do sleep 0.05; done; touch leaked) & wait",
             "background": True,
         }, context)
@@ -104,7 +106,7 @@ async def test_cancellation_terminates_job_and_descendants(tmp_path, monkeypatch
 
 async def test_user_content_clear_stops_live_jobs_and_erases_receipts(tmp_path, monkeypatch):
     shell, registry, context = _setup(tmp_path, monkeypatch)
-    started = await shell.execute({"command": "sleep 30", "background": True}, context)
+    started = await registry.execute("bash", {"command": "sleep 30", "background": True}, context)
     job = shell.jobs._jobs[started.data["job_id"]]
     await shell.clear_user_content()
     assert job.task.done() and job.status == "cancelled"
@@ -113,11 +115,11 @@ async def test_user_content_clear_stops_live_jobs_and_erases_receipts(tmp_path, 
 
 async def test_spawn_failure_does_not_report_background_started(tmp_path, monkeypatch):
     shell, registry, context = _setup(tmp_path, monkeypatch)
-    result = await shell.execute({"command": "echo hi", "cwd": str(tmp_path / "missing"), "background": True}, context)
+    result = await registry.execute("bash", {"command": "echo hi", "cwd": str(tmp_path / "missing"), "background": True}, context)
     assert not result.success and result.data["status"] == "failed"
     assert result.data["pid"] is None
     assert result.metadata["effect_state"] == "none"
     (tmp_path / "missing").mkdir()
-    retried = await shell.execute({"command": "echo hi", "cwd": str(tmp_path / "missing")}, context)
+    retried = await registry.execute("bash", {"command": "echo hi", "cwd": str(tmp_path / "missing")}, context)
     assert retried.success and retried.data["return_code"] == 0
     await shell.clear_user_content()

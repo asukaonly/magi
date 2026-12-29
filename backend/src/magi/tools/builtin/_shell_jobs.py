@@ -10,7 +10,20 @@ from uuid import uuid4
 
 from magi_plugin_sdk.subprocess import DEFAULT_OUTPUT_TAIL_BYTES, BoundedSubprocessResult
 
-from ..schema import ToolExecutionContext, ToolResult
+from magi_plugin_sdk.capability_tools import CapabilityContext
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
+
+
+def destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
+    return ToolResult(
+        success=False,
+        error=(
+            f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
+            "Explicit approval is required for this command."
+        ),
+        error_code=ToolErrorCode.POLICY_BLOCKED.value,
+        data=risk_data,
+    )
 
 
 def job_owner(*, user: str, session: str, task_id: str | None, agent_id: str) -> tuple[str, str, str]:
@@ -88,7 +101,7 @@ class ShellJobs:
         self,
         *,
         command: str,
-        context: ToolExecutionContext,
+        context: CapabilityContext,
         background: bool,
         risk_data: dict[str, str],
         wait_seconds: float,
@@ -126,11 +139,11 @@ class ShellJobs:
             await self._stop(job)
             raise
 
-    async def _run(self, job: _ShellJob, context: ToolExecutionContext, run, render) -> None:
+    async def _run(self, job: _ShellJob, context: CapabilityContext, run, render) -> None:
         process = asyncio.create_task(run(on_output=job.output, on_spawn=job.spawned))
         cancelled = (
-            asyncio.create_task(context.cancellation.wait())
-            if context.cancellation is not None else None
+            asyncio.create_task(context.services.wait_cancelled())
+            if context.services.wait_cancelled is not None else None
         )
         try:
             if cancelled is not None:

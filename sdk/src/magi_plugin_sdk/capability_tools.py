@@ -8,7 +8,7 @@ to a tool implementation.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, final
 
@@ -34,6 +34,7 @@ class CapabilityListing:
 class CapabilityServices:
     """Only the selected operation is bound for this invocation."""
 
+    wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
     discover: Callable[[], Awaitable[DiscoveryResult]] | None = None
     listing: CapabilityListing | None = None
@@ -44,7 +45,10 @@ class CapabilityContext(ToolExecutionContext):
     """Public facts and restricted services for a single capability call."""
 
     model_config = ConfigDict(frozen=True)
+    caller_user_id: str = ""
     caller_session_id: str = ""
+    shell_approved: bool = False
+    shell_proxy: str | None = Field(default=None, exclude=True, repr=False)
     project_approved: bool = False
     ripgrep_directory: str | None = None
     services: InstanceOf[CapabilityServices] = Field(

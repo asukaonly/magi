@@ -19,12 +19,11 @@ from typing import Any, Dict
 from magi_plugin_sdk.command_risk import classify_powershell_command
 from magi_plugin_sdk.subprocess import BoundedSubprocessResult, run_bounded_subprocess
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
-from ._shell_jobs import ShellJobs
-from ..schema import (
+from ._shell_jobs import ShellJobs, destructive_block_result
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -136,7 +135,7 @@ def _powershell_examples() -> list[dict[str, Any]]:
 
 def _powershell_request(
     parameters: Dict[str, Any],
-    context: ToolExecutionContext,
+    context: CapabilityContext,
 ) -> _PowerShellRequest:
     return _PowerShellRequest(
         command=parameters["command"],
@@ -149,18 +148,6 @@ def _powershell_request(
 def _risk_data(command: str) -> dict[str, str]:
     grade = classify_powershell_command(command)
     return {"risk_level": grade.level, "risk_reason": grade.reason}
-
-
-def _destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=(
-            f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
-            "Explicit approval is required for this command."
-        ),
-        error_code=ToolErrorCode.POLICY_BLOCKED.value,
-        data=risk_data,
-    )
 
 
 def _unsupported_result(risk_data: dict[str, str]) -> ToolResult:
@@ -185,7 +172,7 @@ def _argv(executable: str, command: str) -> list[str]:
     ]
 
 
-class PowerShellTool(Tool):
+class PowerShellTool(CapabilityTool):
     """Run a PowerShell command on Windows with UTF-8 output enforced."""
 
     def _init_schema(self) -> None:
@@ -216,17 +203,15 @@ class PowerShellTool(Tool):
             tags=["system", "windows", "powershell", "shell"],
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         request = _powershell_request(parameters, context)
         risk_data = _risk_data(request.command)
-        if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
-            "powershell", parameters
-        ):
-            return _destructive_block_result(risk_data)
+        if risk_data["risk_level"] == "destructive" and not context.shell_approved:
+            return destructive_block_result(risk_data)
 
         executable = self._select_executable(request.prefer_pwsh)
         if executable is None:
@@ -237,7 +222,7 @@ class PowerShellTool(Tool):
                 command=request.command, context=context,
                 risk_data=risk_data,
                 background=bool(parameters.get("background", False)), wait_seconds=request.timeout,
-                run=partial(self._run_powershell, executable, request),
+                run=partial(self._run_powershell, executable, request, context.shell_proxy),
                 render=lambda result: self._result_from_output(
                     executable=executable, request=request,
                     output=_decode_bounded_process_output(result), risk_data=risk_data,
@@ -262,6 +247,7 @@ class PowerShellTool(Tool):
         self,
         executable: str,
         request: _PowerShellRequest,
+        proxy: str | None,
         **callbacks: Any,
     ) -> BoundedSubprocessResult:
         return await run_bounded_subprocess(
@@ -269,7 +255,7 @@ class PowerShellTool(Tool):
             shell=False,
             timeout=None,
             cwd=request.cwd,
-            env=_build_subprocess_env(),
+            env=_build_subprocess_env(proxy),
             max_spill_bytes=0,
             label="shell_job.powershell",
             **callbacks,

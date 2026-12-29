@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from magi.tools.builtin.powershell_tool import PowerShellTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _ctx(workspace: Path) -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars={})
+def _ctx(workspace: Path) -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace), env_vars={})
 
 
 @pytest.mark.asyncio

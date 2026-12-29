@@ -1124,8 +1124,10 @@ alongside the complete final arguments. A past interaction, a recalled
 address, a skill or a remembered allow rule never supplies approval. The
 registry checks the active registration, one-time argument snapshot and
 applicable audience and source grants after parameter validation. The remote
-adapter owns consumption of its own approval. The host binds a shell approval to one exact
-command, dialect and directory. Model parameters cannot grant approval.
+adapter consumes its own approval. The host binds a shell approval to the
+registered implementation, command, dialect and directory. The shell receives
+the decision for this call and a read-only stop signal that can outlive the
+foreground wait. Model parameters cannot grant approval.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
 Tool subprocesses start with a minimal environment for executable lookup,

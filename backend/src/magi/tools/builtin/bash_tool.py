@@ -6,6 +6,7 @@ import ctypes
 import locale
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 from functools import partial
 from typing import Dict, Any
@@ -15,10 +16,9 @@ from magi_plugin_sdk.subprocess import (
     BoundedSubprocessResult,
     run_bounded_subprocess,
 )
-from ..schema import (
-    Tool,
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ToolSchema,
-    ToolExecutionContext,
     ToolResult,
     ToolParameter,
     ParameterType,
@@ -26,7 +26,7 @@ from ..schema import (
 )
 from magi_plugin_sdk.command_risk import classify_command
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
-from ._shell_jobs import ShellJobs
+from ._shell_jobs import ShellJobs, destructive_block_result
 
 # The bounded runner can spend up to 18 seconds terminating the process tree
 # and settling stream readers. Keep two additional seconds for bounded result
@@ -36,7 +36,7 @@ BASH_TOOL_TIMEOUT_SECONDS = 30 + SHELL_TOOL_TIMEOUT_HEADROOM_SECONDS
 
 
 def _windows_code_page_encoding(function_name: str) -> str | None:
-    if os.name != "nt":
+    if sys.platform != "win32":
         return None
 
     try:
@@ -67,7 +67,7 @@ def _candidate_output_encodings() -> list[str]:
         if preferred_encoding:
             encodings.append(preferred_encoding)
 
-    unique_encodings = []
+    unique_encodings: list[str] = []
     for encoding in encodings:
         normalized = encoding.lower()
         if normalized not in {item.lower() for item in unique_encodings}:
@@ -92,17 +92,10 @@ def _decode_process_output_with_encoding(output: bytes) -> tuple[str, str]:
     return output.decode("utf-8", errors="replace"), "utf-8/replace"
 
 
-def _build_subprocess_env() -> dict[str, str]:
-    """Only expose an explicitly configured credential-free proxy to a shell."""
+def _build_subprocess_env(proxy_url: str | None) -> dict[str, str]:
+    """Only expose a host-approved proxy to the shell."""
     env = minimal_process_env()
-    try:
-        from ...config import get_config
-
-        proxy_url = get_config().network.proxy_url()
-    except Exception:
-        proxy_url = None
-
-    if proxy_url and "@" not in proxy_url:
+    if proxy_url:
         for key in (
             "HTTP_PROXY",
             "HTTPS_PROXY",
@@ -139,7 +132,7 @@ class _ShellOutput:
 
 def _bash_request(
     parameters: Dict[str, Any],
-    context: ToolExecutionContext,
+    context: CapabilityContext,
 ) -> _BashRequest:
     return _BashRequest(
         command=parameters["command"],
@@ -151,18 +144,6 @@ def _bash_request(
 def _risk_data(command: str) -> dict[str, str]:
     grade = classify_command(command)
     return {"risk_level": grade.level, "risk_reason": grade.reason}
-
-
-def _destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=(
-            f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
-            "Explicit approval is required for this command."
-        ),
-        error_code=ToolErrorCode.POLICY_BLOCKED.value,
-        data=risk_data,
-    )
 
 
 def _unsupported_bash_result(risk_data: dict[str, str]) -> ToolResult:
@@ -287,7 +268,7 @@ def _bash_metadata() -> dict[str, Any]:
     }
 
 
-class BashTool(Tool):
+class BashTool(CapabilityTool):
     """
     Bash command execution tool
 
@@ -312,16 +293,14 @@ class BashTool(Tool):
             metadata=_bash_metadata(),
         )
 
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: Dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         """Execute Bash command"""
         request = _bash_request(parameters, context)
         risk_data = _risk_data(request.command)
-        if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
-            "bash", parameters
-        ):
-            return _destructive_block_result(risk_data)
+        if risk_data["risk_level"] == "destructive" and not context.shell_approved:
+            return destructive_block_result(risk_data)
 
         executable = _resolve_bash_executable()
         if executable is None:
@@ -332,7 +311,7 @@ class BashTool(Tool):
                 command=request.command, context=context,
                 risk_data=risk_data,
                 background=bool(parameters.get("background", False)), wait_seconds=request.timeout,
-                run=partial(self._run_bash, executable, request),
+                run=partial(self._run_bash, executable, request, context.shell_proxy),
                 render=lambda result: self._result_from_output(request, _decode_bounded_process_output(result), risk_data),
             )
 
@@ -355,6 +334,7 @@ class BashTool(Tool):
         self,
         executable: str,
         request: _BashRequest,
+        proxy: str | None,
         **callbacks: Any,
     ) -> BoundedSubprocessResult:
         return await run_bounded_subprocess(
@@ -362,7 +342,7 @@ class BashTool(Tool):
             shell=False,
             timeout=None,
             cwd=request.cwd,
-            env=_build_subprocess_env(),
+            env=_build_subprocess_env(proxy),
             max_spill_bytes=0,
             label="shell_job.bash",
             **callbacks,
