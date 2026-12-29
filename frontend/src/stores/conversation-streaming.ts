@@ -4,7 +4,8 @@ import type {
   RuntimeStatusTrace,
   ToolCallTrace,
 } from '@/domain/chat/state';
-import { insertTimelineMessageForTurn } from '@/stores/conversation-timeline';
+import { isTerminalRunState } from '@/domain/chat/run-state';
+import { insertTimelineMessageForTurn, isReply, isTurnPlaceholder } from '@/domain/chat/timeline';
 
 export type StreamTextDeltaPayload = {
   turnId: string;
@@ -140,27 +141,16 @@ const appendToolCall = (
   return list;
 };
 
-const findStreamingAssistantIndex = (
-  messages: ChatTimelineMessage[],
-  turnId: string,
-): number => {
-  const existingIndex = messages.findIndex(
-    (message) => message.role === 'assistant' && message.turnId === turnId && message.streaming,
-  );
-  if (existingIndex >= 0) {
-    return existingIndex;
-  }
+const streamSlot = (messages: ChatTimelineMessage[], turnId: string): number | null => {
+  let slot = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const candidate = messages[index];
-    if (
-      candidate.role === 'assistant'
-      && candidate.turnId === turnId
-      && !candidate.messageId
-    ) {
-      return index;
-    }
+    const message = messages[index];
+    if (message.turnId !== turnId) continue;
+    if (isReply(message) || isTerminalRunState(message.runState?.state)
+      || message.assistantSurfaceMode === 'none' || message.assistantSurfaceMode === 'reaction_only') return null;
+    if (slot < 0 && isTurnPlaceholder(message)) slot = index;
   }
-  return -1;
+  return slot;
 };
 
 const trimTrailingStreamNewlines = (content: string): string => (
@@ -197,13 +187,15 @@ export const applyStreamTextDelta = (
   if (!turnId || !textDelta) {
     return unchanged(previousMessages);
   }
-  const existingIndex = findStreamingAssistantIndex(previousMessages, turnId);
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null) return unchanged(previousMessages);
   if (existingIndex >= 0) {
     const existing = previousMessages[existingIndex];
     const nextMessages = [...previousMessages];
     nextMessages[existingIndex] = {
       ...existing,
-      content: existing.content + textDelta,
+      kind: 'assistant',
+      content: existing.kind === 'assistant' ? existing.content + textDelta : textDelta,
       personaId: personaId ?? existing.personaId ?? null,
       streaming: true,
     };
@@ -228,10 +220,8 @@ export const applyStreamTextFlush = (
   if (!turnId) {
     return unchanged(previousMessages);
   }
-  const existingIndex = previousMessages.findIndex(
-    (message) => message.role === 'assistant' && message.turnId === turnId && message.streaming,
-  );
-  if (existingIndex < 0) {
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null || existingIndex < 0 || !previousMessages[existingIndex].streaming) {
     return unchanged(previousMessages);
   }
   const existing = previousMessages[existingIndex];
@@ -253,10 +243,8 @@ export const applyStreamTextReset = (
   if (!turnId) {
     return unchanged(previousMessages);
   }
-  const existingIndex = previousMessages.findIndex(
-    (message) => message.role === 'assistant' && message.turnId === turnId && !message.messageId,
-  );
-  if (existingIndex < 0) {
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null || existingIndex < 0) {
     return unchanged(previousMessages);
   }
   const existing = previousMessages[existingIndex];
@@ -279,7 +267,8 @@ export const applyStreamReasoningDelta = (
   if (!turnId || !textDelta) {
     return unchanged(previousMessages);
   }
-  const existingIndex = findStreamingAssistantIndex(previousMessages, turnId);
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null) return unchanged(previousMessages);
   if (existingIndex < 0) {
     const placeholder = buildStreamPlaceholder(turnId, personaId, {
       reasoning: appendReasoning([], source, stepLabel, textDelta),
@@ -309,7 +298,8 @@ export const applyStreamStatusUpdate = (
   if (!turnId || !String(content || '').trim()) {
     return unchanged(previousMessages);
   }
-  const existingIndex = findStreamingAssistantIndex(previousMessages, turnId);
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null) return unchanged(previousMessages);
   if (existingIndex < 0) {
     const placeholder = buildStreamPlaceholder(turnId, personaId, {
       runtimeStatuses: appendRuntimeStatus([], source, stepLabel, content),
@@ -339,7 +329,8 @@ export const applyStreamToolCall = (
   if (!turnId) {
     return unchanged(previousMessages);
   }
-  const existingIndex = findStreamingAssistantIndex(previousMessages, turnId);
+  const existingIndex = streamSlot(previousMessages, turnId);
+  if (existingIndex === null) return unchanged(previousMessages);
   if (existingIndex < 0) {
     const placeholder = buildStreamPlaceholder(turnId, personaId, {
       toolCalls: appendToolCall([], payload),

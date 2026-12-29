@@ -17,7 +17,7 @@ import {
 } from './chatRetryInvalidation';
 import { useConversationStore } from '@/stores';
 import { useContextUsageStore } from '@/stores/context-usage';
-import { upsertTimelineMessage } from '@/stores/conversation-timeline';
+import { upsertTimelineMessage } from '@/domain/chat/timeline';
 import { cachedChatHistory, refreshChatHistory, pageCanLoadMore } from '@/runtime/chat-read-cache';
 import { reportStartupMilestone } from '@/runtime/startup-diagnostics';
 

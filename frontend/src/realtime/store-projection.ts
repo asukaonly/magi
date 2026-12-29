@@ -47,65 +47,33 @@ export const applyRealtimeStoreProjection = (
     const parsed = agentResponseSchema.safeParse(message.data);
     if (!parsed.success) return false;
     const payload = parsed.data;
-    const sessionId = normalizeOptionalString(payload.session_id) || '';
-    const turnId = normalizeOptionalString(payload.turn_id) || '';
-    const personaId = normalizeOptionalString(payload.persona_id);
-    const timestamp = normalizeChatTimestamp(payload.timestamp);
+    const { session_id: sessionId, turn_id: turnId } = payload;
     const summary = normalizeTraceSummary(payload.trace_summary);
+    if (summary && summary.turnId !== turnId) return false;
     const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
-
-    const projectTraceSummary = () => {
-      if (!summary) {
-        return false;
-      }
-      useChatTraceStore.getState().upsertSummary(summary);
-      if (sessionId) {
-        conversationStore.upsertTraceSummary(sessionId, summary.turnId, summary);
-      }
-      return true;
-    };
+    if (payload.ux_plan?.assistant_surface_mode !== undefined && !uxPlan) return false;
 
     if (uxPlan?.assistantSurfaceMode === 'none') {
-      let projected = false;
-      if (sessionId && turnId) {
-        conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
-        projected = true;
-      }
-      return projectTraceSummary() || projected;
-    }
-
-    const messageId = payload.message_id ? String(payload.message_id) : undefined;
-
-    // P3 Step 4: project unconditionally on ``session_id``. The Phase-G+1
-    // convergence (Steps 2-3) made ``ChatSseChannel.deliver`` the sole writer of
-    // ``agent_response``, carrying the full payload (turn_id/message_id/
-    // trace_summary/ux_plan/…) for non-streamed turns; streamed turns emit no
-    // ``agent_response`` at all (they finalize via ``chat_message_upserted``).
-    // The former lossy-channel-delivery skip — which guarded against a
-    // turn_id-less channel emission inserting a ghost bubble — is therefore
-    // obsolete: real payloads always carry turn_id, so ``receiveAgentResponse``
-    // replaces the matching bubble cleanly instead of inserting a duplicate.
-    if (sessionId) {
+      conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
+    } else {
       conversationStore.receiveAgentResponse({
-        sessionId,
-        content: String(payload.content || ''),
+        sessionId, turnId,
+        content: payload.content,
         attachments: payload.attachments,
-        timestamp,
-        messageId,
-        messageKind: payload.message_kind ? String(payload.message_kind) : null,
-        personaId,
-        turnId: turnId || undefined,
+        timestamp: normalizeChatTimestamp(payload.timestamp),
+        messageId: normalizeOptionalString(payload.message_id),
+        messageKind: payload.message_kind,
+        personaId: normalizeOptionalString(payload.persona_id),
         traceSummary: summary,
-        traceAvailable: Boolean(payload.trace_available || summary?.traceAvailable),
+        traceAvailable: payload.trace_available ?? summary?.traceAvailable,
         uxPlan,
-        payload:
-          payload.message_payload && typeof payload.message_payload === 'object'
-            ? payload.message_payload as Record<string, unknown>
-            : null,
+        payload: payload.message_payload,
       });
     }
-
-    projectTraceSummary();
+    if (summary) {
+      useChatTraceStore.getState().upsertSummary(summary);
+      conversationStore.upsertTraceSummary(sessionId, turnId, summary);
+    }
     return true;
   }
 

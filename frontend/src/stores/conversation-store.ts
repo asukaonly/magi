@@ -24,7 +24,7 @@ import {
   canMergeTimelineMessage,
   mergeHistorySnapshot,
   upsertTimelineMessage,
-} from '@/stores/conversation-timeline';
+} from '@/domain/chat/timeline';
 import {
   applyStreamReasoningDelta,
   applyStreamStatusUpdate,
@@ -49,7 +49,7 @@ type AgentResponsePayload = {
   messageId?: string;
   messageKind?: string | null;
   personaId?: string | null;
-  turnId?: string;
+  turnId: string;
   traceSummary?: NormalizedExecutionTraceSummary | null;
   traceAvailable?: boolean;
   uxPlan?: NormalizedTurnUxPlan | null;
@@ -325,6 +325,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
     const previousMessages = state.messagesBySession[sessionId] || [];
     const hadExistingMessage = previousMessages.some((existing) => canMergeTimelineMessage(existing, message));
     const nextMessages = upsertTimelineMessage(previousMessages, message);
+    if (nextMessages === previousMessages) return state;
     const shouldIncrementUnread = (
       state.currentSessionId !== sessionId
       && !hadExistingMessage
@@ -435,6 +436,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
       uxPlan,
       payload,
     });
+    if (nextMessages === previousMessages) return state;
     const lastMessagePreview = content.trim() || ensured.sessionsById[sessionId]?.last_message_preview || '';
     const sessionSummary: ChatSessionListItem = {
       ...(ensured.sessionsById[sessionId] || {
@@ -453,8 +455,10 @@ export const useConversationStore = create<ConversationState>((set) => ({
       message_count: nextMessages.length,
     };
     const nextSummaryState = upsertSessionSummary(ensured.sessionsById, ensured.orderedSessionIds, sessionSummary);
-    const shouldIncrementUnread = state.currentSessionId !== sessionId;
-    if (!shouldIncrementUnread) {
+    const active = state.currentSessionId === sessionId;
+    const alreadyVisible = previousMessages.some(message => message.turnId === turnId
+      && (messageId ? message.messageId === messageId : message.messageKind === (messageKind || 'assistant_final')));
+    if (active) {
       persistSessionReadCursor(sessionId, sessionSummary, nextMessages);
     }
     return {
@@ -466,9 +470,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
       },
       unreadBySession: {
         ...state.unreadBySession,
-        [sessionId]: shouldIncrementUnread
-          ? (state.unreadBySession[sessionId] || 0) + 1
-          : 0,
+        [sessionId]: active ? 0 : (state.unreadBySession[sessionId] || 0) + Number(!alreadyVisible),
       },
     };
   }),

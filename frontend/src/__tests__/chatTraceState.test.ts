@@ -123,7 +123,7 @@ describe('chat trace state helpers', () => {
     expect(afterCanonicalEvent.map((message) => message.content)).toEqual(['先接住问题。', '再说明核心答案。']);
   });
 
-  it('replaces rhythm segments with one final reply when a fallback final message arrives', () => {
+  it('keeps delivered rhythm segments when a competing final arrives', () => {
     const first = applyAgentResponse([], {
       content: '先接住问题。',
       timestamp: 1000,
@@ -149,10 +149,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn-rhythm',
     });
 
-    expect(afterFallback).toHaveLength(1);
-    expect(afterFallback[0].messageKind).toBe('assistant_final');
-    expect(afterFallback[0].messageId).toBe('msg-final');
-    expect(afterFallback[0].content).toBe('先接住问题。\n再说明核心答案。');
+    expect(afterFallback).toEqual(second);
   });
 
   it('waits for every rhythm segment before building the system suggestion trigger', () => {
@@ -1343,17 +1340,12 @@ describe('chat trace state helpers', () => {
     });
   });
 
-  it('reuses the pending turn id when the final response arrives without turn metadata', () => {
+  it('does not assign an unanchored reply to the last user', () => {
     const initial = createPendingTurn('Analyze this repo', 'turn_9', 1000);
     const next = applyAgentResponse(initial, {
-      content: 'Final answer from the backend.',
-      timestamp: 2000,
+      turnId: '  ', content: 'Unanchored reply', timestamp: 2000,
     });
-
-    expect(next).toHaveLength(2);
-    expect(next[1].kind).toBe('assistant');
-    expect(next[1].turnId).toBe('turn_9');
-    expect(next[1].content).toContain('Final answer');
+    expect(next).toBe(initial);
   });
 
   it('normalizes history messages with trace metadata', () => {
@@ -1461,7 +1453,7 @@ describe('chat trace state helpers', () => {
 
   it('normalizes recalled memory summary from live assistant payloads', () => {
     const next = applyAgentResponse([], {
-      content: 'You visited it 12 times.',
+      turnId: 'turn-memory', content: 'You visited it 12 times.',
       timestamp: 1000,
       messageKind: 'assistant_final',
       payload: {

@@ -15,6 +15,61 @@ describe('conversation store', () => {
     useChatTraceStore.getState().reset();
   });
 
+  it('counts a repeated delivery once even across different realtime channels', () => {
+    const store = useConversationStore.getState();
+    store.setCurrentSessionId('active');
+    store.upsertMessage('other', {
+      turnId: 't', messageId: 'm', messageKind: 'assistant_final', id: 'm',
+      role: 'assistant', kind: 'assistant', timestamp: 10, content: 'done',
+    });
+    const payload = {
+      sessionId: 'other', turnId: 't', messageId: 'm', messageKind: 'assistant_final',
+      timestamp: 10, content: 'done',
+    };
+    store.receiveAgentResponse(payload);
+    store.receiveAgentResponse(payload);
+    expect(useConversationStore.getState().messagesBySession.other).toHaveLength(1);
+    expect(useConversationStore.getState().unreadBySession.other).toBe(1);
+  });
+
+  it('rejects a response advertising a trace for another turn', () => {
+    const accepted = applyRealtimeStoreProjection({
+      event: 'agent_response',
+      data: {
+        session_id: 's', turn_id: 't', message_id: 'm', message_kind: 'assistant_final', content: 'done',
+        trace_summary: { turn_id: 'another', status: 'completed', headline: 'unrelated' },
+      },
+    });
+    expect(accepted).toBe(false);
+    expect(useChatTraceStore.getState().summaries.another).toBeUndefined();
+    expect(useConversationStore.getState().messagesBySession.s).toBeUndefined();
+  });
+
+  it.each(['none', 'reaction_only', 'final_only'] as const)('does not reopen %s with delayed stream events', mode => {
+    const store = useConversationStore.getState();
+    store.appendPendingTurn({ sessionId: 's', turnId: 't', input: 'hi', timestamp: 1 });
+    if (mode === 'final_only') {
+      store.receiveAgentResponse({ sessionId: 's', turnId: 't', messageId: 'm', content: 'done', timestamp: 2 });
+    } else {
+      store.applyTurnUxPlan({ sessionId: 's', turnId: 't', uxPlan: { assistantSurfaceMode: mode, reactionEmoji: '👌' } });
+    }
+    const before = useConversationStore.getState().messagesBySession.s;
+    store.appendStreamTextReset({ sessionId: 's', turnId: 't' });
+    store.appendStreamTextDelta({ sessionId: 's', turnId: 't', textDelta: 'late' });
+    store.appendStreamReasoningDelta({ sessionId: 's', turnId: 't', textDelta: 'late', source: 'reasoning' });
+    expect(useConversationStore.getState().messagesBySession.s).toBe(before);
+  });
+
+  it('separates a progress headline from actual stream text', () => {
+    const store = useConversationStore.getState();
+    store.upsertMessage('s', {
+      id: 's-status', turnId: 't', kind: 'status', role: 'assistant', content: 'Working', timestamp: 1,
+    });
+    store.appendStreamTextDelta({ sessionId: 's', turnId: 't', textDelta: 'Answer' });
+    const messages = useConversationStore.getState().messagesBySession.s;
+    expect(messages).toEqual([expect.objectContaining({ content: 'Answer', kind: 'assistant', streaming: true })]);
+  });
+
   it('increments unread count for inactive sessions on agent response', () => {
     const store = useConversationStore.getState();
 

@@ -1,3 +1,4 @@
+import { insertTimelineMessageForTurn, isReply, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
 import { isRecord } from '@/utils/value-guards';
 import type {
   ChatAttachment,
@@ -57,6 +58,7 @@ export interface ChatTimelineMessage {
   personaId?: string | null;
   turnId?: string;
   reaction?: string | null;
+  assistantSurfaceMode?: NormalizedTurnUxPlan['assistantSurfaceMode'];
   replyTo?: ChatTimelineReplyPreview | null;
   label?: ChatTimelineMessageLabel | null;
   attachments?: ChatAttachment[];
@@ -264,42 +266,6 @@ export const createPendingTurn = (
   },
 ];
 
-const insertAfterTurnAnchor = (
-  messages: ChatTimelineMessage[],
-  incoming: ChatTimelineMessage,
-  turnId: string,
-): ChatTimelineMessage[] => {
-  const resolvedTurnId = String(turnId || '').trim();
-  if (!resolvedTurnId) {
-    return [...messages, incoming];
-  }
-
-  let lastSameTurnIndex = -1;
-  messages.forEach((message, index) => {
-    if (String(message.turnId || '').trim() === resolvedTurnId) {
-      lastSameTurnIndex = index;
-    }
-  });
-
-  if (lastSameTurnIndex < 0) {
-    return [...messages, incoming];
-  }
-
-  const nextMessages = [...messages];
-  nextMessages.splice(lastSameTurnIndex + 1, 0, incoming);
-  return nextMessages;
-};
-
-const isTransientStatusMessage = (message: ChatTimelineMessage): boolean => (
-  message.kind === 'status' && !message.messageId && !message.messageKind?.trim()
-);
-
-const isTurnPlaceholder = (message: ChatTimelineMessage): boolean => (
-  isTransientStatusMessage(message)
-  || (message.kind === 'assistant' && !message.messageId
-    && (message.streaming || message.id === `stream_${message.turnId}`))
-);
-
 export const applyTurnUxPlan = (
   messages: ChatTimelineMessage[],
   turnId: string,
@@ -313,8 +279,7 @@ export const applyTurnUxPlan = (
 
   const reaction = plan.assistantSurfaceMode === 'reaction_only' ? plan.reactionEmoji?.trim() : undefined;
   if (plan.assistantSurfaceMode === 'reaction_only' && !reaction) return messages;
-  if (messages.some(message => message.turnId === target
-    && (message.messageKind === 'assistant_final' || message.messageKind === 'assistant_rhythm_segment'))) {
+  if (messages.some(message => message.turnId === target && isReply(message))) {
     return messages;
   }
 
@@ -322,8 +287,9 @@ export const applyTurnUxPlan = (
     .filter(message => message.turnId !== target || !isTurnPlaceholder(message))
     .map(message => {
       if (message.turnId !== target || message.role !== 'user') return message;
-      const anchor = reaction ? { ...message, reaction } : message;
-      return applyUxMetadata(anchor, { ...plan, traceDisplayMode: 'none' });
+      return applyUxMetadata({
+        ...message, assistantSurfaceMode: plan.assistantSurfaceMode, reaction: reaction ?? message.reaction,
+      }, { ...plan, traceDisplayMode: 'none' });
     });
 };
 
@@ -376,7 +342,7 @@ export const upsertTraceSummary = (
     ));
   }
 
-  return insertAfterTurnAnchor(
+  return insertTimelineMessageForTurn(
     messages,
     {
       id: `${turnId}-assistant`,
@@ -391,7 +357,6 @@ export const upsertTraceSummary = (
       traceSummary: nextSummary || null,
       traceAvailable: Boolean(nextSummary?.traceAvailable),
     },
-    turnId,
   );
 };
 
@@ -404,29 +369,19 @@ export const applyAgentResponse = (
     messageId?: string;
     messageKind?: string | null;
     personaId?: string | null;
-    turnId?: string;
+    turnId: string;
     traceSummary?: NormalizedExecutionTraceSummary | null;
     traceAvailable?: boolean;
     uxPlan?: NormalizedTurnUxPlan | null;
     payload?: Record<string, unknown> | null;
   },
 ): ChatTimelineMessage[] => {
-  const turnId = String(payload.turnId || '').trim();
-  const timestamp = normalizeChatTimestamp(payload.timestamp);
-  const traceSummary = payload.traceSummary || null;
-  const traceAvailable = Boolean(payload.traceAvailable || traceSummary?.traceAvailable);
-  const uxPlan = payload.uxPlan || null;
-  const messageKind = String(payload.messageKind || '').trim();
-  const hasPayloadPersonaId = payload.personaId !== undefined;
-  const normalizedPayloadPersonaId = String(payload.personaId || '').trim() || null;
-
-  const resolvePersonaId = (existing?: ChatTimelineMessage): string | null => {
-    if (hasPayloadPersonaId) {
-      return normalizedPayloadPersonaId;
-    }
-    return existing?.personaId ?? null;
-  };
-
+  const turnId = payload.turnId.trim();
+  if (!turnId || (payload.traceSummary && payload.traceSummary.turnId !== turnId)) return messages;
+  const messageKind = payload.messageKind?.trim() || 'assistant_final';
+  const uxPlan = payload.uxPlan;
+  const traceSummary = payload.traceSummary;
+  const traceAvailable = payload.traceAvailable ?? traceSummary?.traceAvailable;
   if (messageKind === 'assistant_reaction') {
     const next = applyTurnUxPlan(messages, turnId, {
       ...uxPlan, assistantSurfaceMode: 'reaction_only', reactionEmoji: payload.content,
@@ -437,163 +392,26 @@ export const applyAgentResponse = (
       : message);
   }
 
-  const buildAssistantMessage = (resolvedTurnId?: string, existing?: ChatTimelineMessage): ChatTimelineMessage => ({
-    id: String(payload.messageId || `${resolvedTurnId || turnId || 'assistant'}-assistant-${timestamp}`),
+  const messageId = payload.messageId?.trim();
+  const timestamp = normalizeChatTimestamp(payload.timestamp);
+  return upsertTimelineMessage(messages, {
+    id: messageId || `${turnId}-assistant-${timestamp}`,
     role: 'assistant',
     kind: 'assistant',
     content: payload.content,
-    attachments: Array.isArray(payload.attachments) && payload.attachments.length > 0 ? payload.attachments : undefined,
+    attachments: payload.attachments?.length ? payload.attachments : undefined,
     timestamp,
-    messageId: payload.messageId,
-    messageKind: payload.messageKind || 'assistant_final',
-    personaId: resolvePersonaId(existing),
-    turnId: resolvedTurnId || turnId || undefined,
-    traceDisplayMode: uxPlan?.traceDisplayMode ?? null,
-    allowTraceCollapse: Boolean(uxPlan?.allowTraceCollapse),
+    messageId,
+    messageKind,
+    personaId: payload.personaId?.trim() || null,
+    turnId,
+    streaming: false,
+    traceDisplayMode: uxPlan?.traceDisplayMode,
+    allowTraceCollapse: uxPlan?.allowTraceCollapse,
     traceSummary,
     traceAvailable,
-    runtimeStatuses: existing?.runtimeStatuses,
-    reasoning: existing?.reasoning,
-    toolCalls: existing?.toolCalls,
-    recalledMemories: normalizeRecalledMemories(
-      payload.payload && typeof payload.payload === 'object'
-        ? (payload.payload as Record<string, unknown>).recalled_memories
-        : null,
-    ) ?? existing?.recalledMemories,
-    recalledMemorySummary: normalizeRecalledMemorySummary(
-      payload.payload && typeof payload.payload === 'object'
-        ? (payload.payload as Record<string, unknown>).recalled_memory_summary
-        : null,
-    ) ?? existing?.recalledMemorySummary,
+    recalledMemories: normalizeRecalledMemories(payload.payload?.recalled_memories),
+    recalledMemorySummary: normalizeRecalledMemorySummary(payload.payload?.recalled_memory_summary),
     payload: payload.payload ?? null,
   });
-
-  const hasInterimAssistant = turnId
-    ? messages.some(
-      (message) =>
-        message.turnId === turnId
-        && message.kind === 'assistant'
-        && message.messageKind === 'assistant_interim'
-    )
-    : false;
-  const hasRhythmSegments = turnId
-    ? messages.some(
-      (message) =>
-        message.turnId === turnId
-        && message.kind === 'assistant'
-        && message.messageKind === 'assistant_rhythm_segment'
-    )
-    : false;
-
-  if (messageKind === 'assistant_rhythm_segment' && turnId) {
-    const incoming = buildAssistantMessage(turnId);
-    const withoutTransientStatus = messages.filter(
-      (message) => !(message.turnId === turnId && isTransientStatusMessage(message)),
-    );
-    const existingIndex = withoutTransientStatus.findIndex(
-      (message) => Boolean(payload.messageId) && message.messageId === payload.messageId,
-    );
-    if (existingIndex >= 0) {
-      return withoutTransientStatus.map((message, index) => (
-        index === existingIndex ? { ...incoming, personaId: incoming.personaId ?? message.personaId ?? null } : message
-      ));
-    }
-    return insertAfterTurnAnchor(withoutTransientStatus, incoming, turnId);
-  }
-
-  if (hasRhythmSegments && !String(payload.messageId || '').trim()) {
-    return messages.map((message) => {
-      if (message.turnId !== turnId || message.messageKind !== 'assistant_rhythm_segment') {
-        return message;
-      }
-      return {
-        ...message,
-        traceSummary: traceSummary ?? message.traceSummary ?? null,
-        traceAvailable: traceAvailable || Boolean(message.traceAvailable),
-      };
-    });
-  }
-
-  if (hasRhythmSegments && messageKind === 'assistant_final' && turnId) {
-    const incoming = buildAssistantMessage(turnId);
-    let inserted = false;
-    const nextMessages = messages.flatMap((message) => {
-      if (message.turnId !== turnId || message.messageKind !== 'assistant_rhythm_segment') {
-        return [message];
-      }
-      if (inserted) {
-        return [];
-      }
-      inserted = true;
-      return [{ ...incoming, personaId: incoming.personaId ?? message.personaId ?? null }];
-    });
-    return inserted ? nextMessages : insertAfterTurnAnchor(messages, incoming, turnId);
-  }
-
-  if (!turnId) {
-    const lastStatusIndex = [...messages]
-      .map((message, index) => ({ message, index }))
-      .reverse()
-      .find(({ message }) => isTransientStatusMessage(message))
-      ?.index;
-    if (lastStatusIndex !== undefined) {
-      const fallbackTurnId = messages[lastStatusIndex]?.turnId;
-      return messages.map((message, index) =>
-        index === lastStatusIndex ? buildAssistantMessage(fallbackTurnId, message) : message
-      );
-    }
-    const fallbackTurnId = [...messages]
-      .map((message) => String(message.turnId || '').trim())
-      .reverse()
-      .find(Boolean);
-    if (fallbackTurnId) {
-      return insertAfterTurnAnchor(
-        messages,
-        { ...buildAssistantMessage(fallbackTurnId), id: String(payload.messageId || `${fallbackTurnId}-assistant`), turnId: fallbackTurnId },
-        fallbackTurnId,
-      );
-    }
-    return [...messages, buildAssistantMessage()];
-  }
-
-  let replaced = false;
-  if (hasInterimAssistant) {
-    const existingFinalIndex = messages.findIndex(
-      (message) =>
-        message.turnId === turnId
-        && message.kind === 'assistant'
-        && message.messageKind !== 'assistant_interim'
-    );
-    if (existingFinalIndex >= 0) {
-      return messages.map((message, index) =>
-        index === existingFinalIndex ? buildAssistantMessage(turnId, message) : message
-      );
-    }
-    return insertAfterTurnAnchor(messages, buildAssistantMessage(turnId), turnId);
-  }
-
-  const nextMessages = messages.map((message) => {
-    if (message.turnId !== turnId) return message;
-    if (message.kind === 'assistant' || isTransientStatusMessage(message)) {
-      replaced = true;
-      return { ...buildAssistantMessage(turnId, message), turnId };
-    }
-    return message;
-  });
-
-  if (replaced) return nextMessages;
-
-  const fallbackStatusIndex = [...messages]
-    .map((message, index) => ({ message, index }))
-    .reverse()
-    .find(({ message }) => isTransientStatusMessage(message))
-    ?.index;
-
-  if (fallbackStatusIndex !== undefined) {
-    return messages.map((message, index) =>
-      index === fallbackStatusIndex ? { ...buildAssistantMessage(turnId, message), turnId } : message
-    );
-  }
-
-  return insertAfterTurnAnchor(messages, { ...buildAssistantMessage(turnId), turnId }, turnId);
 };

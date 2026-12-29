@@ -2084,7 +2084,13 @@ running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its
 own turn anchor instead of accumulating below later turns. Realtime updates with
 different message IDs still replace the single `assistant_interim` slot for that
-turn. Frontend turn completion and execution presentation import one canonical
+turn. The desktop projects live responses, message upserts and history with
+the same turn and message identity rules. A final reply may take over only
+its own transient slot. A delayed chunk cannot reopen a settled reply.
+Receiving the same message twice does not increase the unread count. A reply
+cannot supply another turn's trace or replace a question, a plan, or a
+different accepted answer. Frontend turn completion and execution
+presentation import one canonical
 terminal-state vocabulary (`blocked`, `cancelled`, `completed`, `failed`,
 `partial`, `uncertain`, `interrupted`, and `merged`). Every terminal state suppresses stale cancel and
 detach controls, stops the activity indicator, and renders its own terminal

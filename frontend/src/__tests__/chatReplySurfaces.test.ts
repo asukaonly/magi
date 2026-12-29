@@ -50,3 +50,35 @@ describe('accepted turn presentation', () => {
       .toEqual(initial);
   });
 });
+
+
+describe('delivery identity', () => {
+  const result = { content: 'Saved', turnId: 't', messageId: 'a', messageKind: 'assistant_final' };
+
+  it('never consumes progress from a different turn', () => {
+    const progress: ChatTimelineMessage = { ...status, turnId: 'other' };
+    const next = applyAgentResponse([user, progress], result);
+    expect(next.map(item => item.id)).toEqual(['u', 'a', 'progress']);
+    expect(next[2]).toEqual(progress);
+  });
+
+  it('keeps a question and plan next to the reply and replaces only the stream', () => {
+    const ask = { ...reply, id: 'ask', messageId: 'ask', messageKind: 'ask_request', content: 'Which branch?' };
+    const next = applyAgentResponse([user, ask, plan, slot], result);
+    expect(next.map(item => item.id)).toEqual(['u', 'ask', 'plan', 'a']);
+    expect(next[1]).toEqual(ask);
+    expect(next[3].streaming).toBeFalsy();
+  });
+
+  it('does not cross turn boundaries on a repeated segment ID', () => {
+    const initial = [user, { ...reply, messageKind: 'assistant_rhythm_segment' }];
+    expect(applyAgentResponse(initial, {
+      ...result, turnId: 'other', messageKind: 'assistant_rhythm_segment', content: 'different',
+    })).toEqual(initial);
+  });
+
+  it('rejects another final identity for one accepted turn', () => {
+    const initial = [user, reply];
+    expect(applyAgentResponse(initial, { ...result, messageId: 'other', content: 'different' })).toEqual(initial);
+  });
+});

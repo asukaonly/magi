@@ -38,61 +38,44 @@ export const insertTimelineMessageForTurn = (
   return nextMessages;
 };
 
+export const isTurnPlaceholder = (message: ChatTimelineMessage): boolean => (
+  message.role === 'assistant' && !message.messageId && !message.messageKind?.trim()
+);
+
+export const isReply = (message: ChatTimelineMessage): boolean => (
+  message.role === 'assistant'
+  && (message.messageKind === 'assistant_final' || message.messageKind === 'assistant_rhythm_segment')
+);
+
 export const canMergeTimelineMessage = (
   existing: ChatTimelineMessage,
   incoming: ChatTimelineMessage,
 ): boolean => {
-  if (existing === incoming) {
-    return true;
-  }
-  const existingTurnId = String(existing.turnId || '').trim();
-  const incomingTurnId = String(incoming.turnId || '').trim();
-  const isSameAssistantTurn = Boolean(
-    existingTurnId
-    && existingTurnId === incomingTurnId
-    && existing.role === 'assistant'
-    && incoming.role === 'assistant',
-  );
-  if (
-    isSameAssistantTurn
-    && existing.messageKind === 'assistant_interim'
-    && incoming.messageKind === 'assistant_interim'
-  ) {
+  if (existing === incoming) return true;
+  if (existing.role !== incoming.role) return false;
+  const previousTurn = existing.turnId?.trim();
+  const nextTurn = incoming.turnId?.trim();
+  if (previousTurn && nextTurn && previousTurn !== nextTurn) return false;
+  const sameTurn = Boolean(previousTurn && previousTurn === nextTurn);
+  if (sameTurn && existing.messageKind === 'assistant_interim' && incoming.messageKind === 'assistant_interim') {
     return true;
   }
 
-  const existingMessageId = String(existing.messageId || '').trim();
-  const incomingMessageId = String(incoming.messageId || '').trim();
-  if (existingMessageId && incomingMessageId) {
-    return existingMessageId === incomingMessageId;
+  const previousId = existing.messageId?.trim();
+  const nextId = incoming.messageId?.trim();
+  if (previousId && nextId) {
+    return previousId === nextId
+      && (!existing.messageKind || !incoming.messageKind || existing.messageKind === incoming.messageKind);
   }
-
-  if (!existingTurnId || !incomingTurnId || existingTurnId !== incomingTurnId || existing.role !== incoming.role) {
-    return false;
-  }
-
-  const incomingIsAssistantTranscript = incoming.role === 'assistant' && incoming.kind === 'assistant';
-
-  // A streaming assistant transcript is mergeable with later persisted
-  // assistant transcript rows for the same turn, but not with control/status
-  // rows such as plan_state.
-  if (existing.streaming && incomingIsAssistantTranscript) {
-    return true;
-  }
-
-  // A completed-streaming placeholder (no persisted messageId) is mergeable with
-  // the persisted assistant transcript for the same turn so the duplicate is replaced.
-  if (!existingMessageId && incomingMessageId && incomingIsAssistantTranscript) {
-    return true;
-  }
-
+  if (!sameTurn) return false;
   if (existing.role === 'user') {
-    return existing.kind === 'user' && incoming.kind === 'user';
+    return existing.kind === 'user' && incoming.kind === 'user'
+      && (existing.messageKind || 'user_text') === (incoming.messageKind || 'user_text');
   }
-
-  const existingMessageKind = String(existing.messageKind || '').trim();
-  const incomingMessageKind = String(incoming.messageKind || '').trim();
-  return Boolean(existingMessageKind && incomingMessageKind && existingMessageKind === incomingMessageKind);
+  if (isTurnPlaceholder(existing)) {
+    return isReply(incoming) || isTurnPlaceholder(incoming) || incoming.messageKind === 'assistant_interim';
+  }
+  return !previousId && existing.messageKind === 'assistant_final' && incoming.messageKind === 'assistant_final';
 };
 
 const mergeTimelineMessage = (
@@ -101,6 +84,9 @@ const mergeTimelineMessage = (
 ): ChatTimelineMessage => ({
   ...existing,
   ...incoming,
+  streaming: incoming.streaming ?? false,
+  recalledMemories: incoming.recalledMemories ?? existing.recalledMemories,
+  recalledMemorySummary: incoming.recalledMemorySummary ?? existing.recalledMemorySummary,
   id: String(incoming.messageId || existing.messageId || incoming.id || existing.id),
   messageId: incoming.messageId ?? existing.messageId,
   messageKind: incoming.messageKind ?? existing.messageKind ?? null,
@@ -127,13 +113,22 @@ export const upsertTimelineMessage = (
   messages: ChatTimelineMessage[],
   incoming: ChatTimelineMessage,
 ): ChatTimelineMessage[] => {
-  const existingIndex = messages.findIndex((message) => canMergeTimelineMessage(message, incoming));
-  if (existingIndex < 0) {
-    return insertTimelineMessageForTurn(messages, incoming);
+  const sameId = incoming.messageId
+    ? messages.findIndex(message => message.messageId === incoming.messageId)
+    : -1;
+  if (sameId >= 0 && !canMergeTimelineMessage(messages[sameId], incoming)) return messages;
+  const existingIndex = sameId >= 0 ? sameId : messages.findIndex(message => canMergeTimelineMessage(message, incoming));
+
+  if (incoming.turnId && (isReply(incoming) || incoming.messageKind === 'assistant_interim')) {
+    const competing = messages.some((message, index) =>
+      index !== existingIndex && message.turnId === incoming.turnId && isReply(message)
+      && (message.messageKind !== 'assistant_rhythm_segment' || incoming.messageKind !== 'assistant_rhythm_segment'));
+    if (competing) return messages;
   }
-  const nextMessages = [...messages];
-  nextMessages[existingIndex] = mergeTimelineMessage(messages[existingIndex], incoming);
-  return nextMessages;
+  if (existingIndex < 0) return insertTimelineMessageForTurn(messages, incoming);
+  const next = [...messages];
+  next[existingIndex] = mergeTimelineMessage(messages[existingIndex], incoming);
+  return next;
 };
 
 export const mergeHistorySnapshot = (

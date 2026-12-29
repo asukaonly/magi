@@ -61,7 +61,7 @@ describe('RealtimeProvider', () => {
   it('retires old citations on a memory change while keeping independent chat text', () => {
     render(<RealtimeProvider><div /></RealtimeProvider>);
     useConversationStore.getState().receiveAgentResponse({
-      sessionId: 'work', content: 'independent answer', timestamp: 10, messageId: 'msg-1',
+      sessionId: 'work', turnId: 'reply-1', content: 'independent answer', timestamp: 10, messageId: 'msg-1',
       payload: { recalled_memories: [{ text: 'private-marker' }], other: 'preserved' },
     });
     expect(JSON.stringify(useConversationStore.getState().messagesBySession)).toContain('private-marker');
