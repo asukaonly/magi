@@ -528,6 +528,28 @@
     }
   },
   "timeline": {
+    "seal": {
+      "action": "Seal this record",
+      "shelf": "Sealed records",
+      "title": "Set this record aside?",
+      "description": "This hides the original from Timeline, suggestions and memory search. Experiences that use it will also be hidden. You can restore it from Sealed records.",
+      "turn": "The matching reply or question in this chat turn is also hidden when identifiable.",
+      "remains": "The original conversation, independent notes, full backups and earlier copies remain. This cannot recall data already sent.",
+      "restore": "Restore",
+      "confirm": "Restore this record",
+      "restoring": "It can appear again in Timeline and memory search under your existing settings.",
+      "cancel": "Cancel",
+      "error": "We couldn’t verify the latest state. Reopen Sealed records to check.",
+      "hint": "Dates and sources only. Open one to see the text without restoring it.",
+      "open": "Read text",
+      "hide": "Close text",
+      "noText": "This record has no readable text.",
+      "empty": "No sealed records are available.",
+      "more": "Older records",
+      "unknown": "Check the original before relying on this text. It may have changed.",
+      "done": "Record sealed",
+      "released": "Record restored"
+    },
     "linkedNotes": {
       "open": "Add a note today",
       "show": "Linked notes and originals",

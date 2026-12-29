@@ -13,6 +13,7 @@ import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
 import { TimelinePrivacyButton } from '@/components/timeline/TimelinePrivacy';
+import { SealedRecords } from '@/components/timeline/album/SealedRecords';
 import { OverlaySurfaceProvider } from '@/components/ui/overlay-surface';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -83,6 +84,7 @@ function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
       <div className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto">
         <TimelinePrivacyButton calendar={calendar}/>
         {calendar && !masked && <>
+          <SealedRecords/>
           <div className="flex shrink-0 gap-0.5">
             {SCALE_OPTIONS.map((s) => (
               <button

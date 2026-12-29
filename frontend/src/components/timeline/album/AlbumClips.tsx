@@ -12,6 +12,7 @@ import { sourceKey } from '../experiences/photos/usePhotoAccounts';
 import type { ExperiencePhotos } from '../experiences/photos/useExperiencePhotos';
 import { observationLabel, SourceIcon } from '../immersive/SourceIcon';
 import { Reflections } from './Reflections';
+import { SealDialog } from './SealedRecords';
 
 export interface ReadingActions {
   onOriginal: (id:string) => void;
@@ -81,7 +82,12 @@ function Bridge({item, onExperience}: Pick<Props,'onExperience'> & {item:AlbumIt
 export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, less, disabled, allowBridge}: Props) {
   const {t, i18n} = useTranslation('app');
   const [reflecting, setReflecting] = useState<Set<string>>(new Set());
-  return <ol className="divide-y divide-border/55">
+  const [sealing, setSealing] = useState<string>();
+  const target = items.find(item => item.event_id === sealing);
+  return <>
+    {target && <SealDialog eventId={target.event_id} source={target.source}
+      onCancel={() => setSealing(undefined)} onSealed={() => setSealing(undefined)}/>}
+    <ol className="divide-y divide-border/55">
     {items.map(item => {
       const id = item.event_id;
       const date = new Date(item.timestamp * 1000);
@@ -134,9 +140,11 @@ export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, l
                 {t('timeline.linkedNotes.open')}
               </DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => less(id)}>{t('timeline.curate.less')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSealing(id)}>{t('timeline.seal.action')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </li>;
     })}
-  </ol>;
+    </ol>
+  </>;
 }

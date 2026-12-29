@@ -478,6 +478,7 @@ export const TimelinePage: React.FC = () => {
       if (e.key !== 'n' && e.key !== 'N') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const active = document.activeElement;
+      if (active?.closest('[role="dialog"],[role="alertdialog"]')) return;
       const tag = active?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || (active as HTMLElement)?.isContentEditable) {
         return;
