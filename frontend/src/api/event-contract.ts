@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { components as ProductEvents } from './generated/product-events-types';
 import { ApiContractError } from './config-contract';
 import type { ChatHistoryMessage, ChatSessionListItem, ChatAttachment, ConversationHistory, SessionListResponse } from './modules/messages';
 import type { BackgroundTaskDTO } from './modules/backgroundTasks';
@@ -59,11 +60,7 @@ export function parseAttachments(value: unknown): ChatAttachment[] {
 
 export { validateRunEvent };
 export const delegationStateSchema = z.enum(['started', 'running', 'finished', 'failed', 'cancelled', 'discarded', 'applied']);
-export const executionControlSchema = z.object({
-  session_id: text, turn_id: text, state: text, label: nullableText,
-  can_cancel: z.boolean().optional(), run_id: nullableText,
-}).passthrough();
-export type ExecutionControlPayload = z.infer<typeof executionControlSchema>;
+export type ExecutionControlPayload = ProductEvents['schemas']['ProductTurnControl'];
 
 export const agentResponseSchema = z.object({
   session_id: text, turn_id: text, content: z.string(), is_final: z.boolean().optional(),

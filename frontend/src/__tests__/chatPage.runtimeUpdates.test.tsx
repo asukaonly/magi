@@ -253,6 +253,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1, can_cancel: false,
           session_id: 'session-1',
           turn_id: pendingTurnId,
           state: 'completed',
@@ -344,6 +345,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1, can_cancel: false,
           session_id: 'session-1',
           turn_id: pendingTurnId,
           state: 'completed',
@@ -1313,6 +1315,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1,
           session_id: 'session-1',
           turn_id: 'turn-running',
           state: 'cancelling',
@@ -1333,6 +1336,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1,
           session_id: 'session-1',
           turn_id: 'turn-running',
           state: 'cancelled',

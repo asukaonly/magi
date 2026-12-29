@@ -1,4 +1,4 @@
-import { executionControlSchema } from '@/api/event-contract';
+import type { ExecutionControlPayload } from '@/api/event-contract';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -145,14 +145,9 @@ export function useChatExecutionControls({
     if (releaseDetaching(identity)) toast.error(t('chat.trace.detachFailed'));
   }, [beginDetaching, currentSessionId, releaseDetaching, t]);
 
-  const handleTurnExecutionControlEvent = useCallback((input: unknown) => {
-    const parsed = executionControlSchema.safeParse(input);
-    if (!parsed.success) return;
-    const payload = parsed.data;
-    const sessionId = payload.session_id;
-    const turnId = String(payload?.turn_id || '').trim();
-    const state = String(payload?.state || '').trim().toLowerCase();
-    if (!sessionId || !turnId || !state) return;
+  const handleTurnExecutionControlEvent = useCallback((payload: ExecutionControlPayload) => {
+    const { session_id: sessionId, turn_id: turnId } = payload;
+    const state = payload.state.trim().toLowerCase();
     const identity = { sessionId, turnId };
 
     setExecutionControlBySession((current) => ({
@@ -161,7 +156,7 @@ export function useChatExecutionControls({
         ...(current[sessionId] || {}),
         [turnId]: {
           state,
-          label: payload?.label ? String(payload.label).trim() || null : null,
+          label: payload.label?.trim() || null,
         },
       },
     }));

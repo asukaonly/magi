@@ -99,6 +99,7 @@ describe('useChatExecutionControls', () => {
 
     act(() => {
       result.current.handleTurnExecutionControlEvent({
+        user_id: 'local_user', timestamp: 1, can_cancel: false,
         session_id: 'session-1',
         turn_id: 'turn-1',
         state: 'cancelled',

@@ -1,5 +1,7 @@
 import { isRecord } from '@/utils/value-guards';
-import { executionControlSchema, type ExecutionControlPayload } from '@/api/event-contract';
+import type { ExecutionControlPayload } from '@/api/event-contract';
+import { validateProductTurnControl } from '@/api/generated/product-events-validators';
+import { DEFAULT_USER_ID } from '@/constants';
 import {
   readRhythmSegmentMeta,
 } from '@/domain/chat/rhythm';
@@ -202,15 +204,15 @@ export const projectChatRealtimeEffectPlan = (
   const payload = envelope.data;
   if (!isRecord(payload)) return EMPTY_PLAN;
 
-  if (eventName === 'turn_execution_control' && payload) {
-    const parsed = executionControlSchema.safeParse(payload);
-    if (!parsed.success) return EMPTY_PLAN;
-    const state = parsed.data.state.toLowerCase();
-    const matchesPending = matchesPendingTurn(parsed.data, pendingTurnState);
+  if (eventName === 'turn_execution_control') {
+    if (!validateProductTurnControl(payload) || payload.user_id !== DEFAULT_USER_ID
+      || !payload.session_id.trim() || !payload.turn_id.trim() || !payload.state.trim()) return EMPTY_PLAN;
+    const state = payload.state.toLowerCase();
+    const matchesPending = matchesPendingTurn(payload, pendingTurnState);
     const terminal = isTerminalRunState(state);
     return {
       ...EMPTY_PLAN,
-      turnExecutionControlPayload: parsed.data,
+      turnExecutionControlPayload: payload,
       reconcilePendingResponseTurn: (
         matchesPending && terminal
           ? matchesPending

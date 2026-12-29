@@ -615,6 +615,7 @@ defineChatPageSuite('ChatPage control cards', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1,
           session_id: 'session-1',
           turn_id: 'turn-cancelled',
           state: 'cancelled',

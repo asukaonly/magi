@@ -1,9 +1,9 @@
 import nativeNotification from '../../../contracts/api/frontend-native-notification.json';
-import { validateProductEvent } from '@/api/generated/product-events-validators';
+import { validateProductEvent, validateProductTurnControl } from '@/api/generated/product-events-validators';
 import { messagesApi } from '@/api/modules/messages';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import examples from '../../../contracts/api/frontend-events-examples.json';
-import { parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent, executionControlSchema } from '@/api/event-contract';
+import { parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent } from '@/api/event-contract';
 import { resetRealtimeChatProjectionRetirementForTests } from '@/realtime/chat-projection-retirement';
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { useConversationStore } from '@/stores/conversation-store';
@@ -32,7 +32,7 @@ describe('production chat and task serialization contracts', () => {
       ...examples.task, spec: { ...examples.task.spec, agent_run_checkpoint: {} },
     })).toThrow();
     expect(validateRunEvent(examples.runEvent)).toBe(true);
-    expect(executionControlSchema.safeParse(examples.control).success).toBe(true);
+    expect(validateProductTurnControl(examples.control)).toBe(true);
     expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(true);
     expect(useConversationStore.getState().messagesBySession['fixture-session'][0].content).toBe('Hello');
     expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(true);
@@ -130,6 +130,24 @@ describe('production chat and task serialization contracts', () => {
       expect(projectChatRealtimeEffectPlan({ event: 'agent_response', data }, {
         allowInterjection: false, turnsBySession: { '12': 'turn' },
       }).clearPendingResponseTurn).toBeUndefined();
+    }
+  });
+});
+
+
+describe('execution control audience', () => {
+  const control = { ...examples.control, state: 'running', can_cancel: true, user_id: 'local_user' };
+  const effect = (data: unknown) => projectChatRealtimeEffectPlan(
+    { event: 'turn_execution_control', data }, { allowInterjection: true, turnsBySession: {} },
+  );
+  it('publishes a typed hint for the current user only', () => {
+    expect(effect(control).turnExecutionControlPayload).toEqual(control);
+    for (const bad of [
+      examples.control, { ...control, user_id: '' }, { ...control, turn_id: ' ' },
+      { ...control, can_cancel: null }, { ...control, timestamp: 'invalid' },
+      { ...control, session_id: '' }, { ...control, state: '' }, { ...control, extra: true },
+    ]) {
+      expect(effect(bad)).toEqual({ syncSession: false });
     }
   });
 });

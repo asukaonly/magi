@@ -41,7 +41,7 @@ async function generate(domain, names) {
 await generate('config', ['ConfigResponse', 'OnboardingStatusResponse', 'OnboardingTemplateResponse', 'SecurityStatusResponse', 'PrivacyFilterTestResponse', 'ToolConfigResponse', 'ToolsListResponse', 'CodeAgentSettingsResponse', 'CodeAgentProbeResponse', 'HooksListResponse', 'CommandRunResult', 'ListCommandsResponse', 'RunSkillAsBackgroundResponse']);
 await generate('client', ['TurnSnapshot', 'SendConfirmation', 'SendConfirmationRequest']);
 await generate('device', ['CollectionCapability', 'CollectorScope', 'CollectorClaim', 'CapabilityIdentity', 'SourceObservation', 'DeliveryBatch', 'DeliveryReceipt']);
-await generate('product-events', ['ProductEvent', 'ProductResponsePreview']);
+await generate('product-events', ['ProductEvent', 'ProductResponsePreview', 'ProductTurnControl']);
 await generate('tts', ['SynthesisJob', 'TTSConfiguration', 'TTSModelStatus', 'TTSReferenceAudio']);
 await generate('plugins', ['PluginConnectionResponse', 'PluginConnectionsResponse', 'PluginPackageResponse', 'PluginInstallCandidateResponse', 'PluginInstallJobSnapshot', 'PluginRegistryResponse', 'PluginInstallPlanResponse', 'PluginSettingsActionRunResponse', 'PluginSettingsResourceResponse', 'PluginsListResponse', 'SourceCatalogResponse']);
 

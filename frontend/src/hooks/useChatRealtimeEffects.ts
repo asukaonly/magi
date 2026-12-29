@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import type { ExecutionControlPayload } from '@/api/event-contract';
 import { APP_EVENTS } from '@/constants/events';
 import {
   createChatRealtimeResponseTracker,
@@ -19,7 +20,7 @@ type UseChatRealtimeEffectsOptions = {
   allowInterjection: boolean;
   pendingResponseTurnsBySession: PendingResponseTurnsBySession;
   refreshVisibleTrace: (target: PendingResponseTurnIdentity) => void;
-  handleTurnExecutionControlEvent: (payload: unknown) => void;
+  handleTurnExecutionControlEvent: (payload: ExecutionControlPayload) => void;
   reconcilePendingResponseTurn: (
     sessionId: string,
     turnId: string,

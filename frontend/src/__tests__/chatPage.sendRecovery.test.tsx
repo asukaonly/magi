@@ -988,6 +988,7 @@ defineChatPageSuite('ChatPage send recovery', () => {
       realtimeListener?.({
         event: 'turn_execution_control',
         data: {
+          user_id: 'local_user', timestamp: 1, can_cancel: true,
           session_id: 'session-1',
           turn_id: 'turn-stop-reconcile',
           state: 'running',

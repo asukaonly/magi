@@ -184,6 +184,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'turn_execution_control',
       data: {
+        user_id: 'local_user', timestamp: 1, can_cancel: false,
         session_id: 'session-1',
         turn_id: 'turn-2',
         state: 'completed',
@@ -264,6 +265,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'turn_execution_control',
       data: {
+        user_id: 'local_user', timestamp: 1, can_cancel: false,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
         state: 'completed',
@@ -298,6 +300,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'turn_execution_control',
       data: {
+        user_id: 'local_user', timestamp: 1, can_cancel: false,
         session_id: 'session-1',
         turn_id: 'turn-failed',
         state: 'failed',
