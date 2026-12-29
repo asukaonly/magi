@@ -126,6 +126,26 @@ Expected product behavior:
   experience status banner to be a useful record
 - the product may add more source types over time, but the timeline surface should stay source-agnostic at the page-structure level
 
+## One-month album selection
+
+Opening a month reads governed originals locally. The album can show up to
+four excerpts. The calendar remains available with zero matches or a
+partial sample. Additional conversation excerpts require a choice for this
+month. Only the owner's verified words qualify. Reading photos and running
+selection are separate choices. No image bytes go to the selector.
+
+`POST /api/timeline/album` accepts a calendar month, IANA time zone and
+explicit scope. A preview lists the configured auxiliary recipient,
+locality and eligible count. A one-use confirmation expires after five
+minutes. It binds the reader, month, candidate set, recipient and policy.
+Only confirmed selections send text excerpts, day numbers, kinds, sources
+and temporary references. The recipient may be remote. Already dispatched
+material cannot be recalled. A changed input invalidates the whole result,
+including selections that did not feature that input. No generated caption
+or selection is written into memory. Failure leaves the local reading
+available. In the optional comparison the rule and model selectors see
+exactly the same eligible candidates.
+
 ## Experiences and original records
 
 Timeline has two views. Their links stay centered when changing views.

@@ -131,10 +131,12 @@ def candidate(
             return None
     if note and event.get("author_type") != "user":
         return None
+    note_excludes_model = False
     if source == "manual_entry":
         manual = (event.get("metadata_json") or {}).get("manual_entry", {})
         if not isinstance(manual, dict) or manual.get("evidence_projection_status"):
             return None
+        note_excludes_model = bool(manual.get("exclude_from_llm"))
         body = _prose(event.get("pinned_payload") or body)
     if note or conversation:
         text = preview_text(body, 180)
@@ -155,7 +157,7 @@ def candidate(
     # Never turn a display-only permission into model consent, including local models.
     permitted = (
         not is_excluded_from_llm(event)
-        and (source != "manual_entry" or not manual.get("exclude_from_llm"))
+        and not note_excludes_model
         and not should_exclude_event_from_llm(event, is_local_provider=False)
     )
     return Pick(
@@ -177,10 +179,10 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
     days: Counter[date] = Counter()
     sources: Counter[str] = Counter()
     groups: Counter[str] = Counter()
+    distances = dict.fromkeys((row.day for row in items), 0)
     order = {"saved": 0, "note": 1, "experience": 2, "words": 3, "activity": 4}
 
     def priority(x: Pick) -> tuple[int, ...]:
-        distance = min((abs((x.day - row.day).days) for row in selected), default=0)
         return (
             int(x.lane != "saved"),
             groups[x.experience_id] if x.experience_id else 0,
@@ -188,13 +190,16 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
             int(x.lane == "activity"),
             sources[x.source],
             order[x.lane],
-            -distance,
+            -distances[x.day],
         )
 
     while pending and len(selected) < limit:
         best = min(pending, key=priority)
         signature = best.text.casefold()
         selected.append(best)
+        for day, previous in distances.items():
+            distance = abs((day - best.day).days)
+            distances[day] = distance if len(selected) == 1 else min(previous, distance)
         days[best.day] += 1
         sources[best.source] += 1
         if best.experience_id:

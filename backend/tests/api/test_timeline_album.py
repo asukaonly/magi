@@ -1,0 +1,157 @@
+"""Exercise the filtered product routes, governed L1 and offline provider transport."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+import pytest
+import pytest_asyncio
+
+from _shared.memory_model_transport import summary_transport
+from magi.api.routers.memory import dependencies
+from magi.api.routers.timeline import timeline_router
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.identity import CANONICAL_LOCAL_USER
+from magi.memory.application_errors import MemoryApplicationError
+from magi.memory.l2.experiences.organization import OrganizationStore
+from magi.timeline.album.curator import _resolve
+from memory.test_durable_forgetting import _build_memory, _event
+
+MONTH = {"month": "2024-07", "timezone": "Asia/Shanghai"}
+CHAT = dict(MONTH, include_chat=True)
+
+
+@pytest_asyncio.fixture
+async def album(tmp_path, monkeypatch):
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+    app = FastAPI()
+    app.include_router(_build_public_router(timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]))
+    try:
+        for key, content, metadata in (
+            ("first", "a cup of coffee", {}),
+            ("second", "there was a cat", {}),
+            ("private", "restricted note", {"exclude_from_llm": True, "local_only": True}),
+        ):
+            await memory.l1.store(
+                replace(
+                    _event(key, message_id="message-" + key, content=content),
+                    user_id=CANONICAL_LOCAL_USER,
+                    metadata_json=metadata,
+                )
+            )
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test/",
+            headers={"x-magi-client-id": "local-owner"},
+        ) as client:
+            yield client, memory
+    finally:
+        await memory.shutdown()
+
+
+async def test_album_scope_and_read_do_not_trigger_a_model(album):
+    client, memory = album
+    memory.scenario_llm_pool = SimpleNamespace(get=lambda *_: pytest.fail("unexpected model"))
+    result = await client.post("album", json=MONTH)
+    assert result.status_code == 200 and not result.json()["items"]
+    assert result.headers["cache-control"] == "no-store"
+    for value in (
+        {"intent": "select"},
+        {"token": "x" * 42},
+        {"month": "2024-19"},
+        {"timezone": "../etc"},
+        {"user_id": "user"},
+        {"include_chat": 1},
+        {"imports_only": True},
+    ):
+        assert (await client.post("album", json={**MONTH, **value})).status_code == 422
+    result = await client.post("album", json=CHAT)
+    assert {item["event_id"] for item in result.json()["items"]} == {"first", "second", "private"}
+    client.headers["x-magi-client-id"] = "paired"
+    assert "restricted note" not in (await client.post("album", json=CHAT)).text
+    client.headers.clear()
+    assert (await client.post("album", json=CHAT)).status_code == 403
+
+
+async def test_approval_is_single_use_and_returns_only_existing_originals(album):
+    client, memory = album
+    async with summary_transport(replies=['{"picks":["R2"]}']) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        response = await client.post("album", json=dict(CHAT, intent="prepare"))
+        assert response.json()["items"] == [] and not bodies
+        offer = response.json()["offer"]
+        assert offer["count"] == 2 and not offer["local"]
+        assert "fixture-model" in offer["recipient"] and "http" not in offer["recipient"]
+        cmd = dict(CHAT, intent="compare", token=offer["token"])
+        result = await client.post("album", json=cmd)
+        assert result.status_code == 200, result.text
+        assert [p["text"] for p in result.json()["items"]] == ["there was a cat"]
+        assert len(result.json()["comparison"]) == 2
+        assert "a cup of coffee" in bodies[0] and "restricted note" not in bodies[0]
+        assert "message-first" not in bodies[0] and "session-1" not in bodies[0]
+        assert (await client.post("album", json=cmd)).status_code == 409
+        assert len(bodies) == 1
+
+
+async def test_withdrawal_of_unselected_input_blocks_publication(album, monkeypatch):
+    client, memory = album
+    async with summary_transport(replies=['{"picks":["R2"]}']) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(CHAT, intent="prepare"))).json()["offer"]
+        transport = pool.get("auxiliary")._client._client
+        send = transport.send
+
+        async def withdraw(*args, **kwargs):
+            reply = await send(*args, **kwargs)
+            await OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER).respond(
+                "less", ["first"], None
+            )
+            return reply
+
+        monkeypatch.setattr(transport, "send", withdraw)
+        response = await client.post(
+            "album", json=dict(CHAT, intent="select", token=offer["token"])
+        )
+        assert len(bodies) == 1 and "a cup of coffee" in bodies[0]
+        assert response.status_code == 409 and "there was a cat" not in response.text
+
+
+@pytest.mark.parametrize("change", ["recipient", "source", "client", "scope"])
+async def test_changed_scope_fails_before_any_send(album, change):
+    client, memory = album
+    async with summary_transport() as (pool, bodies), summary_transport(local=True) as (other, out):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(CHAT, intent="prepare"))).json()["offer"]
+        command = dict(CHAT, intent="select", token=offer["token"])
+        if change == "recipient":
+            memory.scenario_llm_pool = other
+        if change == "source":
+            await OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER).respond(
+                "less", ["first"], None
+            )
+        if change == "client":
+            client.headers["x-magi-client-id"] = "paired"
+        if change == "scope":
+            command["photos"] = True
+        assert (await client.post("album", json=command)).status_code == 409
+        assert not bodies and not out
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"picks": ["R1"], "caption": "invented"},
+        {"picks": ["R0"]},
+        {"picks": ["R1", "R1"]},
+        {"picks": [True]},
+        {"picks": "R1"},
+        {"picks": [1, 2, 3, 4, 5]},
+        {},
+    ],
+)
+def test_reject_invalid_provider_contract(raw):
+    with pytest.raises(MemoryApplicationError):
+        _resolve(raw, {"R1": object()})
