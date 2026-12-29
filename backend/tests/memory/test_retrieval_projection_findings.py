@@ -5,20 +5,7 @@ from __future__ import annotations
 import pytest
 
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-from magi.memory.retrieval_projection_findings import build_findings as _build_findings_impl
-
-
-def build_findings(payload, request, canonical_names=None):
-    """Test-only wrapper that returns just the findings list.
-
-    The production ``build_findings`` returns ``(findings, dropped_count)``
-    as of Phase 5. These tests pre-date that contract and only care about
-    the findings; the wrapper keeps them ergonomic without rewriting every
-    callsite (the drop count is exercised in
-    ``test_retrieval_projection_canonical_names.py``).
-    """
-    findings, _dropped = _build_findings_impl(payload, request, canonical_names)
-    return findings
+from magi.memory.retrieval_projection_findings import build_findings
 
 
 def _make_query(query: str = "test", mode: str = "exact_fact", limit: int = 10) -> RetrievalQuery:
@@ -71,7 +58,7 @@ class TestCrossLayerFusion:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload, _make_query(query="那次日本旅行", mode="experience_recall")
         )
 
@@ -94,7 +81,7 @@ class TestCrossLayerFusion:
                 },
             ],
         )
-        findings = build_findings(payload, _make_query(mode="strategy"))
+        findings, _ = build_findings(payload, _make_query(mode="strategy"))
         assert len(findings) >= 1
         assert findings[0]["kind"] == "relationship"
 
@@ -121,7 +108,7 @@ class TestCrossLayerFusion:
                 },
             ],
         )
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert [(f["source_layer"], f["feedback_ref"], f["statement"]) for f in findings] == [
             ("L1", "event:event-high", "Event Hi"),
             ("L1", "event:event-low", "Event Lo"),
@@ -162,7 +149,7 @@ class TestConfidenceFloor:
                 }
             ],
         )
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert [f["feedback_ref"] for f in findings] == expected
 
 
@@ -176,7 +163,7 @@ class TestEchoFiltering:
                 {"content": "Chrome browsed Spotify", "score": 0.7, "timestamp": 2.0},
             ],
         )
-        findings = build_findings(payload, _make_query(query="我喜欢什么音乐"))
+        findings, _ = build_findings(payload, _make_query(query="我喜欢什么音乐"))
         statements = [f["statement"] for f in findings]
         assert "我喜欢什么音乐" not in statements
         assert "Chrome browsed Spotify" in statements
@@ -199,7 +186,7 @@ class TestEchoFiltering:
             limit=10,
             exclude_user_text="5月14我听了什么歌",
         )
-        findings = build_findings(payload, query)
+        findings, _ = build_findings(payload, query)
         statements = [f["statement"] for f in findings]
         assert "5月14我听了什么歌" not in statements
         assert "Primal Scream - Movin' on Up" in statements
@@ -240,7 +227,7 @@ class TestEchoFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload,
             _make_query(query="我通常几点打开坤的真爱粉直播间", mode="exact_fact"),
         )
@@ -264,7 +251,7 @@ class TestEchoFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload, _make_query(query="上次你怎么说部署", mode="episode_recall")
         )
 
@@ -288,7 +275,7 @@ class TestEchoFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload, _make_query(query="我什么时候看坤的真爱粉直播", mode="exact_fact")
         )
 
@@ -329,7 +316,7 @@ class TestEvidenceClassDrivenFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload,
             _make_query(query="我通常几点打开坤的真爱粉直播间", mode="exact_fact"),
         )
@@ -368,7 +355,7 @@ class TestEvidenceClassDrivenFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload,
             _make_query(query="我什么时候看坤的真爱粉直播", mode="exact_fact"),
         )
@@ -404,7 +391,7 @@ class TestEvidenceClassDrivenFiltering:
             ],
         )
 
-        findings = build_findings(
+        findings, _ = build_findings(
             payload,
             _make_query(query="杭州最近天气", mode="episode_recall"),
         )
@@ -448,7 +435,7 @@ class TestEvidenceClassDrivenFiltering:
             ],
         )
 
-        findings = build_findings(payload, _make_query(query="什么时候看", mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(query="什么时候看", mode="exact_fact"))
 
         statements = [finding["statement"] for finding in findings]
         assert statements == ["Chrome 浏览 该直播间（访问 11 次）"]
@@ -477,7 +464,7 @@ class TestPredicateBonus:
             ],
             trace={"l2_query_trace": {"semantic_frame": {"answer_kind": "topic"}}},
         )
-        findings = build_findings(payload, _make_query(query="我喜欢什么音乐", mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(query="我喜欢什么音乐", mode="exact_fact"))
         assert [f["feedback_ref"] for f in findings] == ["relationship:likes", "relationship:uses"]
 
     @pytest.mark.parametrize(
@@ -506,7 +493,7 @@ class TestPredicateBonus:
                 },
             ]
         )
-        findings = build_findings(payload, _make_query(query=query, mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(query=query, mode="exact_fact"))
         assert [f["feedback_ref"] for f in findings] == expected
 
 
@@ -537,7 +524,7 @@ class TestPerLayerQuota:
                 for i in range(20)
             ],
         )
-        findings = build_findings(
+        findings, _ = build_findings(
             payload, _make_query(query="我喝过哪些咖啡馆", mode="cross_session")
         )
         layers = [f["source_layer"] for f in findings]
@@ -575,11 +562,15 @@ class TestPerLayerQuota:
                 },
             ],
         )
-        findings = build_findings(payload, _make_query(query="事件", mode="event_stream"))
+        findings, _ = build_findings(payload, _make_query(query="事件", mode="event_stream"))
         l1 = [f for f in findings if f["source_layer"] == "L1"]
         assert l1[0]["statement"] == "高分事件"
 
-    def test_unknown_mode_uses_default_layer_limits_without_dropping_available_layers(self):
+    def test_unknown_mode_is_rejected_before_layer_selection(self):
+        with pytest.raises(ValueError, match="Unsupported query_mode"):
+            _make_query(mode="unregistered-mode")
+
+    def test_exact_fact_weights_preserve_results_from_all_layers(self):
         payload = _make_payload(
             l1_events=[
                 {"event_id": f"e{i}", "content": f"Event {i}", "score": 0.8, "timestamp": float(i)}
@@ -603,13 +594,14 @@ class TestPerLayerQuota:
                 for i in range(4)
             ],
         )
-        findings = build_findings(payload, _make_query(mode="unregistered-mode", limit=19))
-        assert [f["feedback_ref"] for f in findings] == [f"event:e{i}" for i in range(8)] + [
-            f"relationship:r{i}" for i in range(6)
-        ] + [f"reflection:s{i}" for i in range(3)] + [f"procedure:p{i}" for i in range(2)]
+        findings, dropped = build_findings(payload, _make_query(mode="exact_fact", limit=17))
+        assert dropped == 0
+        assert [f["feedback_ref"] for f in findings] == [f"event:e{i}" for i in range(6)] + [
+            f"relationship:r{i}" for i in range(8)
+        ] + [f"reflection:s{i}" for i in range(2)] + ["procedure:p0"]
         assert payload.trace["layer_quota"] == {
-            "mode": "unregistered-mode",
-            "kept_per_layer": {"L1": 8, "L2": 6, "L3": 3, "L4": 2},
+            "mode": "exact_fact",
+            "kept_per_layer": {"L1": 6, "L2": 8, "L3": 2, "L4": 1},
         }
 
 
@@ -632,7 +624,7 @@ class TestActivitySummaryMode:
                 else []
             ),
         )
-        findings = build_findings(payload, _make_query(mode="activity_summary"))
+        findings, _ = build_findings(payload, _make_query(mode="activity_summary"))
         assert [(f["kind"], f["feedback_ref"]) for f in findings] == [("event", "event:visit")] + (
             [("reflection", "reflection:weekly")] if include_summary else []
         )
@@ -653,7 +645,7 @@ class TestFindingTopic:
                 }
             ],
         )
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert findings[0]["topic"] == "hachi-mi"
 
     @pytest.mark.parametrize(
@@ -671,7 +663,7 @@ class TestFindingTopic:
                 }
             ]
         )
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert [f["topic"] for f in findings] == expected
 
     def test_assertion_topic_uses_value_after_colon(self):
@@ -686,13 +678,13 @@ class TestFindingTopic:
                 }
             ],
         )
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert findings[0]["topic"] == "陈奕迅"
 
     def test_event_topic_preserves_meaningful_prefix_while_bounding_display_length(self):
         content = "锤子手机情怀加上罗永浩个人IP的混合体导致了直播带货成功"
         payload = _make_payload(l1_events=[{"content": content, "score": 0.8, "timestamp": 1.0}])
-        findings = build_findings(payload, _make_query(mode="exact_fact"))
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert len(findings) == 1
         assert findings[0]["topic"] == "锤子手机情怀加上罗永浩个人…"
         assert len(findings[0]["topic"]) == 14

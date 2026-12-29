@@ -19,10 +19,11 @@ class QueryModePlan:
     rrf_profile: dict[str, float | int]
     evidence_shape: str
     reducer_type: str
+    layer_quota: dict[str, int]
+    kind_bonus: dict[str, float]
     l1_retrieval_scopes: list[str] | None = None
     allow_query_expansion: bool = True
     time_decay_enabled: bool = True
-    layer_quota: dict[str, int] | None = None
 
 
 # Relative answer-slot weights, calibrated against real recall data, not hard per-layer caps.
@@ -50,6 +51,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=False,
         time_decay_enabled=True,
         layer_quota={"L1": 20},
+        kind_bonus={"event": 0.25, "reflection": 0.05},
     ),
     "exact_fact": QueryModePlan(
         mode="exact_fact",
@@ -70,6 +72,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L2": 8, "L1": 6, "L3": 2, "L4": 1},
+        kind_bonus={"relationship": 0.3, "assertion": 0.2, "reflection": 0.05},
     ),
     "current_state": QueryModePlan(
         mode="current_state",
@@ -90,6 +93,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=False,
         time_decay_enabled=False,
         layer_quota={"L2": 6, "L1": 3, "L3": 2, "L4": 1},
+        kind_bonus={"assertion": 0.3, "relationship": 0.15, "event": 0.05, "reflection": 0.05},
     ),
     "episode_recall": QueryModePlan(
         mode="episode_recall",
@@ -110,6 +114,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=True,
         layer_quota={"L1": 12, "L2": 4, "L3": 2, "L4": 1},
+        kind_bonus={"experience": 0.18, "event": 0.2, "reflection": 0.1, "relationship": 0.05, "assertion": 0.05},
     ),
     "experience_recall": QueryModePlan(
         mode="experience_recall",
@@ -130,6 +135,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=True,
         layer_quota={"L1": 10, "L2": 6, "L3": 2, "L4": 1},
+        kind_bonus={"experience": 0.35, "event": 0.15, "reflection": 0.1, "relationship": 0.05, "assertion": 0.05},
     ),
     "cross_session": QueryModePlan(
         mode="cross_session",
@@ -150,6 +156,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L1": 12, "L2": 8, "L3": 3, "L4": 1},
+        kind_bonus={"event": 0.2, "experience": 0.1, "relationship": 0.1, "reflection": 0.1, "assertion": 0.05},
     ),
     "temporal_compare": QueryModePlan(
         mode="temporal_compare",
@@ -170,6 +177,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=False,
         time_decay_enabled=False,
         layer_quota={"L2": 6, "L1": 6, "L3": 2, "L4": 1},
+        kind_bonus={"event": 0.15, "assertion": 0.15, "relationship": 0.1, "experience": 0.1, "reflection": 0.1},
     ),
     "summary": QueryModePlan(
         mode="summary",
@@ -190,6 +198,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=True,
         layer_quota={"L3": 8, "L1": 4, "L2": 2, "L4": 1},
+        kind_bonus={"reflection": 0.3, "experience": 0.1, "event": 0.1, "relationship": 0.05, "assertion": 0.05},
     ),
     "strategy": QueryModePlan(
         mode="strategy",
@@ -209,6 +218,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L4": 8, "L1": 3, "L2": 2, "L3": 1},
+        kind_bonus={"procedure": 0.3, "reflection": 0.2, "event": 0.05},
     ),
     "activity_summary": QueryModePlan(
         mode="activity_summary",
@@ -229,6 +239,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         allow_query_expansion=False,
         time_decay_enabled=True,
         layer_quota={"L3": 8, "L1": 4, "L2": 2, "L4": 1},
+        kind_bonus={"reflection": 0.3, "experience": 0.05, "event": 0.15},
     ),
 }
 

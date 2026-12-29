@@ -443,7 +443,7 @@ Not all retrievable memories should be implicitly injected into ordinary convers
 
 The `HybridRetrievalService` orchestrates cross-layer retrieval with mode-aware behavior:
 
-- Each `query_mode` defines a `QueryModePlan` with layer weight profiles
+- Each registered `QueryModePlan` owns layer weights and positive finding-kind bonuses. All populated layers compete for the available slots. Missing kinds receive no bonus. An unknown caller mode has no default quota.
 - Each fact-like mode defines which L1 evidence scopes are authoritative for that mode; BM25, vector, and keyword retrieval must apply those scopes before topK whenever scoped indexes are available
 - Fact-authoritative L1 candidates are also checked against active correction evidence before fusion. Missing correction governance, lookup failure, and missing event identity fail closed. Historical event, episode, and experience modes retain the record with explicit historical semantics instead of silently presenting it as current.
 - L1 searches and original-record reads consult the persisted correction ledger even when L2 cognition is disabled. After a restart, an unrelated original remains available and a corrected original can still be read as a labeled historical record.

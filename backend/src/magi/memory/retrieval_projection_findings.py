@@ -21,109 +21,12 @@ from .l2.assertion_display import assertion_target_text, assertion_value_options
 from .recall_rendering import is_echo_finding
 from .retrieval_projection_summary import split_relationship_statement
 
-# Fallback per-layer quota when a mode declares none (defensive; all registry
-# modes set layer_quota in T1).
-_DEFAULT_LAYER_QUOTA: dict[str, int] = {"L1": 8, "L2": 6, "L3": 3, "L4": 2}
 # Every nonempty layer competes with positive weight, subject to the total finding limit.
 _LAYER_QUOTA_FLOOR = 1
 _HISTORICAL_EVENT_MODES = frozenset(
     {"event_stream", "episode_recall", "experience_recall"}
 )
 
-
-def _resolve_layer_quota(mode: str) -> dict[str, int]:
-    plan = MODE_REGISTRY.get(mode)
-    if plan is not None and plan.layer_quota:
-        return dict(plan.layer_quota)
-    return dict(_DEFAULT_LAYER_QUOTA)
-
-
-# ---------------------------------------------------------------------------
-# Mode → kind soft-weight table
-# ---------------------------------------------------------------------------
-
-_MODE_KIND_WEIGHTS: dict[str, dict[str, float]] = {
-    "exact_fact": {
-        "relationship": 0.30,
-        "assertion": 0.20,
-        "experience": 0.00,
-        "event": 0.00,
-        "reflection": 0.05,
-        "procedure": 0.00,
-    },
-    "current_state": {
-        "assertion": 0.30,
-        "relationship": 0.15,
-        "experience": 0.00,
-        "event": 0.05,
-        "reflection": 0.05,
-        "procedure": 0.00,
-    },
-    "episode_recall": {
-        "experience": 0.18,
-        "event": 0.20,
-        "reflection": 0.10,
-        "relationship": 0.05,
-        "assertion": 0.05,
-        "procedure": 0.00,
-    },
-    "experience_recall": {
-        "experience": 0.35,
-        "event": 0.15,
-        "reflection": 0.10,
-        "relationship": 0.05,
-        "assertion": 0.05,
-        "procedure": 0.00,
-    },
-    "activity_summary": {
-        "reflection": 0.30,
-        "experience": 0.05,
-        "event": 0.15,
-        "relationship": 0.00,
-        "assertion": 0.00,
-        "procedure": 0.00,
-    },
-    "summary": {
-        "reflection": 0.30,
-        "experience": 0.10,
-        "event": 0.10,
-        "relationship": 0.05,
-        "assertion": 0.05,
-        "procedure": 0.00,
-    },
-    "strategy": {
-        "procedure": 0.30,
-        "reflection": 0.20,
-        "experience": 0.00,
-        "event": 0.05,
-        "relationship": 0.00,
-        "assertion": 0.00,
-    },
-    "cross_session": {
-        "event": 0.20,
-        "experience": 0.10,
-        "relationship": 0.10,
-        "reflection": 0.10,
-        "assertion": 0.05,
-        "procedure": 0.00,
-    },
-    "temporal_compare": {
-        "event": 0.15,
-        "assertion": 0.15,
-        "relationship": 0.10,
-        "experience": 0.10,
-        "reflection": 0.10,
-        "procedure": 0.00,
-    },
-    "event_stream": {
-        "event": 0.25,
-        "experience": 0.00,
-        "reflection": 0.05,
-        "relationship": 0.00,
-        "assertion": 0.00,
-        "procedure": 0.00,
-    },
-}
 
 _CONFIDENCE_FLOOR = 0.35
 
@@ -297,7 +200,7 @@ def _select_findings_by_layer_quota(
     l1_backends: dict[str, str],
     preserve_l1_order: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    quota = _resolve_layer_quota(mode)
+    quota = MODE_REGISTRY[mode].layer_quota
     by_layer: dict[str, list[dict[str, Any]]] = {}
     for candidate in candidates:
         by_layer.setdefault(str(candidate.get("source_layer") or "L1"), []).append(candidate)
@@ -447,7 +350,7 @@ def _attach_score(
     if base < _CONFIDENCE_FLOOR:
         base *= 0.5
 
-    mode_bonus = _MODE_KIND_WEIGHTS.get(mode, {}).get(kind, 0.0)
+    mode_bonus = MODE_REGISTRY[mode].kind_bonus.get(kind, 0.0)
 
     predicate_bonus = 0.0
     if kind == "relationship":

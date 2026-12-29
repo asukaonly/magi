@@ -18,7 +18,7 @@ from magi.memory.hybrid_retrieval.l2_subdomain_retrievers import retrieve_assert
 from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalConfig
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l2.store import L2CognitionStore
-from magi.memory.retrieval_projection_findings import _attach_score, _project_assertions
+from magi.memory.retrieval_projection_findings import build_findings
 
 
 async def _seed(store, name, text, *, user_id="local_user", **overrides):
@@ -222,13 +222,21 @@ async def test_next_public_query_uses_refreshed_semantic_ranking_configuration(
 
 
 def test_answer_projection_preserves_query_relevance_over_assertion_confidence():
-    findings, _ = _project_assertions([
-        {"entity_id": "user:local_user", "trait_name": "preference.music", "trait_value": "jazz", "confidence_score": 0.7, "_fusion_score": 0.8},
-        {"entity_id": "user:local_user", "trait_name": "preference.food", "trait_value": "hotpot", "confidence_score": 1.0, "_fusion_score": 0.3},
+    from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+
+    payload = RetrievalPayload(l2_assertions=[
+        {
+            "entity_id": "user:local_user", "trait_name": "preference.food", "trait_value": "hotpot",
+            "confidence_score": 1.0, "_fusion_score": 0.3,
+        },
+        {
+            "entity_id": "user:local_user", "trait_name": "preference.music", "trait_value": "jazz",
+            "confidence_score": 0.7, "_fusion_score": 0.8,
+        },
     ])
-    for finding in findings:
-        _attach_score(finding, mode="fact", answer_kind="unknown", polarity="positive")
-    assert findings[0]["_score"] > findings[1]["_score"]
+    findings, dropped = build_findings(payload, RetrievalQuery(query="music", query_mode="exact_fact"))
+    assert dropped == 0
+    assert [item["value"] for item in findings] == ["jazz", "hotpot"]
 
 
 @pytest.mark.asyncio

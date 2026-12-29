@@ -35,6 +35,10 @@ def test_supported_modes_build_reachable_plans_and_cap_ranked_findings(mode):
     assert set(MODE_REGISTRY) == set(_MODE_LAYERS)
     plan = MODE_REGISTRY[mode]
     assert plan.mode == mode
+    assert plan.kind_bonus and set(plan.kind_bonus) <= {
+        "relationship", "assertion", "experience", "event", "reflection", "procedure",
+    }
+    assert all(0 < bonus < 1 for bonus in plan.kind_bonus.values())
     assert plan.layer_quota and all(
         isinstance(n, int) and not isinstance(n, bool) and 0 < n < 32 for n in plan.layer_quota.values()
     )
