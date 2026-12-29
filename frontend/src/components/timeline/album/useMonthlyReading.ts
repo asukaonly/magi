@@ -17,13 +17,14 @@ import { startTrial, type TrialLog, type TrialOrder } from './BlindReading';
 export interface AlbumSession extends MonthWindow {
   blind: boolean;
   trials: TrialLog;
-  importsOnly: boolean;
+  importJobId?: string;
 }
 
 type Reading = {view:AlbumView; kind:AlbumAction['intent']; order?:TrialOrder; key:string};
 const noPhotos: PhotoAccount[] = [];
 
-export function useMonthlyReading({start,end,timezone,blind,trials,importsOnly}: AlbumSession) {
+export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}: AlbumSession) {
+  const importsOnly = !!importJobId;
   const {t} = useTranslation('app');
   const photos = useExperiencePhotos(importsOnly ? undefined : 'settings');
   const month = monthKeyForDate(start);
@@ -44,11 +45,11 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importsOnly}:
   }, [sources,verified,suspended,importsOnly]);
   const [epoch, setEpoch] = useState(0);
   const first = useRef(blind);
-  const deviceScope = JSON.stringify([start,end,timezone,eligible,epoch,importsOnly]);
+  const deviceScope = JSON.stringify([start,end,timezone,eligible,epoch,importJobId]);
   const begin = useRequestOwner(deviceScope);
   const base = useMemo<AlbumScope>(() => ({
-    month, timezone, include_chat:importsOnly, imports_only:importsOnly, photos:eligible,
-  }), [month,timezone,importsOnly,eligible]);
+    month, timezone, include_chat:importsOnly, import_job_id:importJobId, photos:eligible,
+  }), [month,timezone,importsOnly,importJobId,eligible]);
   const initial = useMemo(() => ({...base, include_chat:chat}), [base,chat]);
 
   const read = useCallback(async (scope: AlbumScope, action:AlbumAction) => {

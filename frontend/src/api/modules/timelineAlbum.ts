@@ -23,7 +23,7 @@ export type AlbumView = z.infer<typeof view>;
 export type AlbumItem = z.infer<typeof item>;
 export type PhotoAccount = z.infer<typeof account>;
 export type AlbumScope = {
-  month:string; timezone:string; include_chat:boolean; imports_only:boolean; photos:PhotoAccount[];
+  month:string; timezone:string; include_chat:boolean; import_job_id?:string; photos:PhotoAccount[];
 };
 export type AlbumAction = {intent:'read'|'prepare'} | {intent:'select'|'compare'; token:string};
 
@@ -44,7 +44,7 @@ export async function requestAlbum(
       const image = row.photo;
       const words = row.source === 'chat' || row.source === 'history_import';
       if (seen.has(row.event_id) || row.timestamp < previous || row.timestamp >= end ||
-        (scope.imports_only && row.source !== 'history_import') ||
+        (scope.import_job_id && row.source !== 'history_import') ||
         (words && !scope.include_chat && (action.intent !== 'read' || row.kind !== 'saved')) ||
         (!image && !row.text.trim()) ||
         (image && (action.intent !== 'read' || image.event_id !== row.event_id ||
@@ -57,4 +57,12 @@ export async function requestAlbum(
     }
   }
   return result;
+}
+
+const monthList = z.object({
+  months:z.array(z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/)).max(1200), partial:z.boolean(),
+}).strict();
+export async function importMonths(jobId: string, timezone: string, signal:AbortSignal) {
+  const response = await api.post('/timeline/album/imports',{job_id:jobId,timezone},{signal});
+  return monthList.parse(unwrapGatewayPayload(response));
 }

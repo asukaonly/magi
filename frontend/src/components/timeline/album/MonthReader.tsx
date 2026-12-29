@@ -21,7 +21,8 @@ interface Props extends AlbumSession, ReadingActions {
 }
 
 export function MonthReader(props: Props) {
-  const {start, end, heading, onAddNote, onDay, onWeek, importsOnly} = props;
+  const {start, end, heading, onAddNote, onDay, onWeek} = props;
+  const importsOnly = !!props.importJobId;
   const {t} = useTranslation('app');
   const {
     arranging, arrange, busy, problem, initial, accounts, photos, confirm, local, reading, omitting, less,

@@ -87,7 +87,6 @@ async def build_pool(
     now: float,
     include_chat: bool = False,
     saved: frozenset[str] = frozenset(),
-    imports_only: bool = False,
 ) -> Pool:
     """Keep counts separate from selection. Never trust a preview as evidence."""
     cutoff = min(month.end, now)
@@ -98,19 +97,17 @@ async def build_pool(
     if not path:
         return Pool([], True, frozenset())
     store = OrganizationStore(path, history.user_id)
-    facts = EventOverview() if imports_only else await samples(history, month, cutoff)
+    facts = await samples(history, month, cutoff)
     sampled = {row.event_id for row in facts.previews}
-    members, partial = ({}, False) if imports_only else await _members(history, month.start, cutoff)
+    members, partial = await _members(history, month.start, cutoff)
     partial |= facts.partial
-    ids = set(members) | set(saved) | sampled if not imports_only else set()
+    ids = set(members) | set(saved) | sampled
     items: dict[str, Pick] = {}
     notes: dict[str, str] = {}
 
     def add(row: Event) -> None:
         key = row["event_id"]
         if not month.start <= row["timestamp"] < cutoff:
-            return
-        if imports_only and row["source"] != "history_import":
             return
         item = candidate(
             row,
@@ -130,8 +127,6 @@ async def build_pool(
             add(row)
     # Each cursor belongs to one owner, client, source, time range and watermark.
     for source in EXPRESSION_SOURCES:
-        if imports_only and source != "history_import":
-            continue
         if not include_chat and source in {"chat", "history_import"}:
             continue
         cursor = None

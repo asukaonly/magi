@@ -710,6 +710,7 @@ POST /timeline/context
 POST /timeline/find
 GET  /timeline/events/{event_id}/around
 POST /timeline/album
+POST /timeline/album/imports
 POST /timeline/keeps
 GET  /timeline/suggestions
 POST /timeline/revisit-feedback

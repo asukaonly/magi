@@ -17,6 +17,7 @@ import {
   type HistoryImportJob,
 } from "@/api/modules/historyImports";
 import { Button } from "@/components/ui/button";
+import { ImportAlbumButton } from './ImportAlbumButton';
 import {
   Dialog,
   DialogContent,
@@ -367,6 +368,8 @@ export default function HistoryImportsSection({
                         ) : null}
                       </div>
                       <div className="flex items-center gap-1 lg:justify-end">
+                        {job.quick_ready && job.imported_count > 0 && !needsReview && !retryable &&
+                          <ImportAlbumButton jobId={job.job_id}/>}
                         {needsReview ? (
                           <Button
                             type="button"

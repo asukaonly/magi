@@ -8,6 +8,7 @@ const location = z.object({
 });
 const state = z.object({
   calendar: location.extend({
+    importJobId: z.string().min(1).max(256).optional(),
     trail: z.array(location), timezone: z.string(), topics: z.record(z.string(), z.string()).optional(),
   }).optional(),
   eventId: z.string().optional(),

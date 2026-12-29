@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { APP_EVENTS } from '@/constants/events';
 import { requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
+import { ImportAlbumButton } from '@/components/history-imports/ImportAlbumButton';
+import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { startTrial, type TrialLog } from '@/components/timeline/album/BlindReading';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
 import { getCurrentPeriodStart } from '@/pages/timeline/calendarWindow';
@@ -16,7 +18,7 @@ vi.mock('@/api/modules/sources',()=>({sourcesApi:{getStatus:transport.status}}))
 
 const start = new Date(2024,1,1).getTime()/1000;
 const end = new Date(2024,2,1).getTime()/1000;
-const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,imports_only:false,photos:[]};
+const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,photos:[]};
 const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null};
 const words:AlbumItem = {...note, event_id:'user',text:'The empty chair',kind:'words',source:'chat',timestamp:start+129600};
 const result:AlbumView = {start,end,items:[note],partial:false,offer:null,comparison:null,photo_accounts:[]};
@@ -25,9 +27,9 @@ const account = {source:'photo_library',connection_id:'camera'};
 const photo = {...account,event_id:'pic',timestamp:start+7200,asset_ref:'source-object://pic.'+'f'.repeat(64)};
 const pic:AlbumItem = {...note,event_id:photo.event_id,source:photo.source,timestamp:photo.timestamp,photo,text:'Spring',kind:'activity'};
 
-function setup(blind=false,importsOnly=false) {
+function setup(blind=false,importJobId?:string) {
   const props = {
-    start,end,timezone:scope.timezone,heading:'February 2024',trials:new Map(),blind,importsOnly,
+    start,end,timezone:scope.timezone,heading:'February 2024',trials:new Map(),blind,importJobId,
     onOriginal:vi.fn(),onMoment:vi.fn(),onExperience:vi.fn(),onDay:vi.fn(),onWeek:vi.fn(),
     onTrial:vi.fn(),onAddNote:vi.fn(),onFind:vi.fn(),onAll:vi.fn(),
   };
@@ -122,6 +124,39 @@ it('keeps a new comparison blind until preference and does not display two versi
   expect(screen.getByText(/First, Rule selection/)).toBeVisible();
   expect(props.trials.get(scope.month)).toBe('rules');
   expect(transport.post.mock.calls.filter(([,b])=>b.token)).toHaveLength(1);
+});
+
+it('requests month keys only on demand and opens the matching batch in calendar state',async()=>{
+  transport.post.mockResolvedValueOnce({months:['2024-02'],partial:true});
+  function Destination() {
+    const {calendar} = useTimelineState();
+    return <p>{calendar?.importJobId}/{calendar?.start}</p>;
+  }
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<ImportAlbumButton jobId="j1"/>}/>
+    <Route path="/timeline" element={<Destination/>}/>
+  </Routes></MemoryRouter>);
+  expect(transport.post).not.toHaveBeenCalled();
+  await userEvent.click(button('Revisit this import'));
+  await userEvent.click(await screen.findByRole('link',{name:'February 2024'}));
+  expect(await screen.findByText('j1/'+start)).toBeVisible();
+  expect(transport.post.mock.calls[0].slice(0,2)).toEqual([
+    '/timeline/album/imports',{job_id:'j1',timezone:scope.timezone},
+  ]);
+});
+
+it('never broadens a first reading to other chat sources or invokes a model',async()=>{
+  const imported = {...words,source:'history_import'};
+  transport.post.mockResolvedValueOnce({...result,items:[imported]});
+  const {props} = setup(false,'batch');
+  expect(await screen.findByText(imported.text)).toBeVisible();
+  expect(transport.post.mock.calls[0][1]).toEqual({
+    ...scope,include_chat:true,import_job_id:'batch',intent:'read',
+  });
+  expect(transport.status).not.toHaveBeenCalled();
+  await userEvent.click(button('Show the full month'));
+  expect(props.onAll).toHaveBeenCalledOnce();
+  await expect(requestAlbum({...scope,include_chat:true,import_job_id:'batch'},{intent:'read'},start,end,new AbortController().signal)).rejects.toThrow();
 });
 
 it('alternates initial reading and marks an already seen month',()=>{

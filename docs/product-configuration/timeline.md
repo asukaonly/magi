@@ -163,6 +163,16 @@ calendar tracks prior exposure and alternates the initial order. Only
 after comparison can the reader reveal the selectors and optionally see
 the date range of an explicitly saved experience. Ratings are transient.
 
+From a confirmed import choose **Revisit this import**. The month chooser
+reads up to 1,200 recent references from that job, then verifies the
+originals and their owner. Only explicit timestamps, dated filenames and
+document front matter qualify. File modification times, inferred dates and
+unknown speakers are excluded. The chooser returns month keys and a
+partial-coverage flag. The selected month rechecks that same batch and has
+its own 1,200-reference limit. Opening days or weeks returns to ordinary
+calendar scope. Selection by a model still needs a separate confirmation.
+Deleting the job closes this reading even if another import shares a record.
+
 Choose **Keep in Timeline** on one of your own messages to include it
 in its original month. The same menu removes the mark. The request names
 the session and message. Only an unambiguous readable projection can be

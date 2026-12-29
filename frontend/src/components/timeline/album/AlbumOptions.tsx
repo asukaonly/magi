@@ -50,12 +50,12 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
 
   return <section aria-label={t('timeline.album.arrange')} className="my-6 rounded-xl border border-border/70 bg-muted/20 p-5">
     <div className="space-y-4 text-sm leading-6">
-      <p className="text-muted-foreground">{t(initial.imports_only ? 'timeline.album.importScope' : 'timeline.album.localScope')}</p>
-      {!initial.imports_only && <label className="flex items-center gap-2.5">
+      <p className="text-muted-foreground">{t(initial.import_job_id ? 'timeline.album.importScope' : 'timeline.album.localScope')}</p>
+      {!initial.import_job_id && <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={chat} onChange={event => setChat(event.currentTarget.checked)}/>
         {t('timeline.album.chat')}
       </label>}
-      {!initial.imports_only && <PhotoPermissions photos={photos} candidates={choices}/>}
+      {!initial.import_job_id && <PhotoPermissions photos={photos} candidates={choices}/>}
       <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={model} onChange={e => setMode(e.currentTarget.checked ? 'select' : 'local')}/>
         {t('timeline.album.model')}
@@ -77,7 +77,7 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
           <input type="checkbox" checked={mode==='compare'} onChange={e => setMode(e.currentTarget.checked ? 'compare' : 'select')}/>
           {t('timeline.album.compare')}
         </label>
-        {mode === 'compare' && !initial.imports_only && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {mode === 'compare' && !initial.import_job_id && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <input type="month" value={trial} max={monthKeyForDate(Date.now()/1000)}
             aria-label={t('timeline.album.another')} className="rounded border bg-background px-2 py-1"
             onChange={e => setTrial(e.currentTarget.value)}/>

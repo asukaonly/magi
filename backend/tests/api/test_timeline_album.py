@@ -134,7 +134,7 @@ async def test_album_scope_and_read_do_not_trigger_a_model(album):
         {"timezone": "../etc"},
         {"user_id": "user"},
         {"include_chat": 1},
-        {"imports_only": True},
+        {"import_job_id": "import"},
     ):
         assert (await client.post("album", json={**MONTH, **value})).status_code == 422
     result = await client.post("album", json=CHAT)
@@ -207,6 +207,48 @@ async def test_changed_scope_fails_before_any_send(album, change):
             command["photos"] = [{"source": "photos", "connection_id": "library"}]
         assert (await client.post("album", json=command)).status_code == 409
         assert not bodies and not out
+
+
+async def test_import_reading_uses_confirmed_batch_dates_and_respects_deletion(album, tmp_path):
+    from magi.memory.history_imports.service import HistoryImportService
+    from magi.memory.history_imports.store import HistoryImportStore
+
+    client, memory = album
+    service = HistoryImportService(
+        store=HistoryImportStore(db_path=memory.memory_db_path), memory=memory
+    )
+    try:
+        first = tmp_path / "2024-07-03.md"
+        first.write_text("这是在老家院子里拍下的第一张照片。", encoding="utf-8")
+        undated = tmp_path / "no-date.md"
+        undated.write_text("不应该使用文件的修改时间来替我回忆。", encoding="utf-8")
+        second = tmp_path / "2024-07-06.md"
+        second.write_text("这是另一次导入的手记。", encoding="utf-8")
+        preview = await service.preview_markdown_paths([str(first), str(undated)])
+        scope = {"job_id": preview.job_id, "timezone": CHAT["timezone"]}
+        assert (await client.post("album/imports", json=scope)).status_code == 404
+        for job in [preview, await service.preview_markdown_paths([str(second)])]:
+            await service.confirm(
+                job_id=job.job_id,
+                confirm_personal_writing=True,
+                included_source_ids=job.included_source_ids,
+            )
+        result = await client.post("album/imports", json=scope)
+        assert result.status_code == 200, result.text
+        assert result.json()["months"] == ["2024-07"]
+        assert "照片" not in result.text
+        selection = dict(CHAT, import_job_id=preview.job_id)
+        view = await client.post("album", json=selection)
+        assert [item["text"] for item in view.json()["items"]] == [
+            first.read_text(encoding="utf-8")
+        ]
+        other = await client.post("album", json=dict(selection, month="2024-08"))
+        assert other.json()["items"] == []
+        await service.delete(preview.job_id)
+        assert (await client.post("album/imports", json=scope)).status_code == 404
+        assert (await client.post("album", json=selection)).status_code == 404
+    finally:
+        await service.stop()
 
 
 async def test_album_photos_are_account_bound_and_never_sent_to_the_selector(album):

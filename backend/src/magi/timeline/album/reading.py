@@ -13,6 +13,7 @@ from ...memory.l2.experiences.reading_images import member_images
 from ...memory.personal_history import HistoryChanged, PersonalHistory
 from .candidates import Month, Pool, build_pool
 from .curator import Curator
+from .imports import import_pool
 from .selection import LIMIT, Pick, for_model, ranked
 
 Intent = Literal["read", "prepare", "select", "compare"]
@@ -22,18 +23,16 @@ Intent = Literal["read", "prepare", "select", "compare"]
 class Scope:
     month: Month
     include_chat: bool
-    imports_only: bool
+    import_job_id: str | None
     photos: tuple[tuple[str, str], ...]
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
+    if scope.import_job_id:
+        return await import_pool(history, scope.import_job_id, scope.month.zone, scope.month)
     keep_limit = 600
-    kept = (
-        []
-        if scope.imports_only
-        else await KeepStore(history.memory.memory_db_path, history.user_id).window(
-            scope.month.start, scope.month.end, limit=keep_limit + 1
-        )
+    kept = await KeepStore(history.memory.memory_db_path, history.user_id).window(
+        scope.month.start, scope.month.end, limit=keep_limit + 1
     )
     pool = await build_pool(
         history,
@@ -41,7 +40,6 @@ async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
         saved=frozenset(kept[:keep_limit]),
         now=time.time(),
         include_chat=scope.include_chat,
-        imports_only=scope.imports_only,
     )
     return Pool(pool.items, pool.partial or len(kept) > keep_limit, pool.sampled)
 

@@ -131,6 +131,14 @@ def candidate(
     if conversation:
         if not (include_chat or saved) or not owner_words(event, owner):
             return None
+        if source == "history_import":
+            document = (event.get("metadata_json") or {}).get("history_import")
+            if not isinstance(document, dict) or document.get("timestamp_confidence") not in {
+                "frontmatter",
+                "source_name",
+                "exact",
+            }:
+                return None
         if event.get("event_type") == HISTORY_DOCUMENT_EVENT_TYPE:
             body = _prose(body)
         elif not saved and (_operational(body) or _OUTBURST.search(body)):

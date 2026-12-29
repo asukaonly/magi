@@ -57,6 +57,7 @@ export const TimelinePage: React.FC = () => {
   const [scale, setScale] = useState<TimelineScale>(origin?.scale ?? 'day');
   const [trials] = useState<TrialLog>(() => new Map());
   const [trialStart,setTrialStart] = useState<number>();
+  const [importJobId,setImportJobId] = useState(origin?.importJobId);
   const [albumRevision,setAlbumRevision] = useState(0);
   const [history, setHistory] = useState<{eventId?: string; initialSearch?: HistorySearch}>();
   const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -395,10 +396,10 @@ export const TimelinePage: React.FC = () => {
   }, [scale, selectWindow]);
   const position = useCallback((eventId?: string, top?: number): CalendarReturn => ({
     scale, start: viewportStart, scrollTop: top ?? scrollRef.current?.scrollTop ?? 0,
-    trail, timezone, topics: topicSelections, ...anchor,
+    trail, timezone, topics: topicSelections, importJobId, ...anchor,
     eventId: scale === 'day' || scale === 'hour' ? eventId ?? anchor.eventId : anchor.eventId,
     focusId: document.activeElement?.id.startsWith('review-') ? document.activeElement.id : undefined,
-  }), [scale, viewportStart, trail, timezone, topicSelections, anchor]);
+  }), [scale, viewportStart, trail, timezone, topicSelections, anchor, importJobId]);
   const remember = (eventId?: string, top?: number, moment?: number) => {
     const calendar = position(eventId, top);
     if (moment !== undefined) calendar.moment = moment;
@@ -573,9 +574,9 @@ export const TimelinePage: React.FC = () => {
           {t('timeline.find.partial')}
         </p>}
         {scale === 'month' ? (
-          <MonthReader key={JSON.stringify([scope,albumRevision])} start={viewportStart} end={viewportEnd}
+          <MonthReader key={JSON.stringify([scope,albumRevision,importJobId])} start={viewportStart} end={viewportEnd}
             timezone={timezone} heading={dateLabel} trials={trials} blind={trialStart === viewportStart}
-            importsOnly={false} onAll={() => setAlbumRevision(value => value+1)}
+            importJobId={importJobId} onAll={() => setImportJobId(undefined)}
             onDay={timestamp => drill('day', timestamp, {})}
             onWeek={timestamp => drill('week', timestamp, {})}
             onMoment={(timestamp,eventId) => drill('day', timestamp, {eventId})}

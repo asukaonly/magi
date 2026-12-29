@@ -70,7 +70,12 @@ def test_authorship_is_independent_from_permission_and_marks():
         "早上的咖啡",
         source="history_import",
         metadata_json={
-            "history_import": {"historical": True, "speaker_role": "user", "source_role": "user"}
+            "history_import": {
+                "historical": True,
+                "speaker_role": "user",
+                "source_role": "user",
+                "timestamp_confidence": "exact",
+            }
         },
     )
     assert imported and imported.lane == "words"
@@ -128,9 +133,7 @@ async def test_source_budget_does_not_sacrifice_first_utterance_or_leak_partial(
         assert limited.partial and len(limited.items) == 101
         assert ranked(limited.items, limit=1)[0].event_id == "row-0"
         assert not (await build_pool(history, month, now=month.start)).items
-        assert not (
-            await build_pool(history, month, now=month.end, include_chat=True, imports_only=True)
-        ).items
+        assert not any(item.source == "history_import" for item in limited.items)
         revisions = iter([(1,), (2,)])
 
         async def changing(_):

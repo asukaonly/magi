@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...timeline.album.candidates import Month
+from ...timeline.album.imports import import_months
 from ...timeline.album.keeps import chat_keep
 from ...timeline.album.reading import Intent, Scope, read_album
 from .memory.operation_boundary import memory_operation_boundary
@@ -41,6 +42,34 @@ async def keep_message(request: Request, response: Response, body: ChatKeep) -> 
     }
 
 
+class ImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    job_id: str = Field(min_length=1, max_length=256)
+    timezone: str = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def check_timezone(self) -> ImportRequest:
+        try:
+            ZoneInfo(self.timezone)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Invalid timezone") from exc
+        return self
+
+
+class ImportMonths(BaseModel):
+    months: list[str]
+    partial: bool
+
+
+@timeline_album_router.post(
+    "/album/imports", response_model=ImportMonths, dependencies=[Depends(memory_operation_boundary)]
+)
+async def imports(request: Request, response: Response, body: ImportRequest) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    return await _result(import_months(_history(request), body.job_id, ZoneInfo(body.timezone)))
+
+
 class PhotoAccount(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -55,7 +84,7 @@ class AlbumRequest(BaseModel):
     timezone: str = Field(min_length=1, max_length=100)
     intent: Intent = "read"
     include_chat: bool = False
-    imports_only: bool = False
+    import_job_id: str | None = Field(None, min_length=1, max_length=256)
     photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
     token: str | None = Field(None, min_length=32, max_length=100)
 
@@ -63,7 +92,7 @@ class AlbumRequest(BaseModel):
     def valid_scope(self) -> AlbumRequest:
         if (self.intent in {"select", "compare"}) != bool(self.token):
             raise ValueError("Model selection requires an explicit preview")
-        if self.imports_only and not self.include_chat:
+        if self.import_job_id and (not self.include_chat or self.photos):
             raise ValueError("Imported originals require a selection")
         try:
             self.scope()
@@ -76,7 +105,7 @@ class AlbumRequest(BaseModel):
         return Scope(
             month,
             self.include_chat,
-            self.imports_only,
+            self.import_job_id,
             tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
         )
 

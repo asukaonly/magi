@@ -207,6 +207,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
     },
     "timeline": {
         "/album": {"POST"},
+        "/album/imports": {"POST"},
         "/keeps": {"POST"},
         "/suggestions": {"GET"},
         "/revisit-feedback": {"POST"},
