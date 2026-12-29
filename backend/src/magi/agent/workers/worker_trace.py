@@ -300,53 +300,6 @@ class WorkerTraceMixin:
             attributes=_worker_span_attributes(run_state, attempt_index),
         )
 
-    async def _emit_worker_tool_trace(
-        self,
-        *,
-        run_state: WorkerRunState,
-        payload: Dict[str, Any],
-        result_preview: str,
-    ) -> None:
-        trace_turn_id = self._resolve_trace_turn_id(run_state)
-        if self._runtime_trace_store is None or trace_turn_id is None:
-            return
-
-        timing = _tool_trace_timing(payload)
-        tool_name = _tool_name(payload)
-        trace_key = self._worker_trace_key(run_state)
-        attempt_index = 1
-        tool_span_id = self._build_worker_tool_span_id(
-            turn_id=trace_turn_id,
-            trace_key=trace_key,
-            attempt_index=attempt_index,
-            tool_call_id=str(payload.get("tool_call_id") or "") or None,
-            tool_name=tool_name,
-        )
-
-        success = bool(payload.get("success"))
-        await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
-            node_type="tool_invocation",
-            name=f"{tool_name} tool call",
-            span_id=tool_span_id,
-            trace_id=build_trace_id(trace_turn_id),
-            parent_span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),
-            status="completed" if success else "failed",
-            started_at_ms=timing["started_at_ms"],
-            ended_at_ms=timing["ended_at_ms"],
-            turn_id=trace_turn_id,
-            result_preview=result_preview,
-            error=_tool_error_payload(payload),
-            attributes=_worker_tool_attributes(
-                run_state,
-                payload=payload,
-                tool_name=tool_name,
-                result_preview=result_preview,
-                duration_ms=timing["duration_ms"],
-                success=success,
-            ),
-        )
-
     def _resolve_trace_turn_id(self, run_state: WorkerRunState) -> str | None:
         normalized_turn_id = str(run_state.turn_id or "").strip()
         return normalized_turn_id or None
@@ -362,18 +315,6 @@ class WorkerTraceMixin:
     @staticmethod
     def _build_worker_span_id(turn_id: str, trace_key: str, attempt_index: int) -> str:
         return f"{turn_id}:worker:{trace_key}:{attempt_index}"
-
-    @staticmethod
-    def _build_worker_tool_span_id(
-        turn_id: str,
-        trace_key: str,
-        attempt_index: int,
-        tool_call_id: str | None,
-        tool_name: str,
-    ) -> str:
-        if tool_call_id:
-            return f"{turn_id}:worker_tool:{trace_key}:{attempt_index}:{tool_call_id}"
-        return f"{turn_id}:worker_tool:{trace_key}:{attempt_index}:{tool_name}"
 
     @staticmethod
     def _worker_trace_key(run_state: WorkerRunState) -> str:
@@ -411,61 +352,3 @@ def _worker_span_attributes(
         "attempt_index": attempt_index,
         "execution_agent_id": run_state.worker_id,
     }
-
-
-def _tool_trace_timing(payload: Dict[str, Any]) -> dict[str, int]:
-    execution_time_seconds = float(payload.get("execution_time") or 0.0)
-    duration_ms = max(0, int(round(execution_time_seconds * 1000)))
-    ended_at_ms = now_wall_ms()
-    return {
-        "duration_ms": duration_ms,
-        "ended_at_ms": ended_at_ms,
-        "started_at_ms": max(0, ended_at_ms - duration_ms),
-    }
-
-
-def _tool_name(payload: Dict[str, Any]) -> str:
-    return str(payload.get("tool_name") or "unknown")
-
-
-def _tool_error_payload(payload: Dict[str, Any]) -> ToolError | None:
-    error_message = str(payload.get("error") or "") or None
-    if not error_message:
-        return None
-    return ToolError(type="ToolExecutionError", message=error_message)
-
-
-def _worker_tool_attributes(
-    run_state: WorkerRunState,
-    *,
-    payload: Dict[str, Any],
-    tool_name: str,
-    result_preview: str,
-    duration_ms: int,
-    success: bool,
-) -> Dict[str, Any]:
-    error_message = str(payload.get("error") or "") or None
-    return {
-        "attempt_index": 1,
-        "execution_agent_id": run_state.worker_id,
-        "tool_name": tool_name,
-        "tool_call_id": str(payload.get("tool_call_id") or "") or None,
-        "arguments_json": json.dumps(payload.get("arguments") or {}),
-        "success": success,
-        "execution_time_ms": duration_ms,
-        "error_code": str(payload.get("error_code") or "") or None,
-        "error_message": error_message,
-        "result_preview": result_preview,
-        "result_json": _serialize_tool_result_value_json(payload.get("data")),
-    }
-
-
-def _serialize_tool_result_value_json(data: Any) -> str | None:
-    if data is None:
-        return None
-    if isinstance(data, str):
-        return data
-    try:
-        return json.dumps(data)
-    except (TypeError, ValueError):
-        return str(data)

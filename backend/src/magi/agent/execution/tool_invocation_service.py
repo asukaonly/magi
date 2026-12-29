@@ -190,6 +190,16 @@ class ToolInvocationService:
             if effect_denial is not None:
                 return effect_denial
 
+            if await ctx.execution_context.is_cancelled():
+                await _settle_interrupted_attempt(effect_attempt, "CANCELLED", dispatched=False)
+                return _effect_denied_result(call, error_code="CANCELLED", message="Run stopped before dispatch.")
+            if ctx.instruction_current and not ctx.instruction_current():
+                await _settle_interrupted_attempt(effect_attempt, "INSTRUCTION_CHANGED", dispatched=False)
+                return _effect_denied_result(
+                    call, error_code="INSTRUCTION_CHANGED",
+                    message="The user supplied new instructions. Review them before issuing another call.",
+                )
+
             async with start_async_span(
                 node_type="tool_invocation",
                 name=call.name,
@@ -198,15 +208,6 @@ class ToolInvocationService:
             ) as span:
                 span.set_turn_id(runtime.turn_id)
                 span.set_attributes(_initial_span_attributes(call, ctx, runtime))
-                if await ctx.execution_context.is_cancelled():
-                    await _settle_interrupted_attempt(effect_attempt, "CANCELLED", dispatched=False)
-                    return _effect_denied_result(call, error_code="CANCELLED", message="Run stopped before dispatch.")
-                if ctx.instruction_current and not ctx.instruction_current():
-                    await _settle_interrupted_attempt(effect_attempt, "INSTRUCTION_CHANGED", dispatched=False)
-                    return _effect_denied_result(
-                        call, error_code="INSTRUCTION_CHANGED",
-                        message="The user supplied new instructions. Review them before issuing another call.",
-                    )
                 try:
                     authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
                     target = ToolDispatch(entry, effect_attempt.ledger if effect_attempt is not None else None)

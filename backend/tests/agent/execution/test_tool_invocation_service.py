@@ -128,3 +128,19 @@ async def test_modified_hook_without_authorizer_cannot_execute(fake_registry, ct
         result = await ToolInvocationService(fake_registry).invoke(ToolCall("x", {"a": 1}), ctx)
     assert result.error_code == "HOOK_ARGUMENTS_NOT_AUTHORIZED"
     fake_registry.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["INSTRUCTION_CHANGED", "CANCELLED"])
+async def test_late_stop_never_publishes_an_invocation(fake_bus, fake_registry, ctx, reason):
+    ctx.instruction_current = lambda: reason != "INSTRUCTION_CHANGED"
+    ctx.execution_context.cancellation = MagicMock(
+        is_cancelled=AsyncMock(side_effect=[False, reason == "CANCELLED"]),
+    )
+    fake_registry.execute = AsyncMock()
+    with patch("magi.events.tracing._resolve_event_bus", return_value=fake_bus):
+        result = await ToolInvocationService(fake_registry).invoke(ToolCall("x", {"a": 1}), ctx)
+        await drain_pending()
+    assert not result.success and result.error_code == reason
+    fake_registry.execute.assert_not_awaited()
+    fake_bus.publish.assert_not_called()

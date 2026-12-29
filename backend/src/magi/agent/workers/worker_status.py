@@ -171,12 +171,6 @@ class WorkerStatusMixin:
                 continue
             host._runs.pop(run_state.worker_id, None)
 
-    def _compact_value(self, value: Any, limit: int = 500) -> str:
-        text = str(value)
-        if len(text) <= limit:
-            return text
-        return text[:limit] + "...(truncated)"
-
 
 def _mark_cancelled_run_state(run_state: WorkerRunState) -> None:
     run_state.status = "cancelled"

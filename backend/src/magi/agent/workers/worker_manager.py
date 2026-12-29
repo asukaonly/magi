@@ -136,11 +136,3 @@ class ChildRunCoordinator(
                 await asyncio.gather(*pending_tasks, return_exceptions=True)
             await drain_workers(public_states)
         return cancelled_worker_ids
-
-    async def _handle_tool_result(self, run_state: WorkerRunState, payload: Dict[str, Any]) -> None:
-        result_preview = self._compact_value(payload.get("data"))
-        await self._emit_worker_tool_trace(
-            run_state=run_state,
-            payload=payload,
-            result_preview=result_preview,
-        )

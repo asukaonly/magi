@@ -38,15 +38,9 @@ async def trace_bus_and_subscriber(runtime_trace_store: RuntimeTraceStore):
     await subscriber.start()
 
     async def _flush() -> None:
-        # Wait for the bus queue to drain into the subscriber, then drain the
-        # subscriber's in-flight projection tasks.
-        import asyncio as _asyncio
-
-        while True:
-            stats = await bus.get_stats()
-            if stats["queue_length"] == 0 and stats["active_dispatches"] == 0:
-                break
-            await _asyncio.sleep(0.01)
+        # A worker may already own a dequeued event before it increments its dispatch count.
+        assert bus._queue is not None
+        await bus._queue.join()
         await subscriber.drain()
 
     try:
@@ -112,7 +106,7 @@ async def test_worker_trace_store_persists_dispatch_and_worker_spans(
 
 
 @pytest.mark.asyncio
-async def test_worker_trace_store_persists_llm_and_tool_rows(
+async def test_worker_context_snapshot_refreshes_the_owning_turn(
     runtime_trace_store: RuntimeTraceStore,
     trace_bus_and_subscriber,
 ) -> None:
@@ -130,7 +124,6 @@ async def test_worker_trace_store_persists_llm_and_tool_rows(
         {
             "stage": "final_response",
             "iteration": 1,
-            "response_preview": "worker finished",
             "llm_trace": {
                 "provider": "openai",
                 "model": "gpt-test",
@@ -145,38 +138,14 @@ async def test_worker_trace_store_persists_llm_and_tool_rows(
             },
         },
     )
-    await manager._handle_tool_result(
-        run_state,
-        {
-            "tool_name": "glob",
-            "tool_call_id": "call-1",
-            "arguments": {"pattern": "*.py"},
-            "success": True,
-            "execution_time": 0.01,
-            "error": None,
-            "error_code": None,
-            "data": {"matches": 3},
-        },
-    )
     await flush()
 
-    llm_span = await runtime_trace_store.get_span("turn-1:worker_llm:child-1:1:final_response:1")
-    llm_call = await runtime_trace_store.get_llm_call(
-        "turn-1:worker_llm:child-1:1:final_response:1"
-    )
-    tool_span = await runtime_trace_store.get_span("turn-1:worker_tool:child-1:1:call-1")
-    tool_call = await runtime_trace_store.get_tool_call("turn-1:worker_tool:child-1:1:call-1")
-
-    assert llm_span is None
-    assert llm_call is None
-    # D phase 4: worker_trace no longer publishes llm_call SpanCompleted; the
-    # canonical publish now comes from provider_bridge on real LLM calls.
-    assert tool_span is not None
-    assert tool_span.node_type == "tool_invocation"
-    assert tool_call is not None
-    assert tool_call.tool_name == "glob"
-    assert tool_call.success is True
+    # A worker update requests a refresh. Actual model and tool records come from their dispatchers.
     notifications = await runtime_trace_store.list_notifications(after_id=0, limit=10)
+    updates = [json.loads(row.payload_json) for row in notifications if row.channel == "trace_update"]
+    assert updates == [{
+        "user_id": "u-chat", "session_id": "s-chat", "turn_id": "turn-1", "refresh_trace": True,
+    }]
     context_usage_notification = next(
         (
             item
@@ -251,3 +220,75 @@ async def test_worker_run_does_not_publish_into_parent_stream(
 
     assert run_state.status == "completed"
     assert [(event.kind, event.text) for event in captured] == [("text_delta", "parent")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("denied", [False, True])
+async def test_child_has_one_invocation_per_admitted_call(
+    runtime_trace_store, trace_bus_and_subscriber, monkeypatch, tmp_path, denied,
+):
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.agent.execution.function_calling import ToolCall
+    from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
+    from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
+    from magi.agent.execution.instructions import RunInstructions
+    from magi.events.events import EventTypes
+    from magi.events.tracing import drain_pending
+    from magi.memory.event_translation import translate
+    from magi.runtime_trace.ids import tool_span_id
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.registry import ToolRegistry
+    from magi_plugin_sdk.hooks import HookDecision
+
+    bus, _, flush = trace_bus_and_subscriber
+    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: bus)
+    invoked = []
+
+    async def observe(event):
+        if event.data.node_type == "tool_invocation":
+            invoked.append(event)
+
+    await bus.subscribe(EventTypes.SPAN_COMPLETED, observe)
+    if denied:
+        monkeypatch.setattr(
+            "magi.hooks.dispatch.dispatch_hook", AsyncMock(return_value=HookDecision.deny(reason="Withdrawn")),
+        )
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    manager = AgentTool().coordinator
+    manager.configure(
+        llm_adapter=object(), runtime_trace_store=runtime_trace_store, message_bus=bus,
+        tool_registry_instance=registry, permission_gateway_provider=AllowAllPermissionGateway,
+    )
+    run = _run_state()
+    host = manager._build_worker_executor(run)
+    (tmp_path / "notes.txt").write_text("original")
+    params = dict(
+        instructions=RunInstructions("Read notes.txt"), user_id=run.owner.user_id, session_id=run.owner.session_id,
+        turn_id=run.turn_id, run_id=run.child_run_id, run_revision=run.owner.revision,
+        execution_preset="child_read_only", execution_agent_id=run.worker_id, execution_workspace=str(tmp_path),
+    )
+    call = ToolCall(id="call-1", name="file_read", arguments={"path": "notes.txt"})
+    result = await host._execute_tool_call(**params, tool_call=call, iteration=1)
+    assert result.success is not denied, result.error
+    if denied:
+        assert result.error_code == "HOOK_DENIED"
+    state = FunctionCallingStepState(
+        instructions=params["instructions"], run_id=run.child_run_id, messages=[], effective_system_prompt="", tools=[],
+    )
+    await FunctionCallingToolBatchJournal(host).record_execution(
+        state=state, record=ToolExecutionRecord(tool_call=call, result=result, fingerprint="one"),
+        ctx=StepExecutionContext(**params), iteration=1,
+    )
+    await drain_pending()
+    await flush()
+    assert len(invoked) == int(not denied)
+    assert all(translate(event) is not None for event in invoked)
+    parent = tool_span_id(run.child_run_id, 1, "call-1")
+    proposal = await runtime_trace_store.get_tool_call(parent)
+    assert proposal and proposal.success is not denied
+    if not denied:
+        dispatch, = invoked
+        assert dispatch.data.parent_span_id == parent
+        actual = await runtime_trace_store.get_tool_call(dispatch.data.span_id)
+        assert actual and actual.tool_call_id == "call-1" and actual.success

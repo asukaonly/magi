@@ -28,12 +28,6 @@ class _WorkerExecutionHostProtocol(Protocol):
     _active_model_provider: Any
     _permission_gateway_provider: Any
 
-    async def _handle_tool_result(
-        self,
-        run_state: WorkerRunState,
-        payload: Dict[str, Any],
-    ) -> None: ...
-
     async def _handle_worker_loop_event(
         self,
         run_state: WorkerRunState,
@@ -99,7 +93,6 @@ class WorkerExecutionMixin:
             active_model_provider=host._active_model_provider,
             tool_registry=host._tool_registry,
             skill_runner=None,
-            tool_result_callback=lambda payload: host._handle_tool_result(run_state, payload),
             loop_event_callback=lambda payload: host._handle_worker_loop_event(run_state, payload),
             runtime_trace_store=host._runtime_trace_store,
             scenario_llm_pool=host._scenario_llm_pool,
