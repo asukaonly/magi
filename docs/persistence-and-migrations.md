@@ -1008,6 +1008,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `memory_shared` | `v81_l4_attempts` | discard generated tool and workflow advice and its search material while keeping measured reliability and personal defaults |
 | `memory_shared` | `v82_task_scope` | retain the task partition digest for late unlabelled writes. Derive it only for existing complete, live defaults. Already scrubbed rows retain the original slot fence alone |
 | `memory_shared` | `v83_diary_evidence` | link generated episode slices to their source diary. Clear untraceable generated slices and retire unlinked scheduled diaries with their search text and chunks. Preserve user annotations. Downgrade cannot restore discarded prose |
+| `memory_shared` | `v84_diary_note_guard` | mark a linked diary stale in the transaction that excludes, replaces or deletes a manual note, including unfinished mutations at upgrade. Retain evidence links for cleanup. Downgrade does not restore stale diaries |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 | `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |
 

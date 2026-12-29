@@ -102,6 +102,7 @@ export interface ManualEntryCreate {
   location_lat?: number | null;
   location_lng?: number | null;
   attachment_refs?: string[];
+  exclude_from_llm?: boolean;
 }
 
 export interface ManualEntryCreateResult extends ManualEntry {
@@ -121,6 +122,7 @@ export interface ManualEntryUpdate {
   /** Empty string clears the mood server-side; undefined leaves untouched. */
   mood?: MoodValence | '' | null;
   attachment_refs?: string[];
+  exclude_from_llm?: boolean;
   user_pinned?: boolean;
   /** Empty string clears the location label server-side; undefined leaves
    *  untouched. Same empty-string-clears convention as mood. */
@@ -133,8 +135,13 @@ export interface AssetUploadResponse {
   byte_size: number;
 }
 
-const requireEntry = <T extends ManualEntry>(entry: T, entryId: string): T => {
-  if (entry.entry_id !== entryId || typeof entry.revision !== 'string' || !/^[a-f0-9]{64}$/.test(entry.revision)) {
+const requireEntry = <T extends ManualEntry>(entry: T, entryId: string, expectedExclusion?: boolean): T => {
+  if (
+    !entry || entry.entry_id !== entryId ||
+    typeof entry.revision !== 'string' || !/^[a-f0-9]{64}$/.test(entry.revision) ||
+    typeof entry.exclude_from_llm !== 'boolean' ||
+    (expectedExclusion !== undefined && entry.exclude_from_llm !== expectedExclusion)
+  ) {
     throw new Error('Invalid manual entry snapshot');
   }
   return entry;
@@ -168,7 +175,7 @@ export const manualEntriesApi = {
       `/memory/manual-entries`,
       body,
     );
-    return requireEntry(unwrapGatewayPayload(response), body.entry_id);
+    return requireEntry(unwrapGatewayPayload(response), body.entry_id, body.exclude_from_llm);
   },
 
   async update(entryId: string, patch: ManualEntryUpdate): Promise<ManualEntry> {
@@ -176,7 +183,7 @@ export const manualEntriesApi = {
       `/memory/manual-entries/${encodeURIComponent(entryId)}`,
       patch,
     );
-    const entry = requireEntry(unwrapGatewayPayload(response), entryId);
+    const entry = requireEntry(unwrapGatewayPayload(response), entryId, patch.exclude_from_llm);
     if (patch.clear_body_doc && entry.body_doc !== null) {
       throw new Error('Manual entry update did not clear formatted content');
     }

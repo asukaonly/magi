@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any
+
+from aiosqlite import Connection
 
 from ...core.sqlite import sqlite_connection_async
 from ..l2.pipeline.history_markdown import (
@@ -32,13 +35,30 @@ async def current_model_projections(db_path: str, entry_ids: list[str]) -> dict[
     if not entry_ids:
         return {}
     async with sqlite_connection_async(db_path, profile="readonly") as db:
-        rows = await db.execute_fetchall(
-            """SELECT entry_id, l1_event_id FROM manual_entries
-               WHERE entry_id IN (SELECT value FROM json_each(?))
-                 AND exclude_from_llm=0 AND l1_event_id IS NOT NULL AND pending_l1_event_id IS NULL
-                 AND deleted_at IS NULL AND delete_requested_at IS NULL""",
-            (json.dumps(entry_ids),),
-        )
+        return await _current_model_projections(db, entry_ids)
+
+
+def manual_projection_guard(expected: dict[str, str]) -> Callable[[Connection], Awaitable[bool]] | None:
+    """Check the selected note versions in the same transaction that publishes their summary."""
+    if not expected:
+        return None
+    snapshot = expected.copy()
+
+    async def check(db: Connection) -> bool:
+        return await _current_model_projections(db, list(snapshot)) == snapshot
+
+    return check
+
+
+async def _current_model_projections(db: Connection, entry_ids: list[str]) -> dict[str, str]:
+    """Use the caller's transaction when validating a pending publication."""
+    rows = await db.execute_fetchall(
+        """SELECT entry_id, l1_event_id FROM manual_entries
+           WHERE entry_id IN (SELECT value FROM json_each(?))
+             AND exclude_from_llm=0 AND l1_event_id IS NOT NULL AND pending_l1_event_id IS NULL
+             AND deleted_at IS NULL AND delete_requested_at IS NULL""",
+        (json.dumps(entry_ids),),
+    )
     return {entry_id: event_id for entry_id, event_id in rows}
 
 

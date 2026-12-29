@@ -20,6 +20,7 @@ class DiaryEvidence:
     episodes: list[dict] = field(default_factory=list)
     excerpts: dict[str, list[str]] = field(default_factory=dict)
     sources: dict[str, list[str]] = field(default_factory=dict)
+    manual_projections: dict[str, str] = field(default_factory=dict)
 
     @property
     def event_ids(self) -> list[str]:
@@ -81,4 +82,6 @@ async def read_diary_evidence(
         evidence.excerpts[key] = [item.text for item in selected]
         evidence.sources[key] = [item.event_id for item in selected]
     evidence.episodes.sort(key=lambda ep: (ep["time_start"], ep["episode_id"]))
+    selected_ids = set(evidence.event_ids)
+    evidence.manual_projections = {key: ref for key, ref in notes.items() if ref in selected_ids}
     return evidence

@@ -538,6 +538,12 @@ slices. Paired devices must be able to read every source of the diary before
 they can see generated slice text, including in standout titles. Missing
 authorization leaves independently readable episodes and annotations intact.
 
+Publication checks the selected manual notes again inside the summary write
+transaction. In the opposite order, saving an exclusion, reserving a
+replacement or requesting deletion makes the previous diary stale and
+clears its generated slices in the same transaction. An interrupted cleanup
+cannot leave that diary visible. Recovery can still use the old event links.
+
 ## Module Responsibilities
 
 ### `service.py` — TimelineService

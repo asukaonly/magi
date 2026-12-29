@@ -129,6 +129,7 @@ def _has_projection_changes(existing: ManualEntry, body: ManualEntryUpdateBody) 
             body.mood is not None and (body.mood or None) != existing.mood,
             body.attachment_refs is not None
             and list(body.attachment_refs) != list(existing.attachments),
+            body.exclude_from_llm is not None and body.exclude_from_llm != existing.exclude_from_llm,
             body.location_label is not None
             and (body.location_label or None) != existing.location_label,
         )
@@ -248,6 +249,7 @@ def _create_request_matches(existing: ManualEntry, body: ManualEntryCreateBody) 
         and (existing.location_lat == body.location_lat)
         and (existing.location_lng == body.location_lng)
         and (list(existing.attachments) == list(body.attachment_refs))
+        and existing.exclude_from_llm == body.exclude_from_llm
     )
 
 
@@ -295,7 +297,7 @@ async def _resolve_weather_coords(*, location_samples, entry) -> Optional[tuple[
     return (float(sample.lat), float(sample.lng))
 
 
-async def _attach_weather(*, weather_fetcher, location_samples, store, entry) -> Optional[dict]:
+async def _attach_weather(*, weather_fetcher, location_samples, store, entry: ManualEntry) -> Optional[dict]:
     """Best-effort: fetch weather and persist it onto the entry.
 
     Returns the weather dict on success (also mutates entry in-place so
@@ -358,6 +360,8 @@ def _apply_entry_update(existing: ManualEntry, body: ManualEntryUpdateBody) -> M
         updated.mood = body.mood or None
     if body.attachment_refs is not None:
         updated.attachments = list(body.attachment_refs)
+    if body.exclude_from_llm is not None:
+        updated.exclude_from_llm = body.exclude_from_llm
     if body.user_pinned is not None:
         updated.user_pinned = bool(body.user_pinned)
     if body.location_label is not None:
@@ -416,6 +420,7 @@ async def create_manual_entry(
                 location_lat=body.location_lat,
                 location_lng=body.location_lng,
                 attachments=list(body.attachment_refs),
+                exclude_from_llm=body.exclude_from_llm,
             )
             if projector is not None:
                 try:

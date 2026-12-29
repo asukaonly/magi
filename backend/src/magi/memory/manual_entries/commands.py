@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 
 class ManualEntryCreateBody(BaseModel):
@@ -23,6 +23,7 @@ class ManualEntryCreateBody(BaseModel):
     location_lat: Optional[float] = None
     location_lng: Optional[float] = None
     attachment_refs: list[str] = Field(default_factory=list)
+    exclude_from_llm: StrictBool = False
 
 
 class ManualEntryUpdateBody(BaseModel):
@@ -36,6 +37,7 @@ class ManualEntryUpdateBody(BaseModel):
     event_at: Optional[float] = None
     mood: Optional[str] = None
     attachment_refs: Optional[list[str]] = None
+    exclude_from_llm: StrictBool | None = None
     user_pinned: Optional[bool] = None
     # Text fields use the empty-string-clears convention: omit (=None)
     # means "don't touch"; "" means "clear to NULL"; other strings set.

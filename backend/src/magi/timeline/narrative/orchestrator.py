@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 from ...memory.l2.projection.errors import ProjectionInputsChangedError
 from ...memory.l3.models import L3Candidate, SummaryCategory
 from ...memory.l3.storage.operations import ForgottenSummarySourceEventError, SummaryWriteGuardRejected
+from ...memory.manual_entries.evidence import manual_projection_guard
 from ...memory.model_egress import MemoryModelEgress
 from ...memory.personal_history import HistoryChanged
 from .evidence import DiaryEvidence, read_diary_evidence
@@ -123,6 +124,7 @@ class DiaryNarrativeOrchestrator:
                 for item in output.slices if item.episode_id in evidence.sources and item.slice_narrative
             }
             saved = await store.upsert_candidate(
+                write_guard=manual_projection_guard(evidence.manual_projections),
                 candidate=L3Candidate(
                     summary_type="temporal", summary_category=scale, content=output.essence_prose,
                     source_event_ids=evidence.event_ids, insight_key=insight_key,

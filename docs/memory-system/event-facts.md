@@ -143,6 +143,14 @@ leaves a discoverable recovery identity rather than an unowned L1 event.
 Mutations for one entry are serialized, and retries resolve the same replacement
 identity instead of producing duplicate source rows.
 
+The manual-entry API accepts a boolean `exclude_from_llm`. It defaults to
+false on creation and stays unchanged when omitted from an edit. Creation
+retries must agree on this choice. Changing the flag alone requires the
+current revision and replaces the L1 projection, withdrawing diaries that
+used the prior event. Excluded notes remain readable by their owner and
+cannot enter a local or cloud diary. The client checks that the saved
+snapshot confirms an explicit choice.
+
 Creation preserves the user's source row even if its initial L1 projection
 temporarily fails. The API returns the saved entry with `memory_status=pending`;
 the product closes the editor and tells the user that related memory will finish
