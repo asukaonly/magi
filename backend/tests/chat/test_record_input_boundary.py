@@ -170,5 +170,5 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     assert not result.message_payload and not result.response_text
     assert (await chat_store.get_user_turn_delivery(turn_id="turn")).delivery_state == "ready"
     assert (await chat_store.get_user_turn_delivery(turn_id="second")).delivery_state == "admitted"
-    completed, remaining = sessions.complete_run_with_pending_inputs(**ids)
+    completed, remaining = sessions.complete_run_with_pending_inputs(active)
     assert completed and [turn.turn_id for turn in remaining] == ["second"]

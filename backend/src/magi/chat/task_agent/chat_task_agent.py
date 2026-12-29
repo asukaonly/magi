@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, cast
 
 from magi.control.cancel import SessionRunCancelToken
+from magi.agent.trace import now_wall_ms
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskExecutionBudgetStore,
@@ -17,8 +18,6 @@ from magi.agent.execution.task_budget import (
 )
 from magi.chat import ChatReadRepository, ChatRepository
 from magi.chat.stickers import ChatStickerLibrary
-from magi.chat.rhythm_completion import complete_visible_rhythm_segments
-from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
 from magi.config.models import RuntimeSettings
@@ -447,54 +446,23 @@ class ChatTaskAgent(
                 raise TaskAgentBatchDiscarded
 
     async def _reconcile_finished_active_run(self, session_id: str) -> None:
-        """Discard an L0 run whose durable chat surface already finished.
-
-        Durable chat projection and process-local run state commit separately.
-        A process can finish the visible result before clearing the live run;
-        this check prevents a recovered delivery from joining that stale run.
-        """
-
-        active_run = self._session_run_coordinator.get_active_run(session_id)
-        if active_run is None or self._chat_store is None:
+        """Recover a finished or redriven root without losing its unconsumed inputs."""
+        active = self._session_run_coordinator.get_active_run(session_id)
+        store = self._chat_store
+        if store is None or active is None or active.status == "cancelled" or active.root_attempt is None:
             return
-        root_turn_id = str(active_run.root_turn_id or "").strip()
-        if not root_turn_id:
+        root = active.root_attempt
+        delivery = await store.get_user_turn_delivery(turn_id=root.turn_id)
+        if (
+            delivery is None or delivery.session_id != session_id
+            or active.trigger is None or delivery.user_id != active.trigger.requester
+        ):
             return
-        turn = await self._chat_store.get_turn(root_turn_id)
-        if turn is None:
+        if root.is_admitted(delivery) and not await store.reconcile_user_turn_terminal_surface(
+            turn_id=root.turn_id, expected_attempt_no=root.delivery_attempt_no, updated_at_ms=now_wall_ms(),
+        ):
             return
-        status = str(turn.status or "").strip().lower()
-        terminal = status in PRE_SUCCESS_TERMINAL_CHAT_STATUSES
-        if status == "completed":
-            response_mode = str(turn.response_mode or "").strip().lower()
-            terminal = response_mode in {"none", "reaction_only"}
-            if not terminal:
-                messages = await self._chat_store.list_messages(
-                    session_id=turn.session_id,
-                )
-                terminal = any(
-                    message.turn_id == root_turn_id
-                    and message.role == "assistant"
-                    and message.message_kind == "assistant_final"
-                    and message.is_visible
-                    and message.is_final
-                    for message in messages
-                ) or (
-                    complete_visible_rhythm_segments(
-                        messages,
-                        turn_id=root_turn_id,
-                    )
-                    is not None
-                )
-        if not terminal:
-            return
-        completed = self._session_run_coordinator.complete_run(
-            session_id=session_id,
-            run_id=active_run.run_id,
-            revision=active_run.revision,
-        )
-        if not completed:
-            return
+        await self._postprocess_service.finish_session_run(active)
 
     async def _load_context_inputs(self, classified: Any, run_decision: Any) -> _ChatContextInputs:
         session_id = self._context_assembler.require_session_id(classified.user_id, classified.session_id)
@@ -869,19 +837,7 @@ class ChatTaskAgent(
         active_run = self._session_run_coordinator.get_active_run(session_id)
         if active_run is None or active_run.root_attempt != owner.attempt:
             return
-        completed, pending_inputs = self._session_run_coordinator.complete_run_with_pending_inputs(
-            session_id=session_id,
-            run_id=active_run.run_id,
-            revision=active_run.revision,
-        )
-        if not completed:
-            return
-        await self._postprocess_service.release_pending_inputs_after_run_completion(
-            session_id=session_id,
-            run_id=active_run.run_id,
-            revision=active_run.revision,
-            pending_inputs=pending_inputs,
-        )
+        await self._postprocess_service.finish_session_run(active_run)
 
     def get_conversation_history(self, user_id: str, session_id: str) -> list[dict]:
         return self._context_assembler.get_conversation_history(user_id, session_id)

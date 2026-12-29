@@ -160,7 +160,7 @@ async def test_delayed_cancel_ack_does_not_signal_a_new_session_run(running, cha
     coordinator = agent._session_run_coordinator
 
     async def rotate(**kwargs):
-        assert coordinator.complete_run(session_id="session-1", run_id=old.session_run_id, revision=0)
+        assert coordinator.complete_run_with_pending_inputs(old.active_run) == (True, [])
         coordinator.handle_user_turn(replace(old.latest_payload, turn_id="new", content="A new request"))
 
     agent._postprocess_service.emit_turn_trace.side_effect = rotate
@@ -295,3 +295,41 @@ async def test_replaced_session_owner_rejects_late_reply_before_delivery(
     assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == "admitted"
     assert sessions.get_active_run("session-1").root_attempt == ChatInputAttempt("turn-1", 1, 202)
     emitter.emit_chat_response_event.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status", ["redriven", "terminal", "partial", "active"])
+async def test_reconciliation_transfers_unconsumed_commands_only_when_the_root_has_ended(
+    running, chat_store, monkeypatch, status,
+):
+    agent, context = running
+    post = agent._postprocess_service
+    release = AsyncMock()
+    monkeypatch.setattr(post, "_release_pending_inputs", release)
+    assert await agent.add_fact(await _follow_up(chat_store, text="Please use English."))
+    if status == "redriven":
+        await _redrive(chat_store, "turn-1")
+    elif status == "terminal":
+        assert await chat_store.cancel_user_turn_delivery_if_active(
+            turn_id="turn-1", expected_attempt=context.active_run.root_attempt,
+            expected_session_id="session-1", expected_user_id="local_user",
+            run_id=context.session_run_id, run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
+        )
+    elif status == "partial":
+        turn = await chat_store.get_turn("turn-1")
+        await chat_store.upsert_turn(replace(turn, status="partial"))
+    for _ in range(2):
+        await agent._reconcile_finished_active_run("session-1")
+    run = agent._session_run_coordinator.get_active_run("session-1")
+    if status == "active":
+        release.assert_not_awaited()
+        assert run.run_id == context.session_run_id
+        assert [item.turn_id for item in run.pending_turns] == ["next"]
+    else:
+        assert run is None
+        release.assert_awaited_once()
+        session, released = release.await_args.args
+        assert session == "session-1"
+        assert [item.attempt for item in released] == [ChatInputAttempt("next", 0, 102)]
+        assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == (
+            "admitted" if status == "redriven" else "terminal"
+        )

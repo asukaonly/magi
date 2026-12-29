@@ -115,12 +115,16 @@ class SessionRunStore:
             return deepcopy(run), self._run_controls.get((session_id, run_id))
 
     def complete_active_run_with_pending_inputs(
-        self, session_id: str, *, run_id: str, revision: int,
+        self, expected: AgentRun,
     ) -> tuple[bool, list[PendingTurn]]:
-        """Transfer pending inputs to exactly one finisher for this run revision."""
+        """Transfer current inputs only to the finisher of this exact root."""
+        session_id, run_id = expected.session_id, expected.run_id
         with self._lock:
-            run = self._matched_run(session_id, run_id, revision)
-            if run is None or run.status == "cancelled":
+            run = self._matched_run(session_id, run_id, expected.revision)
+            if (
+                run is None or run.status == "cancelled"
+                or run.root_turn_id != expected.root_turn_id or run.root_attempt != expected.root_attempt
+            ):
                 return False, []
             self._run_controls.pop((session_id, run_id), None)
             pending, run.pending_turns = run.pending_turns, []

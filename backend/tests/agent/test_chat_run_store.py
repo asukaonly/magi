@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
@@ -51,7 +53,7 @@ def test_request_cancel_marks_active_run_cancelling() -> None:
     assert cancelling_run.cancel_anchor_turn_id == "turn-1"
     assert cancelling_run.cancel_requested_at is not None
 
-    assert store.complete_active_run_with_pending_inputs("session-1", run_id="run-1", revision=0) == (True, [])
+    assert store.complete_active_run_with_pending_inputs(cancelling_run) == (True, [])
     cancelled = store.get_active_run("session-1")
     assert cancelled.status == "cancelled"
     assert cancelled.cancel_requested_by == "local_user"
@@ -63,7 +65,7 @@ def test_request_cancel_marks_active_run_cancelling() -> None:
 
 def test_complete_active_run_clears_session_state() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
@@ -71,11 +73,7 @@ def test_complete_active_run_clears_session_state() -> None:
     )
     store.append_pending_turn("session-1", ChatInputAttempt("turn-2", 0, 302))
 
-    completed = store.complete_active_run_with_pending_inputs(
-        "session-1",
-        run_id="run-1",
-        revision=0,
-    )[0]
+    completed = store.complete_active_run_with_pending_inputs(expected)[0]
 
     assert completed is True
     assert store.get_active_run("session-1") is None
@@ -84,7 +82,7 @@ def test_complete_active_run_clears_session_state() -> None:
 
 def test_cancel_completion_unregisters_active_run_control() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
@@ -92,11 +90,7 @@ def test_cancel_completion_unregisters_active_run_control() -> None:
     )
     store.request_cancel("session-1", requested_by="local_user", run_id="run-1", revision=0, anchor_turn_id="turn-1")
 
-    completed = store.complete_active_run_with_pending_inputs(
-        "session-1",
-        run_id="run-1",
-        revision=0,
-    )[0]
+    completed = store.complete_active_run_with_pending_inputs(expected)[0]
 
     assert completed is True
     assert store.get_active_run_control("session-1", "run-1") is None
@@ -106,27 +100,20 @@ def test_replacing_session_root_discards_only_obsolete_controls() -> None:
     store = SessionRunStore()
     old_control = null_run_control()
     new_control = null_run_control()
-    store.create_active_run(session_id="session-1", run_id="run-old")
+    expected = store.create_active_run(session_id="session-1", run_id="run-old")
     store.register_active_run_control("session-1", "run-old", old_control)
 
     store.create_active_run(session_id="session-1", run_id="run-new")
     store.register_active_run_control("session-1", "run-new", new_control)
 
     assert store.get_active_run_control("session-1", "run-old") is None
-    assert (
-        store.complete_active_run_with_pending_inputs(
-            "session-1",
-            run_id="run-old",
-            revision=0,
-        )[0]
-        is False
-    )
+    assert store.complete_active_run_with_pending_inputs(expected) == (False, [])
     assert store.get_active_run_control("session-1", "run-new") is new_control
 
 
 def test_stale_revision_completion_does_not_clear_new_revision_control() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     store.register_active_run_control(
         "session-1",
         "run-1",
@@ -137,20 +124,13 @@ def test_stale_revision_completion_does_not_clear_new_revision_control() -> None
     new_control = null_run_control()
     store.register_active_run_control("session-1", "run-1", new_control)
 
-    assert (
-        store.complete_active_run_with_pending_inputs(
-            "session-1",
-            run_id="run-1",
-            revision=0,
-        )[0]
-        is False
-    )
+    assert store.complete_active_run_with_pending_inputs(expected) == (False, [])
     assert store.get_active_run_control("session-1", "run-1") is new_control
 
 
 def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
+    expected = store.create_active_run(session_id="session-1", run_id="run-1", root_turn_id="turn-1")
     pending = store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
 
     assert pending.turn_id == "turn-input"
@@ -158,11 +138,7 @@ def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> N
     assert pending.attempt == ChatInputAttempt("turn-input", 0, 302)
     assert store.get_active_run("session-1").pending_turns == [pending]
 
-    completed, pending_inputs = store.complete_active_run_with_pending_inputs(
-        "session-1",
-        run_id="run-1",
-        revision=0,
-    )
+    completed, pending_inputs = store.complete_active_run_with_pending_inputs(expected)
 
     assert completed is True
     assert pending_inputs == [pending]
@@ -171,14 +147,10 @@ def test_complete_active_run_atomically_returns_current_unconsumed_inputs() -> N
 
 def test_complete_active_run_mismatch_does_not_detach_pending_inputs() -> None:
     store = SessionRunStore()
-    store.create_active_run(session_id="session-1", run_id="run-current")
+    expected = store.create_active_run(session_id="session-1", run_id="run-current")
     store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
 
-    completed, pending_inputs = store.complete_active_run_with_pending_inputs(
-        "session-1",
-        run_id="run-stale",
-        revision=0,
-    )
+    completed, pending_inputs = store.complete_active_run_with_pending_inputs(replace(expected, run_id="run-stale"))
 
     active_run = store.get_active_run("session-1")
     assert completed is False
@@ -215,7 +187,7 @@ async def test_run_lifecycle_preserves_existing_attention_at_each_transition(tmp
     assert current.root_user_message == "Switch to the checkout issue instead"
     assert current.revision == 1
     assert (await workbench_store.get_workbench("session-1"))["attention_items"] == attention_before
-    assert store.complete_active_run_with_pending_inputs("session-1", run_id="run-1", revision=1)[0] is True
+    assert store.complete_active_run_with_pending_inputs(current)[0] is True
     assert store.get_active_run("session-1") is None
     assert (await workbench_store.get_workbench("session-1"))["attention_items"] == attention_before
 
@@ -252,8 +224,8 @@ def test_live_run_stores_own_independent_state_and_controls():
     first.append_pending_turn("session-1", ChatInputAttempt("first-input", 0, 302))
     assert second.get_active_run("session-1") is None
     assert second.get_active_run_control("session-1", "run-1") is None
-    second.create_active_run(session_id="session-1", run_id="run-2")
-    assert second.complete_active_run_with_pending_inputs("session-1", run_id="run-2", revision=0)[0] is True
+    other = second.create_active_run(session_id="session-1", run_id="run-2")
+    assert second.complete_active_run_with_pending_inputs(other)[0] is True
     active = first.get_active_run("session-1")
     assert active.run_id == "run-1"
     assert [turn.turn_id for turn in active.pending_turns] == ["first-input"]
@@ -279,3 +251,16 @@ def test_running_revision_clears_previous_cancel_metadata() -> None:
     assert active_run.cancel_requested_by is None
     assert active_run.cancel_reason is None
     assert active_run.cancel_anchor_turn_id is None
+
+
+def test_same_run_id_and_revision_do_not_authorize_a_redriven_command() -> None:
+    store = SessionRunStore()
+    old = store.create_active_run(
+        "session-1", run_id="run-1", root_turn_id="turn-1", root_attempt=ChatInputAttempt("turn-1", 0, 301),
+    )
+    new = store.create_active_run(
+        "session-1", run_id="run-1", root_turn_id="turn-1", root_attempt=ChatInputAttempt("turn-1", 1, 303),
+    )
+    pending = store.append_pending_turn("session-1", ChatInputAttempt("turn-input", 0, 302))
+    assert store.complete_active_run_with_pending_inputs(old) == (False, [])
+    assert store.complete_active_run_with_pending_inputs(new) == (True, [pending])

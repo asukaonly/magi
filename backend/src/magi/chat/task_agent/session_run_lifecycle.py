@@ -71,35 +71,9 @@ class SessionRunLifecycleMixin:
             control.cancel_token.cancel(reason)
         return cancelling_run
 
-    def complete_run(
-        self,
-        *,
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ) -> bool:
-        """Complete the active run if it still matches the expected identity."""
-        completed, _ = self.complete_run_with_pending_inputs(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        )
-        return completed
-
-    def complete_run_with_pending_inputs(
-        self,
-        *,
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ) -> tuple[bool, list[PendingTurn]]:
+    def complete_run_with_pending_inputs(self, run: AgentRun) -> tuple[bool, list[PendingTurn]]:
         """Complete one exact run and atomically detach unconsumed inputs."""
-
-        return self._run_store.complete_active_run_with_pending_inputs(
-            session_id,
-            run_id=run_id,
-            revision=revision,
-        )
+        return self._run_store.complete_active_run_with_pending_inputs(run)
 
     def register_active_run_control(
         self,

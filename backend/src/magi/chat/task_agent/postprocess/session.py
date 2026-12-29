@@ -23,9 +23,7 @@ _PENDING_INPUT_RELEASE_RETRY_MAX_SECONDS = 5.0
 class SessionFinalization(Protocol):
     def get_active_run(self, session_id: str) -> AgentRun | None: ...
 
-    def complete_run_with_pending_inputs(
-        self, *, session_id: str, run_id: str, revision: int,
-    ) -> tuple[bool, list[PendingTurn]]: ...
+    def complete_run_with_pending_inputs(self, run: AgentRun) -> tuple[bool, list[PendingTurn]]: ...
 
 
 ReleaseInputs = Callable[[str, Sequence[PendingTurn]], Awaitable[None]]
@@ -81,11 +79,22 @@ class ChatPostprocessSessionMixin:
             return None
         return run if owner.attempt == run.root_attempt else None
 
+    async def finish_session_run(self, run: AgentRun) -> bool:
+        """Return unconsumed commands to delivery exactly once for this root."""
+        host = cast(_SessionPostprocessHostProtocol, self)
+        if host._session_runs is None:
+            return False
+        completed, pending = host._session_runs.complete_run_with_pending_inputs(run)
+        if completed and pending:
+            await self.release_pending_inputs_after_run_completion(
+                session_id=run.session_id, run_id=run.run_id, revision=run.revision, pending_inputs=pending,
+            )
+        return completed
+
     async def _finalize_session_run(self, context: ChatRuntimeContext, *, stopped: bool = False) -> None:
         host = cast(_SessionPostprocessHostProtocol, self)
-        sessions = host._session_runs
         run = self._current_owner(context)
-        if sessions is None or run is None or run.root_attempt is None:
+        if run is None or run.root_attempt is None:
             return
         cancelled = stopped or run.status == "cancelling"
         cancellation = None
@@ -95,14 +104,8 @@ class ChatPostprocessSessionMixin:
                 run_id=run.run_id, run_revision=run.revision, expected_attempt=run.root_attempt,
                 reason=run.cancel_reason or "user_cancel",
             )
-        completed, pending_inputs = sessions.complete_run_with_pending_inputs(
-            session_id=context.session_id, run_id=run.run_id, revision=run.revision,
-        )
-        if not completed:
+        if not await self.finish_session_run(run):
             return
-        await self.release_pending_inputs_after_run_completion(
-            session_id=context.session_id, run_id=run.run_id, revision=run.revision, pending_inputs=pending_inputs,
-        )
         if cancellation is not None:
             await host.emit_execution_control_notification(
                 user_id=context.user_id, session_id=context.session_id, turn_id=cancellation.turn_id,

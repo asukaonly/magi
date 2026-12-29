@@ -2053,8 +2053,12 @@ their reasoning ceiling cannot exceed the parent's policy or remaining budget.
 `SessionRunCoordinator` owns one active foreground run per chat session.
 The process-local `SessionRunStore` pairs typed run state with live controls.
 It gives each caller a snapshot, latches a replacement and cancellation together,
-and transfers pending inputs to exactly one finisher. The delivery ledger owns
-restart recovery. Tool loop events are observations, never input to a second
+and transfers pending inputs to exactly one finisher. Completion matches the
+session, run, revision, root turn and admitted command under the same lock.
+Reply, failure, cancellation and reconciliation all release the remaining
+commands through the same handoff. The delivery ledger owns restart recovery,
+redelivery identity and reconciliation of terminal surfaces. Context replay
+takes ownership of its affected inputs before the live run is discarded. Tool loop events are observations, never input to a second
 execution queue or a session result history.
 
 Ordinary text received while that run is active is persisted as another user

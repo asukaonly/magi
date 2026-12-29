@@ -6,6 +6,8 @@ import json
 import time
 import pytest
 
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
+
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -3085,12 +3087,8 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
-    def _fail_completion(
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ) -> tuple[bool, list[Any]]:
-        assert (session_id, run_id, revision) == ("session-1", "run-1", 0)
+    def _fail_completion(run: AgentRun) -> tuple[bool, list[Any]]:
+        assert (run.session_id, run.run_id, run.revision) == ("session-1", "run-1", 0)
         raise OSError("session completion unavailable")
 
     sessions = _admitted_sessions("turn-completion-failure")
@@ -3534,17 +3532,9 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
     assert active_run is not None
     order: list[str] = []
 
-    def _complete(
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ):
+    def _complete(run: AgentRun):
         order.append("complete")
-        return coordinator.complete_run_with_pending_inputs(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        )
+        return coordinator.complete_run_with_pending_inputs(run)
 
     async def _release(session_id: str, pending_inputs: list[Any]) -> None:
         order.append("release")

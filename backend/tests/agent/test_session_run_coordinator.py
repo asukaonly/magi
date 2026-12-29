@@ -90,11 +90,7 @@ def test_second_turn_starts_new_root_after_completion() -> None:
     coordinator = SessionRunCoordinator()
     first = _route_user(coordinator, "Inspect login.", turn_id="turn-1")
     assert first.active_run is not None
-    assert coordinator.complete_run(
-        session_id="s-chat",
-        run_id=first.active_run.run_id,
-        revision=first.active_run.revision,
-    )
+    assert coordinator.complete_run_with_pending_inputs(first.active_run) == (True, [])
 
     second = _route_user(coordinator, "Inspect checkout.", turn_id="turn-2")
 
@@ -143,16 +139,8 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
     )
     assert cancelling is not None
 
-    first_completed, first_inputs = coordinator.complete_run_with_pending_inputs(
-        session_id="s-chat",
-        run_id=cancelling.run_id,
-        revision=cancelling.revision,
-    )
-    second_completed, second_inputs = coordinator.complete_run_with_pending_inputs(
-        session_id="s-chat",
-        run_id=cancelling.run_id,
-        revision=cancelling.revision,
-    )
+    first_completed, first_inputs = coordinator.complete_run_with_pending_inputs(cancelling)
+    second_completed, second_inputs = coordinator.complete_run_with_pending_inputs(cancelling)
 
     assert first_completed is True
     assert [item.turn_id for item in first_inputs] == ["turn-2"]

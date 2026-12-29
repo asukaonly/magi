@@ -356,9 +356,7 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
             active = context.decision.active_run
             assert context.decision.run_disposition == "root"
             assert active.root_turn_id == context.turn_id
-            completed, pending = self._session_run_coordinator.complete_run_with_pending_inputs(
-                session_id=active.session_id, run_id=active.run_id, revision=active.revision,
-            )
+            completed, pending = self._session_run_coordinator.complete_run_with_pending_inputs(active)
             assert completed and not pending
             response_turns.append(context.turn_id)
 
@@ -797,7 +795,7 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
         )
         with pytest.raises(CancellationRaised):
             await queue.drain()
-        completed, pending = agent._session_run_coordinator.complete_run_with_pending_inputs(**ids)
+        completed, pending = agent._session_run_coordinator.complete_run_with_pending_inputs(active)
         assert completed and [item.attempt for item in pending] == [ChatInputAttempt("next", 0, 302)]
     else:
         assert active.status == "running"
@@ -2137,16 +2135,14 @@ async def test_release_pending_inputs_requeues_original_durable_turn(
             ingress=None,
         )
     )
-    agent._session_run_coordinator._run_store.append_pending_turn("s-chat", ChatInputAttempt(pending_turn_id, 0, 10))
+    run_store = agent._session_run_coordinator._run_store
+    run_store.append_pending_turn("s-chat", ChatInputAttempt("deleted-turn", 0, 9))
+    run_store.append_pending_turn("s-chat", ChatInputAttempt(pending_turn_id, 0, 10))
 
     try:
         active_run = agent._session_run_coordinator.get_active_run("s-chat")
         assert active_run is not None
-        completed, pending_inputs = agent._session_run_coordinator.complete_run_with_pending_inputs(
-            session_id="s-chat",
-            run_id=active_run.run_id,
-            revision=active_run.revision,
-        )
+        completed, pending_inputs = agent._session_run_coordinator.complete_run_with_pending_inputs(active_run)
         assert completed
         await agent._release_pending_inputs("s-chat", pending_inputs)
 

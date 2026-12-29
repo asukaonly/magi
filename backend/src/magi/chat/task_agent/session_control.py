@@ -312,49 +312,6 @@ class ChatSessionControlMixin:
             for fact in self.snapshot_inflight_facts()
         )
 
-    def snapshot_pending_session_user_facts(
-        self,
-        *,
-        session_id: str,
-        excluded_turn_id: str | None,
-    ) -> tuple[FactRecord, ...]:
-        """Return full facts for pending turns that leave the run during deletion."""
-
-        active_run = self._session_run_coordinator.get_active_run(session_id)
-        if active_run is None:
-            return ()
-        excluded = str(excluded_turn_id or "").strip()
-        pending_turn_ids = [
-            str(pending_turn.turn_id or "").strip()
-            for pending_turn in active_run.pending_turns
-            if str(pending_turn.turn_id or "").strip()
-            and str(pending_turn.turn_id or "").strip() != excluded
-        ]
-        if not pending_turn_ids:
-            return ()
-        fact_candidates = [
-            *self._fact_memory,
-            *list(self.snapshot_inflight_facts()),
-        ]
-        fact_by_turn: dict[str, FactRecord] = {}
-        for fact in fact_candidates:
-            if fact.event_type != EventTypes.USER_MESSAGE:
-                continue
-            payload = fact.payload if isinstance(fact.payload, dict) else {}
-            if str(payload.get("session_id") or "").strip() != session_id:
-                continue
-            turn_id = str(payload.get("turn_id") or "").strip()
-            if turn_id in pending_turn_ids:
-                fact_by_turn[turn_id] = fact
-        missing_turn_ids = [
-            turn_id for turn_id in pending_turn_ids if turn_id not in fact_by_turn
-        ]
-        if missing_turn_ids:
-            raise RuntimeError(
-                "Pending user turns cannot be durably replayed after message deletion"
-            )
-        return tuple(fact_by_turn[turn_id] for turn_id in pending_turn_ids)
-
     async def abandon_session_run_for_context_replay(
         self,
         *,
@@ -391,11 +348,8 @@ class ChatSessionControlMixin:
             session_id=normalized_session_id,
             run_id=active_run.run_id,
         )
-        completed = self._session_run_coordinator.complete_run(
-            session_id=normalized_session_id,
-            run_id=active_run.run_id,
-            revision=active_run.revision,
-        )
+        # The durable replay already owns the affected inputs.
+        completed, _ = self._session_run_coordinator.complete_run_with_pending_inputs(active_run)
         if not completed:
             raise RuntimeError("Unsafe chat run could not be cleared for replay")
         return True
@@ -443,13 +397,7 @@ class ChatSessionControlMixin:
         session_id: str,
         pending_inputs: Sequence[PendingTurn],
     ) -> None:
-        """Move unconsumed run inputs back to the durable runtime queue.
-
-        The chat delivery row, not an in-memory ``FactRecord``, owns retry
-        identity and the complete original envelope.  The caller atomically
-        captures these entries while completing the old run, then checkpoints
-        that completion before invoking this method.
-        """
+        """Requeue only live, admitted commands using their durable envelopes."""
         normalized_session_id = str(session_id or "").strip()
         if not normalized_session_id:
             return
@@ -470,9 +418,8 @@ class ChatSessionControlMixin:
                 turn_id=pending_turn.turn_id,
             )
             if record is None:
-                raise RuntimeError(
-                    f"Pending input '{pending_turn.turn_id}' has no delivery record"
-                )
+                # Deletion retires the input and must not strand later commands.
+                continue
             if record.session_id != normalized_session_id:
                 raise ValueError("Pending turn belongs to another session")
             if not pending_turn.attempt.is_admitted(record):
@@ -590,20 +537,7 @@ class ChatSessionControlMixin:
             session_id=normalized_session_id,
             run_id=active_run.run_id,
         )
-        completed, pending_inputs = (
-            self._session_run_coordinator.complete_run_with_pending_inputs(
-                session_id=normalized_session_id,
-                run_id=active_run.run_id,
-                revision=active_run.revision,
-            )
-        )
-        if completed:
-            await self._postprocess_service.release_pending_inputs_after_run_completion(
-                session_id=session_id,
-                run_id=active_run.run_id,
-                revision=active_run.revision,
-                pending_inputs=pending_inputs,
-            )
+        await self._postprocess_service.finish_session_run(active_run)
         await self._postprocess_service.emit_execution_control_notification(
             user_id=closed.user_id,
             session_id=normalized_session_id,
