@@ -13,7 +13,7 @@ from html import unescape
 from typing import Any, Dict, List
 from urllib.parse import urlparse
 
-from ...core.deadline import Deadline, remaining_seconds
+from magi_plugin_sdk.deadline import Deadline, remaining_seconds
 from ..providers.base import ProviderConfig
 from ..providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
 from ..schema import (

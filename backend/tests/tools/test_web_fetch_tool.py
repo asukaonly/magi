@@ -498,7 +498,7 @@ async def test_unattended_fetch_does_not_inherit_private_network_or_browser(monk
 
 @pytest.mark.asyncio
 async def test_fetch_shares_one_declared_timeout_between_all_providers(monkeypatch):
-    from magi.core.deadline import Deadline
+    from magi_plugin_sdk.deadline import Deadline
 
     _allow_tool_network_safety(monkeypatch)
     tool = WebFetchTool()

@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, Callable
 
-from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 from .protocol import PROTOCOL_VERSION
 from .config import HttpTransport, MCPServerConfig, StdioTransport
 from .connection import HttpConnection, MCPConnection, StdioConnection

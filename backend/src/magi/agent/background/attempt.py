@@ -8,7 +8,7 @@ from typing import Callable
 
 from magi.control.cancel import EventCancelToken
 from magi.core.async_cleanup import finish_cleanup
-from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus
 from .store import BackgroundTaskStore

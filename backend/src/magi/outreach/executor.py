@@ -9,7 +9,7 @@ from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 
 from ..chat.errors import ChatMessageConflictError
 from ..chat.task_agent.postprocess.background import persist_completion_message
-from ..core.deadline import Deadline
+from magi_plugin_sdk.deadline import Deadline
 from ..core.delivery_policy import SEND_TIMEOUT_SECONDS
 from ..core.logger import get_logger
 from ..delivery.contracts import DeliveryFanoutResult

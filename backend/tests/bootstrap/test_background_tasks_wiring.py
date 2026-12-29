@@ -130,7 +130,7 @@ async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_p
     from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
     from magi.agent.background.executor import BackgroundTaskRunResult
     from magi.agent.scheduled_agent_task import build_background_spec_from_schedule
-    from magi.core.deadline import remaining_seconds
+    from magi_plugin_sdk.deadline import remaining_seconds
 
     observed = {}
     cleaned = []

@@ -108,7 +108,7 @@ async def test_background_without_optin_refused_before_port() -> None:
 
 @pytest.mark.asyncio
 async def test_question_advertises_its_real_limit_and_clips_wait_to_the_parent():
-    from magi.core.deadline import Deadline
+    from magi_plugin_sdk.deadline import Deadline
 
     tool = AskUserQuestionTool()
     assert tool.get_schema().timeout == 3600

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
-from magi.core.deadline import current_deadline
+from magi_plugin_sdk.deadline import current_deadline
 from magi.core.model_priority import effective_model_priority
 
 from magi.llm.work_attribution import ModelWork, model_work_scope

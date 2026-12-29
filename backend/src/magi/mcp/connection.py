@@ -13,7 +13,7 @@ import httpx
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import ManagedSubprocess
 
-from magi.core.deadline import Deadline
+from magi_plugin_sdk.deadline import Deadline
 from .config import HttpTransport, RuntimeSection, StdioTransport
 from .log_security import (
     redact_mcp_log_text,

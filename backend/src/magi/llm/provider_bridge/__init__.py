@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from magi.runtime_trace import enrich_event_context_with_turn_trace
-from magi.core.deadline import current_deadline
+from magi_plugin_sdk.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
 from ..background_budget import attribute_model_work
 from ..base import LLMAdapter

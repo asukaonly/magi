@@ -232,7 +232,7 @@ async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_sch
     from dataclasses import replace
 
     from magi.agent.execution.task_budget import task_budget_snapshot, task_execution_budget_scope
-    from magi.core.deadline import current_deadline
+    from magi_plugin_sdk.deadline import current_deadline
     from magi.core.model_priority import effective_model_priority
     from magi.llm.background_budget import attribute_model_work
 

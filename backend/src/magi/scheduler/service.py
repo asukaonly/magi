@@ -20,7 +20,7 @@ from sqlalchemy import create_engine, event
 
 from ..core.async_cleanup import finish_cleanup
 from ..core.container import get_container
-from ..core.deadline import DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS
+from ..core.task_limits import DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS
 from ..core.logger import get_logger
 from ..core.model_priority import LLMRequestPriority, model_priority_scope
 from .contracts import (

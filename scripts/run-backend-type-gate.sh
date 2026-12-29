@@ -94,7 +94,8 @@ TYPE_GATE_FILES=(
   magi/agent/execution/failures.py
   magi/i18n/__init__.py
   magi/context/summary_generation.py
-  magi/core/deadline.py
+  magi/core/task_limits.py
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/deadline.py"
   magi/core/model_priority.py
   magi/llm/window_budget.py
   magi/chat/cleanup_plan.py

@@ -18,8 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict
 
-from ...core.deadline import remaining_seconds
-from ...core.logger import get_logger
+from magi_plugin_sdk.deadline import remaining_seconds
 
 from ..schema import (
     ParameterType,
@@ -33,7 +32,6 @@ from ..schema import (
 
 _BACKGROUND_AGENT_PREFIX = "background:"
 
-logger = get_logger(__name__)
 
 
 _DEFAULT_TIMEOUT_SECONDS: float = 300.0

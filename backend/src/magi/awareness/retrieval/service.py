@@ -13,7 +13,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
-from ...core.deadline import Deadline
+from magi_plugin_sdk.deadline import Deadline
 from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
 from ...memory.fact_guidance import assess_fact_page, review_question
 from ...memory.answer_support import FactLimit, fact_limit

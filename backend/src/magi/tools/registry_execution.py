@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from magi.core.deadline import Deadline
+from magi_plugin_sdk.deadline import Deadline
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from .registry_stats import ToolExecutionStats

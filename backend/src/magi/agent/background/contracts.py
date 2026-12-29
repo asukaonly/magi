@@ -6,7 +6,7 @@ owns I/O and the manager owns lifecycle transitions.
 
 from __future__ import annotations
 
-from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.evidence import EffectCounts

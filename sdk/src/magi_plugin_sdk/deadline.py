@@ -12,8 +12,6 @@ from typing import TypeVar
 
 _T = TypeVar("_T")
 
-DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS = 1800
-
 
 @dataclass(frozen=True, slots=True)
 class Deadline:
@@ -44,11 +42,13 @@ class Deadline:
 
     async def run(self, operation: Callable[[], Awaitable[_T]]) -> _T:
         """Prevent late work, including a nominal success after cancellation was suppressed."""
-        duration = self.remaining()
-        token = _deadline.set(self)
+        parent = _deadline.get()
+        bound = parent if parent is not None and parent.expires_at <= self.expires_at else self
+        duration = bound.remaining()
+        token = _deadline.set(bound)
         try:
             result = await asyncio.wait_for(operation(), timeout=duration)
-            self.remaining()
+            bound.remaining()
             return result
         finally:
             _deadline.reset(token)

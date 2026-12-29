@@ -336,7 +336,7 @@ async def test_prompt_get_routes_to_running_server():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("timeout_ms", [25, 10000, 60000, 120000])
 async def test_server_call_ceiling_survives_registration_and_respects_parent(timeout_ms):
-    from magi.core.deadline import Deadline
+    from magi_plugin_sdk.deadline import Deadline
 
     cfg = CFG.model_copy(deep=True)
     cfg.runtime.call_timeout_ms = timeout_ms

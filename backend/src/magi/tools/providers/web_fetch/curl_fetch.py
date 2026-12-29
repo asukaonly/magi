@@ -5,7 +5,7 @@ Fallback fetch provider using curl command.
 """
 from typing import Any, Dict
 
-from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import run_bounded_subprocess
 

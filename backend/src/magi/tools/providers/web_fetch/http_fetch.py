@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 
 import aiohttp
 
-from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 
 from ..base import Provider, ProviderConfig
 from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target

@@ -191,7 +191,7 @@ async def test_caller_cancellation_and_context_isolation() -> None:
 async def test_active_deadline_bounds_transport_after_admission_without_extending_defaults(
     monkeypatch, factory, kind,
 ):
-    from magi.core.deadline import Deadline
+    from magi_plugin_sdk.deadline import Deadline
 
     timeouts = []
 

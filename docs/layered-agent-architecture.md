@@ -66,6 +66,11 @@ and conflicts shared by these layers. `commands` owns invocation and approval,
 `chat/command_transcript.py` owns durable input and outcome rows, and
 `chat/surface_writes.py` owns background placeholders and opening messages.
 
+The host selects the task limit. In-process tools and adapters use the
+same monotonic deadline from `magi_plugin_sdk.deadline`. Nested operations may
+shorten this limit. A new operation cannot extend an inherited deadline,
+including when the operation was prepared before its caller started.
+
 The runtime tool registrar owns plan mode, todo, reasoning depth, agent,
 batch, personal tasks and watches. Unloading a capability plugin leaves these
 tools in place. Startup rollback and shutdown use per-registration identities

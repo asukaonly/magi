@@ -15,7 +15,7 @@ from .common import events as control_events
 from . import provider as control_provider
 from .session_store import ControlSessionClearedError
 from ..core.async_cleanup import finish_cleanup
-from ..core.deadline import remaining_seconds
+from magi_plugin_sdk.deadline import remaining_seconds
 from ..core.logger import get_logger
 
 logger = get_logger(__name__)
