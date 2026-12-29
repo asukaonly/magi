@@ -44,7 +44,6 @@ class _AgentRuntimeDependencies:
     memory: Any
     unified_memory: Any
     hybrid_retrieval_service: Any
-    memory_integration: Any
     runtime_trace_store: Any
     chat_store: Any
     message_bus: Any
@@ -259,7 +258,6 @@ class AgentRuntimeModule(LifecycleModule):
             user_projection_repositories=self._context.memory.user_projection_repositories,
             post_turn_understanding_service=post_turn_understanding_service,
             hybrid_retrieval_service=deps.hybrid_retrieval_service,
-            memory_integration=deps.memory_integration,
             skill_runner=deps.skill_runner,
             runtime_trace_store=deps.runtime_trace_store,
             chat_store=deps.chat_store,
@@ -432,10 +430,6 @@ def _load_agent_runtime_dependencies(
         hybrid_retrieval_service=require_initialized(
             context.memory.hybrid_retrieval_service,
             "hybrid retrieval service",
-        ),
-        memory_integration=require_initialized(
-            context.memory.memory_integration,
-            "memory integration",
         ),
         runtime_trace_store=require_initialized(
             context.runtime_trace.store,

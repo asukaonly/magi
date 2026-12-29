@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, cast
+from typing import Any, Callable, TYPE_CHECKING, cast
 
 from magi.control.cancel import SessionRunCancelToken
 from magi.agent.trace import now_wall_ms
@@ -52,41 +52,29 @@ from magi.i18n import language_context
 from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
+from .delivery_dispatch import ChatDeliveryDispatchPort
+from .fact_classifier import ClassifiedFact
+from .session_run_decisions import SessionFactDecision
 from magi.agent.execution.failures import execution_failure_code
-from magi.control.run_control import CancellationRaised, RetractRaised, null_run_control
+from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, null_run_control
 from .postprocess.terminal import failure_notice
 from .streaming import ChatPreviewStream
 from .runtime_dependencies import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
+    ChatTaskAgentRuntimeParts,
     build_chat_task_agent_runtime_parts,
 )
+
+if TYPE_CHECKING:
+    from magi.llm.base import LLMAdapter
+    from magi.llm.scenario_pool import ScenarioLLMPool
+    from magi.memory import UnifiedMemoryStore
 
 logger = get_logger(__name__)
 
 _PIPELINE_FAILURE_RETRY_INITIAL_SECONDS = 0.25
 _PIPELINE_FAILURE_RETRY_MAX_SECONDS = 30.0
-
-_RUNTIME_CONFIG_INIT_FIELDS = (
-    "llm_adapter",
-    "llm_pool",
-    "memory",
-    "unified_memory",
-    "user_projection_repositories",
-    "post_turn_understanding_service",
-    "hybrid_retrieval_service",
-    "history_cache_max_sessions",
-    "skill_runner",
-    "runtime_trace_store",
-    "chat_store",
-    "chat_read_service_factory",
-    "background_launch_service",
-    "permission_gateway_provider",
-    "delivery_dispatcher_resolver",
-    "conversation_log_resolver",
-    "message_bus",
-    "run_plan_store",
-)
 
 
 @dataclass(slots=True)
@@ -129,22 +117,21 @@ class ChatTaskAgent(
     def __init__(
         self,
         agent_id: str,
-        llm_adapter=None,
-        llm_pool=None,
-        memory=None,
-        unified_memory=None,
+        llm_adapter: LLMAdapter | None = None,
+        llm_pool: ScenarioLLMPool | None = None,
+        memory: Any | None = None,
+        unified_memory: UnifiedMemoryStore | None = None,
         user_projection_repositories: UserProjectionRepositories | None = None,
-        post_turn_understanding_service=None,
-        hybrid_retrieval_service=None,
-        memory_integration=None,
+        post_turn_understanding_service: Any | None = None,
+        hybrid_retrieval_service: Any | None = None,
         runtime_settings: RuntimeSettings | None = None,
-        skill_runner=None,
+        skill_runner: Any | None = None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
         chat_read_service_factory: Callable[[], ChatReadRepository] | None = None,
         background_launch_service: Any | None = None,
         permission_gateway_provider: Callable[[], Any] | None = None,
-        delivery_dispatcher_resolver: Callable[[], Any] | None = None,
+        delivery_dispatcher_resolver: Callable[[], ChatDeliveryDispatchPort | None] | None = None,
         conversation_log_resolver: Callable[[], Any] | None = None,
         message_bus: Any | None = None,
         run_plan_store: Any | None = None,
@@ -155,30 +142,24 @@ class ChatTaskAgent(
             run_plan_store = ControlSessionStore()
         settings = runtime_settings or RuntimeSettings()
         super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id, runtime_settings=settings)
-        init_values = {**locals(), "history_cache_max_sessions": settings.chat_history_cache_max_sessions}
-        self._store_runtime_roots(init_values)
-        runtime_parts = build_chat_task_agent_runtime_parts(
-            self._build_runtime_config(init_values),
-            self._build_runtime_callbacks(),
+        self._chat_store = chat_store
+        self._llm_pool = llm_pool
+        self.llm = llm_adapter
+        self.unified_memory = unified_memory
+        config = ChatTaskAgentRuntimeConfig(
+            agent_id=agent_id, llm_adapter=llm_adapter, llm_pool=llm_pool, memory=memory,
+            unified_memory=unified_memory, user_projection_repositories=user_projection_repositories,
+            post_turn_understanding_service=post_turn_understanding_service,
+            hybrid_retrieval_service=hybrid_retrieval_service,
+            history_cache_max_sessions=settings.chat_history_cache_max_sessions,
+            skill_runner=skill_runner, runtime_trace_store=runtime_trace_store, chat_store=chat_store,
+            chat_read_service_factory=chat_read_service_factory, background_launch_service=background_launch_service,
+            permission_gateway_provider=permission_gateway_provider,
+            delivery_dispatcher_resolver=delivery_dispatcher_resolver, conversation_log_resolver=conversation_log_resolver,
+            message_bus=message_bus, run_plan_store=run_plan_store,
         )
-        self._install_runtime_parts(runtime_parts)
+        self._install_runtime_parts(build_chat_task_agent_runtime_parts(config, self._build_runtime_callbacks()))
         self._bind_runtime_views()
-
-    def _store_runtime_roots(self, init_values: dict[str, Any]) -> None:
-        self.llm = init_values["llm_adapter"]
-        self._llm_pool = init_values["llm_pool"]
-        self.memory = init_values["memory"]
-        self.unified_memory = init_values["unified_memory"]
-        self.memory_integration = init_values["memory_integration"]
-        self._chat_store = init_values["chat_store"]
-        self._runtime_trace_store = init_values["runtime_trace_store"]
-
-    def _build_runtime_config(self, init_values: dict[str, Any]) -> ChatTaskAgentRuntimeConfig:
-        return ChatTaskAgentRuntimeConfig(
-            agent_id=self.agent_id,
-            runtime_key=self.runtime_key,
-            **{field: init_values[field] for field in _RUNTIME_CONFIG_INIT_FIELDS},
-        )
 
     def _build_runtime_callbacks(self) -> ChatTaskAgentRuntimeCallbacks:
         return ChatTaskAgentRuntimeCallbacks(
@@ -196,20 +177,15 @@ class ChatTaskAgent(
         # directly rather than going through ChatContextAssembler.
         self._tool_state_view = self._context_assembler.tool_state_view
 
-    def _install_runtime_parts(self, runtime_parts: Any) -> None:
-        self._chat_read_service_factory = runtime_parts.chat_read_service_factory
+    def _install_runtime_parts(self, runtime_parts: ChatTaskAgentRuntimeParts) -> None:
         self.prompt_context_assembler = runtime_parts.prompt_context_assembler
-        self.prompt_context_renderer = runtime_parts.prompt_context_renderer
         self._chat_read_service = runtime_parts.chat_read_service
-        self._attachment_resolver = runtime_parts.attachment_resolver
-        self._context_retrieval_service = runtime_parts.context_retrieval_service
         self._context_service = runtime_parts.context_service
         self._context_assembler = runtime_parts.context_assembler
         self._fact_classifier = runtime_parts.fact_classifier
         self._session_run_coordinator = runtime_parts.session_run_coordinator
         self._postprocess_service = runtime_parts.postprocess_service
         self.function_calling_orchestrator = runtime_parts.function_calling_orchestrator
-        self._handler_registry = runtime_parts.handler_registry
         self._coordinator = runtime_parts.coordinator
         self._preview_publisher = runtime_parts.preview_publisher
 
@@ -323,8 +299,8 @@ class ChatTaskAgent(
             ) = await self._revalidate_execution_batch(merged_facts)
             if not batch_facts:
                 raise TaskAgentBatchDiscarded
-            base_context = await super().build_context(merged_facts)
-            latest_fact = _latest_runtime_fact(base_context)
+            base_context = self._runtime_context(merged_facts)
+            latest_fact = base_context.latest_fact
             classified = self._fact_classifier.classify(
                 agent_id=self.agent_id,
                 latest_fact=latest_fact,
@@ -374,7 +350,7 @@ class ChatTaskAgent(
     async def _before_execution_run_admission(
         self,
         *,
-        classified: Any,
+        classified: ClassifiedFact,
     ) -> None:
         """Test seam after final delivery validation and before run creation."""
 
@@ -404,8 +380,8 @@ class ChatTaskAgent(
     async def _after_execution_run_admitted(
         self,
         *,
-        classified: Any,
-        run_decision: Any,
+        classified: ClassifiedFact,
+        run_decision: SessionFactDecision,
     ) -> None:
         """Test seam after an active run wins the execution boundary."""
 
@@ -443,7 +419,7 @@ class ChatTaskAgent(
             return
         await self._postprocess_service.finish_session_run(active)
 
-    async def _load_context_inputs(self, classified: Any, run_decision: Any) -> _ChatContextInputs:
+    async def _load_context_inputs(self, classified: ClassifiedFact, run_decision: SessionFactDecision) -> _ChatContextInputs:
         session_id = self._context_assembler.require_session_id(classified.user_id, classified.session_id)
         active_persona_id = await self._resolve_context_persona_id(run_decision.latest_payload)
         active_run = run_decision.active_run
@@ -487,18 +463,18 @@ class ChatTaskAgent(
         base_context: TaskAgentRuntimeContext,
         latest_fact: FactRecord | None,
         batch_facts: list[FactRecord],
-        classified: Any,
-        run_decision: Any,
+        classified: ClassifiedFact,
+        run_decision: SessionFactDecision,
         context_inputs: _ChatContextInputs,
-        turn_control: Any,
+        turn_control: RunControl,
     ) -> ChatRuntimeContext:
         return ChatRuntimeContext(
-            latest_fact=latest_fact if isinstance(latest_fact, FactRecord) else None,
-            recent_facts=_recent_runtime_facts(base_context),
+            latest_fact=latest_fact,
+            recent_facts=base_context.recent_facts,
             batch_facts=batch_facts,
             agent_id=self.agent_id,
-            agent_type=_runtime_agent_type(base_context),
-            runtime_key=_runtime_key(base_context, self.runtime_key),
+            agent_type=base_context.agent_type,
+            runtime_key=base_context.runtime_key,
             user_id=classified.user_id,
             session_id=context_inputs.session_id,
             history_key=context_inputs.history_key,
@@ -636,7 +612,9 @@ class ChatTaskAgent(
             return None
         return cast(TaskExecutionBudgetStore, store)
 
-    async def resolve_capabilities(self, context: ChatRuntimeContext, admission):
+    async def resolve_capabilities(
+        self, context: ChatRuntimeContext, admission: TurnAdmissionDecision,
+    ) -> CapabilitySelection:
         await self._raise_if_execution_cancelled(context)
         result = await self._coordinator.resolve_capabilities(context, admission)
         await self._raise_if_execution_cancelled(context)
@@ -645,8 +623,8 @@ class ChatTaskAgent(
     async def build_execution_request(
         self,
         context: ChatRuntimeContext,
-        admission,
-        capabilities,
+        admission: TurnAdmissionDecision,
+        capabilities: CapabilitySelection,
     ) -> ChatExecutionRequest:
         await self._raise_if_execution_cancelled(context)
         result = await self._coordinator.build_execution_request(
@@ -807,36 +785,11 @@ class ChatTaskAgent(
         self._context_assembler.clear_conversation_history(user_id, session_id)
 
 
-def _latest_runtime_fact(base_context: Any) -> FactRecord | None:
-    if not isinstance(base_context, TaskAgentRuntimeContext):
-        return None
-    latest_fact = base_context.latest_fact
-    return latest_fact if isinstance(latest_fact, FactRecord) else None
-
-
-def _fact_user_message_generation(*facts: Any) -> int | None:
+def _fact_user_message_generation(*facts: FactRecord | None) -> int | None:
     for fact in facts:
-        if isinstance(fact, FactRecord) and fact.user_message_generation is not None:
+        if fact is not None and fact.user_message_generation is not None:
             return int(fact.user_message_generation)
     return None
-
-
-def _recent_runtime_facts(base_context: Any) -> list[FactRecord]:
-    if not isinstance(base_context, TaskAgentRuntimeContext):
-        return []
-    return list(base_context.recent_facts)
-
-
-def _runtime_agent_type(base_context: Any) -> str:
-    if not isinstance(base_context, TaskAgentRuntimeContext):
-        return TaskAgentType.CHAT.value
-    return str(base_context.agent_type)
-
-
-def _runtime_key(base_context: Any, fallback: str) -> str:
-    if not isinstance(base_context, TaskAgentRuntimeContext):
-        return fallback
-    return str(base_context.runtime_key)
 
 
 def _resolve_chat_runtime_preferences() -> _ChatRuntimePreferences:

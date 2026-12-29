@@ -387,10 +387,6 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
 
         _ = (batch, error, stage, context)
 
-    def snapshot_inflight_facts(self) -> tuple[FactRecord, ...]:
-        """Return the current batch followed by facts still waiting in the queue."""
-        return (*self._active_batch_facts, *self._fact_queue.snapshot())
-
     def has_inflight_work(self) -> bool:
         """Return whether this instance owns queued or actively executing work."""
 
@@ -407,19 +403,19 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
             self._fact_memory = self._fact_memory[-self._max_fact_memory :]
         return list(self._fact_memory)
 
+    def _runtime_context(self, merged_facts: list[FactRecord]) -> TaskAgentRuntimeContext:
+        """Capture the common inputs for a typed task-agent context."""
+        return TaskAgentRuntimeContext(
+            latest_fact=merged_facts[-1] if merged_facts else None,
+            recent_facts=merged_facts[-20:],
+            agent_id=self.agent_id,
+            agent_type=get_task_agent_type_value(self.agent_type),
+            runtime_key=self.runtime_key,
+        )
+
     async def build_context(self, merged_facts: list[FactRecord]) -> ContextT:
         """Build runtime context from merged facts."""
-        latest_fact = merged_facts[-1] if merged_facts else None
-        return cast(
-            ContextT,
-            TaskAgentRuntimeContext(
-                latest_fact=latest_fact,
-                recent_facts=merged_facts[-20:],
-                agent_id=self.agent_id,
-                agent_type=get_task_agent_type_value(self.agent_type),
-                runtime_key=self.runtime_key,
-            ),
-        )
+        return cast(ContextT, self._runtime_context(merged_facts))
 
     @asynccontextmanager
     async def execution_scope(self, context: ContextT) -> AsyncIterator[None]:

@@ -53,7 +53,7 @@ def _factories():
     }}})
     chat = create_chat_agent_factory(
         llm_adapter=None, llm_pool=None, memory=None, unified_memory=None, post_turn_understanding_service=None,
-        hybrid_retrieval_service=None, memory_integration=None, skill_runner=None, runtime_trace_store=None,
+        hybrid_retrieval_service=None, skill_runner=None, runtime_trace_store=None,
         chat_store=None, chat_read_service_factory=lambda: None, config=config, run_plan_store=None,
     )
     other = create_default_agent_factory(

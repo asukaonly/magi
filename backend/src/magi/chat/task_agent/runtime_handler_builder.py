@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import partial
 
 from magi.agent.task_agents.common import (
@@ -23,27 +22,18 @@ from .previous_exchange import original_participation
 from .remember_handler import RememberHandler
 from .runtime_context_builder import ChatContextRuntimeParts
 from .runtime_contracts import (
-    ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
 )
 from .runtime_execution_builder import ChatExecutionRuntimeParts
 
 
-@dataclass(slots=True)
-class ChatHandlerRuntimeParts:
-    handler_registry: ExecutionHandlerRegistry
-    coordinator: ChatExecutionCoordinator
-
-
-def build_chat_handler_runtime_parts(
+def build_chat_coordinator(
     config: ChatTaskAgentRuntimeConfig,
-    callbacks: ChatTaskAgentRuntimeCallbacks,
     context_parts: ChatContextRuntimeParts,
     execution_parts: ChatExecutionRuntimeParts,
-) -> ChatHandlerRuntimeParts:
+) -> ChatExecutionCoordinator:
     handler_deps = _build_handler_dependencies(
         config,
-        callbacks,
         context_parts=context_parts,
         execution_parts=execution_parts,
     )
@@ -51,22 +41,17 @@ def build_chat_handler_runtime_parts(
     handler_registry = _build_handler_registry(config)
     coordinator = _build_coordinator(
         config,
-        callbacks,
         context_parts=context_parts,
         execution_parts=execution_parts,
         handler_registry=handler_registry,
         agent_run_handler=agent_run_handler,
     )
     handler_deps.coordinator = coordinator
-    return ChatHandlerRuntimeParts(
-        handler_registry=handler_registry,
-        coordinator=coordinator,
-    )
+    return coordinator
 
 
 def _build_handler_dependencies(
     config: ChatTaskAgentRuntimeConfig,
-    callbacks: ChatTaskAgentRuntimeCallbacks,
     *,
     context_parts: ChatContextRuntimeParts,
     execution_parts: ChatExecutionRuntimeParts,
@@ -106,7 +91,6 @@ def _build_handler_registry(
 
 def _build_coordinator(
     config: ChatTaskAgentRuntimeConfig,
-    callbacks: ChatTaskAgentRuntimeCallbacks,
     *,
     context_parts: ChatContextRuntimeParts,
     execution_parts: ChatExecutionRuntimeParts,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from magi.agent.task_agents.handlers.contracts import RecallFeedbackContext
 from magi.chat import ChatRepository
@@ -13,15 +13,24 @@ from magi.memory.recall_citations import visible_citations
 from magi.events.recall_feedback import RecallFeedbackKind, RecallFeedbackRequest
 
 
+if TYPE_CHECKING:
+    from magi.llm.base import LLMAdapter
+    from magi.llm.scenario_pool import ScenarioLLMPool
+    from magi.memory import UnifiedMemoryStore
+
+
 class ChatRecallFeedbackContextMixin:
     """Hydrate recall-feedback requests from the targeted assistant message."""
 
     _chat_store: ChatRepository | None
+    _llm_pool: ScenarioLLMPool | None
+    llm: LLMAdapter | None
+    unified_memory: UnifiedMemoryStore | None
 
     def _feedback_recipient(self) -> MemoryModelEgress:
-        pool = getattr(self, "_llm_pool", None)
+        pool = self._llm_pool
         try:
-            adapter = pool.resolve(LLMScenario.CORE).adapter if pool is not None else getattr(self, "llm", None)
+            adapter = pool.resolve(LLMScenario.CORE).adapter if pool is not None else self.llm
         except Exception:
             adapter = None
         return MemoryModelEgress.for_adapter(adapter)
@@ -66,7 +75,7 @@ class ChatRecallFeedbackContextMixin:
         if not original_question:
             return self._invalid_context(request, "original_question_unavailable")
         recalled_memories = await visible_citations(
-            getattr(self, "unified_memory", None),
+            self.unified_memory,
             [item for item in snapshot if isinstance(item, dict)],
             user_id=user_id,
             is_local=policy.is_local,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import TYPE_CHECKING
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputControl
 from magi.agent.runtime.contracts import FactRecord
@@ -24,7 +24,11 @@ from magi.agent.task_agents.handlers.run_contracts import (
 
 from .cancel_protocol import is_strict_cancel_text
 from .record_lookup import accepts_plain_input
-from .session_run_coordinator import replacement_reason
+from .session_run_coordinator import SessionRunCoordinator, replacement_reason
+
+if TYPE_CHECKING:
+    from magi.chat import ChatRepository
+    from .postprocess_service import ChatPostProcessService
 
 logger = get_logger(__name__)
 
@@ -32,10 +36,9 @@ logger = get_logger(__name__)
 class ChatSessionControlMixin:
     """Ingress input, cancel, deletion, and detach helpers."""
 
-    _session_run_coordinator: Any
-    _task_agent_manager: Any
-    _postprocess_service: Any
-    _chat_store: Any
+    _session_run_coordinator: SessionRunCoordinator
+    _postprocess_service: ChatPostProcessService
+    _chat_store: ChatRepository | None
     _execution_admission_lock: asyncio.Lock
     _fact_transfer_lock: asyncio.Lock
     _fact_queue: FactQueue
@@ -44,9 +47,6 @@ class ChatSessionControlMixin:
     _last_batch_facts: list[FactRecord]
     _facts_available: asyncio.Event
     _queue_space_available: asyncio.Event
-    agent_id: str
-    runtime_key: str
-    agent_type: Any
 
     @asynccontextmanager
     async def _chat_execution_admission_boundary(self) -> AsyncIterator[None]:
@@ -257,6 +257,10 @@ class ChatSessionControlMixin:
                 if not self._fact_queue.full():
                     self._queue_space_available.set()
                 return True
+
+    def snapshot_inflight_facts(self) -> tuple[FactRecord, ...]:
+        """Return the current batch followed by facts still waiting in the queue."""
+        return (*self._active_batch_facts, *self._fact_queue.snapshot())
 
     def matches_active_session_run(
         self,

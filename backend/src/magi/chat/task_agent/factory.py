@@ -8,7 +8,6 @@ from magi.config import AppConfig
 from magi.chat import ChatRepository
 from magi.memory import UnifiedMemoryStore
 from magi.memory.hybrid_retrieval import HybridRetrievalService
-from magi.memory.integration import MemoryIntegrationModule
 from magi.runtime_trace import RuntimeTraceStore
 from magi.user_profile.ports import UserProjectionRepositories
 
@@ -24,7 +23,6 @@ def create_chat_agent_factory(
     user_projection_repositories: UserProjectionRepositories | None = None,
     post_turn_understanding_service: Any,
     hybrid_retrieval_service: HybridRetrievalService,
-    memory_integration: MemoryIntegrationModule,
     skill_runner: Any,
     runtime_trace_store: RuntimeTraceStore | None,
     chat_store: ChatRepository | None,
@@ -51,7 +49,6 @@ def create_chat_agent_factory(
             user_projection_repositories=user_projection_repositories,
             post_turn_understanding_service=post_turn_understanding_service,
             hybrid_retrieval_service=hybrid_retrieval_service,
-            memory_integration=memory_integration,
             runtime_settings=settings,
             skill_runner=skill_runner,
             runtime_trace_store=runtime_trace_store,

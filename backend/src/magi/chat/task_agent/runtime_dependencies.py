@@ -10,7 +10,7 @@ from .runtime_contracts import (
     default_chat_read_service_factory,
 )
 from .runtime_execution_builder import build_chat_execution_runtime_parts
-from .runtime_handler_builder import build_chat_handler_runtime_parts
+from .runtime_handler_builder import build_chat_coordinator
 
 
 def build_chat_task_agent_runtime_parts(
@@ -23,29 +23,19 @@ def build_chat_task_agent_runtime_parts(
         callbacks,
         context_parts,
     )
-    handler_parts = build_chat_handler_runtime_parts(
-        config,
-        callbacks,
-        context_parts,
-        execution_parts,
-    )
+    coordinator = build_chat_coordinator(config, context_parts, execution_parts)
 
     return ChatTaskAgentRuntimeParts(
-        chat_read_service_factory=context_parts.chat_read_service_factory,
         prompt_context_assembler=context_parts.prompt_context_assembler,
-        prompt_context_renderer=context_parts.prompt_context_renderer,
         chat_read_service=context_parts.chat_read_service,
-        attachment_resolver=context_parts.attachment_resolver,
-        context_retrieval_service=context_parts.context_retrieval_service,
         context_service=context_parts.context_service,
         context_assembler=context_parts.context_assembler,
         fact_classifier=context_parts.fact_classifier,
         session_run_coordinator=execution_parts.session_run_coordinator,
         postprocess_service=execution_parts.postprocess_service,
         function_calling_orchestrator=execution_parts.function_calling_orchestrator,
-        handler_registry=handler_parts.handler_registry,
         preview_publisher=execution_parts.delivery_dispatcher,
-        coordinator=handler_parts.coordinator,
+        coordinator=coordinator,
     )
 
 

@@ -17,6 +17,8 @@ from magi.events.recall_feedback import RecallFeedbackKind, RecallFeedbackReques
 class _Resolver(ChatRecallFeedbackContextMixin):
     def __init__(self, chat_store: ChatStore) -> None:
         self._chat_store = chat_store
+        self._llm_pool = None
+        self.llm = None
         self.rows = [
             {"event_id": key, "user_id": "user-1", "l1_retrieval_scope": "fact_authoritative"}
             for key in ("event-1", "event-2")

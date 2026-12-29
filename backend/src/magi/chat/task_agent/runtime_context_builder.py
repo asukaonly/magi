@@ -18,8 +18,6 @@ from magi.context import (
     PromptContextAssembler,
     PromptContextRenderer,
 )
-from magi.config.models import LLMScenario
-from magi.llm.model_context import ModelContextProfile, unknown_model_context
 from magi.context.recent_life_brief import RecentLifeBriefService
 from magi.context.user_profile_service import UserProfileService
 
@@ -35,15 +33,12 @@ from .runtime_contracts import (
 class ChatContextRuntimeParts:
     chat_read_service_factory: Callable[[], ChatReadRepository]
     prompt_context_assembler: PromptContextAssembler
-    prompt_context_renderer: PromptContextRenderer
     chat_read_service: ChatReadRepository
     attachment_resolver: LazyAttachmentResolver
-    context_retrieval_service: ContextRetrievalService
     context_service: ContextAssemblyService
     context_assembler: ChatContextAssembler
     fact_classifier: ChatFactClassifier
     prompt_service: ChatPromptService
-    model_context_provider: Callable[[], ModelContextProfile]
 
 
 def build_chat_context_runtime_parts(
@@ -70,14 +65,11 @@ def build_chat_context_runtime_parts(
         verify_original=partial(verified_original, config.chat_store) if config.chat_store is not None else None,
     )
 
-    model_context_provider = _build_model_context_provider(config)
     return ChatContextRuntimeParts(
         chat_read_service_factory=chat_read_service_factory,
         prompt_context_assembler=prompt_context_assembler,
-        prompt_context_renderer=prompt_context_renderer,
         chat_read_service=chat_read_service_factory(),
         attachment_resolver=LazyAttachmentResolver(chat_read_service_factory),
-        context_retrieval_service=context_retrieval_service,
         context_service=_build_context_service(
             config,
             callbacks,
@@ -88,16 +80,7 @@ def build_chat_context_runtime_parts(
         context_assembler=_build_context_assembler(config, chat_read_service_factory),
         fact_classifier=ChatFactClassifier(),
         prompt_service=ChatPromptService(),
-        model_context_provider=model_context_provider,
     )
-
-
-def _build_model_context_provider(
-    config: ChatTaskAgentRuntimeConfig,
-) -> Callable[[], ModelContextProfile]:
-    if config.llm_pool is not None:
-        return lambda: config.llm_pool.resolve(LLMScenario.CORE).context
-    return lambda: unknown_model_context(config.llm_adapter)
 
 
 def _build_context_service(

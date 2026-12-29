@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
-    from magi.agent.execution.attachment_resolver import LazyAttachmentResolver
-    from magi.agent.task_agents.handlers import ExecutionHandlerRegistry
+    from magi.llm.base import LLMAdapter
+    from magi.llm.scenario_pool import ScenarioLLMPool
+    from magi.memory import UnifiedMemoryStore
     from magi.agent.execution.function_calling import FunctionCallingOrchestrator
     from magi.chat import ChatReadRepository, ChatRepository
     from magi.chat.task_agent.delivery_dispatch import ChatDeliveryDispatchPort, ChatPreviewPort
@@ -19,9 +20,7 @@ if TYPE_CHECKING:
     from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
     from magi.context import (
         ContextAssemblyService,
-        ContextRetrievalService,
         PromptContextAssembler,
-        PromptContextRenderer,
     )
     from magi.runtime_trace import RuntimeTraceStore
     from magi.user_profile.ports import UserProjectionRepositories
@@ -36,11 +35,10 @@ def default_chat_read_service_factory() -> ChatReadRepository:
 @dataclass(slots=True)
 class ChatTaskAgentRuntimeConfig:
     agent_id: str
-    runtime_key: str
-    llm_adapter: Any | None = None
-    llm_pool: Any | None = None
+    llm_adapter: LLMAdapter | None = None
+    llm_pool: ScenarioLLMPool | None = None
     memory: Any | None = None
-    unified_memory: Any | None = None
+    unified_memory: UnifiedMemoryStore | None = None
     user_projection_repositories: UserProjectionRepositories | None = None
     post_turn_understanding_service: Any | None = None
     hybrid_retrieval_service: Any | None = None
@@ -66,18 +64,13 @@ class ChatTaskAgentRuntimeCallbacks:
 
 @dataclass(slots=True)
 class ChatTaskAgentRuntimeParts:
-    chat_read_service_factory: Callable[[], ChatReadRepository]
     prompt_context_assembler: PromptContextAssembler
-    prompt_context_renderer: PromptContextRenderer
     chat_read_service: ChatReadRepository
-    attachment_resolver: LazyAttachmentResolver
-    context_retrieval_service: ContextRetrievalService
     context_service: ContextAssemblyService
     context_assembler: ChatContextAssembler
     fact_classifier: ChatFactClassifier
     session_run_coordinator: SessionRunCoordinator
     postprocess_service: ChatPostProcessService
     function_calling_orchestrator: FunctionCallingOrchestrator
-    handler_registry: ExecutionHandlerRegistry
     preview_publisher: ChatPreviewPort | None
     coordinator: ChatExecutionCoordinator

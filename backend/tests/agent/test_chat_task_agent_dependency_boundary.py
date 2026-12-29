@@ -2,23 +2,37 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
 from types import SimpleNamespace
 
 import pytest
 from dependency_injector import providers
 
-from magi.chat.task_agent.chat_task_agent import ChatTaskAgent, _RUNTIME_CONFIG_INIT_FIELDS
+from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.chat.task_agent import runtime_execution_builder
 from magi.chat.task_agent.runtime_dependencies import (
     ChatTaskAgentRuntimeConfig,
 )
 
 
-def test_chat_task_agent_runtime_config_init_fields_stay_complete() -> None:
-    config_fields = {field.name for field in fields(ChatTaskAgentRuntimeConfig)}
+def test_chat_assembly_receives_the_selected_dependencies(monkeypatch, bound_chat_reader) -> None:
+    from magi.chat.task_agent import chat_task_agent
+    from magi.config.models import RuntimeSettings
 
-    assert set(_RUNTIME_CONFIG_INIT_FIELDS) == config_fields - {"agent_id", "runtime_key"}
+    original = chat_task_agent.build_chat_task_agent_runtime_parts
+    configs = []
+
+    def assemble(config: ChatTaskAgentRuntimeConfig, callbacks):
+        configs.append(config)
+        return original(config, callbacks)
+
+    monkeypatch.setattr(chat_task_agent, "build_chat_task_agent_runtime_parts", assemble)
+    settings = RuntimeSettings(chat_history_cache_max_sessions=73)
+    memory = object()
+    agent = ChatTaskAgent(agent_id="first", runtime_settings=settings, memory=memory)
+    config, = configs
+    assert config.agent_id == agent.agent_id
+    assert config.history_cache_max_sessions == 73
+    assert config.memory is memory
 
 
 def test_optional_runtime_dependency_requires_explicit_absence() -> None:
