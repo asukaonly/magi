@@ -9,6 +9,7 @@ import logging
 import time
 from typing import Any, cast
 
+from ..evidence import ToolExecutionEvidence
 from ..plan_evidence import PlanEvidence
 from magi.control.cancel import CancelToken, null_cancel_token
 from ._registered_tool_execution import _RegisteredToolExecutor
@@ -152,6 +153,7 @@ def _prepare_registered_tool_execution_request(
     skill_preapproval_rules: tuple[ToolRule, ...],
     discovery_exclusions: frozenset[str] = frozenset(),
     plan_evidence: PlanEvidence | None = None,
+    evidence: tuple[ToolExecutionEvidence, ...] = (),
     allow_memory_lookup: bool = False,
 ) -> _RegisteredToolExecutionRequest:
     start_time = time.time()
@@ -166,6 +168,7 @@ def _prepare_registered_tool_execution_request(
     return _RegisteredToolExecutionRequest(
         discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
+        evidence=evidence,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
@@ -213,6 +216,7 @@ class FunctionCallingToolExecutionMixin:
         skill_preapproval_rules: tuple[ToolRule, ...] = (),
         discovery_exclusions: frozenset[str] = frozenset(),
         plan_evidence: PlanEvidence | None = None,
+        evidence: tuple[ToolExecutionEvidence, ...] = (),
         allow_memory_lookup: bool = False,
     ) -> ToolCallResult:
         """Execute a single tool call."""
@@ -235,6 +239,7 @@ class FunctionCallingToolExecutionMixin:
             cancel_token=cancel_token,
             recent_messages=recent_messages,
             plan_evidence=plan_evidence,
+            evidence=evidence,
             discovery_exclusions=discovery_exclusions,
             allow_memory_lookup=allow_memory_lookup,
             skill_preapproval_rules=skill_preapproval_rules,

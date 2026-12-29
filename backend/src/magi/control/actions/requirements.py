@@ -264,3 +264,25 @@ def _draft(text: str) -> bool:
     ):
         return False
     return bool(_DRAFT.search(start) or start.startswith(('“', '「', '"', '`')))
+
+
+def prohibited_actions(text: str) -> tuple[ActionGoal, ...]:
+    """Keep explicit prohibitions apart from obligations. Neither conveys permission."""
+    forbidden: list[ActionGoal] = []
+    for index, raw in enumerate(text.splitlines()):
+        line = raw.strip()
+        if _draft(line) and not _MESSAGE_DRAFT.search(line):
+            continue
+        masked = _QUOTED_COPY.sub(lambda m: " " * len(m[0]), line)
+        for clause in _CLAUSE_BREAK.split(masked):
+            clause = clause.strip()
+            if not _NEGATED_REQUEST.match(clause):
+                continue
+            affirmative = _NEGATED_REQUEST.sub("", clause, count=1).strip()
+            kinds = {kind for _, kind in _action_positions(affirmative)}
+            if withdraw := _WITHDRAW.match(clause):
+                kinds.add(_WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()])
+            for kind in kinds:
+                targets = explicit_targets(kind, clause)
+                forbidden.extend(ActionGoal(kind, target, source_line=index) for target in targets or ("",))
+    return tuple(forbidden)

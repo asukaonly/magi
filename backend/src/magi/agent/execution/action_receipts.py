@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +29,7 @@ def _file_matches(target: str, receipt: ActionReceipt, *, display: bool) -> bool
     return actual == Path(resolve_path_from_workspace(target, workspace=receipt.workspace))
 
 
-def _clock(evidence: list[ToolExecutionEvidence], entry: ToolExecutionEvidence) -> tuple[float, str]:
+def interaction_clock(evidence: Sequence[ToolExecutionEvidence], reference: float) -> tuple[float, str]:
     for item in reversed(evidence):
         if item.tool_name != "current_time" or not item.success or not isinstance(item.result, dict):
             continue
@@ -40,7 +41,7 @@ def _clock(evidence: list[ToolExecutionEvidence], entry: ToolExecutionEvidence) 
                 return now.timestamp(), item.result["timezone"]
         except (KeyError, ValueError, TypeError, OverflowError, OSError):
             continue
-    return entry.created_at_ms / 1000, ""
+    return reference, ""
 
 
 def _matches(
@@ -217,7 +218,7 @@ def action_coverage(
     if review.limitation or not (goals or review.claims):
         return ActionCoverage(())
     available = _current(evidence, refs)
-    clocks = [_clock(evidence, entry) for _, entry in available]
+    clocks = [interaction_clock(evidence, entry.created_at_ms / 1000) for _, entry in available]
 
     def candidates(goal: ActionGoal, *, display: bool) -> list[int]:
         goal_id = goal.fingerprint()

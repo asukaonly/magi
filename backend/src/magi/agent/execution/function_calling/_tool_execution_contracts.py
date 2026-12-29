@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from magi.control.cancel import CancelToken
+from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
 from magi.core.tool_context import ToolExecutionContext
@@ -89,6 +90,7 @@ class _RegisteredToolExecutionRequest:
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
+    evidence: tuple[ToolExecutionEvidence, ...] = ()
     parent_dialogue: str = ""
     allow_memory_lookup: bool = False
     discovery_exclusions: frozenset[str] = frozenset()

@@ -56,7 +56,7 @@ def _positive(value: Any) -> bool:
     return type(value) is int and value > 0
 
 
-def _timestamp(value: Any) -> datetime:
+def registered_time(value: Any) -> datetime:
     if type(value) in (float, int):
         return datetime.fromtimestamp(value, timezone.utc)
     date = datetime.fromisoformat(_text(value).replace("Z", "+00:00"))
@@ -140,7 +140,7 @@ def _task(
     for key, value in fields.items():
         actual = item.get(key)
         if key in {"due", "defer_until", "remind_at"} and isinstance(value, str) and len(value) > 10:
-            valid = valid and _timestamp(actual) == _timestamp(value)
+            valid = valid and registered_time(actual) == registered_time(value)
         elif key != "references":
             valid = valid and actual == (value.strip() if key == "title" and isinstance(value, str) else value)
     title, status = _text(item.get("title")), _text(item.get("status"))
@@ -154,7 +154,7 @@ def _task(
         and item["reminder_revision"] == item.get("reminder_synced_revision")
     )
     zone = _text(item.get("timezone"))
-    date = _timestamp(item["remind_at"]) if synced else None
+    date = registered_time(item["remind_at"]) if synced else None
     if date is not None:
         synced = date.astimezone(ZoneInfo(zone)).utcoffset() == date.utcoffset()
     return task, ActionReceipt(
@@ -190,7 +190,7 @@ def _schedule(
         and prompt and prompt == payload.get("prompt") and actual.get("trigger_type") == "once"
     ):
         return rejected
-    date = _timestamp(at)
+    date = registered_time(at)
     valid = _object(actual.get("config")).get("run_at") == date.timestamp()
     return (ActionReceipt(
         "reminder", target, op, valid, prompt, instant=date.timestamp(), zone=date.strftime("%z"),

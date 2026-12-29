@@ -1300,7 +1300,10 @@ It enforces these current invariants:
   are reconcilable control-store writes, with no file verification obligation;
 - repair cannot exceed the configured budget.
 
-The invocation service binds authorized arguments after hooks and permission
+Before approval, compare the final proposal after hook changes to the active
+literal requirements. Do not dispatch a conflicting recipient, quoted body,
+destination, task or reminder. This negative check never supplies missing
+authority. The invocation service binds authorized arguments after hooks and permission
 checks to domain readbacks before settling the effect ledger. The host retains
 only the resulting action identities and confirmation state alongside private
 checkpoint evidence. Trace references and the ledger contain no action fields.

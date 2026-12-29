@@ -13,6 +13,7 @@ from typing import Any
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..action_proposal import consistent_with_request
 from ..child_result import ForegroundDelivery
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
@@ -233,6 +234,15 @@ class _RegisteredToolExecutor:
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):
                 return guarded
+            if not consistent_with_request(
+                request.tool_name, guarded, user_input=request.user_message or "",
+                evidence=request.evidence, workspace=request.workspace_root,
+            ):
+                return ToolCallResult(
+                    tool_call_id=request.tool_call.id, tool_name=request.tool_name, success=False,
+                    error_code="ACTION_REQUEST_MISMATCH",
+                    error="The proposed change conflicts with the current request. Verify the target and parameters.",
+                )
             denied = await self._check_permission_gateway(
                 request=final_request,
                 arguments=guarded,

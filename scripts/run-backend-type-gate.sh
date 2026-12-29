@@ -84,6 +84,8 @@ TYPE_GATE_DIRS=(
 TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
   magi/agent/execution/action_receipts.py
+  magi/agent/execution/action_proposal.py
+  magi/utils/path_utils.py
   magi/agent/execution/action_binding.py
   magi/agent/execution/child_preset.py
   magi/agent/execution/child_result.py
