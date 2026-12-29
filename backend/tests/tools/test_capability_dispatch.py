@@ -72,7 +72,8 @@ async def test_rebinding_the_same_instance_retires_the_original_call():
 
 async def test_name_and_inheritance_alone_do_not_confer_discovery_access():
     class Substitute(FindRelevantToolsTool):
-        pass
+        async def perform(self, parameters, context):
+            pytest.fail("Unrecognized implementations must never enter perform")
 
     registry = ToolRegistry()
     registry.register(Substitute)
@@ -103,3 +104,13 @@ async def test_discovery_is_bound_to_the_validated_request_and_cannot_be_replaye
     result = await registry.execute(_NAME, {"query": "weather"}, ToolExecutionContext(agent_id="chat"))
     assert result.success
     assert inputs == ["weather"]
+
+
+async def test_every_bundled_tool_has_exactly_its_host_projection_on_both_platforms():
+    from magi.tools.builtin.catalog import core_tool_classes_for_os
+    from magi.tools.invocation_context import _PROJECTIONS
+    from magi_plugin_sdk.capability_tools import CapabilityTool
+
+    bundled = {tool for os_name in ("nt", "posix") for tool in core_tool_classes_for_os(os_name)}
+    assert set(_PROJECTIONS) == bundled
+    assert all(issubclass(implementation, CapabilityTool) for implementation in bundled)

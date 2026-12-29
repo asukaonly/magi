@@ -62,7 +62,7 @@ class ToolRegistry(
 
     def _bind_capability(
         self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,
-    ) -> AbstractContextManager[CapabilityContext]:
+    ) -> AbstractContextManager[CapabilityContext | None]:
         from .invocation_context import capability_context
 
         return capability_context(self, tool, parameters, context)

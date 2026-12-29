@@ -13,7 +13,7 @@ from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
-from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool, unavailable
 from magi_plugin_sdk.deadline import Deadline
 from magi_plugin_sdk.tools import ToolErrorCode, ToolResult, ToolSchema
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
@@ -147,7 +147,7 @@ class ToolRegistryExecutionMixin(ABC):
     @abstractmethod
     def _bind_capability(
         self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,
-    ) -> AbstractContextManager[CapabilityContext]: ...
+    ) -> AbstractContextManager[CapabilityContext | None]: ...
 
     @abstractmethod
     def _registration(self, name: str) -> ToolRegistration | None: ...
@@ -383,12 +383,14 @@ class ToolRegistryExecutionMixin(ABC):
                     return blocked
             deadline.remaining()
             tool = invocation.registration.tool
-            binding: AbstractContextManager[PublicToolExecutionContext]
+            binding: AbstractContextManager[PublicToolExecutionContext | None]
             if isinstance(tool, CapabilityTool):
                 binding = self._bind_capability(tool, parameters, context)
             else:
                 binding = nullcontext(context)
             with binding as projected:
+                if projected is None:
+                    return unavailable()
                 result = await tool.execute(parameters, projected)
                 deadline.remaining()
                 return await tool.after_execution(result, projected)
