@@ -50,7 +50,7 @@ async def test_runtime_command_processor_publishes_user_message_to_local_bus(
     await processor.init()
 
     try:
-        runtime_command_id = await queue.enqueue_user_message(
+        runtime_command_id = (await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -62,7 +62,7 @@ async def test_runtime_command_processor_publishes_user_message_to_local_bus(
                 attachments=[{"kind": "pdf", "attachment_id": "att-1"}],
                 workspace_path="/tmp/magi",
             )
-        )
+        )).command_id
 
         for _ in range(100):
             batch = await source_hub.get_batch(max_items=8, timeout_seconds=0.02)
@@ -223,7 +223,7 @@ async def test_runtime_command_processor_stops_claiming_commands_while_draining(
 
     try:
         processor.begin_draining()
-        await queue.enqueue_user_message(
+        await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -449,7 +449,7 @@ async def test_runtime_command_processor_requeues_user_messages_without_local_su
     await processor.init()
 
     try:
-        await queue.enqueue_user_message(
+        await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -509,7 +509,7 @@ async def test_global_clear_waits_for_claimed_user_message_dispatch(
     context.agent_runtime.agent_runtime = object()
     processor = RuntimeCommandProcessorModule(context, poll_interval_seconds=0.01)
 
-    await queue.enqueue_user_message(
+    await queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="user-1",
@@ -766,7 +766,7 @@ async def test_claimed_user_message_is_discarded_when_its_session_is_deleted(
     context.agent_runtime.agent_runtime = object()
     processor = RuntimeCommandProcessorModule(context, poll_interval_seconds=0.01)
 
-    await queue.enqueue_user_message(
+    await queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="user-1",

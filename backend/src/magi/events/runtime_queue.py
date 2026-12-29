@@ -51,10 +51,6 @@ class UserMessageScopeBlockedError(RuntimeError):
     """Raised when ingress targets a durably deleted chat scope."""
 
 
-class StaleUserMessageDeliveryAttemptError(RuntimeError):
-    """Raised when enqueue targets an attempt older than the current receipt."""
-
-
 class InvalidExternalUserMessageMetadataError(ValueError):
     """Raised when a channel event lacks one valid clear-boundary proof."""
 
@@ -132,16 +128,6 @@ class SQLiteRuntimeCommandQueue:
 
     async def stop(self) -> None:
         self._started = False
-
-    async def enqueue_user_message(self, command: UserMessageCommand) -> int:
-        result = await self.schedule_user_message(command)
-        if result.outcome is UserMessageScheduleOutcome.STALE:
-            raise StaleUserMessageDeliveryAttemptError(
-                "User-message delivery attempt is older than the current attempt"
-            )
-        if result.command_id is None:
-            raise RuntimeError("User-message scheduling did not return a command ID")
-        return result.command_id
 
     async def schedule_user_message(
         self,
@@ -1311,7 +1297,6 @@ __all__ = [
     "InvalidExternalUserMessageMetadataError",
     "SQLiteRuntimeCommandQueue",
     "StaleExternalUserMessageError",
-    "StaleUserMessageDeliveryAttemptError",
     "UserMessageScopeBlockedError",
     "UserMessageScheduleOutcome",
     "UserMessageScheduleResult",

@@ -55,7 +55,7 @@ async def test_runtime_command_queue_enqueues_and_claims_user_message(tmp_path: 
     await queue.start()
 
     try:
-        queued_command_id = await queue.enqueue_user_message(
+        queued_command_id = (await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -65,7 +65,7 @@ async def test_runtime_command_queue_enqueues_and_claims_user_message(tmp_path: 
                 runtime_namespace="desktop",
                 metadata={"origin": "test"},
             )
-        )
+        )).command_id
 
         claimed = await queue.claim_next(
             consumer_name="runtime-worker",
@@ -97,7 +97,7 @@ async def test_runtime_command_queue_recovers_prior_process_claim_immediately_on
     db_path = tmp_path / "runtime_commands.db"
     first_queue = SQLiteRuntimeCommandQueue(db_path=str(db_path))
     await first_queue.start()
-    command_id = await first_queue.enqueue_user_message(
+    command_id = (await first_queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="user-1",
@@ -105,7 +105,7 @@ async def test_runtime_command_queue_recovers_prior_process_claim_immediately_on
             turn_id="turn-1",
             message="recover immediately",
         )
-    )
+    )).command_id
     claimed = await first_queue.claim_next(
         consumer_name="old-process",
         command_types=(RuntimeCommandType.USER_MESSAGE,),
@@ -146,7 +146,7 @@ async def test_runtime_command_queue_recovers_expired_claim_lease(
         claim_lease_seconds=0.001,
     )
     await queue.start()
-    command_id = await queue.enqueue_user_message(
+    command_id = (await queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="user-1",
@@ -154,7 +154,7 @@ async def test_runtime_command_queue_recovers_expired_claim_lease(
             turn_id="turn-1",
             message="recover expired lease",
         )
-    )
+    )).command_id
     first = await queue.claim_next(
         consumer_name="stuck-worker",
         command_types=(RuntimeCommandType.USER_MESSAGE,),
@@ -212,7 +212,6 @@ async def test_runtime_command_queue_schedules_user_message_attempts_monotonical
     try:
         first = await queue.schedule_user_message(_command(0))
         duplicate = await queue.schedule_user_message(_command(0))
-        assert await queue.enqueue_user_message(_command(0)) == first.command_id
         assert (await queue.get_stats())["pending_count"] == 1
         newer = await queue.schedule_user_message(_command(1))
         stale = await queue.schedule_user_message(_command(0))
@@ -256,39 +255,6 @@ async def test_runtime_command_queue_schedules_user_message_attempts_monotonical
 
 
 @pytest.mark.asyncio
-async def test_runtime_command_queue_rejects_stale_attempt_from_enqueue_api(
-    tmp_path: Path,
-) -> None:
-    from magi.events.contracts import UserMessageCommand
-    from magi.events.runtime_queue import (
-        SQLiteRuntimeCommandQueue,
-        StaleUserMessageDeliveryAttemptError,
-    )
-
-    queue = SQLiteRuntimeCommandQueue(db_path=str(tmp_path / "runtime_commands.db"))
-    await queue.start()
-
-    def _command(attempt_no: int) -> UserMessageCommand:
-        return UserMessageCommand(
-            source="api",
-            user_id="user-1",
-            session_id="session-1",
-            turn_id="turn-1",
-            message="same logical turn",
-            correlation_id="user_message:message-1",
-            delivery_attempt_no=attempt_no,
-            created_at=1710000000.0,
-        )
-
-    try:
-        await queue.enqueue_user_message(_command(1))
-        with pytest.raises(StaleUserMessageDeliveryAttemptError):
-            await queue.enqueue_user_message(_command(0))
-    finally:
-        await queue.stop()
-
-
-@pytest.mark.asyncio
 async def test_runtime_command_queue_rejects_same_correlation_for_different_input(
     tmp_path: Path,
 ) -> None:
@@ -298,7 +264,7 @@ async def test_runtime_command_queue_rejects_same_correlation_for_different_inpu
     queue = SQLiteRuntimeCommandQueue(db_path=str(tmp_path / "runtime_commands.db"))
     await queue.start()
     try:
-        await queue.enqueue_user_message(
+        await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -313,7 +279,7 @@ async def test_runtime_command_queue_rejects_same_correlation_for_different_inpu
             ValueError,
             match="correlation id was reused for different input",
         ):
-            await queue.enqueue_user_message(
+            await queue.schedule_user_message(
                 UserMessageCommand(
                     source="api",
                     user_id="user-1",
@@ -351,7 +317,7 @@ async def test_user_message_idempotency_survives_completed_command_gc(
         created_at=1710000000.0,
     )
     try:
-        first_id = await queue.enqueue_user_message(original)
+        first_id = (await queue.schedule_user_message(original)).command_id
         claimed = await queue.claim_next(
             consumer_name="runtime-worker",
             command_types=(RuntimeCommandType.USER_MESSAGE,),
@@ -409,7 +375,7 @@ async def test_stale_ack_and_requeue_do_not_change_current_user_message_attempt(
         )
 
     try:
-        old_id = await queue.enqueue_user_message(_command(0))
+        old_id = (await queue.schedule_user_message(_command(0))).command_id
         old_claim = await queue.claim_next(
             consumer_name="runtime-worker",
             command_types=(RuntimeCommandType.USER_MESSAGE,),
@@ -543,7 +509,7 @@ async def test_global_clear_purges_every_clear_sensitive_runtime_command(
     await queue.start()
 
     try:
-        await queue.enqueue_user_message(
+        await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -659,7 +625,7 @@ async def test_concurrent_enqueue_and_claim_do_not_raise(tmp_path: Path) -> None
     async def producer() -> None:
         for i in range(total):
             try:
-                await queue.enqueue_user_message(
+                await queue.schedule_user_message(
                     UserMessageCommand(
                         source="api",
                         user_id="u",
@@ -709,7 +675,7 @@ async def test_user_message_clear_boundary_purges_every_old_payload_and_preserve
     await queue.start()
 
     async def _enqueue(message: str) -> int:
-        return await queue.enqueue_user_message(
+        return (await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -717,7 +683,7 @@ async def test_user_message_clear_boundary_purges_every_old_payload_and_preserve
                 turn_id=f"turn-{message}",
                 message=message,
             )
-        )
+        )).command_id
 
     try:
         await _enqueue("completed secret")
@@ -1120,15 +1086,15 @@ async def test_session_delete_barrier_purges_only_matching_payloads_and_survives
         )
 
     try:
-        await queue.enqueue_user_message(_command("session-delete", "turn-1", "message-1"))
+        await queue.schedule_user_message(_command("session-delete", "turn-1", "message-1"))
         completed = await queue.claim_next(
             consumer_name="worker",
             command_types=(RuntimeCommandType.USER_MESSAGE,),
         )
         assert completed is not None
         await queue.ack(completed.command_id)
-        await queue.enqueue_user_message(_command("session-delete", "turn-2", "message-2"))
-        kept_id = await queue.enqueue_user_message(_command("session-keep", "turn-3", "message-3"))
+        await queue.schedule_user_message(_command("session-delete", "turn-2", "message-2"))
+        kept_id = (await queue.schedule_user_message(_command("session-keep", "turn-3", "message-3"))).command_id
 
         async with queue.user_message_clear_boundary():
             purged = await queue.block_user_message_scope_and_purge(
@@ -1147,7 +1113,7 @@ async def test_session_delete_barrier_purges_only_matching_payloads_and_survives
             session_id="session-keep",
         )
         with pytest.raises(UserMessageScopeBlockedError):
-            await queue.enqueue_user_message(_command("session-delete", "turn-new", "message-new"))
+            await queue.schedule_user_message(_command("session-delete", "turn-new", "message-new"))
 
         kept = await queue.claim_next(
             consumer_name="worker",
@@ -1180,7 +1146,7 @@ async def test_message_delete_barrier_keeps_sibling_turns_in_same_session(
     await queue.start()
 
     async def _enqueue(turn_id: str, message_id: str) -> int:
-        return await queue.enqueue_user_message(
+        return (await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -1189,7 +1155,7 @@ async def test_message_delete_barrier_keeps_sibling_turns_in_same_session(
                 message=message_id,
                 correlation_id=f"user_message:{message_id}",
             )
-        )
+        )).command_id
 
     try:
         await _enqueue("turn-delete", "message-delete")
@@ -1245,7 +1211,7 @@ async def test_user_message_can_reenqueue_same_correlation_after_destructive_cle
         created_at=1710000000.0,
     )
     try:
-        first_command_id = await queue.enqueue_user_message(command)
+        first_command_id = (await queue.schedule_user_message(command)).command_id
         async with queue.user_message_clear_boundary():
             generation, purged = await queue.advance_user_message_generation_and_purge()
 
@@ -1262,7 +1228,7 @@ async def test_user_message_can_reenqueue_same_correlation_after_destructive_cle
             ) as cursor:
                 assert int((await cursor.fetchone())[0]) == 0
 
-        second_command_id = await queue.enqueue_user_message(command)
+        second_command_id = (await queue.schedule_user_message(command)).command_id
         assert second_command_id != first_command_id
         async with sqlite_connection_async(queue.db_path) as db:
             async with db.execute(

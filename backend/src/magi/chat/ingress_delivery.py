@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from magi.chat.provider import get_chat_message_notifier
 
 from ..core.logger import get_logger
-from ..events.contracts import UserMessageCommand
 from ..events.explicit_memory import explicit_memory_request
 from ..events.first_context import (
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
@@ -21,16 +19,11 @@ from ..events.user_message_dispatch import (
     BOOTSTRAP_STATE_UPDATE_FAILED,
     CHAT_PROJECTION_FAILED,
     CHAT_STORE_PERSIST_FAILED,
-    RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED,
     MessageDispatchOutcome,
 )
 from ..i18n import t
-from .contracts import (
-    CreateUserTurnResult,
-    CHAT_DELIVERY_STATE_ADMITTED,
-    CHAT_DELIVERY_STATE_QUEUED,
-    CHAT_DELIVERY_STATE_TERMINAL,
-)
+from .contracts import CreateUserTurnResult
+from .ingress_models import ChatIngressQueue
 from .first_context_projection import (
     GUIDED_PROJECTION_TIMEOUT_SECONDS,
     extract_chat_projection_metadata,
@@ -67,59 +60,6 @@ async def _mark_projection_completed(
             ),
         )
     return None
-
-
-async def _mark_runtime_delivery_queued(
-    chat_store: ChatRepository,
-    submission: UserTurnRuntimeEnvelope,
-    persisted: CreateUserTurnResult,
-    *,
-    command_id: int,
-) -> MessageDispatchOutcome | None:
-    """Attach one runtime command without losing a faster agent admission."""
-
-    try:
-        changed = await chat_store.mark_user_turn_delivery_queued(
-            turn_id=submission.turn_id,
-            delivery_attempt_no=persisted.delivery_attempt_no,
-            command_id=command_id,
-            updated_at_ms=int(time.time() * 1000),
-        )
-        if changed:
-            persisted.delivery_state = CHAT_DELIVERY_STATE_QUEUED
-            persisted.current_command_id = command_id
-            return None
-        current = await chat_store.get_user_turn_delivery(
-            turn_id=submission.turn_id,
-        )
-    except Exception as exc:
-        logger.warning(
-            "Failed to persist runtime delivery command for turn %s: %s",
-            submission.turn_id,
-            exc,
-        )
-        try:
-            current = await chat_store.get_user_turn_delivery(
-                turn_id=submission.turn_id,
-            )
-        except Exception:
-            current = None
-
-    if (
-        current is not None
-        and int(current.delivery_attempt_no) == persisted.delivery_attempt_no
-        and int(current.current_command_id or 0) == command_id
-        and str(current.delivery_state)
-        in {
-            CHAT_DELIVERY_STATE_QUEUED,
-            CHAT_DELIVERY_STATE_ADMITTED,
-            CHAT_DELIVERY_STATE_TERMINAL,
-        }
-    ):
-        persisted.delivery_state = str(current.delivery_state)
-        persisted.current_command_id = command_id
-        return None
-    return _delivery_state_failed_outcome(submission, persisted)
 
 
 def _delivery_state_failed_outcome(
@@ -214,53 +154,13 @@ def _chat_projection_failed_outcome(
     )
 
 
-async def _enqueue_runtime_user_message(
-    runtime_command_queue: Any,
-    submission: UserTurnRuntimeEnvelope,
-    persisted: CreateUserTurnResult,
-) -> tuple[int | None, MessageDispatchOutcome | None]:
-    try:
-        command_id = await runtime_command_queue.enqueue_user_message(
-            UserMessageCommand(
-                source=submission.source,
-                user_id=submission.user_id,
-                session_id=submission.session_id,
-                turn_id=submission.turn_id,
-                message=submission.message,
-                attachments=submission.attachments,
-                workspace_path=submission.workspace_path,
-                runtime_namespace=submission.runtime_namespace,
-                metadata=submission.metadata,
-                created_at=persisted.message.created_at_ms / 1000.0,
-                correlation_id=f"user_message:{persisted.message.message_id}",
-                delivery_attempt_no=persisted.delivery_attempt_no,
-            )
-        )
-    except Exception:
-        return (
-            None,
-            MessageDispatchOutcome(
-                success=False,
-                user_id=submission.user_id,
-                session_id=submission.session_id,
-                turn_id=submission.turn_id,
-                error_code=RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED,
-                error_message=t(
-                    "chat.dispatch.errors.enqueue_failed",
-                    fallback="Runtime command enqueue failed",
-                ),
-            ),
-        )
-    return int(command_id), None
-
-
 async def _build_successful_dispatch_outcome(
-    runtime_command_queue: Any,
+    runtime_command_queue: ChatIngressQueue,
     submission: UserTurnRuntimeEnvelope,
     persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome:
     stats = await runtime_command_queue.get_stats()
-    queue_size = stats.get("pending_count") if isinstance(stats, dict) else None
+    queue_size = stats.get("pending_count")
     # Upserts are intentionally repeated on a successful idempotent retry. A
     # previous attempt may have committed the transcript before projection or
     # runtime enqueue failed, in which case no notification was sent yet.
@@ -275,7 +175,7 @@ async def _build_successful_dispatch_outcome(
         session_id=submission.session_id,
         turn_id=submission.turn_id,
         message_id=persisted.message.message_id,
-        queue_size=int(queue_size) if isinstance(queue_size, int) else None,
+        queue_size=queue_size,
     )
 
 

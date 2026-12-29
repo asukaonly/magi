@@ -1335,3 +1335,55 @@ async def test_startup_missing_receipts_do_not_serialize_confirmation_waits(
             assert delivery is not None and not delivery.projection_completed
     finally:
         read_service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corruption", [None, "attempt", "command", "bool_command"])
+async def test_scheduler_only_confirms_the_exact_persisted_command(
+    runtime_paths_with_schema, monkeypatch, corruption,
+):
+    from unittest.mock import AsyncMock
+
+    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    record = await _create_delivery(store, turn_id="turn-lost-ack", created_at_ms=100)
+    queue = SQLiteRuntimeCommandQueue(db_path=str(runtime_paths_with_schema.message_queue_db_path))
+    await queue.start()
+    try:
+        mark = store.mark_user_turn_delivery_queued
+
+        async def lose_confirmation(**kwargs):
+            assert await mark(**kwargs)
+            raise RuntimeError("Committed but response lost")
+
+        confirm = AsyncMock(side_effect=lose_confirmation)
+        monkeypatch.setattr(store, "mark_user_turn_delivery_queued", confirm)
+        scheduler = ChatUserTurnDeliveryScheduler(chat_store=store, runtime_command_queue=queue)
+        if corruption in {"attempt", "bool_command"}:
+            result = UserMessageScheduleResult(
+                outcome=UserMessageScheduleOutcome.SCHEDULED,
+                command_id=True if corruption == "bool_command" else 7,
+                current_attempt_no=1 if corruption == "attempt" else 0,
+            )
+            monkeypatch.setattr(queue, "schedule_user_message", AsyncMock(return_value=result))
+            with pytest.raises((StaleUserTurnDeliveryError, ValueError)):
+                await scheduler.schedule_record(record)
+            confirm.assert_not_awaited()
+            assert (await store.get_user_turn_delivery(turn_id=record.turn_id)).delivery_state == "ready"
+        elif corruption == "command":
+            from dataclasses import replace
+
+            wrong = replace(record, current_command_id=654321, delivery_state="queued")
+            monkeypatch.setattr(store, "get_user_turn_delivery", AsyncMock(return_value=wrong))
+            with pytest.raises(RuntimeError, match="could not be attached"):
+                await scheduler.schedule_record(record)
+            confirm.assert_awaited_once()
+        else:
+            attached = await scheduler.schedule_record(record)
+            confirm.assert_awaited_once()
+            actual = await store.get_user_turn_delivery(turn_id=record.turn_id)
+            assert attached.delivery_state == actual.delivery_state == "queued"
+            assert attached.command_id == actual.current_command_id
+            assert (await queue.get_stats())["pending_count"] == 1
+    finally:
+        await queue.stop()
+        await store.shutdown()

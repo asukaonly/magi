@@ -707,6 +707,13 @@ checks the authenticated ingress source and runtime namespace. A malformed
 envelope must not schedule commands or seed memory. Recovery handles it via
 the existing invalid-input failure or quarantine path.
 
+The foreground path and recovery both schedule through
+`ChatUserTurnDeliveryScheduler`. Only a queue receipt matching the requested
+attempt can be attached. The scheduler confirms an ambiguous database write
+by rereading the exact turn, command and attempt. An older request cannot
+borrow the receipt for a newer attempt. The foreground reservation transfers
+to the command after scheduling, before chat ledger confirmation.
+
 Before loading a managed chat context, `claim_admitted_run` binds the exact
 admitted command to one run ID and revision in the selected chat store. The
 turn changes from queued to running in that transaction. A second run cannot

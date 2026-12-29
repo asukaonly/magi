@@ -76,7 +76,7 @@ async def test_cancel_queued_turn_before_runtime_admission_converges_without_exe
         db_path=str(runtime_paths_with_schema.message_queue_db_path),
     )
     await queue.start()
-    command_id = await queue.enqueue_user_message(
+    command_id = (await queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="user-queued-cancel",
@@ -86,7 +86,7 @@ async def test_cancel_queued_turn_before_runtime_admission_converges_without_exe
             runtime_namespace="desktop",
             correlation_id=f"user_message:{created.message.message_id}",
         )
-    )
+    )).command_id
     assert await chat_store.mark_user_turn_delivery_queued(
         turn_id="turn-queued-cancel",
         delivery_attempt_no=0,
@@ -254,7 +254,7 @@ async def test_ack_failure_replays_same_command_without_double_admission(
     await processor.init()
 
     try:
-        command_id = await queue.enqueue_user_message(
+        command_id = (await queue.schedule_user_message(
             UserMessageCommand(
                 source="api",
                 user_id="user-1",
@@ -263,7 +263,7 @@ async def test_ack_failure_replays_same_command_without_double_admission(
                 message="deliver exactly once to the agent queue",
                 correlation_id="user_message:message-1",
             )
-        )
+        )).command_id
 
         for _ in range(400):
             stats = await queue.get_stats()

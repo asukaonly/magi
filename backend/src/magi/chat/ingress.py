@@ -52,10 +52,8 @@ from .first_context_projection import GUIDED_PROJECTION_TIMEOUT_SECONDS
 from .ingress_delivery import (
     _build_successful_dispatch_outcome,
     _delivery_state_failed_outcome,
-    _enqueue_runtime_user_message,
     _mark_projection_completed,
     _mark_first_context_bootstrap_started,
-    _mark_runtime_delivery_queued,
     _project_user_message,
 )
 from .ingress_interactions import (
@@ -80,6 +78,7 @@ from .ingress_submission import (
     _validate_user_message_input,
 )
 from .provider import get_chat_projector, get_chat_store
+from .user_turn_delivery.scheduler import ChatUserTurnDeliveryScheduler
 from .session_mutations import chat_session_mutation
 
 logger = get_logger(__name__)
@@ -303,24 +302,27 @@ async def _deliver_accepted_turn(
                 persisted.projection_completed = True
 
         if persisted.delivery_state == CHAT_DELIVERY_STATE_READY:
-            command_id, enqueue_error = await _enqueue_runtime_user_message(
-                dependencies.runtime_command_queue,
-                submission,
-                persisted,
+            scheduler = ChatUserTurnDeliveryScheduler(
+                chat_store=dependencies.chat_store, runtime_command_queue=dependencies.runtime_command_queue,
             )
-            if enqueue_error is not None:
-                return enqueue_error
-            assert command_id is not None
+            try:
+                attempt = await scheduler.schedule_command(
+                    submission, message_id=persisted.message.message_id,
+                    created_at_ms=persisted.message.created_at_ms,
+                    delivery_attempt_no=persisted.delivery_attempt_no,
+                )
+            except Exception:
+                return MessageDispatchOutcome(
+                    success=False, user_id=submission.user_id, session_id=submission.session_id,
+                    turn_id=submission.turn_id, error_code=RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED,
+                    error_message=t("chat.dispatch.errors.enqueue_failed", fallback="Runtime command enqueue failed"),
+                )
             # The command now owns the opportunity, even if its receipt needs recovery.
             rollback.pop_all()
-            stage_error = await _mark_runtime_delivery_queued(
-                dependencies.chat_store,
-                submission,
-                persisted,
-                command_id=command_id,
-            )
-            if stage_error is not None:
-                return stage_error
+            try:
+                await scheduler.attach_command(attempt)
+            except Exception:
+                return _delivery_state_failed_outcome(submission, persisted)
         elif persisted.delivery_state not in {
             CHAT_DELIVERY_STATE_QUEUED,
             CHAT_DELIVERY_STATE_ADMITTED,

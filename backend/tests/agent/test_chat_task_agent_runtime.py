@@ -1301,7 +1301,7 @@ async def test_cancelled_active_batch_stops_before_any_execution_stage(
         db_path=str(runtime_paths_with_schema.message_queue_db_path),
     )
     await queue.start()
-    command_id = await queue.enqueue_user_message(
+    command_id = (await queue.schedule_user_message(
         UserMessageCommand(
             source="api",
             user_id="u-active-batch",
@@ -1310,7 +1310,7 @@ async def test_cancelled_active_batch_stops_before_any_execution_stage(
             message="Stop before execution",
             correlation_id=f"user_message:{created.message.message_id}",
         )
-    )
+    )).command_id
     assert await chat_store.mark_user_turn_delivery_queued(
         turn_id="turn-active-batch",
         delivery_attempt_no=0,

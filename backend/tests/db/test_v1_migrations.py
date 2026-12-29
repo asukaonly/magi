@@ -616,7 +616,7 @@ async def test_failed_legacy_user_message_can_retry_after_upgrade_and_gc(
         same_attempt = await queue.schedule_user_message(original)
         assert same_attempt.command_id == failed_id
         assert (await queue.get_stats())["pending_count"] == 0
-        retried_id = await queue.enqueue_user_message(
+        retried_id = (await queue.schedule_user_message(
             UserMessageCommand(
                 source=original.source,
                 user_id=original.user_id,
@@ -627,7 +627,7 @@ async def test_failed_legacy_user_message_can_retry_after_upgrade_and_gc(
                 created_at=original.created_at,
                 delivery_attempt_no=1,
             )
-        )
+        )).command_id
         assert retried_id != failed_id
         with sqlite3.connect(db_path) as conn:
             assert conn.execute(

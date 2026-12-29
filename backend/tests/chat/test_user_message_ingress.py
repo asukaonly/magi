@@ -13,8 +13,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from magi.chat import ingress_delivery, ingress_interactions, ingress_receipts
+from magi.events.runtime_queue import UserMessageScheduleOutcome, UserMessageScheduleResult
 from magi.chat import ingress as service
-from magi.chat.contracts import ChatMessageRecord, CreateUserTurnResult
+from magi.chat.contracts import ChatMessageRecord, ChatUserTurnDeliveryRecord, CreateUserTurnResult
 from magi_plugin_sdk.storage_models.chat_attachments import build_user_message_payload_json
 from magi.chat import first_context_projection as projection_confirmation
 from magi.core.operation_barrier import AsyncOperationBarrier
@@ -51,17 +52,17 @@ class _FakeRuntimeCommandQueue:
         _ = scope
         return False
 
-    async def enqueue_user_message(self, command) -> int:
+    async def schedule_user_message(self, command) -> UserMessageScheduleResult:
         for index, existing in enumerate(self.commands, start=1):
             if (
                 existing.correlation_id == command.correlation_id
                 and existing.delivery_attempt_no == command.delivery_attempt_no
             ):
-                return index
+                return UserMessageScheduleResult(UserMessageScheduleOutcome.EXISTING, index, command.delivery_attempt_no)
         self.commands.append(command)
         command_id = self.next_command_id
         self.next_command_id += 1
-        return command_id
+        return UserMessageScheduleResult(UserMessageScheduleOutcome.SCHEDULED, command_id, command.delivery_attempt_no)
 
     async def get_stats(self) -> dict[str, int]:
         return {"pending_count": self.queue_size}
@@ -171,14 +172,18 @@ class _FakeChatStore:
         delivery["current_command_id"] = command_id
         return True
 
-    async def get_user_turn_delivery(self, *, turn_id: str):  # type: ignore[no-untyped-def]
+    async def get_user_turn_delivery(self, *, turn_id: str) -> ChatUserTurnDeliveryRecord | None:
         delivery = self.delivery_by_id.get(turn_id)
         if delivery is None:
             return None
-        return SimpleNamespace(
-            delivery_attempt_no=delivery["delivery_attempt_no"],
-            delivery_state=delivery["delivery_state"],
-            current_command_id=delivery["current_command_id"],
+        message = self.turns_by_id[turn_id]
+        return ChatUserTurnDeliveryRecord(
+            user_id=message.user_id, session_id=message.session_id, turn_id=turn_id,
+            message_id=message.message_id, message_text=message.content_text,
+            message_payload_json=message.payload_json, reply_to_message_id=message.reply_to_message_id,
+            runtime_envelope=self.runtime_envelope_by_id[turn_id],
+            request_fingerprint=self.request_fingerprint_by_id[turn_id],
+            created_at_ms=message.created_at_ms, sequence_no=message.sequence_no, **delivery,
         )
 
 
@@ -278,7 +283,7 @@ async def test_turn_reserves_before_projection_only_until_runtime_handoff(monkey
 
     monkeypatch.setattr(service, "_project_user_message", project)
     if failure == "enqueue":
-        monkeypatch.setattr(queue, "enqueue_user_message", AsyncMock(side_effect=RuntimeError("offline")))
+        monkeypatch.setattr(queue, "schedule_user_message", AsyncMock(side_effect=RuntimeError("offline")))
     kwargs = dict(source="api", user_id="u1", session_id="session", client_turn_id="turn", message="hello")
     if failure == "cancel":
         with pytest.raises(asyncio.CancelledError):
@@ -357,7 +362,7 @@ async def test_ingress_commits_persona_turn_and_projection_before_runtime_enqueu
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     projector = _FakeChatProjector()
     queue = _FakeRuntimeCommandQueue()
-    enqueue = queue.enqueue_user_message
+    enqueue = queue.schedule_user_message
     observed = []
 
     async def verify_committed_then_enqueue(command):
@@ -376,7 +381,7 @@ async def test_ingress_commits_persona_turn_and_projection_before_runtime_enqueu
         observed.append(message_id)
         return await enqueue(command)
 
-    monkeypatch.setattr(queue, "enqueue_user_message", verify_committed_then_enqueue)
+    monkeypatch.setattr(queue, "schedule_user_message", verify_committed_then_enqueue)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
     monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
@@ -452,12 +457,12 @@ async def test_dispatch_accepts_agent_admission_before_queue_stage_is_recorded(
     chat_store = _FakeChatStore()
 
     class _FastAdmissionQueue(_FakeRuntimeCommandQueue):
-        async def enqueue_user_message(self, command) -> int:
-            command_id = await super().enqueue_user_message(command)
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
+            result = await super().schedule_user_message(command)
             delivery = chat_store.delivery_by_id[command.turn_id]
             delivery["delivery_state"] = "admitted"
-            delivery["current_command_id"] = command_id
-            return command_id
+            delivery["current_command_id"] = result.command_id
+            return result
 
     queue = _FastAdmissionQueue()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
@@ -851,7 +856,7 @@ async def test_dispatch_user_message_returns_publish_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _FailingRuntimeCommandQueue(_FakeRuntimeCommandQueue):
-        async def enqueue_user_message(self, command) -> int:
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
             raise RuntimeError("boom")
 
     queue = _FailingRuntimeCommandQueue()
@@ -1124,11 +1129,11 @@ async def test_same_turn_retry_completes_enqueue_without_duplicate_delivery(
             super().__init__()
             self.attempts = 0
 
-        async def enqueue_user_message(self, command) -> int:
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
             self.attempts += 1
             if self.attempts == 1:
                 raise RuntimeError("temporary enqueue failure")
-            return await super().enqueue_user_message(command)
+            return await super().schedule_user_message(command)
 
     class _GrowthEngine:
         def __init__(self) -> None:
@@ -1251,11 +1256,11 @@ async def test_same_turn_retry_skips_hook_and_attachment_preparation(
             super().__init__()
             self.attempts = 0
 
-        async def enqueue_user_message(self, command) -> int:
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
             self.attempts += 1
             if self.attempts == 1:
                 raise RuntimeError("temporary enqueue failure")
-            return await super().enqueue_user_message(command)
+            return await super().schedule_user_message(command)
 
     queue = _FailOnceQueue()
     store = _FakeChatStore()
@@ -1385,7 +1390,7 @@ async def test_same_turn_retry_rejects_caller_owned_input_drift(
     changed_value: object,
 ) -> None:
     class _FailingQueue(_FakeRuntimeCommandQueue):
-        async def enqueue_user_message(self, command) -> int:
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
             _ = command
             raise RuntimeError("leave persisted turn incomplete")
 
@@ -1424,14 +1429,14 @@ async def test_runtime_stage_retry_restores_canonical_scheduling_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _StrictQueue(_FakeRuntimeCommandQueue):
-        async def enqueue_user_message(self, command) -> int:
+        async def schedule_user_message(self, command) -> UserMessageScheduleResult:
             for index, existing in enumerate(self.commands, start=1):
                 if existing.correlation_id != command.correlation_id:
                     continue
                 if existing.to_payload() != command.to_payload():
                     raise ValueError("same correlation received a different payload")
-                return index
-            return await super().enqueue_user_message(command)
+                return UserMessageScheduleResult(UserMessageScheduleOutcome.EXISTING, index, command.delivery_attempt_no)
+            return await super().schedule_user_message(command)
 
     class _FailRuntimeStageOnceStore(_FakeChatStore):
         def __init__(self) -> None:
@@ -1878,12 +1883,12 @@ async def test_explicit_remember_waits_for_the_first_projection_before_queueing(
             return True
 
     queue = _FakeRuntimeCommandQueue()
-    enqueue = queue.enqueue_user_message
+    enqueue = queue.schedule_user_message
     async def enqueue_after_save(command):
         assert len(writes) == 1 and writes[0].done()
         return await enqueue(command)
 
-    monkeypatch.setattr(queue, "enqueue_user_message", enqueue_after_save)
+    monkeypatch.setattr(queue, "schedule_user_message", enqueue_after_save)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: ChatProjector(event_bus=Bus()))
@@ -2458,7 +2463,7 @@ async def test_retry_rejects_damaged_accepted_input_before_scheduling(
     request = dict(source="api", user_id="u1", session_id="s1", client_turn_id="t1", message="original message")
     try:
         with monkeypatch.context() as first:
-            first.setattr(queue, "enqueue_user_message", AsyncMock(side_effect=RuntimeError("offline")))
+            first.setattr(queue, "schedule_user_message", AsyncMock(side_effect=RuntimeError("offline")))
             result = await service.dispatch_user_message(**request)
             assert result.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
         delivery = await store.get_user_turn_delivery(turn_id="t1")
