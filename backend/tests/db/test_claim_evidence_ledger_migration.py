@@ -15,7 +15,7 @@ from magi.db.runner import MIGRATION_TARGETS, _build_config
 
 V18_REVISION = "v18_persistent_forget_governance"
 V19_REVISION = "v19_claim_evidence_ledger"
-MEMORY_HEAD_REVISION = "v85_timeline_keeps"
+MEMORY_HEAD_REVISION = "v86_timeline_reflections"
 
 
 def _memory_config(db_path: Path):

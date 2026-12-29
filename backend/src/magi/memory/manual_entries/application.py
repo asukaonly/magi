@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from magi.memory.application_errors import MemoryApplicationError
 from .asset_ports import ImageAssetRepository, asset_io
 from .commands import ManualEntryCreateBody, ManualEntryUpdateBody
+from .reflections import ReflectionTarget
 
 import time
 from dataclasses import replace
@@ -371,7 +372,8 @@ def _apply_entry_update(existing: ManualEntry, body: ManualEntryUpdateBody) -> M
 
 @_guard_manual_entry_write
 async def create_manual_entry(
-    body: ManualEntryCreateBody, *, services: ManualEntryDependencies
+    body: ManualEntryCreateBody, *, services: ManualEntryDependencies,
+    reflection: ReflectionTarget | None = None,
 ) -> dict:
     """Create a new entry and project it to L1.
 
@@ -431,7 +433,12 @@ async def create_manual_entry(
                     raise _memory_projection_error() from exc
         try:
             if existing is None:
-                await store.create(entry)
+                if reflection is None:
+                    await store.create(entry)
+                else:
+                    await store.create(entry, reflection=reflection)
+        except MemoryApplicationError:
+            raise
         except Exception as exc:
             try:
                 persisted = await store.get(entry.entry_id)
@@ -450,8 +457,11 @@ async def create_manual_entry(
             if not _create_request_matches(persisted, body):
                 raise _create_identity_conflict() from exc
             entry = persisted
+        if reflection is not None and not await reflection.matches(store.db_path, entry.entry_id):
+            raise _create_identity_conflict()
         if (
-            entry.l1_event_id is None
+            reflection is None
+            and entry.l1_event_id is None
             and entry.pending_l1_event_id is None
             and (entry.weather is None)
         ):

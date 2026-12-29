@@ -23,7 +23,7 @@ from magi.memory.l2.corrections.relationship_conflict_effects import (
 )
 from magi.memory.l2.store import L2CognitionStore
 
-MEMORY_HEAD_REVISION = "v85_timeline_keeps"
+MEMORY_HEAD_REVISION = "v86_timeline_reflections"
 
 
 def _memory_migration_config(db_path: Path):

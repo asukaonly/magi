@@ -180,6 +180,13 @@ marked. A mark adds no new copy of the conversation and grants no model
 access. Calendar omissions and source restrictions still apply. Forgetting
 the original removes the reference, and a memory clear removes all marks.
 
+**Add a note today** creates a separate manual entry at the current time.
+Only the new text is saved, with model processing off. Other authorized
+devices can read the note as an ordinary manual entry. The optional link
+opens in both directions only where both originals remain available.
+Removing a link leaves the two records intact. Withdrawing the older
+record removes access to the link without erasing today's words.
+
 ## Experiences and original records
 
 Timeline has two views. Their links stay centered when changing views.

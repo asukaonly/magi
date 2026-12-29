@@ -1,5 +1,6 @@
 """Exercise the filtered product routes, governed L1 and offline provider transport."""
 
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -16,6 +17,13 @@ from magi.core.sqlite import sqlite_connection_async
 from magi.identity import CANONICAL_LOCAL_USER
 from magi.memory.application_errors import MemoryApplicationError
 from magi.memory.l2.experiences.organization import OrganizationStore
+from magi.memory.manual_entries import (
+    ManualEntryAssetStore,
+    ManualEntryL1Projector,
+    ManualEntryStore,
+)
+from magi.memory.manual_entries.application import ManualEntryDependencies
+from magi.memory.manual_entries.reflections import ReflectionTarget
 from magi.memory.shared_clear import clear_shared_structured_memory
 from magi.timeline.album.curator import _resolve
 from memory.test_durable_forgetting import _build_memory, _event
@@ -53,6 +61,106 @@ async def album(tmp_path, monkeypatch):
             yield client, memory
     finally:
         await memory.shutdown()
+
+
+REFLECTION = {"event_id": "first", "entry_id": "me-reflection", "text": "We still own that cup."}
+
+
+@pytest.fixture
+def note_services(album, tmp_path, monkeypatch):
+    _, memory = album
+    services = ManualEntryDependencies(
+        ManualEntryStore(db_path=memory.memory_db_path),
+        ManualEntryAssetStore(media_root=tmp_path / "media"),
+        ManualEntryL1Projector(memory=memory),
+        None,
+        None,
+        memory,
+    )
+    monkeypatch.setattr("magi.api.routers.timeline_reflections._resolve_service", lambda: services)
+    return services
+
+
+async def test_reflection_lives_today_links_both_ways_and_unlinks_without_replay(
+    album, note_services
+):
+    client, _ = album
+    before = time.time()
+    result = await client.post("reflections", json=REFLECTION)
+    assert result.status_code == 200, result.text
+    receipt = result.json()
+    assert receipt["memory_status"] == "ready" and before <= receipt["event_at"] <= time.time()
+    assert (await client.post("reflections", json=REFLECTION)).json() == receipt
+    for args in ({"event_id": "second"}, {"text": "different"}):
+        assert (await client.post("reflections", json={**REFLECTION, **args})).status_code == 409
+    note = await note_services.store.get(REFLECTION["entry_id"])
+    assert note.body == REFLECTION["text"] and note.exclude_from_llm
+    anchor = {"event_id": "first"}
+    links = await client.post("reflections/read", json=anchor)
+    assert links.status_code == 200, links.text
+    [link] = links.json()["items"]
+    assert link == {
+        "original_id": "first",
+        "original_at": 1720000000.0,
+        "note_id": note.l1_event_id,
+        "note_at": receipt["event_at"],
+        "comment": note.body,
+        "entry_id": note.entry_id,
+    }
+    back = await client.post("reflections/read", json={"event_id": note.l1_event_id})
+    assert back.json()["items"] == [dict(link, comment=None)]
+    for _ in range(2):
+        assert (
+            await client.post("reflections/unlink", json=dict(anchor, entry_id=note.entry_id))
+        ).json() == {"ok": True}
+    assert not (await client.post("reflections/read", json=anchor)).json()["items"]
+    assert (await client.post("reflections", json=REFLECTION)).status_code == 409
+    assert (await note_services.store.get(note.entry_id)).body == note.body
+
+
+async def test_reflection_withdrawal_keeps_independent_note_and_protects_device_scope(
+    album, note_services
+):
+    client, memory = album
+    payload = dict(REFLECTION, event_id="private")
+    for extra in (
+        {"event_at": 12},
+        {"exclude_from_llm": False},
+        {"text": " "},
+        {"text": "x" * 1001},
+        {"entry_id": "other"},
+    ):
+        assert (await client.post("reflections", json={**payload, **extra})).status_code == 422
+    assert (await client.post("reflections", json=payload)).status_code == 200
+    note = await note_services.store.get(payload["entry_id"])
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.post("reflections", json=payload)).status_code == 404
+    assert (
+        await client.post(
+            "reflections/unlink", json={"entry_id": note.entry_id, "event_id": "private"}
+        )
+    ).status_code == 404
+    assert not (await client.post("reflections/read", json={"event_id": note.l1_event_id})).json()[
+        "items"
+    ]
+    async with sqlite_connection_async(memory.memory_db_path) as db:
+        assert await db.execute_fetchall("SELECT 1 FROM timeline_reflections")
+        await db.execute("INSERT INTO memory_source_event_tombstones VALUES ('private','forget',1)")
+        await db.commit()
+        assert not await db.execute_fetchall("SELECT 1 FROM timeline_reflections")
+    assert (await note_services.store.get(note.entry_id)).body == note.body
+
+
+async def test_reflection_rolls_back_note_when_source_changes(album, note_services, monkeypatch):
+    client, _ = album
+
+    async def race(self, db, entry_id):
+        return await insert(replace(self, revision=()), db, entry_id)
+
+    insert = ReflectionTarget.insert
+    monkeypatch.setattr(ReflectionTarget, "insert", race)
+    assert (await client.post("reflections", json=REFLECTION)).status_code == 409
+    assert not await note_services.store.get(REFLECTION["entry_id"])
 
 
 async def test_keep_is_idempotent_content_free_and_separate_from_model_consent(album):

@@ -11,10 +11,11 @@ from typing import Optional
 
 import aiosqlite
 
-from ...core.sqlite import sqlite_connection_async
+from ...core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from ..source_event_governance import source_occurrence_visible_predicate
 from .asset_types import parse_asset_ref
 from .models import ManualEntry
+from .reflections import ReflectionTarget
 
 _EXPECTED_L1_EVENT_UNSET = object()
 
@@ -78,10 +79,11 @@ class ManualEntryStore:
     def __init__(self, *, db_path: str) -> None:
         self.db_path = str(Path(db_path).expanduser())
 
-    async def create(self, entry: ManualEntry) -> str:
+    async def create(self, entry: ManualEntry, *, reflection: ReflectionTarget | None = None) -> str:
         entry_id = entry.entry_id or f"me-{uuid.uuid4().hex[:12]}"
         created_at = entry.created_at or time.time()
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_transaction_async(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
             await db.execute(
                 """
                 INSERT INTO manual_entries(
@@ -114,7 +116,8 @@ class ManualEntryStore:
                     ),
                 ),
             )
-            await db.commit()
+            if reflection is not None:
+                await reflection.insert(db, entry_id)
         return entry_id
 
     async def update(

@@ -19,12 +19,14 @@ from .memory.asset_uploads import attachment_access
 from .memory.device_access import owner_device
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_album import timeline_album_router
+from .timeline_reflections import timeline_reflection_router
 from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
 from .timeline_history import timeline_history_router
 
 timeline_router = APIRouter()
 timeline_router.include_router(timeline_album_router)
+timeline_router.include_router(timeline_reflection_router)
 timeline_router.include_router(timeline_history_router)
 timeline_router.include_router(timeline_curation_router)
 timeline_router.include_router(timeline_experience_router)

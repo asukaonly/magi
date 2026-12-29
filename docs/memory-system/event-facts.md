@@ -143,6 +143,15 @@ leaves a discoverable recovery identity rather than an unowned L1 event.
 Mutations for one entry are serialized, and retries resolve the same replacement
 identity instead of producing duplicate source rows.
 
+When the owner writes a reflection in Timeline, the server timestamps a
+new text-only manual entry and explicitly sets `exclude_from_llm`. A
+reference to the governed original is committed in the same transaction
+as the note, before ordinary L1 projection and recovery. The reference
+contains no excerpts. The original's date, author, attachments and context
+are never copied into the new entry. Link reads check both projections for
+the requesting device. A detached link cannot be recreated by replaying
+the original create command.
+
 The manual-entry API accepts a boolean `exclude_from_llm`. It defaults to
 false on creation and stays unchanged when omitted from an edit. Creation
 retries must agree on this choice. Changing the flag alone requires the
