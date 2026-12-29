@@ -299,7 +299,7 @@ async def test_scope_precedes_retrieval_and_binds_private_reply_to_single_plan()
     owner = _coordinator(dispatcher)
     use = await owner.memory_use(context)
     with bind_use(use):
-        assert use.permits_private("owner") and use.explicit_lookup
+        assert use.permits_private("owner") and not use.explicit_lookup
         assert (await owner.admit_context(context)).requires_memory_evidence
         assert await owner.pin_owner_delivery(context)
         assert context.owner_recall_delivery_plan == build_delivery_plan(session_id="s", user_id="owner")

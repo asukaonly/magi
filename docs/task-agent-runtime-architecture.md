@@ -680,8 +680,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   hold on a downstream call when a value is unconfirmed does not, by itself,
   revoke an explicitly selected read. An explicit prohibition on lookup,
   record access or tool use still takes precedence.
-- a short, standalone question with a personal historical anchor and a requested
-  detail can request an `InitialRead` without a standalone answer. A question about plans the user already made can have a
+- a personal historical anchor and a requested detail can request an
+  `InitialRead` without a standalone answer. Quoted labels and surrounding
+  narrative do not disqualify a question. Quoted instructions are inert.
+  The decision to check a fact cannot open external records under `query_only`.
+  An owner search command or selected scope is required for that.
+  A question about plans the user already made can have a
   historical anchor even when the planned activity is in the future. This
   includes direct first-person questions about an existing day's schedule
   without a past-tense verb. The host leaves date resolution to retrieval.
@@ -689,8 +693,8 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   stay outside this record read. It changes neither the execution mode nor the tool catalog.
   It excludes mixed work, explicit account restrictions, attachments, external
   delivery, quoted commands, previous-answer feedback and opt-outs. The owner,
-  session and current text must agree. A crisis or emotional register takes
-  precedence. The host skips unrelated implicit recall. On a fresh root chat
+  session and current text must agree. Incident reports take priority.
+  Style selection alone cannot revoke a read. The host skips unrelated implicit recall. On a fresh root chat
   with the registered read-only capability exposed, the same read boundary
   sends the original question and `memory_only` through ordinary permission
   checks. The journal identifies the request as `personal_fact_check` and

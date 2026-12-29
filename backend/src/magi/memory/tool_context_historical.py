@@ -107,7 +107,8 @@ def _render_historical_recall(
     if access.get("permitted") == "native_chat":
         sections.append(
             "Only native chat records were in scope. No connected records were checked. "
-            "If the answer depends on another source, state this limit."
+            "If the answer depends on another source, state this limit. "
+            "The owner can select saved sources for a new lookup."
         )
 
     if access.get("permitted") == "selected_records":

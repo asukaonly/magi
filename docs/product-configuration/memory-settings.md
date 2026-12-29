@@ -247,9 +247,11 @@ account. A selection does not change the policy for subsequent conversation
 or authorize external delivery. A retry must keep the submitted scope.
 
 Memory settings exposes `agent.memory.external_memory_use` for the local owner.
-The default `query_only` permits a lookup when the host recognizes a standalone
-request to search records or recall a personal detail. For an ambiguous question,
-use a direct request such as “Search my notes for the repair shop”. In this
+The default `query_only` permits external records for an explicit owner search
+such as “Search my notes for the repair shop” or through a selection for
+this turn. A question about a personal detail can initiate verification within
+chat without enabling connected sources. Selecting sources fixes the search
+to that selection. In this
 mode, ordinary conversation and its portrait sidebar can still use native
 chat evidence and settings entered by the owner. The `chat_association` option
 also permits related imported records, notes and connected activity in owner

@@ -84,7 +84,10 @@ Eligibility is not a completed read. A timeout or denial is not an empty
 search. Only records delivered within the model's evidence window are
 available as references. Page counts never imply completeness.
 
-Under `query_only`, automatic searches restrict the source and original before
+Under `query_only`, a question about a personal detail, even when it requires
+a first read, does not imply permission to use external sources. Only the
+owner's explicit record search or structured selection can open the lookup
+scope. Automatic searches restrict the source and original before
 ranking. They skip live source discovery, coverage and provider fallback.
 Imported messages remain external even with a chat surface. A scoped profile
 is rebuilt from direct settings and current assertions whose entire evidence

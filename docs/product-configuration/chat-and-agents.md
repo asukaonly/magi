@@ -116,10 +116,12 @@ conflicts, incomplete archive coverage, permission failures and timeouts
 have different replies. Narrow the dates or continue in **Search memories**
 when a search is incomplete.
 
-This applies to direct record searches. Quoting a command, asking to edit
-a document using prior notes, replying to an earlier answer, and requesting
-live source verification stay on their existing paths. Compound questions
-and implicit references still depend on the model and retrieval quality.
+For a combined request such as searching records and making a table, the
+search supplies evidence to the original task. A follow-up changing the
+output format can still use the read. A new refusal stops the active turn and
+keeps the follow-up for separate delivery. Quoted commands never initiate
+a search. A personal question alone can initiate a native chat check.
+External records follow the [owner setting](memory-settings.md).
 
 In ordinary chat a failed memory lookup without supporting evidence ends
 with a status message. A printed tool name or call alone cannot establish

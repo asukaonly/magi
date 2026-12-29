@@ -6,7 +6,7 @@ import re
 
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.task_agents.common import UserMessagePayload
-from magi.events.record_access import declines_record_lookup, restricts_to_chat
+from magi.events.record_access import declines_record_lookup, question_text, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 from .record_answer import render_record_answer
@@ -72,6 +72,8 @@ def _standalone_owner(payload: UserMessagePayload) -> bool:
         or payload.first_context
         or payload.reply_to_message_id
         or payload.delivery_targets
+        or payload.reply_feedback_scope or payload.recall_feedback
+        or payload.attachments or payload.skill_invocation or payload.interaction_kind
     )
 
 
@@ -91,15 +93,34 @@ _OUT_OF_SCOPE = re.compile(
 )
 
 
-def record_command(payload: UserMessagePayload) -> InitialRead | None:
-    """Resolve the user's explicit search operand independently of follow-on work."""
-    if not _standalone_owner(payload) or payload.run_disposition != "message" or refuses_read(payload):
-        return None
+def _command_text(payload: UserMessagePayload) -> str:
     text = payload.content.strip()
-    match = _COMMAND.match(text) or _PRIOR.match(text)
-    if not match or _OUT_OF_SCOPE.search(text) or _PRIVATE_CREDENTIAL.search(text):
+    if (not _standalone_owner(payload) or payload.run_disposition != "message" or refuses_read(payload)
+            or _OUT_OF_SCOPE.search(text) or _PRIVATE_CREDENTIAL.search(text)):
+        return ""
+    return text
+
+
+def _owner_search(text: str) -> re.Match[str] | None:
+    """Only an owner command can request the query-only external scope."""
+    match = _COMMAND.match(text)
+    if match and match.groupdict().get("past") and "我" not in match.group():
         return None
-    if match.groupdict().get("past") and "我" not in match.group():
+    return match
+
+
+def requests_record_access(payload: UserMessagePayload) -> bool:
+    """A factual question or a reference to prior dialogue never expands the source set."""
+    text = _command_text(payload)
+    match = _owner_search(text)
+    return bool(match and text[match.end():].strip(_TRIM) and not restricts_to_chat(text))
+
+
+def record_command(payload: UserMessagePayload) -> InitialRead | None:
+    """Resolve an admitted search operand independently of follow-on work."""
+    text = _command_text(payload)
+    match = _owner_search(text) or _PRIOR.match(text)
+    if not match:
         return None
     operand = text[match.end():].lstrip(_TRIM)
     if not operand:
@@ -140,7 +161,7 @@ _PERSONAL = re.compile(
 )
 _PRIVATE_CREDENTIAL = re.compile(r"密码|验证码|密钥|口令|\b(?:password|passcode|secret)\b", re.I)
 _EXCLUDE = re.compile(
-    r"""[「『“‘"]|^'|[。！？!?].+|\.\s+\w|如果|假设|假如|应该|合适|适合|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
+    r"""如果|假设|假如|应该|合适|适合|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
     r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|注意什么|有何|"
     r"帮我(?:做|订|约|安排)|这句话|语法|词义|解释|推荐(?:几|一|个|些|一下|给我)|只(?:查|看|问|要|用)?待办|"
     r"帮我改|请改|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
@@ -169,15 +190,15 @@ def _standalone_question(payload: UserMessagePayload, text: str) -> bool:
     return bool(
         _standalone_owner(payload)
         and payload.run_disposition == "message"
-        and len(text) <= 320
+        and not refuses_read(payload)
         and not _OUT_OF_SCOPE.search(text) and not _COMPOUND.search(text)
-        and not _EXCLUDE.search(text) and not _PRIVATE_CREDENTIAL.search(text)
+        and not _EXCLUDE.search(text) and not _PRIVATE_CREDENTIAL.search(payload.content)
     )
 
 
 def asks_personal_fact(payload: UserMessagePayload) -> bool:
     """Require a first read only for a standalone owner question about a recorded detail."""
-    text = payload.content.strip()
+    text = question_text(payload.content)
     return _standalone_question(payload, text) and bool(
         (_DETAIL.search(text) and _PERSONAL.search(text))
         or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
@@ -206,5 +227,5 @@ def requires_prior_statement(payload: UserMessagePayload) -> bool:
 
 def asks_own_reply(payload: UserMessagePayload) -> bool:
     """An anchored reply question can start a native read without authorizing external sources."""
-    text = payload.content.strip()
+    text = question_text(payload.content)
     return _standalone_question(payload, text) and requests_prior_reply(text, personal_anchor=True)

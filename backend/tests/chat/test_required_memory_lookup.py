@@ -947,3 +947,57 @@ async def test_supplement_continues_the_same_read_once(chat_runtime, question, w
     assert any(m["role"] == "tool" and "青鹭码头" in str(m) for m in messages)
     assert sum(m["role"] == "user" and m["content"] == message.content for m in messages) == 1
     assert control.input_queue.is_empty()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "我上次提交的金额是多少？", "我今天好累。我上次提交的金额是多少？",
+    "我今天好累，我上次提交的金额是多少？", "我上次提交的“差旅费”金额是多少？",
+    "我上次提交的金额是多少？" + " 请注意当时的明细。" * 40,
+    "I feel tired. What amount did I submit for ‘travel’ last time?",
+    "I feel tired, what amount did I submit for travel last time?",
+])
+@pytest.mark.parametrize("policy", ["query_only", "chat_association"])
+async def test_need_for_evidence_is_independent_of_source_authority(monkeypatch, question, policy):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.config import get_config
+    from magi.memory.use_context import bind_use, model_lookup
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", policy)
+    context, decision = admit(question)
+    context.active_run = context.active_persona_id = None
+    assert decision.initial_read.query == question and decision.initial_read.respond is None
+    with bind_use(await turn_memory_use(context, None)) as use:
+        assert not use.explicit_lookup
+        async with model_lookup("owner") as check:
+            assert check.allows_external is (policy == "chat_association")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question,read,external", [
+    ("只查聊天，我上次提交的金额是多少？", True, False),
+    ("不要查我的记录，我上次提交的金额是多少？", False, False),
+    ("请查我的记录，我上次提交的金额是多少？", True, True),
+    ("Check my notes for the trip and make a table.", True, True),
+    ("帮我回忆我上次看了什么电影", True, False),
+    ("翻译“我上次提交的金额是多少？”", False, False),
+    ("‘Check my records for the trip’", False, False),
+    ("He said “check my records”. What does this mean?", False, False),
+    ("我的手机被盗了。我上次提交的金额是多少？", False, False),
+])
+async def test_query_only_requires_the_owners_actual_scope(monkeypatch, question, read, external):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.config import get_config
+    from magi.memory.use_context import bind_use, model_lookup
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "query_only")
+    context, decision = admit(question)
+    context.active_run = context.active_persona_id = None
+    assert decision.requires_memory_evidence is read
+    with bind_use(await turn_memory_use(context, None)) as use:
+        assert not use.allows_external
+        if decision.allow_memory_lookup:
+            async with model_lookup("owner") as check:
+                assert check.allows_external is external
+        else:
+            assert not use.permits_private("owner")

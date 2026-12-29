@@ -4,6 +4,16 @@ from __future__ import annotations
 
 import re
 
+_QUOTED = re.compile(
+    r"""“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<!\w)'[^']*'(?!\w)|\x60[^\x60]*\x60"""
+)
+
+
+def instruction_text(text: str) -> str:
+    """Exclude quoted utterances from intent matching while retaining a label's position."""
+    return _QUOTED.sub("…", text).strip()
+
+
 # A refusal may identify a private record or end a pending search without
 # naming the source again. An unrelated object must not close the read.
 _OUTSIDE_QUOTE = r"""(?<![「『‘“"'])"""
@@ -40,7 +50,7 @@ _EN_REFUSAL = re.compile(
 
 def declines_record_lookup(text: str, *, selected: bool = False) -> bool:
     """Recognize a withdrawal at admission and again on an active turn."""
-    text = text.strip()
+    text = instruction_text(text)
     if _EN_REFUSAL.search(text):
         return True
     for refusal in _ZH_REFUSAL.finditer(text):
@@ -65,4 +75,9 @@ _CHAT_ONLY = re.compile(
 
 def restricts_to_chat(text: str) -> bool:
     """Identify an owner instruction to use native conversation records only."""
-    return bool(_CHAT_ONLY.search(text))
+    return bool(_CHAT_ONLY.search(instruction_text(text)))
+
+
+def question_text(text: str) -> str:
+    """Keep read restrictions separate from the question within their scope."""
+    return _CHAT_ONLY.sub("", instruction_text(text)).strip(" \t,:：，。.!！")
