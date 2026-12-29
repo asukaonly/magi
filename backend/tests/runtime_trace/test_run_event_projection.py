@@ -594,3 +594,113 @@ def test_journal_projection_counts_only_normalized_usage_and_keeps_zeroes():
     output = trace.root.children[0].children[0]
     assert output.kind == "llm"
     assert output.metadata["input_tokens"] == output.metadata["output_tokens"] == 0
+
+
+def _view(*events: AgentRunEvent):
+    view = project_run_events(events, user_id="user-1", session_id="session-1", turn_id="turn-1")
+    assert view is not None
+    return view
+
+
+def test_resume_reopens_a_suspended_journal_until_the_new_terminal_receipt() -> None:
+    events = [
+        _event(1, AgentRunEventType.RUN_STARTED),
+        _event(2, AgentRunEventType.RUN_SUSPENDED),
+        _event(3, AgentRunEventType.RUN_RESUMED),
+        _event(4, AgentRunEventType.MODEL_OUTPUT, step_index=3),
+    ]
+    view = _view(*events)
+    assert view.status == view.root.status == view.summary.status == "running"
+    assert view.ended_at is None and view.root.ended_at is None
+    assert view.summary.duration_seconds == 0.3
+    finished = _view(*events, _event(5, AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": "completed"}))
+    assert finished.status == "completed" and finished.ended_at == 1.5
+
+
+def test_repair_stays_open_until_its_own_outcome_across_steps() -> None:
+    events = [
+        _event(1, AgentRunEventType.RUN_STARTED),
+        _event(2, AgentRunEventType.COMPLETION_REJECTED, step_index=1, payload={"repairable": True}),
+        _event(3, AgentRunEventType.REPAIR_STARTED, step_index=1),
+        _event(4, AgentRunEventType.REPAIR_STEP_STARTED, step_index=2),
+    ]
+    started = _view(*events)
+    assert [n.status for n in started.root.children[0].children] == ["failed", "running"]
+    events.extend([
+        _event(5, AgentRunEventType.COMPLETION_REJECTED, step_index=2, payload={"repairable": True}),
+        _event(6, AgentRunEventType.REPAIR_STARTED, step_index=2),
+        _event(7, AgentRunEventType.REPAIR_STEP_STARTED, step_index=3),
+        _event(8, AgentRunEventType.RUN_COMPLETED, step_index=3, payload={"delivery_status": "completed"}),
+    ])
+    ended = _view(*events)
+    repairs = [n for step in ended.root.children for n in step.children if n.kind == "repair"]
+    assert [(n.status, n.ended_at) for n in repairs] == [("failed", 1.5), ("completed", 1.8)]
+    assert ended.summary.active_steps == 0
+    assert ended.summary.completed_steps == 1
+
+
+def test_terminal_child_outcomes_never_increment_completed_counts() -> None:
+    for status in ("partial", "uncertain", "failed", "blocked", "cancelled"):
+        view = _view(
+            _event(1, AgentRunEventType.CHILD_STARTED, step_index=1, payload={"child_run_id": "c"}),
+            _event(2, AgentRunEventType.CHILD_COMPLETED, step_index=2, payload={"child_run_id": "c", "status": status}),
+        )
+        assert [(step.status, step.ended_at) for step in view.root.children] == [(status, 1.2)]
+        assert view.summary.completed_steps == 0
+        assert view.summary.active_steps == 0
+        assert view.summary.failed_steps == (2 if status == "failed" else 0)
+
+
+def test_tool_projection_keeps_attempt_and_observed_effect_distinct() -> None:
+    for effect, ok, expected in [
+        ("attempting", False, "uncertain"), ("uncertain", True, "uncertain"),
+        ("succeeded", False, "partial"), ("succeeded", True, "completed"),
+        ("failed_no_effect", False, "failed"),
+    ]:
+        payload = {
+            "metadata": {"tool_call_id": "call", "effect_state": effect}, "effect_state": effect,
+            "status": "succeeded" if ok else "failed",
+        }
+        view = _view(_event(1, AgentRunEventType.TOOL_RESULT, step_index=1, payload=payload))
+        step = view.root.children[0]
+        assert step.status == step.children[0].status == expected
+        assert step.children[0].metadata["effect_state"] == effect
+        assert view.summary.completed_steps == (2 if expected == "completed" else 0)
+
+
+def test_cancelled_parent_cannot_leave_a_planned_tool_running() -> None:
+    payload = {"tool_calls": [{"id": "not-dispatched", "name": "send"}]}
+    view = _view(
+        _event(1, AgentRunEventType.TOOL_CALL_REQUESTED, step_index=1, payload=payload),
+        _event(2, AgentRunEventType.RUN_CANCELLED, step_index=1),
+    )
+    step = view.root.children[0]
+    assert step.status == step.children[0].status == "cancelled"
+    assert view.summary.completed_steps == view.summary.active_steps == 0
+    assert step.ended_at == 1.2
+
+
+def test_terminal_parent_does_not_prove_unobserved_children_settled() -> None:
+    events = [
+        _event(1, AgentRunEventType.CHILD_STARTED, step_index=1, payload={"child_run_id": "local", "ownership": "parent"}),
+        _event(2, AgentRunEventType.CHILD_STARTED, step_index=2, payload={"child_run_id": "bg", "ownership": "background"}),
+        _event(3, AgentRunEventType.RUN_CANCELLED),
+    ]
+    view = _view(*events)
+    assert view.status == "cancelled"
+    assert [step.children[0].status for step in view.root.children] == ["uncertain", "running"]
+    assert view.summary.completed_steps == 0
+    assert view.summary.runtime_metrics["child_cancellations"] == 0
+
+
+def test_unsettled_effect_at_cancellation_does_not_prove_no_dispatch() -> None:
+    view = _view(
+        _event(1, AgentRunEventType.TOOL_CALL_REQUESTED, step_index=1, payload={"tool_calls": [{"id": "send"}]}),
+        _event(2, AgentRunEventType.TOOL_EFFECT_ADMITTED, step_index=1, payload={
+            "tool_call_id": "send", "effect_class": "external_write",
+        }),
+        _event(3, AgentRunEventType.RUN_CANCELLED),
+    )
+    assert view.status == "cancelled"
+    assert view.root.children[0].children[0].status == "uncertain"
+    assert view.summary.active_steps == view.summary.completed_steps == 0

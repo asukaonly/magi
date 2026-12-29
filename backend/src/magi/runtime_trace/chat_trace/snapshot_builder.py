@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from .utils import count_step_statuses
 from .models import (
     ExecutionTraceNode,
     ExecutionTraceSnapshot,
@@ -12,10 +13,12 @@ from .models import (
 
 _SEMANTIC_STEP_KINDS = frozenset({"attempt", "skill", "tool", "worker"})
 _STEP_STATUS_PRIORITY = {
-    "completed": 0,
+    "completed": -1,
     "pending": 1,
     "running": 1,
     "failed": 2,
+    "partial": 3,
+    "uncertain": 4,
 }
 
 
@@ -203,10 +206,7 @@ class TraceSnapshotBuilderMixin:
             ) > _STEP_STATUS_PRIORITY.get(previous, 0):
                 semantic_steps[identity] = status
 
-        active = sum(status in {"running", "pending"} for status in semantic_steps.values())
-        failed = sum(status == "failed" for status in semantic_steps.values())
-        completed = len(semantic_steps) - active - failed
-        return int(active), int(completed), int(failed)
+        return count_step_statuses(semantic_steps.values())
 
     @staticmethod
     def _semantic_step_identity(node: ExecutionTraceNode) -> str:

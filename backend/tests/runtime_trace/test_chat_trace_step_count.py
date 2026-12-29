@@ -70,3 +70,15 @@ def test_count_steps_deduplicates_semantic_tool_call_rows() -> None:
     )
 
     assert _Builder()._count_steps(root) == (0, 1, 0)
+
+
+def test_incomplete_tool_or_worker_does_not_increment_completed_counts() -> None:
+    root = _node("root", "root", children=[
+        _node("duplicate", "tool", "completed", tool_call_id="call"),
+        _node("receipt", "tool", "uncertain", tool_call_id="call"),
+        _node("same", "tool", "completed", tool_call_id="call"),
+        _node("a", "worker", "partial"),
+        _node("b", "worker", "cancelled"),
+        _node("c", "worker", "blocked"),
+    ])
+    assert _Builder()._count_steps(root) == (0, 0, 0)

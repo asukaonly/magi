@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import Any, Iterable
 
 from magi.core.chat_read_models import assistant_delivery_state
 from magi.runtime_trace.run_events import AgentRunEvent, AgentRunEventType
 
+from .step_projection import project_step_nodes
+from .utils import count_step_statuses, safe_int
 from .models import (
     ExecutionPlanStepSummary,
     ExecutionPlanSummary,
@@ -40,17 +41,19 @@ def project_run_events(
         return None
     run_id = ordered[0].run_id
     started_at_ms = ordered[0].created_at_ms
-    terminal_event = next(
-        (event for event in reversed(ordered) if event.event_type in _TERMINAL_EVENT_STATUS),
-        None,
-    )
+    terminal_event = None
+    for event in ordered:
+        if event.event_type in _TERMINAL_EVENT_STATUS:
+            terminal_event = event
+        elif event.event_type in {AgentRunEventType.RUN_STARTED, AgentRunEventType.RUN_RESUMED}:
+            terminal_event = None
     status = _TERMINAL_EVENT_STATUS[terminal_event.event_type] if terminal_event is not None else "running"
     if terminal_event is not None:
         status = assistant_delivery_state(
             status, terminal_event.payload.get("delivery_status"), terminal_event.payload.get("failure_reason"),
         )
     ended_at_ms = terminal_event.created_at_ms if terminal_event is not None else None
-    step_nodes = _project_step_nodes(ordered)
+    step_nodes = project_step_nodes(ordered, terminal=terminal_event, status=status)
     plan_summary = _project_plan_summary(run_plan)
     metrics = _project_metrics(ordered, started_at_ms=started_at_ms, ended_at_ms=ended_at_ms)
     root = ExecutionTraceNode(
@@ -129,223 +132,6 @@ def _chat_root(
     return root
 
 
-def _project_step_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode]:
-    by_step: dict[int, list[AgentRunEvent]] = defaultdict(list)
-    run_level: list[AgentRunEvent] = []
-    for event in events:
-        if event.step_index is None:
-            run_level.append(event)
-        else:
-            by_step[int(event.step_index)].append(event)
-    nodes: list[ExecutionTraceNode] = []
-    if run_level:
-        run_children = _project_event_nodes(run_level)
-        if run_children:
-            nodes.extend(run_children)
-    for step_index in sorted(by_step):
-        step_events = by_step[step_index]
-        children = _project_event_nodes(step_events)
-        if not children:
-            continue
-        failed = any(child.status == "failed" for child in children)
-        running = any(child.status in {"running", "pending"} for child in children)
-        step_status = "failed" if failed else "running" if running else "completed"
-        nodes.append(
-            ExecutionTraceNode(
-                id=f"step:{step_index}",
-                kind="attempt",
-                label=f"Step {step_index}",
-                status=step_status,
-                started_at=min(event.created_at_ms for event in step_events) / 1000,
-                ended_at=(
-                    None
-                    if step_status == "running"
-                    else max(event.created_at_ms for event in step_events) / 1000
-                ),
-                metadata={"step_index": step_index},
-                children=children,
-            )
-        )
-    exhausted_events = [
-        event for event in events if event.event_type is AgentRunEventType.REPAIR_EXHAUSTED
-    ]
-    if exhausted_events:
-        exhausted_at = max(event.created_at_ms for event in exhausted_events) / 1000
-        for step in reversed(nodes):
-            candidates = [step, *step.children]
-            for child in reversed(candidates):
-                if child.kind == "repair" and child.status == "running":
-                    child.status = "failed"
-                    child.ended_at = exhausted_at
-                    child.error = "repair_exhausted"
-                    if step.kind == "attempt":
-                        step.status = "failed"
-                        step.ended_at = exhausted_at
-                    return nodes
-    return nodes
-
-
-def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode]:
-    nodes: list[ExecutionTraceNode] = []
-    tool_nodes: dict[str, ExecutionTraceNode] = {}
-    for event in events:
-        payload = event.payload
-        if event.event_type is AgentRunEventType.MODEL_OUTPUT:
-            raw_trace = payload.get("llm_trace")
-            trace = raw_trace if isinstance(raw_trace, dict) else {}
-            duration_ms = _int_value(trace.get("duration_ms"))
-            node = _node(
-                event,
-                kind="llm",
-                label="Model decision",
-                status="completed",
-                metadata={
-                    "model": trace.get("model"),
-                    "provider": trace.get("provider"),
-                    "tool_call_count": _int_value(payload.get("tool_call_count")),
-                    "usage_available": trace.get("usage_available"),
-                    "duration_ms": duration_ms,
-                    "input_tokens": _int_value(trace.get("input_tokens")),
-                    "output_tokens": _int_value(trace.get("output_tokens")),
-                    "reasoning_tokens": _int_value(trace.get("reasoning_tokens")),
-                    "cache_read_tokens": _int_value(trace.get("cache_read_tokens")),
-                    "cache_write_tokens": _int_value(trace.get("cache_write_tokens")),
-                    "thinking_enabled": trace.get("thinking_enabled"),
-                    "thinking_depth": trace.get("thinking_depth"),
-                },
-            )
-            if duration_ms > 0 and node.ended_at is not None:
-                node.started_at = max(0.0, node.ended_at - duration_ms / 1000)
-            nodes.append(node)
-        elif event.event_type is AgentRunEventType.TOOL_CALL_REQUESTED:
-            for raw in payload.get("tool_calls") or []:
-                if not isinstance(raw, dict):
-                    continue
-                call_id = str(raw.get("id") or f"{event.event_id}:{len(tool_nodes)}")
-                node = _node(
-                    event,
-                    node_id=f"tool:{call_id}",
-                    kind="tool",
-                    label=str(raw.get("name") or "Tool call"),
-                    status="running",
-                    metadata={
-                        "tool_call_id": call_id,
-                        "tool_name": raw.get("name"),
-                    },
-                )
-                tool_nodes[call_id] = node
-                nodes.append(node)
-        elif event.event_type is AgentRunEventType.TOOL_RESULT:
-            raw_metadata = payload.get("metadata")
-            metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
-            call_id = str(metadata.get("tool_call_id") or "").strip()
-            tool = tool_nodes.get(call_id)
-            if tool is None:
-                tool = _node(
-                    event,
-                    node_id=f"tool:{call_id or event.event_id}",
-                    kind="tool",
-                    label=str(payload.get("source") or "Tool call"),
-                    status="running",
-                    metadata={"tool_call_id": call_id or None},
-                )
-                nodes.append(tool)
-            tool.status = "completed" if payload.get("status") == "succeeded" else "failed"
-            tool.ended_at = event.created_at_ms / 1000
-            tool.error = str(metadata.get("error_code") or "").strip() or None
-            tool.metadata.update(
-                {
-                    "effect_class": metadata.get("effect_class"),
-                    "replay_policy": metadata.get("replay_policy"),
-                    "evidence_id": payload.get("evidence_id"),
-                }
-            )
-        elif event.event_type in {
-            AgentRunEventType.CHILD_STARTED,
-            AgentRunEventType.CHILD_COMPLETED,
-            AgentRunEventType.CHILD_CANCELLED,
-        }:
-            child_id = str(payload.get("child_run_id") or event.event_id)
-            previous = next((item for item in nodes if item.id == f"child:{child_id}"), None)
-            child_status = _child_status(event)
-            if previous is None:
-                nodes.append(
-                    _node(
-                        event,
-                        node_id=f"child:{child_id}",
-                        kind="worker",
-                        label=str(payload.get("preset") or "Child run"),
-                        status=child_status,
-                        metadata=dict(payload),
-                    )
-                )
-            else:
-                previous.status = child_status
-                previous.ended_at = (
-                    event.created_at_ms / 1000 if child_status != "running" else None
-                )
-                previous.metadata.update(payload)
-        elif event.event_type is AgentRunEventType.VALIDATION_COMPLETED:
-            nodes.append(
-                _node(
-                    event,
-                    kind="validation",
-                    label="Validation",
-                    status="completed" if bool(payload.get("success")) else "failed",
-                    metadata=dict(payload),
-                )
-            )
-        elif event.event_type is AgentRunEventType.REPAIR_STARTED:
-            nodes.append(
-                _node(
-                    event,
-                    kind="repair",
-                    label="Repairing completion requirements",
-                    status="running",
-                    metadata=dict(payload),
-                )
-            )
-        elif event.event_type is AgentRunEventType.REPAIR_EXHAUSTED:
-            nodes.append(
-                _node(
-                    event,
-                    kind="repair",
-                    label="Repair budget exhausted",
-                    status="failed",
-                    error=str(payload.get("reason_code") or "repair_exhausted"),
-                    metadata=dict(payload),
-                )
-            )
-        elif event.event_type is AgentRunEventType.COMPLETION_REJECTED:
-            nodes.append(
-                _node(
-                    event,
-                    kind="validation",
-                    label="Completion check",
-                    status="failed" if not payload.get("repairable") else "pending",
-                    error=str(payload.get("reason_code") or "").strip() or None,
-                    metadata=dict(payload),
-                )
-            )
-        elif event.event_type is AgentRunEventType.REASONING_DEPTH_CHANGED:
-            nodes.append(
-                _node(
-                    event,
-                    kind="reasoning",
-                    label="Reasoning depth adjusted",
-                    status="completed",
-                    metadata=dict(payload),
-                )
-            )
-    if any(event.event_type is AgentRunEventType.REPAIR_STEP_STARTED for event in events):
-        for node in reversed(nodes):
-            if node.kind == "repair" and node.status == "running":
-                node.status = "completed"
-                node.ended_at = max(event.created_at_ms for event in events) / 1000
-                break
-    return nodes
-
-
 def _project_plan_summary(plan: dict[str, Any] | None) -> ExecutionPlanSummary | None:
     if not isinstance(plan, dict):
         return None
@@ -406,9 +192,9 @@ def _project_metrics(
         trace = event.payload
         if not trace.get("usage_available"):
             continue
-        input_tokens += _int_value(trace.get("input_tokens"))
-        output_tokens += _int_value(trace.get("output_tokens"))
-        reasoning_tokens += _int_value(trace.get("reasoning_tokens"))
+        input_tokens += safe_int(trace.get("input_tokens"))
+        output_tokens += safe_int(trace.get("output_tokens"))
+        reasoning_tokens += safe_int(trace.get("reasoning_tokens"))
     return {
         "runtime_latency_ms": max(
             0,
@@ -431,8 +217,8 @@ def _project_metrics(
         "repair_iterations": event_types.count(AgentRunEventType.REPAIR_STARTED),
         "repair_exhaustions": event_types.count(AgentRunEventType.REPAIR_EXHAUSTED),
         "reasoning_escalations": event_types.count(AgentRunEventType.REASONING_DEPTH_CHANGED),
-        "child_fanout": event_types.count(AgentRunEventType.CHILD_STARTED),
-        "child_cancellations": event_types.count(AgentRunEventType.CHILD_CANCELLED),
+        "child_fanout": _child_count(events, AgentRunEventType.CHILD_STARTED),
+        "child_cancellations": _child_count(events, AgentRunEventType.CHILD_CANCELLED),
         "completion_gate_checks": event_types.count(AgentRunEventType.COMPLETION_REQUESTED),
         "completion_gate_rejections": event_types.count(AgentRunEventType.COMPLETION_REJECTED),
         "input_tokens": input_tokens,
@@ -465,46 +251,20 @@ def _headline(*, status: str, events: list[AgentRunEvent]) -> str:
     return "Thinking"
 
 
-def _node(
-    event: AgentRunEvent,
-    *,
-    kind: str,
-    label: str,
-    status: str,
-    node_id: str | None = None,
-    error: str | None = None,
-    metadata: dict[str, Any] | None = None,
-) -> ExecutionTraceNode:
-    terminal = status not in {"running", "pending"}
-    return ExecutionTraceNode(
-        id=node_id or event.event_id,
-        kind=kind,
-        label=label,
-        status=status,
-        started_at=event.created_at_ms / 1000,
-        ended_at=(event.created_at_ms / 1000 if terminal else None),
-        error=error,
-        metadata=dict(metadata or {}),
-    )
-
-
-def _child_status(event: AgentRunEvent) -> str:
-    if event.event_type is AgentRunEventType.CHILD_STARTED:
-        return "running"
-    if event.event_type is AgentRunEventType.CHILD_CANCELLED:
-        return "cancelled"
-    return "failed" if event.payload.get("status") == "failed" else "completed"
-
-
 def _count_steps(nodes: list[ExecutionTraceNode]) -> tuple[int, int, int]:
     semantic = [
         node
         for node in _walk(nodes)
         if node.kind in {"attempt", "tool", "worker", "validation", "repair"}
     ]
-    active = sum(node.status in {"running", "pending"} for node in semantic)
-    failed = sum(node.status == "failed" for node in semantic)
-    return active, len(semantic) - active - failed, failed
+    return count_step_statuses(node.status for node in semantic)
+
+
+def _child_count(events: list[AgentRunEvent], kind: AgentRunEventType) -> int:
+    return len({
+        str(event.payload.get("child_run_id") or event.event_id)
+        for event in events if event.event_type is kind
+    })
 
 
 def _walk(nodes: list[ExecutionTraceNode]) -> list[ExecutionTraceNode]:
@@ -517,13 +277,6 @@ def _walk(nodes: list[ExecutionTraceNode]) -> list[ExecutionTraceNode]:
 
 def _coerce_event(value: AgentRunEvent | dict[str, Any]) -> AgentRunEvent:
     return value if isinstance(value, AgentRunEvent) else AgentRunEvent.from_dict(value)
-
-
-def _int_value(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
 
 
 __all__ = ["project_run_events"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import json
 from typing import Any, Optional
 
@@ -103,8 +104,8 @@ def normalize_status(status: str) -> str:
         return "failed"
     if lowered in TERMINAL_CHAT_STATUSES:
         return lowered
-    if lowered in {"pending"}:
-        return "pending"
+    if lowered in {"pending", "suspended"}:
+        return lowered
     return "running"
 
 
@@ -114,12 +115,20 @@ def derive_children_status(children: list[Any]) -> str:
     statuses = {child.status for child in children}
     if "running" in statuses or "pending" in statuses:
         return "running"
-    for status in ("uncertain", "failed", "blocked", "partial", "cancelled", "interrupted", "merged"):
+    for status in ("uncertain", "failed", "blocked", "partial", "suspended", "cancelled", "interrupted", "merged"):
         if status in statuses:
             return status
-    if "completed" in statuses:
-        return "completed"
-    return "completed"
+    return "completed" if statuses == {"completed"} else "uncertain"
+
+
+def count_step_statuses(statuses: Iterable[str]) -> tuple[int, int, int]:
+    """Only explicitly completed work contributes to the completed count."""
+    active = completed = failed = 0
+    for status in statuses:
+        active += status in {"running", "pending"}
+        completed += status == "completed"
+        failed += status == "failed"
+    return active, completed, failed
 
 
 def is_terminal_status(status: str) -> bool:
@@ -131,7 +140,7 @@ def optional_text(value: Any) -> Optional[str]:
     return text or None
 
 
-def safe_int(value: Any, *, default: int) -> int:
+def safe_int(value: Any, *, default: int = 0) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):

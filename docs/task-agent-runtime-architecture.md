@@ -2283,6 +2283,17 @@ canonical plan by `run_id`; the combined projection is the source for:
 - first-action and total runtime latency;
 - token totals, reasoning escalation count, and repair exhaustion count.
 
+The trace reader folds ordered journal events before grouping them into steps.
+A child has one node at its first observation, including when a later wait or
+status read reports its outcome. Repeated observations cannot replace the first
+terminal receipt. A parent's terminal state does not prove a child's outcome or
+cancel an independently owned background task. A missing receipt after write
+admission remains uncertain. A rejected completion check closes that check.
+A subsequent repair stays open until the next verdict or run outcome. Resuming
+a suspended run reopens the journal. Only explicit success contributes to the
+completed step count. Partial, uncertain and cancelled outcomes retain their
+own statuses.
+
 The authenticated management route `GET /api/messages/trace` returns the
 selected turn's execution snapshot and a separate nullable `task_usage`.
 Only matching run admissions can identify a chat root. The API checks the

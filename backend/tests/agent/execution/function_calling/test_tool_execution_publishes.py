@@ -473,3 +473,75 @@ async def test_completed_effect_uses_dispatched_metadata_after_self_removal(runt
     assert next_result.success and next_result.effect_state is None
     assert next_result.effect_metadata.effect_class.value == "read_only"
     await drain_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "terminal", ["partial", "completed", "failed", "cancelled"],
+)
+async def test_child_receipt_settles_the_launched_worker_once_across_poll_steps(
+    runtime, runtime_paths_with_schema, terminal,
+):
+    from magi.agent.execution.contracts import RunContextManifest
+    from magi.agent.execution.function_calling.types import ToolCallResult
+    from magi.agent.execution.journal import AgentRunJournal
+    from magi.runtime_trace import RuntimeTraceStore
+    from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
+    from magi.runtime_trace.run_events import AgentRunEventType
+
+    host, _ = runtime
+    scope = dict(user_id="user-1", session_id="session-1", turn_id="turn-1")
+    store = RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path))
+    await store.initialize()
+    try:
+        journal = AgentRunJournal(run_id="run-1", store=store, **scope)
+        await journal.record_manifest(RunContextManifest(
+            run_id="run-1", prompt_assembly_version="test", system_prompt_hash="system",
+            system_prompt_size_bytes=6, message_fingerprints=(), tool_catalog=("agent",),
+            tool_schema_hashes={"agent": "tools"}, created_at_ms=1, **scope,
+        ))
+        await journal.append(AgentRunEventType.RUN_STARTED)
+        state = FunctionCallingStepState(
+            instructions=RunInstructions("Review the notes"),
+            messages=[], effective_system_prompt="system", tools=[], run_id="run-1", journal=journal,
+        )
+        ctx = StepExecutionContext(
+            instructions=state.instructions, run_id="run-1", run_revision=0, execution_preset="chat",
+            execution_agent_id="chat:user-1", execution_workspace=None, **scope,
+        )
+        for step, (action, observed) in enumerate(
+            [("launch", "running"), ("await", terminal), ("status", terminal)], 1,
+        ):
+            call = ToolCall(id=f"call-{step}", name="agent", arguments={"action": action})
+            result = ToolCallResult(
+                tool_call_id=call.id, tool_name=call.name, success=action != "await" or observed == "completed",
+                data={"child_run_id": "child-1", "status": observed, "preset": "review", "worker_id": "worker"},
+            )
+            await FunctionCallingToolBatchJournal(host).record_execution(
+                state=state, ctx=ctx, iteration=step,
+                record=ToolExecutionRecord(tool_call=call, result=result, fingerprint=call.id),
+            )
+        await journal.append(AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": "completed"})
+        await drain_pending()
+        first_receipt = next(
+            event for event in journal.events
+            if event.event_type in {AgentRunEventType.CHILD_CANCELLED, AgentRunEventType.CHILD_COMPLETED}
+        )
+    finally:
+        await store.shutdown()
+
+    reader = ChatTraceReadService()
+    reader._runtime_trace_db_path = runtime_paths_with_schema.runtime_trace_db_path
+    detail = await reader.aget_execution_detail(**scope)
+    assert detail is not None
+    assert detail["status"] == "completed"
+    steps = detail["root"]["children"]
+    workers = [node for step in steps for node in step["children"] if node["kind"] == "worker"]
+    assert [(node["id"], node["status"]) for node in workers] == [("child:child-1", terminal)]
+    assert workers[0]["ended_at"] == first_receipt.created_at_ms / 1000
+    assert workers[0] in steps[0]["children"]
+    assert steps[0]["status"] == terminal
+    assert steps[0]["ended_at"] >= workers[0]["ended_at"]
+    assert detail["summary"]["active_steps"] == 0
+    assert detail["summary"]["runtime_metrics"]["child_fanout"] == 1
+    assert detail["summary"]["runtime_metrics"]["child_cancellations"] == int(terminal == "cancelled")
