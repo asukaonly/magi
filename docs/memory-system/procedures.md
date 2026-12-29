@@ -24,7 +24,19 @@ are ineligible. A worker update, a tool success and a relationship-only reply
 cannot install defaults. The stored instruction is the user's exact statement,
 including negation. Matching normalizes width, case and word boundaries. A
 previously registered aspect named in the sentence can resolve an omitted
-label. Multiple matches are ambiguous.
+label. Multiple matches are ambiguous unless an explicit removal enumerates
+the exact registered aspects. Apply that list in a single transaction or
+leave all aspects unchanged.
+
+The observer can propose only set or withdrawal. A missing aspect can refer
+to the unnamed slot and never grants permission to clear named aspects.
+Only an unambiguous whole user command to withdraw **all** defaults of the
+named task establishes a scope withdrawal. Retire all older and equal
+revisions, including the unnamed one, with their source links. Keep a
+separate version for the task digest, even if no aspects exist yet or the
+withdrawal source is later forgotten. A later accepted aspect is independent
+of this earlier withdrawal. Replays and out-of-order deliveries cannot
+restore earlier content. Other task scopes and identities are unaffected.
 
 When the same aspect was originally left unnamed, a later statement naming
 that literal aspect replaces the matching task-wide slot. An erased slot

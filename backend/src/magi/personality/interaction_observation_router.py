@@ -204,13 +204,57 @@ _TASK_DEFAULT = re.compile(
     r"\b(?:always|never|whenever|from now on|in (?:the )?future|by default|i (?:prefer|like|dislike))\b", re.I,
 )
 _WITHDRAW_REQUEST = re.compile(
-    r"撤回|撤销|取消|不再沿用|清除|不再要求|不再默认|"
-    r"\b(?:withdraw|revoke|remove|clear|drop|stop using|no longer apply)\b", re.I,
+    r"撤回|撤销|取消|不再沿用|清除|重置|删除|不再要求|不再默认|"
+    r"\b(?:withdraw|revoke|remove|clear|reset|drop|stop using|no longer apply)\b", re.I,
 )
 _LEARNING_VETO = re.compile(
     r"(?:不要|别|不用|无需)(?:再)?(?:记住|记下|记录|保存|学习|把.+记)|"
     r"\b(?:never|do not|don't|don’t) (?:remember|save|record|store|learn)\b", re.I,
 )
+
+
+def _task_withdrawal(message: str, scope: str, aspect: str) -> tuple[str, str | tuple[str, ...]] | None:
+    """The user's whole statement determines the withdrawal boundary."""
+    task = re.escape(scope)
+    verb = r"(?:撤回|撤销|取消|清除|删除|重置|不再沿用)"
+    noun = r"(?:默认设置|默认值|默认要求|默认偏好|偏好设置|设置|偏好|要求|规则|习惯)"
+    zh = rf"(?:请(?:你)?|麻烦你?)?(?:帮我)?{verb}\s*"
+    en = r"(?:please )?(?:withdraw|revoke|remove|clear|reset|drop|stop using|no longer apply) "
+    defaults = r"(?:default settings|defaults|preferences|rules)"
+    text = message.rstrip(".。!！").strip()
+    if re.fullmatch(
+        rf"{zh}(?:{task}的?(?:全部|所有|一切){noun}|(?:全部|所有|一切)(?:关于)?{task}的?{noun})"
+        rf"|{en}all (?:my |the )?(?:{task} {defaults}|{defaults} for (?:my |the )?{task})",
+        text, re.I,
+    ):
+        return "withdraw_scope", ""
+    enumeration = re.fullmatch(
+        rf"{zh}{task}的?(?P<names>[\w、]+?(?:和|与|、|以及)[\w、]+?)的?(?:两个|两项)?{noun}", text,
+    )
+    if enumeration:
+        names = tuple(re.split(r"和|与|、|以及", enumeration["names"]))
+        if aspect and aspect not in names:
+            return None
+        return "withdraw", names
+    # A targeted command may be delivered before the corresponding set.
+    # Preserve a verbatim aspect so its version survives that reordering.
+    targeted = re.fullmatch(rf"{zh}{task}的?(?P<name>[^，,。;；]*?)的?{noun}", text)
+    if targeted:
+        name = (targeted["name"] or "").strip()
+        if aspect and name != aspect:
+            return None
+        if re.search(r"和|与|及|、|所有|全部|除了|保留", name):
+            return None
+        return "withdraw", name or aspect
+    if aspect:
+        target = re.escape(aspect)
+        if re.fullmatch(
+            rf"{en}(?:my |the )?(?:{task} {target}|{target} for {task})(?: defaults?| preferences?| rules?)?"
+            rf"|(?:请)?(?:不再要求|不再默认){task}的?{target}(?:的?{noun})?",
+            text, re.I,
+        ):
+            return "withdraw", aspect
+    return None
 
 
 async def _apply_task_preference(
@@ -248,6 +292,10 @@ async def _apply_task_preference(
     if _WITHDRAW_REQUEST.search(message):
         if operation != "withdraw":
             return False
+        withdrawal = _task_withdrawal(message, scope, aspect)
+        if withdrawal is None:
+            return False
+        operation, aspect = withdrawal
     elif operation != "set" or not _TASK_DEFAULT.search(message):
         return False
     return bool(

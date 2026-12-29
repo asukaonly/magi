@@ -79,6 +79,8 @@ Memory observations are optional explicit durable evidence from the user's own w
   named by the user, such as language or template, or "" if no aspect is named), operation ("set" for both
   positive and negative instructions, "withdraw" for explicit removal), evidence_text (entire user message),
   confidence. Copy task_scope, dimension and evidence_text verbatim in the user's original language.
+  Use "withdraw" with an empty dimension for explicit removal of all defaults for one task.
+  Only a complete, explicit owner statement can establish that scope. Never infer it from a missing dimension.
   Never invent or translate an aspect. A change of value does not change the aspect. Omit the attribute value.
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,

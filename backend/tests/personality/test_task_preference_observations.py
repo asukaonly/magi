@@ -130,3 +130,35 @@ async def test_an_instruction_that_requires_masking_is_never_activated(memory, m
     assert "User task defaults" not in (await _render(memory)).working_context
     with pytest.raises(RuntimeError, match="preferences changed"):
         await before.prompt_context.self_memory.before_dispatch()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("message", "retained"), [
+    ("撤回周报的全部默认设置", False),
+    ("请清除所有周报偏好。", False),
+    ("撤回周报格式和顺序的两个默认设置", True),
+])
+async def test_withdrawal_is_bound_to_the_whole_statement_and_invalidates_a_prepared_prompt(memory, message, retained):
+    assert await _observe(memory, "以后周报先写数据")
+    assert await _observe(memory, "以后周报格式用表格", 2, dimension="格式")
+    assert await _observe(memory, "以后周报顺序先写风险", 3, dimension="顺序")
+    snapshot = await _render(memory)
+    await snapshot.prompt_context.self_memory.before_dispatch()
+    assert await _observe(memory, message, 4, operation="withdraw")
+    with pytest.raises(RuntimeError, match="preferences changed"):
+        await snapshot.prompt_context.self_memory.before_dispatch()
+    current = (await _render(memory)).working_context
+    assert ("以后周报先写数据" in current) is retained
+    assert "以后周报格式用表格" not in current and "以后周报顺序先写风险" not in current
+
+
+@pytest.mark.asyncio
+async def test_observer_cannot_widen_an_ambiguous_or_negated_withdrawal(memory):
+    assert await _observe(memory, "以后周报格式用表格", dimension="格式")
+    assert not await _observe(memory, "撤回周报的全部默认设置", 2, operation="withdraw_scope")
+    for i, text in enumerate([
+        "撤回周报的默认设置", "不要撤回周报的全部默认设置", "撤回周报格式和顺序的两个默认设置",
+        "他说撤回周报的全部默认设置", "撤回周报的全部默认设置，保留格式", "撤回周报的全部默认设置？",
+    ], start=3):
+        assert not await _observe(memory, text, i, operation="withdraw")
+    assert "以后周报格式用表格" in (await _render(memory)).working_context

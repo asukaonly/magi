@@ -198,3 +198,55 @@ async def test_late_unnamed_update_is_blocked_only_for_an_erased_scope(store):
     assert await _write(store, 13, preference="以后周报字号用 13", dimension="字号")
     assert [r["summary"] for r in await _read(store, limit=10)] == ["以后周报字号用 13", "以后周报顺序先介绍风险"]
     assert await _write(store, 12, preference="以后周报格式用列表", dimension="格式")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", [(1, 2, 3, 4, 5), (5, 1, 4, 3, 2), (4, 5, 3, 2, 1)])
+async def test_scope_version_orders_all_slots_without_reviving_forgotten_rules(store, order):
+    changes = {
+        1: {},
+        2: dict(dimension="字体", preference="以后周报字体用小四"),
+        3: dict(dimension="格式", preference="以后周报格式用表格"),
+        4: dict(operation="withdraw_scope", preference="撤回周报的全部默认设置", post_turn_effect_key="withdraw"),
+        5: dict(dimension="格式", preference="以后周报格式用列表"),
+    }
+    for when in order:
+        result = await _write(store, when, **changes[when])
+        if when == 4:
+            receipt = result
+    assert receipt and receipt == await _write(store, 4, **changes[4])
+    assert not await _write(store, 4, dimension="语言")
+    assert await store.forget_source_events(["turn-4"]) == 1
+    assert not await _write(store, 1)
+    assert not await _write(store, 3.5, dimension="字体")
+    assert not await _write(store, 3.5, dimension="顺序")
+    assert not await _write(store, 3.5, operation="withdraw_scope")
+    assert [r["summary"] for r in await _read(store, limit=10)] == ["以后周报格式用列表"]
+    assert await _write(store, 6, dimension="语言", preference="以后周报语言用英文")
+
+
+@pytest.mark.asyncio
+async def test_scope_withdrawal_is_partitioned_and_serializes_with_late_writes(store):
+    pairs = [
+        (dict(user_id="other"), dict(user_id="other")),
+        (dict(persona_id="other"), dict(persona_id="other")),
+        (dict(task_category="other"), dict(task_category="other")),
+        (dict(task_scope="月报"), dict(context_text="月报")),
+    ]
+    for create, _ in pairs:
+        assert await _write(store, **create)
+    await asyncio.gather(*(_write(store, n, dimension=f"a{n}") for n in range(1, 7)),
+                         _write(store, 5, operation="withdraw_scope", preference="撤回周报的全部默认设置"))
+    assert [row["dimension"] for row in await _read(store, limit=10)] == ["a6"]
+    for _, read in pairs:
+        assert len(await _read(store, **read)) == 1
+    assert not await _write(store, 7, operation="withdraw_scope", dimension="a6")
+    assert not await _write(store, 7, operation="set", dimension=("a6", "a7"))
+
+
+@pytest.mark.asyncio
+async def test_a_stale_enumeration_cannot_partially_remove_a_current_default(store):
+    assert await _write(store, 1, dimension="格式", preference="以后周报格式用表格")
+    assert await _write(store, 3, dimension="顺序", preference="以后周报顺序先写风险")
+    assert not await _write(store, 2, operation="withdraw", dimension=("格式", "顺序"), preference="撤回周报格式和顺序的要求")
+    assert [r["dimension"] for r in await _read(store, limit=10)] == ["顺序", "格式"]
