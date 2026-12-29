@@ -18,7 +18,7 @@ function save(checkedAt = Date.now()) {
   const page = {
     ...fixtures.historyPage, user_id: DEFAULT_USER_ID, session_id: 'saved-chat', revision: 'r1', not_modified: false,
     has_more: true, next_before: 'older', count: 1,
-    messages: [{ ...fixtures.message, role: 'user', content: 'Remember this saved conversation', attachments: [{ attachment_id: 'photo', kind: 'image', original_name: 'photo.png', storage_path: 'https://magi.example/private/photo' }] }],
+    messages: [{ ...fixtures.message, role: 'user', kind: 'user', message_kind: 'user_text', content: 'Remember this saved conversation', attachments: [{ attachment_id: 'photo', kind: 'image', original_name: 'photo.png', storage_path: 'https://magi.example/private/photo' }] }],
   };
   centerLocalStorage().setItem(cacheKey, JSON.stringify({ version: 1, entries: [{ key: centerStorageKey(`${cacheKey}:${DEFAULT_USER_ID}:history:saved-chat`), checkedAt, data: page }] }));
 }
@@ -80,6 +80,13 @@ describe('offline conversation reader', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(messages.getHistory).not.toHaveBeenCalled();
   });
+  it('rejects an assistant receipt mislabeled as user input in the cache', () => {
+    save();
+    const raw = centerLocalStorage().getItem(cacheKey)!;
+    centerLocalStorage().setItem(cacheKey, raw.replace('"message_kind":"user_text"', '"message_kind":"assistant_final"'));
+    expect(savedOfflineChats()).toEqual([]);
+  });
+
   it('rejects a saved history whose payload belongs to another session', () => {
     save();
     const raw = centerLocalStorage().getItem(cacheKey)!;
