@@ -10,15 +10,21 @@ from magi.core.chat_assets.io import open_managed_chat_attachment
 from magi.llm.window_budget import estimate_context_tokens
 
 from .turn_input import UserTurnInput
-from ..utils.message_text import (
-    _extract_text_content,
-    _is_matching_user_message,
-)
+from ..utils.message_text import extract_text_content
 
 _SESSION_CONTEXT_ROLE = "user"
 
 if TYPE_CHECKING:
     from .execution.attachment_resolver import AttachmentResolverPort
+
+
+def _is_matching_user_message(message: dict[str, Any] | None, latest_user_message: str) -> bool:
+    if not isinstance(message, dict):
+        return False
+    return (
+        str(message.get("role", "")).strip() == "user"
+        and extract_text_content(message.get("content")) == latest_user_message
+    )
 
 
 def append_latest_user_message(
@@ -140,7 +146,7 @@ def build_recent_messages(
         if not isinstance(msg, dict):
             continue
         role = str(msg.get("role", "unknown")).strip()
-        content = _extract_text_content(msg.get("content"))
+        content = extract_text_content(msg.get("content"))
         if not content:
             continue
         if len(content) > content_limit:
@@ -296,7 +302,7 @@ def _normalize_prompt_messages(history: list[dict[str, Any]]) -> list[dict[str, 
         content = item.get("content")
         tool_calls = item.get("tool_calls")
         has_tool_calls = isinstance(tool_calls, list) and bool(tool_calls)
-        if not (_extract_text_content(content) or isinstance(content, list) or has_tool_calls):
+        if not (extract_text_content(content) or isinstance(content, list) or has_tool_calls):
             continue
         normalized = deepcopy(dict(item))
         normalized["role"] = role
@@ -410,7 +416,7 @@ def _derive_session_origin_anchor(messages: list[dict[str, Any]]) -> str:
         role = str(message.get("role") or "").strip()
         if role not in {"user", "assistant"}:
             continue
-        content = _extract_text_content(message.get("content"))
+        content = extract_text_content(message.get("content"))
         if not content:
             continue
         if len(content) > 240:

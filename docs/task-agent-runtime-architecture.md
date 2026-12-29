@@ -2468,8 +2468,12 @@ from a measured zero. No ledger means no task totals.
 LLM trace previews describe runtime-normalized content, not raw provider
 responses. The native provider bridge builds `response_preview` from parsed
 `ProviderResponse.content` (or visible streaming text), collapses whitespace,
-and limits its generated preview to 240 characters. Explicit caller previews
-can replace that generated preview. All four decision paths derive usage and
+and limits the generated and caller-supplied previews to 240 characters.
+Streaming accumulates only this bounded preview. Structured requests project
+plain text blocks, never serialized native messages or binary content.
+A tool-only response contributes names without arguments. Only model spans
+use `request_preview` and `response_preview`. The generic trace writer maps
+them to its input and output columns. All four decision paths derive usage and
 context-window measurements from the returned `ProviderUsage`. Missing usage
 leaves the measurement unknown. The decision records the enabled depth resolved
 by the request dialect and elapsed time including retry waits. Each dispatch

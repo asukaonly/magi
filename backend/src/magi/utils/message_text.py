@@ -1,52 +1,16 @@
-"""Generic message-dict text helpers (layer-free).
+"""Plain visible text shared by message preparation and model diagnostics."""
 
-Pure string / message-dict utilities with no agent-internal dependencies.
-Lowered out of ``magi.agent.message_utils`` so non-agent layers (e.g. the
-context-decider prompt builder under ``magi.tools``) can reuse them without
-importing the agent layer. ``magi.agent.message_utils`` re-imports these so
-its own callers keep working unchanged.
-"""
-
-from __future__ import annotations
-
-from typing import Any
+from collections.abc import Mapping
 
 
-def trim_latest_user_message(
-    recent_messages: list[dict[str, Any]] | None,
-    latest_user_message: str,
-) -> list[dict[str, Any]]:
-    """Return recent messages without a trailing copy of the current user message."""
-    messages = list(recent_messages or [])
-    normalized_latest = str(latest_user_message or "").strip()
-    if normalized_latest and _is_matching_user_message(
-        messages[-1] if messages else None, normalized_latest
-    ):
-        return messages[:-1]
-    return messages
-
-
-def _is_matching_user_message(message: dict[str, Any] | None, latest_user_message: str) -> bool:
-    if not isinstance(message, dict):
-        return False
-    return (
-        str(message.get("role", "")).strip() == "user"
-        and _extract_text_content(message.get("content")) == latest_user_message
-    )
-
-
-def _extract_text_content(content: Any) -> str:
+def extract_text_content(content: object) -> str:
+    """Read typed text blocks only. Never stringify binary or native protocol data."""
     if isinstance(content, str):
         return content.strip()
-    if isinstance(content, list):
-        text_parts: list[str] = []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            if str(block.get("type") or "").strip() != "text":
-                continue
-            text_value = str(block.get("text") or "").strip()
-            if text_value:
-                text_parts.append(text_value)
-        return "\n".join(text_parts).strip()
-    return str(content or "").strip()
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(
+        text.strip() for block in content
+        if isinstance(block, Mapping) and block.get("type") == "text"
+        and isinstance(text := block.get("text"), str) and text.strip()
+    )

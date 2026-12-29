@@ -572,3 +572,59 @@ async def test_stream_guard_interrupts_before_the_next_provider_step():
         with pytest.raises(RetractRaised):
             await run_interruptible(control, generate)
     assert steps == ["visible"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("tools", [False, True])
+@pytest.mark.parametrize("preview", ["blocks", "explicit", "private"])
+async def test_model_span_has_one_bounded_visible_preview(monkeypatch, streaming, tools, preview):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from magi.utils.diagnostic_logging import usage_only_diagnostics
+
+    bus = SimpleNamespace(publish=AsyncMock())
+    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    answer = "Ready    now " + "w" * 300
+    payload = [
+        _openai_chunk({"content": "Ready  "}),
+        _openai_chunk({"content": answer[7:]}),
+        _openai_chunk({}, "stop"),
+    ] if streaming else {
+        "id": "cmpl-1", "object": "chat.completion", "created": 1, "model": "gpt-4.1",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
+    }
+    context = {"input_preview": "untrusted_input", "output_preview": "untrusted_output"}
+    if preview != "blocks":
+        context.update(request_preview="raw  request " + "r" * 500, response_preview="raw  response " + "s" * 500)
+    params = dict(
+        system_prompt="system", messages=[{"role": "user", "content": [
+            {"type": "image", "mime_type": "image/png", "data": "ZmFrZS1pbWFnZQ=="},
+            {"type": "text", "text": "describe   it"},
+        ]}], event_context=context,
+    )
+    scope = usage_only_diagnostics("trial") if preview == "private" else nullcontext()
+    async with _client("openai", payload) as client:
+        bridge = _bridge(client, "openai", publish_usage=True)
+        with scope:
+            if tools:
+                invoke = bridge.chat_with_tools_stream if streaming else bridge.chat_with_tools
+                await invoke(**params, tools=tool_catalog("write"))
+            elif streaming:
+                assert [item async for item in bridge.chat_response_stream(**params)]
+            else:
+                await bridge.chat_response(**params)
+
+    bus.publish.assert_awaited_once()
+    attrs = bus.publish.await_args.args[0].data.attributes
+    if preview == "private":
+        assert attrs.get("request_preview") is None and attrs.get("response_preview") is None
+    elif preview == "explicit":
+        assert attrs["request_preview"] == ("raw request " + "r" * 500)[:240]
+        assert attrs["response_preview"] == ("raw response " + "s" * 500)[:240]
+    else:
+        assert attrs["request_preview"] == "describe it"
+        assert attrs["response_preview"] == ("Ready now " + "w" * 300)[:240]
+    assert "input_preview" not in attrs and "output_preview" not in attrs
+    assert "ZmFrZS1pbWFnZQ==" not in str(attrs)

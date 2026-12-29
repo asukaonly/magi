@@ -129,16 +129,6 @@ def _usage_trace_parent(
     )
 
 
-def _usage_event_previews(context: dict[str, Any]) -> tuple[str | None, str | None]:
-    request_preview = (
-        str(context.get("request_preview") or context.get("input_preview") or "").strip() or None
-    )
-    response_preview = (
-        str(context.get("response_preview") or context.get("output_preview") or "").strip() or None
-    )
-    return request_preview, response_preview
-
-
 class ProviderBridgeResponseMixin:
     """Normalize provider responses, content blocks, metadata, and usage events."""
 
@@ -487,7 +477,6 @@ class ProviderBridgeResponseMixin:
         context: dict[str, Any],
         usage: ProviderUsage | None,
     ) -> dict[str, Any]:
-        request_preview, response_preview = _usage_event_previews(context)
         tokens = (usage or ProviderUsage()).trace_counts()
         if self._provider_name() == "kimi" and (context.get("billing") or {}).get("cache_ttl") == "1h":
             tokens["cache_write_1h_tokens"] = tokens["cache_write_tokens"]
@@ -505,10 +494,8 @@ class ProviderBridgeResponseMixin:
             },
             "cache_observation": context.get("cache_observation"),
             "usage_available": usage is not None,
-            "request_preview": request_preview,
-            "response_preview": response_preview,
-            "input_preview": request_preview,
-            "output_preview": response_preview,
+            "request_preview": context.get("request_preview"),
+            "response_preview": context.get("response_preview"),
             "correlation_id": context.get("correlation_id"),
             "session_id": context.get("session_id"),
             "turn_id": context.get("turn_id"),

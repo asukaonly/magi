@@ -33,6 +33,7 @@ from .logging import log_provider_call_failure
 from .options import ProviderBridgeOptionsMixin
 from .requests import ProviderBridgeRequestMixin
 from .responses import ProviderBridgeResponseMixin
+from .previews import with_trace_previews
 from .tool_protocol import ToolTransportUnavailable, UnexpectedToolCallError, require_tool_channel
 from .streaming import (
     ProviderBridgeChatStreamingMixin,
@@ -52,61 +53,6 @@ def _requested_depth(depth: ThinkingDepth | None) -> ThinkingDepth:
     if not isinstance(depth, ThinkingDepth):
         raise TypeError("Reasoning depth must be a ThinkingDepth or None")
     return depth
-
-
-def _compact_trace_preview(value: Any, *, limit: int = 240) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return " ".join(text.split())[:limit]
-
-
-def _build_request_preview(messages: List[Dict[str, Any]]) -> str:
-    for message in reversed(messages or []):
-        content = message.get("content") if isinstance(message, dict) else None
-        preview = _compact_trace_preview(content)
-        if preview:
-            return preview
-    return ""
-
-
-def _build_tool_call_preview(tool_calls: Any) -> str:
-    names: list[str] = []
-    for tool_call in list(tool_calls or []):
-        name = getattr(tool_call, "name", None)
-        if not name and isinstance(tool_call, dict):
-            name = tool_call.get("name")
-        text = str(name or "").strip()
-        if text:
-            names.append(text)
-    if not names:
-        return ""
-    return f"Requested tools: {', '.join(names)}"
-
-
-def _with_trace_previews(
-    event_context: Optional[Dict[str, Any]],
-    *,
-    messages: List[Dict[str, Any]],
-    response_text: Any = None,
-    tool_calls: Any = None,
-) -> Dict[str, Any]:
-    context = dict(event_context or {})
-    request_preview = _compact_trace_preview(
-        context.get("request_preview")
-    ) or _build_request_preview(messages)
-    response_preview = (
-        _compact_trace_preview(context.get("response_preview"))
-        or _compact_trace_preview(response_text)
-        or _build_tool_call_preview(tool_calls)
-    )
-    if request_preview:
-        context.setdefault("request_preview", request_preview)
-        context.setdefault("input_preview", request_preview)
-    if response_preview:
-        context.setdefault("response_preview", response_preview)
-        context.setdefault("output_preview", response_preview)
-    return context
 
 
 class LLMProviderBridge:
@@ -415,7 +361,7 @@ class LLMProviderBridge:
             success=True,
             latency_ms=latency_ms,
             usage=provider_response.usage,
-            event_context=_with_trace_previews(
+            event_context=with_trace_previews(
                 event_context,
                 messages=messages,
                 response_text=provider_response.content,
@@ -462,7 +408,7 @@ class LLMProviderBridge:
             success=False,
             latency_ms=latency_ms,
             usage=usage,
-            event_context=_with_trace_previews(event_context, messages=messages),
+            event_context=with_trace_previews(event_context, messages=messages),
             error=str(exc),
         )
 

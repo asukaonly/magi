@@ -21,7 +21,7 @@ from magi.llm.anthropic import AnthropicAdapter
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority, model_priority_scope
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderToolCall
-from magi.llm.provider_bridge import _with_trace_previews
+from magi.llm.provider_bridge.previews import with_trace_previews
 
 
 class DummyLLMAdapter(LLMAdapter):
@@ -221,15 +221,21 @@ async def test_openai_tool_call_parsing_and_assistant_message():
 
 
 def test_trace_preview_describes_tool_call_response_without_text() -> None:
-    context = _with_trace_previews(
+    context = with_trace_previews(
         None,
-        messages=[{"role": "user", "content": "search coffee machines"}],
+        messages=[{"role": "user", "content": [
+            {"type": "text", "text": "search coffee machines"},
+            {"type": "text", "text": {"secret": "PRIVATE"}},
+            {"type": "tool_use", "input": {"secret": "PRIVATE"}},
+            {"type": "thinking", "thinking": "PRIVATE"},
+        ]}],
         response_text="",
-        tool_calls=[ProviderToolCall(id="call_1", name="web-search", arguments={})],
+        tool_calls=[ProviderToolCall(id="call_1", name="web-search", arguments={"query": "PRIVATE"})],
     )
 
     assert context["request_preview"] == "search coffee machines"
     assert context["response_preview"] == "Requested tools: web-search"
+    assert "PRIVATE" not in str(context)
 
 
 @pytest.mark.asyncio

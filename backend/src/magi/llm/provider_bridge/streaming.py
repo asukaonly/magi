@@ -24,22 +24,7 @@ from .logging import RawProviderResponseLogger
 from .models import ProviderUsage
 from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
-
-
-def _compact_trace_preview(value: Any, *, limit: int = 240) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return " ".join(text.split())[:limit]
-
-
-def _build_request_preview(messages: List[Dict[str, Any]]) -> str:
-    for message in reversed(messages or []):
-        content = message.get("content") if isinstance(message, dict) else None
-        preview = _compact_trace_preview(content)
-        if preview:
-            return preview
-    return ""
+from .previews import TextPreview, with_trace_previews
 
 
 @dataclass
@@ -50,7 +35,7 @@ class _ChatStreamState:
     unexpected_tool_call: bool = False
     usage_data: Any = None
     usage: ProviderUsage | None = None
-    response_preview_parts: list[str] = field(default_factory=list)
+    preview: TextPreview = field(default_factory=TextPreview)
 
 
 class ProviderBridgeChatStreamingMixin:
@@ -127,7 +112,7 @@ class ProviderBridgeChatStreamingMixin:
                         if state.unexpected_tool_call:
                             continue
                         if event_payload.kind == "text_delta":
-                            state.response_preview_parts.append(event_payload.text or "")
+                            state.preview.append(event_payload.text or "")
                         await emit_stream_event(event_payload)
                     yield event_payload
 
@@ -190,8 +175,8 @@ class ProviderBridgeChatStreamingMixin:
             raise IncompleteStreamError("Anthropic stream ended before completion")
         if state.stop_reason == "refusal":
             state.unexpected_tool_call = False
-            notice = refusal_notice(bool(state.response_preview_parts))
-            state.response_preview_parts.append(notice)
+            notice = refusal_notice(state.preview.has_text)
+            state.preview.append(notice)
             event = LLMStreamEvent(kind="text_delta", text=notice)
             await emit_stream_event(event)
             yield event
@@ -416,7 +401,7 @@ class ProviderBridgeChatStreamingMixin:
             await emit_stream_event(event_payload)
             yield event_payload
         if visible:
-            state.response_preview_parts.append(visible)
+            state.preview.append(visible)
             event_payload = LLMStreamEvent(kind="text_delta", text=visible)
             await emit_stream_event(event_payload)
             yield event_payload
@@ -428,27 +413,14 @@ class ProviderBridgeChatStreamingMixin:
         messages: List[Dict[str, Any]],
         event_context: Optional[Dict[str, Any]],
         state: _ChatStreamState,
-    ) -> Dict[str, Any]:
-        event_context = dict(event_context or {})
-        request_preview = _compact_trace_preview(
-            event_context.get("request_preview")
-        ) or _build_request_preview(messages)
-        response_preview = _compact_trace_preview(
-            event_context.get("response_preview")
-        ) or _compact_trace_preview("".join(state.response_preview_parts))
-        if request_preview:
-            event_context.setdefault("request_preview", request_preview)
-            event_context.setdefault("input_preview", request_preview)
-        if response_preview:
-            event_context.setdefault("response_preview", response_preview)
-            event_context.setdefault("output_preview", response_preview)
+    ) -> None:
+        context = with_trace_previews(event_context, messages=messages, response_text=state.preview.text)
         await host._emit_usage_event(
             success=True,
             latency_ms=int((time.time() - state.started_at) * 1000),
             usage=state.usage,
-            event_context=event_context,
+            event_context=context,
         )
-        return event_context
 
 
 def _anthropic_delta_to_payload(
@@ -463,7 +435,7 @@ def _anthropic_delta_to_payload(
     if in_thinking and getattr(delta, "text", None):
         return LLMStreamEvent(kind="reasoning_delta", text=delta.text)
     if getattr(delta, "text", None):
-        state.response_preview_parts.append(delta.text)
+        state.preview.append(delta.text)
         return LLMStreamEvent(kind="text_delta", text=delta.text)
     return None
 
@@ -487,7 +459,7 @@ def _openai_visible_content_payloads(
     if reasoning_leak:
         events.append(LLMStreamEvent(kind="reasoning_delta", text=reasoning_leak))
     if visible:
-        state.response_preview_parts.append(visible)
+        state.preview.append(visible)
         events.append(LLMStreamEvent(kind="text_delta", text=visible))
     return events
 
@@ -501,7 +473,7 @@ def _flush_openai_scrubber(
     if tail_reasoning:
         events.append(LLMStreamEvent(kind="reasoning_delta", text=tail_reasoning))
     if tail_visible:
-        state.response_preview_parts.append(tail_visible)
+        state.preview.append(tail_visible)
         events.append(LLMStreamEvent(kind="text_delta", text=tail_visible))
     return events
 
