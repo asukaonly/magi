@@ -89,6 +89,20 @@ class ScenarioLLMPool:
         self._config = config
         self._cache.clear()
 
+    def provider_instance_label(self, instance_id: str) -> str:
+        """Use the configured provider name, disambiguating duplicate names by instance."""
+        providers = self._config.llm.providers
+        provider = providers.get(instance_id)
+        name = provider.display_name.strip() if provider else ""
+        if not name or name == instance_id:
+            return instance_id
+        if any(
+            key != instance_id and item.display_name.strip().casefold() == name.casefold()
+            for key, item in providers.items()
+        ):
+            return f"{name} ({instance_id})"
+        return name
+
     def add_adapter_configurator(self, configurator: Callable[[object], None]) -> None:
         self._adapter_configurators.append(configurator)
         for adapter in self._cache.values():

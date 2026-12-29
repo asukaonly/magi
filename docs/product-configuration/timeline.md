@@ -143,9 +143,11 @@ month. Only the owner's verified words qualify. Reading photos and running
 selection are separate choices. No image bytes go to the selector.
 
 `POST /api/timeline/album` accepts a calendar month, IANA time zone and
-explicit scope. A preview lists the configured auxiliary recipient,
-locality and eligible count. A one-use confirmation expires after five
-minutes. It binds the reader, month, candidate set, recipient and policy.
+explicit scope. A preview lists the configured recipient name and model,
+locality and eligible count. The auxiliary selection can resolve to the
+core model. Identical provider names include their instance IDs.
+Confirmation is valid once for five minutes and binds the reader, month,
+candidate set, recipient and policy.
 Only confirmed selections send text excerpts, day numbers, kinds, sources
 and temporary references. The recipient may be remote. Already dispatched
 material cannot be recalled. A changed input invalidates the whole result,
@@ -154,8 +156,9 @@ or selection is written into memory. Failure leaves the local reading
 available. During a model request, stop waiting to cancel the request and
 read the same scope using rules. A late selection cannot replace that
 reading. The local label refers to a loopback or private endpoint
-as seen by the connected service. It may run on another device. In the optional comparison the rule and model selectors see
-exactly the same eligible candidates.
+as seen by the connected service. It may run on another device. In the
+optional comparison the rule and model selectors see exactly the same
+eligible candidates.
 
 The day page opens as before. From today, **Revisit last month** jumps
 directly to the previous month's reading. Selecting a date opens the day.
@@ -212,9 +215,9 @@ experience evidence, monthly selections, linked notes and suggestions.
 A chat turn includes its matching reply when the session and turn are
 known. Deleting one message leaves the rest of the turn sealed. The last
 deletion removes the turn from the shelf. Restoring a seal never brings
-back a deleted message. A note keeps its seal when edited. Other copies, earlier downloads,
-the original conversation and independent notes remain available. Sealing
-does not remove material already sent to a recipient.
+back a deleted message. A note keeps its seal when edited. Other copies,
+earlier downloads, the original conversation and independent notes remain
+available. Sealing does not remove material already sent to a recipient.
 
 In calendar search, select 2–50 originals to set aside in one operation.
 Every selected original must still be readable. If one is unavailable,

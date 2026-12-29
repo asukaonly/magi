@@ -37,6 +37,17 @@ def _unavailable() -> MemoryApplicationError:
     return MemoryApplicationError(reason="unavailable", detail="Album selection unavailable")
 
 
+def _public_name(value: object) -> bool:
+    """Never put endpoint URLs, user info or query strings in a recipient preview."""
+    return (
+        isinstance(value, str)
+        and bool(value.strip())
+        and value.isprintable()
+        and not value.startswith(("/", "~"))
+        and not any(part in value for part in ("://", "@", "?", "#", "\\"))
+    )
+
+
 def _resolve(raw: dict[str, Any], choices: dict[str, Pick]) -> list[Pick]:
     refs = raw.get("picks")
     if (
@@ -60,18 +71,28 @@ class Curator(L2LLMJsonClientMixin):
             raise _unavailable()
         adapter = bound.target[0]
         bound.snapshot.check(adapter, self._get_adapter())
-        label = " / ".join(
-            str(s)
-            for s in (
-                getattr(adapter, "provider_name", ""),
-                getattr(adapter, "model_name", ""),
-            )
-            if s
-        )
-        if not label:
+        instance = getattr(adapter, "provider_instance_id", None)
+        provider = getattr(adapter, "provider_name", "")
+        model = getattr(adapter, "model_name", "")
+        if instance and self._scenario_llm_pool:
+            provider = self._scenario_llm_pool.provider_instance_label(instance)
+            # A nickname may be a private endpoint or crowd out the model name.
+            if not _public_name(provider) or len(f"{provider} / {model}") > 160:
+                provider = instance
+        if not _public_name(provider) or not _public_name(model):
+            raise _unavailable()
+        label = f"{provider} / {model}"
+        if len(label) > 160:
             raise _unavailable()
         key = digest(
-            [binding, id(adapter), label, bound.snapshot.endpoint, str(bound.policy.settings)]
+            [
+                binding,
+                id(adapter),
+                instance,
+                label,
+                bound.snapshot.endpoint,
+                str(bound.policy.settings),
+            ]
         )
         return key, label, bound.policy.is_local
 
@@ -87,7 +108,7 @@ class Curator(L2LLMJsonClientMixin):
             _PENDING[nonce] = (key, time.monotonic() + 300)
             while len(_PENDING) > 128:
                 _PENDING.popitem(last=False)
-            return {"token": nonce, "recipient": label[:160], "local": local, "count": count}
+            return {"token": nonce, "recipient": label, "local": local, "count": count}
 
     async def select(
         self,
