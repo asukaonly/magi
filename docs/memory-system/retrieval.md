@@ -214,6 +214,13 @@ leave the subject unresolved. Evidence that names the subject still needs to
 address the property the user asked about.
 Historical reads by event ID retain their own scope and correction labels.
 
+Both host-initiated and model-initiated reads use the same page packer. Its
+exact selection and excerpt budget determine which complete original versions
+receive private release keys. The keys cover identity, content, source, speaker,
+time and correction state. They carry no grant. Merged, clipped or unshown
+records cannot establish an action parameter. Each model step can rely only on
+evidence that preceded it, including when calls in one batch run in sequence.
+
 For a single factual search with an identifiable subject or detail, evaluate
 eligible L1 evidence after dialogue exclusion, correction checks and provider
 privacy filtering. When expansion is enabled and no direct support is found,

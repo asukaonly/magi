@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, cast
 
 from ...asset_refs import normalize_asset_ref_list, normalize_asset_ref_payload
+from ....memory.evidence.released import released_records
 from ....memory.tool_context_formatter import compact_memory_tool_data
 from ....memory.tool_context_historical import pack_historical_recall
 from ..tool_context_formatters import (
@@ -43,6 +44,7 @@ class ToolObservation:
 
     message: dict[str, Any]
     receipts: tuple[ActionReceipt, ...]
+    released_records: tuple[str, ...] = ()
 
 
 class FunctionCallingPostprocessor:
@@ -83,8 +85,11 @@ class FunctionCallingPostprocessor:
                 tool_name, data, max_items=self.max_items,
                 max_text_chars=self.max_text_chars, max_chars=self.max_payload_chars,
             )
+        released: tuple[str, ...] = ()
         if content is None:
-            payload = self.build_tool_message_payload(tool_name, result)
+            payload, selected = self._prepare_payload(tool_name, result)
+            if success and selected:
+                released = released_records(selected["findings"], self.max_text_chars)
             payload = {key: value for key, value in payload.items() if value is not None}
             content = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         metadata = ToolResultMetadata(
@@ -101,7 +106,7 @@ class FunctionCallingPostprocessor:
             "tool_call_id": result.tool_call_id,
             "content": content.text if isinstance(content, ObservedPage) else content,
             TOOL_RESULT_METADATA_KEY: metadata.to_dict(),
-        }, receipts)
+        }, receipts, released)
 
     @staticmethod
     def _tool_status_summary(result: Any) -> str:
@@ -154,7 +159,8 @@ class FunctionCallingPostprocessor:
             payload["data"] = {"recall": rendered}
         else:
             payload["data"] = self._compact_tool_data_for_context(tool_name=tool_name, data=data)
-        return self._enforce_total_payload_limit(payload), selected
+        bounded = self._enforce_total_payload_limit(payload)
+        return bounded, selected if bounded is payload else {}
 
     def _compact_tool_data_for_context(self, tool_name: str, data: Any) -> Any:
         """Trim large tool payloads before injecting back into model context."""

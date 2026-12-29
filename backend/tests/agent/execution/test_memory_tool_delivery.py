@@ -383,3 +383,33 @@ def test_unreliable_originals_do_not_invite_downstream_use(change):
     rendered = deliver(recall, budget=3000)
     assert "invoke the actual tool" not in rendered
     assert "Do not act on unresolved details" in rendered
+
+
+def test_only_full_packed_originals_receive_versioned_release_keys():
+    from magi.agent.execution.evidence import ToolExecutionEvidence
+    from magi.memory.evidence.released import record_key
+
+    first = dict(kind="event", memory_ref="reference", statement="My booking code is B-123.", updated_at=53)
+    second = dict(first, memory_ref="other", statement="My address is in the adjoining building.")
+    tool = ToolCallResult("read", "memory_query", True, data={"recall": {"findings": [first, second]}})
+
+    def observe(**limits):
+        return FunctionCallingPostprocessor(**limits).project_tool_result("memory_query", tool, evidence_ref="read")
+
+    observation = observe(max_items=1)
+    assert observation.released_records == (record_key(first),)
+    assert record_key(dict(first, updated_at=54)) not in observation.released_records
+    assert record_key(dict(first, correction_status="later_corrected")) not in observation.released_records
+    assert not observe(max_payload_chars=512).released_records
+    assert not observe(max_text_chars=8).released_records
+    for change in ({"read": {"offset": 3}}, {"feedback_ref": "event:other"}, {"truncated": True}):
+        tool.data = {"recall": {"findings": [dict(first, **change)]}}
+        assert not observe().released_records
+    tool.data = {"recall": {"findings": [first]}}
+    tool.model_text = "Unsupported custom explanation"
+    assert not observe().released_records
+    receipt = ToolExecutionEvidence(
+        "memory_query", True, "read_only", "read_only", released_records=observation.released_records,
+    )
+    assert ToolExecutionEvidence.from_dict(receipt.to_dict()) == receipt
+    assert "B-123" not in str(receipt.to_ref().to_dict())

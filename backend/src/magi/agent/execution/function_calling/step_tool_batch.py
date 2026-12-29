@@ -323,10 +323,10 @@ class FunctionCallingToolBatchExecutor:
                 recent_messages=state.messages,
                 allow_memory_lookup=state.allow_memory_lookup,
                 discovery_exclusions=frozenset(state.selected_tool_names) | state.suppressed_tool_names,
-                evidence=tuple(state.tool_evidence),
+                evidence=ctx.observed_evidence,
                 instruction_version=ctx.instruction_version,
                 plan_evidence=(
-                    PlanEvidence.for_dispatch(state.tool_evidence, ctx.user_message or "")
+                    PlanEvidence.for_dispatch(ctx.observed_evidence, ctx.user_message or "")
                     if tool_call.name == "todo_write" else None
                 ),
                 skill_preapproval_rules=ctx.skill_preapproval_rules,

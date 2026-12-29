@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from .evidence.released import intact_original
 from .recall_rendering import aggregate_by_statement
 
 
@@ -111,17 +112,10 @@ def delivered_fact_guidance(
         if not record or not isinstance(quote, str) or not quote.strip():
             continue
         statement = str(record.get("statement") or "").strip()
-        read = record.get("read") or {}
-        source = record.get("source_ref") or {}
         if (
-            quote not in statement or record.get("kind", "event") != "event"
+            quote not in statement or not intact_original(record, max_text_chars=max_text_chars)
             or record.get("correction_status") == "later_corrected"
             or record.get("status") in {"conflicted", "contradicted"}
-            or (record.get("feedback_ref") and record["feedback_ref"] != f"event:{ref}")
-            or not isinstance(source, dict) or (source.get("event_id") and source["event_id"] != ref)
-            or record.get("truncated") or not isinstance(read, dict)
-            or (max_text_chars is not None and len(statement) > max_text_chars)
-            or read.get("offset") or read.get("next_offset") is not None
         ):
             continue
         support, limit = fact.get("support"), fact.get("limitation")

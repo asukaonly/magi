@@ -170,7 +170,7 @@ class FunctionCallingToolBatchJournal:
                 receipts = requested_child_reads(
                     result.delegated_reads, result.data, state.owner_input, ctx.execution_workspace,
                 )
-            evidence = replace(evidence, action_receipts=receipts)
+            evidence = replace(evidence, action_receipts=receipts, released_records=observation.released_records)
         state.tool_evidence.append(evidence)
         if not stopped and state.model_context_port is not None:
             await state.model_context_port.commit(

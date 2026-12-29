@@ -104,6 +104,7 @@ class StepExecutionContext:
     execution_workspace: str | None
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
     instruction_version: int = 0
+    observed_evidence: tuple[ToolExecutionEvidence, ...] = ()
     action_goal_ids: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:

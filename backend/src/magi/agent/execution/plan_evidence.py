@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from magi.control.run_plan import FINAL_RESPONSE_EVIDENCE_REF, USER_INPUT_EVIDENCE_REF
@@ -25,7 +26,7 @@ class PlanEvidence:
     text_refs: frozenset[str]
 
     @classmethod
-    def for_dispatch(cls, evidence: list[ToolExecutionEvidence], user_input: str) -> PlanEvidence:
+    def for_dispatch(cls, evidence: Sequence[ToolExecutionEvidence], user_input: str) -> PlanEvidence:
         # Text deliverables may be declared before their answer exists.
         # Final evaluation only includes references to actual nonempty text.
         refs = {FINAL_RESPONSE_EVIDENCE_REF}

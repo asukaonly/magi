@@ -53,6 +53,7 @@ class FunctionCallingStepExecutor:
         """Run one bounded loop iteration and return control to the caller."""
         token = cancel_token if cancel_token is not None else null_cancel_token()
         ctx = StepExecutionContext(
+            observed_evidence=tuple(state.tool_evidence),
             user_message=user_message,
             instruction_version=state.instruction_version,
             user_id=user_id,

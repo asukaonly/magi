@@ -210,8 +210,10 @@ class ReadObservation:
             return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
         problem = _lookup_problem(self.result)
         if problem or not _recall(self.result):
+            state.tool_evidence.append(self.evidence)
             return _blocked_lookup(state.iteration, problem or "failed")
         if read.respond and state.instruction_version == request.run_revision:
+            state.tool_evidence.append(self.evidence)
             answer = read.respond(read.query, _recall(self.result))
             if answer.citations is not None:
                 cited = replace(self.result, data={"recall": answer.citations})
@@ -220,6 +222,7 @@ class ReadObservation:
         observation = host.postprocessor.project_tool_result(
             tool_name=self.call.name, result=self.result, evidence_ref=self.evidence.evidence_id,
         )
+        state.tool_evidence.append(replace(self.evidence, released_records=observation.released_records))
         # Both messages refer to the same call. They enter the working surface together.
         state.messages.extend([read_call_message(self.call), observation.message])
         state.message_payload = host._extract_assistant_message_payload_from_tool_results([self.result])
@@ -279,6 +282,7 @@ async def execute_initial_read(
         result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
     evidence = ToolExecutionEvidence(
         tool_name=call.name, tool_call_id=call.id, success=result.success,
+        instruction_version=state.instruction_version,
         effect_class=metadata.effect_class.value, replay_policy=metadata.replay_policy.value,
         error_code=result.error_code, result=result.data,
     )

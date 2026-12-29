@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .evidence.released import delivered_findings
 from .fact_delivery import delivered_fact_guidance, reviewed_fact_page
 from .recall_rendering import (
-    aggregate_by_statement,
     build_asset_manifest,
     format_time_range,
     format_timestamp,
@@ -43,10 +43,7 @@ def _render_historical_recall(
     historical_recall: dict[str, Any], *, max_items: int, max_text_chars: int,
 ) -> str:
     findings = historical_recall.get("findings") or []
-    # A focused read can carry the bounded original instead of a search snippet.
-    focused = len(findings) == 1 and (findings[0].get("kind") == "source_record" or findings[0].get("read"))
-    text_budget = 16384 if focused else max_text_chars
-    delivered = aggregate_by_statement(findings[:max_items])
+    delivered, text_budget = delivered_findings(findings[:max_items], max_text_chars)
     incomplete = (
         not delivered or len(findings) > max_items
         or ((historical_recall.get("delivery") or {}).get("omitted") or {}).get("findings")

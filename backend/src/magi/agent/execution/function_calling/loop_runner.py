@@ -126,8 +126,6 @@ class FunctionCallingLoopRunner:
                     return boundary
                 if isinstance(read, ReadObservation):
                     step = read.release(self._host, state, run_input)
-                    if step.status != "cancelled":
-                        state.tool_evidence.append(read.evidence)
                 else:
                     step = read
                 resolved = await self._handle_step_outcome(state=state, step_outcome=step, run_input=run_input)

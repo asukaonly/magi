@@ -42,6 +42,7 @@ class ToolExecutionEvidence:
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     evidence_id: str = field(default_factory=lambda: uuid4().hex)
     action_receipts: tuple[ActionReceipt, ...] = ()
+    released_records: tuple[str, ...] = ()
     instruction_version: int = 0
     action_goal_ids: tuple[str, ...] | None = None
     effect_state: ToolEffectState | None = None
@@ -91,6 +92,7 @@ class ToolExecutionEvidence:
             "tool_call_id": self.tool_call_id,
             "created_at_ms": self.created_at_ms,
             "action_receipts": [asdict(receipt) for receipt in self.action_receipts],
+            "released_records": self.released_records,
             "instruction_version": self.instruction_version,
             "action_goal_ids": self.action_goal_ids,
             "effect_state": self.effect_state.value if self.effect_state is not None else None,
@@ -111,6 +113,7 @@ class ToolExecutionEvidence:
             ),
             created_at_ms=int(value["created_at_ms"]),
             action_receipts=tuple(ActionReceipt(**row) for row in value["action_receipts"]),
+            released_records=tuple(value["released_records"]),
             instruction_version=int(value["instruction_version"]),
             action_goal_ids=tuple(value["action_goal_ids"]) if value["action_goal_ids"] is not None else None,
             effect_state=ToolEffectState(value["effect_state"]) if value["effect_state"] is not None else None,
