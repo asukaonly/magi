@@ -53,17 +53,6 @@ class ChatSseChannel(Channel[DeliveryContent]):
     async def deliver(self, target: ChannelTarget, content: DeliveryContent) -> DeliveryReceipt:
         """Confirm only an accepted feed record. This does not prove a device read."""
         user_id, session_id = target.magi_user_id, target.magi_session_id
-        extra_fields: dict[str, object] = {
-            "turn_id": content.turn_id,
-            "message_id": content.message_id,
-            "message_kind": content.message_kind,
-            "persona_id": content.persona_id,
-            "trace_summary": content.trace_summary,
-            "ux_plan": content.ux_plan,
-            "message_payload": content.message_payload,
-        }
-        if content.trace_available:
-            extra_fields["trace_available"] = True
         await self._publish(
             target,
             build_notification_record(
@@ -71,13 +60,7 @@ class ChatSseChannel(Channel[DeliveryContent]):
                 user_id=user_id,
                 session_id=session_id,
                 turn_id=content.turn_id,
-                payload=agent_response_payload(
-                    user_id=user_id,
-                    session_id=session_id,
-                    content=content.text,
-                    attachments=[dict(a) for a in content.attachments] or None,
-                    extra_fields=extra_fields,
-                ),
+                payload=agent_response_payload(user_id=user_id, session_id=session_id, reply=content),
                 created_at_ms=int(time.time() * 1000),
             ),
         )

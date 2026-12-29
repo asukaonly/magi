@@ -6,6 +6,8 @@ import json
 import time
 import uuid
 
+from magi_plugin_sdk.delivery import DeliveryContent
+
 from ..core.logger import get_logger
 from magi.chat.provider import get_chat_message_notifier
 from ..runtime_trace.notification_payloads import (
@@ -237,20 +239,9 @@ class ChatSurfaceWriteService:
                     session_id=session_id,
                     turn_id=turn_id,
                     payload=agent_response_payload(
-                        user_id=user_id,
-                        session_id=session_id,
-                        content=content,
-                        extra_fields={
-                            "message_id": message_id,
-                            "message_kind": "assistant_final",
-                            "author_type": "assistant",
-                            "content_type": "text",
-                            "turn_id": turn_id,
-                            "trace_summary": None,
-                            "trace_available": False,
-                            "ux_plan": {},
-                        },
-                        include_none_extra_fields=True,
+                        user_id=user_id, session_id=session_id, reply=DeliveryContent(
+                            text=content, turn_id=turn_id, message_id=message_id, message_kind="assistant_final",
+                        ),
                     ),
                     created_at_ms=created_at_ms,
                 )

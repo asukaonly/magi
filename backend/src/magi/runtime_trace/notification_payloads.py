@@ -6,6 +6,9 @@ import json
 import time
 from typing import Any
 
+from magi_plugin_sdk.delivery import DeliveryContent
+from magi.core.client_events import ProductResponseDisplay
+
 from .contracts import RuntimeNotificationRecord
 
 
@@ -165,28 +168,14 @@ def context_usage_payload(
     }
 
 
-def agent_response_payload(
-    *,
-    user_id: str,
-    session_id: str,
-    content: str,
-    attachments: list[dict[str, Any]] | None = None,
-    extra_fields: dict[str, Any] | None = None,
-    include_none_extra_fields: bool = False,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "user_id": user_id,
-        "session_id": session_id,
-        "content": content,
-        "is_final": True,
-        "timestamp": time.time(),
-    }
-    if attachments:
-        payload["attachments"] = [dict(item) for item in attachments]
-    for key, value in (extra_fields or {}).items():
-        if value is not None or include_none_extra_fields:
-            payload[key] = value
-    return payload
+def agent_response_payload(*, user_id: str, session_id: str, reply: DeliveryContent) -> dict[str, Any]:
+    """Project only public fields from an accepted host delivery."""
+    return ProductResponseDisplay(
+        user_id=user_id, session_id=session_id, content=reply.text, is_final=True, timestamp=time.time(),
+        turn_id=reply.turn_id, message_id=reply.message_id, message_kind=reply.message_kind,
+        attachments=[dict(item) for item in reply.attachments], persona_id=reply.persona_id,
+        message_payload=reply.message_payload, ux_plan=reply.ux_plan, trace_available=reply.trace_available,
+    ).model_dump(mode="json", exclude_defaults=True)
 
 
 def agent_response_chunk_payload(

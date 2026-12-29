@@ -170,8 +170,6 @@ class _FakeEventEmitter:
         response: str,
         correlation_id: str | None = None,
         turn_id: str | None = None,
-        trace_summary: dict | None = None,
-        trace_available: bool = False,
     ) -> None:
         self.chat_response_events.append(
             {
@@ -180,8 +178,6 @@ class _FakeEventEmitter:
                 "response": response,
                 "correlation_id": correlation_id,
                 "turn_id": turn_id,
-                "trace_summary": trace_summary,
-                "trace_available": trace_available,
             }
         )
 
@@ -3833,7 +3829,7 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
     assert content.text == "final answer"
     assert content.turn_id == "turn-1"
     assert content.ux_plan == result.ux_plan
-    assert hasattr(content, "trace_summary")
+    assert not hasattr(content, "trace_summary")
 
     # The legacy notifier must NOT have written an agent_response row.
     notifications = await runtime_trace_store.list_notifications(after_id=0)
@@ -4018,7 +4014,6 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         result=result,
         response_plan=response_plan,
         messages=messages,
-        trace_summary=None,
         trace_available=False,
     )
 

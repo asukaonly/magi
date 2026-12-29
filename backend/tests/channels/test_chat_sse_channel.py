@@ -125,7 +125,6 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
             "message_id": "m1",
             "message_kind": "assistant",
             "persona_id": "p1",
-            "trace_summary": {"nodes": 3},
             "trace_available": True,
             "ux_plan": {"shape": "reply"},
             "message_payload": {"text": "full reply"},
@@ -207,6 +206,7 @@ def test_delivery_content_round_trips_convergence_fields() -> None:
     restored = DeliveryContent.from_dict(content.to_dict())
     assert restored.turn_id == "t1"
     assert restored.message_id == "m1"
+    assert not ({"trace_summary", "orchestration_id"} & content.to_dict().keys())
     assert restored.trace_available is True
     assert restored.ux_plan == {"a": 1}
 

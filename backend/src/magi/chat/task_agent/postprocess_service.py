@@ -202,8 +202,6 @@ class ChatPostProcessService(
                     response=failure_message,
                     correlation_id=source_fact.correlation_id,
                     turn_id=turn_id,
-                    trace_summary=None,
-                    trace_available=False,
                 )
             except Exception:
                 logger.warning(
@@ -289,9 +287,10 @@ class ChatPostProcessService(
                 exc_info=True,
             )
         if prepared.has_message:
-            prepared.trace_summary = await self._read_trace_summary(
+            summary = await self._read_trace_summary(
                 user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
             )
+            prepared.trace_available = summary is not None and summary.get("trace_available") is True
         try:
             await self._finalize_session_run(context)
             return await self._deliver_chat_response_outcome(context, result, prepared)

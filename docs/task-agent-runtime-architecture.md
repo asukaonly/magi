@@ -2175,7 +2175,9 @@ in progress expose no new actions. A run can appear before diagnostics are
 recorded, with no trace summary. Once the executor binds its signals,
 `turn_execution_control` invalidates the current product history. Publishing
 this hint cannot change the command result. Diagnostic trace updates remain
-outside the product stream. Each accepted reply emits one closing hint after
+outside the product stream. The public response serializer emits a trace
+availability flag. Only scoped history and detail reads return the summary.
+Each accepted reply emits one closing hint after
 presentation, including plain, streamed, segmented, reaction-only and
 silent results. Failure settlement returns the exact row closed by its
 transaction. A replay can acknowledge an existing terminal command without
@@ -2516,7 +2518,7 @@ or the next command lease expiry. The consumer waits until that deadline when
 it falls before the external-write recheck, including on its first scan after restart.
 
 The retired `orchestration_id` column has been removed from chat, trace, and
-background current schemas. `run_id`, `parent_run_id`, turn identity, and task
+background current schemas and the host delivery model. `run_id`, `parent_run_id`, turn identity, and task
 identity are the only execution ownership seams.
 
 ## Prompt History And Context Capacity

@@ -22,7 +22,7 @@ async def test_revision_requires_the_native_receipt_and_excludes_host_context(ch
         connection=SimpleNamespace(connection_id="work"), invoke=AsyncMock(return_value=replace(answer, **change)),
     )
     channel = ChannelProxy(owner, {"channel_type": "mail", "supports_revision": True})
-    update = DeliveryContent(text="edit", delivery_id="revision", trace_summary={"secret": 42})
+    update = DeliveryContent(text="edit", delivery_id="revision", message_payload={"secret": 42})
     if change:
         with pytest.raises(ValueError, match="revision"):
             await channel.revise(previous, update)

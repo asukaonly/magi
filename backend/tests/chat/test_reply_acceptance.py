@@ -370,7 +370,9 @@ async def test_notification_reads_only_the_accepted_turn_summary(replies, mode):
     assert observed == [("owner", "s", "first", "completed")]
     content = send.await_args.kwargs["content"]
     assert content.trace_available is (mode == "valid")
-    assert content.trace_summary == (summary if mode == "valid" else None)
+    assert not hasattr(content, "trace_summary")
+    assert "trace_summary" not in content.to_dict()
+    assert "trace_summary" not in service._get_event_emitter().emit_chat_response_event.await_args.kwargs
 
 
 @pytest.mark.asyncio

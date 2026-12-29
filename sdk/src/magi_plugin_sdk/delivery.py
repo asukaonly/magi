@@ -103,11 +103,9 @@ class DeliveryContent(OutboundContent):
     message_id: str | None = None
     message_kind: str | None = None
     persona_id: str | None = None
-    trace_summary: dict[str, Any] | None = None
     trace_available: bool = False
     ux_plan: dict[str, Any] | None = None
     message_payload: dict[str, Any] | None = None
-    orchestration_id: str | None = None
 
     def outbound(self) -> OutboundContent:
         """Project only the requested output for a messaging worker."""
@@ -124,11 +122,9 @@ class DeliveryContent(OutboundContent):
             "message_id": self.message_id,
             "message_kind": self.message_kind,
             "persona_id": self.persona_id,
-            "trace_summary": self.trace_summary,
             "trace_available": self.trace_available,
             "ux_plan": self.ux_plan,
             "message_payload": self.message_payload,
-            "orchestration_id": self.orchestration_id,
             "delivery_id": self.delivery_id,
         }
 
@@ -142,11 +138,9 @@ class DeliveryContent(OutboundContent):
             message_id=payload.get("message_id"),
             message_kind=payload.get("message_kind"),
             persona_id=payload.get("persona_id"),
-            trace_summary=payload.get("trace_summary"),
             trace_available=bool(payload.get("trace_available")),
             ux_plan=payload.get("ux_plan"),
             message_payload=payload.get("message_payload"),
-            orchestration_id=payload.get("orchestration_id"),
             delivery_id=payload.get("delivery_id"),
         )
 

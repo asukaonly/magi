@@ -102,7 +102,7 @@ def test_worker_payload_is_limited_to_intended_output() -> None:
     content = DeliveryContent(
         "approved", attachments=({"id": "file"},), formatting="plaintext", delivery_id="stable",
         message_id="message", message_payload={"private": "note"}, turn_id="turn",
-        persona_id="persona", trace_summary={"internal": True}, ux_plan={"private": "plan"},
+        persona_id="persona", trace_available=True, ux_plan={"private": "plan"},
     )
     outbound = decode(encode(content.outbound()))
     assert type(outbound) is OutboundContent

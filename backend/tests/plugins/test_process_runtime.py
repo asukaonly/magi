@@ -808,7 +808,7 @@ class TestChannel(Channel):
             assert content.attachments == ({"id": "file"},)
             assert content.formatting == "plaintext"
             assert content.text == "durable"
-            assert not hasattr(content, "trace_summary")
+            assert not hasattr(content, "trace_available")
             assert not hasattr(content, "message_payload")
         return DeliveryReceipt(channel_id=self.channel_type,external_message_id=str(self.generation),delivered_at_ms=1,magi_session_id=target.magi_session_id,delivery_id=content.delivery_id)
     @asynccontextmanager
@@ -892,7 +892,7 @@ class TestPlugin(Plugin):
             ChannelTarget(channel_type=channel.channel_type, external_chat_id="chat", magi_session_id="own-session"),
             DeliveryContent(
                 text="durable", delivery_id="stable-delivery", formatting="plaintext", attachments=({"id": "file"},),
-                message_payload={"private": "note"}, trace_summary={"internal": "trace"},
+                message_payload={"private": "note"}, trace_available=True,
             ),
         )
         assert receipt.delivery_id == "stable-delivery"

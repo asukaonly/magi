@@ -46,13 +46,9 @@ class PreparedChatReply:
     now_ms: int = 0
     history_stored: bool = False
     memory_updated: bool = False
-    trace_summary: dict[str, Any] | None = None
+    trace_available: bool = False
     committed_messages: list[ChatMessageRecord] = field(default_factory=list)
     delivery_plan: DeliveryPlan | None = None
-
-    @property
-    def trace_available(self) -> bool:
-        return self.trace_summary is not None and self.trace_summary.get("trace_available") is True
 
     @property
     def turn_id(self) -> str:
@@ -84,7 +80,7 @@ class ChatPostprocessDeliveryMixin:
                 await self._deliver_agent_response(
                     claim=claim,
                     response_text=resolve_reaction_text(prepared.ux_plan),
-                    attachments=[], message_payload={}, trace_summary=None, trace_available=False,
+                    attachments=[], message_payload={}, trace_available=False,
                     ux_plan=prepared.ux_plan, message_id=None,
                     message_kind="assistant_reaction", persona_id=context.active_persona_id,
                 )
@@ -94,7 +90,7 @@ class ChatPostprocessDeliveryMixin:
             await self._emit_segmented_agent_response_notifications(
                 claim=claim, result=result,
                 response_plan=prepared.response_plan, messages=prepared.committed_messages,
-                trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
+                trace_available=prepared.trace_available,
             )
         else:
             message = prepared.committed_messages[0]
@@ -107,14 +103,13 @@ class ChatPostprocessDeliveryMixin:
             await self._deliver_agent_response(
                 claim=claim, response_text=message.content_text or "",
                 attachments=result.attachments, message_payload=result.message_payload,
-                trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
+                trace_available=prepared.trace_available,
                 ux_plan=prepared.ux_plan, message_id=message.message_id, message_kind=message.message_kind,
                 persona_id=message.persona_id, exclude_chat_sse=result.streamed,
             )
         await prepared.event_emitter.emit_chat_response_event(
             user_id=claim.owner.user_id, session_id=claim.owner.session_id, response=prepared.response_text,
             correlation_id=prepared.correlation_id, turn_id=prepared.turn_id,
-            trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
         )
         return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
 
@@ -125,7 +120,6 @@ class ChatPostprocessDeliveryMixin:
         response_text: str,
         attachments: list[dict[str, Any]] | None,
         message_payload: dict[str, Any] | None,
-        trace_summary: dict[str, Any] | None,
         trace_available: bool,
         ux_plan: dict[str, Any] | None,
         message_id: str | None,
@@ -143,7 +137,6 @@ class ChatPostprocessDeliveryMixin:
             message_id=message_id,
             message_kind=message_kind,
             persona_id=str(persona_id or "").strip() or None,
-            trace_summary=trace_summary,
             trace_available=trace_available,
             ux_plan=ux_plan,
             message_payload=dict(message_payload or {}),
@@ -160,7 +153,6 @@ class ChatPostprocessDeliveryMixin:
         result: ExecutionResult,
         response_plan: AssistantResponsePlan,
         messages: list[ChatMessageRecord],
-        trace_summary: dict[str, Any] | None,
         trace_available: bool,
     ) -> None:
         turn_id = claim.owner.attempt.turn_id
@@ -181,7 +173,6 @@ class ChatPostprocessDeliveryMixin:
                     response_text=str(message.content_text or ""),
                     attachments=attachments if index == total - 1 else [],
                     message_payload=segment_payload,
-                    trace_summary=trace_summary,
                     trace_available=trace_available,
                     ux_plan=result.ux_plan,
                     message_id=message.message_id,
