@@ -1,5 +1,5 @@
 import { centerLocalStorage } from '@/runtime/center-storage';
-import { latestAnsweredUserMessage } from "./turn-completion";
+import { latestAnsweredExchange } from "./turn-completion";
 import type { ChatTimelineMessage } from "@/domain/chat/state";
 
 export const FIRST_CONTEXT_QUESTION_IDS = [
@@ -189,7 +189,7 @@ export function latestFirstContextReply(
   messages: ChatTimelineMessage[],
   waitingForReply: boolean,
 ) {
-  const answer = latestAnsweredUserMessage(messages, waitingForReply);
+  const answer = latestAnsweredExchange(messages, waitingForReply)?.user;
   if (!answer) return null;
   const questionId = readFirstContextQuestionId(answer);
   return questionId ? { questionId, messageId: answer.messageId || answer.id } : null;

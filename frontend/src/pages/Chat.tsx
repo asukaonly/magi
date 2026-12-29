@@ -52,13 +52,13 @@ import { SkillArgsDialog } from '@/components/chat/SkillArgsDialog';
 import { ToolArgsDialog } from '@/components/chat/ToolArgsDialog';
 import { useChatComposerMentions } from '@/hooks/useChatComposerMentions';
 import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
-import { buildSystemSuggestionTriggerText, type ChatTimelineMessage, type ChatTimelineReplyPreview } from '@/domain/chat/state';
+import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
 import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
 import {
   readFirstContextQuestionId,
   canOfferFirstContextContinuation,
 } from '@/domain/chat/first-context';
-import { isTerminalRunState, latestAnsweredUserMessage } from '@/domain/chat/turn-completion';
+import { isTerminalRunState, latestAnsweredExchange } from '@/domain/chat/turn-completion';
 
 const EMPTY_CHAT_MESSAGES: ChatTimelineMessage[] = [];
 
@@ -321,11 +321,10 @@ export const ChatPage: React.FC = () => {
     pendingResponseTurnId, clearPendingResponseTurn,
   });
 
-  // System suggestions: fire after each completed user→assistant turn.
-  const triggerText = useMemo(() => buildSystemSuggestionTriggerText(messages), [messages]);
+  const exchange = useMemo(() => latestAnsweredExchange(messages, waitingForReply), [messages, waitingForReply]);
   const suggestionLocale: 'zh' | 'en' = (i18n.language === 'zh-CN' || i18n.language === 'zh') ? 'zh' : 'en';
   const { proposals: systemSuggestions, dismiss: dismissSystemSuggestion } = useSystemSuggestions({
-    triggerText,
+    triggerText: exchange?.transcript ?? '',
     locale: suggestionLocale,
     sessionId: currentSessionId ?? undefined,
   });
@@ -438,7 +437,7 @@ export const ChatPage: React.FC = () => {
     translate: t,
   });
 
-  const answeredMessage = latestAnsweredUserMessage(messages, waitingForReply);
+  const answeredMessage = exchange?.user;
   const canShowReceipt = answeredMessage?.messageKind === 'user_text'
     && !!answeredMessage.turnId?.trim() && !isDeletingTurn(answeredMessage.turnId)
     && !historyReadState?.stale && !(clearHistoryLoading && clearHistorySessionId === currentSessionId);

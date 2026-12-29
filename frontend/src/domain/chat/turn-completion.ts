@@ -25,10 +25,9 @@ type ResolvePendingTurnOptions = {
   resolveMissing?: boolean;
 };
 
-type RhythmPresentationState = {
-  kind: 'none' | 'incomplete' | 'complete';
-  presentationAtMs: number | null;
-};
+type RhythmPresentationState =
+  | { kind: 'none' | 'incomplete'; presentationAtMs: null }
+  | { kind: 'complete'; presentationAtMs: number; ordered: ChatTimelineMessage[] };
 
 const getTurnMessages = (
   messages: ChatTimelineMessage[],
@@ -61,6 +60,7 @@ const getRhythmPresentationState = (
   }
   return {
     kind: 'complete',
+    ordered,
     presentationAtMs: ordered.reduce(
       (latest, message) => Math.max(latest, Number(message.timestamp) || 0),
       0,
@@ -68,22 +68,33 @@ const getRhythmPresentationState = (
   };
 };
 
-/** Bind a reply accessory to the most recent successful user turn only. */
-export function latestAnsweredUserMessage(
+function supportsReplyActions(message: ChatTimelineMessage): boolean {
+  return message.role === 'assistant' && message.kind === 'assistant' && !message.streaming
+    && !isUnsuccessfulAssistantOutcome(message) && (!message.runState || message.runState.state === 'completed');
+}
+
+/** Bind suggestions, feedback and continuation to the same accepted exchange. */
+export function latestAnsweredExchange(
   messages: ChatTimelineMessage[],
   waitingForReply: boolean,
-): ChatTimelineMessage | null {
-  const reply = messages[messages.length - 1];
-  if (waitingForReply || reply?.role !== 'assistant' || reply.kind !== 'assistant' || reply.streaming
-    || isUnsuccessfulAssistantOutcome(reply) || (reply.runState?.state && reply.runState.state !== 'completed')) return null;
-  if (reply.messageKind === 'assistant_rhythm_segment') {
-    if (!reply.turnId || getRhythmPresentationState(getTurnMessages(messages, reply.turnId)).kind !== 'complete') return null;
-  } else if (reply.messageKind !== 'assistant_final') return null;
+): { user: ChatTimelineMessage; transcript: string } | null {
+  const last = messages[messages.length - 1];
+  if (waitingForReply || !last?.turnId || !supportsReplyActions(last)) return null;
+  let replies: ChatTimelineMessage[];
+  if (last.messageKind === 'assistant_rhythm_segment') {
+    const presentation = getRhythmPresentationState(getTurnMessages(messages, last.turnId));
+    if (presentation.kind !== 'complete' || !presentation.ordered.every(supportsReplyActions)) return null;
+    replies = presentation.ordered;
+  } else if (last.messageKind === 'assistant_final') {
+    replies = [last];
+  } else {
+    return null;
+  }
   for (let index = messages.length - 2; index >= 0; index -= 1) {
-    const answer = messages[index];
-    if (answer.role !== 'user') continue;
-    if (answer.kind !== 'user' || reply.turnId !== answer.turnId) return null;
-    return answer;
+    const user = messages[index];
+    if (user.role !== 'user') continue;
+    if (user.kind !== 'user' || last.turnId !== user.turnId) return null;
+    return { user, transcript: [user, ...replies].map(item => item.content).join('\n') };
   }
   return null;
 }

@@ -1,3 +1,4 @@
+import { latestAnsweredExchange } from '@/domain/chat/turn-completion';
 import { chatTrace, turnProgress } from '@/test/trace';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +14,6 @@ import {
 import {
   applyAgentResponse,
   applyTurnUxPlan,
-  buildSystemSuggestionTriggerText,
   createPendingTurn,
   type ChatTimelineMessage,
   normalizeHistoryMessages,
@@ -21,6 +21,10 @@ import {
   normalizeTraceSummary,
   shouldShowTraceEntry,
 } from '@/domain/chat/state';
+
+function suggestionText(messages: ChatTimelineMessage[]): string {
+  return latestAnsweredExchange(messages, false)?.transcript ?? '';
+}
 
 describe('chat trace state helpers', () => {
   it('preserves an image-only sticker in live events and restored history', () => {
@@ -54,7 +58,7 @@ describe('chat trace state helpers', () => {
       runState: { state, can_cancel: false, can_detach: false },
     };
     expect(getChatPresentationSurface(message)).toBe('runtime_status');
-    expect(buildSystemSuggestionTriggerText([
+    expect(suggestionText([
       { id: 'user', role: 'user', kind: 'user', content: 'test', timestamp: 0 }, message,
     ])).toBe('');
     expect(getChatPresentationSurface({ ...message, role: 'user', kind: 'user' })).toBe('transcript');
@@ -182,14 +186,27 @@ describe('chat trace state helpers', () => {
       payload: { rhythm: { segment_index: 1, segment_count: 2 } },
     };
 
-    expect(buildSystemSuggestionTriggerText([userMessage, firstSegment])).toBe('');
-    expect(buildSystemSuggestionTriggerText([userMessage, firstSegment, secondSegment])).toBe(
+    expect(suggestionText([userMessage, firstSegment])).toBe('');
+    expect(suggestionText([userMessage, firstSegment, secondSegment])).toBe(
       '这个功能怎么走？\n先正常生成完整回答。\n再拆成几条自然气泡。',
     );
   });
 
+  it.each([
+    { messageKind: undefined, streaming: false },
+    { messageKind: 'assistant_interim' },
+    { messageKind: 'assistant_final', turnId: 'not-this-turn' },
+    { messageKind: 'assistant_final', runState: { state: 'interrupted' } },
+    { messageKind: 'assistant_final', runState: { state: 'running' } },
+  ])('does not derive suggestions from a provisional or unrelated reply %j', fields => {
+    expect(suggestionText([
+      ...createPendingTurn('Question', 'turn', 10),
+      { id: 'reply', turnId: 'turn', kind: 'assistant', role: 'assistant', content: 'Text', timestamp: 20, ...fields },
+    ])).toBe('');
+  });
+
   it('keeps the system suggestion trigger behavior for single final replies', () => {
-    expect(buildSystemSuggestionTriggerText([
+    expect(suggestionText([
       {
         id: 'user-final',
         role: 'user',

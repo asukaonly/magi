@@ -6,7 +6,7 @@ import {
   chooseAlternativeFirstContextQuestion,
   chooseNextFirstContextQuestion,
 } from "@/domain/chat/first-context";
-import { latestAnsweredUserMessage } from "@/domain/chat/turn-completion";
+import { latestAnsweredExchange } from "@/domain/chat/turn-completion";
 import type { ChatTimelineMessage } from "@/domain/chat/state";
 
 const firstContextAnswer = (
@@ -14,6 +14,7 @@ const firstContextAnswer = (
   timestamp: number,
 ): ChatTimelineMessage => ({
   id: `user-${timestamp}`,
+  turnId: `turn-${timestamp}`,
   role: "user",
   kind: "user",
   messageKind: "user_text",
@@ -30,6 +31,7 @@ const firstContextAnswer = (
 
 const assistantReply = (timestamp: number): ChatTimelineMessage => ({
   id: `assistant-${timestamp}`,
+  turnId: `turn-${timestamp - 1}`,
   role: "assistant",
   kind: "assistant",
   messageKind: "assistant_final",
@@ -43,19 +45,19 @@ describe("completed reply ownership", () => {
 
   it("skips failed, unfinished and unrelated assistant replies", () => {
     for (const state of ["running", "failed", "cancelled", "blocked", "partial", "uncertain", "interrupted"]) {
-      expect(latestAnsweredUserMessage([user, { ...reply, runState: { state } }], false)).toBeNull();
+      expect(latestAnsweredExchange([user, { ...reply, runState: { state } }], false)).toBeNull();
     }
-    expect(latestAnsweredUserMessage([user, assistantReply(2)], false)).toBeNull();
-    expect(latestAnsweredUserMessage([user, { ...reply, messageKind: "assistant_interim" }], false)).toBeNull();
-    expect(latestAnsweredUserMessage([user, { ...user, turnId: "newer" }, reply], false)).toBeNull();
-    expect(latestAnsweredUserMessage([user, reply], false)).toBe(user);
+    expect(latestAnsweredExchange([user, assistantReply(2)], false)).toBeNull();
+    expect(latestAnsweredExchange([user, { ...reply, messageKind: "assistant_interim" }], false)).toBeNull();
+    expect(latestAnsweredExchange([user, { ...user, turnId: "newer" }, reply], false)).toBeNull();
+    expect(latestAnsweredExchange([user, reply], false)?.user).toBe(user);
   });
 
   it("waits for every rhythm segment before attaching feedback", () => {
     const segment = (index: number) => ({ ...reply, id: String(index), messageKind: "assistant_rhythm_segment",
       payload: { rhythm: { segment_index: index, segment_count: 2 } } });
-    expect(latestAnsweredUserMessage([user, segment(0)], false)).toBeNull();
-    expect(latestAnsweredUserMessage([user, segment(0), segment(1)], false)).toBe(user);
+    expect(latestAnsweredExchange([user, segment(0)], false)).toBeNull();
+    expect(latestAnsweredExchange([user, segment(0), segment(1)], false)?.user).toBe(user);
   });
 });
 

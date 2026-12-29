@@ -10,12 +10,6 @@ import {
 } from '@/domain/chat/state.history';
 import type { NormalizedExecutionTraceSummary } from '@/domain/chat/state.trace';
 import { normalizeChatTimestamp } from '@/domain/chat/timestamps';
-import { isUnsuccessfulAssistantOutcome } from './run-state';
-import {
-  orderCompleteRhythmItems,
-  readRhythmSegmentMeta,
-  type RhythmSegmentMeta,
-} from '@/domain/chat/rhythm';
 
 export {
   normalizeHistoryMessages,
@@ -72,71 +66,6 @@ export interface ChatTimelineMessage {
   recalledMemorySummary?: RecalledMemorySummary;
   payload?: Record<string, unknown> | null;
 }
-
-const getRhythmSegmentMeta = (message: ChatTimelineMessage): RhythmSegmentMeta | null => {
-  return readRhythmSegmentMeta(message.payload?.rhythm);
-};
-
-export const buildSystemSuggestionTriggerText = (messages: ChatTimelineMessage[]): string => {
-  if (messages.length < 2) {
-    return '';
-  }
-  const lastMessage = messages[messages.length - 1];
-  if (!lastMessage || lastMessage.role !== 'assistant' || lastMessage.streaming || isUnsuccessfulAssistantOutcome(lastMessage)) {
-    return '';
-  }
-
-  if (lastMessage.messageKind === 'assistant_rhythm_segment') {
-    const turnId = String(lastMessage.turnId || '').trim();
-    const lastMeta = getRhythmSegmentMeta(lastMessage);
-    if (!turnId || !lastMeta) {
-      return '';
-    }
-    const segments: ChatTimelineMessage[] = [];
-    let index = messages.length - 1;
-    while (index >= 0) {
-      const message = messages[index];
-      if (
-        !message
-        || message.role !== 'assistant'
-        || message.messageKind !== 'assistant_rhythm_segment'
-        || String(message.turnId || '').trim() !== turnId
-      ) {
-        break;
-      }
-      segments.unshift(message);
-      index -= 1;
-    }
-    const orderedSegments = orderCompleteRhythmItems(
-      segments,
-      getRhythmSegmentMeta,
-    );
-    if (
-      !orderedSegments
-      || orderedSegments.length !== lastMeta.segmentCount
-    ) {
-      return '';
-    }
-    const userMessage = messages[index];
-    if (!userMessage || userMessage.role !== 'user') {
-      return '';
-    }
-    return `${userMessage.content}\n${orderedSegments.map((message) => message.content).join('\n')}`;
-  }
-
-  const lastTwo = messages.slice(-2);
-  if (lastTwo.length < 2) {
-    return '';
-  }
-  const [maybeUser, maybeAssistant] = lastTwo;
-  if (maybeUser.role !== 'user' || maybeAssistant.role !== 'assistant') {
-    return '';
-  }
-  if (maybeAssistant.streaming) {
-    return '';
-  }
-  return `${maybeUser.content}\n${maybeAssistant.content}`;
-};
 
 /**
  * Compact record of a memory finding the assistant pulled in to ground its

@@ -2223,7 +2223,10 @@ presentation import one canonical
 terminal-state vocabulary (`blocked`, `cancelled`, `completed`, `failed`,
 `partial`, `uncertain`, `interrupted`, and `merged`). Every terminal state suppresses stale cancel and
 detach controls, stops the activity indicator, and renders its own terminal
-meaning instead of falling back to a running presentation.
+meaning instead of falling back to a running presentation. Suggestions,
+feedback and first-context continuation bind to the same latest answered
+exchange. Its final reply or entire ordered rhythm must belong to the
+latest user turn and be free of pending or failed reply states.
 The status card retains the visible receipt for partial work or an
 unconfirmed effect. Both states close the delivery attempt and prevent
 implicit resubmission. They never enqueue assistant memory or post-turn
