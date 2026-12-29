@@ -31,6 +31,7 @@ from magi.agent.task_agents.common import (
     IncomingFactKind,
 )
 from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome, ChatRuntimeContext
+from .run_ownership import current_owner
 from .context_assembler import ChatContextAssembler
 from .postprocess.outcome_writer import ChatOutcomeWriter
 from .postprocess.notifications import ChatRuntimeNotifier
@@ -306,7 +307,7 @@ class ChatPostProcessService(
             return ChatParseOutcome(False, False, False, False)
         status = response_state(result)
         stopped = status in {"cancelled", "retracted"}
-        owner = self._current_owner(context)
+        owner = current_owner(self._session_runs, context)
         if self._session_runs is not None and owner is None:
             return ChatParseOutcome(False, False, False, False)
         if stopped or (owner is not None and owner.status == "cancelling"):
@@ -419,7 +420,7 @@ class ChatPostProcessService(
 
         async def commit() -> list[ChatMessageRecord] | None:
             if self._session_runs is not None:
-                owner = self._current_owner(context)
+                owner = current_owner(self._session_runs, context)
                 if owner is None or owner.status != "running" or owner.root_attempt != prepared.admission.owner.attempt:
                     return None
             return await self._chat_outcome_writer.commit(

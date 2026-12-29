@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.runtime.contracts import FactRecord
+from magi.agent.runtime.task_agent import TaskAgentBatchDiscarded
+from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.events.events import EventTypes
+from magi.runtime_trace.work_attribution import AuxiliaryDispatch
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskBudgetExceeded,
+    current_task_budget,
     consume_task_llm_calls,
     prepay_task_llm_calls,
     reserve_task_worker_launches,
@@ -17,6 +22,7 @@ from magi.agent.execution.task_budget import (
 from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
+from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.core.sqlite import sqlite_connection_async
 
 
@@ -185,72 +191,95 @@ async def test_unused_prepaid_capacity_is_released_durably(
     assert reloaded == (2, 0, 8, 0)
 
 
+async def _admit_root(store: ChatStore, attempt: int) -> tuple[ChatTaskAgent, ChatRuntimeContext]:
+    command = 103 + attempt
+    if attempt:
+        assert await store.prepare_user_turn_delivery_attempt(
+            turn_id="turn-root", expected_attempt_no=attempt - 1, updated_at_ms=300 * attempt,
+        )
+    assert await store.mark_user_turn_delivery_queued(
+        turn_id="turn-root", delivery_attempt_no=attempt, command_id=command, updated_at_ms=150 + 300 * attempt,
+    )
+    assert await store.mark_user_turn_delivery_admitted(
+        turn_id="turn-root", delivery_attempt_no=attempt, command_id=command, updated_at_ms=200 + 300 * attempt,
+    )
+    agent = ChatTaskAgent(agent_id="user-budget", chat_store=store)
+    fact = FactRecord(
+        agent_id="chat:user-budget", event_type=EventTypes.USER_MESSAGE,
+        payload=dict(user_id="user-budget", session_id="session-budget", turn_id="turn-root", content="Run one bounded task."),
+        delivery_attempt_no=attempt, runtime_command_id=command,
+    )
+    return agent, await agent.build_context(await agent.merge_facts([fact]))
+
+
 @pytest.mark.asyncio
-async def test_chat_result_payload_rehydrates_budget_without_active_run(
-    chat_db_path: Path,
-) -> None:
+async def test_chat_redrive_reopens_the_original_budget_in_a_new_actor(chat_db_path, bound_chat_reader):
+    path = str(chat_db_path)
+    store = ChatStore(db_path=path)
+    await _create_root_turn(store)
+    first, initial = await _admit_root(store, 0)
+    async with first.execution_scope(initial):
+        await consume_task_llm_calls()
+        await reserve_task_worker_launches()
+    reopened = ChatStore(db_path=path)
+    second, replay = await _admit_root(reopened, 1)
+    assert initial.session_run_id and replay.session_run_id != initial.session_run_id
+    async with second.execution_scope(replay):
+        budget = current_task_budget()
+        assert budget is not None
+        assert (budget.llm_calls, budget.worker_launches) == (1, 1)
+        attempt = AuxiliaryDispatch().attributes
+        assert (attempt["root_kind"], attempt["root_id"], attempt["branch_id"]) == (
+            "chat", "turn-root", replay.session_run_id,
+        )
+        await consume_task_llm_calls()
+    state = await reopened.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=9, max_worker_launches=2)
+    assert state == (60, 2, 8, 1)
+
+
+@pytest.mark.asyncio
+async def test_passive_chat_events_cannot_claim_the_session_budget(chat_db_path, bound_chat_reader):
     store = ChatStore(db_path=str(chat_db_path))
     await _create_root_turn(store)
-    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
-    chat_agent._chat_store = store
-    context = SimpleNamespace(
-        active_run=None,
-        latest_payload=SimpleNamespace(root_turn_id="turn-root"),
+    agent, initial = await _admit_root(store, 0)
+    event = FactRecord(
+        agent_id="chat:user-budget", event_type=CHAT_TOOL_LOOP_STEP_EVENT_TYPE,
+        payload=dict(user_id="user-budget", session_id="session-budget", root_turn_id="turn-root"),
     )
-
-    async with chat_agent.execution_scope(context):
-        await consume_task_llm_calls()
-
-    state = await store.ensure_task_execution_budget(
-        root_turn_id="turn-root",
-        max_llm_calls=30,
-        max_worker_launches=8,
-    )
-    assert state == (60, 1, 8, 0)
+    passive = await agent.build_context(await agent.merge_facts([event]))
+    async with task_execution_budget_scope(
+        root=TaskBudgetRoot("chat", "turn-root"), store=store, branch_id=initial.session_run_id,
+    ):
+        original = current_task_budget()
+        assert original is not None
+        async with agent.execution_scope(passive):
+            assert current_task_budget() is None
+            assert "root_id" not in AuxiliaryDispatch().attributes
+        assert current_task_budget() is original
+        assert AuxiliaryDispatch().attributes["branch_id"] == initial.session_run_id
 
 
 @pytest.mark.asyncio
-async def test_result_payload_root_wins_over_unrelated_active_run(
-    chat_db_path: Path,
-) -> None:
-    store = ChatStore(db_path=str(chat_db_path))
-    await _create_root_turn(store, turn_id="turn-result")
-    await _create_root_turn(store, turn_id="turn-current")
-    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
-    chat_agent._chat_store = store
-    context = SimpleNamespace(
-        active_run=SimpleNamespace(root_turn_id="turn-current"),
-        latest_payload=SimpleNamespace(root_turn_id="turn-result"),
-    )
-
-    async with chat_agent.execution_scope(context):
-        await consume_task_llm_calls()
-
-    result_state = await store.ensure_task_execution_budget(
-        root_turn_id="turn-result",
-        max_llm_calls=30,
-        max_worker_launches=8,
-    )
-    current_state = await store.ensure_task_execution_budget(
-        root_turn_id="turn-current",
-        max_llm_calls=30,
-        max_worker_launches=8,
-    )
-    assert result_state == (60, 1, 8, 0)
-    assert current_state == (30, 0, 8, 0)
-
-
-@pytest.mark.asyncio
-async def test_configured_chat_store_fails_closed_without_root_identity(
-    chat_db_path: Path,
-) -> None:
-    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
-    chat_agent._chat_store = ChatStore(db_path=str(chat_db_path))
-    context = SimpleNamespace(active_run=None, latest_payload=SimpleNamespace())
-
-    with pytest.raises(RuntimeError, match="root identity is unavailable"):
-        async with chat_agent.execution_scope(context):
-            pass
+@pytest.mark.parametrize("change", ["redrive", "revision", "missing", "payload"])
+async def test_only_the_live_admitted_command_can_bind_a_chat_budget(chat_db_path, bound_chat_reader, change):
+    path = str(chat_db_path)
+    store = ChatStore(db_path=path)
+    await _create_root_turn(store)
+    agent, context = await _admit_root(store, 0)
+    if change == "redrive":
+        await _admit_root(ChatStore(db_path=path), 1)
+    elif change == "revision":
+        context.session_run_revision += 1
+    elif change == "missing":
+        context.latest_fact = None
+    else:
+        context.latest_payload.turn_id = "unrelated"
+    with pytest.raises(TaskAgentBatchDiscarded):
+        async with agent.execution_scope(context):
+            await consume_task_llm_calls()
+    assert await store.ensure_task_execution_budget(
+        root_turn_id="turn-root", max_llm_calls=9, max_worker_launches=2,
+    ) == (9, 0, 2, 0)
 
 
 @pytest.mark.asyncio
@@ -319,13 +348,11 @@ async def test_rollback_only_restores_reserved_worker_capacity(chat_db_path):
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
 
 @pytest.mark.asyncio
-async def test_chat_cannot_upgrade_an_admitted_budget_after_restart(chat_db_path: Path) -> None:
+async def test_chat_cannot_upgrade_an_admitted_budget_after_restart(chat_db_path: Path, bound_chat_reader) -> None:
     store = ChatStore(db_path=str(chat_db_path))
     await _create_root_turn(store)
     await store.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=30, max_worker_launches=2)
-    chat_agent = ChatTaskAgent.__new__(ChatTaskAgent)
-    chat_agent._chat_store = ChatStore(db_path=str(chat_db_path))
-    context = SimpleNamespace(active_run=None, latest_payload=SimpleNamespace(root_turn_id="turn-root"))
+    chat_agent, context = await _admit_root(ChatStore(db_path=str(chat_db_path)), 0)
     async with chat_agent.execution_scope(context):
         await consume_task_llm_calls(30)
         with pytest.raises(TaskBudgetExceeded):
@@ -376,3 +403,19 @@ async def test_no_continuation_after_replacement_or_cancellation(chat_db_path: P
 @pytest.mark.asyncio
 async def test_completed_continuation_requires_the_matching_receipt(chat_db_path: Path) -> None:
     await verify_completed_continuation(ChatStore(db_path=str(chat_db_path)))
+
+
+@pytest.mark.asyncio
+async def test_a_second_actor_cannot_claim_the_same_attempt(chat_db_path, bound_chat_reader):
+    path = str(chat_db_path)
+    store = ChatStore(db_path=path)
+    await _create_root_turn(store)
+    agent, initial = await _admit_root(store, 0)
+    other = ChatTaskAgent(agent_id="user-budget", chat_store=ChatStore(db_path=path))
+    with pytest.raises(TaskAgentBatchDiscarded):
+        await other.build_context(await other.merge_facts([initial.latest_fact]))
+    assert other._session_run_coordinator.get_active_run("session-budget") is None
+    turn = await store.get_turn("turn-root")
+    assert turn.run_id == initial.session_run_id and turn.status == "running"
+    async with agent.execution_scope(initial):
+        assert AuxiliaryDispatch().attributes["branch_id"] == initial.session_run_id

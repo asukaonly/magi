@@ -14,15 +14,15 @@ from magi.core.logger import get_logger
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn
 
+from ..run_ownership import LiveSessionReader, current_owner
+
 logger = get_logger(__name__)
 
 _PENDING_INPUT_RELEASE_RETRY_INITIAL_SECONDS = 0.1
 _PENDING_INPUT_RELEASE_RETRY_MAX_SECONDS = 5.0
 
 
-class SessionFinalization(Protocol):
-    def get_active_run(self, session_id: str) -> AgentRun | None: ...
-
+class SessionFinalization(LiveSessionReader, Protocol):
     def complete_run_with_pending_inputs(self, run: AgentRun) -> tuple[bool, list[PendingTurn]]: ...
 
 
@@ -55,30 +55,6 @@ class _SessionPostprocessHostProtocol(Protocol):
 class ChatPostprocessSessionMixin:
     """Finalize chat session runs and pending input release."""
 
-    def _current_owner(self, context: ChatRuntimeContext) -> AgentRun | None:
-        """Resolve the exact live execution that owns this admitted reply."""
-        host = cast(_SessionPostprocessHostProtocol, self)
-        sessions = host._session_runs
-        if sessions is None or not context.session_run_id:
-            return None
-        run = sessions.get_active_run(context.session_id)
-        if (
-            run is None or run.status == "cancelled"
-            or run.run_id != context.session_run_id or run.revision != context.session_run_revision
-            or run.root_attempt is None
-        ):
-            return None
-        source = context.latest_fact
-        if source is None:
-            return None
-        try:
-            owner = source.chat_input_owner()
-        except ValueError:
-            return None
-        if owner is None or (owner.session_id, owner.user_id) != (context.session_id, context.user_id):
-            return None
-        return run if owner.attempt == run.root_attempt else None
-
     async def finish_session_run(self, run: AgentRun) -> bool:
         """Return unconsumed commands to delivery exactly once for this root."""
         host = cast(_SessionPostprocessHostProtocol, self)
@@ -93,7 +69,7 @@ class ChatPostprocessSessionMixin:
 
     async def _finalize_session_run(self, context: ChatRuntimeContext, *, stopped: bool = False) -> None:
         host = cast(_SessionPostprocessHostProtocol, self)
-        run = self._current_owner(context)
+        run = current_owner(host._session_runs, context)
         if run is None or run.root_attempt is None:
             return
         cancelled = stopped or run.status == "cancelling"

@@ -1902,6 +1902,13 @@ truth outside `run_plans`.
 
 ## Child Runs
 
+Chat budget attribution and reply acceptance share the live command owner.
+The admitted user, session, turn, attempt and command must match the run revision.
+Actor recovery reopens the original turn budget only after admission of the new
+delivery attempt. The new run is a separate branch of the same task. Passive
+observations own no model budget or recall authority and cannot attach to a
+session's running turn.
+
 The root budget has two independent counters. The storage port uses
 `reserve_task_execution_budget` and `release_task_execution_budget` with an
 explicit resource (`llm_calls` or `worker_launches`). Releasing a rejected
@@ -2082,8 +2089,10 @@ classifier and its extra LLM call are retired.
 
 Ingress checks the requester and the admitted delivery attempt before a live
 turn can accept an instruction. A stop or replacement first closes the exact
-root turn, delivery and model context in one chat transaction. Live roots
-retain the admitted attempt and command even before a run ID is persisted.
+root turn, delivery and model context in one chat transaction. Managed roots
+claim their admitted delivery before loading context. Their durable running
+identity makes controls observable and lets even an early pipeline failure
+promote the correct runtime outcome. Rejected claims cannot start model work.
 Both a control and a late cancellation at completion must still own that
 exact delivery. Re-admission of the same turn invalidates the old run. Only that
 committed root and run revision may signal cancellation or retain a replacement.

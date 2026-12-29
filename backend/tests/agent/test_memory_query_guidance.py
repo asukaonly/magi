@@ -245,7 +245,7 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
         ("en", "auto", "OK", "zh-CN"),
     ],
 )
-async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch, device, pref, message, expected):
+async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch, device, pref, message, expected, bound_chat_reader):
     from magi import i18n
     from magi.agent.execution.function_calling.responses import unconfirmed_message
     from magi.agent.task_agents.common import CapabilitySelection
@@ -255,8 +255,7 @@ async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch,
     current = {"value": pref}
     monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: current["value"])
     monkeypatch.setattr("magi.personality.communication.get_preferred_language", lambda: "zh-CN")
-    agent = ChatTaskAgent.__new__(ChatTaskAgent)
-    agent._chat_store = None
+    agent = ChatTaskAgent(agent_id="local_user")
     context = _build_context(message)
     handler = _build_handler()
     with i18n.language_context(device):

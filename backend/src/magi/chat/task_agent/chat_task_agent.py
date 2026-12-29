@@ -6,13 +6,13 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, TYPE_CHECKING, cast
+from typing import Any, Callable, TYPE_CHECKING
 
 from magi.control.cancel import SessionRunCancelToken
 from magi.agent.trace import now_wall_ms
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
-    TaskExecutionBudgetStore,
+    fresh_task_execution_budget_context,
     task_execution_budget_scope,
 )
 from magi.chat import ChatReadRepository, ChatRepository
@@ -41,7 +41,7 @@ from magi.agent.task_agents.handlers import (
     ChatExecutionRequest,
     ExecutionResult,
 )
-from magi.agent.task_agents.common import AgentRunExecutionResult, UserMessagePayload
+from magi.agent.task_agents.common import AgentRunExecutionResult, IncomingFactKind, UserMessagePayload
 from magi.chat.task_agent.context_assembler import CachedConversationHistory
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.reply_context import ChatReplyContextMixin
@@ -50,6 +50,7 @@ from magi.agent.response_rhythm import is_conversation_rhythm_enabled
 from magi.i18n import language_context
 from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
+from .run_ownership import current_owner
 from .memory_access import run_memory_scope
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .fact_classifier import ClassifiedFact, classify_chat_batch
@@ -307,6 +308,13 @@ class ChatTaskAgent(
             active_run = self._session_run_coordinator.route(classified)
             turn_control = null_run_control()
             if active_run is not None:
+                if self._chat_store is not None:
+                    owner = classified.source_fact.chat_input_owner()
+                    if owner is None or not await self._chat_store.claim_admitted_run(
+                        owner=owner, run_id=active_run.run_id, run_revision=active_run.revision, updated_at_ms=now_wall_ms(),
+                    ):
+                        self._session_run_coordinator.complete_run_with_pending_inputs(active_run)
+                        raise TaskAgentBatchDiscarded
                 turn_control.cancel_token = SessionRunCancelToken(
                     coordinator=self._session_run_coordinator,
                     session_id=classified.session_id,
@@ -355,7 +363,7 @@ class ChatTaskAgent(
     ) -> None:
         async with self._execution_admission_lock:
             latest_fact = context.latest_fact
-            if isinstance(latest_fact, FactRecord) and not await self._fact_delivery_is_executable(
+            if latest_fact is not None and not await self._fact_delivery_is_executable(
                 latest_fact
             ):
                 raise TaskAgentBatchDiscarded
@@ -502,65 +510,37 @@ class ChatTaskAgent(
     async def execution_scope(self, context: ChatRuntimeContext) -> AsyncIterator[None]:
         """Pin conversation language, budget and memory audience to this run."""
         language = context.conversation_language = ConversationLanguage.configured()
-        locale = language.catalog_locale(getattr(context, "latest_user_message", ""))
-        root_turn_id = await self._resolve_context_root_turn_id(context)
-        async with (
-            self._task_budget_scope(root_turn_id, getattr(context, "session_run_id", None)),
-            run_memory_scope(context, getattr(self, "_coordinator", None)),
-        ):
-            with language_context(locale):
+        locale = language.catalog_locale(context.latest_user_message)
+        with language_context(locale):
+            if context.incoming_fact_kind is not IncomingFactKind.USER_MESSAGE:
+                with fresh_task_execution_budget_context():
+                    async with run_memory_scope(context, None):
+                        yield
+                return
+            async with self._task_budget_scope(context), run_memory_scope(context, self._coordinator):
                 yield
-
-    async def _resolve_context_root_turn_id(self, context: object) -> str:
-        """Recover the durable budget identity even after the chat actor restarts."""
-        latest_payload = getattr(context, "latest_payload", None)
-        payload_root = str(getattr(latest_payload, "root_turn_id", "") or "").strip()
-        if payload_root:
-            return payload_root
-
-        active_run = getattr(context, "active_run", None)
-        active_root = str(getattr(active_run, "root_turn_id", "") or "").strip()
-        if active_root:
-            return active_root
-
-        session_id = str(getattr(context, "session_id", "") or "").strip()
-        run_coordinator = getattr(self, "_session_run_coordinator", None)
-        get_active_run = getattr(run_coordinator, "get_active_run", None)
-        if session_id and callable(get_active_run):
-            restored_run = get_active_run(session_id)
-            return str(getattr(restored_run, "root_turn_id", "") or "").strip()
-        return ""
 
     @asynccontextmanager
-    async def _task_budget_scope(self, root_turn_id: str, branch_id: str | None) -> AsyncIterator[None]:
-        store = self._durable_task_budget_store()
-        if root_turn_id and store is not None:
-            async with task_execution_budget_scope(
-                root=TaskBudgetRoot("chat", root_turn_id), branch_id=branch_id,
-                store=store,
-            ):
+    async def _task_budget_scope(self, context: ChatRuntimeContext) -> AsyncIterator[None]:
+        store = self._chat_store
+        if store is None:
+            async with task_execution_budget_scope(branch_id=context.session_run_id):
                 yield
             return
-        if self._chat_store is not None:
-            # Product runtime has durable chat storage. Missing identity or a
-            # partially wired store must deny model/worker reservations instead
-            # of silently resetting a fresh per-admission allowance.
-            raise RuntimeError("Durable chat task budget root identity is unavailable")
-        async with task_execution_budget_scope(branch_id=branch_id):
-            yield
 
-    def _durable_task_budget_store(self) -> TaskExecutionBudgetStore | None:
-        store = self._chat_store
-        required_methods = (
-            "ensure_task_execution_budget",
-            "reserve_task_execution_budget",
-            "release_task_execution_budget",
-        )
-        if store is None or not all(
-            callable(getattr(store, method, None)) for method in required_methods
+        await self._raise_if_execution_cancelled(context)
+        run = current_owner(self._session_run_coordinator, context)
+        snapshot = context.active_run
+        if (
+            run is None or run.status != "running" or run.root_attempt is None or snapshot is None
+            or (snapshot.run_id, snapshot.revision, snapshot.root_attempt, snapshot.trigger)
+            != (run.run_id, run.revision, run.root_attempt, run.trigger)
         ):
-            return None
-        return cast(TaskExecutionBudgetStore, store)
+            raise TaskAgentBatchDiscarded
+        async with task_execution_budget_scope(
+            root=TaskBudgetRoot("chat", run.root_attempt.turn_id), branch_id=run.run_id, store=store,
+        ):
+            yield
 
     async def resolve_capabilities(
         self, context: ChatRuntimeContext, admission: TurnAdmissionDecision,

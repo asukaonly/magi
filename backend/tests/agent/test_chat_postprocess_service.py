@@ -212,10 +212,13 @@ async def _admitted_reply(store: ChatStore, turn_id: str) -> AdmittedReply:
 def _admitted_sessions(
     turn_id: str, run_id: str = "run-1", session_id: str = "session-1",
 ) -> SessionRunCoordinator:
+    from magi.agent.run_triggers import build_user_message_trigger
+
     sessions = SessionRunCoordinator()
     sessions._run_store.create_active_run(
         session_id=session_id, run_id=run_id, root_turn_id=turn_id, root_user_message="hello",
         root_attempt=ChatInputAttempt(turn_id, 0, 101),
+        trigger=build_user_message_trigger(source="api", requester="local_user", content="hello", turn_id=turn_id),
     )
     return sessions
 

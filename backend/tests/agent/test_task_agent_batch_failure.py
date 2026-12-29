@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -16,12 +15,7 @@ from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import TaskAgent
 from magi.agent.runtime.types import TaskAgentType
-from magi.agent.task_agents.common import (
-    ExecutionResult,
-    IncomingFactKind,
-    UserMessagePayload,
-)
-from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.common import ExecutionResult
 from magi.chat import ChatMessageRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.contracts import (
@@ -175,13 +169,10 @@ class _FailingPipelineChatAgent(ChatTaskAgent):
             self._postprocess_service.handle = _fail_postprocess
 
     async def build_context(self, merged_facts):  # type: ignore[no-untyped-def]
+        context = await super().build_context(merged_facts)
         if self._fail_stage == "build_context":
             raise RuntimeError("build context failed")
-        return SimpleNamespace(
-            merged_facts=merged_facts,
-            session_id="session-failure",
-            session_run_id=None,
-        )
+        return context
 
     async def admit_context(self, context):  # type: ignore[no-untyped-def]
         if self._fail_stage == "admit_context":
@@ -210,43 +201,6 @@ class _FailingPipelineChatAgent(ChatTaskAgent):
 
 
 class _EmptyVisibleResponseChatAgent(ChatTaskAgent):
-    async def build_context(self, merged_facts):  # type: ignore[no-untyped-def]
-        source_fact = next(
-            fact
-            for fact in reversed(self._last_batch_facts)
-            if fact.event_type == EventTypes.USER_MESSAGE
-        )
-        payload = source_fact.payload
-        session_id = str(payload["session_id"])
-        turn_id = str(payload["turn_id"])
-        active_run = self._session_run_coordinator.get_active_run(session_id)
-        assert active_run is not None
-        return ChatRuntimeContext(
-            latest_fact=source_fact,
-            recent_facts=list(merged_facts),
-            batch_facts=list(self._last_batch_facts),
-            agent_id=self.agent_id,
-            agent_type=TaskAgentType.CHAT.value,
-            runtime_key=self.runtime_key,
-            user_id=str(payload["user_id"]),
-            session_id=session_id,
-            history_key=f"user-1::{session_id}",
-            history=[],
-            conversation_history=[],
-            latest_user_message=str(payload["content"]),
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=UserMessagePayload(
-                user_id=str(payload["user_id"]),
-                session_id=session_id,
-                content=str(payload["content"]),
-                turn_id=turn_id,
-            ),
-            active_run=active_run,
-            session_run_id=active_run.run_id,
-            session_run_revision=active_run.revision,
-            session_run_disposition="start",
-        )
-
     async def admit_context(self, context):  # type: ignore[no-untyped-def]
         return object()
 
@@ -385,7 +339,6 @@ async def test_empty_visible_response_uses_retryable_failure_finalizer_once(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=store,
     )
-    _start_user_run(agent, session_id, turn_id, "run-empty-visible")
 
     await agent.start(event_emitter=_FakeEventEmitter())
     try:
@@ -441,18 +394,11 @@ async def test_chat_pipeline_failure_writes_retryable_terminal_surface(
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
     turn_id = f"turn-failure-{fail_stage}"
-    run_id = f"run-{fail_stage}"
-    await _create_admitted_turn(
-        store,
-        session_id="session-failure",
-        turn_id=turn_id,
-        run_id=run_id,
-    )
+    await _create_admitted_turn(store, session_id="session-failure", turn_id=turn_id)
     agent = _FailingPipelineChatAgent(
         fail_stage=fail_stage,
         chat_store=store,
     )
-    _start_user_run(agent, "session-failure", turn_id, run_id)
     fact = _fact(session_id="session-failure", turn_id=turn_id)
 
     await agent.start(event_emitter=None)

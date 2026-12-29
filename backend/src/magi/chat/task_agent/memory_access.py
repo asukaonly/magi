@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 async def run_memory_scope(
     context: ChatRuntimeContext, coordinator: ChatExecutionCoordinator | None,
 ) -> AsyncIterator[None]:
-    """Deny inherited access for actor recovery contexts without an authenticated owner."""
-    if coordinator is not None and getattr(context, "user_id", None):
+    """An observation without a user command cannot inherit private recall."""
+    if coordinator is not None and context.user_id:
         use = await coordinator.memory_use(context)
     else:
         use = UseContext.capture(
