@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 from magi_plugin_sdk.capabilities import RecallStatus
@@ -12,7 +12,6 @@ from .fact_guidance import review_question
 from .answer_support import FactLimit, fact_limit
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
-from .context_scope.models import normalize_context_resolution_signals
 from .hybrid_retrieval.models import HistoricalRecallPayload, RetrievalPayload, RetrievalQuery
 from .retrieval_projection_findings import build_findings as _build_findings
 from .retrieval_projection_refs import (
@@ -36,8 +35,8 @@ class _ProjectionParts:
 
 def project_historical_recall(
     *,
-    payload: RetrievalPayload | dict[str, Any],
-    request: RetrievalQuery | dict[str, Any],
+    payload: RetrievalPayload,
+    request: RetrievalQuery,
     canonical_names: dict[str, str] | None = None,
 ) -> HistoricalRecallPayload:
     """Project a raw retrieval payload into an answer-facing recall contract.
@@ -47,29 +46,26 @@ def project_historical_recall(
     with the raw id. The drop count is recorded in ``payload.trace`` as
     ``dropped_unresolved_entity_count`` (only when greater than zero).
 
-    When ``canonical_names`` is ``None`` (the default), behavior is
-    identical to the legacy projection — callers that pre-resolve names
-    via the ``subject``/``object`` fields keep working unchanged.
+    Callers resolve untrusted query fields at intake. Projection reads the
+    original controls, including exact reads and conversation constraints.
     """
-    normalized_payload = _coerce_payload(payload)
-    normalized_request = _coerce_request(request)
-    if normalized_payload.trace.get(PERSON_CHECK_INCOMPLETE):
+    if payload.trace.get(PERSON_CHECK_INCOMPLETE):
         return HistoricalRecallPayload(
-            status="incomplete", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            status="incomplete", query_mode=_projected_query_mode(payload, request),
             summary="The person check could not be completed. Do not infer an identity or use a record.",
             insufficient_evidence=True,
             coverage={"kind": "partial", "reason": PERSON_CHECK_INCOMPLETE, "can_claim_total": False},
             answering_hints={"must_not_claim_absence": True, "can_claim_total": False},
         )
-    if normalized_payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
-        ids = normalized_payload.trace.get("person_introduction_event_ids") or []
+    if payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
+        ids = payload.trace.get("person_introduction_event_ids") or []
         introductions = RetrievalPayload(
-            l1_events=[row for row in normalized_payload.l1_events if row.get("event_id") in ids],
-            trace=normalized_payload.trace,
+            l1_events=[row for row in payload.l1_events if row.get("event_id") in ids],
+            trace=payload.trace,
         )
-        findings, _ = _build_findings(introductions, normalized_request, canonical_names)
+        findings, _ = _build_findings(introductions, request, canonical_names)
         return HistoricalRecallPayload(
-            status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            status="ambiguous", query_mode=_projected_query_mode(payload, request),
             summary="Several people share this name. Clarify the person before using a record.",
             findings=findings,
             insufficient_evidence=True,
@@ -79,36 +75,35 @@ def project_historical_recall(
                 "fact_guidance": {"strategy": "clarify", "facts": [], "missing": ["identity_uncertain"]},
             },
         )
-    if normalized_payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+    if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
         return HistoricalRecallPayload(
-            status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            status="ambiguous", query_mode=_projected_query_mode(payload, request),
             summary="The highest-ranked evidence exceeds the model input budget. Narrow the question to retrieve it.",
             insufficient_evidence=True,
             coverage={"kind": "partial", "reason": ANCHOR_EXCEEDS_WINDOW, "can_claim_total": False},
             answering_hints={"must_not_claim_absence": True, "prefer_direct_findings": False, "can_claim_total": False},
         )
     parts = _build_projection_parts(
-        normalized_payload=normalized_payload,
-        normalized_request=normalized_request,
+        payload=payload,
+        request=request,
         canonical_names=canonical_names,
     )
 
     rejection = None
-    if not (normalized_request.read_event_id or parts.structured_results or normalized_request.include_conversation):
+    if not (request.read_event_id or parts.structured_results or request.include_conversation):
         rejection = fact_limit(
-            review_question(normalized_request, normalized_payload.trace) or normalized_request.query,
-            normalized_payload.trace, parts.findings,
-            events=normalized_payload.l1_events, order=True,
+            review_question(request, payload.trace) or request.query,
+            payload.trace, parts.findings,
+            events=payload.l1_events, order=True,
         )
     status = _projection_status(parts.structured_results, parts.findings)
-    incomplete = normalized_payload.trace.get("assertion_semantic_incomplete") is True
+    incomplete = payload.trace.get("assertion_semantic_incomplete") is True
     if incomplete and status == "not_found":
         status = "ambiguous"
     summary = _projection_summary(
         structured_results=parts.structured_results,
         findings=parts.findings,
-        query=normalized_request.query,
-        query_mode=normalized_request.query_mode,
+        query=request.query,
         status=status,
     )
     coverage = _build_coverage(
@@ -121,7 +116,7 @@ def project_historical_recall(
         if not parts.findings and not parts.structured_results:
             summary = "这次记忆检索尚未完成，暂时无法确认是否存在相关记录。"
 
-    archive = normalized_payload.trace.get("archive_coverage")
+    archive = payload.trace.get("archive_coverage")
     if isinstance(archive, dict):
         coverage["archive_coverage"] = {key: value for key, value in archive.items() if key != "next_cursor"}
         if archive.get("status") != "complete" and not parts.structured_results:
@@ -131,13 +126,13 @@ def project_historical_recall(
                 status = "ambiguous"
                 coverage["reason"] = archive.get("reason") or "incomplete_archive_search"
                 summary = "Historical coverage is incomplete. Continue or retry the search before inferring absence."
-    if not parts.structured_results and (reason := normalized_payload.trace.get("structured_recall_incomplete")):
+    if not parts.structured_results and (reason := payload.trace.get("structured_recall_incomplete")):
         coverage.update(kind="partial", can_claim_total=False, total_count=None, reason=reason)
         if not parts.findings:
             incomplete = True
             status = "ambiguous"
             summary = "The structured search was incomplete. No exact total or absence can be established."
-    if normalized_payload.trace.get("local_retrieval_incomplete"):
+    if payload.trace.get("local_retrieval_incomplete"):
         incomplete = True
         status = "ambiguous"
         coverage.update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
@@ -148,7 +143,7 @@ def project_historical_recall(
             "Report only the plans the user mentioned. Do not infer that they are still current, "
             "booked, scheduled as reminders or completed."
         )
-    if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
+    if named_subject_unconfirmed(payload, parts.findings, parts.structured_results):
         rejection = FactLimit.SUBJECT
     if rejection and not incomplete:
         incomplete = True
@@ -156,7 +151,7 @@ def project_historical_recall(
 
     return HistoricalRecallPayload(
         status=status,
-        query_mode=_projected_query_mode(normalized_payload, normalized_request),
+        query_mode=_projected_query_mode(payload, request),
         summary=summary,
         findings=parts.findings,
         entity_refs=parts.entity_refs,
@@ -164,7 +159,7 @@ def project_historical_recall(
         insufficient_evidence=status == "not_found" or incomplete,
         fact_limit=rejection.value if rejection else None,
         answering_hints=hints,
-        provenance=_provenance(normalized_payload, parts.findings, parts.source_layers),
+        provenance=_provenance(payload, parts.findings, parts.source_layers),
         coverage=coverage,
         structured_results=parts.structured_results,
     )
@@ -185,20 +180,20 @@ def named_subject_unconfirmed(
 
 def _build_projection_parts(
     *,
-    normalized_payload: RetrievalPayload,
-    normalized_request: RetrievalQuery,
+    payload: RetrievalPayload,
+    request: RetrievalQuery,
     canonical_names: dict[str, str] | None,
 ) -> _ProjectionParts:
     findings, dropped_unresolved = _build_findings(
-        normalized_payload, normalized_request, canonical_names
+        payload, request, canonical_names
     )
-    _record_dropped_unresolved(normalized_payload, dropped_unresolved)
+    _record_dropped_unresolved(payload, dropped_unresolved)
     entity_refs = _build_entity_refs(
-        normalized_payload,
+        payload,
         canonical_names=canonical_names,
     )
-    asset_refs = _build_asset_refs(normalized_payload.l1_events)
-    structured_results = list(normalized_payload.structured_results or [])
+    asset_refs = _build_asset_refs(payload.l1_events)
+    structured_results = list(payload.structured_results or [])
     source_layers = _unique_in_order(item["source_layer"] for item in findings)
 
     return _ProjectionParts(
@@ -226,7 +221,6 @@ def _projection_summary(
     structured_results: list[dict[str, Any]],
     findings: list[dict[str, Any]],
     query: str,
-    query_mode: str | None,
     status: str,
 ) -> str:
     if structured_results:
@@ -234,7 +228,6 @@ def _projection_summary(
     return _build_summary(
         findings=findings,
         query=query,
-        query_mode=query_mode,
         status=status,
     )
 
@@ -261,60 +254,6 @@ def _provenance(
         "primary_count": int(payload.trace.get("primary_count") or len(findings)),
         "source_layers": source_layers,
     }
-
-
-def _coerce_payload(payload: RetrievalPayload | dict[str, Any]) -> RetrievalPayload:
-    if isinstance(payload, RetrievalPayload):
-        return payload
-    if is_dataclass(payload):
-        payload = asdict(payload)
-    if not isinstance(payload, dict):
-        return RetrievalPayload()
-    return RetrievalPayload(
-        l0_workbench=list(payload.get("l0_workbench") or []),
-        l1_events=list(payload.get("l1_events") or []),
-        l1_evidence_bundles=list(payload.get("l1_evidence_bundles") or []),
-        l1_timeline_summary=list(payload.get("l1_timeline_summary") or []),
-        l2_entity_cards=list(payload.get("l2_entity_cards") or []),
-        l2_relationships=list(payload.get("l2_relationships") or []),
-        l2_assertions=list(payload.get("l2_assertions") or []),
-        l3_reflections=list(payload.get("l3_reflections") or []),
-        l4_procedures=list(payload.get("l4_procedures") or []),
-        l2_episodes=list(payload.get("l2_episodes") or []),
-        l2_experiences=list(payload.get("l2_experiences") or []),
-        l2_state_facts=list(payload.get("l2_state_facts") or []),
-        l2_state_history=list(payload.get("l2_state_history") or []),
-        structured_results=list(payload.get("structured_results") or []),
-        trace=dict(payload.get("trace") or {}),
-    )
-
-
-def _coerce_request(request: RetrievalQuery | dict[str, Any]) -> RetrievalQuery:
-    if isinstance(request, RetrievalQuery):
-        return request
-    if not isinstance(request, dict):
-        return RetrievalQuery(query="", user_id=None, session_id=None, time_range={})
-    # Round 5 #8: propagate ALL RetrievalQuery fields. The dict path is used
-    # by tests + plugin code; silently dropping fields like exclude_user_text
-    # (echo filter) or conversation_context (indexical anchor) degrades
-    # behavior in ways callers wouldn't expect.
-    return RetrievalQuery(
-        query=str(request.get("query") or ""),
-        user_id=request.get("user_id"),
-        session_id=request.get("session_id"),
-        time_range=dict(request.get("time_range") or {}),
-        query_mode=request.get("query_mode"),
-        source_filters=list(request.get("source_filters") or []),
-        domain_filters=list(request.get("domain_filters") or []),
-        summary_categories=list(request.get("summary_categories") or []),
-        context_scope=dict(request.get("context_scope") or {}),
-        context_signals=normalize_context_resolution_signals(request.get("context_signals")),
-        limit=int(request.get("limit") or 10),
-        exclude_user_text=request.get("exclude_user_text"),
-        conversation_context=request.get("conversation_context"),
-        archive_cursor=request.get("archive_cursor"),
-        include_conversation=request.get("include_conversation") is True,
-    )
 
 
 def _unique_in_order(values: Iterable[str]) -> list[str]:

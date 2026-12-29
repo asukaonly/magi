@@ -24,7 +24,6 @@ def build_summary(
     *,
     findings: list[dict[str, Any]],
     query: str,
-    query_mode: str | None,
     status: str,
 ) -> str:
     if status == "not_found":

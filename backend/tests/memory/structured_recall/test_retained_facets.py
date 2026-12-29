@@ -76,12 +76,13 @@ _QUERY = "How many browser visits to example.com in the last 180 days?"
 def _chat(payload):
     from dataclasses import asdict
 
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
     from magi.memory.retrieval_projection import project_historical_recall
     from magi.memory.tool_context_historical import compact_historical_recall
 
     projected = project_historical_recall(
         payload=payload,
-        request={"query": _QUERY, "query_mode": "cross_session"},
+        request=RetrievalQuery(query=_QUERY, query_mode="cross_session"),
     )
     return compact_historical_recall(asdict(projected), max_items=6, max_text_chars=500)
 

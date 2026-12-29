@@ -39,7 +39,6 @@ def test_project_historical_recall_prefers_l2_relationships_for_preference_recal
 
     assert projected.status == "found"
     assert projected.query_mode == "exact_fact"
-    assert projected.query_mode == "exact_fact"
     assert projected.summary == "你讨厌潮湿天气。"
     assert projected.insufficient_evidence is False
     assert len(projected.findings) == 1
@@ -517,51 +516,38 @@ def test_project_historical_recall_infers_answer_kind_from_findings_before_query
     assert projected.findings[0]["statement"] == "user:local_user INTERESTED_IN topic:mystery"
 
 
-def test_coerce_request_propagates_all_fields_from_dict() -> None:
-    """The dict request path must preserve every retrieval control."""
+def test_query_boundary_preserves_retrieval_controls() -> None:
     from magi.core.recall_dialogue import ConversationTurn
     from magi.memory.context_scope.models import ContextResolutionSignals
-    from magi.memory.retrieval_projection import _coerce_request
+    from magi.memory.hybrid_retrieval import build_query
 
     turn = ConversationTurn(role="user", content="hi", timestamp=1.0)
-    coerced = _coerce_request(
-        {
-            "query": "q",
-            "user_id": "u",
-            "session_id": "s",
-            "time_range": {"start": 1},
-            "query_mode": "exact_fact",
-            "source_filters": ["chrome"],
-            "domain_filters": ["d.com"],
-            "summary_categories": ["work"],
-            "context_scope": context_scope(project="magi"),
-            "context_signals": {
-                "workspace_path": "/tmp/magi",
-                "user_text": "what happened here?",
-                "task_category": "coding",
-            },
-            "limit": 5,
-            "exclude_user_text": "echo",
-            "conversation_context": [turn],
-        }
+    request = build_query(
+        query="q", user_id="u", session_id="s", time_range={"start": 1}, query_mode="exact_fact",
+        source_filters=["chrome"], domain_filters=["d.com"], summary_categories=["work"],
+        context_scope=context_scope(project="magi"),
+        context_signals={"workspace_path": "/tmp/magi", "user_text": "what happened here?", "task_category": "coding"},
+        limit=5, exclude_user_text="echo", conversation_context=[turn], read_event_id="origin",
+        read_offset=100, page_offset=3,
     )
-    assert coerced.exclude_user_text == "echo"
-    assert coerced.conversation_context == [turn]
-    assert coerced.summary_categories == ["work"]
-    assert coerced.context_scope == context_scope(project="magi")
-    assert coerced.context_signals == ContextResolutionSignals(
+    assert (request.read_event_id, request.read_offset, request.page_offset) == ("origin", 100, 3)
+    assert request.exclude_user_text == "echo"
+    assert request.conversation_context == [turn]
+    assert request.summary_categories == ["work"]
+    assert request.context_scope == context_scope(project="magi")
+    assert request.context_signals == ContextResolutionSignals(
         workspace_path="/tmp/magi",
         user_text="what happened here?",
         task_category="coding",
     )
-    assert coerced.source_filters == ["chrome"]
-    assert coerced.domain_filters == ["d.com"]
-    assert coerced.limit == 5
+    assert request.source_filters == ["chrome"]
+    assert request.domain_filters == ["d.com"]
+    assert request.limit == 5
 
     assert (
-        coerced.query,
-        coerced.user_id,
-        coerced.session_id,
-        coerced.time_range,
-        coerced.query_mode,
+        request.query,
+        request.user_id,
+        request.session_id,
+        request.time_range,
+        request.query_mode,
     ) == ("q", "u", "s", {"start": 1}, "exact_fact")

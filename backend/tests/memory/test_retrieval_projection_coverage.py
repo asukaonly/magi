@@ -1,6 +1,6 @@
 from dataclasses import asdict
 
-from magi.memory.hybrid_retrieval.models import RetrievalPayload
+from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 from magi.memory.tool_context_historical import compact_historical_recall
 
@@ -17,7 +17,7 @@ def test_projection_marks_plain_recall_as_non_exhaustive() -> None:
                 }
             ]
         ),
-        request={"query": "我拍过几次照片", "query_mode": "cross_session"},
+        request=RetrievalQuery(query="我拍过几次照片", query_mode="cross_session"),
     )
 
     assert projected.coverage["kind"] == "sample"
@@ -52,7 +52,7 @@ def test_projection_preserves_structured_exhaustive_coverage() -> None:
                 }
             ]
         ),
-        request={"query": "我拍过几次照片", "query_mode": "cross_session"},
+        request=RetrievalQuery(query="我拍过几次照片", query_mode="cross_session"),
     )
 
     assert projected.coverage["kind"] == "exhaustive"
@@ -76,7 +76,7 @@ def test_event_stream_is_rendered_as_historical_record_not_current_fact() -> Non
                 }
             ]
         ),
-        request={"query": "Where was I living?", "query_mode": "event_stream"},
+        request=RetrievalQuery(query="Where was I living?", query_mode="event_stream"),
     )
 
     assert projected.summary == "当时记录：I live in Hangzhou."
@@ -123,7 +123,7 @@ def test_compaction_renders_generic_structured_totals() -> None:
                 }
             ]
         ),
-        request={"query": "example.com 浏览过几次", "query_mode": "cross_session"},
+        request=RetrievalQuery(query="example.com 浏览过几次", query_mode="cross_session"),
     )
 
     formatted = compact_historical_recall(asdict(projected), max_items=6, max_text_chars=500)
