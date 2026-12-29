@@ -4,6 +4,7 @@ import pytest
 from _shared.storage_plugins import (
     mysql_package, mysql_settings, storage_environment, select, start, stop, install_mysql,
 )
+from _shared.accepted_chat_outcome import commit_first_delivery
 from magi.bootstrap.storage_selection import binding_file
 from magi.bootstrap.storage_transfer import migrate_storage
 from magi.config.storage_models import StructuredStorageSettings
@@ -215,7 +216,7 @@ async def test_chat_outcome_delivery_and_cleanup_cross_worker_contract(storage_e
         await seed(context, "chat", "turn")
         reply = ChatMessageRecord("reply", "s", "turn", "u", "assistant", "assistant_final",
             "Done", "{}", True, True, 201, 2, None, None)
-        assert await context.chat.store.commit_unmanaged_assistant_outcome(
+        assert await commit_first_delivery(context.chat.store,
             post_turn_source="conversation", turn_id="turn", messages=[reply], attachment_payloads_by_message_id={},
             trace_id=None, execution_mode="agent_run", ux_plan={}, response_mode="final_only",
             started_at_ms=100, completed_at_ms=201,

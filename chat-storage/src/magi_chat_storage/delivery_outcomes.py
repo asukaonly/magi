@@ -275,22 +275,6 @@ class AssistantOutcomes:
                         db, turn_id=normalized_turn_id, session_id=session_id, user_id=user_id, emoji=emoji,
                     )
                     transcript_changed = True
-                elif messages and all(
-                    message.message_kind == "assistant_rhythm_segment"
-                    for message in messages
-                ):
-                    hidden = await db.execute(
-                        """
-                        UPDATE chat_messages
-                        SET is_visible = 0
-                        WHERE turn_id = ?
-                          AND role = 'assistant'
-                          AND message_kind = 'assistant_rhythm_segment'
-                          AND is_visible = 1
-                        """,
-                        (normalized_turn_id,),
-                    )
-                    transcript_changed = int(hidden.rowcount or 0) > 0
 
                 committed_messages = await self._insert_outcome_messages(
                     self._attachments,

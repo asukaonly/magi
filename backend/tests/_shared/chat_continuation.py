@@ -4,6 +4,7 @@ import json
 
 from magi_plugin_sdk.storage_models.chat_terminal import chat_continuation_task_id
 
+from _shared.accepted_chat_outcome import commit_first_delivery
 from magi.chat.contracts import ChatMessageRecord
 
 
@@ -24,7 +25,7 @@ async def verify_completed_continuation(store) -> None:
             json.dumps({"background_task_id": chat_continuation_task_id(target)}),
             True, True, 201, 2, None, None,
         )
-        assert await store.commit_unmanaged_assistant_outcome(
+        assert await commit_first_delivery(store,
             post_turn_source="conversation", turn_id=turn, messages=[message],
             attachment_payloads_by_message_id={}, trace_id=None, execution_mode="function_calling",
             ux_plan={}, response_mode="final_only", started_at_ms=100, completed_at_ms=201,

@@ -6,15 +6,29 @@ import asyncio
 import os
 import time
 from multiprocessing.connection import Connection
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
 
 if TYPE_CHECKING:
+    from magi.chat.ports import ChatRepository
     from magi.chat.storage.sqlite_store import SqliteChatRepository
 
 
 COMMITTED_EXIT_CODE = 73
+
+
+async def commit_first_delivery(
+    store: ChatRepository, *, turn_id: str, started_at_ms: int, **outcome: Any,
+) -> list[ChatMessageRecord] | None:
+    """Run the first delivery of an existing user turn through normal admission."""
+    for transition in (store.mark_user_turn_delivery_queued, store.mark_user_turn_delivery_admitted):
+        assert await transition(
+            turn_id=turn_id, delivery_attempt_no=0, command_id=1, updated_at_ms=started_at_ms,
+        )
+    return await store.commit_user_turn_assistant_outcome(
+        turn_id=turn_id, delivery_attempt_no=0, command_id=1, started_at_ms=started_at_ms, **outcome,
+    )
 
 
 async def accept_chat_outcome(

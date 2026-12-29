@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.accepted_chat_outcome import commit_first_delivery
 from magi.core.persistence_errors import PersistenceConflictError
 
 import sqlite3
@@ -210,7 +211,7 @@ async def test_boundary_reconstructs_immutable_model_call(tmp_path) -> None:
 
 
 async def _commit_visible_answer(store: ChatStore):
-    committed = await store.commit_unmanaged_assistant_outcome(
+    committed = await commit_first_delivery(store,
         post_turn_source="conversation",
         turn_id="turn-1",
         messages=[
@@ -377,7 +378,7 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
         conn.commit()
 
     with pytest.raises(PersistenceConflictError, match="constraint"):
-        await store.commit_unmanaged_assistant_outcome(
+        await commit_first_delivery(store,
             post_turn_source="conversation",
             turn_id="turn-1",
             messages=[

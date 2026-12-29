@@ -34,6 +34,7 @@ from magi.bootstrap.storage_plugins import build_storage_plugin_runtime
 from magi.config.storage_models import StructuredStorageSettings
 from memory.test_vector_factory import _chroma_factory
 from memory.test_clear_embedding_barrier import _DeterministicEmbeddingService, _user_message
+from _shared.accepted_chat_outcome import commit_first_delivery
 
 
 def operation_runtime(paths, effect):
@@ -107,7 +108,7 @@ async def test_phone_operation_text_speech_restart_and_clear(storage_environment
         assert (await operations.invoke('house', 'set_light', {'on': False}, identity=identity)).status == 'succeeded'
         response = ChatMessageRecord('result-1', 'session-1', 'turn-1', 'u1', 'assistant', 'assistant_final',
             'The light is off.', '{}', True, True, now + 1, 2, None, None)
-        assert await store.commit_unmanaged_assistant_outcome(post_turn_source='conversation', turn_id='turn-1', messages=[response],
+        assert await commit_first_delivery(store, post_turn_source='conversation', turn_id='turn-1', messages=[response],
             attachment_payloads_by_message_id={}, trace_id=None, execution_mode='agent_run', ux_plan={},
             response_mode='final_only', started_at_ms=now, completed_at_ms=now + 1, delivery_plan=plan)
         await memory.store(_user_message(event_id='light-result', content=response.content_text))

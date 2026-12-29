@@ -42,8 +42,12 @@ async def fetch_unmanaged_outcome_owner(
     cursor = await db.execute(
         """
         SELECT session_id, user_id, status, run_id, run_revision
-        FROM chat_turns
-        WHERE turn_id = ?
+        FROM chat_turns AS turns
+        WHERE turns.turn_id = ?
+          AND NOT EXISTS (
+              SELECT 1 FROM chat_user_turn_delivery AS delivery
+              WHERE delivery.turn_id = turns.turn_id
+          )
         """,
         (turn_id,),
     )
@@ -123,7 +127,7 @@ async def has_visible_final(
         FROM chat_messages
         WHERE turn_id = ?
           AND role = 'assistant'
-          AND message_kind = 'assistant_final'
+          AND message_kind IN ('assistant_final', 'assistant_rhythm_segment')
           AND is_visible = 1
           AND is_final = 1
         LIMIT 1

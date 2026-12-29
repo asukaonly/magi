@@ -21,6 +21,7 @@ from magi.db.logical_transfer import snapshot_digest
 from magi.db.storage_bindings import StorageBindingFile
 from magi.delivery.routing import DeliveryPlan
 from _shared.mysql_fixtures import create_turn, mysql_chat, mysql_chat_reader
+from _shared.accepted_chat_outcome import commit_first_delivery
 
 
 @pytest.fixture
@@ -52,7 +53,7 @@ async def seed_chat(store):
     message = ChatMessageRecord("reply-t1", "s1", "t1", "u1", "assistant", "assistant_final",
         "客厅灯已打开", "{}", True, True, 201, 2, None, None)
     plan = DeliveryPlan("s1", "u1", (EndpointRef("phone", "text", "owner"), EndpointRef("home", "audio", "speaker")))
-    await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id="t1", messages=[message],
+    await commit_first_delivery(store, post_turn_source="conversation", turn_id="t1", messages=[message],
         attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
         response_mode="final_only", started_at_ms=100, completed_at_ms=201, delivery_plan=plan)
     first = await store.claim_outbound_delivery(now_ms=202)

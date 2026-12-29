@@ -12,6 +12,7 @@ from magi.agent.task_agents.common import (
     AgentRunExecutionResult, ExecutionMode, ExecutionResult, IncomingFactKind, UserMessagePayload,
 )
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.chat.contracts import ChatMessageRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.delivery.contracts import DeliveryFanoutResult
@@ -224,3 +225,46 @@ async def test_reaction_cannot_silently_skip_the_original_message(replies, runti
     assert (await store.get_turn("first")).status == "queued"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     send.assert_not_awaited()
+
+
+def _answer(message_id: str, kind: str = "assistant_final") -> ChatMessageRecord:
+    return ChatMessageRecord(
+        message_id, "s", "first", "owner", "assistant", kind, "answer", "{}",
+        True, True, 1710000000003, 2, None, None,
+    )
+
+
+def _receipt(*, kind: str = "assistant_final") -> dict:
+    return dict(
+        turn_id="first", messages=[_answer("replacement", kind)], post_turn_source="conversation",
+        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
+        ux_plan={}, response_mode="final_only", started_at_ms=1710000000001, completed_at_ms=1710000000003,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["ready", "queued", "admitted"])
+async def test_unmanaged_writer_cannot_take_over_a_user_delivery(replies, runtime_paths_with_schema, state):
+    store, *_ = replies
+    with sqlite3.connect(runtime_paths_with_schema.chat_db_path) as db:
+        db.execute(
+            "UPDATE chat_user_turn_delivery SET delivery_state=?, current_command_id=? WHERE turn_id='first'",
+            (state, None if state == "ready" else 101),
+        )
+    assert await store.commit_unmanaged_assistant_outcome(**_receipt()) is None
+    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == state
+    assert await store.list_ready_post_turn_outcomes() == []
+    assert all(m.role == "user" for m in await store.list_messages(session_id="s"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["assistant_final", "assistant_rhythm_segment"])
+async def test_acceptance_never_replaces_or_appends_to_a_visible_segment(replies, kind):
+    store, *_ = replies
+    await store.append_message(_answer("original", "assistant_rhythm_segment"))
+    assert await store.commit_user_turn_assistant_outcome(
+        delivery_attempt_no=0, command_id=101, **_receipt(kind=kind),
+    ) is None
+    messages = await store.list_messages(session_id="s")
+    assert [m.message_id for m in messages if m.role == "assistant" and m.is_visible] == ["original"]

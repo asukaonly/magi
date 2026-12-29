@@ -10,6 +10,7 @@ from sqlalchemy import text
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from _shared.accepted_chat_outcome import commit_first_delivery
 from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.contracts import ChatMessageRecord
 from magi.chat.errors import ChatTurnConflictError
@@ -92,7 +93,7 @@ async def test_native_outcome_projection_and_targets_are_atomic(mysql_chat, wron
         True, True, 201, 2, None, None)
     plan = DeliveryPlan("s1", "u1", (EndpointRef("phone", "text", "owner"), EndpointRef("home", "audio", "speaker")))
     async def commit():
-        return await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id="t1", messages=[message],
+        return await commit_first_delivery(store, post_turn_source="conversation", turn_id="t1", messages=[message],
             attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
             response_mode="final_only", started_at_ms=100, completed_at_ms=201,
             delivery_plan=replace(plan, user_id="another") if wrong_owner else plan)
@@ -132,7 +133,7 @@ async def test_native_batch_revocation_releases_surviving_members(mysql_chat):
         await create_turn(store, turn=turn)
         message = ChatMessageRecord("reply-"+turn, "s1", turn, "u1", "assistant", "assistant_final", "Done", "{}",
             True, True, 201, 2, None, None)
-        await store.commit_unmanaged_assistant_outcome(post_turn_source="conversation", turn_id=turn, messages=[message],
+        await commit_first_delivery(store, post_turn_source="conversation", turn_id=turn, messages=[message],
             attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
             response_mode="final_only", started_at_ms=100, completed_at_ms=201)
     outcomes = await store.list_ready_post_turn_outcomes()
