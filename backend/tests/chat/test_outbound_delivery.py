@@ -84,7 +84,7 @@ async def test_restart_after_provider_invocation_respects_idempotency(runtime_pa
 async def test_success_is_terminal_and_records_receipt(runtime_paths_with_schema):
     store, _, _ = await seed(runtime_paths_with_schema)
     item = await store.claim_outbound_delivery(now_ms=200)
-    receipt = DeliveryReceipt("account:telegram", "group:7", 202, "s1")
+    receipt = DeliveryReceipt("account:telegram", "group:7", 202, "s1", item.delivery_id)
     assert not await store.settle_outbound_delivery(item, state="succeeded", receipt=receipt, now_ms=201)
     assert await store.begin_outbound_attempt(item, retry_safe=False, now_ms=201)
     assert not await store.settle_outbound_delivery(item, state="pending", now_ms=202)

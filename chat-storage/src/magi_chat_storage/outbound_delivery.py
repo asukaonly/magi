@@ -51,6 +51,30 @@ AND NOT EXISTS (SELECT 1 FROM chat_cleared_message_scopes c
           AND {fold6} = {fold7})))""", fold0=mysql_ascii_lower('s.session_id'), fold1=mysql_ascii_lower('chat_outbound_deliveries.session_id'), fold2=mysql_ascii_lower('c.session_id'), fold3=mysql_ascii_lower('chat_outbound_deliveries.session_id'), fold4=mysql_ascii_lower('c.message_id'), fold5=mysql_ascii_lower('chat_outbound_deliveries.message_id'), fold6=mysql_ascii_lower('u.message_id'), fold7=mysql_ascii_lower('c.message_id'))
 
 
+_PRIOR_SEGMENTS = """chat_messages current_message
+    JOIN chat_messages earlier ON earlier.turn_id=current_message.turn_id
+        AND earlier.sequence_no<current_message.sequence_no
+    JOIN chat_outbound_deliveries prior ON prior.message_id=earlier.message_id"""
+
+_SAME_DESTINATION = """current_message.message_id=chat_outbound_deliveries.message_id
+    AND prior.session_id=chat_outbound_deliveries.session_id
+    AND prior.endpoint_json=chat_outbound_deliveries.endpoint_json"""
+
+_CANCEL_BLOCKED = statement(
+    """UPDATE chat_outbound_deliveries
+       SET state='cancelled',last_error='EarlierSegmentNotConfirmed',content_json='{{}}',updated_at_ms=?
+       WHERE state='pending' AND EXISTS (
+           SELECT 1 FROM {prior} WHERE {same} AND {stopped}
+       )""",
+    mysql="""UPDATE chat_outbound_deliveries JOIN ({prior}) ON {same}
+       SET chat_outbound_deliveries.state='cancelled',chat_outbound_deliveries.last_error='EarlierSegmentNotConfirmed',
+           chat_outbound_deliveries.content_json='{{}}',chat_outbound_deliveries.updated_at_ms=?
+       WHERE chat_outbound_deliveries.state='pending' AND {stopped}""",
+    prior=_PRIOR_SEGMENTS, same=_SAME_DESTINATION,
+    stopped="prior.state IN ('failed','uncertain','cancelled','expired')",
+)
+
+
 def _encode(value: dict) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -119,17 +143,15 @@ class OutboundDeliveries:
                 WHERE state IN ('pending','leased','sending') AND NOT ({part0})""", part0=_LIVE), (now_ms,))
             await db.execute("""UPDATE chat_outbound_deliveries SET state='expired',updated_at_ms=?
                 WHERE state='pending' AND expires_at_ms<=?""", (now_ms, now_ms))
+            await db.execute(_CANCEL_BLOCKED, (now_ms,))
             rows = await db.execute_fetchall(statement("""SELECT * FROM chat_outbound_deliveries
                 WHERE state='pending' AND next_attempt_at_ms<=? AND (? IS NULL OR message_id=?)
-                AND {part0} AND NOT EXISTS (
-                    SELECT 1 FROM chat_outbound_deliveries prior
-                    JOIN chat_messages pm ON pm.message_id=prior.message_id
-                    JOIN chat_messages cm ON cm.message_id=chat_outbound_deliveries.message_id
-                    WHERE prior.session_id=chat_outbound_deliveries.session_id
-                      AND prior.endpoint_json=chat_outbound_deliveries.endpoint_json
-                      AND pm.turn_id=cm.turn_id AND pm.sequence_no<cm.sequence_no
-                      AND prior.state NOT IN ('succeeded','failed','cancelled','expired')
-                ) ORDER BY created_at_ms,delivery_id LIMIT 1""", part0=_LIVE), (now_ms, message_id, message_id))
+                AND {live} AND NOT EXISTS (
+                    SELECT 1 FROM {prior} WHERE {same}
+                      AND (prior.state!='succeeded' OR prior.receipt_json IS NULL)
+                ) ORDER BY created_at_ms,delivery_id LIMIT 1""",
+                live=_LIVE, prior=_PRIOR_SEGMENTS, same=_SAME_DESTINATION,
+            ), (now_ms, message_id, message_id))
             if not rows:
                 await db.commit()
                 return None
@@ -147,8 +169,10 @@ class OutboundDeliveries:
             changed = await db.execute(statement("""UPDATE chat_outbound_deliveries SET state='sending',
                 attempt_count=attempt_count+1,retry_safe=?,updated_at_ms=?
                 WHERE delivery_id=? AND lease_token=? AND state='leased'
+                AND message_id=? AND session_id=? AND user_id=? AND endpoint_json=?
                 AND lease_expires_at_ms>? AND expires_at_ms>? AND {part0}""", part0=_LIVE),
-                (int(retry_safe), now_ms, item.delivery_id, item.lease_token, now_ms, now_ms))
+                (int(retry_safe), now_ms, item.delivery_id, item.lease_token,
+                 item.message_id, item.session_id, item.user_id, _encode(item.endpoint.to_dict()), now_ms, now_ms))
             await db.commit()
             return changed.rowcount == 1
 
@@ -159,15 +183,21 @@ class OutboundDeliveries:
             raise ValueError("Unsupported delivery settlement")
         if (state == "succeeded") != (receipt is not None):
             raise ValueError("Successful delivery requires a receipt")
+        if receipt is not None and not receipt.confirms(
+            channel_id=item.endpoint.registry_key, session_id=item.session_id, delivery_id=item.delivery_id,
+        ):
+            return False
         async with self.database.session() as db:
             changed = await db.execute(statement("""UPDATE chat_outbound_deliveries SET state=?,receipt_json=?,last_error=?,
                 next_attempt_at_ms=?,lease_token=NULL,lease_expires_at_ms=NULL,updated_at_ms=?
                 WHERE delivery_id=? AND lease_token=? AND state IN ('leased','sending')
+                AND message_id=? AND session_id=? AND user_id=? AND endpoint_json=?
                 AND (state='sending' OR ?!='succeeded')
                 AND (?!='pending' OR state='leased' OR (retry_safe=1 AND attempt_count<?))
                 AND lease_expires_at_ms>? AND {part0}""", part0=_LIVE),
                 (state, _encode(receipt.to_dict()) if receipt else None, error, retry_at_ms, now_ms,
-                 item.delivery_id, item.lease_token, state, state, MAX_ATTEMPTS, now_ms))
+                 item.delivery_id, item.lease_token, item.message_id, item.session_id, item.user_id,
+                 _encode(item.endpoint.to_dict()), state, state, MAX_ATTEMPTS, now_ms))
             await db.commit()
             return changed.rowcount == 1
 

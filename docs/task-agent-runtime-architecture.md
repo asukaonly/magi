@@ -3003,9 +3003,13 @@ External reply destinations and content are frozen before final acceptance and
 committed with the visible assistant messages. `delivery/worker.py` drains these
 per-target intents through the current channel registry, independently of native
 SSE publication. Runtime restart resumes pending work without reading changed
-preferences. Segments wait for earlier segments at the same endpoint; an uncertain
-segment blocks the rest of that turn. Each call has a bounded timeout and a stable
-delivery ID. Only adapters with provider-backed idempotency may retry an attempted
+preferences. Before attempting or settling an intent, storage matches its lease
+to the frozen message, session, user and endpoint. Successful settlement also
+requires a receipt for this channel, session and delivery ID. Each segment waits
+for confirmed delivery of earlier segments at the same endpoint. A failed,
+uncertain, expired or cancelled predecessor retires that endpoint's unsent
+tail at claim time. Other endpoints remain eligible. Each call has a bounded
+timeout and a stable delivery ID. Only adapters with provider-backed idempotency may retry an attempted
 send. Other interrupted or unconfirmed sends remain `uncertain`; this is not an
 exactly-once guarantee. Channel shutdown, clear and retraction share the external
 operation boundary. Successful receipts remain available for retraction after
