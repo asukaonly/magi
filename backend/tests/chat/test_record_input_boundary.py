@@ -46,7 +46,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     context.latest_fact.delivery_attempt_no = 0
     context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(chat_store, turn_id="turn", message_text=question)
-    run = context.active_run = sessions.handle_user_turn(context.latest_payload).active_run
+    run = context.active_run = sessions.handle_user_turn(context.latest_payload, source_fact=context.latest_fact).active_run
     context.session_run_id, context.session_run_revision = run.run_id, run.revision
     ids = dict(session_id=session, run_id=run.run_id, revision=run.revision)
     control = context.control = null_run_control()

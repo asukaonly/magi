@@ -120,8 +120,8 @@ class SessionRunCancelToken:
     ``cancelling`` or ``cancelled``, or when the session lifecycle explicitly
     cancels its registered control. Once latched it remains observable after
     process-local run cleanup. An unrelated replacement or revision mismatch
-    does not cancel an unlatched token; that stale result is still rejected by
-    :meth:`SessionRunCoordinator.record_result`.
+    does not cancel an unlatched token. Input and reply transactions verify
+    command ownership independently of the token.
     """
 
     __slots__ = (

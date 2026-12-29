@@ -29,7 +29,9 @@ async def running(chat_store, monkeypatch):
     monkeypatch.setattr(post, "emit_execution_control_notification", AsyncMock())
     await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     context, _ = _plain_non_streamed_context_and_result()
-    run = context.active_run = agent._session_run_coordinator.handle_user_turn(context.latest_payload).active_run
+    run = context.active_run = agent._session_run_coordinator.handle_user_turn(
+        context.latest_payload, source_fact=context.latest_fact,
+    ).active_run
     context.session_run_id = run.run_id
     return agent, context
 
@@ -42,6 +44,18 @@ async def _follow_up(store, *, text="New request", disposition="message"):
     fact.payload.update(content=text, run_disposition=disposition)
     fact.runtime_command_id = 102
     return fact
+
+
+async def _redrive(chat_store, turn_id):
+    await chat_store.prepare_user_turn_delivery_attempt(
+        turn_id=turn_id, expected_attempt_no=0, updated_at_ms=1710000001000,
+    )
+    assert await chat_store.mark_user_turn_delivery_queued(
+        turn_id=turn_id, delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001001,
+    )
+    assert await chat_store.mark_user_turn_delivery_admitted(
+        turn_id=turn_id, delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001002,
+    )
 
 
 def _assert_unchanged(agent):
@@ -185,20 +199,13 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
     if issue in {"cancelled", "closed_root"}:
         turn_id = "next" if issue == "cancelled" else "turn-1"
         assert await chat_store.cancel_user_turn_delivery_if_active(
+            expected_attempt=ChatInputAttempt("turn-1", 0, 101) if issue == "closed_root" else None,
             turn_id=turn_id, expected_session_id="session-1", expected_user_id="local_user",
             run_id=context.session_run_id if issue == "closed_root" else None,
             run_revision=0, reason="user_cancel", updated_at_ms=1710000001000,
         )
     if issue == "redriven":
-        await chat_store.prepare_user_turn_delivery_attempt(
-            turn_id="next", expected_attempt_no=0, updated_at_ms=1710000001000,
-        )
-        assert await chat_store.mark_user_turn_delivery_queued(
-            turn_id="next", delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001001,
-        )
-        assert await chat_store.mark_user_turn_delivery_admitted(
-            turn_id="next", delivery_attempt_no=1, command_id=103, updated_at_ms=1710000001002,
-        )
+        await _redrive(chat_store, "next")
     if issue in {"foreign", "recreated"}:
         next_turn = await chat_store.get_turn("next")
         await chat_store.upsert_turn(
@@ -217,3 +224,32 @@ async def test_pending_input_is_accepted_only_under_the_admitted_owner(running, 
     assert (await chat_store.get_turn("next")).status == "merged"
     assert (await chat_store.get_user_turn_delivery(turn_id="next")).delivery_state == "terminal"
     assert await queue.drain() == []
+
+
+@pytest.mark.parametrize("entry", ["control", "result", "stop", "replace"])
+async def test_obsolete_run_cannot_close_a_redriven_root(running, chat_store, entry):
+    agent, context = running
+    await _redrive(chat_store, "turn-1")
+    before = await chat_store.get_turn("turn-1")
+    delivery = await chat_store.get_user_turn_delivery(turn_id="turn-1")
+    assert (delivery.delivery_attempt_no, delivery.current_command_id) == (1, 103)
+    assert before.run_id is None
+    if entry == "result":
+        await agent._postprocess_service._finalize_session_run(context, stopped=True)
+        agent._postprocess_service.emit_execution_control_notification.assert_not_awaited()
+    elif entry == "control":
+        assert await agent.request_session_cancel(
+            session_id="session-1", user_id="local_user", requested_by="user", anchor_turn_id="turn-1",
+        ) is None
+    else:
+        fact = await _follow_up(
+            chat_store, text="stop" if entry == "stop" else "Do this instead",
+            disposition="message" if entry == "stop" else "replace",
+        )
+        assert await agent.add_fact(fact)
+        assert (await chat_store.get_user_turn_delivery(turn_id="next")).delivery_state == "admitted"
+    assert await chat_store.get_turn("turn-1") == before
+    assert await chat_store.get_user_turn_delivery(turn_id="turn-1") == delivery
+    agent._postprocess_service.emit_turn_trace.assert_not_awaited()
+    if entry != "result":
+        _assert_unchanged(agent)

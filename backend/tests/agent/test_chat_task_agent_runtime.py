@@ -174,6 +174,13 @@ class _AdmissionPausedChatAgent(ChatTaskAgent):
         )
 
 
+def _admitted_root(content: str, *, turn_id: str) -> FactRecord:
+    fact = _user_fact(content, turn_id=turn_id)
+    fact.delivery_attempt_no = 0
+    fact.runtime_command_id = 301
+    return fact
+
+
 def _admitted_follow_up(content: str, *, turn_id: str) -> FactRecord:
     fact = _user_fact(content, turn_id=turn_id)
     fact.delivery_attempt_no = 0
@@ -666,7 +673,8 @@ async def test_add_fact_strict_cancel_requests_cancel_on_active_run(control_stor
             turn_id="turn-1",
             source="api",
             ingress=None,
-        )
+        ),
+        source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
     assert agent._session_run_coordinator.get_active_run("s-chat").status == "running"
 
@@ -696,7 +704,8 @@ async def test_add_fact_long_message_containing_stop_becomes_run_input(control_s
             turn_id="turn-1",
             source="api",
             ingress=None,
-        )
+        ),
+        source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
 
     passing_fact = _admitted_follow_up(
@@ -727,7 +736,8 @@ async def test_add_fact_ordinary_message_queues_active_run_input(control_store) 
             turn_id="turn-1",
             source="api",
             ingress=None,
-        )
+        ),
+        source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
 
     input_fact = _admitted_follow_up("Also, include the staging endpoint.", turn_id="turn-input")
@@ -773,7 +783,7 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
     agent._session_run_coordinator.handle_user_turn(UserMessagePayload(
         user_id="u-chat", session_id="s-chat", content=message(root_scope), turn_id="root",
         record_selection=selection if root_scope == "selected" else None,
-    ))
+    ), source_fact=_admitted_root(message(root_scope), turn_id="root"))
     fact = _admitted_follow_up(message(incoming_scope), turn_id="next")
     if incoming_scope == "selected":
         fact.payload["record_selection"] = selection.model_dump(mode="json")
@@ -811,7 +821,8 @@ async def test_add_fact_replace_cancels_owned_children_and_plan_without_injectio
             turn_id="turn-1",
             source="api",
             ingress=None,
-        )
+        ),
+        source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
     assert root.active_run is not None
     cleanup_calls: list[tuple[str, bool]] = []
@@ -900,7 +911,7 @@ async def test_strict_cancel_waits_for_run_admission_boundary(control_store, mon
         chat_store=control_store,
     )
     agent.cancellation_committed.set()
-    root_fact = _user_fact("Inspect the login flow.", turn_id="turn-root")
+    root_fact = _admitted_root("Inspect the login flow.", turn_id="turn-root")
     merged = await agent.merge_facts([root_fact])
     build_task = asyncio.create_task(agent.build_context(merged))
     cancel_task: asyncio.Task[bool] | None = None
@@ -1036,6 +1047,7 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     agent._session_run_coordinator._run_store.create_active_run(
         "s-chat",
+        root_attempt=ChatInputAttempt("turn-root", 0, 301),
         root_turn_id="turn-root",
         root_user_message="Finish the root task",
         run_id="run-root",
@@ -1136,6 +1148,7 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
     )
     agent._session_run_coordinator._run_store.create_active_run(
         "s-chat",
+        root_attempt=ChatInputAttempt("turn-root", 0, 501),
         root_turn_id="turn-root",
         root_user_message="Finish the root task",
         run_id="run-root",

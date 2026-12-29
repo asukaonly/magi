@@ -2069,7 +2069,10 @@ classifier and its extra LLM call are retired.
 
 Ingress checks the requester and the admitted delivery attempt before a live
 turn can accept an instruction. A stop or replacement first closes the exact
-root turn, delivery and model context in one chat transaction. Only that
+root turn, delivery and model context in one chat transaction. Live roots
+retain the admitted attempt and command even before a run ID is persisted.
+Both a control and a late cancellation at completion must still own that
+exact delivery. Re-admission of the same turn invalidates the old run. Only that
 committed root and run revision may signal cancellation or retain a replacement.
 A completed root wins a concurrent stop. Its follow-up is a separate turn.
 Cancelling a queued turn never supplies another turn's run identity or context.

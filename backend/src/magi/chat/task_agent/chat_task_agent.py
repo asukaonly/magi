@@ -397,9 +397,8 @@ class ChatTaskAgent(
                     run_id=run_decision.active_run.run_id,
                     revision=int(run_decision.active_run.revision or 0),
                 )
-                source = classified.latest_user_fact
-                root = source.chat_input_attempt() if source is not None else None
-                if root is not None and root.turn_id == run_decision.active_run.root_turn_id:
+                root = run_decision.active_run.root_attempt
+                if root is not None:
                     turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(
                         session_id=classified.session_id, user_id=classified.user_id, root=root,
                         run_id=run_decision.active_run.run_id, revision=run_decision.active_run.revision,

@@ -39,6 +39,7 @@ class AgentRun:
     run_id: str
     status: str = "running"
     root_turn_id: str | None = None
+    root_attempt: ChatInputAttempt | None = None
     root_user_message: str = ""
     revision: int = 0
     cancel_requested_at: float | None = None

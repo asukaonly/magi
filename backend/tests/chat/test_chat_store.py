@@ -1537,6 +1537,7 @@ async def test_delivery_cancel_requires_matching_session_and_user(
 
     try:
         assert not await store.cancel_user_turn_delivery_if_active(
+            expected_attempt=None,
             turn_id="turn-owned",
             expected_session_id="session-other",
             expected_user_id="user-owned",
@@ -1546,6 +1547,7 @@ async def test_delivery_cancel_requires_matching_session_and_user(
             updated_at_ms=1710000000001,
         )
         assert not await store.cancel_user_turn_delivery_if_active(
+            expected_attempt=None,
             turn_id="turn-owned",
             expected_session_id="session-owned",
             expected_user_id="user-other",

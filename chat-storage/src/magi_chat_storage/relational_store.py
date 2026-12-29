@@ -572,11 +572,12 @@ class RelationalChatRepository:
     async def cancel_user_turn_delivery_if_active(
         self, *, turn_id: str, expected_session_id: str, expected_user_id: str | None,
         run_id: str | None, run_revision: int, reason: str, updated_at_ms: int,
-        control: ChatInputControl | None = None,
+        expected_attempt: ChatInputAttempt | None, control: ChatInputControl | None = None,
     ) -> ChatCancellation | None:
         return await self._inputs.cancel_user_turn_delivery_if_active(
             turn_id=turn_id, expected_session_id=expected_session_id, expected_user_id=expected_user_id,
-            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=updated_at_ms, control=control,
+            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=updated_at_ms,
+            expected_attempt=expected_attempt, control=control,
         )
 
     async def list_ready_post_turn_outcomes(self) -> list[dict[str, Any]]:

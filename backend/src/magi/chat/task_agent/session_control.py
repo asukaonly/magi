@@ -421,6 +421,7 @@ class ChatSessionControlMixin:
             coordinator.queue_admitted_message(payload, attempt)
             return True
         closed = await self._postprocess_service.cancel_turn(
+            expected_attempt=active.root_attempt,
             control=ChatInputControl(attempt, "replace" if reason else "stop"),
             turn_id=active.root_turn_id, session_id=session_id, user_id=payload.user_id,
             run_id=active.run_id, run_revision=active.revision, reason=reason or "user_cancel",
@@ -541,6 +542,7 @@ class ChatSessionControlMixin:
             closed = await self._postprocess_service.cancel_turn(
                 turn_id=cancellation_turn_id, session_id=normalized_session_id,
                 user_id=normalized_user_id, reason=reason,
+                expected_attempt=root.root_attempt if root is not None else None,
                 run_id=root.run_id if root is not None else None,
                 run_revision=root.revision if root is not None else 0,
             )

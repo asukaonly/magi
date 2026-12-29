@@ -257,7 +257,7 @@ class ChatOutcomeRepository(Protocol):
     async def cancel_user_turn_delivery_if_active(
         self, *, turn_id: str, expected_session_id: str, expected_user_id: str | None,
         run_id: str | None, run_revision: int, reason: str, updated_at_ms: int,
-        control: ChatInputControl | None = None,
+        expected_attempt: ChatInputAttempt | None, control: ChatInputControl | None = None,
     ) -> ChatCancellation | None: ...
 
     async def finalize_user_turn_delivery_failure(

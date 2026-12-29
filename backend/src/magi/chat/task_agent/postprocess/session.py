@@ -6,7 +6,7 @@ import asyncio
 import inspect
 from typing import Any, Callable, Protocol, cast
 
-from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInputControl
+from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInputAttempt, ChatInputControl
 from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.agent.trace import now_wall_ms
@@ -62,13 +62,15 @@ class ChatPostprocessSessionMixin:
         cancellation_turn_id: str | None = None
         if status in {"cancelling", "cancelled"}:
             active_run = context.active_run
-            cancellation_turn_id = (
-                active_run.root_turn_id if active_run is not None
-                else getattr(context.latest_payload, "turn_id", None)
-            )
+            source = context.planner_fact or context.latest_fact
+            if active_run is not None:
+                attempt = active_run.root_attempt
+            else:
+                attempt = source.chat_input_attempt() if source is not None else None
+            cancellation_turn_id = attempt.turn_id if attempt is not None else None
             if not cancellation_turn_id or await self.cancel_turn(
                 turn_id=cancellation_turn_id, session_id=context.session_id, user_id=context.user_id,
-                run_id=run_id, run_revision=revision,
+                run_id=run_id, run_revision=revision, expected_attempt=attempt,
                 reason=(active_run.cancel_reason if active_run is not None else None) or "user_cancel",
             ) is None:
                 status = "completed"
@@ -133,6 +135,7 @@ class ChatPostprocessSessionMixin:
         run_id: str | None,
         run_revision: int,
         reason: str,
+        expected_attempt: ChatInputAttempt | None,
         control: ChatInputControl | None = None,
     ) -> ChatTurnRecord | None:
         """Close exactly one admitted turn, including its delivery and owned context."""
@@ -142,7 +145,8 @@ class ChatPostprocessSessionMixin:
             return None
         receipt: ChatCancellation | None = await store.cancel_user_turn_delivery_if_active(
             turn_id=turn_id, expected_session_id=session_id, expected_user_id=user_id,
-            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(), control=control,
+            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(),
+            expected_attempt=expected_attempt, control=control,
         )
         if receipt is None:
             return None

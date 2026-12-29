@@ -1187,9 +1187,13 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
         )
         assert isinstance(agent, _NoDrainChatTaskAgent)
         from magi.agent.task_agents.common import UserMessagePayload
-        agent._session_run_coordinator.handle_user_turn(UserMessagePayload(
-            session_id="managed-interrupt", user_id="user-1", turn_id="turn-root", content="Inspect the login flow",
-        ))
+        root = _managed_user_fact(
+            session_id="managed-interrupt", turn_id="turn-root", delivery_attempt_no=0, runtime_command_id=801,
+            content="Inspect the login flow",
+        )
+        agent._session_run_coordinator.handle_user_turn(
+            UserMessagePayload.from_dict(root.payload, fallback_user_id=""), source_fact=root,
+        )
 
         assert await manager.add_fact_to_agent(
             TaskAgentType.CHAT,

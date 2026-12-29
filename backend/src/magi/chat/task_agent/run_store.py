@@ -34,17 +34,21 @@ class SessionRunStore:
         session_id: str,
         *,
         root_turn_id: str | None = None,
+        root_attempt: ChatInputAttempt | None = None,
         root_user_message: str = "",
         run_id: str | None = None,
         trigger: RunTrigger | None = None,
         revision: int = 0,
     ) -> AgentRun:
+        if root_attempt is not None and root_turn_id != root_attempt.turn_id:
+            raise ValueError("An admitted run must own its root turn")
         if not session_id.strip() or revision < 0:
             raise ValueError("A session and nonnegative revision are required")
         with self._lock:
             run = AgentRun(
                 session_id=session_id, run_id=run_id or uuid4().hex, revision=revision,
-                root_turn_id=root_turn_id, root_user_message=root_user_message, trigger=deepcopy(trigger),
+                root_turn_id=root_turn_id, root_attempt=root_attempt,
+                root_user_message=root_user_message, trigger=deepcopy(trigger),
             )
             for key in tuple(self._run_controls):
                 if key[0] == session_id:

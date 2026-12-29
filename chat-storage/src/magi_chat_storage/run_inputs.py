@@ -155,9 +155,11 @@ class RunInputs:
     async def cancel_user_turn_delivery_if_active(
         self, *, turn_id: str, expected_session_id: str, expected_user_id: str | None,
         run_id: str | None, run_revision: int, reason: str, updated_at_ms: int,
-        control: ChatInputControl | None = None,
+        expected_attempt: ChatInputAttempt | None, control: ChatInputControl | None = None,
     ) -> ChatCancellation | None:
-        """Close the target and a strict stop message in the same write transaction."""
+        """Close a live command or an explicitly targeted queued turn."""
+        if (run_id is not None or control is not None) and expected_attempt is None:
+            return None
         await self._connections.initialize()
         async with self._connections.session() as db:
             await db.begin_write()
@@ -167,6 +169,12 @@ class RunInputs:
                     row is None or row["session_id"] != expected_session_id
                     or (expected_user_id is not None and row["user_id"] != expected_user_id)
                     or not run_identity_matches(row, run_id=run_id, run_revision=run_revision)
+                    or (expected_attempt is not None and (
+                        expected_attempt.turn_id != turn_id
+                        or row["delivery_attempt_no"] != expected_attempt.delivery_attempt_no
+                        or row["current_command_id"] != expected_attempt.runtime_command_id
+                        or row["delivery_state"] not in (CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_TERMINAL)
+                    ))
                 ):
                     await db.rollback()
                     return None

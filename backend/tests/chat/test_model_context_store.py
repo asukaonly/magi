@@ -421,6 +421,8 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> None:
+    from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
     await _create_session(store)
     await store.create_user_turn(
@@ -491,7 +493,12 @@ async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> 
         step_index=1,
     )
 
+    for transition in (store.mark_user_turn_delivery_queued, store.mark_user_turn_delivery_admitted):
+        assert await transition(
+            turn_id="turn-1", delivery_attempt_no=0, command_id=101, updated_at_ms=18,
+        )
     cancelled = await store.cancel_user_turn_delivery_if_active(
+        expected_attempt=ChatInputAttempt("turn-1", 0, 101),
         turn_id="turn-1",
         expected_session_id="session-1",
         expected_user_id="user-1",

@@ -130,7 +130,7 @@ async def _accept_controls(store, monkeypatch) -> None:
     run = dict(session_id="s1", user_id="u1", root=root, run_id="live", run_revision=0, updated_at_ms=201)
     cancel = dict(
         turn_id="root", expected_session_id="s1", expected_user_id="u1", run_id="live",
-        run_revision=0, reason="user_cancel", updated_at_ms=202,
+        run_revision=0, reason="user_cancel", updated_at_ms=202, expected_attempt=root,
     )
     for mismatch in (dict(root=replace(root, runtime_command_id=21)), dict(session_id="s2"), dict(user_id="u2")):
         assert await store.merge_admitted_run_inputs(**(run | mismatch), inputs=(first,)) is None
@@ -141,6 +141,10 @@ async def _accept_controls(store, monkeypatch) -> None:
         **cancel, control=ChatInputControl(replace(stop, runtime_command_id=21), "stop"),
     ) is None
 
+    for stale in (None, first, replace(root, runtime_command_id=21), replace(root, delivery_attempt_no=1)):
+        assert await store.cancel_user_turn_delivery_if_active(
+            **(cancel | {"expected_attempt": stale}), control=ChatInputControl(stop, "stop"),
+        ) is None
     original_close = run_inputs._close
 
     async def fail_after_first_write(db, **kwargs):
