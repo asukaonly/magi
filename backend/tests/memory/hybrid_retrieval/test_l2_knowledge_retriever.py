@@ -419,7 +419,7 @@ async def test_model_relation_and_hop_fields_control_structured_traversal(
         predicates=None if relation_present else ["LIKES"],
         allow_soft_edges=False,
     )
-    decision = IntentDecision(plans=[LayerQueryPlan(layer="L2", conditions=conditions)])
+    decision = IntentDecision(query_mode="exact_fact", plans=[LayerQueryPlan(layer="L2", conditions=conditions)])
     decider.apply(
         original_query="albums of artists I like", rule_decision=decision, refinement=refinement
     )

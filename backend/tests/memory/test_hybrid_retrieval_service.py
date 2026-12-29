@@ -255,7 +255,7 @@ async def test_comparison_backstop_preserves_request_scope_and_decision_time():
         config=RetrievalConfig(intent_decider_llm_enabled=False),
     )
     time_range = TimeRange(as_of=1_700_000_000.0)
-    decision = IntentDecision(source="llm", time_range=time_range)
+    decision = IntentDecision(query_mode="exact_fact", source="llm", time_range=time_range)
     request = _make_request(context_scope=context_scope(project="magi", activity="coding"))
     svc._rule_backstop_reason = MagicMock(return_value=None)
     svc._comparison_backstop_queries = MagicMock(return_value=["expanded comparison"])
@@ -306,7 +306,7 @@ async def test_standalone_expansion_requires_room_for_another_original():
     service._llm_provider_bridge = MagicMock()
     expansion = AsyncMock()
     request = RetrievalQuery(query="Kyoto", user_id="me", interactive_search=True)
-    decision = IntentDecision(time_range=TimeRange(start=12, end=27))
+    decision = IntentDecision(query_mode="event_stream", time_range=TimeRange(start=12, end=27))
 
     async def run(query=request, intent=decision, mode="event_stream", events=None, **layers):
         expansion.reset_mock()
@@ -394,7 +394,7 @@ async def test_literal_coverage_cannot_skip_reranking_competing_long_records():
         payload.l1_events.extend(extra)
 
     with patch.object(service, "_run_query_expansion", expand):
-        await service._maybe_run_query_expansion(service, IntentDecision(), request, payload, l1=service._l1)
+        await service._maybe_run_query_expansion(service, IntentDecision(query_mode="event_stream"), request, payload, l1=service._l1)
     assert [row["event_id"] for row in fusion.apply(payload).l1_events] == ["b"]
 
 
@@ -1062,6 +1062,7 @@ class TestServiceLayerRouting:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="exact_fact",
                 plans=[
                     LayerQueryPlan(
                         layer="L2",
@@ -1146,6 +1147,7 @@ class TestServiceLayerRouting:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="exact_fact",
                 plans=[
                     LayerQueryPlan(
                         layer="L2",
@@ -1371,6 +1373,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm optimized away the concrete event names",
@@ -1378,6 +1381,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule keeps original query",
@@ -1432,6 +1436,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm picked broader semantic wording",
@@ -1439,6 +1444,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule preserves quoted event names",
@@ -1515,6 +1521,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm broadened the comparison into a generic maintenance query",
@@ -1522,6 +1529,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule preserves both compared vehicles",
@@ -1586,6 +1594,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm found one semantically related event that mentions both vehicles",
@@ -1593,6 +1602,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule broadens search to recover separate vehicle events",
@@ -1677,6 +1687,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm found one related comparison event",
@@ -1684,6 +1695,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule retries the original query",
@@ -1804,6 +1816,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule routed directly to L1",
@@ -1873,6 +1886,7 @@ class TestServiceFallback:
         )
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[llm_plan],
                 source="llm",
                 reasoning="llm found comparison question",
@@ -1880,6 +1894,7 @@ class TestServiceFallback:
         )
         svc._intent_decider._rule_engine.evaluate = MagicMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[rule_plan],
                 source="rule_fallback",
                 reasoning="rule retries the original query",
@@ -1977,6 +1992,7 @@ class TestServiceEvidencePackaging:
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[
                     LayerQueryPlan(
                         layer="L1", conditions=L1Conditions(content_query="gps issue", limit=5)
@@ -2033,6 +2049,7 @@ class TestServiceEvidencePackaging:
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[
                     LayerQueryPlan(
                         layer="L1", conditions=L1Conditions(content_query="event order", limit=5)
@@ -2123,6 +2140,7 @@ class TestServiceEvidencePackaging:
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         svc._intent_decider.decide = AsyncMock(
             return_value=IntentDecision(
+                query_mode="event_stream",
                 plans=[
                     LayerQueryPlan(
                         layer="L1",
@@ -2198,6 +2216,7 @@ class TestL2TemporalInjection:
             context_scope=context_scope(project="magi", activity="coding"),
         )
         decision = IntentDecision(
+            query_mode="event_stream",
             plans=[
                 LayerQueryPlan(
                     layer="L1",

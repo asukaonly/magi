@@ -11,7 +11,7 @@ from magi.core.recall_dialogue import ConversationTurn
 from magi.llm.model_context import ModelContextProfile
 
 from ..context_scope.models import ContextResolutionSignals
-from .mode_registry import require_query_mode
+from .mode_registry import LayerName, require_query_mode
 from .recall_shape import RecallShape
 
 
@@ -129,6 +129,10 @@ class IntentDeciderInput:
     query_mode_hint: Optional[str] = None  # from RetrievalQuery.query_mode
     l1_limit: int = 10  # per-plan L1 event limit, forwarded from request
     purpose: IntentPurpose = "general"
+
+    def __post_init__(self) -> None:
+        if self.query_mode_hint is not None:
+            require_query_mode(self.query_mode_hint)
 
     @property
     def searches_originals(self) -> bool:
@@ -283,7 +287,7 @@ LayerConditions = L1Conditions | L2Conditions | L3Conditions | L4Conditions
 class LayerQueryPlan:
     """Query plan for a single memory layer."""
 
-    layer: Literal["L1", "L2", "L3", "L4"]
+    layer: LayerName
     conditions: LayerConditions
     time_range: Optional[TimeRange] = None
     is_fallback: bool = False
@@ -296,16 +300,19 @@ IntentFailureReason = Literal["invalid_output", "timeout", "output_limit", "erro
 class IntentDecision:
     """Complete decision from the intent decider."""
 
+    query_mode: str
     plans: List[LayerQueryPlan] = field(default_factory=list)
     time_range: Optional[TimeRange] = None  # host-resolved caller or semantic calendar restriction
     reasoning: Optional[str] = None
     source: str = "llm"  # "llm" | "rule_fallback" | "rule_fast_path"
-    query_mode: str | None = None
     recall_shape: RecallShape = field(default_factory=RecallShape)
     planned_day: str | None = None  # ISO civil day derived by the host
     expanded_queries: List[str] = field(default_factory=list)
     # Diagnostic only. A failed refinement leaves the rule decision intact.
     degraded_reason: IntentFailureReason | None = field(default=None, compare=False)
+
+    def __post_init__(self) -> None:
+        require_query_mode(self.query_mode)
 
 
 # ---------------------------------------------------------------------------

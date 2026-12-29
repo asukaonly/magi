@@ -22,6 +22,7 @@ from magi.memory.hybrid_retrieval.models import (
 
 def _make_l2_plan(conditions: L2Conditions) -> IntentDecision:
     return IntentDecision(
+        query_mode="exact_fact",
         plans=[LayerQueryPlan(layer="L2", conditions=conditions)],
         reasoning="",
         source="rule",

@@ -44,6 +44,7 @@ def decider(mock_bridge):
 
 def _make_l1_rule_plan(query: str) -> IntentDecision:
     return IntentDecision(
+        query_mode="event_stream",
         plans=[LayerQueryPlan(layer="L1", conditions=L1Conditions(content_query=query))],
         reasoning="rule",
         source="rule",
@@ -52,6 +53,7 @@ def _make_l1_rule_plan(query: str) -> IntentDecision:
 
 def _make_l2_rule_plan(query: str) -> IntentDecision:
     return IntentDecision(
+        query_mode="exact_fact",
         plans=[LayerQueryPlan(layer="L2", conditions=L2Conditions(content_query=query))],
         reasoning="rule",
         source="rule",

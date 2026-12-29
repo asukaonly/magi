@@ -6,6 +6,9 @@ Each mode controls routing, retrieval, evidence assembly, and answer synthesis.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+LayerName = Literal["L1", "L2", "L3", "L4"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,8 +16,8 @@ class QueryModePlan:
     """Pipeline configuration for a single query mode."""
 
     mode: str
-    primary_layers: list[str]
-    fallback_layers: list[str]
+    primary_layers: list[LayerName]
+    fallback_layers: list[LayerName]
     retrieval_units: list[str]
     rrf_profile: dict[str, float | int]
     evidence_shape: str

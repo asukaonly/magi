@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
@@ -23,12 +23,13 @@ from .evidence.session_bundles import EvidenceBundleMixin
 from .indexical_resolver import IndexicalResolution, resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
 from .intent_time import parse_raw_time_range
-from .mode_registry import MODE_REGISTRY, VALID_MODES, QueryModePlan
+from .mode_registry import MODE_REGISTRY, QueryModePlan
 from .recall_shape import RecallShape
 from ..evidence.recall import requests_conversation
 from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope, within_selection
 from .models import (
     IntentDeciderInput,
+    IntentDecision,
     RetrievalConfig,
     RetrievalPayload,
     RetrievalQuery,
@@ -311,7 +312,7 @@ class HybridRetrievalService(
             {"start": decision.time_range.start, "end": decision.time_range.end, "as_of": decision.time_range.as_of}
             if decision.time_range else {}
         )
-        resolved_mode, mode_plan = self._apply_intent_decision(
+        mode_plan = self._apply_intent_decision(
             decision=decision,
             mode_context=mode_context,
             payload=payload,
@@ -338,7 +339,7 @@ class HybridRetrievalService(
             request=request,
             recall_shape=recall_shape,
             payload=result,
-            fact_subject=named_fact_subject(decision, resolved_mode),
+            fact_subject=named_fact_subject(decision, mode_plan.mode),
         )
 
     async def _resolve_context_scope(self, request: RetrievalQuery) -> RetrievalQuery:
@@ -450,26 +451,23 @@ class HybridRetrievalService(
             purpose=intent_purpose(request),
         )
 
+    @staticmethod
     def _apply_intent_decision(
-        self,
         *,
-        decision: Any,
+        decision: IntentDecision,
         mode_context: _QueryModeContext,
         payload: RetrievalPayload,
-    ) -> tuple[str, Any]:
-        resolved_mode = mode_context.resolved_mode
-        mode_plan = mode_context.mode_plan
-        if not mode_context.mode_explicit:
-            inferred_mode = decision.query_mode
-            if inferred_mode not in VALID_MODES:
-                inferred_mode = self._infer_mode_from_plans(decision.plans, resolved_mode)
+    ) -> QueryModePlan:
+        mode = decision.query_mode
+        if mode_context.mode_explicit:
+            if mode != mode_context.resolved_mode:
+                raise ValueError("Intent decision contradicts the resolved query mode")
+        else:
             payload.trace["mode_source"] = "semantic" if decision.source == "llm" else "default"
-            if inferred_mode != resolved_mode:
+            if mode != mode_context.resolved_mode:
                 payload.trace["mode_auto_inferred"] = True
-            resolved_mode = inferred_mode
-            mode_plan = MODE_REGISTRY.get(resolved_mode, mode_plan)
-            payload.trace["query_mode"] = resolved_mode
-            payload.trace["resolved_query_mode"] = resolved_mode
+            payload.trace["query_mode"] = mode
+            payload.trace["resolved_query_mode"] = mode
         payload.trace["intent_source"] = decision.source
         if decision.degraded_reason:
             payload.trace["intent_degraded_reason"] = decision.degraded_reason
@@ -477,13 +475,13 @@ class HybridRetrievalService(
         payload.trace["planned_layers"] = [
             {"layer": plan.layer, "fallback": plan.is_fallback} for plan in decision.plans
         ]
-        return resolved_mode, mode_plan
+        return MODE_REGISTRY[mode]
 
     def _effective_l1_for_mode(
         self,
         *,
         mode_context: _QueryModeContext,
-        mode_plan: Any,
+        mode_plan: QueryModePlan,
         payload: RetrievalPayload,
     ) -> L1Handler | None:
         effective_l1 = self._l1
@@ -711,17 +709,6 @@ class HybridRetrievalService(
             config=self._config,
             llm_provider_bridge=self._llm_provider_bridge,
         )
-
-    @staticmethod
-    def _infer_mode_from_plans(plans: List[Any], fallback: str) -> str:
-        primary_layers = [plan.layer for plan in plans if not plan.is_fallback]
-        fallback_layers = [
-            plan.layer for plan in plans if plan.is_fallback and plan.layer not in primary_layers
-        ]
-        for mode, plan in MODE_REGISTRY.items():
-            if plan.primary_layers == primary_layers and plan.fallback_layers == fallback_layers:
-                return mode
-        return fallback
 
     def _refresh_runtime_config(self) -> None:
         """Refresh retrieval config from the runtime getter if one is available."""

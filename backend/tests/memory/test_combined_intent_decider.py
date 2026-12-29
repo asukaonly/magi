@@ -45,12 +45,14 @@ class TestComputeDiff:
         self, refinement, expected
     ):
         rule = IntentDecision(
+            query_mode="event_stream",
             plans=[LayerQueryPlan(layer="L1", conditions=L1Conditions(content_query="orig"))]
         )
         assert compute_diff(rule, refinement) == expected
 
     def test_refinement_with_l2_fields(self):
         rule = IntentDecision(
+            query_mode="exact_fact",
             plans=[LayerQueryPlan(layer="L2", conditions=L2Conditions(content_query="x"))],
         )
         refinement = LLMRefinement(

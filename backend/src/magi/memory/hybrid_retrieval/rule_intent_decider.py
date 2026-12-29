@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from .intent_time import parse_raw_time_range
-from .mode_registry import MODE_REGISTRY
+from .mode_registry import MODE_REGISTRY, LayerName
 from .models import (
     IntentDeciderInput,
     IntentDecision,
@@ -13,9 +13,11 @@ from .models import (
     L2Conditions,
     L3Conditions,
     L4Conditions,
+    LayerConditions,
     LayerQueryPlan,
     TimeRange,
 )
+
 
 class RuleBasedIntentDecider:
     """Host-owned plan construction from typed intent and caller constraints."""
@@ -23,8 +25,15 @@ class RuleBasedIntentDecider:
     def evaluate(self, inp: IntentDeciderInput) -> IntentDecision:
         """Produce a full intent decision from rules alone."""
         time_range = parse_raw_time_range(inp.raw_time_range) if inp.raw_time_range is not None else None
-        plans = self._route_layers(inp)
-
+        mode = inp.query_mode_hint if inp.query_mode_hint is not None else "exact_fact"
+        definition = MODE_REGISTRY[mode]
+        plans = [
+            self._make_plan(layer, inp, is_fallback=False, mode=mode) for layer in definition.primary_layers
+        ]
+        plans.extend(
+            self._make_plan(layer, inp, is_fallback=True, mode=mode) for layer in definition.fallback_layers
+            if layer not in definition.primary_layers
+        )
         for plan in plans:
             plan.time_range = time_range
 
@@ -33,45 +42,24 @@ class RuleBasedIntentDecider:
             time_range=time_range,
             reasoning=self._build_reasoning(plans, time_range),
             source="rule_fallback",
-            query_mode=inp.query_mode_hint if inp.query_mode_hint in MODE_REGISTRY else "exact_fact",
+            query_mode=mode,
         )
-
-    def _route_layers(self, inp: IntentDeciderInput) -> list[LayerQueryPlan]:
-        """Determine which layers to query."""
-        mode = inp.query_mode_hint
-        if not mode or mode not in MODE_REGISTRY:
-            mode = "exact_fact"
-
-        plan_def = MODE_REGISTRY[mode]
-
-        plans: list[LayerQueryPlan] = []
-        for layer in plan_def.primary_layers:
-            plans.append(self._make_plan(layer, inp, is_fallback=False, mode=mode))
-        for layer in plan_def.fallback_layers:
-            if layer not in plan_def.primary_layers:
-                plans.append(self._make_plan(layer, inp, is_fallback=True, mode=mode))
-
-        return plans
 
     def _make_plan(
         self,
-        layer: str,
+        layer: LayerName,
         inp: IntentDeciderInput,
         *,
         is_fallback: bool,
-        mode: str | None = None,
-        source_filters: Optional[list[str]] = None,
-        domain_filters: Optional[list[str]] = None,
+        mode: str,
     ) -> LayerQueryPlan:
         """Create a LayerQueryPlan for the given layer."""
-        final_sources = source_filters or inp.source_filters or None
-        final_domains = domain_filters or inp.domain_filters or None
-
+        conditions: LayerConditions
         if layer == "L1":
             conditions = L1Conditions(
                 content_query=inp.query,
-                source_filters=final_sources,
-                domain_filters=final_domains,
+                source_filters=inp.source_filters or None,
+                domain_filters=inp.domain_filters or None,
                 context_scope=dict(inp.context_scope or {}),
                 limit=inp.l1_limit,
             )
@@ -97,19 +85,9 @@ class RuleBasedIntentDecider:
                 limit=5,
             )
         else:
-            conditions = L1Conditions(content_query=inp.query)
+            raise ValueError("Unsupported retrieval layer")
 
         return LayerQueryPlan(layer=layer, conditions=conditions, is_fallback=is_fallback)
-
-    def _infer_source_domain(
-        self,
-        query_lower: str,
-        inp: IntentDeciderInput,
-    ) -> tuple[Optional[list[str]], Optional[list[str]]]:
-        """Return caller-provided source/domain filters, or (None, None)."""
-        if inp.source_filters or inp.domain_filters:
-            return inp.source_filters or None, inp.domain_filters or None
-        return None, None
 
     def _build_reasoning(
         self,
@@ -121,7 +99,6 @@ class RuleBasedIntentDecider:
         if time_range and (time_range.start or time_range.end):
             parts.append(f"time_range=[{time_range.start}, {time_range.end}]")
         return ", ".join(parts)
-
 
 
 __all__ = ["RuleBasedIntentDecider"]

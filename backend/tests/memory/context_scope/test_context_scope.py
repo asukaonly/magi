@@ -621,7 +621,7 @@ async def test_hybrid_retrieval_falls_back_when_automatic_context_resolution_fai
         side_effect=sqlite3.OperationalError("catalog unavailable")
     )
     service._intent_decider.decide = AsyncMock(  # type: ignore[method-assign]
-        return_value=IntentDecision(source="rule_fallback")
+        return_value=IntentDecision(query_mode="exact_fact", source="rule_fallback")
     )
 
     payload = await service.query(

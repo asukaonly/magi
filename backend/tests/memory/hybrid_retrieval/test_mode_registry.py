@@ -127,3 +127,23 @@ async def test_recall_modes_execute_experience_and_evidence_policy_without_episo
     assert result.trace["l1_retrieval_scopes"] == ["fact_authoritative"]
     assert result.l2_episodes == []
     substrate.assert_not_awaited()
+
+
+@pytest.mark.parametrize("invalid", ["fact", "unregistered", " current_state ", ""])
+def test_internal_mode_tokens_cannot_be_silently_rerouted(invalid):
+    from magi.memory.hybrid_retrieval.models import IntentDecision
+
+    with pytest.raises(ValueError, match="Unsupported query_mode"):
+        IntentDeciderInput(query="record", query_mode_hint=invalid)
+    with pytest.raises(ValueError, match="Unsupported query_mode"):
+        IntentDecision(query_mode=invalid)
+
+
+def test_final_intent_cannot_omit_mode_even_when_plans_are_identical():
+    from magi.memory.hybrid_retrieval.models import IntentDecision
+
+    plans = RuleBasedIntentDecider().evaluate(
+        IntentDeciderInput(query="record", query_mode_hint="current_state")
+    ).plans
+    with pytest.raises(ValueError, match="Unsupported query_mode"):
+        IntentDecision(query_mode=None, plans=plans)

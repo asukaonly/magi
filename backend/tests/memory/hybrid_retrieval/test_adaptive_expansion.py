@@ -42,8 +42,8 @@ def _scenario(*, variants=(), timeout=2, episode=False):
         conditions=L1Conditions(content_query=_QUESTION, event_types=["booking"], importance_min=0.1,
                                 domain_filters=["work", "personal"], source_filters=["calendar", "mail"]),
     )
-    decision = IntentDecision(plans=[plan], source="llm", expanded_queries=list(variants))
     mode = "episode_recall" if episode else "exact_fact"
+    decision = IntentDecision(query_mode=mode, plans=[plan], source="llm", expanded_queries=list(variants))
     if episode:
         request.interactive_search = True
         decision.recall_shape = RecallShape(desired_coverage="sample")
