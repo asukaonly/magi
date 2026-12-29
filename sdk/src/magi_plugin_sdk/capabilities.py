@@ -43,8 +43,11 @@ class MemoryFinding(HostServiceValue):
     truncated: bool = False
 
 
+RecallStatus = Literal["found", "not_found", "ambiguous", "conflicted", "incomplete"]
+
+
 class MemorySearchResult(HostServiceValue):
-    status: Literal["found", "not_found", "ambiguous", "conflicted"]
+    status: RecallStatus
     summary: str = Field(max_length=2000)
     findings: list[MemoryFinding] = Field(default_factory=list, max_length=10)
     insufficient_evidence: bool
@@ -97,4 +100,5 @@ __all__ = [
     "MemoryFinding",
     "MemorySearchRequest",
     "MemorySearchResult",
+    "RecallStatus",
 ]

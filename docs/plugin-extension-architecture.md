@@ -233,9 +233,12 @@ External plugin examples live in the separate plugin repository (`github.com/asu
 External tools use `ToolExecutionContext.host` for typed `memory_search` and
 `ask_user` calls. Each call requires the corresponding manifest permission,
 current install consent, a live tool invocation and an injected host service.
-The host derives principal/session/turn identity and rechecks authority before
-returning results. Memory search returns bounded governed evidence; asking uses
-the existing conversation interaction flow. Plain operations, setup, providers
+The host pins the invocation, turn, connection revision and service for the
+callback and checks live authorization before dispatch and release. An
+installation grant cannot override a turn that prohibits memory or a preset
+that excludes memory queries. Memory search returns bounded governed evidence.
+An incomplete identity check returns `incomplete`, with insufficient evidence
+and no findings. Asking uses the existing conversation interaction flow. Plain operations, setup, providers
 and Sources do not receive this tool-specific authority. Rich trace, chat,
 delegation, image-generation, background and detach adapters belong to bundled
 host tools in `magi.core.tool_capabilities`, not to the public SDK. No live

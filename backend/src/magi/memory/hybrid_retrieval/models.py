@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
+from magi_plugin_sdk.capabilities import RecallStatus
+
 from magi.core.recall_dialogue import ConversationTurn
 from magi.llm.model_context import ModelContextProfile
 
@@ -79,9 +81,6 @@ class RetrievalPayload:
     l2_state_history: List[Dict[str, Any]] = field(default_factory=list)
     structured_results: List[Dict[str, Any]] = field(default_factory=list)
     trace: Dict[str, Any] = field(default_factory=dict)
-
-
-RecallStatus = Literal["found", "not_found", "ambiguous", "conflicted", "incomplete"]
 
 
 @dataclass

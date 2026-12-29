@@ -340,12 +340,18 @@ class PluginOperationRegistry:
         entered = False
         identity = context.invocation.model_copy(deep=True)
         connection = context.connection.model_copy(deep=True)
+        turn_id = context.env_vars.get("turn_id")
+
+        def original_invocation() -> bool:
+            return (
+                active and context.invocation == identity and context.connection == connection
+                and context.env_vars.get("turn_id") == turn_id and self._current(binding, connection)
+            )
 
         def authorize_host_service(method: HostMethod) -> bool:
             return (
-                active
-                and binding.source_tool is not None
-                and self._current(binding, connection)
+                binding.source_tool is not None
+                and original_invocation()
                 and isinstance(self._authorize, HostServiceAuthorizer)
                 and self._authorize.authorize_host_service(
                     identity, connection, binding.spec, parameters, method,
@@ -353,11 +359,7 @@ class PluginOperationRegistry:
             )
 
         async def progress(payload: dict[str, Any]) -> None:
-            if (
-                not active
-                or await context.is_cancelled()
-                or not self._current(binding, connection)
-            ):
+            if await context.is_cancelled() or not original_invocation():
                 raise PermissionError("Operation progress publisher is no longer active")
             json.dumps(payload, allow_nan=False)
             if len(json.dumps(payload)) > 65536:
@@ -376,6 +378,8 @@ class PluginOperationRegistry:
             rejection = await self.check_access(binding, parameters, context)
             if rejection is not None:
                 return rejection
+            if not original_invocation():
+                return _failure("OPERATION_REVOKED", "The invocation identity changed before dispatch")
             entered = True
             return await binding.handler(deepcopy(parameters), context)
 

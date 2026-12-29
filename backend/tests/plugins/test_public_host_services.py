@@ -471,6 +471,14 @@ async def test_operation_registry_mints_only_consented_tool_lease_and_revokes_it
             methods = permitted_host_methods(context)
             if "memory.search" in methods:
                 await dispatch_host_service(context, "memory.search", {"query": "Fridays"})
+                context.env_vars["turn_id"] = "different"
+                assert permitted_host_methods(context) == ()
+                context.env_vars["turn_id"] = "turn"
+                original = context.invocation
+                context.invocation = original.model_copy(update={"invocation_id": "changed"})
+                assert permitted_host_methods(context) == ()
+                context.invocation = original
+                assert permitted_host_methods(context) == methods
             return ToolResult(success=True, data={"methods": list(methods)})
 
     tools = ToolRegistry()
@@ -529,3 +537,42 @@ def test_optional_host_service_readiness_failure_is_denied():
     assert not auth.authorize_host_service(
         ctx.invocation, ctx.connection, spec, {}, "memory.search"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    {"allow_memory_lookup": False}, {"execution_preset": "scheduled"}, {"execution_preset": "batch"},
+])
+async def test_install_consent_cannot_expand_memory_scope(change):
+    port = memory_port()
+    ctx = context(capabilities=ToolCapabilities(memory_query=port), **change)
+    assert "memory.search" not in permitted_host_methods(ctx)
+    with pytest.raises(CapabilityDenied):
+        await dispatch_host_service(ctx, "memory.search", {"query": "x"})
+    port._service.query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["source", "turn", "invocation", "connection", "memory"])
+async def test_memory_result_cannot_outlive_its_original_invocation(changed):
+    port = memory_port()
+    source = AsyncMock(return_value=None)
+    ctx = context(capabilities=ToolCapabilities(memory_query=port), before_dispatch=source)
+
+    async def query(request):
+        if changed == "source":
+            source.side_effect = PermissionError("Access revoked")
+        if changed == "turn":
+            ctx.env_vars["turn_id"] = "another"
+        if changed == "invocation":
+            ctx.invocation = ctx.invocation.model_copy(update={"invocation_id": "another"})
+        if changed == "connection":
+            ctx.connection = ctx.connection.model_copy(update={"revision": 1})
+        if changed == "memory":
+            ctx.capabilities.memory_query = memory_port()
+        return RetrievalPayload()
+
+    port._service.query.side_effect = query
+    with pytest.raises(CapabilityDenied, match="revoked"):
+        await dispatch_host_service(ctx, "memory.search", {"query": "x"})
+    port._service.query.assert_awaited_once()

@@ -350,6 +350,7 @@ BOUNDARY_TARGETS=(
   magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
   magi/memory/history_anchor.py magi/memory/history_signals.py
   magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
+  magi/memory/retrieval_projection.py magi/memory/retrieval_projection_summary.py
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
   magi/memory/l0/working/projection.py magi/memory/hybrid_retrieval/planned_mentions.py
   magi/memory/hybrid_retrieval/query_temporal.py magi/memory/hybrid_retrieval/recall_shape.py
@@ -372,6 +373,7 @@ BOUNDARY_TARGETS=(
   magi/plugins/history_importers.py magi/plugins/i18n.py magi/plugins/icon_assets.py
   magi/plugins/install_admission.py magi/plugins/library_upgrade_plan.py
   magi/plugins/operations.py magi/plugins/operation_authorization.py magi/core/json_schema.py
+  magi/plugins/host_services.py "$ROOT_DIR/sdk/src/magi_plugin_sdk/capabilities.py"
   magi/plugins/process_proxies.py magi/awareness/ingestion_gateway.py magi/awareness/source_projection.py
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
   magi/plugins/operation_progress.py magi/plugins/package_integrity.py

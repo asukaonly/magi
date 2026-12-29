@@ -14,6 +14,7 @@ from magi_plugin_sdk.contracts import PluginCapability
 from magi.core.tool_capabilities import ToolCapabilities
 from magi_plugin_sdk.capability_tools import AskOutcome
 from magi.agent.execution.plugin_operation_invoker import build_plugin_operation_invoker
+from magi.memory.evidence.recall import PERSON_CHECK_INCOMPLETE
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.plugins.operations import PluginOperationRegistry
 from magi.plugins.process_runtime import ProcessPluginProxy, ProcessLimits
@@ -39,15 +40,22 @@ class EchoTool(Tool):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("consented", "bound"), [(True, True), (False, True), (True, False)])
+@pytest.mark.parametrize(("consented", "bound", "scope"), [
+    (True, True, "normal"), (False, True, "normal"), (True, False, "normal"),
+    (True, True, "withheld"), (True, True, "incomplete"),
+])
 async def test_installed_consent_and_governed_recall_cross_real_worker(
-    plugin_setup, runtime_paths_with_schema, consented, bound,
+    plugin_setup, runtime_paths_with_schema, consented, bound, scope,
 ):
     manifest, _connection, plugin_context = plugin_setup
     ctx, config, _, authority, _ = installed_authority(mode="trusted_process")
     if not consented:
         config.consented_capabilities = []
     port = memory_port()
+    if scope == "incomplete":
+        port._service.query.return_value.trace[PERSON_CHECK_INCOMPLETE] = True
+    if scope == "withheld":
+        ctx = ctx.model_copy(update={"allow_memory_lookup": False})
     ctx.capabilities = ToolCapabilities(memory_query=port)
     manifest = manifest.model_copy(update={"plugin_id": ctx.connection.plugin_id})
     plugin_context = replace(plugin_context, connection=ctx.connection)
@@ -59,11 +67,11 @@ async def test_installed_consent_and_governed_recall_cross_real_worker(
     registry.register_tool(plugin_id=manifest.plugin_id, connection_id=ctx.connection.connection_id,
                            tool_class=proxy.get_tools()[0])
     try:
-        scope = UseContext.capture(
+        use = UseContext.capture(
             owner_id="local_user", sender_ref="local_user", persona_id=None, purpose="chat",
             visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
         )
-        with bind_use(scope) if bound else nullcontext():
+        with bind_use(use) if bound else nullcontext():
             result = await registry.invoke(ctx.connection.connection_id, "memory_probe", {},
                                            identity=ctx.invocation, context=ctx)
         if not bound:
@@ -71,9 +79,13 @@ async def test_installed_consent_and_governed_recall_cross_real_worker(
             port._service.query.assert_not_awaited()
             return
         assert result.status == "succeeded", result
-        assert result.value["granted"] is consented
-        assert port._service.query.await_count == int(consented)
-        if consented:
+        granted = consented and scope != "withheld"
+        assert result.value["granted"] is granted
+        assert port._service.query.await_count == int(granted)
+        if scope == "incomplete":
+            assert result.value["recall"]["status"] == "incomplete"
+            assert not result.value["recall"]["findings"] and result.value["recall"]["insufficient_evidence"]
+        elif granted:
             assert result.value["recall"]["findings"][0]["statement"] == "The user said: only on Fridays."
             assert result.value["env"] == {} and result.value["has_internal_ports"] is False
             assert "/host/private" not in str(result.value)

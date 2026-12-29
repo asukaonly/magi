@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .hybrid_retrieval.models import RecallStatus
+from magi_plugin_sdk.capabilities import RecallStatus
 
 
 WEATHER_LABELS_ZH = {
