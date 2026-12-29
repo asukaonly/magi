@@ -1314,7 +1314,14 @@ and delivery ID cannot be dispatched. Within one task or turn, another tool
 call ID or delivery ID cannot replay a pending, uncertain or confirmed send.
 Reusing a delivery ID for changed arguments is also refused. Known failures
 before dispatch can be retried. A different message with its own ID, or a
-new task, requires a separate approval. This coalescing applies to the
+new task, requires a separate approval. A confirmed delivery remains an
+independent event even when a second send to the same recipient fails.
+Each dispatch key and each confirmed remote message can close only one
+delivery obligation. Checkpointed digests bind those identities without
+adding message bodies to public receipts. Match goals to evidence one to one,
+so a general goal cannot consume the only receipt for a more specific one.
+Number duplicate destinations in partial summaries by request order.
+This coalescing applies to the
 registered delivery contract, not to arbitrary commands or remote tools.
 
 For direct file reads and saves, personal-task changes, reminders and sends,

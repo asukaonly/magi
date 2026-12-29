@@ -631,3 +631,41 @@ def test_reply_can_name_an_explicitly_selected_file_without_repeating_its_direct
     proof = _read("/work/sheets/west.txt")
     assert not receipt_gap("Read sheets/west.txt", "Read west.txt.", [proof])
     assert receipt_gap("Read sheets/west.txt", "Read others/west.txt.", [proof])
+
+
+def _delivery(body, key, *, remote=None, ok=True):
+    return _receipt(
+        "send_message", ok=ok, recipient="小王",
+        args={"recipient": "小王", "channel_id": "c", "delivery_id": key, "text": body},
+        receipt=dict(channel_id="c", magi_session_id="s", delivery_id=key, delivered_at_ms=1,
+                     external_message_id=remote or f"remote-{key}"),
+    )
+
+
+def test_distinct_deliveries_are_events_and_each_goal_has_its_own_proof():
+    from magi.agent.execution.action_receipts import action_coverage
+
+    first, second = _delivery("甲", "first"), _delivery("乙", "second")
+    question = "发给小王“甲”。再发给小王“乙”。"
+    evidence = [ToolExecutionEvidence.from_dict(e.to_dict()) for e in (second, first)]
+    assert not receipt_gap(question, "两条消息都发给小王了。", evidence)
+    coverage = action_coverage(question, evidence)
+    assert [r.evidence_id for r in coverage.checks] == [first.evidence_id, second.evidence_id]
+    assert action_coverage(question, evidence, refs=(first.evidence_id,)).missing
+    for other in (
+        first, _delivery("乙", "first"), _delivery("乙", "second", remote="remote-first"),
+        _delivery("乙", "second", ok=False),
+    ):
+        partial = action_coverage(question, [first, other])
+        assert len(partial.missing) == len(partial.verified) == 1
+        text = partial.partial_message(question)
+        assert "(#1)" in text and "(#2)" in text and "甲" not in text and "乙" not in text
+
+
+def test_general_message_and_specific_message_cannot_compete_for_the_same_receipt():
+    from magi.agent.execution.action_receipts import action_coverage
+
+    first, second = _delivery("甲", "one"), _delivery("乙", "two")
+    question = "给小王发条消息。再发给小王“甲”。"
+    assert not action_coverage(question, [first, second]).missing
+    assert action_coverage(question, [first]).missing

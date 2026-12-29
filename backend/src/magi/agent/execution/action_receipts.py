@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -122,10 +123,20 @@ def _current(
 ) -> list[_BoundReceipt]:
     latest: dict[tuple[str, str], _BoundReceipt] = {}
     reads: dict[tuple[str, str], list[_BoundReceipt]] = {}
+    deliveries: dict[str, _BoundReceipt] = {}
+    observed: set[str] = set()
     for item in evidence:
         cited = refs is None or any(key in refs for key in (item.tool_call_id, item.evidence_id))
         for receipt in item.action_receipts:
             settled = receipt.confirmed and item.success and not item.uncertain
+            if receipt.kind == "send":
+                # Independent deliveries do not supersede one another. A replay
+                # cannot prove a second delivery even under a new tool call id.
+                if (settled and cited and item.effect_class != "read_only" and receipt.delivery_key
+                        and receipt.remote_key and receipt.remote_key not in observed):
+                    deliveries.setdefault(receipt.delivery_key, (receipt, item))
+                    observed.add(receipt.remote_key)
+                continue
             if receipt.kind == "file":
                 key = (receipt.operation, receipt.target)
                 pages = reads.setdefault(key, [])
@@ -141,7 +152,7 @@ def _current(
                 latest[key] = (receipt, item)
             else:
                 latest.pop(key, None)
-    return [*latest.values(), *(_read_coverage(pages) for pages in reads.values() if pages)]
+    return [*latest.values(), *deliveries.values(), *(_read_coverage(pages) for pages in reads.values() if pages)]
 
 
 def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
@@ -153,30 +164,74 @@ def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionRe
     )
 
 
+def _assign(candidates: list[list[int]]) -> dict[int, int]:
+    """Find a one-to-one proof assignment, including overlapping requirements."""
+    assignments: dict[int, int] = {}
+    used: dict[int, int] = {}
+    for start in sorted(range(len(candidates)), key=lambda i: len(candidates[i])):
+        # An augmenting path can move an already matched flexible requirement
+        # to an alternative proof. Iterate to avoid recursion on large plans.
+        queue = [start]
+        parents: dict[int, int] = {}
+        for goal in queue:
+            for proof in candidates[goal]:
+                if proof in parents:
+                    continue
+                parents[proof] = goal
+                if proof in used:
+                    queue.append(used[proof])
+                    continue
+                while True:
+                    owner = parents[proof]
+                    previous = assignments.get(owner)
+                    assignments[owner] = proof
+                    used[proof] = owner
+                    if previous is None:
+                        break
+                    proof = previous
+                break
+            else:
+                continue
+            break
+    return assignments
+
+
+@dataclass(frozen=True, slots=True)
+class ActionCheck:
+    goal: ActionGoal
+    evidence_id: str | None
+
+
 @dataclass(frozen=True, slots=True)
 class ActionCoverage:
-    verified: tuple[ActionGoal, ...]
-    missing: tuple[ActionGoal, ...]
+    checks: tuple[ActionCheck, ...]
+
+    @property
+    def verified(self) -> tuple[ActionGoal, ...]:
+        return tuple(item.goal for item in self.checks if item.evidence_id)
+
+    @property
+    def missing(self) -> tuple[ActionGoal, ...]:
+        return tuple(item.goal for item in self.checks if not item.evidence_id)
 
     def partial_message(self, user_input: str) -> str:
-        """Name verified objectives using user-supplied targets only."""
+        """Disambiguate repeated destinations by request order without exposing their bodies."""
         language = get_current_language(default="") or catalog_reply_locale(user_input)
+        keys = [(item.goal.kind, item.goal.target) for item in self.checks]
+        counts = Counter(keys)
+        labels: dict[bool, list[str]] = {True: [], False: []}
+        for index, item in enumerate(self.checks):
+            kind, target = keys[index]
+            label = t(f"chat.action.kind_{kind}", language=language)
+            name = f"{label} {target}".strip()
+            if counts[keys[index]] > 1:
+                name += f" (#{index + 1})"
+            labels[bool(item.evidence_id)].append(name)
 
-        def describe(goal: ActionGoal) -> str:
-            label = t(f"chat.action.kind_{goal.kind}", language=language)
-            return f"{label} {goal.target}".strip()
-
-        if self.verified and not self.missing:
-            return t(
-                "chat.action.verified", language=language,
-                verified=", ".join(dict.fromkeys(map(describe, self.verified))),
-            )
-        message: str = t(
-            "chat.action.partial", language=language,
-            verified=", ".join(dict.fromkeys(map(describe, self.verified))),
-            missing=", ".join(dict.fromkeys(map(describe, self.missing))),
-        )
-        return message
+        verified = ", ".join(labels[True])
+        if not labels[False]:
+            return str(t("chat.action.verified", language=language, verified=verified))
+        return str(t("chat.action.partial", language=language, verified=verified, missing=", ".join(labels[False])))
 
 
 def action_coverage(
@@ -188,11 +243,12 @@ def action_coverage(
     if reply and not any(g.kind == "send" for g in goals) and claims_draft_delivery(user_input, reply):
         goals += (ActionGoal("send", ""),)
     if not goals or (reply and disclaims_action(goals, reply)):
-        return ActionCoverage((), ())
+        return ActionCoverage(())
     available = _current(evidence, refs)
-    matched, missing = [], []
+    candidates: list[list[int]] = []
     kinds = {g.kind for g in goals}
     for goal in goals:
+        candidates.append([])
         for index, (receipt, entry) in enumerate(available):
             now, zone = _clock(evidence, entry)
             if not _matches(goal, receipt, reference=now, client_zone=zone):
@@ -206,12 +262,12 @@ def action_coverage(
                     for target in explicit_targets(goal.kind, reply[:400])
                 ):
                     continue
-            available.pop(index)
-            matched.append(goal)
-            break
-        else:
-            missing.append(goal)
-    return ActionCoverage(tuple(matched), tuple(missing))
+            candidates[-1].append(index)
+    assigned = _assign(candidates)
+    return ActionCoverage(tuple(
+        ActionCheck(goal, available[assigned[i]][1].evidence_id if i in assigned else None)
+        for i, goal in enumerate(goals)
+    ))
 
 
 def receipt_gap(user_input: str, response: str, evidence: list[ToolExecutionEvidence]) -> str | None:

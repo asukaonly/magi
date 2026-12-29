@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -39,6 +40,8 @@ class ActionReceipt:
     range_end: int = 0
     content_digest: str = ""
     workspace: str | None = None
+    delivery_key: str = ""
+    remote_key: str = ""
 
 
 def _object(value: Any) -> Mapping[str, Any]:
@@ -210,7 +213,15 @@ def _send(
         )
     body = args.get("text")
     digest = hashlib.sha256(body.encode()).hexdigest() if isinstance(body, str) else ""
-    return ActionReceipt("send", recipient, name, valid, channel, content_digest=digest)
+
+    def identity(*parts: str | None) -> str:
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+    return ActionReceipt(
+        "send", recipient, name, valid, channel, content_digest=digest,
+        delivery_key=identity(channel, session, key) if valid else "",
+        remote_key=identity(channel, recipient, payload["external_message_id"]) if valid else "",
+    )
 
 
 def bind_actions(
