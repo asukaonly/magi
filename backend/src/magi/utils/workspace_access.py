@@ -15,7 +15,7 @@ _FILE_TOOLS = frozenset({
     "file_edit", "file_write", "file_rollback", "file_read", "file_info", "file_list",
     "file_diff", "grep", "glob",
 })
-SCOPED_TOOLS = _FILE_TOOLS | {"verify", "batch_create", "prepare_chat_attachments", "bash", "powershell"}
+SCOPED_TOOLS = _FILE_TOOLS | {"image-generation", "verify", "batch_create", "prepare_chat_attachments", "bash", "powershell"}
 
 
 def _targets(name: str, arguments: dict[str, Any]) -> list[Any]:
@@ -23,6 +23,8 @@ def _targets(name: str, arguments: dict[str, Any]) -> list[Any]:
         return [arguments.get("path", ".")]
     if name in {"bash", "powershell"}:
         return [arguments.get("cwd", ".")]
+    if name == "image-generation":
+        return ["generated_images"]
     if name == "batch_create":
         seed = arguments.get("seed_spec")
         return [seed.get("root", ".")] if isinstance(seed, dict) else []

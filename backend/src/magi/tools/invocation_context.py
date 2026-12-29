@@ -61,6 +61,8 @@ def capability_context(
     host: ToolExecutionContext,
 ) -> Iterator[CapabilityContext]:
     """Select grants by concrete implementation, never by a caller-supplied name."""
+    from .builtin.image_generation_tool import ImageGenerationTool
+    from .image_context import image_service
     from .attachment_read import read_service
     from .builtin.read_chat_attachment_tool import ReadChatAttachmentTool
     from .attachment_context import prepare_service, sticker_service
@@ -107,6 +109,8 @@ def capability_context(
             services = delegation_service(scope, registry, tool, host, parameters)
         elif type(tool) is ChatStickersTool:
             services = sticker_service(scope, host, parameters)
+        elif type(tool) is ImageGenerationTool:
+            services = image_service(scope, host, parameters)
         elif type(tool) is ReadChatAttachmentTool:
             services = read_service(scope, host, parameters)
         elif type(tool) is PrepareChatAttachmentsTool:

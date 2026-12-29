@@ -51,6 +51,15 @@ class CapabilityListing:
 
 
 @dataclass(frozen=True, slots=True)
+class GeneratedImages:
+    """Completed artifacts and their managed chat delivery metadata."""
+
+    model: str
+    artifacts: list[dict[str, Any]]
+    chat_attachments: list[dict[str, object]]
+
+
+@dataclass(frozen=True, slots=True)
 class AttachmentContent:
     """An authorized page of extracted text or image metadata, without paths."""
 
@@ -76,6 +85,7 @@ class CapabilityServices:
     manage_stickers: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_attachment: Callable[[], Awaitable[AttachmentContent]] | None = None
     list_attachments: Callable[[], Awaitable[dict[str, Any]]] | None = None
+    generate_images: Callable[[], Awaitable[GeneratedImages]] | None = None
     prepare_attachments: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None
     delegate: Callable[[], Awaitable[ToolResult]] | None = None
     lookup: Callable[[], Awaitable[dict[str, Any]]] | None = None

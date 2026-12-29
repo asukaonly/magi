@@ -1039,6 +1039,14 @@ Only the requested page or image metadata reaches the capability. The host
 rebuilds missing derived text from a managed original. A preview excerpt alone
 cannot satisfy a read or produce a complete read receipt.
 
+Image edits resolve references through the same managed attachment reader.
+The host binds authorization to the selected image provider, rechecks the
+recipient after resolving references and confines generated files to the
+active workspace. The SDK capability receives a single generation operation
+and delivery metadata. An explicit rate limit permits one rechecked retry.
+A timeout or failure to persist provider output has uncertain delivery and
+cannot trigger automatic regeneration. Provider usage survives delivery failure.
+
 For local text files, offset, limit, size, total_size and next_offset use bytes.
 A page returns at most 16 KiB of encoded text, stopping at a character boundary
 or completing the first character for a smaller requested limit. An initial byte

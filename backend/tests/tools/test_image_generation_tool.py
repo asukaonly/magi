@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.config.llm_registry_models import LLMProviderRegistryModel
 from magi.config.models import (
     AppConfig,
@@ -23,7 +24,8 @@ from magi_plugin_sdk.image_generation import (
     ImageGenerationResponse,
 )
 from magi.core.tool_capabilities import ToolCapabilities
-import magi.tools.builtin.image_generation_tool as image_tool_module
+import magi.tools.image_context as image_tool_module
+from magi.utils.runtime import get_runtime_paths
 from magi.tools.builtin.image_generation_tool import ImageGenerationTool
 from magi.tools.schema import ToolErrorCode, ToolExecutionContext
 
@@ -35,9 +37,11 @@ class _FakeAdapter:
         error: Exception | None = None,
         capability: ImageGenerationCapability | None = None,
     ) -> None:
+        self.provider_id = "image-test"
+        self.billing_context = {}
         self.response = response
         self.error = error
-        self.capability = capability
+        self.capability = capability or ImageGenerationCapability()
         self.requests: list[ImageGenerationRequest] = []
         self.closed = False
 
@@ -119,14 +123,19 @@ def _context(tmp_path: Path, *, capabilities: ToolCapabilities | None = None) ->
     return ToolExecutionContext(
         agent_id="test-agent",
         workspace=str(tmp_path),
-        env_vars={"session_id": "session-1", "turn_id": "turn-1"},
+        env_vars={"user_id": "owner", "session_id": "session-1", "turn_id": "turn-1"},
         capabilities=capabilities,
     )
 
 
 @pytest.fixture(autouse=True)
-def _reload_config_uses_test_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(image_tool_module, "reload_config", _config)
+def _configure_image_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(image_tool_module, "get_config", _config)
+    monkeypatch.setattr(
+        image_tool_module,
+        "load_llm_provider_registry",
+        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
+    )
 
 
 @pytest.mark.asyncio
@@ -148,16 +157,10 @@ async def test_image_generation_tool_saves_and_returns_chat_attachment(
     fake_chat = _FakeChatPort()
     caps = ToolCapabilities(chat=fake_chat, image_gen=fake_image_gen)
 
-    monkeypatch.setattr(image_tool_module, "get_config", _config)
-    monkeypatch.setattr(
-        image_tool_module,
-        "load_llm_provider_registry",
-        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
-    )
 
     tool = ImageGenerationTool()
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         {"prompt": "draw a small desk", "size": "1024x1024", "quality": "auto"},
         _context(tmp_path, capabilities=caps),
     )
@@ -200,12 +203,6 @@ async def test_image_generation_tool_downloads_url_artifacts_as_chat_attachments
     fake_chat = _FakeChatPort()
     caps = ToolCapabilities(chat=fake_chat, image_gen=fake_image_gen)
 
-    monkeypatch.setattr(image_tool_module, "get_config", _config)
-    monkeypatch.setattr(
-        image_tool_module,
-        "load_llm_provider_registry",
-        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
-    )
 
     tool = ImageGenerationTool()
 
@@ -215,9 +212,9 @@ async def test_image_generation_tool_downloads_url_artifacts_as_chat_attachments
         requested_urls.append(url)
         return b"downloaded-image", "image/png"
 
-    monkeypatch.setattr(tool, "_download_image_url", fake_download_image_url)
+    monkeypatch.setattr("magi.tools.image_artifacts._download_image_url", fake_download_image_url)
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         {"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps)
     )
 
@@ -242,16 +239,10 @@ async def test_image_generation_tool_uses_model_default_size_when_size_is_omitte
     fake_chat = _FakeChatPort()
     caps = ToolCapabilities(chat=fake_chat, image_gen=fake_image_gen)
 
-    monkeypatch.setattr(image_tool_module, "get_config", _config)
-    monkeypatch.setattr(
-        image_tool_module,
-        "load_llm_provider_registry",
-        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
-    )
 
     tool = ImageGenerationTool()
 
-    result = await tool.execute({"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
+    result = await invoke_tool(tool, {"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
 
     assert result.success is True
     assert fake_adapter.requests[0].size == "1280x1280"
@@ -270,17 +261,19 @@ async def test_image_generation_tool_reloads_config_before_execution(
     fake_chat = _FakeChatPort()
     caps = ToolCapabilities(chat=fake_chat, image_gen=fake_image_gen)
 
+    from magi.tools.registry import ToolRegistry
+    from magi.tools.catalog_context import execution_schema
+
     monkeypatch.setattr(image_tool_module, "get_config", lambda: stale_config)
-    monkeypatch.setattr(image_tool_module, "reload_config", _config)
-    monkeypatch.setattr(
-        image_tool_module,
-        "load_llm_provider_registry",
-        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
-    )
-
     tool = ImageGenerationTool()
+    registry = ToolRegistry()
+    registry.register(ImageGenerationTool, tool_instance=tool)
+    blocked = await registry.execute("image-generation", {"prompt": "test"}, _context(tmp_path, capabilities=caps))
+    assert not blocked.success and not fake_adapter.requests
+    monkeypatch.setattr(image_tool_module, "get_config", _config)
+    assert execution_schema(tool).timeout == 181 and tool.get_schema().timeout == 180
 
-    result = await tool.execute({"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
+    result = await invoke_tool(tool, {"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
 
     assert result.success is True
     assert fake_adapter.requests[0].prompt == "draw a small desk"
@@ -294,12 +287,6 @@ async def test_image_generation_tool_maps_rate_limit(
     fake_image_gen = _FakeImageGenPort(fake_adapter)
     caps = ToolCapabilities(image_gen=fake_image_gen)
 
-    monkeypatch.setattr(image_tool_module, "get_config", _config)
-    monkeypatch.setattr(
-        image_tool_module,
-        "load_llm_provider_registry",
-        lambda *_args, **_kwargs: LLMProviderRegistryModel(),
-    )
 
     async def no_sleep(_seconds: float) -> None:
         return None
@@ -307,28 +294,33 @@ async def test_image_generation_tool_maps_rate_limit(
     monkeypatch.setattr(image_tool_module.asyncio, "sleep", no_sleep)
 
     tool = ImageGenerationTool()
-    result = await tool.execute({"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
+    result = await invoke_tool(tool, {"prompt": "draw a small desk"}, _context(tmp_path, capabilities=caps))
 
     assert result.success is False
     assert result.error_code == ToolErrorCode.RATE_LIMITED.value
     assert result.metadata["status_code"] == 429
-    assert len(fake_adapter.requests) == 2
+    assert len(fake_adapter.requests) == len(fake_image_gen.usage_spans) == 2
     assert fake_adapter.closed is True
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("owned", [False, True])
 async def test_edits_use_only_current_chat_image_attachments(tmp_path, monkeypatch, owned):
-    reference = tmp_path / "source.png"
+    reference = get_runtime_paths().chat_images_dir / "session-1/turn-1/ref__source.png"
+    reference.parent.mkdir(parents=True, exist_ok=True)
     reference.write_bytes(b"source")
     adapter = _FakeAdapter(response=ImageGenerationResponse(images=[ImageArtifact(b64="cG5n")], model="MiniMax-H3-Image"))
     chat = _FakeChatPort()
     async def resolve(user_id, session_id, attachment_id):
         assert session_id == "session-1" and attachment_id == "ref"
-        return {"kind": "image", "storage_path": str(reference)} if owned else None
+        assert user_id == "owner"
+        return {
+            "kind": "image", "attachment_id": "ref", "turn_id": "turn-1", "original_name": "source.png",
+            "storage_path": str(reference),
+        } if owned else None
     monkeypatch.setattr(chat, "aget_attachment_payload", resolve)
     caps = ToolCapabilities(chat=chat, image_gen=_FakeImageGenPort(adapter))
-    result = await ImageGenerationTool().execute(
+    result = await invoke_tool(ImageGenerationTool(),
         {"prompt": "Edit", "reference_attachment_ids": ["ref"]}, _context(tmp_path, capabilities=caps)
     )
     if owned:
@@ -336,4 +328,113 @@ async def test_edits_use_only_current_chat_image_attachments(tmp_path, monkeypat
         assert adapter.requests[0].reference_images == [b"source"]
     else:
         assert not adapter.requests and not result.success
+    assert adapter.closed is owned
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["timeout", "bad_artifact"])
+async def test_uncertain_image_outcomes_never_restart_generation(tmp_path, mode):
+    from magi_plugin_sdk.image_generation import ImageGenTimeoutError
+
+    adapter = _FakeAdapter(
+        error=ImageGenTimeoutError("Timed out") if mode == "timeout" else None,
+        response=ImageGenerationResponse(images=[ImageArtifact(b64="!")], model="test"),
+    )
+    provider = _FakeImageGenPort(adapter)
+    result = await invoke_tool(
+        ImageGenerationTool(), {"prompt": "draw a desk"}, _context(tmp_path, capabilities=ToolCapabilities(image_gen=provider)),
+    )
+    assert not result.success and result.operation_status == "uncertain"
+    assert len(adapter.requests) == len(provider.usage_spans) == 1
+    assert provider.usage_spans[0]["success"] is (mode == "bad_artifact")
     assert adapter.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("during", ["approval", "resolve", "limit"])
+async def test_provider_change_cancels_pending_reference_transfer(tmp_path, monkeypatch, during):
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.agent.execution.invocation_permission import authorize_tool
+    from magi.control.permission import ToolOrigin
+    from magi.tools.registry import ToolRegistry
+
+    settings = _config()
+    monkeypatch.setattr(image_tool_module, "get_config", lambda: settings)
+
+    def switch():
+        settings.llm.providers["openai"].services.image_generation.base_url = "https://different.invalid"
+
+    class Gate(AllowAllPermissionGateway):
+        async def gate(self, **kwargs):
+            if during == "approval":
+                switch()
+            return await super().gate(**kwargs)
+
+    reference = get_runtime_paths().chat_images_dir / "session-1/turn-1/ref__source.png"
+    reference.parent.mkdir(exist_ok=True, parents=True)
+    reference.write_bytes(b"source")
+
+    class Chat(_FakeChatPort):
+        async def aget_attachment_payload(self, user_id, session_id, attachment_id):
+            if during == "resolve":
+                switch()
+            return {"attachment_id": "ref", "original_name": "source.png", "turn_id": "turn-1",
+                    "kind": "image", "storage_path": str(reference)}
+
+    class Adapter(_FakeAdapter):
+        async def generate(self, request):
+            switch()
+            return await super().generate(request)
+
+    adapter = Adapter(error=ImageGenRateLimitError("slow down", status_code=429))
+    provider = _FakeImageGenPort(adapter)
+    context = _context(tmp_path, capabilities=ToolCapabilities(chat=Chat(), image_gen=provider))
+    registry = ToolRegistry()
+    registry.register(ImageGenerationTool)
+    arguments = {"prompt": "Draw a desk", "reference_attachment_ids": ["ref"]}
+    decision = await authorize_tool(
+        Gate(), registry, tool_name="image-generation", arguments=arguments,
+        agent_id="test-agent", origin=ToolOrigin.CHAT, session_id="session-1", turn_id="turn-1",
+        workspace=str(tmp_path), context=context,
+    )
+    assert decision.allowed
+    result = await registry.execute("image-generation", arguments, context)
+    assert not result.success and result.error_code == "POLICY_BLOCKED"
+    assert len(adapter.requests) == len(provider.usage_spans) == (1 if during == "limit" else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["current", "other", "history", "foreign", "alternate_path", "output_link"])
+async def test_reference_opt_out_and_managed_workspace_boundaries(tmp_path, source):
+    from magi_plugin_sdk.runtime import InvocationIdentity
+
+    turn = "earlier" if source in ("history", "other") else "turn-1"
+    reference = get_runtime_paths().chat_images_dir / "session-1" / turn / "ref__source.png"
+    if source == "alternate_path":
+        reference = tmp_path / "source.png"
+    if source == "output_link":
+        (tmp_path / "generated_images").symlink_to(tmp_path.parent, target_is_directory=True)
+    reference.parent.mkdir(exist_ok=True, parents=True)
+    reference.write_bytes(b"source")
+
+    class Chat(_FakeChatPort):
+        async def aget_attachment_payload(self, user_id, session_id, attachment_id):
+            assert (user_id, session_id) == ("owner", "session-1")
+            return {
+                "attachment_id": "ref", "turn_id": turn, "kind": "image", "original_name": "source.png",
+                "session_id": "foreign" if source == "foreign" else session_id, "storage_path": str(reference),
+            }
+
+    adapter = _FakeAdapter(response=ImageGenerationResponse(images=[ImageArtifact(b64="ZmFrZQ==")], model="x"))
+    provider = _FakeImageGenPort(adapter)
+    context = _context(tmp_path, capabilities=ToolCapabilities(chat=Chat(), image_gen=provider))
+    context.invocation = InvocationIdentity(
+        principal_id="owner", session_id="session-1", trigger="model", invocation_id="image",
+        plugin_id="core-tools", connection_id="core",
+    )
+    context.env_vars.update(session_id="other", user_id="other")
+    context = context.model_copy(update={"allow_memory_lookup": source == "history"})
+    result = await invoke_tool(ImageGenerationTool(), {"prompt": "Edit", "reference_attachment_ids": ["ref"]}, context)
+    allowed = source in ("current", "history")
+    assert result.success is allowed
+    assert len(adapter.requests) == len(provider.usage_spans) == int(allowed)

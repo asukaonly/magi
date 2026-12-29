@@ -7,12 +7,12 @@ from typing import Any, Protocol
 from magi.control.permission import PermissionDecision, PermissionGateway, ToolOrigin
 from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_scope import binds_approval_to_tool
-from magi.tools.delegation_context import DelegationRegistry, pin_recipient
+from magi.tools.recipient_binding import RecipientRegistry, pin_recipient
 
 from .tool_metadata import resolve_tool_capability_metadata
 
 
-class PermissionToolRegistry(DelegationRegistry, Protocol):
+class PermissionToolRegistry(RecipientRegistry, Protocol):
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
 
 
@@ -35,7 +35,7 @@ async def authorize_tool(
     """Evaluate the final arguments and bind fresh approval to the actual recipient."""
     if target is None and (binds_approval_to_tool(tool_name, arguments) or tool_name in {"bash", "powershell"}):
         target = registry.get_tool(tool_name)
-    if context is not None and tool_name == "delegate_to_external_coder":
+    if context is not None:
         pin_recipient(registry, tool_name, arguments, context)
     info = registry.get_tool_info(tool_name) or {}
     metadata = info.get("metadata") or {}

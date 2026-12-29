@@ -19,6 +19,7 @@ from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionCon
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool, runs_project_code
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
+from .catalog_context import execution_schema
 from .registry_stats import ToolExecutionStats
 from .schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
 
@@ -298,7 +299,7 @@ class ToolRegistryExecutionMixin(ABC):
             requested_name=requested_tool_name,
             canonical_name=canonical_tool_name,
             tool=tool,
-            schema=tool.get_schema(),
+            schema=execution_schema(tool),
             stats=self._stats[canonical_tool_name],
         )
 

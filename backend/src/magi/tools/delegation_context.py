@@ -5,20 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.capability_tools import CapabilityServices
 from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
-from magi_plugin_sdk.tools import Tool, ToolErrorCode, ToolResult
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 
 from magi.core.tool_capabilities import DelegationArtifactPort, DelegationEventPort
 from magi.core.tool_context import ToolExecutionContext
 from magi.identity import CANONICAL_LOCAL_USER
 from magi.plugins.operation_authorization import build_host_invocation
-from magi.plugins.providers import PluginProviderRegistry, SelectedProvider
+from magi.plugins.providers import SelectedProvider
 
 from .builtin.delegate_to_external_coder_tool import LOCAL_ADAPTERS, DelegateToExternalCoderTool
 from .code_agent.adapters.plugin import PluginExternalAgentAdapter
@@ -29,25 +28,20 @@ from .code_agent.settings import CodeAgentSettings, load_settings
 
 if TYPE_CHECKING:
     from .invocation_context import InvocationScope
+    from .recipient_binding import RecipientRegistry
 
 logger = logging.getLogger(__name__)
 
 
-class DelegationRegistry(Protocol):
-    def get_tool(self, tool_name: str) -> object | None: ...
-    def registration_guard(self, tool: Tool) -> Callable[[], bool]: ...
-    def providers_for(self, tool: Tool) -> PluginProviderRegistry | None: ...
-
-
 def _selection(
-    registry: DelegationRegistry, tool: DelegateToExternalCoderTool, adapter: str,
+    registry: RecipientRegistry, tool: DelegateToExternalCoderTool, adapter: str,
 ) -> SelectedProvider | None:
     providers = registry.providers_for(tool)
     return providers.select("external_agent", adapter) if providers is not None else None
 
 
-def pin_recipient(
-    registry: DelegationRegistry, name: str, arguments: dict[str, Any], host: ToolExecutionContext,
+def pin_delegation(
+    registry: RecipientRegistry, name: str, arguments: dict[str, Any], host: ToolExecutionContext,
 ) -> None:
     """Bind a pending permission decision to a concrete implementation and connection."""
     tool = registry.get_tool(name)
@@ -141,7 +135,7 @@ def _delivery(request: DelegateRequest, result: DelegateResult) -> ToolResult:
 
 
 def delegation_service(
-    scope: InvocationScope, registry: DelegationRegistry, tool: DelegateToExternalCoderTool,
+    scope: InvocationScope, registry: RecipientRegistry, tool: DelegateToExternalCoderTool,
     host: ToolExecutionContext, parameters: dict[str, Any],
 ) -> CapabilityServices:
     active = registry.registration_guard(tool)
