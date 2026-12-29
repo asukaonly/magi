@@ -2852,7 +2852,10 @@ admission. The chat transaction checks the same attempt again. Independently
 authored surfaces such as a bootstrap opening use the unmanaged storage
 operation. The store rejects that operation for any turn with a delivery
 record, including one still waiting for its first command. A visible final
-message or rhythm segment precludes any further acceptance for the turn.
+message or a complete rhythm precludes any further acceptance for the turn.
+Both success and failure finalizers may replace an incomplete set only when
+all of its rows can be retired in that transaction and none has an outbound
+delivery. A non-message presentation cannot discard incomplete rows.
 Notification uses the exact committed records. Missing storage stops
 delivery. A failed segmented commit may select
 a single reply only while the same turn is open. A lost acknowledgement must

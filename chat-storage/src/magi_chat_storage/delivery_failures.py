@@ -9,16 +9,13 @@ from magi_plugin_sdk.storage_models.chat import (
     CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_TERMINAL,
     ChatDeliveryFailureFinalization,
-    ChatMessageRecord,
 )
-from magi_plugin_sdk.storage_models.chat_rhythm import complete_visible_rhythm_segments
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
 
 from magi_chat_storage.connections import ChatWriteConnections
-from magi_chat_storage.messages import MESSAGE_SELECT_COLUMNS
 from magi_chat_storage.model_context import ChatModelContextStore
+from magi_chat_storage.outcome_surface import inspect_reply
 from magi_chat_storage.relational import AsyncChatConnection, ChatRow
-from magi_chat_storage.serialization import row_to_message
 from magi_chat_storage.statements import statement
 
 
@@ -90,49 +87,19 @@ class DeliveryFailures:
                     await db.rollback()
                     return ChatDeliveryFailureFinalization(applied=False)
 
-                messages = await self._fetch_turn_messages(
-                    db,
-                    turn_id=normalized_turn_id,
-                )
-                visible_final = next(
-                    (
-                        message
-                        for message in reversed(messages)
-                        if message.role == "assistant"
-                        and message.message_kind == "assistant_final"
-                        and message.is_visible
-                        and message.is_final
-                    ),
-                    None,
-                )
-                complete_rhythm = complete_visible_rhythm_segments(
-                    messages,
-                    turn_id=normalized_turn_id,
-                )
+                existing = await inspect_reply(db, turn_id=normalized_turn_id)
+                visible_final, complete_rhythm = existing.final, existing.rhythm
                 message_id = visible_final.message_id if visible_final is not None else None
                 wrote_failure = False
                 transcript_changed = False
-                if visible_final is None and complete_rhythm is None:
+                if not existing.complete:
                     message_id = self._failure_message_id(
                         turn_id=normalized_turn_id,
                         delivery_attempt_no=normalized_attempt_no,
                         command_id=normalized_command_id,
                     )
-                    hidden = await db.execute(
-                        """
-                        UPDATE chat_messages
-                        SET is_visible = 0
-                        WHERE turn_id = ?
-                          AND role = 'assistant'
-                          AND message_kind IN (
-                              'assistant_final',
-                              'assistant_rhythm_segment'
-                          )
-                          AND is_visible = 1
-                        """,
-                        (normalized_turn_id,),
-                    )
-                    transcript_changed = int(hidden.rowcount or 0) > 0
+                    await existing.retire_incomplete(db)
+                    transcript_changed = bool(existing.count)
                     inserted = await self._insert_delivery_failure_message(
                         db,
                         message_id=message_id,
@@ -148,7 +115,7 @@ class DeliveryFailures:
                     wrote_failure = inserted
                     transcript_changed = transcript_changed or inserted
 
-                has_successful_surface = visible_final is not None or complete_rhythm is not None
+                has_successful_surface = existing.complete
                 terminal_status = "completed" if has_successful_surface else "failed"
                 terminal_error = (
                     None
@@ -281,23 +248,6 @@ class DeliveryFailures:
             (turn_id,),
         )
         return await cursor.fetchone()
-
-    @staticmethod
-    async def _fetch_turn_messages(
-        db: AsyncChatConnection,
-        *,
-        turn_id: str,
-    ) -> list[ChatMessageRecord]:
-        cursor = await db.execute(
-            statement("""
-            SELECT {part0}
-            FROM chat_messages
-            WHERE turn_id = ?
-            ORDER BY created_at_ms ASC, sequence_no ASC, message_id ASC
-            """, part0=MESSAGE_SELECT_COLUMNS),
-            (turn_id,),
-        )
-        return [row_to_message(row) for row in await cursor.fetchall()]
 
     @staticmethod
     async def _insert_delivery_failure_message(

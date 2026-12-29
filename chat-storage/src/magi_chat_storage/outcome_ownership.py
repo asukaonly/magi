@@ -114,24 +114,3 @@ def run_identity_matches(
         and normalized_run_id
         and int(owner["run_revision"] or 0) != int(run_revision)
     )
-
-
-async def has_visible_final(
-    db: AsyncChatConnection,
-    *,
-    turn_id: str,
-) -> bool:
-    cursor = await db.execute(
-        """
-        SELECT 1
-        FROM chat_messages
-        WHERE turn_id = ?
-          AND role = 'assistant'
-          AND message_kind IN ('assistant_final', 'assistant_rhythm_segment')
-          AND is_visible = 1
-          AND is_final = 1
-        LIMIT 1
-        """,
-        (turn_id,),
-    )
-    return await cursor.fetchone() is not None

@@ -32,11 +32,11 @@ from magi_chat_storage.outcome_ownership import (
     ACTIVE_TURN_STATUSES,
     fetch_outcome_owner,
     fetch_unmanaged_outcome_owner,
-    has_visible_final,
     outcome_owner_matches,
     run_identity_matches,
     unmanaged_outcome_owner_matches,
 )
+from magi_chat_storage.outcome_surface import inspect_reply
 from magi_chat_storage.post_turn_outbox import insert_post_turn_intent
 from magi_chat_storage.reaction import apply_reaction
 from magi_chat_storage.relational import AsyncChatConnection
@@ -259,9 +259,11 @@ class AssistantOutcomes:
                     raise ValueError(
                         "Assistant outcome messages do not match their session owner"
                     )
-                if await has_visible_final(db, turn_id=normalized_turn_id):
+                existing = await inspect_reply(db, turn_id=normalized_turn_id)
+                if existing.complete or (existing.count and not messages):
                     await db.rollback()
                     return None
+                await existing.retire_incomplete(db)
 
                 transcript_changed = False
                 if response_mode == "reaction_only":

@@ -1,6 +1,7 @@
 """Every reply surface belongs to exactly one admitted user turn."""
 from __future__ import annotations
 
+from dataclasses import replace
 import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,10 +14,15 @@ from magi.agent.task_agents.common import (
 )
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.contracts import ChatMessageRecord
+from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
+from magi.core.sqlite import sqlite_connection_async
+from magi.delivery.routing import DeliveryPlan
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.events.events import EventTypes
+from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.endpoints import EndpointRef
 from magi_plugin_sdk.persistence_errors import PersistenceConflictError
 
 
@@ -229,7 +235,8 @@ async def test_reaction_cannot_silently_skip_the_original_message(replies, runti
 
 def _answer(message_id: str, kind: str = "assistant_final") -> ChatMessageRecord:
     return ChatMessageRecord(
-        message_id, "s", "first", "owner", "assistant", kind, "answer", "{}",
+        message_id, "s", "first", "owner", "assistant", kind, "answer",
+        '{"rhythm":{"segment_index":0,"segment_count":1}}' if kind == "assistant_rhythm_segment" else "{}",
         True, True, 1710000000003, 2, None, None,
     )
 
@@ -268,3 +275,58 @@ async def test_acceptance_never_replaces_or_appends_to_a_visible_segment(replies
     ) is None
     messages = await store.list_messages(session_id="s")
     assert [m.message_id for m in messages if m.role == "assistant" and m.is_visible] == ["original"]
+
+
+@pytest.mark.asyncio
+async def test_only_incomplete_unpublished_rows_can_be_retired_by_a_replacement(replies, runtime_paths_with_schema):
+    store, *_ = replies
+    await store.append_message(replace(
+        _answer("partial", "assistant_rhythm_segment"),
+        payload_json='{"rhythm":{"segment_index":0,"segment_count":2}}',
+    ))
+    db_path = runtime_paths_with_schema.chat_db_path
+    with sqlite3.connect(db_path) as db:
+        db.execute("""
+            CREATE TRIGGER ignore_retirement BEFORE UPDATE OF is_visible ON chat_messages
+            WHEN OLD.message_id = 'partial'
+            BEGIN SELECT RAISE(IGNORE); END
+        """)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+    assert (await store.get_message("partial")).is_visible
+    assert await store.get_message("replacement") is None
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await store.finalize_user_turn_delivery_failure(
+            turn_id="first", delivery_attempt_no=0, command_id=101,
+            user_message="failed", failure_stage="commit", error_type="RuntimeError", updated_at_ms=1710000000004,
+        )
+    assert (await store.get_message("partial")).is_visible
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TRIGGER ignore_retirement")
+    assert await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+    assert not (await store.get_message("partial")).is_visible
+    assert (await store.get_message("replacement")).is_visible
+
+
+@pytest.mark.asyncio
+async def test_outbound_intent_prevents_rewriting_an_incomplete_reply(replies):
+    store, *_ = replies
+    await store.append_message(replace(
+        _answer("partial", "assistant_rhythm_segment"),
+        payload_json='{"rhythm":{"segment_index":0,"segment_count":2}}',
+    ))
+    async with sqlite_connection_async(store.db_path, profile="mixed") as db:
+        await insert_outbound_deliveries(
+            db, content=DeliveryContent("answer", message_id="partial"),
+            plan=DeliveryPlan("s", "owner", (EndpointRef("phone", "message", "owner"),)),
+            now_ms=1710000000003,
+        )
+        await db.commit()
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await store.commit_user_turn_assistant_outcome(delivery_attempt_no=0, command_id=101, **_receipt())
+    assert (await store.get_message("partial")).is_visible
+    assert await store.get_message("replacement") is None
+    delivery, = await store.list_outbound_deliveries(message_id="partial")
+    assert delivery.state == "pending"
