@@ -31,7 +31,7 @@ import os
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Tuple
 
-from .contracts import HookEventType
+from magi_plugin_sdk.hooks import HookEventType
 from .registry import HookRegistry
 
 logger = logging.getLogger(__name__)

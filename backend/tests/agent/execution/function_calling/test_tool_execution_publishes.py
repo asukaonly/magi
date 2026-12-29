@@ -9,7 +9,7 @@ from magi.agent.execution import tool_invocation_service
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
 from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
-from magi.hooks.contracts import HookDecision
+from magi_plugin_sdk.hooks import HookDecision
 from magi.events.domain_payloads import SpanCompleted
 from magi.events.events import EventTypes
 from magi.events.tracing import drain_pending

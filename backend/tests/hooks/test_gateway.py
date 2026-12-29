@@ -6,14 +6,10 @@ import asyncio
 
 import pytest
 
-from magi.hooks import (
-    HookContext,
-    HookDecision,
-    HookEventType,
-    HookGateway,
-    HookOutcome,
-    HookRegistry,
-)
+from magi_plugin_sdk.hooks import HookContext, HookDecision, HookEventType, HookOutcome
+
+from magi.hooks.gateway import HookGateway
+from magi.hooks.registry import HookRegistry
 
 
 def _ctx(**kwargs) -> HookContext:
@@ -161,3 +157,30 @@ async def test_inject_context_concatenates():
     decision = await gw.dispatch(_ctx())
     assert decision.outcome == HookOutcome.INJECT_CONTEXT
     assert decision.additional_context == "block-A\n\nblock-B"
+
+
+@pytest.mark.asyncio
+async def test_shared_handler_disposes_only_its_registration():
+    registry = HookRegistry()
+    gateway = HookGateway(registry)
+    events = []
+
+    async def observe(ctx):
+        events.append(ctx.matcher_key)
+        return HookDecision.cont()
+
+    with pytest.raises(ValueError, match="Unsupported hook event"):
+        registry.register("Stop", observe)
+    with pytest.raises(ValueError, match="matcher"):
+        registry.register(HookEventType.PRE_TOOL_USE, observe, matcher="  ")
+    assert registry.total() == 0
+    remove_read = registry.register(HookEventType.PRE_TOOL_USE, observe, matcher="read")
+    registry.register(HookEventType.PRE_TOOL_USE, observe, matcher="write")
+    for key in (None, "read", "write"):
+        await gateway.dispatch(_ctx(matcher_key=key))
+    remove_read()
+    remove_read()
+    for key in ("read", "write"):
+        await gateway.dispatch(_ctx(matcher_key=key))
+    assert events == ["read", "write", "write"]
+    assert registry.total() == 1

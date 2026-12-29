@@ -7,8 +7,8 @@ import logging
 from dataclasses import replace
 from typing import List, Optional
 
-from .contracts import HookContext, HookDecision, HookOutcome
-from .registry import HookRegistry
+from magi_plugin_sdk.hooks import HookContext, HookDecision, HookOutcome
+from .registry import HookRegistration, HookRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +53,12 @@ class HookGateway:
         injected_blocks: List[str] = []
         any_modify = False
 
-        for handler in handlers:
+        for index, handler in enumerate(handlers):
             decision = await self._run_one(handler, current_ctx, effective_timeout)
             if decision.outcome == HookOutcome.DENY:
                 # Drain remaining handlers but discard their decisions —
                 # someone said no, the answer is no.
-                for remaining in handlers[handlers.index(handler) + 1:]:
+                for remaining in handlers[index + 1:]:
                     try:
                         await self._run_one(remaining, current_ctx, effective_timeout)
                     except Exception:
@@ -101,13 +101,13 @@ class HookGateway:
 
     async def _run_one(
         self,
-        handler,
+        registration: HookRegistration,
         ctx: HookContext,
         timeout_s: float,
     ) -> HookDecision:
-        source = self._registry.source_of(handler)
+        source = registration.source
         try:
-            return await asyncio.wait_for(handler(ctx), timeout=timeout_s)
+            return await asyncio.wait_for(registration.handler(ctx), timeout=timeout_s)
         except asyncio.TimeoutError:
             logger.warning(
                 "hook handler timed out event=%s source=%s timeout=%.1fs",

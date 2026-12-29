@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.config.models import AppConfig
-from magi.hooks.contracts import HookEventType
+from magi_plugin_sdk.hooks import HookEventType
 from magi.hooks.registry import HookRegistry
 from magi.plugins.contribution_registration import PluginContributionRegistrar
 from magi.plugins.connections import PluginConnectionStore
@@ -178,7 +178,8 @@ def test_declaration_mismatch_publishes_nothing(tmp_path, kinds):
     assert sources.list_specs() == []
 
 
-def test_late_hook_failure_rolls_back_all_contributions(tmp_path):
+@pytest.mark.parametrize("unknown", ["invalid", "Stop", "PreCompact", "Notification"])
+def test_late_hook_failure_rolls_back_all_contributions(tmp_path, unknown):
     class LatePlugin(SamplePlugin):
         def get_sources(self):
             return [("source", object(), SourceSpec("source", "Source"))]
@@ -187,7 +188,7 @@ def test_late_hook_failure_rolls_back_all_contributions(tmp_path):
             async def good(context):
                 return None
 
-            return [(next(iter(HookEventType)).value, good, None), ("invalid", good, None)]
+            return [(next(iter(HookEventType)).value, good, None), (unknown, good, None)]
 
     hooks = HookRegistry()
     reg, tools, sources = registrar(hooks=hooks)

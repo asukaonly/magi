@@ -10,7 +10,7 @@ from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.action_proposal import consistent_with_request
 from magi.agent.execution.evidence import ToolExecutionEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
-from magi.hooks.contracts import HookDecision
+from magi_plugin_sdk.hooks import HookDecision
 from magi.tools.registry import ToolRegistry
 
 _CLOCK = ToolExecutionEvidence("current_time", True, "read_only", "read_only", result={

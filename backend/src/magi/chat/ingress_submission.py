@@ -83,7 +83,7 @@ def _empty_turn_outcome(
 async def _apply_user_prompt_submit_hook(
     submission: _UserMessageSubmission,
 ) -> MessageDispatchOutcome | None:
-    from ..hooks.contracts import HookEventType, HookOutcome
+    from magi_plugin_sdk.hooks import HookEventType, HookOutcome
     from ..hooks.dispatch import dispatch_hook
 
     submit_decision = await dispatch_hook(

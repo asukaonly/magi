@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from magi.hooks.contracts import HookContext, HookEventType, HookOutcome
+from magi_plugin_sdk.hooks import HookContext, HookEventType, HookOutcome
 from magi.hooks.shell_handler import build_shell_hook_handler
 
 

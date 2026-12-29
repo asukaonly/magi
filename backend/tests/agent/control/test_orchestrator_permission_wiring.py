@@ -27,7 +27,7 @@ from magi.tools.builtin.file_list_tool import FileListTool
 from magi.tools.builtin.system_settings_tool import SystemSettingsTool
 from magi.tools.builtin.chat_stickers_tool import ChatStickersTool
 from magi.skills.allowed_tools_rules import parse_allowed_tools
-from magi.hooks.contracts import HookDecision, HookOutcome
+from magi_plugin_sdk.hooks import HookDecision, HookOutcome
 
 
 class _FakeToolRegistry:

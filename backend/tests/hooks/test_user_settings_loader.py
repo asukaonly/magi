@@ -20,7 +20,8 @@ def settings_path(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("content", [None, "{not json", "[]", '{"hooks":null}'])
 async def test_unavailable_settings_leave_registry_unchanged(settings_path, content):
-    from magi.hooks import HookContext, HookDecision, HookEventType, HookGateway
+    from magi_plugin_sdk.hooks import HookContext, HookDecision, HookEventType
+    from magi.hooks.gateway import HookGateway
 
     registry = HookRegistry()
 
@@ -41,7 +42,8 @@ async def test_unavailable_settings_leave_registry_unchanged(settings_path, cont
 @pytest.mark.asyncio
 async def test_loaded_hooks_preserve_event_matcher_and_command(settings_path, tmp_path):
     import shlex
-    from magi.hooks import HookContext, HookEventType, HookGateway, HookOutcome
+    from magi_plugin_sdk.hooks import HookContext, HookEventType, HookOutcome
+    from magi.hooks.gateway import HookGateway
 
     calls = tmp_path / "calls.txt"
 

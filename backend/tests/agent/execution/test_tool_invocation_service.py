@@ -11,7 +11,7 @@ from magi.agent.execution.tool_invocation_service import (
 from magi.events.events import EventTypes
 from magi.events.domain_payloads import SpanCompleted, TaskContext
 from magi.events.tracing import drain_pending
-from magi.hooks.contracts import HookDecision
+from magi_plugin_sdk.hooks import HookDecision
 
 
 @pytest.fixture

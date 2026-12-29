@@ -187,7 +187,7 @@ class _SkillToolExecutor:
         request: _RegisteredToolExecutionRequest,
         workspace_root: str,
     ) -> dict[str, Any] | ToolCallResult:
-        from ....hooks.contracts import HookEventType, HookOutcome
+        from magi_plugin_sdk.hooks import HookEventType, HookOutcome
         from ....hooks.dispatch import dispatch_hook
 
         decision = await dispatch_hook(
@@ -403,7 +403,7 @@ class _SkillToolExecutor:
         arguments: dict[str, Any],
         snapshot: _SkillResultSnapshot,
     ) -> None:
-        from ....hooks.contracts import HookEventType
+        from magi_plugin_sdk.hooks import HookEventType
         from ....hooks.dispatch import dispatch_hook
 
         await dispatch_hook(

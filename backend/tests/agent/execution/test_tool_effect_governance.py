@@ -20,7 +20,7 @@ from magi.agent.execution.tool_invocation_service import (
 )
 from magi.events.domain_payloads import TaskContext
 from magi.tools.schema import ToolExecutionContext, ToolResult
-from magi.hooks.contracts import HookDecision
+from magi_plugin_sdk.hooks import HookDecision
 
 
 class _Tool:

@@ -426,7 +426,7 @@ async def _apply_pre_tool_hook(
     call: ToolCall,
     runtime: _InvocationRuntime,
 ) -> _PreToolHookResult:
-    from magi.hooks.contracts import HookEventType, HookOutcome
+    from magi_plugin_sdk.hooks import HookEventType, HookOutcome
     from magi.hooks.dispatch import dispatch_hook
 
     decision = await dispatch_hook(
@@ -532,7 +532,7 @@ async def _dispatch_post_tool_hook(
     runtime: _InvocationRuntime,
     snapshot: _ToolExecutionSnapshot,
 ) -> None:
-    from magi.hooks.contracts import HookEventType
+    from magi_plugin_sdk.hooks import HookEventType
     from magi.hooks.dispatch import dispatch_hook
 
     await dispatch_hook(

@@ -42,3 +42,12 @@ def test_decision_round_trip_retains_outcome(decision):
 def test_modified_arguments_reject_host_objects():
     with pytest.raises(ValidationError):
         HookDecision.modify(arguments={"service": object()})
+
+
+@pytest.mark.parametrize("event", ["SessionStart", "Stop", "SubagentStop", "PreCompact", "Notification"])
+def test_only_dispatched_hook_events_are_accepted(event):
+    assert {member.value for member in HookEventType} == {
+        "PreToolUse", "PostToolUse", "PreSkillUse", "PostSkillUse", "UserPromptSubmit"
+    }
+    with pytest.raises(ValidationError):
+        TypeAdapter(HookContext).validate_python({"event_type": event})

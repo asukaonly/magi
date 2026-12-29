@@ -22,11 +22,6 @@ class HookEventType(str, Enum):
     PRE_SKILL_USE = "PreSkillUse"
     POST_SKILL_USE = "PostSkillUse"
     USER_PROMPT_SUBMIT = "UserPromptSubmit"
-    SESSION_START = "SessionStart"
-    STOP = "Stop"
-    SUBAGENT_STOP = "SubagentStop"
-    PRE_COMPACT = "PreCompact"
-    NOTIFICATION = "Notification"
 
 
 class HookOutcome(str, Enum):
@@ -54,7 +49,7 @@ class HookContext:
     arguments: Optional[dict[str, JsonValue]] = None
     skill_name: Optional[str] = None
     user_message: Optional[str] = None
-    matcher_key: Optional[str] = None  # used by settings.json matcher patterns
+    matcher_key: Optional[str] = None  # case-sensitive subject for registered matchers
     extra: dict[str, JsonValue] = field(default_factory=dict)
 
 
@@ -65,7 +60,7 @@ class HookDecision:
     modified_arguments: Optional[dict[str, JsonValue]] = None
     modified_user_message: Optional[str] = None
     additional_context: Optional[str] = None
-    source: Optional[str] = None  # human-readable origin: "settings.json", "plugin:foo", "test"
+    source: Optional[str] = None  # human-readable origin: "hooks.json", "plugin:foo", "test"
 
     @classmethod
     def cont(cls, *, source: Optional[str] = None) -> "HookDecision":

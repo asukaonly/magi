@@ -43,6 +43,13 @@ interchangeable.
 | History imports | `get_history_importers()` | User-selected bounded input and host memory governance |
 | Configuration | Manifest fields, setup actions, resources and UI blocks | Forms, write-only credentials, optimistic revisions and setup authority |
 
+The runtime publishes exactly five SDK hook events. `UserPromptSubmit`
+accepts decisions on input and additional context. `PreToolUse` and
+`PreSkillUse` run before the corresponding dispatch. `PostToolUse` and
+`PostSkillUse` observe results. Unsupported events invalidate the connection's
+registration atomically. Each matcher and its lifetime belong to one
+registration, including when several registrations share a handler.
+
 A source registers an optional `object_store` on its instance in `get_sources()`.
 The store shares that source's connection, replacement and disposal lifetime.
 `read(ref)` returns bytes and media type or no result. `release(ref)` reports

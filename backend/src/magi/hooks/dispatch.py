@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Mapping, Optional
 
-from .contracts import HookContext, HookDecision, HookEventType
+from magi_plugin_sdk.hooks import HookContext, HookDecision, HookEventType
 
 logger = logging.getLogger(__name__)
 

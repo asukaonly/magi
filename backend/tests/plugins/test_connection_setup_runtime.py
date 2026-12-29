@@ -513,7 +513,7 @@ async def test_runtime_builder_binds_early_hooks_and_configures_setup_and_active
     def get_hooks(self):
         from magi_plugin_sdk.hooks import HookDecision, HookEventType
         async def before_tool(context):
-            return HookDecision.continue_()
+            return HookDecision.cont()
         return [(HookEventType.PRE_TOOL_USE, before_tool, None)]
 """)
     monkeypatch.setattr("magi.plugins.manager._resolve_search_paths", lambda: [runtime.path.parent])

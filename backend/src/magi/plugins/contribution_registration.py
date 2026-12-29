@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import replace
 import threading
 from typing import Any
+
+from magi_plugin_sdk.hooks import HookEventType, HookHandler
 
 from .base import Plugin
 from .contracts import ContributionType, PluginContribution, PluginManifest
@@ -320,35 +321,24 @@ class PluginContributionRegistrar:
                         )
                     )
                 if hooks:
-                    from ..hooks.contracts import HookEventType
-
                     registry = self._hook_registry_provider()
                     if registry is None:
                         raise RuntimeError("Plugin hook registry is unavailable")
                     seen_hooks: set[tuple[Any, int]] = set()
                     for index, raw in enumerate(hooks):
-                        event_type, handler, matcher = _parse_hook_spec(
-                            raw, event_type_cls=HookEventType
-                        )
+                        event_type, handler, matcher = _parse_hook_spec(raw)
                         key = (event_type, id(handler))
                         if key in seen_hooks:
                             raise ValueError(f"Duplicate hook handler: {event_type.value}")
                         seen_hooks.add(key)
 
-                        # A distinct wrapper prevents one owner's registration from changing
-                        # another owner's matcher/source metadata for the same callable.
-                        async def owned_handler(context: Any, _handler: Any = handler) -> Any:
-                            return await _handler(context)
-
-                        registry.register(
+                        dispose = registry.register(
                             event_type,
-                            owned_handler,
+                            handler,
                             matcher=matcher,
                             source=f"plugin:{plugin_id}:{connection_id}",
                         )
-                        disposers.append(
-                            lambda r=registry, e=event_type, h=owned_handler: r.unregister(e, h)
-                        )
+                        disposers.append(dispose)
                         record(
                             ContributionType.HOOK,
                             f"hook:{event_type.value}:{index}",
@@ -396,16 +386,12 @@ class PluginContributionRegistrar:
             self._registrations.pop(connection_id, None)
 
 
-def _parse_hook_spec(spec: Any, *, event_type_cls: Any) -> tuple[Any, Any, str | None]:
+def _parse_hook_spec(spec: Any) -> tuple[HookEventType, HookHandler, str | None]:
     if not isinstance(spec, tuple) or len(spec) not in {2, 3}:
         raise ValueError("Hook contribution must be an event, handler, and optional matcher tuple")
-    event_type = event_type_cls(spec[0])
+    event_type = HookEventType(spec[0])
     handler = spec[1]
-    if not asyncio.iscoroutinefunction(handler):
-        raise TypeError(f"Hook handler for {event_type.value} must be async")
     matcher = spec[2] if len(spec) == 3 else None
-    if matcher is not None and not isinstance(matcher, str):
-        raise TypeError("Hook matcher must be a string or None")
     return event_type, handler, matcher
 
 

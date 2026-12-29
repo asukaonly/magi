@@ -32,7 +32,7 @@ import logging
 from typing import Any, Mapping, Optional
 
 from ..utils.diagnostic_logging import full_content_logging_enabled
-from .contracts import HookContext, HookDecision
+from magi_plugin_sdk.hooks import HookContext, HookDecision
 
 logger = logging.getLogger(__name__)
 

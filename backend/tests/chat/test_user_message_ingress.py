@@ -1283,7 +1283,7 @@ async def test_same_turn_retry_completes_enqueue_without_duplicate_delivery(
 async def test_same_turn_retry_skips_hook_and_attachment_preparation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from magi.hooks.contracts import HookDecision
+    from magi_plugin_sdk.hooks import HookDecision
 
     class _FailOnceQueue(_FakeRuntimeCommandQueue):
         def __init__(self) -> None:
