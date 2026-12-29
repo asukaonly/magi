@@ -3072,10 +3072,12 @@ or the delivery ledger. Before presentation it checks the selected fact, session
 admission. The chat coordinator owns both the synchronous live-run check
 and the single transfer of unconsumed inputs. Reply planning and acceptance
 must refer to the same live root command. Only the durable release of those
-inputs is asynchronous. The chat transaction checks the attempt again. Independently
-authored surfaces such as a bootstrap opening use the unmanaged storage
-operation. The store rejects that operation for any turn with a delivery
-record, including one still waiting for its first command. A visible final
+inputs is asynchronous. The chat transaction checks the attempt again.
+A bootstrap opening has a dedicated insert operation. It requires an active
+empty session owned by the caller and a fresh turn identity. The completed
+turn, opening message, history version and assistant memory projection commit
+together. Only that receipt can trigger an opening notification. An opening
+creates no user interaction or post-turn understanding work. A visible final
 message or a complete rhythm precludes any further acceptance for the turn.
 Both success and failure finalizers may replace an incomplete set only when
 all of its rows can be retired in that transaction and none has an outbound

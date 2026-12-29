@@ -732,8 +732,11 @@ revision or disposition at reply time. Native notifications and receipt
 storage take their destination, turn and execution identity from the accepted
 claim. A different content turn cannot be delivered under that claim.
 A lost binding produces no transcript,
-reaction, memory outbox or channel delivery. Non-chat-generated messages use
-the separate unmanaged write, which excludes every turn with a delivery ledger.
+reaction, memory outbox or channel delivery. The dedicated bootstrap write
+reserves version zero of an active, empty session for its owner. It inserts
+a new completed turn, first message and assistant projection in one transaction.
+An existing turn or delivery cannot be rebound by an opening. A failed insert
+rolls back the reservation as well as the new rows.
 
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission

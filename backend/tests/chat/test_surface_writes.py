@@ -171,3 +171,45 @@ async def test_background_pending_message_publishes_a_manageable_handle_once(cha
     assert payload["background_task_id"] == "task-1"
     assert store.bumped_sessions == ["s1"]
     assert notifier.upserts == [("u1", "s1", message_id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collision", ["turn", "message"])
+async def test_opening_cannot_touch_another_accepted_turn_or_leave_a_partial_write(
+    chat_surface, runtime_paths_with_schema, monkeypatch, collision,
+) -> None:
+    from magi_plugin_sdk.persistence_errors import PersistenceConflictError
+
+    service, _, notifier = chat_surface
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
+    store = SqliteChatRepository(db_path=str(runtime_paths_with_schema.chat_db_path))
+    monkeypatch.setattr(surface_writes_module, "get_chat_store", lambda: store)
+    emit = AsyncMock()
+    monkeypatch.setattr(service, "_emit_bootstrap_notification", emit)
+    try:
+        target = await reader.acreate_new_session("visitor")
+        accepted = await accept_chat_input(
+            store, session_id="active", user_id="user", turn_id="first",
+            message_text="Continue", created_at_ms=1_700_000_000_000,
+        )
+        original = await store.get_turn("first")
+        if collision == "turn":
+            assert await service.persist_bootstrap_assistant_message(
+                session_id=target, user_id="visitor", turn_id="first", content="Welcome",
+            ) is None
+        else:
+            monkeypatch.setattr(service, "allocate_message_id", lambda: accepted.message.message_id)
+            with pytest.raises(PersistenceConflictError):
+                await service.persist_bootstrap_assistant_message(
+                    session_id=target, user_id="visitor", turn_id="greeting", content="Welcome",
+                )
+        assert await store.get_turn("first") == original
+        assert await store.get_turn("greeting") is None
+        assert await store.get_message(accepted.message.message_id) == accepted.message
+        assert await store.get_history_version(target) == 0
+        assert await store.list_messages(session_id=target) == []
+        assert not notifier.upserts
+        emit.assert_not_awaited()
+    finally:
+        reader.close()
+        await store.shutdown()

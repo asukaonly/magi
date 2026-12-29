@@ -491,6 +491,15 @@ class RelationalChatRepository:
             updated_at_ms=updated_at_ms,
         )
 
+    async def commit_bootstrap_opening(
+        self, *, session_id: str, user_id: str, turn_id: str, message_id: str,
+        content: str, created_at_ms: int,
+    ) -> ChatMessageRecord | None:
+        return await self._outcomes.commit_bootstrap_opening(
+            session_id=session_id, user_id=user_id, turn_id=turn_id,
+            message_id=message_id, content=content, created_at_ms=created_at_ms,
+        )
+
     async def commit_user_turn_assistant_outcome(
         self, *, post_turn_source: PostTurnSource, claim: ChatRunClaim,
         messages: list[ChatMessageRecord],

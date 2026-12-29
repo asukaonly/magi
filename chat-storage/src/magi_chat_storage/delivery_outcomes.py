@@ -52,6 +52,60 @@ class AssistantOutcomes:
         self._model_context = model_context
         self._assistant_memory_outbox = assistant_memory_outbox
 
+    async def commit_bootstrap_opening(
+        self, *, session_id: str, user_id: str, turn_id: str, message_id: str,
+        content: str, created_at_ms: int,
+    ) -> ChatMessageRecord | None:
+        """Insert a completed opening only while its owned session is still empty."""
+        if not all(value.strip() for value in (session_id, user_id, turn_id, message_id, content)):
+            raise ValueError("An opening requires its complete identity and text")
+        message = ChatMessageRecord(
+            message_id=message_id, session_id=session_id, turn_id=turn_id, user_id=user_id,
+            role="assistant", message_kind="assistant_final", content_text=content, payload_json="{}",
+            is_final=True, is_visible=True, created_at_ms=created_at_ms, sequence_no=0,
+            replaces_message_id=None, replaced_by_message_id=None,
+        )
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            await db.begin_write()
+            try:
+                await require_active_turn(db, turn_id)
+                reserved = await db.execute(
+                    """
+                    UPDATE chat_sessions SET history_version = 1
+                    WHERE session_id = ? AND user_id = ? AND history_version = 0
+                      AND archived_at_ms IS NULL AND deleted_at_ms IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM chat_messages WHERE session_id = ?)
+                      AND NOT EXISTS (SELECT 1 FROM chat_turns WHERE session_id = ? OR turn_id = ?)
+                      AND NOT EXISTS (SELECT 1 FROM chat_user_turn_delivery WHERE turn_id = ?)
+                    """,
+                    (session_id, user_id, session_id, session_id, turn_id, turn_id),
+                )
+                if reserved.rowcount != 1:
+                    await db.rollback()
+                    return None
+                await db.execute(
+                    """
+                    INSERT INTO chat_turns (
+                        turn_id, session_id, user_id, status, response_mode, ux_plan_json,
+                        created_at_ms, updated_at_ms, completed_at_ms, run_revision
+                    ) VALUES (?, ?, ?, 'completed', 'final_only', ?, ?, ?, ?, 0)
+                    """,
+                    (turn_id, session_id, user_id, "{}", created_at_ms, created_at_ms, created_at_ms),
+                )
+                committed = await self._insert_outcome_messages(
+                    self._attachments, db, session_id=session_id, messages=[message],
+                    attachment_payloads_by_message_id={},
+                )
+                notify = await self._enqueue_memory(db, committed, created_at_ms)
+                await db.commit()
+            except BaseException:
+                await db.rollback()
+                raise
+        if notify:
+            self._assistant_memory_outbox.notify_after_commit()
+        return committed[0]
+
     async def commit_user_turn_assistant_outcome(
         self,
         *,
@@ -292,18 +346,8 @@ class AssistantOutcomes:
                 )
                 if usage_snapshot is not None:
                     await insert_context_usage_snapshot(db, usage_snapshot)
-                assistant_memory_projection = (
-                    self._derive_assistant_memory_projection(committed_messages)
-                    if normalized_terminal_status == "completed"
-                    else None
-                )
-                if assistant_memory_projection is not None:
-                    await self._assistant_memory_outbox.enqueue(
-                        db,
-                        assistant_memory_projection,
-                        updated_at_ms=int(completed_at_ms),
-                    )
-                    should_notify_projection = True
+                if normalized_terminal_status == "completed":
+                    should_notify_projection = await self._enqueue_memory(db, committed_messages, completed_at_ms)
 
                 effective_run_id = str(
                     run_id or owner["run_id"] or ""
@@ -431,6 +475,15 @@ class AssistantOutcomes:
         if should_notify_projection:
             self._assistant_memory_outbox.notify_after_commit()
         return committed_messages
+
+    async def _enqueue_memory(
+        self, db: AsyncChatConnection, messages: list[ChatMessageRecord], completed_at_ms: int,
+    ) -> bool:
+        projection = self._derive_assistant_memory_projection(messages)
+        if projection is None:
+            return False
+        await self._assistant_memory_outbox.enqueue(db, projection, updated_at_ms=int(completed_at_ms))
+        return True
 
     @staticmethod
     def _derive_assistant_memory_projection(

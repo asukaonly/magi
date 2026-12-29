@@ -165,6 +165,11 @@ class ChatAcceptanceRepository(Protocol):
 
 
 class ChatOutcomeRepository(Protocol):
+    async def commit_bootstrap_opening(
+        self, *, session_id: str, user_id: str, turn_id: str, message_id: str,
+        content: str, created_at_ms: int,
+    ) -> ChatMessageRecord | None: ...
+
     async def commit_user_turn_assistant_outcome(
         self,
         *,

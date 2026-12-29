@@ -1,9 +1,12 @@
 """The selected chat store owns the visible response and admission together."""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
 
+from magi_plugin_sdk.persistence_errors import PersistenceConflictError
+from magi_plugin_sdk.storage_models.chat import ChatSessionRecord
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
@@ -119,8 +122,6 @@ async def test_mysql_reply_rollback_and_replay(mysql_chat, mode, published):
 
 
 async def _accept_controls(store, monkeypatch) -> None:
-    import asyncio
-
     from magi_chat_storage import run_inputs
     from magi_plugin_sdk.storage_models.chat_input import ChatInputControl
 
@@ -229,8 +230,6 @@ async def test_mysql_stop_and_followup_are_atomic(mysql_chat, monkeypatch):
 
 
 async def _bind_root(store):
-    import asyncio
-
     await create_turn(store, turn="one")
     owner = ChatInputOwner("s1", "u1", ChatInputAttempt("one", 0, 101))
     async def claim(run_id="first", *, revision=0, expected=owner):
@@ -325,3 +324,56 @@ async def test_only_a_claim_can_bind_an_enqueued_turn(tmp_path, invalid):
         assert await store.get_user_turn_delivery(turn_id="t") is None
     finally:
         await store.shutdown()
+
+
+async def _exercise_opening(store):
+    existing = (await create_turn(store)).message
+    previous = await store.get_turn("t1")
+    await store.upsert_session(ChatSessionRecord(
+        session_id="greetings", user_id="visitor", title="", title_overridden=False, summary="",
+        created_at_ms=1, updated_at_ms=1, last_message_at_ms=None, last_user_message_at_ms=None,
+        last_message_preview="", last_user_message_preview="", message_count=0,
+        archived_at_ms=None, deleted_at_ms=None,
+    ))
+
+    async def open_session(turn_id, message_id, user="visitor"):
+        return await store.commit_bootstrap_opening(
+            session_id="greetings", user_id=user, turn_id=turn_id, message_id=message_id,
+            content="Welcome", created_at_ms=10,
+        )
+
+    assert await open_session("wrong", "foreign", "other") is None
+    assert await open_session("t1", "shadow") is None
+    with pytest.raises(PersistenceConflictError):
+        await open_session("conflict", existing.message_id)
+    assert await store.get_turn("conflict") is None
+    assert await store.get_turn("t1") == previous
+    assert await store.get_message(existing.message_id) == existing
+    assert await store.get_history_version("greetings") == 0
+
+    results = await asyncio.gather(open_session("hello", "a"), open_session("hi", "b"))
+    opening, = (row for row in results if row is not None)
+    assert opening.sequence_no == 1
+    assert (await store.get_turn(opening.turn_id)).status == "completed"
+    assert await store.get_turn("hi" if opening.turn_id == "hello" else "hello") is None
+    assert await open_session("again", "c") is None
+    assert await store.get_history_version("greetings") == 1
+    assert await store.list_messages(session_id="greetings") == [opening]
+    assert await store.list_ready_post_turn_outcomes() == []
+    lease, = await store.claim_assistant_memory_projections(limit=10, lease_seconds=10, now_ms=1_000)
+    assert lease.projection.canonical_message_id == opening.message_id
+    assert lease.projection.turn_id == opening.turn_id
+
+
+async def test_sqlite_only_one_opening_is_accepted(tmp_path):
+    paths = RuntimePaths(base_dir=tmp_path)
+    apply_chain_schema("chat", paths.chat_db_path)
+    store = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
+    try:
+        await _exercise_opening(store)
+    finally:
+        await store.shutdown()
+
+
+async def test_mysql_only_one_opening_is_accepted(mysql_chat):
+    await _exercise_opening(mysql_chat[0])

@@ -16,8 +16,7 @@ from ..runtime_trace.notification_payloads import (
     build_notification_record,
 )
 from ..runtime_trace.provider import resolve_runtime_trace_store
-from .contracts import ChatMessageRecord, ChatTurnRecord
-from .ports import ChatRepository
+from .contracts import ChatMessageRecord
 from .provider import get_chat_store
 from .session_mutations import chat_session_mutation
 
@@ -82,90 +81,21 @@ class ChatSurfaceWriteService:
         content: str,
     ) -> str | None:
         """Commit an opening only if the user has not started the conversation."""
-        # Generation runs outside the ingress lock. An accepted turn or a
-        # cleared transcript advances the initial history version permanently.
         async with chat_session_mutation(session_id):
-            store = get_chat_store()
-            if not await store.is_session_available(user_id=user_id, session_id=session_id):
-                return None
-            if await store.get_history_version(session_id) != 0:
-                return None
-            return await self._write_opening(
-                store, session_id=session_id, user_id=user_id, turn_id=turn_id, content=content,
+            message = await get_chat_store().commit_bootstrap_opening(
+                session_id=session_id, user_id=user_id, turn_id=turn_id,
+                message_id=self.allocate_message_id(), content=content, created_at_ms=int(time.time() * 1000),
             )
-
-    async def _write_opening(
-        self,
-        chat_store: ChatRepository,
-        *,
-        session_id: str,
-        user_id: str,
-        turn_id: str,
-        content: str,
-    ) -> str:
-        now_ms = int(time.time() * 1000)
-        message_id = self.allocate_message_id()
-
-        await chat_store.upsert_turn(
-            ChatTurnRecord(
-                turn_id=turn_id,
-                session_id=session_id,
-                user_id=user_id,
-                trace_id=None,
-                status="running",
-                response_mode="final_only",
-                execution_mode=None,
-                ux_plan_json="{}",
-                created_at_ms=now_ms,
-                updated_at_ms=now_ms,
-                completed_at_ms=None,
-                error_text=None,
+            if message is None:
+                return None
+            await self._broadcast_upsert(
+                user_id=user_id, session_id=session_id, message_id=message.message_id,
             )
-        )
-
-        message = ChatMessageRecord(
-            message_id=message_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            user_id=user_id,
-            role="assistant",
-            message_kind="assistant_final",
-            content_text=content,
-            payload_json="{}",
-            is_final=True,
-            is_visible=True,
-            created_at_ms=now_ms,
-            sequence_no=0,
-            replaces_message_id=None,
-            replaced_by_message_id=None,
-        )
-        committed = await chat_store.commit_unmanaged_assistant_outcome(
-            post_turn_source="bootstrap",
-            turn_id=turn_id,
-            messages=[message],
-            attachment_payloads_by_message_id={},
-            trace_id=None,
-            execution_mode=None,
-            ux_plan={},
-            response_mode="final_only",
-            started_at_ms=now_ms,
-            completed_at_ms=now_ms,
-            run_id=None,
-            run_revision=0,
-            run_disposition=None,
-        )
-        if committed is None:
-            raise RuntimeError("Bootstrap assistant message commit was rejected")
-        await self._broadcast_upsert(user_id=user_id, session_id=session_id, message_id=message_id)
-        await self._emit_bootstrap_notification(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            message_id=message_id,
-            content=content,
-            created_at_ms=now_ms,
-        )
-        return message_id
+            await self._emit_bootstrap_notification(
+                user_id=user_id, session_id=session_id, turn_id=turn_id, message_id=message.message_id,
+                content=content, created_at_ms=message.created_at_ms,
+            )
+            return message.message_id
 
     async def set_message_label(
         self,

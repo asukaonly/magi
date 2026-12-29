@@ -159,7 +159,9 @@ class ChatStorageProxy:
                 call = request(args, kwargs)
                 async with self._assets(call):
                     result = decode(await self.transport.invoke_with_host(call, ScopedChatHost(self.host, call)))
-                if self._waker is not None and name in {"commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome"}:
+                if self._waker is not None and result and name in {
+                    "commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome", "commit_bootstrap_opening",
+                }:
                     try:
                         self._waker()
                     except Exception:
