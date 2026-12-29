@@ -12,12 +12,11 @@ from magi.chat.rhythm_completion import MAX_RHYTHM_SEGMENT_COUNT
 from .message_payloads import (
     build_message_payload_json,
     build_segment_payload_json,
-    resolve_reaction_text,
 )
 
 
 class ChatAssistantMessageWriter:
-    """Persist assistant transcript messages and labels."""
+    """Build assistant transcript messages for atomic acceptance."""
 
     def __init__(self, *, chat_store: ChatRepository | None) -> None:
         self._chat_store = chat_store
@@ -127,38 +126,6 @@ class ChatAssistantMessageWriter:
             )
             records.append(record)
         return records
-
-    async def apply_reaction_label(
-        self,
-        *,
-        turn: ChatTurnRecord,
-        ux_plan: dict[str, Any],
-        updated_at_ms: int,
-    ) -> None:
-        reaction_text = resolve_reaction_text(ux_plan)
-        if not reaction_text or self._chat_store is None:
-            return
-        target_message = await self._chat_store.get_latest_message_for_turn(
-            turn.turn_id,
-            message_kind="user_text",
-        )
-        if target_message is None:
-            return
-        next_label = {
-            "kind": "emoji",
-            "text": reaction_text,
-            "applied_by": "assistant",
-            "source": "reaction_only",
-            "created_at_ms": int(target_message.created_at_ms or updated_at_ms),
-        }
-        existing_label = target_message.label.to_dict() if target_message.label is not None else None
-        if existing_label == next_label:
-            return
-        await self._chat_store.update_message_label(
-            session_id=turn.session_id,
-            message_id=target_message.message_id,
-            label=next_label,
-        )
 
     async def resolve_turn_persona_id(
         self,

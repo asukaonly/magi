@@ -38,6 +38,7 @@ from magi_chat_storage.outcome_ownership import (
     unmanaged_outcome_owner_matches,
 )
 from magi_chat_storage.post_turn_outbox import insert_post_turn_intent
+from magi_chat_storage.reaction import apply_reaction
 from magi_chat_storage.relational import AsyncChatConnection
 from magi_chat_storage.retired_turns import require_active_turn
 
@@ -263,7 +264,18 @@ class AssistantOutcomes:
                     return None
 
                 transcript_changed = False
-                if messages and all(
+                if response_mode == "reaction_only":
+                    emoji = ux_plan.get("reaction_emoji") if ux_plan is not None else None
+                    if (
+                        delivery_attempt_no is None or normalized_terminal_status != "completed" or messages
+                        or not isinstance(emoji, str) or not emoji.strip()
+                    ):
+                        raise ValueError("A reaction requires a successful user turn and only an emoji")
+                    await apply_reaction(
+                        db, turn_id=normalized_turn_id, session_id=session_id, user_id=user_id, emoji=emoji,
+                    )
+                    transcript_changed = True
+                elif messages and all(
                     message.message_kind == "assistant_rhythm_segment"
                     for message in messages
                 ):

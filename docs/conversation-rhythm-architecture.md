@@ -180,8 +180,10 @@ presentations share one acceptance path. Only a successful result may use
 `none` or `reaction_only`. Partial, uncertain, blocked and failed outcomes
 retain their visible receipt. Final and segmented delivery use the accepted
 message rows. Completing a silent turn still closes its delivery and run.
-Reactions persist on the user's message and are published through the normal
-channel delivery path. The UX payload carries `reaction_emoji` directly; there
+Reactions update the original visible user message, session history version,
+turn status and delivery state in a single transaction. A rejected update
+leaves the turn open and publishes nothing. After acceptance, reactions
+use the normal channel delivery path. The UX payload carries `reaction_emoji` directly; there
 is no fixed emotion-to-emoji mapping. Silent turns create no assistant message.
 Prepared attachments cannot be discarded by a silent or reaction-only control.
 The streaming sink buffers a possible leading control until it can distinguish

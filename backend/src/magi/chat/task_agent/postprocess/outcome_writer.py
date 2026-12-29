@@ -87,8 +87,4 @@ class ChatOutcomeWriter:
             run_id=run_id, run_revision=run_revision, run_disposition=run_disposition,
             terminal_status=terminal_status, terminal_error=terminal_error, delivery_plan=delivery_plan,
         )
-        if committed is not None and mode is AssistantSurfaceMode.REACTION_ONLY:
-            await self._messages.apply_reaction_label(
-                turn=turn, ux_plan=ux_plan, updated_at_ms=completed_at_ms,
-            )
         return committed

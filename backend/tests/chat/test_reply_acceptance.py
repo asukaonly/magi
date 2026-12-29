@@ -1,6 +1,7 @@
 """Every reply surface belongs to exactly one admitted user turn."""
 from __future__ import annotations
 
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -15,6 +16,7 @@ from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.events.events import EventTypes
+from magi_plugin_sdk.persistence_errors import PersistenceConflictError
 
 
 def _fact(turn_id: str) -> FactRecord:
@@ -168,3 +170,57 @@ async def test_acceptance_closes_the_turn_without_session_scans_or_a_second_upda
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "terminal"
     for call in calls:
         call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_schema):
+    store, service, context, emitter, send = replies
+    db_path = runtime_paths_with_schema.chat_db_path
+    version = await store.get_history_version("s")
+    with sqlite3.connect(db_path) as db:
+        db.execute("""
+            CREATE TRIGGER reject_reaction BEFORE UPDATE OF label_json ON chat_messages
+            WHEN NEW.turn_id = 'first'
+            BEGIN SELECT RAISE(ABORT, 'reaction not accepted'); END
+        """)
+
+    def reaction():
+        return ExecutionResult(mode=None, response_text="[[REACT:👌]]", turn_id="first")
+
+    with pytest.raises(PersistenceConflictError):
+        await service.handle(context, reaction())
+    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    assert await store.get_history_version("s") == version
+    assert all(row.label is None for row in await store.list_messages(session_id="s"))
+    emitter.emit_chat_response_event.assert_not_awaited()
+    send.assert_not_awaited()
+
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TRIGGER reject_reaction")
+    await service.handle(context, reaction())
+    await service.handle(context, reaction())
+    assert (await store.get_turn("first")).status == "completed"
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "terminal"
+    assert await store.get_history_version("s") == version + 1
+    messages = {row.turn_id: row for row in await store.list_messages(session_id="s")}
+    assert messages["first"].label.to_dict() == {
+        "kind": "emoji", "text": "👌", "applied_by": "assistant", "source": "reaction_only",
+        "created_at_ms": messages["first"].created_at_ms,
+    }
+    assert messages["second"].label is None
+    emitter.emit_chat_response_event.assert_not_awaited()
+    send.assert_awaited_once()
+    assert send.await_args.kwargs["content"].text == "👌"
+
+
+@pytest.mark.asyncio
+async def test_reaction_cannot_silently_skip_the_original_message(replies, runtime_paths_with_schema):
+    store, service, context, _, send = replies
+    with sqlite3.connect(runtime_paths_with_schema.chat_db_path) as db:
+        db.execute("UPDATE chat_messages SET is_visible = 0 WHERE turn_id = 'first' AND role = 'user'")
+    with pytest.raises(ValueError, match="visible user input"):
+        await service.handle(context, ExecutionResult(mode=None, response_text="[[REACT:👌]]", turn_id="first"))
+    assert (await store.get_turn("first")).status == "queued"
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    send.assert_not_awaited()
