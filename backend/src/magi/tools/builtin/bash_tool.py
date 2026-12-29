@@ -25,7 +25,7 @@ from ..schema import (
     ToolErrorCode,
 )
 from magi_plugin_sdk.command_risk import classify_command
-from ...utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ._shell_jobs import ShellJobs
 
 # The bounded runner can spend up to 18 seconds terminating the process tree

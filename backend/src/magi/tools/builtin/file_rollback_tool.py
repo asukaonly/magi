@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from typing import Any, Dict
 
 from magi_plugin_sdk.workspace_cache import (
@@ -11,7 +12,7 @@ from magi_plugin_sdk.workspace_cache import (
     SnapshotRef,
     resolve_session_cache,
 )
-from ...core.logger import get_logger
+
 from ..schema import (
     ParameterType,
     Tool,
@@ -23,7 +24,7 @@ from ..schema import (
 )
 from ._file_mutation import FileRevision, publish_change
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class FileRollbackTool(Tool):

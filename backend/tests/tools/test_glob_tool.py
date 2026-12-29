@@ -119,8 +119,8 @@ async def test_glob_defaults_to_non_recursive_for_simple_patterns(tmp_path: Path
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count", [29, 30])
-async def test_glob_applies_batch_hint_only_to_matched_files(
+@pytest.mark.parametrize("count", [29, 30, 60])
+async def test_glob_reports_matches_without_workflow_instructions(
     tmp_path: Path,
     count,
 ) -> None:
@@ -134,11 +134,8 @@ async def test_glob_applies_batch_hint_only_to_matched_files(
 
     assert result.success is True
     assert result.data["count"] == count
-    if count < 30:
-        assert "batch_hint" not in result.data
-    else:
-        hint = result.data["batch_hint"]
-        assert "batch_create" in hint and ".mkv" in hint and "30" in hint
+    assert "batch_hint" not in result.data
+    assert "batch_create" not in str(result.data)
 
 
 @pytest.mark.asyncio

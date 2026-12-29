@@ -15,6 +15,7 @@ from typing import Any
 from magi_plugin_sdk.deadline import Deadline
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool
 from ..utils.diagnostic_logging import full_content_logging_enabled
+from ..utils.workspace_access import workspace_error
 from .registry_stats import ToolExecutionStats
 from .schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
 
@@ -173,12 +174,6 @@ class ToolRegistryExecutionMixin:
             blocked = self._check_execution_policy(invocation, tool_name, context)
             if blocked:
                 return blocked
-
-            from ..utils.workspace_access import workspace_error
-
-            scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
-            if scope_error:
-                return _failure_result(error=scope_error.message, error_code=scope_error.code)
 
             return await self._run_invocation(invocation, parameters, context, tool_name)
         finally:
@@ -367,6 +362,10 @@ class ToolRegistryExecutionMixin:
                         error="The source or audience could not be revalidated before dispatch.",
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
+            scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
+            if scope_error:
+                return _failure_result(error=scope_error.message, error_code=scope_error.code)
+
             if not context.consume_input(name, parameters):
                 return _failure_result(
                     error="The evidence or proposed input changed before dispatch.",

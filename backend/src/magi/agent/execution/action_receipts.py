@@ -12,7 +12,7 @@ from magi.control.actions.assertions import review_assertions, unsupported_read_
 from magi.control.actions.goals import ActionGoal
 from magi.control.actions.requirements import requested_actions
 from magi.i18n import catalog_reply_locale, get_current_language, t
-from magi.utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
 from .action_binding import ActionReceipt
 from .evidence import ToolExecutionEvidence

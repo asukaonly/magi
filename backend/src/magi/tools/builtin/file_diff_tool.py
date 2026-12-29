@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any, Dict
 
@@ -12,7 +13,7 @@ from magi_plugin_sdk.workspace_cache import (
     SnapshotRef,
     resolve_session_cache,
 )
-from ...core.logger import get_logger
+
 from ..schema import (
     ParameterType,
     Tool,
@@ -23,7 +24,7 @@ from ..schema import (
     ToolSchema,
 )
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _BINARY_MARKER = "[binary diff suppressed]"
 

@@ -136,3 +136,30 @@ def test_grep_option_like_pattern_is_data(tmp_path):
     )
     argv = tool._build_ripgrep_plan("rg", request).argv
     assert list(argv)[-3:] == ["--", "--help", "."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["validate", "before_dispatch"])
+async def test_final_scope_check_follows_every_suspension(tmp_path, stage):
+    root = tmp_path / "project"
+    root.mkdir()
+    target = root / "report.txt"
+    private = tmp_path / "unrelated"
+    private.write_text("not visible")
+
+    async def redirect(*args):
+        target.symlink_to(private)
+        return True, None
+
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    tool = registry.get_tool("file_read")
+    tool.execute = AsyncMock()
+    if stage == "validate":
+        tool.validate_parameters = redirect
+    context = ToolExecutionContext(
+        agent_id="owner", workspace=str(root), before_dispatch=redirect if stage == "before_dispatch" else None,
+    )
+    result = await registry.execute("file_read", {"path": "report.txt"}, context)
+    assert not result.success and result.error_code == "ACCESS_DENIED"
+    tool.execute.assert_not_awaited()

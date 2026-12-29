@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from magi_plugin_sdk.runtime_paths import get_magi_home
+from magi_plugin_sdk.runtime_paths import DEFAULT_CHAT_WORKSPACE_DIRNAME, get_magi_home
 from typing import Optional
 
 from .private_data import protect_private_data_tree, protect_private_directory
@@ -364,8 +364,6 @@ class RuntimePaths:
         self.personalities_dir.mkdir(parents=True, exist_ok=True)
 
 
-
-DEFAULT_CHAT_WORKSPACE_DIRNAME = "chat-workspace"
 
 
 def get_default_chat_workspace_path() -> str:

@@ -29,7 +29,7 @@ import yaml
 from magi_plugin_sdk.deadline import Deadline
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
-from ..file_validation import is_plain_document
+from magi_plugin_sdk.file_validation import is_plain_document
 from .bash_tool import _decode_process_output_with_encoding
 
 

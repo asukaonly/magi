@@ -13,6 +13,7 @@ the mutation still proceeds — auditing is a safety overlay, not a barrier.
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,9 +24,8 @@ from magi_plugin_sdk.workspace_cache import (
     SnapshotRef,
     resolve_session_cache,
 )
-from ...core.logger import get_logger
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)

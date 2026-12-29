@@ -5,24 +5,27 @@ Glob tool - Find files matching patterns
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, valid_scan_pattern
-from typing import Dict, Any, List
-from ..schema import (
-    Tool,
-    ToolSchema,
-    ToolExecutionContext,
-    ToolResult,
-    ToolParameter,
-    ParameterType,
-    ToolErrorCode,
-)
-from ..utils.batch_autodetect import suggest_batch
-from ...utils.path_utils import (
+from typing import Any, Dict, List
+
+from magi_plugin_sdk.workspace_paths import (
     DEFAULT_EXCLUDE_PATTERNS,
     has_hidden_path_component,
+    is_outside_workspace,
+    is_sensitive_user_path,
     matches_exclude_path,
     normalize_exclude_patterns,
     resolve_path_from_workspace,
+    valid_scan_pattern,
+)
+
+from ..schema import (
+    ParameterType,
+    Tool,
+    ToolErrorCode,
+    ToolExecutionContext,
+    ToolParameter,
+    ToolResult,
+    ToolSchema,
 )
 
 
@@ -313,7 +316,4 @@ class GlobTool(Tool):
             "count": len(matches),
             "truncated": len(matches) >= request.max_results,
         }
-        batch_hint = suggest_batch([item["path"] for item in matches if item.get("is_file")])
-        if batch_hint:
-            result_data["batch_hint"] = batch_hint
         return result_data

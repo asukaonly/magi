@@ -67,8 +67,8 @@ async def test_file_list_truncates_when_max_entries_hit(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count", [29, 30])
-async def test_file_list_applies_batch_hint_at_homogeneous_file_threshold(tmp_path, count):
+@pytest.mark.parametrize("count", [29, 30, 60])
+async def test_file_list_reports_matches_without_workflow_instructions(tmp_path, count):
     for index in range(count):
         (tmp_path / f"clip_{index}.mkv").write_bytes(b"x")
     result = await FileListTool().execute({"path": str(tmp_path)}, _context())
@@ -76,11 +76,8 @@ async def test_file_list_applies_batch_hint_at_homogeneous_file_threshold(tmp_pa
     assert {entry["name"] for entry in result.data["entries"]} == {
         f"clip_{index}.mkv" for index in range(count)
     }
-    if count < 30:
-        assert "batch_hint" not in result.data
-    else:
-        hint = result.data["batch_hint"]
-        assert "batch_create" in hint and ".mkv" in hint and "30" in hint
+    assert "batch_hint" not in result.data
+    assert "batch_create" not in str(result.data)
 
 
 @pytest.mark.asyncio

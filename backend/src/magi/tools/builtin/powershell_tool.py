@@ -18,7 +18,7 @@ from typing import Any, Dict
 
 from magi_plugin_sdk.command_risk import classify_powershell_command
 from magi_plugin_sdk.subprocess import BoundedSubprocessResult, run_bounded_subprocess
-from ...utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ._shell_jobs import ShellJobs
 from ..schema import (
     ParameterType,

@@ -16,7 +16,7 @@ from magi_plugin_sdk.delivery import DeliveryReceipt
 
 from magi.control.actions.goals import Action
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
-from magi.utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
 _FILE_TOOLS = frozenset({"file_read", "file_edit", "file_write", "read_chat_attachment"})
 RECEIPT_TOOLS = _FILE_TOOLS | EXTERNAL_SEND_NAMES | {"personal_task_update", "schedule"}

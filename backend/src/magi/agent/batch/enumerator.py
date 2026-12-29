@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 from typing import Any, Iterator
 
-from magi.utils.path_utils import resolve_path_from_workspace
-from magi.utils.workspace_access import is_sensitive_user_path, workspace_error
+from magi.utils.workspace_access import workspace_error
+from magi_plugin_sdk.workspace_paths import is_sensitive_user_path, resolve_path_from_workspace
 
 
 def scoped_seed(seed: dict[str, Any], workspace: str) -> dict[str, Any]:

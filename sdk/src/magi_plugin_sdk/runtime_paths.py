@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+DEFAULT_CHAT_WORKSPACE_DIRNAME = "chat-workspace"
+
 
 def get_magi_home() -> Path:
     """Return the dedicated application data root from the launch environment."""

@@ -16,26 +16,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict
 
-from magi_plugin_sdk.deadline import Deadline
 from magi.utils.packaged_paths import get_repo_root
-from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, scan_exclusions
+from magi_plugin_sdk.deadline import Deadline
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
-
-from ..schema import (
-    Tool,
-    ToolSchema,
-    ToolExecutionContext,
-    ToolResult,
-    ToolParameter,
-    ParameterType,
-    ToolErrorCode,
-)
-from ...utils.path_utils import (
+from magi_plugin_sdk.workspace_paths import (
     DEFAULT_EXCLUDE_PATTERNS,
+    is_outside_workspace,
+    is_sensitive_user_path,
     matches_exclude_path,
     normalize_exclude_patterns,
     resolve_path_from_workspace,
+    scan_exclusions,
+)
+
+from ..schema import (
+    ParameterType,
+    Tool,
+    ToolErrorCode,
+    ToolExecutionContext,
+    ToolParameter,
+    ToolResult,
+    ToolSchema,
 )
 
 _RIPGREP_TIMEOUT_SECONDS = 30

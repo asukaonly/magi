@@ -13,6 +13,15 @@ import stat as stat_mod
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
+from magi_plugin_sdk.workspace_paths import (
+    DEFAULT_EXCLUDE_PATTERNS,
+    has_hidden_path_component,
+    is_sensitive_user_path,
+    matches_exclude_path,
+    normalize_exclude_patterns,
+    resolve_path_from_workspace,
+)
+
 from ..schema import (
     ParameterType,
     Tool,
@@ -21,15 +30,6 @@ from ..schema import (
     ToolParameter,
     ToolResult,
     ToolSchema,
-)
-from ..utils.batch_autodetect import suggest_batch
-from ...utils.workspace_access import is_sensitive_user_path
-from ...utils.path_utils import (
-    DEFAULT_EXCLUDE_PATTERNS,
-    has_hidden_path_component,
-    matches_exclude_path,
-    normalize_exclude_patterns,
-    resolve_path_from_workspace,
 )
 
 _SORT_KEYS = {"name", "size", "modified", "type"}
@@ -271,12 +271,6 @@ class FileListTool(Tool):
             "truncated": truncated,
             "entries": entries,
         }
-        # Nudge the model toward the batch orchestrator when a listing surfaces
-        # many homogeneous files, so it hands off to batch_create instead of
-        # looping one-by-one into the per-turn iteration cap.
-        batch_hint = suggest_batch([item["name"] for item in entries if item.get("is_file")])
-        if batch_hint:
-            data["batch_hint"] = batch_hint
         return data
 
     def _walk(

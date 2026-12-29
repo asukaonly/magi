@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import asyncio
-
+import logging
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict
 
-from magi_plugin_sdk.workspace_cache import resolve_session_cache
+from magi_plugin_sdk.file_validation import file_content_digest
 from magi_plugin_sdk.fs import append_jsonl
-from ...core.logger import get_logger
-from ...utils.workspace_access import is_sensitive_user_path
+from magi_plugin_sdk.workspace_cache import resolve_session_cache
+from magi_plugin_sdk.workspace_paths import is_sensitive_user_path
+
 from ..schema import (
     ParameterType,
     Tool,
@@ -20,10 +21,9 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ..file_validation import file_content_digest
 from ._verifiers import VerifyOutcome, verify_file, verify_typescript_projects
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class VerifyTool(Tool):

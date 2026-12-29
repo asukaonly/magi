@@ -16,7 +16,7 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ...utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ._file_mutation import FileConflict, FileReadRequired, FileRevision, publish_change, rejected
 
 

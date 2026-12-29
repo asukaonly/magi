@@ -66,6 +66,14 @@ and conflicts shared by these layers. `commands` owns invocation and approval,
 `chat/command_transcript.py` owns durable input and outcome rows, and
 `chat/surface_writes.py` owns background placeholders and opening messages.
 
+`magi_plugin_sdk.workspace_paths` owns path normalization and deny-only traversal
+filters. `magi_plugin_sdk.file_validation` owns byte digests and format checks.
+The host matches names and arguments against workspace policy at admission
+and again after validation and any suspended dispatch checks. Capability code
+cannot extend scope by changing search filters. File listings report
+matches and truncation. An extension count does not direct the caller to
+start a batch or imply that a run has a fixed round limit.
+
 The host selects the task limit. In-process tools and adapters use the
 same monotonic deadline from `magi_plugin_sdk.deadline`. Nested operations may
 shorten this limit. A new operation cannot extend an inherited deadline,

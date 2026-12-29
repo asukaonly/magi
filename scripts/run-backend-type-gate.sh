@@ -85,7 +85,9 @@ TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
   magi/agent/execution/action_receipts.py
   magi/agent/execution/action_proposal.py
-  magi/utils/path_utils.py
+  magi/utils/workspace_access.py
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/workspace_paths.py"
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/file_validation.py"
   magi/agent/execution/action_binding.py
   magi/agent/execution/child_context.py
   magi/agent/execution/child_preset.py

@@ -18,7 +18,7 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ...utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ._read_constraint import record_read_in_session
 
 _PAGE_BYTES = 16 * 1024

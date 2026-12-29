@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from ...utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ..schema import (
     ParameterType,
     Tool,

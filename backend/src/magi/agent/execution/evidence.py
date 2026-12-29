@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from magi.tools.file_validation import is_plain_document
+from magi_plugin_sdk.file_validation import is_plain_document
 
 from .action_binding import ActionReceipt
 from .contracts import EvidenceRef

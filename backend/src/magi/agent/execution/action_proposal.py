@@ -11,7 +11,7 @@ from typing import Any
 from magi.control.actions.goals import Action, ActionGoal
 from magi.control.actions.requirements import prohibited_actions, requested_actions
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
-from magi.utils.path_utils import resolve_path_from_workspace
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
 from .action_binding import registered_time
 from .action_receipts import interaction_clock

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, runs_project_code
-from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path
+from magi_plugin_sdk.workspace_paths import is_outside_workspace, is_sensitive_user_path
 
 from .classifier_models import ClassificationResult, RiskSignal
 from .contracts import RiskLevel

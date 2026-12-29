@@ -15,14 +15,14 @@ or unreadable log cannot prove the current bytes were inspected.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.workspace_cache import SessionCache, resolve_session_cache
-from ...core.logger import get_logger
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 _BLOCK_TEMPLATE = (
