@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi_plugin_sdk import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk import ParameterType, ToolParameter, ToolResult, ToolSchema
 
 from magi.core.tool_context import ToolExecutionContext
 
 from ..contracts import BatchJobStatus
 from ..store import default_batch_store
-from ._runtime import concurrency_report, owned_job, resolve_driver, unavailable, wake_job
+from ._runtime import BatchCommand, concurrency_report, owned_job, unavailable, wake_job
 
 
-class BatchControlTool(Tool):
+class BatchControlTool(BatchCommand):
     """List pending decisions, fence a whole job or explicitly resume its queued work."""
 
     def _init_schema(self) -> None:
@@ -42,12 +42,12 @@ class BatchControlTool(Tool):
             return ToolResult(success=False, error="Batch unavailable", error_code="PERMISSION_DENIED")
         action = parameters.get("action")
         if action == "pause":
-            driver = resolve_driver(self, store)
+            driver = self.resolve_driver(store)
             if driver is None:
                 return unavailable()
             await driver.pause(job.job_id)
         elif action == "resume":
-            driver = resolve_driver(self, store)
+            driver = self.resolve_driver(store)
             if driver is None:
                 return unavailable()
             if await store.set_paused(job.job_id, paused=False):

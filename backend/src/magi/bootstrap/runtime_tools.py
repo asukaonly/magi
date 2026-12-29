@@ -25,21 +25,22 @@ class RuntimeToolRegistration:
 
 def register_runtime_tools(registry: ToolRegistry) -> RuntimeToolRegistration:
     """Publish the closed inventory or roll back precisely the registrations we acquired."""
-    from ..agent.batch.tools import BATCH_TOOL_CLASSES
+    from ..agent.batch.tools import build_batch_tools
     from ..agent.runtime_tools import AGENT_RUNTIME_TOOL_CLASSES
     from ..control.tools import CONTROL_TOOL_CLASSES
     from ..personal_tasks.tools import PersonalTaskQueryTool, PersonalTaskUpdateTool
     from ..personal_tasks.watch_tools import AttentionWatchQueryTool, AttentionWatchUpdateTool
 
-    classes = (
-        *CONTROL_TOOL_CLASSES, *AGENT_RUNTIME_TOOL_CLASSES, *BATCH_TOOL_CLASSES,
-        PersonalTaskQueryTool, PersonalTaskUpdateTool, AttentionWatchQueryTool, AttentionWatchUpdateTool,
+    instances = (
+        *(tool_class() for tool_class in CONTROL_TOOL_CLASSES),
+        *(tool_class() for tool_class in AGENT_RUNTIME_TOOL_CLASSES),
+        *build_batch_tools(registry),
+        PersonalTaskQueryTool(), PersonalTaskUpdateTool(), AttentionWatchQueryTool(), AttentionWatchUpdateTool(),
     )
     registered: list[str] = []
     with ExitStack() as registrations:
-        for tool_class in classes:
-            instance = tool_class()
-            registrations.callback(registry.register(tool_class, tool_instance=instance))
+        for instance in instances:
+            registrations.callback(registry.register(type(instance), tool_instance=instance))
             registered.append(instance.get_schema().name)
         return RuntimeToolRegistration(tuple(registered), registrations.pop_all().close)
 

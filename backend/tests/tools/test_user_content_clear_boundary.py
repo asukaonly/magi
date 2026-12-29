@@ -71,7 +71,8 @@ class _NestedChildTool(Tool):
 
 
 class _NestedParentTool(Tool):
-    def __init__(self) -> None:
+    def __init__(self, registry: ToolRegistry) -> None:
+        self.registry = registry
         self.ready_for_nested = asyncio.Event()
         self.run_nested = asyncio.Event()
         super().__init__()
@@ -91,8 +92,7 @@ class _NestedParentTool(Tool):
     ) -> ToolResult:
         self.ready_for_nested.set()
         await self.run_nested.wait()
-        registry = getattr(self, "_tool_registry_ref")
-        return await registry.execute("nested-child-test-tool", {}, context)
+        return await self.registry.execute("nested-child-test-tool", {}, context)
 
 
 def _context() -> ToolExecutionContext:
@@ -147,7 +147,7 @@ async def test_clear_boundary_drains_old_calls_and_blocks_new_calls() -> None:
 async def test_clear_boundary_allows_nested_work_to_drain_without_deadlock() -> None:
     registry = ToolRegistry()
     registry.register(_NestedChildTool)
-    registry.register(_NestedParentTool)
+    registry.register(_NestedParentTool, tool_instance=_NestedParentTool(registry))
     parent = registry.get_tool("nested-parent-test-tool")
     assert isinstance(parent, _NestedParentTool)
 

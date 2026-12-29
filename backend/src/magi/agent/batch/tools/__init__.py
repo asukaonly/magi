@@ -11,21 +11,22 @@ the runtime ``tool_registry`` from the composition root — see
 
 from __future__ import annotations
 
+from ..tool_selection import BatchToolRegistry
 from .batch_control_tool import BatchControlTool
 from .batch_create_tool import BatchCreateTool
 from .batch_item_update_tool import BatchItemUpdateTool
 from .batch_review_tool import BatchReviewTool
 
-# First-party batch runtime tool classes that the composition root host-registers.
-BATCH_TOOL_CLASSES: tuple[type, ...] = (
-    BatchControlTool,
-    BatchCreateTool,
-    BatchItemUpdateTool,
-    BatchReviewTool,
-)
+
+def build_batch_tools(
+    registry: BatchToolRegistry,
+) -> tuple[BatchCreateTool, BatchControlTool, BatchItemUpdateTool, BatchReviewTool]:
+    """Construct only the foreground orchestrators with inventory access."""
+    return BatchCreateTool(registry), BatchControlTool(registry), BatchItemUpdateTool(), BatchReviewTool(registry)
+
 
 __all__ = [
-    "BATCH_TOOL_CLASSES",
+    "build_batch_tools",
     "BatchControlTool",
     "BatchCreateTool",
     "BatchItemUpdateTool",

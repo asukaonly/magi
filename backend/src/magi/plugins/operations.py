@@ -170,7 +170,6 @@ class PluginOperationRegistry:
     ) -> Callable[[], None]:
         """Project the SDK tool authoring surface onto an operation."""
         tool = tool_instance if tool_instance is not None else tool_class()
-        tool._tool_registry_ref = self._tools
         tool._plugin_package_id = plugin_id
         tool._plugin_connection_id = connection_id
         schema = tool.get_schema()

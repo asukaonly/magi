@@ -6,14 +6,10 @@ from typing import Any, Dict
 from magi.core.tool_context import ToolExecutionContext
 
 from ..store import default_batch_store
-from ._runtime import owned_job, resolve_driver, unavailable, wake_job
+from ._runtime import BatchCommand, owned_job, unavailable, wake_job
 
-# agent.batch.tools is host runtime-control code (L12). Import the Tool base +
-# schema helpers straight from the SDK (downward, legal), mirroring how
-# magi.agent.runtime_tools.agent_tool imports its contracts.
 from magi_plugin_sdk import (
     ParameterType,
-    Tool,
     ToolErrorCode,
     ToolParameter,
     ToolResult,
@@ -23,7 +19,7 @@ from magi_plugin_sdk import (
 _DECISIONS = ["approve", "override", "skip"]
 
 
-class BatchReviewTool(Tool):
+class BatchReviewTool(BatchCommand):
     """Resolve a needs_review item: approve/override -> pending; skip -> skipped."""
 
     def _init_schema(self) -> None:
@@ -77,7 +73,7 @@ class BatchReviewTool(Tool):
             decision == "override" and not isinstance(parameters.get("data"), dict)
         ):
             return ToolResult(success=False, error="Invalid review inputs", error_code="INVALID_PARAMETERS")
-        driver = resolve_driver(self, store)
+        driver = self.resolve_driver(store)
         if driver is None:
             return unavailable()
         applied = await store.apply_review(

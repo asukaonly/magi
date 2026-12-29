@@ -56,8 +56,7 @@ class _FakeToolRegistry:
 
 
 def _batch_create_tool(*extra_tools: str) -> batch_create_tool.BatchCreateTool:
-    tool = batch_create_tool.BatchCreateTool()
-    tool._tool_registry_ref = _FakeToolRegistry(*extra_tools)
+    tool = batch_create_tool.BatchCreateTool(_FakeToolRegistry(*extra_tools))
     return tool
 
 
@@ -147,8 +146,7 @@ async def test_batch_review_approve_and_skip(store, monkeypatch):
     ], lease_owner="A")
     await store.settle_lease(job.job_id, "A")
     await store.set_job_status(job.job_id, BatchJobStatus.RECONCILING)
-    tool = batch_review_tool.BatchReviewTool()
-    tool._tool_registry_ref = _FakeToolRegistry()
+    tool = batch_review_tool.BatchReviewTool(_FakeToolRegistry())
     versioned = await store.review_page(job.job_id, after="", limit=2)
     first = {"job_id": job.job_id, "item_id": leased[0].item_id, "decision": "approve",
              "review_version": versioned[0].updated_at_ms}
@@ -293,13 +291,11 @@ async def test_versioned_review_wakes_or_closes_job(store, monkeypatch, decision
     manager = SimpleNamespace(max_concurrent=2, accepting_work=True, enqueue=AsyncMock())
     monkeypatch.setattr(_runtime, "get_optional_background_task_manager", lambda: manager)
     registry = _FakeToolRegistry()
-    control = batch_control_tool.BatchControlTool()
-    control._tool_registry_ref = registry
+    control = batch_control_tool.BatchControlTool(registry)
     status = await control.execute({"job_id": job.job_id, "action": "status"}, _ctx())
     review, = status.data["review_items"]
     assert (status.data["model_calls"], status.data["model_call_limit"]) == (0, 30)
-    tool = batch_review_tool.BatchReviewTool()
-    tool._tool_registry_ref = registry
+    tool = batch_review_tool.BatchReviewTool(registry)
     parameters = {
         "job_id": job.job_id, "item_id": item.item_id, "decision": decision,
         "review_version": review["review_version"], "data": {"name": "corrected"},
@@ -343,8 +339,7 @@ async def test_pause_fences_all_claims_until_resume_and_drain(store, monkeypatch
         task_id=call.kwargs["task_id"], spec=call.args[0], status=BackgroundTaskStatus.RUNNING,
     )
     manager.get_task.return_value = task
-    control = batch_control_tool.BatchControlTool()
-    control._tool_registry_ref = registry
+    control = batch_control_tool.BatchControlTool(registry)
     pause = {"job_id": job.job_id, "action": "pause"}
     resume = {"job_id": job.job_id, "action": "resume"}
     assert not (await control.execute(pause, _ctx(session_id="other"))).success
@@ -376,13 +371,13 @@ async def test_disabled_background_preserves_status_without_admitting_any_comman
     await store.lease_next_batch(job.job_id, limit=1, lease_owner="first")
     await store.settle_lease(job.job_id, "first", cancelled=True)
     await store.set_paused(job.job_id, paused=True)
-    control = batch_control_tool.BatchControlTool()
+    control = batch_control_tool.BatchControlTool(_FakeToolRegistry())
     status = {"job_id": job.job_id, "action": "status"}
     before = await control.execute(status, _ctx())
     item, = before.data["review_items"]
     assert before.data["status"] == "paused"
     assert before.data["effective_concurrency"] is None
-    review = await batch_review_tool.BatchReviewTool().execute({
+    review = await batch_review_tool.BatchReviewTool(_FakeToolRegistry()).execute({
         "job_id": job.job_id, "item_id": item["item_id"], "review_version": item["review_version"],
         "decision": "approve",
     }, _ctx())
@@ -406,8 +401,7 @@ async def test_failed_or_cancelled_dispatch_fences_manifest_and_releases_uncommi
     assert result.data["status"] == "paused"
     job_id = result.data["job_id"]
     assert not await store.lease_owners(job_id)
-    control = batch_control_tool.BatchControlTool()
-    control._tool_registry_ref = _FakeToolRegistry()
+    control = batch_control_tool.BatchControlTool(_FakeToolRegistry())
     with pytest.raises(asyncio.CancelledError):
         await control.execute({"action": "resume", "job_id": job_id}, _ctx())
     assert not await store.lease_owners(job_id)
@@ -496,7 +490,7 @@ async def test_effective_concurrency_matches_admission_and_tracks_pool_changes(s
     assert created.data["started"] == created.data["effective_concurrency"] == expected
     assert manager.enqueue.await_count == expected
     manager.max_concurrent = 2
-    control = batch_control_tool.BatchControlTool()
+    control = batch_control_tool.BatchControlTool(_FakeToolRegistry())
     status = await control.execute({"action": "status", "job_id": created.data["job_id"]}, context)
     assert status.success
     assert status.data["active_runs"] == expected

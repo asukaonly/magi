@@ -7,17 +7,13 @@ from typing import Any, Dict
 from magi.core.tool_context import ToolExecutionContext
 
 from .. import BatchJobStatus
-from ._runtime import is_foreground, resolve_driver, unavailable, wake_job
+from ._runtime import BatchCommand, is_foreground, unavailable, wake_job
 from ..enumerator import enumerate_seed, scoped_seed
 from ..store import default_batch_store
 from ..tool_selection import BatchToolSelectionError, resolve_batch_tool_names
 
-# agent.batch.tools is host runtime-control code (L12). Import the Tool base +
-# schema helpers straight from the SDK (downward, legal), mirroring how
-# magi.agent.runtime_tools.agent_tool imports its contracts.
 from magi_plugin_sdk import (
     ParameterType,
-    Tool,
     ToolErrorCode,
     ToolParameter,
     ToolResult,
@@ -25,7 +21,7 @@ from magi_plugin_sdk import (
 )
 
 
-class BatchCreateTool(Tool):
+class BatchCreateTool(BatchCommand):
     """Seed a manifest from a seed_spec and start a batch job. Returns job_id."""
 
     def _init_schema(self) -> None:
@@ -74,7 +70,7 @@ class BatchCreateTool(Tool):
         if not is_foreground(context):
             return ToolResult(success=False, error="A foreground session is required", error_code="PERMISSION_DENIED")
         store = default_batch_store()
-        driver = resolve_driver(self, store)
+        driver = self.resolve_driver(store)
         if driver is None:
             return unavailable()
         seed_spec = parameters.get("seed_spec") or {}
@@ -90,7 +86,7 @@ class BatchCreateTool(Tool):
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
         try:
-            tools = resolve_batch_tool_names(parameters.get("tools"), registry=self._tool_registry_ref)
+            tools = resolve_batch_tool_names(parameters.get("tools"), registry=self._tools)
         except BatchToolSelectionError as exc:
             return ToolResult(
                 success=False,

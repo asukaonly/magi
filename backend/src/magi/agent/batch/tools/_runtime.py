@@ -14,6 +14,7 @@ from ...background.provider import get_optional_background_task_manager
 from ..contracts import BatchJob
 from ..driver import BatchDriver
 from ..store import BatchStore
+from ..tool_selection import BatchToolRegistry
 
 
 def is_foreground(context: ToolExecutionContext) -> bool:
@@ -33,11 +34,18 @@ async def owned_job(store: BatchStore, job_id: str, context: ToolExecutionContex
     return None
 
 
-def resolve_driver(tool: Tool, store: BatchStore) -> BatchDriver | None:
-    manager = get_optional_background_task_manager()
-    if manager is None or not manager.accepting_work:
-        return None
-    return BatchDriver(manager, tool_registry=tool._tool_registry_ref, store_factory=lambda: store)
+class BatchCommand(Tool):
+    """Bind batch orchestration to the host's live read-only tool inventory."""
+
+    def __init__(self, tools: BatchToolRegistry) -> None:
+        self._tools = tools
+        super().__init__()
+
+    def resolve_driver(self, store: BatchStore) -> BatchDriver | None:
+        manager = get_optional_background_task_manager()
+        if manager is None or not manager.accepting_work:
+            return None
+        return BatchDriver(manager, tool_registry=self._tools, store_factory=lambda: store)
 
 
 def concurrency_report(job: BatchJob) -> dict[str, int | None]:

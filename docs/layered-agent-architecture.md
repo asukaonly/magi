@@ -81,7 +81,8 @@ including when the operation was prepared before its caller started.
 
 The runtime tool registrar owns plan mode, todo, reasoning depth, agent,
 batch, personal tasks and watches. Unloading a capability plugin leaves these
-tools in place. Startup rollback and shutdown use per-registration identities
+tools in place. Batch orchestration receives its typed inventory explicitly.
+The item reporter has no registry dependency. Startup rollback and shutdown use per-registration identities
 to release only entries still owned by that registration.
 
 ## Current Package Mapping
