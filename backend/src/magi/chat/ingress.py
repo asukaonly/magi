@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
-from contextlib import ExitStack, asynccontextmanager
-from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from contextlib import ExitStack
+from typing import Any
 
 from magi.core.chat_assets.paths import normalize_chat_asset_component
 from magi.core.runtime_bindings import require_runtime_command_queue
@@ -14,7 +12,6 @@ from magi.delivery.routing import DeliveryTargetValidator
 from magi_plugin_sdk.endpoints import EndpointRef, IngressContext
 
 from ..core.client_environment import ClientEnvironment
-from ..core.logger import get_logger
 from ..core.runtime_namespace import DEFAULT_RUNTIME_NAMESPACE
 from ..events.first_context import (
     FIRST_CONTEXT_METADATA_KEY,
@@ -22,19 +19,11 @@ from ..events.first_context import (
     controlled_first_context_metadata,
 )
 from ..events.user_message_dispatch import (
-    ASK_RESPONSE_ATTACHMENTS_UNSUPPORTED,
-    ASK_RESPONSE_OPTION_REQUIRED,
-    ASK_RESPONSE_RESOLVE_FAILED,
     CHAT_SCOPE_DELETED,
     CHAT_STORE_NOT_INITIALIZED,
-    CHAT_STORE_PERSIST_FAILED,
-    EMPTY_TURN,
     INVALID_CLIENT_TURN_ID,
-    MALFORMED_ATTACHMENTS,
-    RECALL_FEEDBACK_PENDING_ASK,
     RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED,
     RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED,
-    SESSION_ID_REQUIRED,
     MessageDispatchOutcome,
     NewTurnValidator,
 )
@@ -56,11 +45,7 @@ from .ingress_delivery import (
     _mark_first_context_bootstrap_started,
     _project_user_message,
 )
-from .ingress_interactions import (
-    _resolve_new_turn_pending_interaction,
-    resolve_control_interaction_broker,
-    resolve_control_session_store,
-)
+from .ingress_interactions import _resolve_new_turn_pending_interaction
 from .ingress_models import (
     _IngressDependencies,
     _AcceptedUserTurn,
@@ -77,46 +62,9 @@ from .ingress_submission import (
     _prepare_runtime_attachments,
     _validate_user_message_input,
 )
-from .provider import get_chat_projector, get_chat_store
+from .provider import get_chat_read_service, get_chat_store
 from .user_turn_delivery.scheduler import ChatUserTurnDeliveryScheduler
-from .session_mutations import chat_session_mutation
-
-logger = get_logger(__name__)
-
-
-@dataclass(slots=True)
-class _TurnIngressLockState:
-    lock: asyncio.Lock
-    users: int = 0
-
-
-_TURN_INGRESS_LOCKS: dict[str, _TurnIngressLockState] = {}
-
-
-def get_chat_read_service():
-    """Resolve the chat read service lazily to avoid startup cycles."""
-
-    from .provider import get_chat_read_service as _get_chat_read_service
-
-    return _get_chat_read_service()
-
-
-@asynccontextmanager
-async def _user_turn_ingress_lock(turn_id: str) -> AsyncIterator[None]:
-    """Serialize first persistence for one client turn within the desktop runtime."""
-    state = _TURN_INGRESS_LOCKS.get(turn_id)
-    if state is None:
-        state = _TurnIngressLockState(lock=asyncio.Lock())
-        _TURN_INGRESS_LOCKS[turn_id] = state
-    state.users += 1
-    await state.lock.acquire()
-    try:
-        yield
-    finally:
-        state.lock.release()
-        state.users -= 1
-        if state.users == 0 and _TURN_INGRESS_LOCKS.get(turn_id) is state:
-            _TURN_INGRESS_LOCKS.pop(turn_id, None)
+from .session_mutations import chat_session_mutation, chat_turn_mutation
 
 
 async def dispatch_user_message(
@@ -223,7 +171,7 @@ async def dispatch_user_message(
                     fallback="This conversation or message was deleted. Start a new conversation.",
                 ),
             )
-        async with _user_turn_ingress_lock(turn_id):
+        async with chat_turn_mutation(turn_id):
             accepted = await _load_existing_user_turn(
                 dependencies.chat_store, source=source, user_id=user_id,
                 session_id=validated.session_id, turn_id=turn_id,
@@ -474,25 +422,4 @@ async def _resolve_workspace_path(
     return str(session_summary.workspace_path or "").strip() or None
 
 
-__all__ = [
-    "ASK_RESPONSE_ATTACHMENTS_UNSUPPORTED",
-    "ASK_RESPONSE_OPTION_REQUIRED",
-    "ASK_RESPONSE_RESOLVE_FAILED",
-    "CHAT_STORE_NOT_INITIALIZED",
-    "CHAT_STORE_PERSIST_FAILED",
-    "EMPTY_TURN",
-    "INVALID_CLIENT_TURN_ID",
-    "MALFORMED_ATTACHMENTS",
-    "MessageDispatchOutcome",
-    "RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED",
-    "RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED",
-    "RECALL_FEEDBACK_PENDING_ASK",
-    "SESSION_ID_REQUIRED",
-    "dispatch_user_message",
-    "get_chat_read_service",
-    "get_chat_projector",
-    "get_chat_store",
-    "require_runtime_command_queue",
-    "resolve_control_interaction_broker",
-    "resolve_control_session_store",
-]
+__all__ = ["dispatch_user_message"]

@@ -1,44 +1,48 @@
-"""Process-local serialization for one chat session's transcript mutations."""
+"""Serialize session edits and first acceptance of each client turn."""
 
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, field
 from typing import AsyncIterator
 
 
 @dataclass(slots=True)
-class _SessionLockState:
-    lock: asyncio.Lock
+class _Mutation:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     users: int = 0
 
 
-_SESSION_LOCKS: dict[str, _SessionLockState] = {}
+_SESSION_LOCKS: dict[str, _Mutation] = {}
+_TURN_LOCKS: dict[str, _Mutation] = {}
 
 
 @asynccontextmanager
-async def chat_session_mutation(session_id: str) -> AsyncIterator[None]:
-    """Serialize ingress and destructive operations for one session only."""
-    normalized_session_id = str(session_id or "").strip()
-    if not normalized_session_id:
-        raise ValueError("session_id must not be empty")
-    state = _SESSION_LOCKS.get(normalized_session_id)
+async def _serialize(registry: dict[str, _Mutation], key: str) -> AsyncIterator[None]:
+    if not key:
+        raise ValueError("Chat mutation identity must not be empty")
+    state = registry.get(key)
     if state is None:
-        state = _SessionLockState(lock=asyncio.Lock())
-        _SESSION_LOCKS[normalized_session_id] = state
+        state = registry[key] = _Mutation()
     state.users += 1
-    acquired = False
     try:
-        await state.lock.acquire()
-        acquired = True
-        yield
+        async with state.lock:
+            yield
     finally:
-        if acquired:
-            state.lock.release()
         state.users -= 1
-        if state.users == 0 and _SESSION_LOCKS.get(normalized_session_id) is state:
-            _SESSION_LOCKS.pop(normalized_session_id, None)
+        if not state.users:
+            del registry[key]
 
 
-__all__ = ["chat_session_mutation"]
+def chat_session_mutation(session_id: str) -> AbstractAsyncContextManager[None]:
+    """Serialize ingress and destructive operations for one session only."""
+    return _serialize(_SESSION_LOCKS, session_id.strip())
+
+
+def chat_turn_mutation(turn_id: str) -> AbstractAsyncContextManager[None]:
+    """Serialize first acceptance of a client turn across all sessions."""
+    return _serialize(_TURN_LOCKS, turn_id.strip())
+
+
+__all__ = ["chat_session_mutation", "chat_turn_mutation"]

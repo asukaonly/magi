@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from magi.chat import ingress_delivery, ingress_interactions, ingress_receipts
+from magi.events import user_message_dispatch as dispatch_errors
 from magi.events.runtime_queue import UserMessageScheduleOutcome, UserMessageScheduleResult
 from magi.chat import ingress as service
 from magi.chat.contracts import ChatMessageRecord, ChatUserTurnDeliveryRecord, CreateUserTurnResult
@@ -350,7 +351,7 @@ async def test_dispatch_user_message_returns_message_bus_error_when_bus_missing(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED
+    assert outcome.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED
 
 
 @pytest.mark.asyncio
@@ -509,7 +510,7 @@ async def test_dispatch_rejects_deleted_scope_before_chat_or_memory_writes(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.CHAT_SCOPE_DELETED
+    assert outcome.error_code == dispatch_errors.CHAT_SCOPE_DELETED
     assert chat_store.created_turns == []
     assert chat_projector.user_messages == []
     assert queue.commands == []
@@ -614,7 +615,7 @@ async def test_dispatch_user_message_rejects_non_option_choice_only_answer(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.ASK_RESPONSE_OPTION_REQUIRED
+    assert outcome.error_code == dispatch_errors.ASK_RESPONSE_OPTION_REQUIRED
     assert outcome.handled_as == "ask_response"
     assert broker.resolutions == []
     assert chat_store.created_turns == []
@@ -653,7 +654,7 @@ async def test_dispatch_recall_feedback_does_not_answer_a_pending_ask(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.RECALL_FEEDBACK_PENDING_ASK
+    assert outcome.error_code == dispatch_errors.RECALL_FEEDBACK_PENDING_ASK
     assert broker.resolutions == []
     assert chat_store.created_turns == []
     assert queue.commands == []
@@ -683,7 +684,7 @@ async def test_dispatch_user_message_rejects_pending_ask_answer_with_attachments
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.ASK_RESPONSE_ATTACHMENTS_UNSUPPORTED
+    assert outcome.error_code == dispatch_errors.ASK_RESPONSE_ATTACHMENTS_UNSUPPORTED
     assert outcome.handled_as == "ask_response"
     assert chat_store.created_turns == []
     assert queue.commands == []
@@ -873,7 +874,7 @@ async def test_dispatch_user_message_returns_publish_failure(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+    assert outcome.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
 
 
 @pytest.mark.asyncio
@@ -921,7 +922,7 @@ async def test_dispatch_user_message_rejects_missing_session_id(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.SESSION_ID_REQUIRED
+    assert outcome.error_code == dispatch_errors.SESSION_ID_REQUIRED
     assert queue.commands == []
 
 
@@ -968,7 +969,7 @@ async def test_dispatch_user_message_returns_chat_persist_failure_before_enqueue
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.CHAT_STORE_PERSIST_FAILED
+    assert outcome.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
     assert queue.commands == []
 
 
@@ -1196,7 +1197,7 @@ async def test_same_turn_retry_completes_enqueue_without_duplicate_delivery(
 
     first = await service.dispatch_user_message(**request)
     assert first.success is False
-    assert first.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+    assert first.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
     assert growth.milestones == []
     assert notifier.upserts == []
 
@@ -1300,7 +1301,7 @@ async def test_same_turn_retry_skips_hook_and_attachment_preparation(
     first = await service.dispatch_user_message(**request)
     second = await service.dispatch_user_message(**request)
 
-    assert first.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+    assert first.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
     assert second.success is True
     assert hook_calls == 1
     assert attachment_prepare_calls == 1
@@ -1366,7 +1367,7 @@ async def test_existing_turn_retry_bypasses_new_pending_ask(
     active_ask = _FakeAskState(request_id="ask-created-by-runtime")
     second = await service.dispatch_user_message(**request)
 
-    assert first.error_code == service.CHAT_STORE_PERSIST_FAILED
+    assert first.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
     assert second.success is True
     assert second.handled_as is None
     assert store.runtime_stage_attempts == 2
@@ -1419,9 +1420,9 @@ async def test_same_turn_retry_rejects_caller_owned_input_drift(
     first = await service.dispatch_user_message(**first_request)  # type: ignore[arg-type]
     second = await service.dispatch_user_message(**second_request)  # type: ignore[arg-type]
 
-    assert first.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+    assert first.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
     assert second.success is False
-    assert second.error_code == ingress_receipts.CHAT_TURN_CONFLICT
+    assert second.error_code == dispatch_errors.CHAT_TURN_CONFLICT
 
 
 @pytest.mark.asyncio
@@ -1488,7 +1489,7 @@ async def test_runtime_stage_retry_restores_canonical_scheduling_metadata(
         },
     )
 
-    assert first.error_code == service.CHAT_STORE_PERSIST_FAILED
+    assert first.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
     assert second.success is True
     assert store.runtime_stage_attempts == 2
     assert len(queue.commands) == 1
@@ -1561,7 +1562,7 @@ async def test_contending_ingress_requests_persist_and_dispatch_one_envelope(
         winners = [outcome for outcome in outcomes if outcome.success]
         assert len(winners) == 1
         assert [outcome.error_code for outcome in outcomes if not outcome.success] == [
-            ingress_receipts.CHAT_TURN_CONFLICT
+            dispatch_errors.CHAT_TURN_CONFLICT
         ]
         with sqlite3.connect(store.db_path) as db:
             assert db.execute(
@@ -1834,7 +1835,7 @@ async def test_republished_projection_keeps_one_l1_event_when_stage_mark_retries
     second = await service.dispatch_user_message(**request)
     third = await service.dispatch_user_message(**request)
 
-    assert first.error_code == service.CHAT_STORE_PERSIST_FAILED
+    assert first.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
     assert second.success is True
     assert third.success is True
     assert len(bus.events) == 2
@@ -2241,7 +2242,7 @@ async def test_first_context_republish_converges_to_one_l1_event_and_l2_job(
     try:
         first = await service.dispatch_user_message(**request)
         second = await service.dispatch_user_message(**request)
-        assert first.error_code == service.CHAT_STORE_PERSIST_FAILED
+        assert first.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
         assert second.success is True
         assert first.message_id == second.message_id
         assert mark_attempts == 2
@@ -2374,7 +2375,7 @@ async def test_feedback_binds_selected_bubble_and_replays_accepted_scope(monkeyp
     active.return_value = "chichi"
     assert (await service.dispatch_user_message(**args)).success
     conflict = await service.dispatch_user_message(**{**args, "metadata": {"reply_feedback_scope": "user"}})
-    assert conflict.error_code == ingress_receipts.CHAT_TURN_CONFLICT
+    assert conflict.error_code == dispatch_errors.CHAT_TURN_CONFLICT
     assert len(queue.commands) == len(store.created_turns) == 1
 
 
@@ -2465,7 +2466,7 @@ async def test_retry_rejects_damaged_accepted_input_before_scheduling(
         with monkeypatch.context() as first:
             first.setattr(queue, "schedule_user_message", AsyncMock(side_effect=RuntimeError("offline")))
             result = await service.dispatch_user_message(**request)
-            assert result.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+            assert result.error_code == dispatch_errors.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
         delivery = await store.get_user_turn_delivery(turn_id="t1")
         assert delivery.delivery_state == "ready"
         with sqlite3.connect(db_path) as db:
@@ -2474,7 +2475,7 @@ async def test_retry_rejects_damaged_accepted_input_before_scheduling(
                 (json.dumps({**delivery.runtime_envelope, field: changed}), "t1"),
             )
         retried = await service.dispatch_user_message(**request)
-        assert retried.error_code == ingress_receipts.CHAT_STORE_PERSIST_FAILED
+        assert retried.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
         assert not queue.commands
         assert (await store.get_user_turn_delivery(turn_id="t1")).delivery_state == "ready"
     finally:
