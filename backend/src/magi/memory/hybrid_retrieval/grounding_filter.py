@@ -1,55 +1,9 @@
-"""Listwise relevance filter for retrieval payloads (LLM-as-reranker).
+"""Review a governed retrieval page with the configured model.
 
-After hybrid_retrieval has done BM25 + vector + temporal + RRF fusion,
-we still hand the chat LLM a list that can run 50-100 L1 events deep
-plus L2 candidates. The chat LLM then has to re-judge relevance
-inline with answering — bad division of labour: noise dilutes the
-final answer, the "调用了 X 条记忆" UI chip shows useless counts, and
-the user complains "it found too much stuff that isn't related".
-
-This module sits BETWEEN ``service._execute_query()`` and the answer
-LLM. It runs ONE cheap LLM call over a compact candidate summary and
-keeps only ids the LLM marked relevant. The kept set then drives both
-the projection layer (smaller "[Memory Recall]" string) and the
-trace (so the UI chip reflects relevant count, not raw count).
-
-Design contract:
-
-  - Single-fact, event-only product pages request supporting quotes from
-    a small head of the reviewed candidates. In this case a model never
-    vetoes records, and its output cannot change page membership directly.
-
-  - This is an **optimization** layer. Any failure (timeout, malformed
-    JSON, no bridge wired up) leaves candidates for the evidence checks.
-    A single factual candidate can be entirely irrelevant. Questions and
-    latest observations still get judged even under a high batch threshold.
-
-  - ONE unified pass: ``l1_events`` and ``l2_relationships`` are judged
-    together in a single LLM call with a single keep-set and a single
-    trace key (``grounding_filter``). Global indices map back to either
-    type after the response arrives. The sub-counts per type are recorded
-    inside the trace. The ``grounding_filter_l2`` trace key is written
-    as a back-compat alias so callers that read both keys still get data.
-
-  - Consequence of unification: the two passes are NO LONGER independent.
-    If the single LLM call degrades (timeout / exception / bad response),
-    BOTH lists are returned unchanged together. The old per-type
-    failure-independence property is intentionally dropped in exchange
-    for halved latency and halved system-prompt token cost.
-
-  - The model call uses ``IntentDecider``-style cheap LLM (qwen-flash
-    or similar) injected by the caller. The grounding pass is short
-    (sub-3s).
-
-  - Candidate visibility is checked for the actual filter adapter. A cloud filter
-    cannot judge local-only evidence and leaves the local ranking in place.
-    Per-candidate content is NOT truncated for prompt-size reasons —
-    only by a defensive 4KB cap against pathological inputs. The
-    earlier "snippet=content[:80]" design caused silent recall
-    failures: OCR records whose key passage started past char 80
-    looked irrelevant to the filter and got dropped, so the answer
-    LLM never saw them. Token cost is a worthwhile trade for
-    eliminating that whole class of bug.
+Listwise review uses a single index space over L1 events and L2 relationships.
+A failed judgment preserves both lists. Single-fact review asks for support on
+leading originals and cannot remove any candidate. The filter checks visibility
+for its own model audience before dispatch.
 """
 
 from __future__ import annotations
@@ -67,20 +21,13 @@ from magi.utils.diagnostic_logging import full_content_logging_enabled
 from .debug_detail import event_records, log_detail, relationship_records
 from ..fact_guidance import review_question
 from .grounding_filter_prompt import (
-    CONTENT_CAP_CHARS,  # noqa: F401 - compatibility export
     FACT_VERIFICATION_PROMPT,
     OBSERVATION_PROMPT,
     SYSTEM_PROMPT as _SYSTEM_PROMPT,
-    build_l2_prompt_payload as _build_l2_prompt_payload,  # noqa: F401
-    build_prompt_payload as _build_prompt_payload,  # noqa: F401
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
     verified_details,
     verified_event_spans,
-)
-from .grounding_filter_trace import (
-    compat_l2_trace as _compat_l2_trace,
-    degraded_trace as _degraded_trace,
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .retained_scope import current_retained_scope
@@ -95,15 +42,10 @@ def _diagnostic_text(value: Any) -> Any:
         return value
     return "[content omitted by diagnostics setting]"
 
-# A single hit may be unrelated to the requested fact.
-MIN_CANDIDATES_TO_FILTER = 1
 
-# Hard cap on what we'll show the grounding LLM. If retrieval somehow
-# delivers 500 candidates, we trim to top SKIP_THRESHOLD_MAX by
-# original rank (the head of the RRF-fused list); the trimmed tail
-# never had a real chance of being scored by the answer LLM anyway.
-# Applied PER TYPE before building the unified candidate list.
-SKIP_THRESHOLD_MAX = 60
+# Keep review requests bounded per evidence type.
+MIN_CANDIDATES_TO_FILTER = 1
+LISTWISE_LIMIT_PER_TYPE = 60
 # For bounded fact lookups the model verifies leading originals. It does
 # not eliminate other candidates, so the rest never needs to leave the host.
 FACT_VERIFICATION_LIMIT = 16
@@ -148,18 +90,7 @@ class _GroundingResponseContext:
 
 
 class GroundingFilter:
-    """Apply an LLM-as-listwise-filter to RetrievalPayload.l1_events
-    and RetrievalPayload.l2_relationships in a SINGLE LLM call.
-
-    Instantiated once at service setup; ``apply()`` is the per-query
-    entry point. Stateless apart from the LLM bridge handle and the
-    timeout knob.
-
-    Both item types are judged together. If the single call degrades
-    (timeout / exception / bad response), BOTH lists are returned
-    unchanged — the old per-type failure-independence is intentionally
-    dropped in exchange for halved latency.
-    """
+    """Judge event and relationship candidates while preserving provenance."""
 
     def __init__(
         self,
@@ -268,8 +199,8 @@ class GroundingFilter:
         verify_only = bool(question and events and not rels)
         if verify_only and question:
             query = question
-        sliced_events = events[:FACT_VERIFICATION_LIMIT if verify_only else SKIP_THRESHOLD_MAX]
-        sliced_rels = rels[:SKIP_THRESHOLD_MAX]
+        sliced_events = events[:FACT_VERIFICATION_LIMIT if verify_only else LISTWISE_LIMIT_PER_TYPE]
+        sliced_rels = rels[:LISTWISE_LIMIT_PER_TYPE]
         return _GroundingCandidateWindow(
             query=query,
             events=events,
@@ -326,7 +257,6 @@ class GroundingFilter:
             "input_count": input_count,
         }
         payload.trace["grounding_filter"] = skip_trace
-        payload.trace["grounding_filter_l2"] = dict(skip_trace)
         logger.debug(
             "Grounding filter skipped | query=%r reason=%s input_count=%d",
             _diagnostic_text(query),
@@ -353,8 +283,8 @@ class GroundingFilter:
                 "input_relationships_total": len(rels),
                 "sliced_events_count": len(sliced_events),
                 "sliced_relationships_count": len(sliced_rels),
-                "events": event_records(sliced_events, limit=SKIP_THRESHOLD_MAX),
-                "relationships": relationship_records(sliced_rels, limit=SKIP_THRESHOLD_MAX),
+                "events": event_records(sliced_events, limit=LISTWISE_LIMIT_PER_TYPE),
+                "relationships": relationship_records(sliced_rels, limit=LISTWISE_LIMIT_PER_TYPE),
                 "prompt_payload": prompt_payload,
             },
         )
@@ -398,7 +328,7 @@ class GroundingFilter:
             self._write_degraded_trace(
                 payload, total=total, reason="llm_timeout", elapsed_ms=elapsed_ms
             )
-            logger.info("Grounding filter timed out; passing raw payload through.")
+            logger.info("Grounding filter timed out.")
             return None, elapsed_ms
         except Exception as exc:  # noqa: BLE001
             elapsed_ms = (time.monotonic() - t0) * 1000
@@ -408,20 +338,23 @@ class GroundingFilter:
                 reason=f"llm_exception:{type(exc).__name__}",
                 elapsed_ms=elapsed_ms,
             )
-            logger.warning("Grounding filter failed; passing raw payload through.", exc_info=True)
+            logger.warning("Grounding filter failed (error_type=%s)", type(exc).__name__)
             return None, elapsed_ms
 
+    @staticmethod
     def _write_degraded_trace(
-        self,
         payload: RetrievalPayload,
         *,
         total: int,
         reason: str,
         elapsed_ms: float,
     ) -> None:
-        deg = _degraded_trace(total, reason=reason, elapsed_ms=elapsed_ms)
-        payload.trace["grounding_filter"] = deg
-        payload.trace["grounding_filter_l2"] = _compat_l2_trace(deg)
+        payload.trace["grounding_filter"] = {
+            "applied": False,
+            "degraded_reason": reason,
+            "input_count": total,
+            "elapsed_ms": round(elapsed_ms, 1),
+        }
 
     def _apply_llm_response(
         self,
@@ -549,12 +482,6 @@ class GroundingFilter:
             "all_dropped": True,
         }
         payload.trace["grounding_filter"] = success_trace
-        payload.trace["grounding_filter_l2"] = {
-            "applied": True,
-            "input_count": len(context.rels),
-            "kept_count": 0,
-            "all_dropped": True,
-        }
         self._log_empty_keep_output(context, parsed, success_trace)
 
     def _log_empty_keep_output(
@@ -615,10 +542,6 @@ class GroundingFilter:
             elapsed_ms=context.elapsed_ms,
         )
         context.payload.trace["grounding_filter"] = success_trace
-        context.payload.trace["grounding_filter_l2"] = _valid_keep_l2_trace(
-            context.rels,
-            kept_rels,
-        )
         self._log_valid_keep_output(
             query=context.query,
             kept_indices=parsed.kept_indices,
@@ -699,8 +622,8 @@ class GroundingFilter:
                 "kept_indices": kept_indices,
                 "valid_event_indices": valid_ev_indices,
                 "valid_relationship_indices": valid_rel_indices,
-                "kept_events": event_records(kept_events, limit=SKIP_THRESHOLD_MAX),
-                "kept_relationships": relationship_records(kept_rels, limit=SKIP_THRESHOLD_MAX),
+                "kept_events": event_records(kept_events, limit=LISTWISE_LIMIT_PER_TYPE),
+                "kept_relationships": relationship_records(kept_rels, limit=LISTWISE_LIMIT_PER_TYPE),
                 "dropped_event_ids": [
                     str(item.get("event_id") or "")
                     for index, item in enumerate(sliced_events, start=1)
@@ -732,15 +655,4 @@ def _valid_keep_indices(
     return valid_ev_indices, valid_rel_indices
 
 
-def _valid_keep_l2_trace(
-    rels: list[dict[str, Any]],
-    kept_rels: list[dict[str, Any]],
-) -> dict[str, Any]:
-    return {
-        "applied": True,
-        "input_count": len(rels),
-        "kept_count": len(kept_rels),
-    }
-
-
-__all__ = ["GroundingFilter", "MIN_CANDIDATES_TO_FILTER", "SKIP_THRESHOLD_MAX"]
+__all__ = ["GroundingFilter"]

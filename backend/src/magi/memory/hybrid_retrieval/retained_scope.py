@@ -78,7 +78,7 @@ class RetainedSourceScope:
             setattr(result, name, accepted)
         if len(events) != len(payload.l1_events):
             # A changed connection or a further restriction invalidates earlier judgments.
-            for name in ("fact_verification", "grounding_filter", "grounding_filter_l2"):
+            for name in ("fact_verification", "grounding_filter"):
                 result.trace.pop(name, None)
         result.trace["source_scope_applied"] = True
         return result

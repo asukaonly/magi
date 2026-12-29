@@ -346,6 +346,8 @@ its replacement may reuse that target only through the active owning correction
 and unchanged structured identity. This authority is independent of the original
 source, and reverting the correction removes that replacement authority.
 
+A single `grounding_filter` diagnostic reports the joint listwise review of events and relationships, with per-type counts for successful verdicts. Quote-only support review uses `fact_verification`. Neither diagnostic can authorize new evidence.
+
 The post-retrieval grounding filter must not infer hard person-ownership constraints from capitalization or other surface word shapes. Verified upstream entity and evidence scopes remain authoritative; dialogue speakers are supplied to the semantic filter as evidence. A filter response is applicable only when every `keep` member is an integer inside the candidate window. Malformed responses preserve the original candidates and record degradation; only a valid empty selection means that no candidate is relevant. Duplicate indices never duplicate evidence.
 
 Exact non-vector identities may become hard constraints only in the roles

@@ -200,16 +200,6 @@ def build_unified_prompt_payload(
     return json.dumps(body, ensure_ascii=False)
 
 
-def build_prompt_payload(query: str, events: list[dict[str, Any]]) -> str:
-    """Build a prompt payload for L1 events only."""
-    return build_unified_prompt_payload(query, events, [])
-
-
-def build_l2_prompt_payload(query: str, rels: list[dict[str, Any]]) -> str:
-    """Build a prompt payload for L2 relationships only."""
-    return build_unified_prompt_payload(query, [], rels)
-
-
 def format_when(ts: Any) -> str | None:
     if not isinstance(ts, (int, float)):
         return None
@@ -299,8 +289,6 @@ def parse_keep_response(raw: Any) -> tuple[list[int] | None, str | None]:
 __all__ = [
     "CONTENT_CAP_CHARS",
     "SYSTEM_PROMPT",
-    "build_l2_prompt_payload",
-    "build_prompt_payload",
     "build_unified_prompt_payload",
     "format_when",
     "parse_keep_response",

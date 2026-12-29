@@ -13,7 +13,6 @@ import pytest
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.grounding_filter_prompt import (
     CONTENT_CAP_CHARS,
-    build_prompt_payload,
 )
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 
@@ -108,11 +107,9 @@ async def test_one_verdict_selects_exact_evidence(events, rels, keep, event_rows
         "kept_count": len(event_rows) + len(rel_rows),
         "why": "relevant",
     }
-    assert out.trace["grounding_filter_l2"]["input_count"] == rels
-    assert out.trace["grounding_filter_l2"]["kept_count"] == len(rel_rows)
+    assert "grounding_filter_l2" not in out.trace
     if not keep:
         assert trace["all_dropped"] is True
-        assert out.trace["grounding_filter_l2"]["all_dropped"] is True
 
 
 @pytest.mark.asyncio
@@ -130,11 +127,11 @@ async def test_one_verdict_selects_exact_evidence(events, rels, keep, event_rows
         pytest.param('{"keep":[1,999,2]}', "no_valid_indices", id="partly-valid-range"),
         pytest.param('{"keep":[999]}', "no_valid_indices", id="all-out-of-range"),
         pytest.param('{"keep":[0]}', "no_valid_indices", id="zero-index"),
-        pytest.param(RuntimeError("LLM failed"), "llm_exception:RuntimeError", id="provider-error"),
+        pytest.param(RuntimeError("private model payload 759124"), "llm_exception:RuntimeError", id="provider-error"),
         pytest.param("hang", "llm_timeout", id="timeout"),
     ],
 )
-async def test_failed_verdict_preserves_complete_ordered_payload(response, reason):
+async def test_failed_verdict_preserves_complete_ordered_payload(response, reason, caplog):
     # Include evidence beyond the 60-per-type model window to catch tail loss.
     payload = _payload(61, 62)
     before = deepcopy(payload)
@@ -161,7 +158,8 @@ async def test_failed_verdict_preserves_complete_ordered_payload(response, reaso
     assert out.trace["retrieval"] == before.trace["retrieval"]
     assert out.trace["grounding_filter"]["applied"] is False
     assert out.trace["grounding_filter"]["degraded_reason"] == reason
-    assert out.trace["grounding_filter_l2"]["applied"] is False
+    assert "private model payload 759124" not in caplog.text
+    assert "grounding_filter_l2" not in out.trace
     chat.assert_awaited_once()
     if response == "hang":
         assert cancelled.is_set()
@@ -205,7 +203,7 @@ async def test_unjudgeable_payload_skips_model(events, rels, query, reason):
         "skipped_reason": reason,
         "input_count": events + rels,
     }
-    assert out.trace["grounding_filter_l2"] == out.trace["grounding_filter"]
+    assert "grounding_filter_l2" not in out.trace
     chat.assert_not_awaited()
 
 
@@ -287,11 +285,16 @@ async def test_model_content_cap_preserves_exact_prefix(kind, excess):
     assert out.l2_relationships == before.l2_relationships
 
 
-def test_dialogue_prompt_identifies_speaker_without_inventing_query_people():
+@pytest.mark.asyncio
+async def test_dialogue_prompt_identifies_speaker_without_inventing_query_people():
     event = {
         "content": 'DATE: 3:40 pm on 12 June, 2023\nMelanie said, "I bought new running shoes."'
     }
-    body = json.loads(build_prompt_payload("What are Caroline's new shoes used for?", [event]))
+    chat = AsyncMock(return_value='{"keep":[]}')
+    await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(
+        RetrievalPayload(l1_events=[event]), _request("What are Caroline's new shoes used for?")
+    )
+    body = json.loads(chat.await_args.kwargs["messages"][0]["content"])
     assert "query_named_people" not in body
     assert body["candidates"][0]["speaker"] == "Melanie"
 
