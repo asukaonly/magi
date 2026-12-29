@@ -11,6 +11,7 @@ from openai import APIConnectionError
 import httpx
 import pytest
 
+from magi.llm.embeddings import EmbeddingBatch
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.model_attempt import ModelDecision
 from magi.agent.execution.task_budget import (
@@ -172,9 +173,10 @@ async def test_embedding_only_attributes_actual_admitted_requests(ledger, monkey
     path, bus, subscriber = ledger
     adapter = SimpleNamespace(
         provider_name="test", model_name="encoder", embedding_dimension=2,
-        base_url="https://encoder.invalid", supports_embeddings=True,
-        get_embedding_with_usage=AsyncMock(side_effect=[([0., 1.], 7), asyncio.CancelledError()]),
-        get_embeddings_with_usage=AsyncMock(return_value=([[1., 0.]], 3)),
+        base_url="https://encoder.invalid",
+        request_embeddings=AsyncMock(side_effect=[
+            EmbeddingBatch([[0., 1.]], 7), EmbeddingBatch([[1., 0.]], 3), asyncio.CancelledError(),
+        ]),
     )
     config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=SimpleNamespace(mode="remote"))))
     monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
@@ -236,3 +238,59 @@ async def test_media_dispatch_is_bound_before_publication_and_private_calls_stay
     assert [s["input_tokens"] for s in spans] == [0, 0, 10, 10]
     assert all("prompt_tokens" not in span and "completion_tokens" not in span for span in spans)
     assert {row.branch_id for row in report.groups} == {"draw"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["rejected", "missing", "zero", "order", "repeated", "partial", "width"])
+async def test_embedding_authorization_maps_to_one_remote_request(ledger, monkeypatch, case):
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+
+    path, bus, subscriber = ledger
+    sent = []
+
+    async def respond(self, request):
+        assert request.url.host == "encoder.invalid"
+        sent.append(json.loads(request.content))
+        if case == "rejected":
+            return httpx.Response(429, request=request, json={"error": {"message": "busy"}})
+        indexes = {"repeated": [0, 0], "partial": [0]}.get(case, [1, 0])
+        result = {"object": "list", "model": "encoder", "data": [
+            {"object": "embedding", "index": i, "embedding": [float(i), 1.0] if case != "width" else [1.0]}
+            for i in indexes
+        ]}
+        if case != "missing":
+            tokens = 0 if case == "zero" else 5
+            result["usage"] = {"prompt_tokens": tokens, "total_tokens": tokens}
+        return httpx.Response(200, request=request, json=result)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    adapter = OpenAIAdapter(api_key="offline", base_url="https://encoder.invalid", model="encoder", embedding_dimension=2)
+    settings = SimpleNamespace(embedding=SimpleNamespace(mode="remote"))
+    config = SimpleNamespace(agent=SimpleNamespace(memory=settings))
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
+    service = MemoryEmbeddingService(SimpleNamespace(get=lambda _: adapter))
+    presented = []
+
+    async def authorize(positions):
+        presented.append(list(positions))
+        return [0, 2]
+
+    async with adapter._client, task_execution_budget_scope(branch_id="index") as budget:
+        recipient = service.recipient(remote_storage=False)
+        results = await service.embed_for_recipient(["first", "private", "last"], recipient, authorize=authorize)
+        assert budget.llm_calls == 0
+    await subscriber.drain()
+    assert presented == [[0, 1, 2]]
+    assert [payload["input"] for payload in sent] == [["first", "last"]]
+    assert sent[0]["dimensions"] == 2
+    assert bus.publish.await_count == 1
+    report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
+    assert report is not None and report.dispatches == report.auxiliary == 1
+    assert report.unmetered == int(case in {"missing", "rejected"})
+    assert report.known_tokens == (0 if case in {"missing", "rejected", "zero"} else 5)
+    expected = [None, None, None] if case in {"rejected", "partial", "repeated", "width"} else [
+        [0.0, 1.0], None, [1.0, 1.0],
+    ]
+    assert [r.vector if r else None for r in results] == expected
+    assert bus.publish.await_args.args[0].data.status == ("ok" if expected[0] else "error")
+    assert adapter.embedding_dimension == 2

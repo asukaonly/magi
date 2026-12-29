@@ -11,6 +11,7 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_l1_store
+from magi.llm.embeddings import EmbeddingBatch
 from magi.config.memory_models import EmbeddingMode, MemorySettings, PrivacyFilterSettings
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
@@ -28,19 +29,14 @@ class _Recipient:
     provider_name = "test"
     model_name = "test-model"
     embedding_dimension = 3
-    supports_embeddings = True
     base_url = "https://embeddings.example.invalid/v1"
 
     def __init__(self):
         self.received = []
 
-    async def get_embeddings_with_usage(self, texts):
+    async def request_embeddings(self, texts):
         self.received.extend(texts)
-        return [[1.0, 0.0, 0.0] for _ in texts], 0
-
-    async def get_embedding_with_usage(self, text):
-        self.received.append(text)
-        return [1.0, 0.0, 0.0], 0
+        return EmbeddingBatch([[1.0, 0.0, 0.0] for _ in texts], 0)
 
 
 @pytest.fixture
@@ -110,7 +106,7 @@ async def test_l1_off_keeps_keyword_search_then_remote_rebuild_respects_privacy(
         hits = await store.search_events(query="unrelated wording", user_id="u")
         assert {hit["event_id"] for hit in hits} == {"earlier", "later"}
 
-        monkeypatch.setattr(adapter, "get_embeddings_with_usage", AsyncMock(side_effect=RuntimeError("Unavailable")))
+        monkeypatch.setattr(adapter, "request_embeddings", AsyncMock(side_effect=RuntimeError("Unavailable")))
         await store.store(_event("outage"))
         await asyncio.wait_for(store._embedding_queue.join(), timeout=5)
         assert (await store.get_event("outage"))["embedding_status"] == "failed"

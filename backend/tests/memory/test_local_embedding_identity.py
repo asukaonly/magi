@@ -120,7 +120,7 @@ async def test_active_profile_hashes_off_loop_and_observes_model_replacement(tmp
 
     def get_adapter():
         assert threading.get_ident() == owner
-        return SimpleNamespace(supports_embeddings=True, model_name="remote", embedding_dimension=2)
+        return SimpleNamespace(provider_name="test", model_name="remote", embedding_dimension=2)
 
     settings.mode = EmbeddingMode.REMOTE
     monkeypatch.setattr(service, "_get_adapter", get_adapter)
@@ -165,7 +165,7 @@ async def test_pending_local_profile_lookup_resolves_the_current_identity(tmp_pa
 
     monkeypatch.setattr(identity, "compute_local_embedding_model_fingerprint", controlled_fingerprint)
     monkeypatch.setattr(service, "_get_adapter", lambda: SimpleNamespace(
-        supports_embeddings=True, model_name="remote", embedding_dimension=2,
+        provider_name="test", model_name="remote", embedding_dimension=2,
     ))
     first = asyncio.create_task(service.get_active_profile(text_builder_version="v1"))
     second = None

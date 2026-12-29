@@ -25,6 +25,13 @@ uses its own source set and does not inherit a batch-wide authorization.
 
 The embedding service checks remote mode and recipient identity at dispatch,
 including after limiter waits. Off mode never selects the remote adapter.
+The host selects nonblank permitted positions, admits one call and maps the
+returned vectors back through those positions. The provider index must identify
+every requested input exactly once. A missing, duplicate or out-of-range index,
+an invalid number or inconsistent vector width rejects the whole response.
+The configured projection width wins over a known model default. Other widths
+remain unknown until measured. The adapter never replays a failed batch as
+individual queries. Worker retries re-enter the authorization path.
 Usage remains in the embedding category, with separate purposes for entity
 queries, resolution and index writes. No query text is recorded in these tags.
 

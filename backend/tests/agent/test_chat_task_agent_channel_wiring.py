@@ -16,7 +16,6 @@ from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 
 class _FakeLLMAdapter:
     model_name = "fake-model"
-    supports_embeddings = False
 
 
 @pytest.mark.parametrize("binding", ["injected", "explicit_none", "default"])

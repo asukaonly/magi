@@ -1168,7 +1168,6 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
 
     adapter = SimpleNamespace(
         model_name="fake-model",
-        supports_embeddings=False,
     )
     manager = TaskAgentManager(
         create_chat_agent=lambda agent_id: _NoDrainChatTaskAgent(

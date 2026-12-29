@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from _shared.memory_stores import build_memory_store
+from magi.llm.embeddings import EmbeddingBatch
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
 from magi.memory.event_contracts import normalize_runtime_event
@@ -22,7 +23,6 @@ from magi.memory.unified_store import MemoryStoreTuning
 class Encoder:
     provider_name = "fixture"
     model_name = "test-model"
-    supports_embeddings = True
     base_url = "https://embedding.invalid"
     embedding_dimension = 2
 
@@ -33,16 +33,17 @@ class Encoder:
         self.unavailable = False
         self.restricted: set[str] = set()
 
-    async def get_embeddings_with_usage(self, texts):
+    async def request_embeddings(self, texts: list[str]) -> EmbeddingBatch:
+        from magi.memory.embedding.usage import embedding_event_context
+
+        if embedding_event_context()["agent_id"] != "memory:embedding:entity_index":
+            return EmbeddingBatch([[1.0, 0.0] for _ in texts], 1)
         self.requests.append(texts)
         self.started.set()
         await self.release.wait()
         if self.unavailable:
             raise RuntimeError("offline")
-        return [[0.0, 1.0] if "Other" in text else [1.0, 0.0] for text in texts], 1
-
-    async def get_embedding_with_usage(self, text):
-        return [1.0, 0.0], 1
+        return EmbeddingBatch([[0.0, 1.0] if "Other" in text else [1.0, 0.0] for text in texts], 1)
 
     async def read(self, ids):
         events = []

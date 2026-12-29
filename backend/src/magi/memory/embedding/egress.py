@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
 
+from ...llm.embeddings import EmbeddingAdapter
 from ..event_contracts import MemoryEvent
 from ..model_egress import MemoryModelEgress
 from ..privacy_filter import is_local_llm_endpoint, resolve_privacy_filter_settings
@@ -20,11 +20,11 @@ class EmbeddingRecipient:
     """The selected adapter and all recipients of the resulting vector."""
 
     native: bool
-    adapter: Any
+    adapter: EmbeddingAdapter | None
     policy: MemoryModelEgress
 
     @classmethod
-    def resolve(cls, *, native: bool, adapter: Any, remote_storage: bool) -> EmbeddingRecipient:
+    def resolve(cls, *, native: bool, adapter: EmbeddingAdapter | None, remote_storage: bool) -> EmbeddingRecipient:
         local = native or is_local_llm_endpoint(getattr(adapter, "base_url", None))
         return cls(native, adapter, MemoryModelEgress(
             is_local=local and not remote_storage, settings=resolve_privacy_filter_settings(),

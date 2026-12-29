@@ -26,7 +26,6 @@ pytestmark = pytest.mark.usefixtures("bound_chat_reader")
 
 class _FakeLLMAdapter:
     model_name = "fake-model"
-    supports_embeddings = False
     provider_name = "openai"
 
     async def chat(self, **kwargs):

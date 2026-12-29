@@ -7,12 +7,13 @@ from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, TypeVar
 
 from ...config import get_config
 from ...config.embedding_coordination import get_embedding_execution_generation
 from ...config.models import EmbeddingMode
 from ...llm import LLMScenario, ScenarioLLMPool, get_llm_concurrency_limiter
+from ...llm.embeddings import EmbeddingAdapter
 from ...runtime_trace.work_attribution import AuxiliaryDispatch
 from ...runtime_trace.usage_tracing import publish_llm_usage_span
 from ..model_egress import MemoryModelEgress
@@ -123,12 +124,9 @@ class MemoryEmbeddingService:
         adapter = self._get_adapter()
         if adapter is None:
             return None
-        if not bool(getattr(adapter, "supports_embeddings", False)):
-            return None
-        model_name = str(getattr(adapter, "model_name", "embedding"))
-        provider_name = str(getattr(adapter, "provider_name", "unknown"))
-        raw_dimension = getattr(adapter, "embedding_dimension", None)
-        dimension = int(raw_dimension) if raw_dimension is not None else None
+        model_name = adapter.model_name
+        provider_name = adapter.provider_name
+        dimension = adapter.embedding_dimension
         return EmbeddingProfile.build(
             provider_name=provider_name,
             model_name=model_name,
@@ -305,12 +303,10 @@ class MemoryEmbeddingService:
         adapter = self._get_adapter()
         if not normalized_text or adapter is None:
             return None
-        if not bool(getattr(adapter, "supports_embeddings", False)):
-            return None
 
         generation = get_embedding_execution_generation()
 
-        async def send() -> tuple[list[float] | None, int] | None:
+        async def send() -> EmbeddingResult | None:
             if generation != get_embedding_execution_generation() or self._get_adapter() is not adapter:
                 return None
             policy = MemoryModelEgress.for_adapter(adapter)
@@ -318,96 +314,55 @@ class MemoryEmbeddingService:
                 return None
             if policy.prepare_text(normalized_text) != normalized_text:
                 return None
-            return await self._meter_embedding(
-                adapter, lambda: adapter.get_embedding_with_usage(normalized_text), bool,
-            )
+            batch = await self._dispatch_embeddings(adapter, [normalized_text])
+            return batch[0] if batch else None
 
-        response = await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
-        if response is None:
-            return None
-        vector, _ = response
-        if not vector:
-            return None
-
-        values = [float(value) for value in vector]
-        return EmbeddingResult(
-            model_name=str(getattr(adapter, "model_name", "embedding")),
-            dimension=len(values),
-            vector=values,
-        )
+        return await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
 
     # DashScope (Alibaba) embedding API caps at 10 inputs per request.
     _REMOTE_EMBED_BATCH_SIZE = 10
 
     async def _embed_texts_remote(
-        self, texts: list[str], *, adapter: Any, authorize: ChunkFilter | None = None,
+        self, texts: list[str], *, adapter: EmbeddingAdapter | None, authorize: ChunkFilter | None = None,
     ) -> list[Optional[EmbeddingResult]]:
         normalized_texts = [text.strip() for text in texts]
         if not normalized_texts or adapter is None:
             return [None] * len(texts)
 
-        if not bool(getattr(adapter, "supports_embeddings", False)):
-            return [None] * len(texts)
-
-        # Sub-batch to stay within provider per-request input limits.
         generation = get_embedding_execution_generation()
-        all_vectors: list[Optional[list[float]]] = [None] * len(normalized_texts)
-        batch_sz = self._REMOTE_EMBED_BATCH_SIZE
-        for start in range(0, len(normalized_texts), batch_sz):
-            positions = list(range(start, min(start + batch_sz, len(texts))))
+        results: list[EmbeddingResult | None] = [None] * len(normalized_texts)
+        for start in range(0, len(texts), self._REMOTE_EMBED_BATCH_SIZE):
+            indices = range(start, min(start + self._REMOTE_EMBED_BATCH_SIZE, len(texts)))
 
-            async def send(positions: list[int] = positions) -> tuple[list[list[float] | None], int]:
-                if authorize is not None:
-                    positions[:] = await authorize(positions)
+            async def send(batch: range = indices) -> None:
+                positions = await authorize(list(batch)) if authorize is not None else list(batch)
                 if generation != get_embedding_execution_generation() or self._get_adapter() is not adapter:
-                    positions.clear()
-                    return [], 0
+                    return
+                if len(set(positions)) != len(positions) or any(i not in batch for i in positions):
+                    raise ValueError("Invalid embedding source selection")
                 policy = MemoryModelEgress.for_adapter(adapter)
-                positions[:] = [
+                accepted = [
                     i for i in positions if normalized_texts[i]
                     and policy.prepare_text(normalized_texts[i]) == normalized_texts[i]
                 ]
-                if not positions:
-                    return [], 0
-                return await self._meter_embedding(
-                    adapter, lambda: adapter.get_embeddings_with_usage([normalized_texts[i] for i in positions]),
-                    lambda vectors: bool(vectors and any(vectors)),
-                )
+                if accepted:
+                    vectors = await self._dispatch_embeddings(adapter, [normalized_texts[i] for i in accepted])
+                    if vectors:
+                        for index, vector in zip(accepted, vectors, strict=True):
+                            results[index] = vector
 
             try:
-                sub_vectors, _ = await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
+                await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
             except Exception as exc:
                 logger.debug("Embedding batch failed (offset=%d, error_type=%s)", start, type(exc).__name__)
-                continue
-            if sub_vectors:
-                for index, vec in zip(positions, sub_vectors, strict=False):
-                    all_vectors[index] = vec
-
-        model_name = str(getattr(adapter, "model_name", "embedding"))
-        results: list[Optional[EmbeddingResult]] = []
-        for index, text in enumerate(normalized_texts):
-            if not text:
-                results.append(None)
-                continue
-            vector = all_vectors[index]
-            if not vector:
-                results.append(None)
-                continue
-            values = [float(value) for value in vector]
-            results.append(
-                EmbeddingResult(
-                    model_name=model_name,
-                    dimension=len(values),
-                    vector=values,
-                )
-            )
         return results
 
-    def _get_adapter(self):
+    def _get_adapter(self) -> EmbeddingAdapter | None:
         if self._scenario_llm_pool is None or get_config().agent.memory.embedding.mode != EmbeddingMode.REMOTE:
             return None
         try:
-            return self._scenario_llm_pool.get(LLMScenario.EMBEDDING)
+            candidate = self._scenario_llm_pool.get(LLMScenario.EMBEDDING)
+            return candidate if isinstance(candidate, EmbeddingAdapter) else None
         except Exception as exc:
             logger.debug("Embedding adapter unavailable: %s", exc)
             return None
@@ -448,29 +403,37 @@ class MemoryEmbeddingService:
         limit = self._resolve_embedding_concurrency_limit(adapter)
         return await limiter.run_with_limit(key, operation, limit=limit)
 
-    async def _meter_embedding(
-        self, adapter: object, operation: Callable[[], Awaitable[tuple[T, int]]],
-        succeeded: Callable[[T], bool],
-    ) -> tuple[T, int]:
-        """Account only operations that passed the limiter and live source checks."""
+    async def _dispatch_embeddings(
+        self, adapter: EmbeddingAdapter, texts: list[str],
+    ) -> list[EmbeddingResult]:
+        """One authorized request owns one dispatch, including failures and cancellations."""
         dispatch = AuxiliaryDispatch()
         error = None
-        success, prompt_tokens = False, 0
+        tokens: int | None = None
         try:
-            output, prompt_tokens = await operation()
-            success = succeeded(output)
-            return output, prompt_tokens
-        except BaseException as exc:
-            error = type(exc).__name__
+            batch = await adapter.request_embeddings(texts)
+            tokens = batch.input_tokens
+            if len(batch.vectors) != len(texts):
+                error = "InvalidEmbeddingBatch"
+                return []
+            return [
+                EmbeddingResult(model_name=adapter.model_name, dimension=len(vector), vector=vector)
+                for vector in batch.vectors
+            ]
+        except asyncio.CancelledError:
+            error = "CancelledError"
             raise
+        except Exception as exc:
+            error = type(exc).__name__
+            logger.debug("Embedding request failed (error_type=%s)", error)
+            return []
         finally:
             try:
                 await publish_llm_usage_span(
-                    provider=str(getattr(adapter, "provider_name", "unknown") or "unknown"),
-                    model=str(getattr(adapter, "model_name", "embedding") or "embedding"),
-                    request_kind="embedding", success=success, dispatch=dispatch,
-                    error=error, input_tokens=prompt_tokens, total_tokens=prompt_tokens,
-                    usage_available=prompt_tokens > 0, event_context=embedding_event_context(),
+                    provider=adapter.provider_name, model=adapter.model_name,
+                    request_kind="embedding", success=error is None, dispatch=dispatch,
+                    error=error, input_tokens=tokens or 0, total_tokens=tokens or 0,
+                    usage_available=tokens is not None, event_context=embedding_event_context(),
                 )
             except Exception:
                 logger.debug("Embedding usage publication failed", exc_info=True)

@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from magi.llm.embeddings import EmbeddingBatch
 from magi.llm.concurrency_limiter import LLMConcurrencyLimiter
 
 
@@ -146,25 +147,19 @@ class _BlockingEmbeddingAdapter:
         self.provider_plan = None
         self.model_name = "text-embedding-3-small"
         self.base_url = "https://api.openai.com/v1"
-        self.supports_embeddings = True
         self.embedding_dimension = 3
         self.active_calls = 0
         self.max_active_calls = 0
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def get_embedding(self, text: str):
-        _ = text
+    async def request_embeddings(self, texts: list[str]) -> EmbeddingBatch:
         self.active_calls += 1
         self.max_active_calls = max(self.max_active_calls, self.active_calls)
         self.started.set()
         await self.release.wait()
         self.active_calls -= 1
-        return [1.0, 0.0, 0.0]
-
-    async def get_embedding_with_usage(self, text: str, model=None):
-        # Mirrors the LLMAdapter contract: delegate and report 0 tokens.
-        return (await self.get_embedding(text), 0)
+        return EmbeddingBatch([[1.0, 0.0, 0.0] for _ in texts], None)
 
 
 class _EmbeddingScenarioPool:
@@ -301,9 +296,8 @@ async def test_remote_embeddings_stop_after_queue_or_authorization(
     config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=settings)))
     monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
     adapter = SimpleNamespace(
-        supports_embeddings=True, base_url="https://embedding.invalid",
-        get_embedding_with_usage=AsyncMock(return_value=([1.0], 7)),
-        get_embeddings_with_usage=AsyncMock(return_value=([[1.0]], 7)),
+        provider_name="test", model_name="encoder", embedding_dimension=1, base_url="https://embedding.invalid",
+        request_embeddings=AsyncMock(return_value=EmbeddingBatch([[1.0]], 7)),
     )
     service = MemoryEmbeddingService(_EmbeddingScenarioPool(adapter))
     publish = AsyncMock()
@@ -330,6 +324,5 @@ async def test_remote_embeddings_stop_after_queue_or_authorization(
     assert await service.embed_text("ordinary query") is None
     assert await service.embed_texts(["ordinary chunk"]) == [None]
     assert service.recipient(remote_storage=False).adapter is None
-    adapter.get_embedding_with_usage.assert_not_awaited()
-    adapter.get_embeddings_with_usage.assert_not_awaited()
+    adapter.request_embeddings.assert_not_awaited()
     publish.assert_not_awaited()

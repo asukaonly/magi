@@ -35,7 +35,6 @@ pytestmark = pytest.mark.usefixtures("bound_chat_reader")
 
 class _FakeLLMAdapter:
     model_name = "fake-model"
-    supports_embeddings = False
 
 
 class _PausedPipelineChatAgent(ChatTaskAgent):

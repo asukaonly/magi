@@ -4,7 +4,7 @@ LLM Adapter - Abstract base class
 
 from abc import ABC, abstractmethod
 from .model_context import ModelContextProfile
-from typing import Optional, Dict, Any, AsyncIterator, List
+from typing import Optional, Dict, Any, AsyncIterator
 
 
 class LLMAdapter(ABC):
@@ -125,79 +125,6 @@ class LLMAdapter(ABC):
     def provider_instance_id(self) -> Optional[str]:
         """Get the configured provider instance id, if available."""
         return self._provider_instance_id
-
-    async def get_embedding(
-        self,
-        text: str,
-        model: Optional[str] = None,
-    ) -> Optional[List[float]]:
-        """
-        Get text embedding vector (optional implementation)
-
-        Args:
-            text: Input text
-            model: Embedding model name (optional)
-
-        Returns:
-            Embedding vector, or None if not supported
-        """
-        return None
-
-    async def get_embeddings(
-        self,
-        texts: List[str],
-        model: Optional[str] = None,
-    ) -> List[Optional[List[float]]]:
-        """
-        Batch get embedding vectors (optional implementation)
-
-        Args:
-            texts: Input text list
-            model: Embedding model name (optional)
-
-        Returns:
-            List of embedding vectors
-        """
-        return [await self.get_embedding(text, model) for text in texts]
-
-    async def get_embedding_with_usage(
-        self,
-        text: str,
-        model: Optional[str] = None,
-    ) -> tuple[Optional[List[float]], int]:
-        """
-        Get a text embedding vector along with the prompt-token count.
-
-        Default implementation delegates to :meth:`get_embedding` and reports 0
-        tokens, so adapters that do not surface usage (e.g. local/free paths)
-        stay free. Remote adapters should override to return real token counts.
-
-        Returns:
-            Tuple of (embedding vector or None, prompt token count)
-        """
-        return (await self.get_embedding(text, model), 0)
-
-    async def get_embeddings_with_usage(
-        self,
-        texts: List[str],
-        model: Optional[str] = None,
-    ) -> tuple[List[Optional[List[float]]], int]:
-        """
-        Batch get embedding vectors along with the total prompt-token count.
-
-        Default implementation delegates to :meth:`get_embeddings` and reports 0
-        tokens, so adapters that do not surface usage (e.g. local/free paths)
-        stay free. Remote adapters should override to return real token counts.
-
-        Returns:
-            Tuple of (list of embedding vectors, summed prompt token count)
-        """
-        return (await self.get_embeddings(texts, model), 0)
-
-    @property
-    def supports_embeddings(self) -> bool:
-        """Whether embedding vectors are supported"""
-        return False
 
     async def generate_image(
         self,

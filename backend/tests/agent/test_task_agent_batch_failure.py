@@ -41,7 +41,6 @@ def _bind_chat_reader(runtime_paths_with_schema, _reset_chat_read_singletons):
 
 class _FakeLLMAdapter:
     model_name = "fake-model"
-    supports_embeddings = False
 
 
 class _FakeEventEmitter:

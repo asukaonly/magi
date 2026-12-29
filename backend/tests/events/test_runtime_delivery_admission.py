@@ -37,7 +37,6 @@ class _RecordingChatAgent(TaskAgent):
 
 class _FakeLLMAdapter:
     model_name = "fake-model"
-    supports_embeddings = False
 
 
 @pytest.mark.asyncio

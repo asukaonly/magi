@@ -2319,8 +2319,12 @@ kind, root key, branch, purpose, decision and attempt when present. A
 decision can have multiple dispatches. Retrieval and other auxiliary
 calls inherit the scope without using a main decision, and retain their
 own deadline and any unattended budget. Queue expiry has no dispatch.
-An embedding batch is counted once per admitted provider request after
-source filtering. Media calls capture ownership when dispatched, including
+Remote queries and document batches share one embedding request contract.
+An adapter sends one admitted request after queueing and source filtering.
+It cannot split or retry a failed request. A new attempt starts with a new
+source check and dispatch identity. Missing usage stays unknown and a reported
+zero is measured. Rejected vectors do not erase reported usage.
+Media calls capture ownership when dispatched, including
 a separate attempt for a retry. An interrupted request has no inferred tokens.
 Interrupted dispatches may have unknown usage. The usage store reports
 observed decisions, dispatches, retries, auxiliary calls, known tokens and
