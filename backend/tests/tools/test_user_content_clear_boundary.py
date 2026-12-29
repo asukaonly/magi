@@ -213,8 +213,6 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
     assert isinstance(search, WebSearchTool)
     assert isinstance(fetch, WebFetchTool)
 
-    search._turn_query_cache["turn"] = {("provider", "query", 1): 1.0}
-    search._query_result_counts[("provider", "query", 1)] = (1.0, 1)
     search._result_cache[("agent", "provider", (), "query", 1)] = (
         1.0,
         {"results": ["private"]},
@@ -225,8 +223,6 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
     )
 
     async with registry.user_content_clear_boundary():
-        assert search._turn_query_cache == {}
-        assert search._query_result_counts == {}
         assert search._result_cache == {}
         assert fetch._fetch_cache == {}
 

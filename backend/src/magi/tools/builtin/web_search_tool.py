@@ -42,7 +42,6 @@ PROVIDER_INFO = {
     "tavily": {"name": "Tavily"},
 }
 
-_DEDUP_CACHE_TTL_SECONDS = 600.0
 _RESULT_CACHE_TTL_SECONDS = 900.0
 
 # Deterministic fallback order used when the configured default provider fails
@@ -60,6 +59,16 @@ class _SearchRequest:
     configured_provider: str
     date_range_applied: Dict[str, str] | None
     proxy_url: str | None
+
+
+@dataclass(frozen=True)
+class _SearchKey:
+    audience: tuple[str, str, str]
+    configured: str
+    candidates: tuple[str, ...]
+    query: str
+    bounds: tuple[tuple[str, str], ...]
+    num_results: int
 
 
 def _web_search_parameters() -> list[ToolParameter]:
@@ -137,11 +146,7 @@ class WebSearchTool(MultiProviderTool):
     """
 
     def __init__(self) -> None:
-        self._turn_query_cache: dict[str, dict[tuple[str, str, int], float]] = {}
-        self._query_result_counts: dict[tuple[str, str, int], tuple[float, int]] = {}
-        self._result_cache: dict[
-            tuple[str, str, tuple[str, ...], str, int], tuple[float, dict[str, Any]]
-        ] = {}
+        self._result_cache: dict[_SearchKey, tuple[float, dict[str, Any]]] = {}
         super().__init__()
 
     def _init_schema(self) -> None:
@@ -198,8 +203,6 @@ class WebSearchTool(MultiProviderTool):
 
     async def clear_user_content(self) -> None:
         """Discard cached user queries and search results."""
-        self._turn_query_cache.clear()
-        self._query_result_counts.clear()
         self._result_cache.clear()
 
     def list_config_specs(self) -> List[ToolConfigSpec]:
@@ -346,23 +349,23 @@ class WebSearchTool(MultiProviderTool):
             configured_provider=request.configured_provider,
             available_providers=available_providers,
         )
-        primary_provider = candidates[0]
-
-        cached_result = self._build_cached_search_result(
-            context=context,
-            request=request,
-            candidates=candidates,
-            primary_provider=primary_provider,
+        key = _SearchKey(
+            (context.agent_id, context.caller_user_id, context.caller_session_id),
+            request.configured_provider, tuple(candidates), request.query,
+            tuple(sorted((request.date_range_applied or {}).items())), request.num_results,
         )
-        if cached_result is not None:
-            return cached_result
-
-        return await self._execute_search_candidates(
-            context=context,
-            request=request,
-            candidates=candidates,
-            primary_provider=primary_provider,
-        )
+        now = time.monotonic()
+        for expired in [k for k, (until, _) in self._result_cache.items() if until <= now]:
+            del self._result_cache[expired]
+        cached = self._result_cache.get(key)
+        if cached is not None:
+            payload = copy.deepcopy(cached[1])
+            payload.update(cached=True, cache_ttl_seconds=int(_RESULT_CACHE_TTL_SECONDS))
+            return ToolResult(success=True, data=payload)
+        result = await self._execute_search_candidates(request=request, candidates=candidates)
+        if result.success:
+            self._result_cache[key] = (time.monotonic() + _RESULT_CACHE_TTL_SECONDS, copy.deepcopy(result.data))
+        return result
 
     def _prepare_search_request(
         self, parameters: Dict[str, Any]
@@ -440,42 +443,11 @@ class WebSearchTool(MultiProviderTool):
             candidates = list(available_providers)
         return candidates
 
-    def _build_cached_search_result(
-        self,
-        *,
-        context: ToolExecutionContext,
-        request: _SearchRequest,
-        candidates: List[str],
-        primary_provider: str,
-    ) -> ToolResult | None:
-        duplicate_result = self._build_duplicate_turn_result(
-            context=context,
-            provider_name=primary_provider,
-            query=str(request.query),
-            executed_query=request.executed_query,
-            num_results=request.num_results,
-            requested_provider=request.configured_provider,
-        )
-        if duplicate_result is not None:
-            return duplicate_result
-
-        return self._build_cached_result(
-            context=context,
-            configured_provider=request.configured_provider,
-            candidates=candidates,
-            query=str(request.query),
-            executed_query=request.executed_query,
-            num_results=request.num_results,
-            date_range_applied=request.date_range_applied,
-        )
-
     async def _execute_search_candidates(
         self,
         *,
-        context: ToolExecutionContext,
         request: _SearchRequest,
         candidates: List[str],
-        primary_provider: str,
     ) -> ToolResult:
         attempts: List[Dict[str, Any]] = []
         ddg_challenge_seen = False
@@ -503,10 +475,7 @@ class WebSearchTool(MultiProviderTool):
                 limiter.defer(provider_name, retry_after_seconds)
             if result.success:
                 self._finalize_successful_search_result(
-                    context=context,
                     request=request,
-                    candidates=candidates,
-                    primary_provider=primary_provider,
                     provider_name=provider_name,
                     attempts=attempts,
                     result=result,
@@ -545,10 +514,7 @@ class WebSearchTool(MultiProviderTool):
     def _finalize_successful_search_result(
         self,
         *,
-        context: ToolExecutionContext,
         request: _SearchRequest,
-        candidates: List[str],
-        primary_provider: str,
         provider_name: str,
         attempts: List[Dict[str, Any]],
         result: ToolResult,
@@ -562,23 +528,6 @@ class WebSearchTool(MultiProviderTool):
             result.data["fallback_from"] = [a["provider"] for a in attempts]
         if request.date_range_applied is not None:
             result.data["date_range_applied"] = request.date_range_applied
-        self._record_successful_result(
-            context=context,
-            configured_provider=request.configured_provider,
-            candidates=candidates,
-            executed_query=request.executed_query,
-            num_results=request.num_results,
-            data=result.data,
-        )
-        self._record_successful_turn_query(
-            context=context,
-            provider_name=primary_provider,
-            executed_query=request.executed_query,
-            num_results=request.num_results,
-            result_count=int(
-                result.data.get("result_count") or result.data.get("total") or 0
-            ),
-        )
 
     @staticmethod
     def _project_failed_attempt(
@@ -596,179 +545,6 @@ class WebSearchTool(MultiProviderTool):
         ):
             attempt["retry_after_seconds"] = result.data["retry_after_seconds"]
         return attempt
-
-    def _build_duplicate_turn_result(
-        self,
-        *,
-        context: ToolExecutionContext,
-        provider_name: str,
-        query: str,
-        executed_query: str,
-        num_results: int,
-        requested_provider: str,
-    ) -> ToolResult | None:
-        self._prune_dedup_cache()
-        turn_key = self._turn_cache_key(context)
-        if not turn_key:
-            return None
-        cache_key = self._query_cache_key(provider_name, executed_query, num_results)
-        if cache_key not in self._turn_query_cache.get(turn_key, {}):
-            return None
-        _, result_count = self._query_result_counts.get(cache_key, (time.time(), 0))
-        return ToolResult(
-            success=True,
-            data={
-                "cached": True,
-                "duplicate_query": True,
-                "query": query,
-                "executed_query": executed_query,
-                "requested_provider": requested_provider,
-                "actual_provider": provider_name,
-                "result_count": result_count,
-                "llm_guidance": "This exact web search already ran in this turn. Reuse the earlier search results instead of repeating the same query.",
-            },
-        )
-
-    def _record_successful_turn_query(
-        self,
-        *,
-        context: ToolExecutionContext,
-        provider_name: str,
-        executed_query: str,
-        num_results: int,
-        result_count: int,
-    ) -> None:
-        turn_key = self._turn_cache_key(context)
-        if not turn_key:
-            return
-        now = time.time()
-        cache_key = self._query_cache_key(provider_name, executed_query, num_results)
-        self._turn_query_cache.setdefault(turn_key, {})[cache_key] = now
-        self._query_result_counts[cache_key] = (now, result_count)
-
-    def _build_cached_result(
-        self,
-        *,
-        context: ToolExecutionContext,
-        configured_provider: str,
-        candidates: list[str],
-        query: str,
-        executed_query: str,
-        num_results: int,
-        date_range_applied: Dict[str, str] | None,
-    ) -> ToolResult | None:
-        self._prune_result_cache()
-        cache_key = self._result_cache_key(
-            cache_scope=self._result_cache_scope(context),
-            configured_provider=configured_provider,
-            candidates=candidates,
-            executed_query=executed_query,
-            num_results=num_results,
-        )
-        cached = self._result_cache.get(cache_key)
-        if cached is None:
-            return None
-        _, data = cached
-        payload = copy.deepcopy(data)
-        payload["cached"] = True
-        payload["cache_ttl_seconds"] = int(_RESULT_CACHE_TTL_SECONDS)
-        payload["query"] = query
-        payload["executed_query"] = executed_query
-        if date_range_applied is not None:
-            payload["date_range_applied"] = date_range_applied
-        return ToolResult(success=True, data=payload)
-
-    def _record_successful_result(
-        self,
-        *,
-        context: ToolExecutionContext,
-        configured_provider: str,
-        candidates: list[str],
-        executed_query: str,
-        num_results: int,
-        data: Dict[str, Any],
-    ) -> None:
-        cache_key = self._result_cache_key(
-            cache_scope=self._result_cache_scope(context),
-            configured_provider=configured_provider,
-            candidates=candidates,
-            executed_query=executed_query,
-            num_results=num_results,
-        )
-        payload = copy.deepcopy(data)
-        payload.pop("cached", None)
-        self._result_cache[cache_key] = (time.time(), payload)
-
-    def _prune_result_cache(self) -> None:
-        cutoff = time.time() - _RESULT_CACHE_TTL_SECONDS
-        stale_keys = [
-            key for key, (seen_at, _) in self._result_cache.items() if seen_at < cutoff
-        ]
-        for key in stale_keys:
-            self._result_cache.pop(key, None)
-
-    @staticmethod
-    def _result_cache_key(
-        *,
-        cache_scope: str,
-        configured_provider: str,
-        candidates: list[str],
-        executed_query: str,
-        num_results: int,
-    ) -> tuple[str, str, tuple[str, ...], str, int]:
-        normalized_query = " ".join(str(executed_query or "").lower().split())
-        return (
-            str(cache_scope or "").strip().lower(),
-            str(configured_provider or "").strip().lower(),
-            tuple(str(item).strip().lower() for item in candidates),
-            normalized_query,
-            int(num_results),
-        )
-
-    @staticmethod
-    def _result_cache_scope(context: ToolExecutionContext) -> str:
-        return str(context.agent_id or "unknown").strip() or "unknown"
-
-    def _prune_dedup_cache(self) -> None:
-        cutoff = time.time() - _DEDUP_CACHE_TTL_SECONDS
-        stale_turns: list[str] = []
-        for turn_key, queries in self._turn_query_cache.items():
-            stale_queries = [
-                key for key, seen_at in queries.items() if seen_at < cutoff
-            ]
-            for key in stale_queries:
-                queries.pop(key, None)
-            if not queries:
-                stale_turns.append(turn_key)
-        for turn_key in stale_turns:
-            self._turn_query_cache.pop(turn_key, None)
-        stale_result_keys = [
-            key
-            for key, (seen_at, _) in self._query_result_counts.items()
-            if seen_at < cutoff
-        ]
-        for key in stale_result_keys:
-            self._query_result_counts.pop(key, None)
-
-    @staticmethod
-    def _turn_cache_key(context: ToolExecutionContext) -> str:
-        env_vars = context.env_vars or {}
-        turn_id = str(env_vars.get("turn_id") or "").strip()
-        if not turn_id:
-            return ""
-        agent_id = str(context.agent_id or "unknown").strip() or "unknown"
-        return f"{turn_id}:{agent_id}"
-
-    @staticmethod
-    def _query_cache_key(
-        provider_name: str, executed_query: str, num_results: int
-    ) -> tuple[str, str, int]:
-        normalized_query = " ".join(str(executed_query or "").lower().split())
-        return (
-            str(provider_name or "").strip().lower(),
-            normalized_query,
-            int(num_results),
-        )
 
     def _build_all_providers_failed_guidance(
         self,

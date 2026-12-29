@@ -111,7 +111,7 @@ async def test_web_search_duckduckgo_challenge_guidance_uses_current_language(mo
 
 
 @pytest.mark.asyncio
-async def test_web_search_same_turn_duplicate_returns_compact_guidance(monkeypatch):
+async def test_web_search_same_turn_retry_returns_the_verified_provider_results(monkeypatch):
     tool = WebSearchTool()
     calls = 0
 
@@ -143,17 +143,21 @@ async def test_web_search_same_turn_duplicate_returns_compact_guidance(monkeypat
     tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
 
     first = await tool.execute({"query": "杭州 西站 地铁", "num_results": 3}, _turn_context())
-    second = await tool.execute({"query": "杭州   西站 地铁", "num_results": 3}, _turn_context())
+    second = await tool.execute({"query": "杭州 西站 地铁", "num_results": 3}, _turn_context())
 
     assert first.success is True
     assert second.success is True
     assert calls == 1
-    assert second.data["duplicate_query"] is True
-    assert "results" not in second.data
+    assert second.data["cached"] and second.data["results"] == first.data["results"]
+    assert second.data["actual_provider"] == first.data["actual_provider"] == "duckduckgo"
+    second.data["results"][0].clear()
+    third = await tool.execute({"query": "杭州 西站 地铁", "num_results": 3}, _turn_context())
+    assert third.data["results"] == first.data["results"]
+    assert calls == 1
 
 
 @pytest.mark.asyncio
-async def test_web_search_duplicate_cache_is_scoped_to_execution_agent(monkeypatch):
+async def test_web_search_cache_is_scoped_to_execution_agent(monkeypatch):
     tool = WebSearchTool()
     calls = 0
 
@@ -174,5 +178,9 @@ async def test_web_search_duplicate_cache_is_scoped_to_execution_agent(monkeypat
 
     await tool.execute({"query": "杭州 西站 地铁", "num_results": 3}, _turn_context(agent_id="a"))
     await tool.execute({"query": "杭州 西站 地铁", "num_results": 3}, _turn_context(agent_id="b"))
-
-    assert calls == 2
+    for owner, session in (("Me", "session"), ("me", "session"), ("me", "SESSION")):
+        context = ToolExecutionContext(agent_id="a", env_vars={"user_id": owner, "session_id": session})
+        for query in ('"Case"', '"case"', '"a  b"', '"a b"'):
+            await tool.execute({"query": query, "num_results": 3}, context)
+            assert (await tool.execute({"query": query, "num_results": 3}, context)).data["cached"]
+    assert calls == 14
