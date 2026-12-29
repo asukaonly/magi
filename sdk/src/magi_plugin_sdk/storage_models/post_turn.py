@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-PostTurnSource = Literal["conversation", "bootstrap", "first_context_story"]
+PostTurnSource = Literal["conversation", "first_context_story"]
 
 
 @dataclass(frozen=True, slots=True)

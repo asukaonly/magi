@@ -7,6 +7,8 @@ import pytest
 from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from _shared.accepted_chat_outcome import commit_first_delivery
+from _shared.chat_inputs import accept_chat_input
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi.core.sqlite import sqlite_connection_async
@@ -127,15 +129,16 @@ async def test_accepted_chat_outcome_and_plan_commit_atomically(runtime_paths_wi
     from magi.chat.contracts import ChatMessageRecord
 
     store, plan, _ = await seed(runtime_paths_with_schema)
-    async with sqlite_connection_async(store.db_path, profile="mixed") as db:
-        await db.execute("""INSERT INTO chat_turns(turn_id,session_id,user_id,status,response_mode,created_at_ms,updated_at_ms)
-            VALUES ('t2','s1','u1','running','final_only',200,200)""")
-        await db.commit()
+    await accept_chat_input(
+        store, session_id="s1", user_id="u1", turn_id="t2",
+        message_text="Continue", created_at_ms=200,
+    )
     message = ChatMessageRecord("m2", "s1", "t2", "u1", "assistant", "assistant_final", "accepted", "{}",
         True, True, 201, 2, None, None)
 
     async def commit():
-        return await store.commit_unmanaged_assistant_outcome(
+        return await commit_first_delivery(
+            store,
             post_turn_source="conversation", turn_id="t2", messages=[message],
             attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
             ux_plan={}, response_mode="final_only", started_at_ms=200, completed_at_ms=201,

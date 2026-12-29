@@ -68,7 +68,7 @@ class ScopedChatHost:
                 raise PermissionError("Attachment context requires a message")
             expected = args.get("record")
             payloads = args.get("attachment_payloads")
-            if operation in {"commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome"}:
+            if operation == "commit_user_turn_assistant_outcome":
                 expected = next((item for item in args.get("messages", [])
                                  if item.get("message_id") == message.get("message_id")), None)
                 payloads = args.get("attachment_payloads_by_message_id", {}).get(message.get("message_id"))
@@ -160,7 +160,7 @@ class ChatStorageProxy:
                 async with self._assets(call):
                     result = decode(await self.transport.invoke_with_host(call, ScopedChatHost(self.host, call)))
                 if self._waker is not None and result and name in {
-                    "commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome", "commit_bootstrap_opening",
+                    "commit_user_turn_assistant_outcome", "commit_bootstrap_opening",
                 }:
                     try:
                         self._waker()
@@ -180,7 +180,7 @@ class ChatStorageProxy:
         guarded = (
             call.operation == "append_message" and values.get("attachment_payloads") is not None
             or call.operation == "create_user_turn_once" and has_managed_asset_payloads(values.get("attachment_payloads"))
-            or call.operation in {"commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome"}
+            or call.operation == "commit_user_turn_assistant_outcome"
             and has_explicit_asset_payload_map(values.get("attachment_payloads_by_message_id"))
         )
         if guarded:

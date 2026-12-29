@@ -178,10 +178,12 @@ Extraction flow:
 
 ## Durable conversation understanding
 
-Only completed ordinary user interactions and eligible background deliveries
-create post-turn intent. The host declares the source for both admitted and
-unmanaged writes. Bootstrap openings and guided first-context stories remain
-chat truth without personality or post-turn understanding admission. The
+Only completed, admitted conversation replies with text create post-turn
+intent. A receipt for continuing work in the background belongs to the
+user turn that requested it and carries the task and attempt identity.
+The host distinguishes conversations from guided first-context stories at
+acceptance. Stories and separately inserted bootstrap openings remain chat
+truth without personality or post-turn understanding admission. The
 ordinary evidence projection for guided answers is independent of this rule.
 The chat database records the intent atomically with visible assistant
 acceptance. Live processing and restart recovery use the same reader and

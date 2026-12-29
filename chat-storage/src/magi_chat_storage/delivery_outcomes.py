@@ -27,12 +27,7 @@ from magi_chat_storage.context_usage import (
 )
 from magi_chat_storage.model_context import ChatModelContextStore
 from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
-from magi_chat_storage.outcome_ownership import (
-    fetch_outcome_owner,
-    fetch_unmanaged_outcome_owner,
-    holds_run_claim,
-    unmanaged_outcome_owner_matches,
-)
+from magi_chat_storage.outcome_ownership import fetch_outcome_owner, holds_run_claim
 from magi_chat_storage.outcome_surface import inspect_reply
 from magi_chat_storage.post_turn_outbox import insert_post_turn_intent
 from magi_chat_storage.reaction import apply_reaction
@@ -133,107 +128,16 @@ class AssistantOutcomes:
         An empty list is a successfully committed no-message outcome.
         """
 
-        return await self._commit_assistant_outcome(
-            turn_id=claim.owner.attempt.turn_id,
-            messages=messages,
-            attachment_payloads_by_message_id=attachment_payloads_by_message_id,
-            trace_id=trace_id,
-            execution_mode=execution_mode,
-            ux_plan=ux_plan,
-            response_mode=response_mode,
-            started_at_ms=started_at_ms,
-            completed_at_ms=completed_at_ms,
-            context_usage=context_usage,
-            expected=claim,
-            terminal_status=terminal_status,
-            terminal_error=terminal_error,
-            delivery_plan=delivery_plan,
-            post_turn_source=post_turn_source,
-        )
-
-    async def commit_unmanaged_assistant_outcome(
-        self,
-        *,
-        post_turn_source: PostTurnSource,
-        turn_id: str,
-        messages: list[ChatMessageRecord],
-        attachment_payloads_by_message_id: dict[
-            str,
-            list[dict[str, object]] | None,
-        ],
-        trace_id: str | None,
-        execution_mode: str | None,
-        ux_plan: dict[str, Any] | None,
-        response_mode: str,
-        started_at_ms: int,
-        completed_at_ms: int,
-        context_usage: dict[str, Any] | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
-        terminal_status: str = "completed",
-        terminal_error: str | None = None,
-        delivery_plan: DeliveryPlan | None = None,
-    ) -> list[ChatMessageRecord] | None:
-        """Commit an outcome whose owner explicitly declares its interaction source."""
-
-        return await self._commit_assistant_outcome(
-            turn_id=turn_id,
-            messages=messages,
-            attachment_payloads_by_message_id=attachment_payloads_by_message_id,
-            trace_id=trace_id,
-            execution_mode=execution_mode,
-            ux_plan=ux_plan,
-            response_mode=response_mode,
-            started_at_ms=started_at_ms,
-            completed_at_ms=completed_at_ms,
-            context_usage=context_usage,
-            run_id=run_id,
-            run_revision=run_revision,
-            run_disposition=run_disposition,
-            expected=None,
-            terminal_status=terminal_status,
-            terminal_error=terminal_error,
-            delivery_plan=delivery_plan,
-            post_turn_source=post_turn_source,
-        )
-
-    async def _commit_assistant_outcome(
-        self,
-        *,
-        turn_id: str,
-        messages: list[ChatMessageRecord],
-        attachment_payloads_by_message_id: dict[
-            str,
-            list[dict[str, object]] | None,
-        ],
-        trace_id: str | None,
-        execution_mode: str | None,
-        ux_plan: dict[str, Any] | None,
-        response_mode: str,
-        started_at_ms: int,
-        completed_at_ms: int,
-        context_usage: dict[str, Any] | None,
-        expected: ChatRunClaim | None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
-        terminal_status: str,
-        terminal_error: str | None,
-        post_turn_source: PostTurnSource,
-        delivery_plan: DeliveryPlan | None = None,
-    ) -> list[ChatMessageRecord] | None:
-        normalized_turn_id = str(turn_id or "").strip()
-        if not normalized_turn_id:
-            raise ValueError("Turn ID is required")
-        if post_turn_source not in {"conversation", "bootstrap", "first_context_story"}:
+        attempt = claim.owner.attempt
+        turn_id = attempt.turn_id
+        if post_turn_source not in {"conversation", "first_context_story"}:
             raise ValueError("Unsupported assistant outcome interaction source")
         normalized_terminal_status = str(terminal_status or "").strip().lower()
         if normalized_terminal_status not in ASSISTANT_OUTCOME_STATUSES:
             raise ValueError(f"Unsupported assistant outcome status: {terminal_status}")
         normalized_terminal_error = str(terminal_error or "").strip() or None
         if any(
-            message.turn_id != normalized_turn_id
+            message.turn_id != turn_id
             or message.role != "assistant"
             or message.message_kind
             not in {"assistant_final", "assistant_rhythm_segment"}
@@ -249,26 +153,10 @@ class AssistantOutcomes:
         should_notify_projection = False
         committed_messages: list[ChatMessageRecord] = []
         async with self._connections.session() as db:
-
             await db.begin_write()
             try:
-                owner = (
-                    await fetch_outcome_owner(db, turn_id=normalized_turn_id)
-                    if expected is not None
-                    else await fetch_unmanaged_outcome_owner(
-                        db,
-                        turn_id=normalized_turn_id,
-                    )
-                )
-                if owner is None:
-                    await db.rollback()
-                    return None
-                matches = (
-                    holds_run_claim(owner, expected)
-                    if expected is not None
-                    else unmanaged_outcome_owner_matches(owner, run_id=run_id, run_revision=run_revision)
-                )
-                if not matches:
+                owner = await fetch_outcome_owner(db, turn_id=turn_id)
+                if owner is None or not holds_run_claim(owner, claim):
                     await db.rollback()
                     return None
 
@@ -281,7 +169,7 @@ class AssistantOutcomes:
                     raise ValueError(
                         "Assistant outcome messages do not match their session owner"
                     )
-                existing = await inspect_reply(db, turn_id=normalized_turn_id)
+                existing = await inspect_reply(db, turn_id=turn_id)
                 if existing.complete or (existing.count and not messages):
                     await db.rollback()
                     return None
@@ -291,12 +179,12 @@ class AssistantOutcomes:
                 if response_mode == "reaction_only":
                     emoji = ux_plan.get("reaction_emoji") if ux_plan is not None else None
                     if (
-                        expected is None or normalized_terminal_status != "completed" or messages
+                        normalized_terminal_status != "completed" or messages
                         or not isinstance(emoji, str) or not emoji.strip()
                     ):
                         raise ValueError("A reaction requires a successful user turn and only an emoji")
                     await apply_reaction(
-                        db, turn_id=normalized_turn_id, session_id=session_id, user_id=user_id, emoji=emoji,
+                        db, turn_id=turn_id, session_id=session_id, user_id=user_id, emoji=emoji,
                     )
                     transcript_changed = True
 
@@ -331,11 +219,11 @@ class AssistantOutcomes:
                     await insert_post_turn_intent(
                         db, messages=committed_messages,
                         accepted_at_ms=int(completed_at_ms), execution_mode=execution_mode,
-                        delivery_attempt_no=expected.owner.attempt.delivery_attempt_no if expected is not None else None,
+                        delivery_attempt_no=attempt.delivery_attempt_no,
                     )
                 usage_snapshot = (
                     normalize_context_usage_snapshot(
-                        turn_id=normalized_turn_id,
+                        turn_id=turn_id,
                         session_id=session_id,
                         user_id=user_id,
                         context_usage=context_usage,
@@ -349,39 +237,35 @@ class AssistantOutcomes:
                 if normalized_terminal_status == "completed":
                     should_notify_projection = await self._enqueue_memory(db, committed_messages, completed_at_ms)
 
-                effective_run_id = str(
-                    run_id or owner["run_id"] or ""
-                ).strip()
-                if effective_run_id:
-                    visible_outcome_text = "\n".join(
-                        str(message.content_text or "").strip()
-                        for message in committed_messages
-                        if str(message.content_text or "").strip()
-                    )
-                    outcome_text, outcome_kind = model_context_terminal_outcome(
-                        status=normalized_terminal_status,
-                        visible_text=visible_outcome_text,
-                        error_text=normalized_terminal_error,
-                    )
-                    await self._model_context.promote_run_in_transaction(
-                        db,
-                        session_id=session_id,
-                        run_id=effective_run_id,
-                        turn_id=normalized_turn_id,
-                        outcome_text=outcome_text,
-                        outcome_kind=outcome_kind,
-                        persona_id=(
-                            next(
-                                (
-                                    message.persona_id
-                                    for message in committed_messages
-                                    if message.persona_id
-                                ),
-                                None,
-                            )
-                        ),
-                        completed_at_ms=int(completed_at_ms),
-                    )
+                visible_outcome_text = "\n".join(
+                    str(message.content_text or "").strip()
+                    for message in committed_messages
+                    if str(message.content_text or "").strip()
+                )
+                outcome_text, outcome_kind = model_context_terminal_outcome(
+                    status=normalized_terminal_status,
+                    visible_text=visible_outcome_text,
+                    error_text=normalized_terminal_error,
+                )
+                await self._model_context.promote_run_in_transaction(
+                    db,
+                    session_id=session_id,
+                    run_id=claim.run_id,
+                    turn_id=turn_id,
+                    outcome_text=outcome_text,
+                    outcome_kind=outcome_kind,
+                    persona_id=(
+                        next(
+                            (
+                                message.persona_id
+                                for message in committed_messages
+                                if message.persona_id
+                            ),
+                            None,
+                        )
+                    ),
+                    completed_at_ms=int(completed_at_ms),
+                )
 
                 normalized_ux_plan = ux_plan if isinstance(ux_plan, dict) else {}
                 completed_turn = await db.execute(
@@ -404,15 +288,10 @@ class AssistantOutcomes:
                         error_text = CASE
                             WHEN ? = 'completed' THEN error_text
                             ELSE COALESCE(?, error_text)
-                        END,
-                        run_id = COALESCE(?, run_id),
-                        run_revision = CASE
-                            WHEN ? IS NOT NULL THEN ?
-                            ELSE run_revision
-                        END,
-                        run_disposition = COALESCE(?, run_disposition)
-                    WHERE turn_id = ?
-                      AND status IN ('queued', 'running')
+                        END
+                    WHERE turn_id = ? AND session_id = ? AND user_id = ?
+                      AND status = 'running' AND run_disposition = 'root'
+                      AND run_id = ? AND run_revision = ?
                     """,
                     (
                         trace_id,
@@ -426,39 +305,38 @@ class AssistantOutcomes:
                         int(completed_at_ms),
                         normalized_terminal_status,
                         normalized_terminal_error,
-                        run_id,
-                        run_id,
-                        int(run_revision),
-                        run_disposition,
-                        normalized_turn_id,
+                        turn_id,
+                        session_id,
+                        user_id,
+                        claim.run_id,
+                        claim.revision,
                     ),
                 )
                 if int(completed_turn.rowcount or 0) != 1:
                     await db.rollback()
                     return None
-                if expected is not None:
-                    terminal = await db.execute(
-                        """
-                        UPDATE chat_user_turn_delivery
-                        SET delivery_state = ?,
-                            updated_at_ms = ?
-                        WHERE turn_id = ?
-                          AND delivery_attempt_no = ?
-                          AND delivery_state = ?
-                          AND current_command_id = ?
-                        """,
-                        (
-                            CHAT_DELIVERY_STATE_TERMINAL,
-                            int(completed_at_ms),
-                            normalized_turn_id,
-                            expected.owner.attempt.delivery_attempt_no,
-                            CHAT_DELIVERY_STATE_ADMITTED,
-                            expected.owner.attempt.runtime_command_id,
-                        ),
-                    )
-                    if int(terminal.rowcount or 0) != 1:
-                        await db.rollback()
-                        return None
+                terminal = await db.execute(
+                    """
+                    UPDATE chat_user_turn_delivery
+                    SET delivery_state = ?,
+                        updated_at_ms = ?
+                    WHERE turn_id = ?
+                      AND delivery_attempt_no = ?
+                      AND delivery_state = ?
+                      AND current_command_id = ?
+                    """,
+                    (
+                        CHAT_DELIVERY_STATE_TERMINAL,
+                        int(completed_at_ms),
+                        turn_id,
+                        attempt.delivery_attempt_no,
+                        CHAT_DELIVERY_STATE_ADMITTED,
+                        attempt.runtime_command_id,
+                    ),
+                )
+                if int(terminal.rowcount or 0) != 1:
+                    await db.rollback()
+                    return None
                 if transcript_changed:
                     await db.execute(
                         """

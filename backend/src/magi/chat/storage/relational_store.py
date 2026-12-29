@@ -22,6 +22,3 @@ class RelationalChatRepository(SharedChatRepository):
     commit_user_turn_assistant_outcome = chat_asset_mutation_guarded_if(
         "attachment_payloads_by_message_id", has_explicit_asset_payload_map,
     )(SharedChatRepository.commit_user_turn_assistant_outcome)
-    commit_unmanaged_assistant_outcome = chat_asset_mutation_guarded_if(
-        "attachment_payloads_by_message_id", has_explicit_asset_payload_map,
-    )(SharedChatRepository.commit_unmanaged_assistant_outcome)

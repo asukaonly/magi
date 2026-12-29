@@ -1,11 +1,13 @@
 from __future__ import annotations
+from _shared.accepted_chat_outcome import commit_first_delivery
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 
 import sqlite3
 
 import pytest
 
-from magi.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
+from magi.chat import ChatMessageRecord, ChatSessionRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 
 
@@ -18,23 +20,12 @@ async def _commit_answer(
     completed_at_ms: int,
     used_tokens: int,
 ) -> None:
-    await store.upsert_turn(
-        ChatTurnRecord(
-            turn_id=turn_id,
-            session_id=session_id,
-            user_id="user-1",
-            trace_id=None,
-            status="running",
-            response_mode="final_only",
-            execution_mode="agent_run",
-            ux_plan_json="{}",
-            created_at_ms=completed_at_ms - 10,
-            updated_at_ms=completed_at_ms - 10,
-            completed_at_ms=None,
-            error_text=None,
-        )
+    await accept_chat_input(
+        store, session_id=session_id, user_id="user-1", turn_id=turn_id,
+        message_text="Continue", created_at_ms=completed_at_ms - 10,
     )
-    committed = await store.commit_unmanaged_assistant_outcome(
+    committed = await commit_first_delivery(
+        store,
         post_turn_source="conversation",
         turn_id=turn_id,
         messages=[

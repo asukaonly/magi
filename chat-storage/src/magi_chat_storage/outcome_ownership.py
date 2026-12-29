@@ -32,26 +32,6 @@ async def fetch_outcome_owner(
     return await cursor.fetchone()
 
 
-async def fetch_unmanaged_outcome_owner(
-    db: AsyncChatConnection,
-    *,
-    turn_id: str,
-) -> ChatRow | None:
-    cursor = await db.execute(
-        """
-        SELECT session_id, user_id, status, run_id, run_revision
-        FROM chat_turns AS turns
-        WHERE turns.turn_id = ?
-          AND NOT EXISTS (
-              SELECT 1 FROM chat_user_turn_delivery AS delivery
-              WHERE delivery.turn_id = turns.turn_id
-          )
-        """,
-        (turn_id,),
-    )
-    return await cursor.fetchone()
-
-
 def attempt_matches(row: ChatRow, attempt: ChatInputAttempt) -> bool:
     return (
         row["turn_id"], row["delivery_attempt_no"], row["current_command_id"],
@@ -77,23 +57,6 @@ def admitted_owner_matches(row: ChatRow, expected: ChatInputOwner) -> bool:
 
 def holds_run_claim(row: ChatRow, claim: ChatRunClaim) -> bool:
     return admitted_owner_matches(row, claim.owner) and claim.matches_running_turn(ChatTurns.row_to_turn(row))
-
-
-def unmanaged_outcome_owner_matches(
-    owner: ChatRow | None,
-    *,
-    run_id: str | None,
-    run_revision: int,
-) -> bool:
-    return bool(
-        owner is not None
-        and str(owner["status"]) in ACTIVE_TURN_STATUSES
-        and run_identity_matches(
-            owner,
-            run_id=run_id,
-            run_revision=run_revision,
-        )
-    )
 
 
 def run_identity_matches(

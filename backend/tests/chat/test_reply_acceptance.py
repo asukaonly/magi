@@ -262,14 +262,17 @@ def _receipt(*, kind: str = "assistant_final") -> dict:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["ready", "queued", "admitted"])
-async def test_unmanaged_writer_cannot_take_over_a_user_delivery(replies, runtime_paths_with_schema, state):
+async def test_opening_cannot_take_over_a_user_delivery(replies, runtime_paths_with_schema, state):
     store, *_ = replies
     with sqlite3.connect(runtime_paths_with_schema.chat_db_path) as db:
         db.execute(
             "UPDATE chat_user_turn_delivery SET delivery_state=?, current_command_id=? WHERE turn_id='first'",
             (state, None if state == "ready" else 101),
         )
-    assert await store.commit_unmanaged_assistant_outcome(turn_id="first", **_receipt()) is None
+    assert await store.commit_bootstrap_opening(
+        session_id="s", user_id="owner", turn_id="first", message_id="replacement",
+        content="Hello", created_at_ms=1710000000003,
+    ) is None
     assert (await store.get_turn("first")).status == "running"
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == state
     assert await store.list_ready_post_turn_outcomes() == []
@@ -615,3 +618,15 @@ async def test_accepted_status_is_announced_even_when_channel_delivery_raises(re
     assert (await store.get_turn("first")).status == "completed"
     publish.assert_awaited_once()
     assert publish.await_args.kwargs["state"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_conversation_cannot_claim_opening_exemption(replies):
+    store, *_ = replies
+    outcome = _receipt()
+    outcome["post_turn_source"] = "bootstrap"
+    with pytest.raises(ValueError, match="interaction source"):
+        await store.commit_user_turn_assistant_outcome(claim=FIRST_CLAIM, **outcome)
+    assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
+    assert (await store.get_turn("first")).status == "running"
+    assert await store.get_message("replacement") is None

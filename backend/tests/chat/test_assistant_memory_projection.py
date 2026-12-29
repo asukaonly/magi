@@ -1,5 +1,6 @@
 from __future__ import annotations
-from _shared.chat_inputs import delivery_envelope
+from _shared.chat_inputs import accept_chat_input, delivery_envelope
+from _shared.accepted_chat_outcome import commit_first_delivery
 from magi.core.persistence_errors import PersistenceConflictError
 from _shared.chat_stores import build_chat_reader
 
@@ -14,7 +15,7 @@ import pytest
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 
-from magi.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
+from magi.chat import ChatMessageRecord, ChatSessionRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.assistant_memory_projection import (
     ChatAssistantMemoryProjectionService,
@@ -118,7 +119,7 @@ class _FakeProjector:
         return True
 
 
-async def _create_unmanaged_projection(
+async def _create_opening_projection(
     store: ChatStore,
     *,
     message_id: str = "assistant-1",
@@ -145,55 +146,12 @@ async def _create_unmanaged_projection(
             deleted_at_ms=None,
         )
     )
-    await store.upsert_turn(
-        ChatTurnRecord(
-            turn_id=turn_id,
-            session_id=session_id,
-            user_id="user-1",
-            trace_id=None,
-            status="running",
-            response_mode="final_only",
-            execution_mode=None,
-            ux_plan_json="{}",
-            created_at_ms=created_at_ms,
-            updated_at_ms=created_at_ms,
-            completed_at_ms=None,
-            error_text=None,
-        )
+    opening = await store.commit_bootstrap_opening(
+        session_id=session_id, user_id="user-1", turn_id=turn_id, message_id=message_id,
+        content=content, created_at_ms=created_at_ms,
     )
-    message = ChatMessageRecord(
-        message_id=message_id,
-        session_id=session_id,
-        turn_id=turn_id,
-        user_id="user-1",
-        role="assistant",
-        message_kind="assistant_final",
-        content_text=content,
-        payload_json="{}",
-        is_final=True,
-        is_visible=True,
-        created_at_ms=created_at_ms,
-        sequence_no=0,
-        replaces_message_id=None,
-        replaced_by_message_id=None,
-    )
-    committed = await store.commit_unmanaged_assistant_outcome(
-        post_turn_source="conversation",
-        turn_id=turn_id,
-        messages=[message],
-        attachment_payloads_by_message_id={},
-        trace_id=None,
-        execution_mode=None,
-        ux_plan={},
-        response_mode="final_only",
-        started_at_ms=created_at_ms,
-        completed_at_ms=created_at_ms + 1,
-        run_id=None,
-        run_revision=0,
-        run_disposition=None,
-    )
-    assert committed is not None
-    return committed[0]
+    assert opening is not None
+    return opening
 
 
 @pytest.mark.asyncio
@@ -327,39 +285,9 @@ async def test_segmented_outcome_derives_one_canonical_projection_from_transcrip
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await store.upsert_session(
-        ChatSessionRecord(
-            session_id="session-rhythm",
-            user_id="user-1",
-            title="",
-            title_overridden=False,
-            summary="",
-            created_at_ms=100,
-            updated_at_ms=100,
-            last_message_at_ms=None,
-            last_user_message_at_ms=None,
-            last_message_preview="",
-            last_user_message_preview="",
-            message_count=0,
-            archived_at_ms=None,
-            deleted_at_ms=None,
-        )
-    )
-    await store.upsert_turn(
-        ChatTurnRecord(
-            turn_id="turn-rhythm",
-            session_id="session-rhythm",
-            user_id="user-1",
-            trace_id=None,
-            status="running",
-            response_mode="final_only",
-            execution_mode=None,
-            ux_plan_json="{}",
-            created_at_ms=100,
-            updated_at_ms=100,
-            completed_at_ms=None,
-            error_text=None,
-        )
+    await accept_chat_input(
+        store, session_id="session-rhythm", user_id="user-1", turn_id="turn-rhythm",
+        message_text="Continue", created_at_ms=100,
     )
     first = ChatMessageRecord(
         message_id="assistant-rhythm-1",
@@ -393,7 +321,8 @@ async def test_segmented_outcome_derives_one_canonical_projection_from_transcrip
         replaces_message_id=None,
         replaced_by_message_id=None,
     )
-    committed = await store.commit_unmanaged_assistant_outcome(
+    committed = await commit_first_delivery(
+        store,
         post_turn_source="conversation",
         turn_id="turn-rhythm",
         messages=[first, second],
@@ -404,9 +333,6 @@ async def test_segmented_outcome_derives_one_canonical_projection_from_transcrip
         response_mode="multi_message",
         started_at_ms=100,
         completed_at_ms=121,
-        run_id=None,
-        run_revision=0,
-        run_disposition=None,
     )
 
     assert committed is not None
@@ -434,39 +360,9 @@ async def test_assistant_outcome_rejects_nonfinal_or_hidden_projection_rows(
     invalid_message: dict[str, bool],
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await store.upsert_session(
-        ChatSessionRecord(
-            session_id="session-invalid-outcome",
-            user_id="user-1",
-            title="",
-            title_overridden=False,
-            summary="",
-            created_at_ms=100,
-            updated_at_ms=100,
-            last_message_at_ms=None,
-            last_user_message_at_ms=None,
-            last_message_preview="",
-            last_user_message_preview="",
-            message_count=0,
-            archived_at_ms=None,
-            deleted_at_ms=None,
-        )
-    )
-    await store.upsert_turn(
-        ChatTurnRecord(
-            turn_id="turn-invalid-outcome",
-            session_id="session-invalid-outcome",
-            user_id="user-1",
-            trace_id=None,
-            status="running",
-            response_mode="final_only",
-            execution_mode=None,
-            ux_plan_json="{}",
-            created_at_ms=100,
-            updated_at_ms=100,
-            completed_at_ms=None,
-            error_text=None,
-        )
+    await accept_chat_input(
+        store, session_id="session-invalid-outcome", user_id="user-1", turn_id="turn-invalid-outcome",
+        message_text="Continue", created_at_ms=100,
     )
     valid_message = ChatMessageRecord(
         message_id="assistant-invalid-outcome",
@@ -489,7 +385,8 @@ async def test_assistant_outcome_rejects_nonfinal_or_hidden_projection_rows(
         ValueError,
         match="must be visible final rows",
     ):
-        await store.commit_unmanaged_assistant_outcome(
+        await commit_first_delivery(
+            store,
             post_turn_source="conversation",
             turn_id="turn-invalid-outcome",
             messages=[replace(valid_message, **invalid_message)],
@@ -500,9 +397,6 @@ async def test_assistant_outcome_rejects_nonfinal_or_hidden_projection_rows(
             response_mode="final_only",
             started_at_ms=100,
             completed_at_ms=120,
-            run_id=None,
-            run_revision=0,
-            run_disposition=None,
         )
 
     turn = await store.get_turn("turn-invalid-outcome")
@@ -517,42 +411,12 @@ async def test_assistant_outcome_allows_explicit_no_message_completion(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await store.upsert_session(
-        ChatSessionRecord(
-            session_id="session-no-message",
-            user_id="user-1",
-            title="",
-            title_overridden=False,
-            summary="",
-            created_at_ms=100,
-            updated_at_ms=100,
-            last_message_at_ms=None,
-            last_user_message_at_ms=None,
-            last_message_preview="",
-            last_user_message_preview="",
-            message_count=0,
-            archived_at_ms=None,
-            deleted_at_ms=None,
-        )
+    await accept_chat_input(
+        store, session_id="session-no-message", user_id="user-1", turn_id="turn-no-message",
+        message_text="Continue", created_at_ms=100,
     )
-    await store.upsert_turn(
-        ChatTurnRecord(
-            turn_id="turn-no-message",
-            session_id="session-no-message",
-            user_id="user-1",
-            trace_id=None,
-            status="running",
-            response_mode="final_only",
-            execution_mode=None,
-            ux_plan_json="{}",
-            created_at_ms=100,
-            updated_at_ms=100,
-            completed_at_ms=None,
-            error_text=None,
-        )
-    )
-
-    committed = await store.commit_unmanaged_assistant_outcome(
+    committed = await commit_first_delivery(
+        store,
         post_turn_source="conversation",
         turn_id="turn-no-message",
         messages=[],
@@ -563,9 +427,6 @@ async def test_assistant_outcome_allows_explicit_no_message_completion(
         response_mode="final_only",
         started_at_ms=100,
         completed_at_ms=120,
-        run_id=None,
-        run_revision=0,
-        run_disposition=None,
     )
 
     assert committed == []
@@ -578,7 +439,7 @@ async def test_outbox_lease_expiry_and_completion_are_owner_scoped(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
 
     first = await store.claim_assistant_memory_projections(
         limit=10,
@@ -617,7 +478,7 @@ async def test_session_surface_delete_removes_pending_projection_content(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     read_service = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     try:
         read_service.delete_session("user-1", "session-1")
@@ -631,14 +492,14 @@ async def test_full_chat_clear_removes_pending_and_claimed_projection_content(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(
+    await _create_opening_projection(
         store,
         message_id="assistant-pending",
         session_id="session-pending",
         turn_id="turn-pending",
         created_at_ms=100,
     )
-    await _create_unmanaged_projection(
+    await _create_opening_projection(
         store,
         message_id="assistant-claimed",
         session_id="session-claimed",
@@ -665,7 +526,7 @@ async def test_projection_worker_confirms_l1_before_removing_content(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     l1 = _FakeL1()
     projector = _FakeProjector(l1=l1)
     memory = _FakeMemory(l1)
@@ -700,7 +561,7 @@ async def test_claimed_projection_cannot_repopulate_l1_after_full_clear(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(
+    await _create_opening_projection(
         store,
         message_id="assistant-before-clear",
         session_id="session-before-clear",
@@ -744,7 +605,7 @@ async def test_claimed_projection_cannot_repopulate_l1_after_full_clear(
         assert projector.calls == []
         assert l1.message_ids == set()
 
-        await _create_unmanaged_projection(
+        await _create_opening_projection(
             store,
             message_id="assistant-after-clear",
             session_id="session-after-clear",
@@ -772,7 +633,7 @@ async def test_startup_recovery_drains_pending_projection(
 ) -> None:
     db_path = str(runtime_paths_with_schema.chat_db_path)
     store = ChatStore(db_path=db_path)
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     await store.shutdown()
     store = ChatStore(db_path=db_path)
     l1 = _FakeL1()
@@ -805,7 +666,7 @@ async def test_crash_after_publish_replays_by_confirmation_without_republish(
 ) -> None:
     db_path = str(runtime_paths_with_schema.chat_db_path)
     store = ChatStore(db_path=db_path)
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     claimed = await store.claim_assistant_memory_projections(
         limit=1,
         lease_seconds=1.0,
@@ -837,7 +698,7 @@ async def test_projection_timeout_keeps_content_with_exponential_backoff(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     clock = [1.0]
     monkeypatch.setattr(
         assistant_memory_outbox,
@@ -893,7 +754,7 @@ async def test_l1_disabled_completes_outbox_without_publishing(
     runtime_paths_with_schema,
 ) -> None:
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     projector = _FakeProjector(l1=None)
     service = ChatAssistantMemoryProjectionService(
         outbox=store,
@@ -910,7 +771,7 @@ async def test_l1_disabled_completes_outbox_without_publishing(
 
 
 @pytest.mark.asyncio
-async def test_unmanaged_outcome_does_not_publish_before_outbox_worker(
+async def test_opening_does_not_publish_before_outbox_worker(
     runtime_paths_with_schema,
     monkeypatch,
 ) -> None:
@@ -923,7 +784,7 @@ async def test_unmanaged_outcome_does_not_publish_before_outbox_worker(
 
     real_projection_entry = AsyncMock(side_effect=AssertionError("premature projection"))
     monkeypatch.setattr(ChatProjector, "project_assistant_message", real_projection_entry)
-    await _create_unmanaged_projection(store)
+    await _create_opening_projection(store)
     real_projection_entry.assert_not_awaited()
     assert projector.calls == []
     assert l1.message_ids == set()

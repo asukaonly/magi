@@ -189,28 +189,6 @@ class ChatOutcomeRepository(Protocol):
         delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None: ...
 
-    async def commit_unmanaged_assistant_outcome(
-        self,
-        *,
-        post_turn_source: PostTurnSource,
-        turn_id: str,
-        messages: list[ChatMessageRecord],
-        attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
-        trace_id: str | None,
-        execution_mode: str | None,
-        ux_plan: dict[str, Any] | None,
-        response_mode: str,
-        started_at_ms: int,
-        completed_at_ms: int,
-        context_usage: dict[str, Any] | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
-        terminal_status: str = "completed",
-        terminal_error: str | None = None,
-        delivery_plan: DeliveryPlan | None = None,
-    ) -> list[ChatMessageRecord] | None: ...
-
     async def claim_admitted_run(
         self, *, claim: ChatRunClaim, updated_at_ms: int,
     ) -> bool: ...

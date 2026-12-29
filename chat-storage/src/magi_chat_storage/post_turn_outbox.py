@@ -55,7 +55,7 @@ AND NOT EXISTS (SELECT 1 FROM chat_post_turn_outcomes AS outcomes
 
 async def insert_post_turn_intent(
     db: AsyncChatConnection, *, messages: list[ChatMessageRecord],
-    accepted_at_ms: int, execution_mode: str | None, delivery_attempt_no: int | None,
+    accepted_at_ms: int, execution_mode: str | None, delivery_attempt_no: int,
 ) -> None:
     """Insert references inside the transaction accepting the visible response."""
     if not messages or not any(message.content_text for message in messages):

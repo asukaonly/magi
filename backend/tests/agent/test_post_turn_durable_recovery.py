@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from _shared.accepted_chat_outcome import COMMITTED_EXIT_CODE, accept_chat_outcome, exit_after_chat_acceptance
+from _shared.accepted_chat_outcome import COMMITTED_EXIT_CODE, accept_chat_outcome, commit_first_delivery, exit_after_chat_acceptance
+from _shared.chat_inputs import accept_chat_input
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -21,7 +22,7 @@ import pytest_asyncio
 from magi.agent.post_turn_understanding import PostTurnUnderstandingService
 from magi.chat import ChatMessageRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
-from magi.chat.contracts import ChatSessionRecord, ChatTurnRecord
+from magi.chat.contracts import ChatSessionRecord
 from magi.chat.surface_writes import ChatSurfaceWriteService
 from magi.memory.post_turn_contracts import PostTurnLeaseLost
 from magi.core.sqlite import sqlite_connection_async
@@ -277,28 +278,27 @@ async def test_bootstrap_surface_write_is_not_an_interaction_but_real_reply_reco
 
 
 @pytest.mark.asyncio
-async def test_unmanaged_background_delivery_retains_original_persona_and_recovers(runtime):
+async def test_accepted_background_handoff_retains_original_persona_and_recovers(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
     await accept_chat_outcome(store)
     service = runtime.service(store)
     await _drain(service)
     now = int(time.time() * 1000)
-    await store.upsert_turn(ChatTurnRecord(
-        turn_id="background-turn", session_id="session", user_id="user", trace_id=None,
-        status="running", response_mode="final_only", execution_mode="background",
-        ux_plan_json="{}", created_at_ms=now, updated_at_ms=now,
-        completed_at_ms=None, error_text=None,
-    ))
+    await accept_chat_input(
+        store, session_id="session", user_id="user", turn_id="background-turn",
+        message_text="Continue this task in the background", created_at_ms=now, persona_id="original",
+    )
     message = ChatMessageRecord(
         message_id="background-message", session_id="session", turn_id="background-turn", user_id="user",
-        role="assistant", message_kind="assistant_final", content_text="Your task is complete.",
+        role="assistant", message_kind="assistant_final", content_text="Your task will continue in the background.",
         payload_json=json.dumps({"background_task_id": "task-one", "background_task_attempt": 2}),
         is_final=True, is_visible=True, created_at_ms=now, sequence_no=0,
         replaces_message_id=None, replaced_by_message_id=None, persona_id="original",
     )
-    assert await store.commit_unmanaged_assistant_outcome(
+    assert await commit_first_delivery(
+        store,
         post_turn_source="conversation", turn_id="background-turn", messages=[message],
-        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="background",
+        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
         ux_plan={}, response_mode="final_only", started_at_ms=now, completed_at_ms=now + 1,
     )
     await service.shutdown(flush=False)
