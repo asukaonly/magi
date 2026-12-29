@@ -9,7 +9,7 @@ from types import MethodType, SimpleNamespace
 import pytest
 
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.utils.network_safety import blocked_url_target_reason
 from magi.tools.schema import ToolExecutionContext, ToolResult, ToolErrorCode
 

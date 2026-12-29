@@ -6,7 +6,8 @@ from typing import Any, Dict, Optional
 
 import aiohttp
 
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 
 
 class OpenMeteoProvider(Provider):
@@ -302,13 +303,3 @@ class OpenMeteoProvider(Provider):
             return int(value)
         except (TypeError, ValueError):
             return None
-
-    def get_config_schema(self) -> Dict[str, Any]:
-        """Return Open-Meteo config schema."""
-        return {
-            "base_url": {
-                "type": "string",
-                "description": "Open-Meteo forecast endpoint override (optional)",
-                "required": False,
-            }
-        }

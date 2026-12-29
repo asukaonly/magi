@@ -15,7 +15,7 @@ from ..schema import (
     ToolConfigSpec,
     ToolErrorCode,
 )
-from ..providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from ..providers.weather import OpenMeteoProvider, QWeatherProvider
 from ...config import get_config
 from ...i18n import effective_app_language_code

@@ -2,7 +2,7 @@
 
 from magi.api.routers.tools import _build_tool_config_response
 from magi.tools.builtin.weather_tool import WeatherTool
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.weather.open_meteo import OpenMeteoProvider
 from magi.tools.providers.weather.qweather import QWeatherProvider
 

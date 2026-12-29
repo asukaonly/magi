@@ -6,7 +6,8 @@ from typing import Any, Dict, List
 
 import aiohttp
 
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 from ..http_errors import ProviderRateLimitError, parse_retry_after_seconds
 
 

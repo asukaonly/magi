@@ -1,4 +1,4 @@
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.web_search.searxng import SearXNGSearchProvider
 
 

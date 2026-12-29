@@ -3,7 +3,7 @@ Tests for the DuckDuckGo web search provider.
 """
 import pytest
 
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.web_search.duckduckgo import DuckDuckGoSearchProvider
 
 

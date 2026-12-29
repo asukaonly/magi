@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.web_fetch import curl_fetch
 from magi_plugin_sdk.subprocess import BoundedStreamOutput, BoundedSubprocessResult
 

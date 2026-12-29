@@ -4,7 +4,8 @@ import asyncio
 from typing import Any, Dict
 
 from ...utils.network_safety import WebFetchTargetPolicy, blocked_url_target_reason
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 from .browser_read import read_direct_page, read_page
 
 

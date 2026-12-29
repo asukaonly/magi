@@ -11,7 +11,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import aiohttp
 
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 from ..http_errors import ProviderRateLimitError, parse_retry_after_seconds
 
 
@@ -158,16 +159,6 @@ class DuckDuckGoSearchProvider(Provider):
             "results": results,
             "provider": self.name,
             "total": len(results),
-        }
-
-    def get_config_schema(self) -> Dict[str, Any]:
-        """DuckDuckGo only supports an optional endpoint override."""
-        return {
-            "base_url": {
-                "type": "string",
-                "description": "DuckDuckGo HTML endpoint override (optional)",
-                "required": False,
-            }
         }
 
     def _normalize_results(self, html: str, num_results: int) -> List[Dict[str, str]]:

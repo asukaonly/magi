@@ -6,7 +6,8 @@ Search the web using Brave Search API.
 import aiohttp
 from typing import Dict, Any, List
 
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 from ..http_errors import ProviderRateLimitError, parse_retry_after_seconds
 
 

@@ -13,7 +13,8 @@ from urllib.parse import urlparse
 import aiohttp
 
 from ....utils.diagnostic_logging import full_content_logging_enabled
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 
 logger = logging.getLogger(__name__)
 
@@ -538,18 +539,3 @@ class QWeatherProvider(Provider):
 
         daily_items = data.get("daily", [])[:days]
         return [_forecast_item(item) for item in daily_items]
-
-    def get_config_schema(self) -> Dict[str, Any]:
-        """Return QWeather-specific config schema."""
-        return {
-            "api_key": {
-                "type": "string",
-                "description": "QWeather API key (get from https://dev.qweather.com/)",
-                "required": True,
-            },
-            "base_url": {
-                "type": "string",
-                "description": "API host (default: devapi.qweather.com, use api.qweather.com for paid plans)",
-                "required": False,
-            },
-        }

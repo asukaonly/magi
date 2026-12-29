@@ -9,7 +9,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.web_fetch.http_fetch import HttpFetchProvider
 from magi.tools.schema import ToolErrorCode, ToolExecutionContext
 from magi.tools.utils.network_safety import WebFetchPolicyError

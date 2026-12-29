@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 from urllib.parse import urlparse
 
 from magi_plugin_sdk.deadline import Deadline, remaining_seconds
-from ..providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from ..providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
 from ..schema import (
     MultiProviderTool,

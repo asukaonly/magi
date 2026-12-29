@@ -18,7 +18,7 @@ from ..schema import (
     ToolConfigSpec,
     ToolErrorCode,
 )
-from ..providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from ..providers.web_search import (
     DuckDuckGoSearchProvider,
     BraveSearchProvider,

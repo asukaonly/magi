@@ -12,7 +12,7 @@ import pytest
 from aiohttp import ClientTimeout, web
 from multidict import CIMultiDict
 
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.web_fetch import browser_read
 from magi.tools.providers.web_fetch.playwright_fetch import PlaywrightFetchProvider
 from magi.tools.utils.network_safety import WebFetchPolicyError, WebFetchTargetPolicy

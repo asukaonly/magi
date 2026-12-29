@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.http_errors import (
     ProviderRateLimitError,
     parse_retry_after_seconds,

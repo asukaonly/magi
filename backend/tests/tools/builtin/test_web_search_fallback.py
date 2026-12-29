@@ -6,7 +6,7 @@ import pytest
 
 import magi.tools.builtin.web_search_tool as web_search_tool
 from magi.tools.builtin.web_search_tool import WebSearchTool
-from magi.tools.providers.base import ProviderConfig
+from magi.config.models import ProviderConfig
 from magi.tools.providers.http_errors import ProviderRateLimitError
 from magi.tools.schema import ToolExecutionContext
 

@@ -10,7 +10,8 @@ import aiohttp
 
 from magi_plugin_sdk.deadline import remaining_seconds
 
-from ..base import Provider, ProviderConfig
+from magi.tools.providers.base import Provider
+from magi.config.models import ProviderConfig
 from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
 from .transport import checked_session
 
