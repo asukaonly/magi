@@ -18,6 +18,7 @@ class ExistingReply:
 
     turn_id: str
     count: int
+    has_delivery: bool
     final: ChatMessageRecord | None
     rhythm: list[ChatMessageRecord] | None
 
@@ -31,16 +32,14 @@ class ExistingReply:
             raise ValueError("Cannot retire a complete reply")
         if not self.count:
             return
+        if self.has_delivery:
+            raise RuntimeError("Cannot retire an incomplete reply with outbound deliveries")
         hidden = await db.execute(
             """
             UPDATE chat_messages
             SET is_visible = 0
             WHERE turn_id = ? AND role = 'assistant' AND is_visible = 1
               AND message_kind IN ('assistant_final', 'assistant_rhythm_segment')
-              AND NOT EXISTS (
-                  SELECT 1 FROM chat_outbound_deliveries AS delivery
-                  WHERE delivery.message_id = chat_messages.message_id
-              )
             """,
             (self.turn_id,),
         )
@@ -49,9 +48,13 @@ class ExistingReply:
 
 
 async def inspect_reply(db: AsyncChatConnection, *, turn_id: str) -> ExistingReply:
+    """Read under the caller's write lock before the hide trigger can touch deliveries."""
     rows = await db.execute_fetchall(
         statement("""
-            SELECT {columns}
+            SELECT {columns}, EXISTS (
+                SELECT 1 FROM chat_outbound_deliveries AS delivery
+                WHERE delivery.message_id = chat_messages.message_id
+            ) AS has_delivery
             FROM chat_messages
             WHERE turn_id = ? AND role = 'assistant' AND is_visible = 1
               AND message_kind IN ('assistant_final', 'assistant_rhythm_segment')
@@ -66,6 +69,7 @@ async def inspect_reply(db: AsyncChatConnection, *, turn_id: str) -> ExistingRep
     return ExistingReply(
         turn_id=turn_id,
         count=len(messages),
+        has_delivery=any(row["has_delivery"] for row in rows),
         final=next((m for m in reversed(messages) if m.is_final and m.message_kind == "assistant_final"), None),
         rhythm=complete_visible_rhythm_segments(messages, turn_id=turn_id),
     )
