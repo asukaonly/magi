@@ -74,6 +74,8 @@ def capability_context(
     from .builtin.find_relevant_tools_tool import FindRelevantToolsTool
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
+    from .builtin.task_query_tool import TaskQueryTool
+    from .query_context import task_service
     from .shell_context import shell_context
     from .workspace_context import WORKSPACE_TOOLS, workspace_context
 
@@ -89,7 +91,9 @@ def capability_context(
         if type(tool) is BashTool or type(tool) is PowerShellTool:
             yield shell_context(tool, parameters, host)
             return
-        if type(tool) is AskUserQuestionTool:
+        if type(tool) is TaskQueryTool:
+            services = task_service(scope, host, parameters)
+        elif type(tool) is AskUserQuestionTool:
             services = question_service(scope, host, parameters)
         elif type(tool) is DetachToBackgroundTool:
             services = detach_service(scope, host, parameters)

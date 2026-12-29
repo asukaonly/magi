@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.agent.background import BackgroundTask, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
@@ -49,16 +50,16 @@ async def test_queries_are_scoped_and_do_not_expose_run_internals(task_context):
     other_session = await _task(store, session="session-b")
     other_user = await _task(store, user="bob")
     tool = TaskQueryTool()
-    result = await tool.execute({}, context)
+    result = await invoke_tool(tool, {}, context)
     assert result.success
     assert [task["task_id"] for task in result.data["tasks"]] == [own.task_id]
     assert "PRIVATE" not in str(result.data)
     assert "RAW RUNTIME" not in str(result.data)
 
-    across = await tool.execute({"scope": "user"}, context)
+    across = await invoke_tool(tool, {"scope": "user"}, context)
     assert {task["task_id"] for task in across.data["tasks"]} == {own.task_id, other_session.task_id}
     for task_id, scope in [(other_user.task_id, "user"), (other_session.task_id, "session"), ("missing", "user")]:
-        denied = await tool.execute({"task_id": task_id, "scope": scope}, context)
+        denied = await invoke_tool(tool, {"task_id": task_id, "scope": scope}, context)
         assert not denied.success
         assert denied.error_code == "TASK_NOT_FOUND"
 
@@ -72,12 +73,12 @@ async def test_status_pagination_and_live_updates(task_context):
     partial = await _task(store, status=BackgroundTaskStatus.PARTIAL)
     status = next(p for p in tool.get_schema().parameters if p.name == "status")
     assert set(status.enum) == {state.value for state in BackgroundTaskStatus}
-    delivered = await tool.execute({"status": "partial"}, context)
+    delivered = await invoke_tool(tool, {"status": "partial"}, context)
     assert [item["task_id"] for item in delivered.data["tasks"]] == [partial.task_id]
-    first = await tool.execute({"status": "running", "limit": 2}, context)
+    first = await invoke_tool(tool, {"status": "running", "limit": 2}, context)
     assert len(first.data["tasks"]) == 2
     assert first.data["has_more"]
-    second = await tool.execute(
+    second = await invoke_tool(tool,
         {"status": "running", "limit": 2, "offset": first.data["next_offset"]}, context
     )
     assert len(second.data["tasks"]) == 1
@@ -92,7 +93,7 @@ async def test_status_pagination_and_live_updates(task_context):
     task.status = BackgroundTaskStatus.SUSPENDED_WAITING_USER
     task.summary = "x" * 3000
     await store.update_task(task)
-    updated = await tool.execute({"task_id": task_id}, context)
+    updated = await invoke_tool(tool, {"task_id": task_id}, context)
     snapshot = updated.data["tasks"][0]
     assert snapshot["requires_user_input"]
     assert snapshot["status"] == "suspended_waiting_user"
@@ -105,7 +106,7 @@ async def test_status_pagination_and_live_updates(task_context):
 @pytest.mark.parametrize("params", [{"user_id": "bob"}, {"limit": 21}, {"offset": -1}, {"status": "complete"}, {"limit": True}])
 async def test_invalid_queries_are_rejected(task_context, params):
     _, context = task_context
-    result = await TaskQueryTool().execute(params, context)
+    result = await invoke_tool(TaskQueryTool(), params, context)
     assert not result.success
     assert result.error_code == "INVALID_PARAMETERS"
 
@@ -114,7 +115,7 @@ async def test_invalid_queries_are_rejected(task_context, params):
 async def test_missing_identity_never_lists_all_users(task_context):
     _, context = task_context
     context.env_vars.clear()
-    result = await TaskQueryTool().execute({"scope": "user"}, context)
+    result = await invoke_tool(TaskQueryTool(), {"scope": "user"}, context)
     assert not result.success
     assert result.error_code == "TASK_SCOPE_UNAVAILABLE"
 
@@ -124,9 +125,20 @@ async def test_no_cross_session_task_read_when_private_lookup_is_disabled(task_c
     store, context = task_context
     await _task(store, session="session-b")
     limited = context.model_copy(update={"allow_memory_lookup": False})
-    denied = await TaskQueryTool().execute({"scope": "user"}, limited)
+    denied = await invoke_tool(TaskQueryTool(), {"scope": "user"}, limited)
     assert not denied.success and denied.error_code == "TASK_SCOPE_UNAVAILABLE"
-    assert (await TaskQueryTool().execute({}, limited)).success
+    own = await _task(store, status=BackgroundTaskStatus.SUCCEEDED)
+    own.summary = "UNRELEASED TASK SUMMARY"
+    await store.update_task(own)
+    for args in ({}, {"task_id": own.task_id}):
+        result = await invoke_tool(TaskQueryTool(), args, limited)
+        assert result.success
+        row, = result.data["tasks"]
+        assert row["task_id"] == own.task_id and row["status"] == "succeeded"
+        assert {"goal", "title", "summary", "error", "cancel_reason"}.isdisjoint(row)
+        assert "UNRELEASED" not in str(result.data)
+        unrestricted = await invoke_tool(TaskQueryTool(), args, context)
+        assert unrestricted.data["tasks"][0]["summary"] == own.summary
 
 
 @pytest.mark.asyncio
@@ -150,6 +162,6 @@ async def test_queries_do_not_replay_private_or_assembled_instructions(task_cont
     task.error = "PRIVATE raw exception"
     task.summary = "PRIVATE result" if preset in {"batch", "background"} else "Visible findings"
     await store.create_task(task)
-    result = await TaskQueryTool().execute({"task_id": task.task_id}, context)
+    result = await invoke_tool(TaskQueryTool(), {"task_id": task.task_id}, context)
     assert result.success and "PRIVATE" not in str(result.data)
     assert result.data["tasks"][0]["error"] == "failed"

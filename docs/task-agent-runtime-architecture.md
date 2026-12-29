@@ -992,7 +992,10 @@ override either identifier for attachment, trace or memory queries. Memory
 retrieval across conversations is governed by the active owner and audience
 grant. A lookup opt-out excludes historical traces, older attachments and
 cross-conversation task queries while retaining the current upload and the
-current session's task handles.
+current session's task handles. In this mode the task read model emits only
+identifiers, status, attempt and timing facts, and whether user input is needed.
+Both lists and exact-ID lookups omit titles, goals, summaries, errors and
+cancellation text before the capability receives the observation.
 
 Tool execution results and model observations are separate projections.
 `ToolCallResult` and journal evidence retain structured results for permissions,

@@ -62,7 +62,7 @@ class BackgroundPort(Protocol):
 @runtime_checkable
 class TaskQueryPort(Protocol):
     async def query(
-        self, *, user_id: str, session_id: str | None, task_id: str | None,
+        self, *, user_id: str, session_id: str | None, task_id: str | None, include_content: bool,
         status: str | None, limit: int, offset: int,
     ) -> dict[str, Any]: ...
 

@@ -6,7 +6,13 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..schema import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
+    ParameterType,
+    ToolParameter,
+    ToolResult,
+    ToolSchema,
+)
 
 
 _TaskStatus = Literal[
@@ -15,7 +21,7 @@ _TaskStatus = Literal[
 ]
 
 
-class _TaskQuery(BaseModel):
+class TaskQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     task_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -25,7 +31,7 @@ class _TaskQuery(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-class TaskQueryTool(Tool):
+class TaskQueryTool(CapabilityTool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
             name="task_query",
@@ -55,26 +61,16 @@ class TaskQueryTool(Tool):
             tags=["tasks", "background", "status", "results"],
         )
 
-    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
-        try:
-            request = _TaskQuery.model_validate(parameters)
-        except ValidationError:
-            return ToolResult(success=False, error="Invalid task query parameters", error_code="INVALID_PARAMETERS")
-        user_id = context.caller_user_id
-        session_id = context.caller_session_id
-        if not user_id or (request.scope == "session" and not session_id) or (
-            request.scope == "user" and not context.allow_memory_lookup
-        ):
-            return ToolResult(success=False, error="Task query requires an active user and requested conversation scope",
-                              error_code="TASK_SCOPE_UNAVAILABLE")
-        port = context.capabilities.task_query if context.capabilities else None
-        if port is None:
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        query = context.services.query_tasks
+        if query is None:
             return ToolResult(success=False, error="Background task queries are unavailable", error_code="TASK_QUERY_UNAVAILABLE")
         try:
-            data = await port.query(
-                user_id=user_id, session_id=session_id if request.scope == "session" else None,
-                task_id=request.task_id, status=request.status, limit=request.limit, offset=request.offset,
-            )
+            return ToolResult(success=True, data=await query())
+        except ValidationError:
+            return ToolResult(success=False, error="Invalid task query parameters", error_code="INVALID_PARAMETERS")
+        except PermissionError:
+            return ToolResult(success=False, error="Task query requires an active user and requested conversation scope",
+                              error_code="TASK_SCOPE_UNAVAILABLE")
         except LookupError:
             return ToolResult(success=False, error="Task not found in the requested scope", error_code="TASK_NOT_FOUND")
-        return ToolResult(success=True, data={**data, "scope": request.scope})

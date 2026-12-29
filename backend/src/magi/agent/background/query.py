@@ -17,10 +17,12 @@ class BackgroundTaskQueryService:
         self._store = store
 
     async def query(
-        self, *, user_id: str, session_id: str | None = None,
+        self, *, user_id: str, include_content: bool, session_id: str | None = None,
         task_id: str | None = None, status: str | None = None,
         limit: int = 10, offset: int = 0,
     ) -> dict[str, Any]:
+        if not include_content and not session_id:
+            raise PermissionError("Handle-only task reads require the current conversation")
         if not user_id.strip():
             raise ValueError("A task owner is required")
         if not 1 <= limit <= 20 or offset < 0:
@@ -40,7 +42,7 @@ class BackgroundTaskQueryService:
             )
             tasks, has_more = rows[:limit], len(rows) > limit
         return {
-            "tasks": [_task_snapshot(task) for task in tasks],
+            "tasks": [_task_snapshot(task, include_content=include_content) for task in tasks],
             "has_more": has_more,
             "next_offset": offset + limit if has_more else None,
             "observed_at": time.time(),
@@ -48,7 +50,7 @@ class BackgroundTaskQueryService:
         }
 
 
-def _task_snapshot(task: BackgroundTask) -> dict[str, Any]:
+def _task_snapshot(task: BackgroundTask, *, include_content: bool) -> dict[str, Any]:
     snapshot: dict[str, Any] = {
         "task_id": task.task_id,
         "session_id": task.spec.session_id,
@@ -61,6 +63,8 @@ def _task_snapshot(task: BackgroundTask) -> dict[str, Any]:
         "started_at": task.started_at,
         "finished_at": task.finished_at,
     }
+    if not include_content:
+        return snapshot
     truncated: list[str] = []
     for key, value, budget in (
         ("title", task.spec.title, 200),

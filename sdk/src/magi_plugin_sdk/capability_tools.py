@@ -48,6 +48,7 @@ class CapabilityServices:
     detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    query_tasks: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_client: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_location: Callable[[], Awaitable[dict[str, Any]]] | None = None
     discover: Callable[[], Awaitable[DiscoveryResult]] | None = None
