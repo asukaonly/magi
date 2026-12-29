@@ -36,6 +36,16 @@ function setup(blind=false,importJobId?:string) {
   const view = render(<MemoryRouter><MonthReader {...props}/></MemoryRouter>);
   return {props,...view};
 }
+it('lets the owner add a separate note from a monthly excerpt without copying it', async () => {
+  setup();
+  await screen.findByText(note.text);
+  transport.post.mockResolvedValueOnce({items:[],partial:false});
+  await userEvent.click(screen.getAllByRole('button',{ name:/Options for/ })[0]);
+  await userEvent.click(await screen.findByRole('menuitem',{name:'Add a note today'}));
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(transport.post).toHaveBeenCalledWith('/timeline/reflections/read',{event_id:'original'},expect.anything());
+});
+
 const button = (name:string) => screen.getByRole('button',{name});
 const choose = async () => {
   await screen.findByText(note.text);

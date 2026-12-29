@@ -11,6 +11,7 @@ import { asEventHandler } from '@/utils/as-event-handler';
 import { sourceKey } from '../experiences/photos/usePhotoAccounts';
 import type { ExperiencePhotos } from '../experiences/photos/useExperiencePhotos';
 import { observationLabel, SourceIcon } from '../immersive/SourceIcon';
+import { Reflections } from './Reflections';
 
 export interface ReadingActions {
   onOriginal: (id:string) => void;
@@ -79,6 +80,7 @@ function Bridge({item, onExperience}: Pick<Props,'onExperience'> & {item:AlbumIt
 
 export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, less, disabled, allowBridge}: Props) {
   const {t, i18n} = useTranslation('app');
+  const [reflecting, setReflecting] = useState<Set<string>>(new Set());
   return <ol className="divide-y divide-border/55">
     {items.map(item => {
       const id = item.event_id;
@@ -117,6 +119,8 @@ export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, l
               id={'review-story-'+id} onClick={() => item.experience_id && onExperience(item.experience_id,id)}>
               {t('timeline.find.openExperience')}
             </button>)}
+          {reflecting.has(id) && <Reflections anchor={id} onOriginal={onOriginal}
+            onClose={() => setReflecting(current => { const next = new Set(current); next.delete(id); return next; })}/>}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger aria-label={t('timeline.album.more',{day})} disabled={disabled}
@@ -125,6 +129,10 @@ export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, l
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onOriginal(id)}>{t('timeline.album.original')}</DropdownMenuItem>
+            {!reflecting.has(id) && item.timestamp <= Date.now() / 1000 &&
+              <DropdownMenuItem onSelect={() => setReflecting(current => new Set(current).add(id))}>
+                {t('timeline.linkedNotes.open')}
+              </DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => less(id)}>{t('timeline.curate.less')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

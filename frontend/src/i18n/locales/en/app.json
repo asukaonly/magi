@@ -528,6 +528,29 @@
     }
   },
   "timeline": {
+    "linkedNotes": {
+      "open": "Add a note today",
+      "show": "Linked notes and originals",
+      "hide": "Collapse",
+      "label": "What would you add today?",
+      "hint": "Only your new words go into today’s note. Your authorized devices can read it. Model use is off.",
+      "save": "Save to today",
+      "saved": "Saved to today",
+      "pending": "Saved. The link will appear when the note is indexed.",
+      "note": "Note from {{date}}",
+      "source": "Original from {{date}}",
+      "unlink": "Remove link",
+      "confirm": "Remove link and keep both records",
+      "cancel": "Cancel",
+      "removed": "Link removed. Both records are still available.",
+      "failed": "Could not confirm the change. Check the link or retry.",
+      "failedRead": "Linked records could not be verified.",
+      "partial": "Only the latest links are shown.",
+      "retry": "Check again",
+      "discard": "Discard draft",
+      "collapse": "Keep draft on this page",
+      "resume": "Continue writing"
+    },
     "album": {
       "previous": "Revisit last month",
       "week": "Week {{number}}",

@@ -528,6 +528,29 @@
     }
   },
   "timeline": {
+    "linkedNotes": {
+      "open": "今天补一句",
+      "show": "查看关联手记和原件",
+      "hide": "收起",
+      "label": "今天想补充什么？",
+      "hint": "只把新写的话存入今天的手记。其他已授权设备可读，默认不交给模型。",
+      "save": "存入今天",
+      "saved": "已存入今天的手记",
+      "pending": "已保存，手记整理好后就能看到关联。",
+      "note": "{{date}} 的手记",
+      "source": "{{date}} 的原件",
+      "unlink": "解除关联",
+      "confirm": "解除关联，保留两条记录",
+      "cancel": "取消",
+      "removed": "已解除关联，两条记录都还在。",
+      "failed": "暂时无法确认操作结果，请核对或重试。",
+      "failedRead": "暂时无法核对关联记录。",
+      "partial": "这里只显示最近的关联。",
+      "retry": "重新核对",
+      "discard": "放弃草稿",
+      "collapse": "在本页收起草稿",
+      "resume": "继续写"
+    },
     "album": {
       "previous": "回看上个月",
       "week": "第 {{number}} 周",

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceField } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HistoryDateRange } from './HistoryDateRange';
+import { ReflectionAction } from './album/Reflections';
 import { searchClues } from './searchClues';
 import { DiscoveryCoverage, DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
 import { useHistoryTarget } from './useHistoryTarget';
@@ -349,6 +350,9 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           {showContext && nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
           {showContext && nearby.before.map(row => renderRecord(row))}
           {renderRecord(nearby.anchor)}
+          {showContext && !selecting && nearby.anchor.correction_status === 'uncorrected' &&
+            nearby.anchor.timestamp <= Date.now() / 1000 && <ReflectionAction key={'add-note:' + nearby.anchor.event_id}
+              anchor={nearby.anchor.event_id} onOriginal={id => { widenNearby.current = true; void around(id); }}/>}
           {related && <DiscoveryRecords state={related} invalidate={invalidate} retry={() => void relate(related.request, invalidate)}
             onFeedback={() => refreshSearch(invalidate)} renderRecord={renderRecord}/>}
           {showContext && nearby.after.map(row => renderRecord(row))}
