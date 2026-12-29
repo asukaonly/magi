@@ -2390,6 +2390,14 @@ must agree on the user, session, turn and run. A mixed journal invalidates
 the projection. Span and model or tool detail rows match both trace and turn.
 The history and tool paths never access the private model-input cache.
 
+A management detail may include a sanitized preview of the last accepted
+root-chat model input. Chat assembly contributes filtering counts only. No
+preview is recorded until the model call returns. The bounded in-memory store
+keys each preview by user, session, turn, run and model span. A unique reference
+on the last model output in the journal is required to read the preview.
+Unconfirmed, cancelled, interrupted, missing or evicted inputs are omitted.
+Previews never blend prior memory items or preparatory text into later inputs.
+
 When no run journal exists, the reader builds a tree from the recorded turn
 and its spans. Both projections use host node identities for step counts and
 the recorded outcome for the headline. A provider call ID can recur in another

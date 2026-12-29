@@ -298,6 +298,11 @@ async def test_only_the_returned_attempt_enriches_a_durable_model_step(
     node, = value.root.children[0].children
     assert node.metadata["span_id"] == spans[1] != spans[0]
     assert node.metadata["response_preview"] == "final observation"
+    assert value.context_sent is not None and value.context_sent["model"] == "test-model"
+    from magi.runtime_trace.context_sent import ModelInputRef, get_context_sent_store
+    cache = get_context_sent_store()
+    assert cache.get(ModelInputRef("local_user", "session", "turn", "durable", spans[0])) is None
+    assert cache.get(ModelInputRef("local_user", "session", "turn", "durable", spans[1])) == value.context_sent
     assert node.metadata["output_tokens"] == 2
     assert (node.metadata["attempt_index"], node.metadata["retry_count"], node.metadata["iteration"]) == (2, 1, 1)
     parent = await runtime_trace_store.get_span(node.metadata["parent_span_id"])

@@ -18,6 +18,7 @@ from ..reasoning import ReasoningPolicy, ReasoningState
 from ..run_plan_port import RunPlanReader
 from ..model_context_port import ModelContextPort
 from ..model_capabilities import ModelCapabilityProfile
+from magi.runtime_trace.context_sent import InputPrivacy
 from magi.skills.allowed_tools_rules import ToolRule
 
 
@@ -56,6 +57,7 @@ class FunctionCallingStepState:
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
     repair_iterations: int = 0
     journal: AgentRunJournal | None = None
+    input_privacy: InputPrivacy | None = None
     run_id: str = ""
     reasoning_policy: ReasoningPolicy | None = None
     reasoning_state: ReasoningState | None = None
@@ -74,7 +76,9 @@ class FunctionCallingStepState:
 
     def decision(self, reason: str) -> ModelDecision:
         """Capture the active instruction revision before any provider attempt."""
-        return ModelDecision(self.journal, self.iteration, self.instructions.version, reason)
+        return ModelDecision(
+            self.journal, self.iteration, self.instructions.version, reason, input_privacy=self.input_privacy,
+        )
 
 
 @dataclass(slots=True)

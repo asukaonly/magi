@@ -29,8 +29,8 @@ class ChatTraceReadService:
         self, *, user_id: str, session_id: str, turn_id: str,
     ) -> ExecutionTraceSnapshot | None:
         snapshot = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
-        if snapshot is not None:
-            snapshot.context_sent = get_context_sent_store().get(session_id=session_id, turn_id=snapshot.turn_id)
+        if snapshot is not None and (ref := snapshot.last_model_input()) is not None:
+            snapshot.context_sent = get_context_sent_store().get(ref)
         return snapshot
 
     async def aget_execution_detail(

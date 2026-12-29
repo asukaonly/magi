@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from ..context_sent import ModelInputRef
+
 
 @dataclass(slots=True)
 class ExecutionTraceNode:
@@ -130,6 +132,21 @@ class ExecutionTraceSnapshot:
     # Admission identity is a private read-side join key. It is never part of the wire snapshot.
     task_root_turn_id: str | None = field(default=None, repr=False)
     context_sent: dict[str, Any] | None = field(default=None, repr=False)
+
+    def last_model_input(self) -> ModelInputRef | None:
+        """Use only the last accepted model call in this journal, never an earlier input."""
+        run_id = self.root.metadata.get("run_id")
+        if not isinstance(run_id, str) or not run_id or self.summary.status in {"cancelled", "interrupted"}:
+            return None
+        calls = [
+            node.source_span_id
+            for step in self.root.children
+            for node in (step, *step.children)
+            if node.kind == "llm"
+        ]
+        if not calls or not (span_id := calls[-1]) or calls.count(span_id) != 1:
+            return None
+        return ModelInputRef(self.user_id, self.session_id, self.turn_id, run_id, span_id)
 
     def to_dict(self) -> dict[str, Any]:
         return {

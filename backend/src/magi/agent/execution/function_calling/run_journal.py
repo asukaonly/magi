@@ -75,6 +75,7 @@ class FunctionCallingRunJournal:
             store=getattr(self._host, "runtime_trace_store", None),
         )
         state.journal = journal
+        state.input_privacy = run_input.input_privacy if run_input.is_root_chat else None
         admission = {
             **task_budget_snapshot(),
             "branch_id": run_input.run_id,

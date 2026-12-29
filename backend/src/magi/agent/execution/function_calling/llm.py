@@ -31,6 +31,7 @@ from ....memory.privacy_filter import (
     resolve_privacy_filter_settings,
 )
 from ....runtime_trace.context_sent import (
+    ModelInputRef,
     build_context_sent_snapshot,
     get_context_sent_store,
 )
@@ -229,43 +230,46 @@ def _redact_messages_for_cloud_egress(
     return sanitized, changed
 
 
-def _apply_cloud_egress_guard_and_record_context(
-    llm: LLMAdapter,
-    request: FunctionCallingLlmRequest,
-) -> FunctionCallingLlmRequest:
-    provider_name = str(getattr(llm, "provider_name", "") or "unknown")
-    model_name = str(getattr(llm, "model_name", "") or "unknown")
-    base_url = getattr(llm, "base_url", None)
-    is_local = is_local_llm_endpoint(base_url)
+@dataclass(frozen=True, slots=True)
+class _ModelInput:
+    request: FunctionCallingLlmRequest
+    is_local: bool
+    redacted: bool
 
-    privacy_cfg = resolve_privacy_filter_settings()
-    redacted = False
-    effective_request = request
-    if (not is_local) and privacy_cfg.enabled and privacy_cfg.redact_cloud_egress:
-        safe_system, sys_changed = redact_cloud_egress_text(request.system_prompt)
-        safe_messages, msg_changed = _redact_messages_for_cloud_egress(request.messages)
-        redacted = bool(sys_changed or msg_changed)
-        if redacted:
-            effective_request = replace(
-                request,
-                system_prompt=safe_system,
-                messages=safe_messages,
-            )
+    def record_returned_call(
+        self, *, llm: LLMAdapter, decision: ModelDecision | None, span_id: str | None,
+    ) -> None:
+        if decision is None or decision.input_privacy is None or not span_id:
+            return
+        journal = decision.journal
+        if (
+            journal is None or not journal.user_id or not journal.session_id or not journal.turn_id
+            or (journal.session_id, journal.turn_id) != (self.request.session_id, self.request.turn_id)
+        ):
+            return
+        ref = ModelInputRef(journal.user_id, journal.session_id, journal.turn_id, journal.run_id, span_id)
+        get_context_sent_store().record(ref, build_context_sent_snapshot(
+            provider=llm.provider_name,
+            model=llm.model_name,
+            is_local_provider=self.is_local,
+            redacted=self.redacted or decision.input_privacy.redacted,
+            excluded_local_only_count=decision.input_privacy.excluded_local_only_count,
+            system_prompt=self.request.system_prompt,
+            messages=self.request.messages,
+        ))
 
-    if effective_request.turn_id:
-        get_context_sent_store().record(
-            session_id=effective_request.session_id,
-            turn_id=effective_request.turn_id,
-            snapshot=build_context_sent_snapshot(
-                provider=provider_name,
-                model=model_name,
-                is_local_provider=is_local,
-                redacted=redacted,
-                system_prompt=effective_request.system_prompt,
-                messages=effective_request.messages,
-            ),
-        )
-    return effective_request
+
+def _guard_model_input(llm: LLMAdapter, request: FunctionCallingLlmRequest) -> _ModelInput:
+    is_local = is_local_llm_endpoint(getattr(llm, "base_url", None))
+    privacy = resolve_privacy_filter_settings()
+    if is_local or not privacy.enabled or not privacy.redact_cloud_egress:
+        return _ModelInput(request, is_local, False)
+    safe_system, system_changed = redact_cloud_egress_text(request.system_prompt)
+    safe_messages, messages_changed = _redact_messages_for_cloud_egress(request.messages)
+    if not system_changed and not messages_changed:
+        return _ModelInput(request, is_local, False)
+    guarded = replace(request, system_prompt=safe_system, messages=safe_messages)
+    return _ModelInput(guarded, is_local, True)
 
 
 async def _call_llm_with_tools_params(
@@ -274,10 +278,11 @@ async def _call_llm_with_tools_params(
 ) -> Dict[str, Any]:
     prepared = await _prepare_llm_call(owner, params.control)
     model_name = prepared.llm.model_name
-    request = _apply_cloud_egress_guard_and_record_context(
+    model_input = _guard_model_input(
         prepared.llm,
         _build_tools_request(prepared.request_id, params),
     )
+    request = model_input.request
 
     log_tools_llm_request(
         request_id=prepared.request_id,
@@ -298,6 +303,8 @@ async def _call_llm_with_tools_params(
         result = _build_provider_result(
             prepared=prepared,
             call_result=call_result,
+            model_input=model_input,
+            decision=params.decision,
             thinking_depth=params.thinking_depth,
             duration_ms=duration_ms,
         )
@@ -327,10 +334,11 @@ async def _call_llm_without_tools_params(
 ) -> Dict[str, Any]:
     prepared = await _prepare_llm_call(owner, params.control)
     model_name = prepared.llm.model_name
-    request = _apply_cloud_egress_guard_and_record_context(
+    model_input = _guard_model_input(
         prepared.llm,
         _build_final_response_request(prepared.request_id, params),
     )
+    request = model_input.request
 
     log_final_llm_request(
         request_id=prepared.request_id,
@@ -357,6 +365,8 @@ async def _call_llm_without_tools_params(
         return _build_provider_result(
             prepared=prepared,
             call_result=call_result,
+            model_input=model_input,
+            decision=params.decision,
             thinking_depth=params.thinking_depth,
             duration_ms=duration_ms,
         )
@@ -504,9 +514,12 @@ def _build_provider_result(
     *,
     prepared: _PreparedLlmCall,
     call_result: ProviderCallResult,
+    model_input: _ModelInput,
+    decision: ModelDecision | None,
     thinking_depth: ThinkingDepth,
     duration_ms: int,
 ) -> Dict[str, Any]:
+    model_input.record_returned_call(llm=prepared.llm, decision=decision, span_id=call_result.span_id)
     return build_llm_response_payload(
         provider_response=call_result.provider_response,
         span_id=call_result.span_id,

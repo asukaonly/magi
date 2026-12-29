@@ -127,3 +127,60 @@ def test_recorded_run_identity_beats_a_later_journal_for_the_same_turn(tmp_path)
     view = ChatTraceReadService(db_path=path).get_trace_snapshot(**_SCOPE)
     assert view and view.root.metadata["run_id"] == "selected"
     assert view.summary.status == "cancelled"
+
+
+def test_recorded_turn_without_a_confirmed_model_step_cannot_borrow_an_input(tmp_path):
+    from magi.runtime_trace.context_sent import ModelInputRef, get_context_sent_store
+
+    path = tmp_path / "runtime_trace.db"
+    apply_chain_schema("runtime_trace", path)
+    with sqlite3.connect(path) as db:
+        db.execute("""
+            INSERT INTO trace_turns (
+                trace_id, turn_id, user_id, session_id, status, mode, started_at_ms, created_at_ms, updated_at_ms
+            ) VALUES ('trace', 't', 'u', 's', 'completed', 'agent_run', 1, 1, 1)
+        """)
+    store = get_context_sent_store()
+    try:
+        store.record(ModelInputRef("u", "s", "t", "run", "call"), {"provider": "stale"})
+        view = ChatTraceReadService(db_path=path).get_trace_snapshot(**_SCOPE)
+        assert view and "context_sent" not in view.to_dict()
+    finally:
+        store.clear()
+
+
+def test_only_the_last_model_step_can_supply_a_preview():
+    from dataclasses import replace
+
+    from magi.runtime_trace.chat_trace.run_event_projection import project_run_events
+    from magi.runtime_trace.context_sent import ContextSentStore, ModelInputRef
+    from magi.runtime_trace.run_events import AgentRunEvent, AgentRunEventType
+
+    first = ModelInputRef("u", "s", "t", "run", "first")
+    second = replace(first, span_id="second")
+    cache = ContextSentStore(max_entries=2)
+    notes = {"recalled_memory_items": ["private"]}
+    cache.record(first, notes)
+    notes["recalled_memory_items"].clear()
+    assert cache.get(first) == {"recalled_memory_items": ["private"]}
+    for field in ("user_id", "session_id", "turn_id", "run_id", "span_id"):
+        with pytest.raises(ValueError):
+            replace(first, **{field: ""})
+        assert cache.get(replace(first, **{field: "other"})) is None
+
+    def event(seq, span_id):
+        return AgentRunEvent(
+            **_SCOPE, event_id=str(seq), sequence=seq, run_id="run", step_index=seq, created_at_ms=seq,
+            event_type=AgentRunEventType.MODEL_OUTPUT, payload={"llm_trace": {"span_id": span_id}},
+        )
+
+    for last in ("first", None):
+        view = project_run_events([event(1, "first"), event(2, last)], **_SCOPE)
+        assert view and view.last_model_input() is None
+    view = project_run_events([event(1, "first"), event(2, "second")], **_SCOPE)
+    assert view and view.last_model_input() == second
+    assert cache.get(second) is None
+    cache.record(second, {"recalled_memory_items": []})
+    assert cache.get(second) == {"recalled_memory_items": []}
+    cache.record(replace(first, span_id="third"), {})
+    assert cache.get(first) is None

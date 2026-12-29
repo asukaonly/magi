@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +14,9 @@ import pytest
 from fastapi import FastAPI
 
 from _shared.memory_stores import build_memory_store
-from magi.agent.execution.function_calling.llm import _apply_cloud_egress_guard_and_record_context
+from magi.agent.execution.function_calling.llm import _guard_model_input
+from magi.agent.execution.journal import AgentRunJournal
+from magi.agent.execution.model_attempt import ModelDecision
 from magi.agent.execution.function_calling.llm_invocation import FunctionCallingLlmRequest
 from magi.api.routers.messages_content import message_content_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
@@ -37,7 +41,8 @@ from magi.memory.privacy_filter import (
     redact_cloud_egress_text,
 )
 from magi.memory.source_ingestion import SourceEventCommitter
-from magi.runtime_trace.context_sent import get_context_sent_store
+from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
+from magi.runtime_trace.context_sent import InputPrivacy, ModelInputRef, get_context_sent_store
 
 
 class _FakeSource(Source):
@@ -369,7 +374,7 @@ async def test_cloud_llm_egress_zero_leakage_while_local_llm_sees_local_only(tmp
 
 @pytest.mark.asyncio
 async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via_trace_route(
-    monkeypatch,
+    monkeypatch, runtime_paths_with_schema,
 ):
     store = get_context_sent_store()
     store.clear()
@@ -401,11 +406,16 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
         iteration=1,
     )
 
-    sanitized = _apply_cloud_egress_guard_and_record_context(_StubCloudLLM(), request)
-    assert "sk-live-secret1234567890" not in sanitized.messages[0]["content"]
-
-    recorded = store.get(session_id="sess-privacy-1", turn_id="turn-privacy-1")
-    assert recorded is not None
+    scope = dict(user_id="local_user", session_id="sess-privacy-1", turn_id="turn-privacy-1")
+    ref = ModelInputRef(**scope, run_id="run", span_id="attempt")
+    journal = AgentRunJournal(**scope, run_id="run")
+    decision = ModelDecision(journal, 1, 0, "tool_decision", input_privacy=InputPrivacy(excluded_local_only_count=4))
+    guarded = _guard_model_input(_StubCloudLLM(), request)
+    assert "sk-live-secret1234567890" not in guarded.request.messages[0]["content"]
+    assert store.get(ref) is None
+    guarded.record_returned_call(llm=_StubCloudLLM(), decision=decision, span_id=ref.span_id)
+    recorded = store.get(ref)
+    assert recorded and recorded["excluded_local_only_count"] == 4
     assert recorded["provider"] == "anthropic"
     assert recorded["model"] == "claude-sonnet-4-6"
     assert recorded["is_local_provider"] is False
@@ -414,21 +424,25 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
     assert any("Rust Async Book" in item for item in recorded["recent_life_brief_items"])
     assert any("concise TypeScript" in item for item in recorded["recalled_memory_items"])
 
-    # Verify GET /api/messages/trace includes context_sent through the real public router allowlist
-    class _FakeTraceReadService:
-        async def aget_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
-            from _shared.trace_snapshot import completed_trace
-            snapshot = completed_trace(user_id=user_id, session_id=session_id, turn_id=turn_id)
-            snapshot.context_sent = store.get(session_id=session_id, turn_id=turn_id)
-            return snapshot
-
+    db_path = runtime_paths_with_schema.runtime_trace_db_path
+    with sqlite3.connect(db_path) as db:
+        db.execute("""
+            INSERT INTO agent_run_manifests VALUES ('run', 'turn-privacy-1', 'sess-privacy-1', 'local_user', '{}', 1, 1)
+        """)
+        db.execute("""
+            INSERT INTO agent_run_events (
+                event_id, run_id, sequence, turn_id, session_id, user_id, event_type, step_index,
+                payload_json, created_at_ms
+            ) VALUES ('event', 'run', 1, 'turn-privacy-1', 'sess-privacy-1', 'local_user', 'model_output', 1, ?, 1)
+        """, (json.dumps({"llm_trace": {"span_id": ref.span_id}}),))
+    reader = ChatTraceReadService(db_path=db_path)
     monkeypatch.setattr(
         "magi.api.routers.messages_content.require_chat_read_service",
         lambda: object(),
     )
     monkeypatch.setattr(
         "magi.api.routers.messages_content.get_chat_trace_read_service",
-        lambda: _FakeTraceReadService(),
+        lambda: reader,
     )
     app = FastAPI()
     app.include_router(
@@ -439,10 +453,10 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        resp = await client.get(
-            "/api/messages/trace",
-            params={"session_id": "sess-privacy-1", "turn_id": "turn-privacy-1"},
-        )
+        resp = await client.get("/api/messages/trace", params=scope)
+        for field in scope:
+            other = await client.get("/api/messages/trace", params={**scope, field: "wrong"})
+            assert other.status_code == 200 and other.json()["trace"] is None
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True
@@ -466,8 +480,15 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
         execution_preset="chat",
         iteration=1,
     )
-    _apply_cloud_egress_guard_and_record_context(_StubLocalLLM(), local_req)
-    local_ctx = store.get(session_id="sess-privacy-1", turn_id="turn-privacy-local")
+    local_journal = AgentRunJournal(
+        user_id="local_user", session_id="sess-privacy-1", turn_id="turn-privacy-local", run_id="run-local",
+    )
+    local_decision = ModelDecision(local_journal, 1, 0, "tool_decision", input_privacy=InputPrivacy())
+    local_input = _guard_model_input(_StubLocalLLM(), local_req)
+    local_input.record_returned_call(llm=_StubLocalLLM(), decision=local_decision, span_id="attempt-local")
+    local_ctx = store.get(ModelInputRef(
+        "local_user", "sess-privacy-1", "turn-privacy-local", "run-local", "attempt-local",
+    ))
     assert local_ctx is not None
     assert local_ctx["is_local_provider"] is True
     assert local_ctx["redacted"] is False

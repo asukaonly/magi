@@ -28,11 +28,7 @@ from ....context.retrieval import recent_attention_exchanges
 from ....context.service import ContextAssemblyService
 from ....context.scenarios import Scenario
 from ....memory.l0.contracts import AttentionExchange
-from ....memory.privacy_filter import is_active_chat_llm_local
-from ....runtime_trace.context_sent import (
-    build_context_sent_snapshot,
-    get_context_sent_store,
-)
+from ....runtime_trace.context_sent import InputPrivacy
 from ..common import (
     ExecutionRequest,
     ExecutionResult,
@@ -459,25 +455,6 @@ class AgentRunHandler:
             and not request.admission.requires_memory_evidence
         )
         turn_id = getattr(request.context.latest_payload, "turn_id", None)
-        session_id = str(getattr(request.context, "session_id", "") or "").strip()
-        if turn_id and not (request.admission.initial_read and request.admission.initial_read.respond):
-            self_mem = getattr(getattr(request, "prompt_context", None), "self_memory", None)
-            excluded_count = int(getattr(self_mem, "recent_life_brief_excluded_count", 0) or 0)
-            brief_redacted = bool(getattr(self_mem, "recent_life_brief_redacted", False))
-            get_context_sent_store().record(
-                session_id=session_id,
-                turn_id=str(turn_id),
-                snapshot=build_context_sent_snapshot(
-                    provider="pending",
-                    model="pending",
-                    is_local_provider=is_active_chat_llm_local(),
-                    redacted=brief_redacted,
-                    system_prompt=request.system_prompt,
-                    messages=[],
-                    excluded_local_only_count=excluded_count,
-                    working_context=request.working_context,
-                ),
-            )
         control: RunControl = request.context.control
         launch = self._deps.background_launch_service
         active = request.context.active_run
@@ -561,6 +538,10 @@ class AgentRunHandler:
             text = "[Image unavailable. Do not infer its contents.]"
         return AgentRunRequest(
             before_dispatch=getattr(self_memory, "before_dispatch", None),
+            input_privacy=InputPrivacy(
+                excluded_local_only_count=int(getattr(self_memory, "recent_life_brief_excluded_count", 0) or 0),
+                redacted=bool(getattr(self_memory, "recent_life_brief_redacted", False)),
+            ),
             turn=UserTurnInput(
                 text=text,
                 attachments=attachments,

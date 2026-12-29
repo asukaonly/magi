@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...turn_input import UserTurnInput
+from ....runtime_trace.context_sent import InputPrivacy
 from ....context.prompt_lifecycle import (
     require_stable_system_prompt,
     resolve_headless_system_prompt,
@@ -66,6 +67,7 @@ class AgentRunRequest:
     initial_read: InitialRead | None = None
     model_audience: tuple[str, str] | None = None
     allow_memory_lookup: bool = True
+    input_privacy: InputPrivacy = field(default_factory=InputPrivacy)
 
     control: RunControl | None = None
     before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)

@@ -1,4 +1,4 @@
-"""In-memory per-turn sanitized snapshot of context actually sent to the LLM.
+"""In-memory previews scoped to returned model calls.
 
 This store is intentionally in-memory only (bounded LRU) and never persists
 raw prompts or user context to disk, honoring P0-3 diagnostic privacy defaults.
@@ -7,6 +7,8 @@ raw prompts or user context to disk, honoring P0-3 diagnostic privacy defaults.
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
+from dataclasses import dataclass
 import re
 from threading import RLock
 import time
@@ -135,15 +137,13 @@ def build_context_sent_snapshot(
     system_prompt: str,
     messages: list[dict[str, Any]],
     excluded_local_only_count: int = 0,
-    working_context: str = "",
 ) -> dict[str, Any]:
     """Build a structured, secret-free preview of what was sent to the LLM for one turn."""
     safe_system_prompt = redact_log_text(str(system_prompt or ""))
     combined_messages_text = redact_log_text(_collect_text_from_messages(messages))
-    effective_working_context = redact_log_text(str(working_context or ""))
     inspection_corpus = "\n\n".join(
         part
-        for part in (safe_system_prompt, effective_working_context, combined_messages_text)
+        for part in (safe_system_prompt, combined_messages_text)
         if part
     )
 
@@ -157,9 +157,7 @@ def build_context_sent_snapshot(
     )
 
     system_prompt_sections = _extract_markdown_sections(safe_system_prompt)
-    working_context_sections = _extract_markdown_sections(
-        effective_working_context or combined_messages_text
-    )
+    working_context_sections = _extract_markdown_sections(combined_messages_text)
 
     return {
         "provider": str(provider or "").strip() or "unknown",
@@ -176,69 +174,53 @@ def build_context_sent_snapshot(
     }
 
 
+@dataclass(frozen=True, slots=True)
+class InputPrivacy:
+    """Pre-dispatch filtering metadata, never a candidate prompt."""
+
+    excluded_local_only_count: int = 0
+    redacted: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ModelInputRef:
+    """Only a scoped model decision can authorize a diagnostic lookup."""
+
+    user_id: str
+    session_id: str
+    turn_id: str
+    run_id: str
+    span_id: str
+
+    def __post_init__(self) -> None:
+        if not all(value.strip() for value in (
+            self.user_id, self.session_id, self.turn_id, self.run_id, self.span_id,
+        )):
+            raise ValueError("A model input preview requires complete ownership")
+
+
 class ContextSentStore:
-    """Thread-safe bounded in-memory LRU cache of per-turn Context Sent snapshots."""
+    """Bounded per-call previews. Never merge content from earlier model steps."""
 
     def __init__(self, *, max_entries: int = _DEFAULT_MAX_ENTRIES) -> None:
-        self._max_entries = max(16, int(max_entries))
+        self._max_entries = max(1, max_entries)
         self._lock = RLock()
-        self._entries: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+        self._entries: OrderedDict[ModelInputRef, dict[str, Any]] = OrderedDict()
 
-    @staticmethod
-    def _key(session_id: str | None, turn_id: str | None) -> tuple[str, str] | None:
-        norm_turn = str(turn_id or "").strip()
-        if not norm_turn:
-            return None
-        norm_session = str(session_id or "").strip()
-        return (norm_session, norm_turn)
-
-    def record(
-        self,
-        *,
-        session_id: str | None,
-        turn_id: str | None,
-        snapshot: dict[str, Any],
-    ) -> None:
-        key = self._key(session_id, turn_id)
-        if key is None:
-            return
+    def record(self, ref: ModelInputRef, snapshot: dict[str, Any]) -> None:
         with self._lock:
-            existing = self._entries.get(key)
-            if existing is not None:
-                merged = dict(snapshot)
-                merged["redacted"] = bool(existing.get("redacted") or snapshot.get("redacted"))
-                merged["excluded_local_only_count"] = max(
-                    int(existing.get("excluded_local_only_count") or 0),
-                    int(snapshot.get("excluded_local_only_count") or 0),
-                )
-                if not merged.get("recent_life_brief_items") and existing.get("recent_life_brief_items"):
-                    merged["recent_life_brief_items"] = list(existing["recent_life_brief_items"])
-                if not merged.get("recalled_memory_items") and existing.get("recalled_memory_items"):
-                    merged["recalled_memory_items"] = list(existing["recalled_memory_items"])
-                self._entries[key] = merged
-                self._entries.move_to_end(key)
-            else:
-                self._entries[key] = dict(snapshot)
-                while len(self._entries) > self._max_entries:
-                    self._entries.popitem(last=False)
+            self._entries[ref] = deepcopy(snapshot)
+            self._entries.move_to_end(ref)
+            while len(self._entries) > self._max_entries:
+                self._entries.popitem(last=False)
 
-    def get(
-        self,
-        *,
-        session_id: str | None,
-        turn_id: str | None,
-    ) -> dict[str, Any] | None:
-        key = self._key(session_id, turn_id)
-        if key is None:
-            return None
+    def get(self, ref: ModelInputRef) -> dict[str, Any] | None:
         with self._lock:
-            found = self._entries.get(key)
-            if found is None and key[0]:
-                # Fallback match by turn_id alone when callers omit session_id
-                found = self._entries.get(("", key[1]))
+            found = self._entries.get(ref)
             if found is None:
                 return None
-            return dict(found)
+            self._entries.move_to_end(ref)
+            return deepcopy(found)
 
     def clear(self) -> None:
         with self._lock:
@@ -255,6 +237,8 @@ def get_context_sent_store() -> ContextSentStore:
 
 __all__ = [
     "ContextSentStore",
+    "InputPrivacy",
+    "ModelInputRef",
     "build_context_sent_snapshot",
     "get_context_sent_store",
 ]

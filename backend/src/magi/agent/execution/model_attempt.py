@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 from uuid import uuid4
 
+from magi.runtime_trace.context_sent import InputPrivacy
 from magi.runtime_trace.run_events import AgentRunEventType
 from magi.control.run_control import CancellationRaised, RetractRaised
 from magi.llm.output_limit import OutputLimitReached
@@ -36,6 +37,7 @@ class ModelDecision:
     instruction_version: int
     reason: str
     decision_id: str = field(default_factory=lambda: uuid4().hex)
+    input_privacy: InputPrivacy | None = None
 
     @asynccontextmanager
     async def attempt(
