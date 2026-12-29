@@ -371,9 +371,11 @@ async def main() -> int:
             storage_registrar=storage,
         )
 
+        issued_aliases: set[str] = set()
+
         def registry_snapshot() -> dict[str, Any]:
             return {
-                "tools": sorted(tools._tools),
+                "tools": sorted(tools.registered_names()),
                 "operations": sorted(operations._entries),
                 "sources": sorted(spec.source_id for spec in sources.list_specs()),
                 "history": sorted(
@@ -381,21 +383,20 @@ async def main() -> int:
                     for item in history.list()
                 ),
                 "hooks": hooks.total(),
-                "skills": sorted(tools._skills),
+                "skills": sorted(tools.get_skill_names()),
                 "skill_index": sorted(indexer._plugin_skills),
                 "providers": sorted(providers._providers),
                 "storage": sorted(storage._entries),
                 "registration_owners": sorted(registrar._registrations),
-                "tool_aliases": sorted(tools._tool_aliases.items()),
+                "tool_aliases": sorted(
+                    (alias, name) for alias in issued_aliases
+                    if (name := tools.resolve_tool_name(alias)) != alias
+                ),
             }
 
         def owner_snapshot(connection_id: str) -> dict[str, Any]:
             return {
-                "tools": {
-                    key: value
-                    for key, value in tools._tool_instances.items()
-                    if getattr(value, "_plugin_connection_id", None) == connection_id
-                },
+                "tools": tools.owned_tool_instances(connection_id),
                 "operations": {
                     key: value
                     for key, value in operations._entries.items()
@@ -534,6 +535,8 @@ async def main() -> int:
                         alias = tools.exported_tool_name(name)
                         assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias), alias
                         assert tools.resolve_tool_name(alias) == name
+                        if alias != name:
+                            issued_aliases.add(alias)
                     before_duplicate = registry_snapshot()
                     try:
                         registrar.register(
