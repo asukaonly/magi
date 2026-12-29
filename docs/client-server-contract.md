@@ -217,7 +217,9 @@ subscribes to diagnostics while its trace drawer is open; the normal chat uses
 only product events. Background/delegation updates invalidate their product
 snapshots instead of exposing their execution transport as the core protocol.
 
-Chat events identify their user and session. A message change names the
+The gateway checks a chat event's user, session and applicable turn
+against the stored notification identity before product publication.
+It drops mismatches. A message change names the
 same message as its embedded row and, when present, the same session as
 its summary. A turn event always has a turn ID. `agent_response` carries
 an accepted final message or rhythm segment with its own durable message
