@@ -1036,3 +1036,20 @@ def test_only_a_complete_single_lookup_may_answer_from_a_quoted_operand(text, te
 def test_more_than_one_sentence_or_an_adjunct_keeps_the_model_turn(text):
     read = admit(text)[1].initial_read
     assert read and read.respond is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "查我的记录，谁给我发消息了？",
+    "查我的记录，昨天我给谁发消息了？",
+    "查我的记录，昨晚发给小王的是什么？",
+    "查我的记录，我上次把文件发给谁了？",
+    "查我的记录，昨天提醒我带伞的是谁？",
+])
+async def test_retrieving_a_previous_action_needs_no_new_effect_receipt(runtime, question):
+    _, retrieve = runtime
+    retrieve.return_value = recall("上次是小王。")
+    result = await run(runtime, question)
+    assert result.succeeded and result.delivery_status == "completed"
+    assert "上次是小王" in result.content
+    retrieve.assert_awaited_once()

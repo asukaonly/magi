@@ -6,6 +6,8 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
+from magi.events.record_access import mask_quoted
+
 from .calendar import without_calendar
 from .goals import Action, ActionGoal
 
@@ -83,7 +85,7 @@ _PATH = re.compile(
 )
 _ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
 _RECIPIENT = re.compile(
-    r"(?:发送?给了?|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|了(?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
+    r"(?:发送?给了?|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|[了吗](?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
     r"|\bsend\s+([\w.-]+)\s+(?:an? |the )?(?:message|email|text|mail)\b"
     r"|\b(?:message|email|text|mail|sent|send(?: (?:it|this|that))?)\s+to\s+([\w.-]+)", re.I,
 )
@@ -207,6 +209,51 @@ def _instructions(text: str) -> Iterator[str]:
             yield raw[start:].strip()
 
 
+_PAST_ATTRIBUTE = re.compile(
+    r"(?:上次|上回|昨天|昨日|昨晚|前天|当时|那次|此前|之前|以前|过去)[^，,。！？?!\n的]*的"
+)
+_PAST_EN = re.compile(
+    r"\s*(?:who|what|why|where|when|which|how)\b[^,]*\b(?:did|had)\s+(?:i|we|you|they)\b", re.I,
+)
+_QUESTION_ROLE = re.compile(r"谁|哪位|哪天|什么|何时|为何")
+_COMPLETED_ASPECT = re.compile(r"了|过")
+
+
+def _current_instruction(clause: str) -> str:
+    """Separate a reported action from any current instruction about its result."""
+    outside = mask_quoted(clause)
+    if not (_PAST_ATTRIBUTE.search(outside) or _QUESTION_ROLE.search(outside) or _PAST_EN.match(outside)):
+        return clause
+    verbs = [pos for pos, _ in _action_positions(clause)]
+    spans: list[tuple[int, int]] = []
+    for part in re.finditer(r"[^，,]+", outside):
+        if _PAST_EN.match(part[0]):
+            spans.append(part.span())
+            continue
+        # A question about a completed event cannot create a fresh effect.
+        # Only remove the question through its last predicate marker.
+        role = _QUESTION_ROLE.search(outside, *part.span())
+        aspect = _COMPLETED_ASPECT.search(outside, *part.span())
+        if role and aspect:
+            end = max(role.end(), aspect.end())
+            if any(part.start() <= pos < end for pos in verbs):
+                spans.append((part.start(), end))
+                continue
+        # In a modifier, neither the old action nor its recipient is a
+        # current command. Keep the outer predicate, including a prohibition.
+        for attribute in _PAST_ATTRIBUTE.finditer(outside, *part.span()):
+            if any(attribute.start() <= pos < attribute.end() for pos in verbs):
+                spans.append(attribute.span())
+    if not spans:
+        return clause
+    pieces = []
+    start = 0
+    for left, right in spans:
+        pieces.append(clause[start:left])
+        start = right
+    return " ".join([*pieces, clause[start:]]).strip()
+
+
 def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
     verbs = sorted(_action_positions(clause))
     for i, (start, kind) in enumerate(verbs):
@@ -296,7 +343,10 @@ def action_requirements(text: str) -> ActionRequirements:
     goals: list[ActionGoal] = []
     forbidden: list[ActionGoal] = []
     limits: set[int] = set()
-    for index, clause in enumerate(_instructions(text)):
+    for index, part in enumerate(_instructions(text)):
+        clause = _current_instruction(part)
+        if not clause:
+            continue
         if _NEGATED_REQUEST.match(clause) or _WITHDRAW.match(clause):
             for withdrawal in _withdrawals(clause, index):
                 forbidden.append(withdrawal)

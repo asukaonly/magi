@@ -1438,7 +1438,9 @@ reads and saves against the invocation workspace frozen in the private receipt,
 including after resume. Another directory with the same suffix does not count.
 A reply may abbreviate the name of an already matched file. Attachment names
 are separate from workspace paths. A quoted read
-example or a negated instruction does not establish an obligation. Split a
+example, a question about an earlier action or a negated instruction does
+not establish an obligation. Distinguish the object of a reported action
+from the destination of a new instruction or prohibition. Split a
 negative follow-up outside quoted payloads so its targets cannot replace or
 expand the preceding obligation. Bind read requirements to the observed
 object. Repeated instructions for one literal path must all hold for its

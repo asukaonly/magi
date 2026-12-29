@@ -882,3 +882,42 @@ def test_english_calendar_details_preserve_prepositions_in_the_subject(sentence)
     assert not receipt_gap(query, sentence, [proof])
     assert receipt_gap(query, sentence.replace("school", "work"), [proof])
     assert receipt_gap(query, sentence.replace("10 AM", "11 AM"), [proof])
+
+
+@pytest.mark.parametrize("text", [
+    "我上次把文件发给谁了？",
+    "查我的记录，昨天发给小王的附件，列成表格。",
+    "查我的记录，昨天提醒我带伞的是谁？",
+    "我以前为什么取消了任务？",
+    "我上次读取文件 A.txt 的时间是什么时候？",
+    "What file did I save to A.txt yesterday?",
+    "When did I open the file A.txt?",
+])
+def test_historical_predicates_never_create_new_obligations(text):
+    assert not requested_actions(text)
+    assert not receipt_gap(text, "昨天。", [])
+    assert receipt_gap(text, "消息已发送。", [])
+
+
+@pytest.mark.parametrize(("text", "kind", "target"), [
+    ("我上次把文件发给谁了？再给小李发条消息。", "send", "小李"),
+    ("不管昨天发生了什么都请发给小李。", "send", "小李"),
+    ("不要把昨天做了什么发给小李。", "deny", "小李"),
+    ("查我的记录，昨天发给小王的附件，再发给小李。", "send", "小李"),
+    ("把昨天发给小王的附件发给小李。", "send", "小李"),
+    ("请不要把昨天发给小王的附件发给小李。", "deny", "小李"),
+    ("把我上次的回复发给小王。", "send", "小王"),
+    ("读取我昨天保存的 A.txt。", "file", "A.txt"),
+    ("When did I open A.txt? Read B.txt.", "file", "B.txt"),
+    ("能把我之前的附件发给小李吗？", "send", "小李"),
+])
+def test_event_reference_cannot_take_over_a_separate_instruction(text, kind, target):
+    from magi.control.actions.requirements import action_requirements
+
+    constraints = action_requirements(text)
+    if kind == "deny":
+        assert not constraints.required
+        assert [(g.kind, g.target) for g in constraints.forbidden] == [("send", target)]
+    else:
+        assert [(g.kind, g.target) for g in constraints.required] == [(kind, target)]
+        assert receipt_gap(text, "Done.", [])
