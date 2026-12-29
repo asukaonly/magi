@@ -45,21 +45,13 @@ class ModelDispatchRejected(RuntimeError):
     """A dispatch guard withdrew permission before any provider request was made."""
 
 
-def _coerce_thinking_depth(
-    thinking_depth: ThinkingDepth | None,
-    disable_thinking: bool | None,
-) -> ThinkingDepth:
-    """Resolve a ThinkingDepth from the new or legacy parameter.
-
-    If the caller passed an explicit ``thinking_depth``, use it directly.
-    Otherwise fall back to the legacy ``disable_thinking`` boolean:
-    ``True`` → NONE, ``False`` / ``None`` → MEDIUM.
-    """
-    if thinking_depth is not None:
-        return thinking_depth
-    if disable_thinking is True:
-        return ThinkingDepth.NONE
-    return ThinkingDepth.MEDIUM
+def _requested_depth(depth: ThinkingDepth | None) -> ThinkingDepth:
+    """Use the bridge default only when the caller leaves depth unspecified."""
+    if depth is None:
+        return ThinkingDepth.MEDIUM
+    if not isinstance(depth, ThinkingDepth):
+        raise TypeError("Reasoning depth must be a ThinkingDepth or None")
+    return depth
 
 
 def _compact_trace_preview(value: Any, *, limit: int = 240) -> str:
@@ -176,7 +168,7 @@ class LLMProviderBridge:
             json_mode=json_mode,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
-            thinking_depth=thinking_depth,
+            thinking_depth=_requested_depth(thinking_depth),
             priority=priority,
         )
         try:
@@ -198,20 +190,18 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
         max_tokens: int | None = None,
         temperature: float = 0.7,
-        disable_thinking: Optional[bool] = None,
+        *,
         json_mode: bool = False,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
-        *,
         cache_system: bool = False,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> str:
         """
         Unified non-tool chat call with system prompt.
         """
-        depth = _coerce_thinking_depth(thinking_depth, disable_thinking)
         response = await self.chat_response(
             system_prompt=system_prompt,
             messages=messages,
@@ -220,7 +210,7 @@ class LLMProviderBridge:
             json_mode=json_mode,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
-            thinking_depth=depth,
+            thinking_depth=thinking_depth,
             priority=priority,
             cache_system=cache_system,
             before_dispatch=before_dispatch,
@@ -233,7 +223,7 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
         max_tokens: int | None = None,
         temperature: float = 0.7,
-        disable_thinking: Optional[bool] = None,
+        *,
         json_mode: bool = False,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
@@ -250,7 +240,7 @@ class LLMProviderBridge:
         extraction) whose system prompt is a constant but carries no renderer
         cache boundary.
         """
-        depth = _coerce_thinking_depth(thinking_depth, disable_thinking)
+        depth = _requested_depth(thinking_depth)
         event_context = self._plain_chat_event_context(
             event_context,
             system_prompt=system_prompt,
@@ -289,14 +279,14 @@ class LLMProviderBridge:
         tools: List[Dict[str, Any]],
         max_tokens: int | None = None,
         temperature: float = 0.7,
-        disable_thinking: Optional[bool] = None,
+        *,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
     ) -> ProviderResponse:
         """Unified tool-calling chat call."""
-        depth = _coerce_thinking_depth(thinking_depth, disable_thinking)
+        depth = _requested_depth(thinking_depth)
         event_context = self._tool_event_context(
             event_context,
             system_prompt,
@@ -568,7 +558,7 @@ class LLMProviderBridge:
         ``ToolStreamResult`` still contains the complete assembled
         response.
         """
-        depth = _coerce_thinking_depth(thinking_depth, None)
+        depth = _requested_depth(thinking_depth)
         event_context = self._tool_event_context(
             event_context,
             system_prompt,

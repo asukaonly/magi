@@ -6,7 +6,7 @@ import json
 import time
 from typing import Any, Callable, Optional
 
-from ...config.models import LLMScenario, LLMSettings
+from ...config.models import LLMScenario, LLMSettings, ThinkingDepth
 from ...llm import LLMProviderBridge, create_llm_adapter
 from ...llm.draft import resolve_adapter_for_scenario
 from .evidence import (
@@ -143,7 +143,7 @@ async def _run_json_llm(
         max_tokens=max_tokens,
         temperature=0.1,
         json_mode=True,
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
         event_context={
             "request_kind": request_kind,
             "agent_id": "personality_generation",

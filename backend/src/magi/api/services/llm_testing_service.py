@@ -18,7 +18,7 @@ from ...config.llm_registry import (
     load_llm_provider_registry,
     resolve_provider_plan_meta,
 )
-from ...config.models import LLMProviderSettings
+from ...config.models import LLMProviderSettings, ThinkingDepth
 from ...config import get_config
 from ...core.logger import get_logger
 from ...utils.log_redaction import redact_log_value, refresh_known_log_secrets
@@ -216,7 +216,7 @@ async def test_llm_provider_connection(
         messages=[{"role": "user", "content": "hi"}],
         max_tokens=32,
         temperature=0.1,
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
         event_context={
             "request_kind": "config:provider_test",
             "agent_id": "config_provider_test",

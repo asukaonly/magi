@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime
 import json
 
-from ..config.models import LLMScenario
+from ..config.models import LLMScenario, ThinkingDepth
 from ..llm.model_context import ModelContextProfile
 from ..llm.window_budget import build_context_window_budget, measure_provider_prompt_usage
 from ..llm.provider import get_scenario_llm_pool
@@ -186,7 +186,7 @@ async def evaluate_watch_condition(prompt: str, review: bool, before_dispatch: W
         max_tokens=output,
         temperature=0,
         json_mode=True,
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
         event_context={
             "request_kind": "personal_tasks:watch",
             "agent_id": "personal_tasks:watch_review" if review else "personal_tasks:watch",

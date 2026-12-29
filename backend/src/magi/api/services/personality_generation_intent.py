@@ -6,7 +6,7 @@ import json
 import math
 from typing import Any, Callable, Optional, TypeGuard
 
-from ...config.models import LLMScenario, LLMSettings
+from ...config.models import LLMScenario, LLMSettings, ThinkingDepth
 from ...llm import LLMProviderBridge, create_llm_adapter
 from ...llm.draft import resolve_adapter_for_scenario
 from ..routers.personality_config_schemas import (
@@ -235,7 +235,7 @@ async def resolve_persona_generation_intent(
         max_tokens=800,
         temperature=0.1,
         json_mode=True,
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
         event_context={
             "request_kind": "personality:intent_resolution",
             "agent_id": "personality_generation",

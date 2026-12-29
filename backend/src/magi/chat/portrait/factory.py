@@ -7,6 +7,7 @@ import logging
 import os
 from typing import Any, Callable
 
+from ...config.models import LLMScenario, ThinkingDepth
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ...memory.portrait.snippet_fetcher import build_snippet_fetcher
 from ...memory.use_context import current_use
@@ -55,7 +56,7 @@ class _BridgeJsonAdapter:
         bridge: Any,
         *,
         label: str,
-        thinking_depth: Any = None,
+        thinking_depth: ThinkingDepth | None = None,
         timeout_seconds: float | None = None,
     ) -> None:
         self._bridge = bridge
@@ -222,8 +223,6 @@ def build_chat_portrait_service(chat_read_service_factory=None):
     and does not depend directly on the API router. When ``None`` (e.g. isolated
     tests that never exercise ``message_loader``) the loader yields no history.
     """
-    from ...config.models import ThinkingDepth
-    from ...llm import LLMScenario
     from ...personality.persona_repository import PersonaRepository
     from .persona_lens_renderer import PersonaLensRenderer
     from .service import PortraitService
@@ -233,10 +232,16 @@ def build_chat_portrait_service(chat_read_service_factory=None):
 
     return PortraitService(
         topic_extractor=TopicExtractor(
-            bridge_factory=_build_topic_bridge_factory(LLMScenario, ThinkingDepth)
+            bridge_factory=lambda: _build_bridge(
+                "topic", (LLMScenario.AUXILIARY, LLMScenario.CORE),
+                ThinkingDepth.NONE, timeout_seconds=25.0,
+            )
         ),
         renderer=PersonaLensRenderer(
-            bridge_factory=_build_render_bridge_factory(LLMScenario, ThinkingDepth)
+            bridge_factory=lambda: _build_bridge(
+                "lens", (LLMScenario.MEMORY_SUMMARIZER, LLMScenario.CORE),
+                ThinkingDepth.MEDIUM, timeout_seconds=220.0,
+            )
         ),
         snippet_fetcher=_build_portrait_snippet_fetcher(),
         persona_loader=_build_persona_loader(repo),
@@ -265,42 +270,13 @@ def _build_portrait_cache():
     return PortraitCache(persistence_path=portrait_cache_path)
 
 
-def _build_topic_bridge_factory(llm_scenario_enum: Any, thinking_depth_enum: Any):
-    # Topic extraction is essentially intent recognition: no reasoning needed.
-    # 25s inner timeout < 30s outer wait_for in TopicExtractor.
-    def topic_bridge_factory():
-        return _build_bridge(
-            "topic",
-            (llm_scenario_enum.AUXILIARY, llm_scenario_enum.CORE),
-            thinking_depth_enum.NONE,
-            timeout_seconds=25.0,
-        )
-
-    return topic_bridge_factory
-
-
-def _build_render_bridge_factory(llm_scenario_enum: Any, thinking_depth_enum: Any):
-    # Persona-lens rendering needs to interpret raw memory through the
-    # persona's voice — medium reasoning effort is appropriate.
-    # 220s inner timeout < 240s outer wait_for in PersonaLensRenderer.
-    def render_bridge_factory():
-        return _build_bridge(
-            "lens",
-            (llm_scenario_enum.MEMORY_SUMMARIZER, llm_scenario_enum.CORE),
-            thinking_depth_enum.MEDIUM,
-            timeout_seconds=220.0,
-        )
-
-    return render_bridge_factory
-
-
 def _build_bridge(
     label: str,
-    scenarios: tuple[Any, ...],
-    thinking_depth: Any,
+    scenarios: tuple[LLMScenario, ...],
+    thinking_depth: ThinkingDepth,
     *,
     timeout_seconds: float,
-):
+) -> _BridgeJsonAdapter | None:
     from ...llm import LLMProviderBridge
     from ...llm.provider import get_scenario_llm_pool
 

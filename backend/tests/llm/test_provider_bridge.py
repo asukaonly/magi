@@ -358,20 +358,20 @@ async def test_anthropic_chat_response_converts_generic_image_blocks() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("disable_thinking", [True, False])
-async def test_glm_ordinary_chat_options_follow_thinking_request(disable_thinking):
+@pytest.mark.parametrize("thinking_depth", [ThinkingDepth.NONE, None, ThinkingDepth.MEDIUM])
+async def test_glm_ordinary_chat_options_follow_thinking_request(thinking_depth):
     llm = DummyLLMAdapter(provider="glm")
     result = await LLMProviderBridge(llm).chat(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        disable_thinking=disable_thinking,
+        thinking_depth=thinking_depth,
     )
     assert result == "chat-ok"
     assert llm.chat_kwargs["messages"] == [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "hi"},
     ]
-    if disable_thinking:
+    if thinking_depth is ThinkingDepth.NONE:
         assert llm.chat_kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
     else:
         assert "extra_body" not in llm.chat_kwargs
@@ -389,7 +389,7 @@ async def test_glm_chat_with_tools_disables_thinking_for_openai_compatible_path(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
         tools=[],
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
     )
 
     assert client.kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
@@ -681,7 +681,7 @@ async def test_chat_response_exposes_openai_metadata_for_empty_content():
     result = await bridge.chat_response(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        disable_thinking=False,
+        thinking_depth=None,
     )
 
     assert result.content == ""
@@ -710,7 +710,7 @@ async def test_chat_response_exposes_trace_metrics() -> None:
     result = await bridge.chat_response(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        disable_thinking=False,
+        thinking_depth=None,
     )
 
     trace_metrics = result.metadata["trace_metrics"]
@@ -827,22 +827,22 @@ class TestAnthropicThinkingOptions:
 
 
 @pytest.mark.parametrize(
-    "case_expected_thinking,case_disable_thinking",
+    "case_expected_thinking,case_thinking_depth",
     [
-        pytest.param(False, True, id="dashscope_chat_disables_thinking_when_requested"),
-        pytest.param(True, False, id="dashscope_chat_enables_thinking_when_not_disabled"),
+        pytest.param(False, ThinkingDepth.NONE, id="explicit_off"),
+        pytest.param(True, None, id="default_depth"),
     ],
 )
 @pytest.mark.asyncio
 async def test_dashscope_thinking_flag_follows_request(
-    case_expected_thinking, case_disable_thinking
+    case_expected_thinking, case_thinking_depth
 ):
     llm = DummyLLMAdapter(provider="dashscope")
     bridge = LLMProviderBridge(llm)
     await bridge.chat(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        disable_thinking=case_disable_thinking,
+        thinking_depth=case_thinking_depth,
     )
     assert llm.chat_kwargs["extra_body"] == {"enable_thinking": case_expected_thinking}
 
@@ -859,7 +859,7 @@ async def test_dashscope_chat_with_tools_disables_thinking_for_openai_compatible
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
         tools=[],
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
     )
 
     assert client.kwargs["extra_body"] == {"enable_thinking": False}
@@ -1047,3 +1047,33 @@ async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypa
     with pytest.raises(ValueError):
         await bridge._operations._build_openai_tool_stream_result(bridge._operations, state)
     assert not any(event.kind == "tool_call_end" for event in emitted)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["chat", "chat_response", "chat_response_stream", "chat_with_tools", "chat_with_tools_stream"])
+@pytest.mark.parametrize("invalid", [True, False, "none", "deep", 0])
+async def test_invalid_depth_never_opens_a_provider_request(entry, invalid):
+    llm = DummyLLMAdapter(provider="glm")
+    bridge = LLMProviderBridge(llm)
+    kwargs = {"system_prompt": "sys", "messages": [], "thinking_depth": invalid}
+    if "tools" in entry:
+        kwargs["tools"] = []
+    with pytest.raises(TypeError, match="ThinkingDepth"):
+        result = getattr(bridge, entry)(**kwargs)
+        if entry == "chat_response_stream":
+            await anext(result)
+        else:
+            await result
+    assert not llm.chat_kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["chat", "chat_response", "chat_with_tools"])
+async def test_model_options_cannot_shift_into_a_different_positional_argument(entry):
+    llm = DummyLLMAdapter(provider="glm")
+    args = ["sys", []]
+    if entry == "chat_with_tools":
+        args.append([])
+    with pytest.raises(TypeError):
+        await getattr(LLMProviderBridge(llm), entry)(*args, 2048, 0.1, True)
+    assert not llm.chat_kwargs

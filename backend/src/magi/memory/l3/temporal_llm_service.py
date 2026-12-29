@@ -71,11 +71,9 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
             return fallback
 
         timeout_seconds = self._policy.timeout_seconds_for_category(pack.summary_category)
-        disable_thinking = self._policy.disable_thinking_for_category(pack.summary_category)
         prose_content = await self._generate_temporal_prose(
             pack,
             timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
         )
         if prose_content is None:
             return fallback
@@ -84,7 +82,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
             pack,
             prose_content=prose_content,
             timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
         )
         if review.invalid or not review.checked:
             logger.warning("L3 temporal draft has no valid evidence review")
@@ -95,7 +92,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                 draft=prose_content,
                 issues=review.issues,
                 timeout_seconds=timeout_seconds,
-                disable_thinking=disable_thinking,
             )
             if prose_content is None:
                 return fallback
@@ -103,7 +99,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                 pack,
                 prose_content=prose_content,
                 timeout_seconds=timeout_seconds,
-                disable_thinking=disable_thinking,
             )
             # Once an overclaim is known, an unavailable or failed review cannot
             # certify the repaired draft. Never loop through unlimited rewrites.
@@ -123,7 +118,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
         draft: str,
         issues: list[dict[str, object]],
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> str | None:
         try:
             repaired = await asyncio.wait_for(
@@ -132,7 +126,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                     draft=draft,
                     issues=issues,
                     timeout_seconds=timeout_seconds,
-                    disable_thinking=disable_thinking,
                 ),
                 timeout=timeout_seconds,
             )
@@ -157,14 +150,12 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
         pack: TemporalEvidencePack,
         *,
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> str | None:
         try:
             prose_content = await asyncio.wait_for(
                 self._model_client.call_prose_model(
                     pack,
                     timeout_seconds=timeout_seconds,
-                    disable_thinking=disable_thinking,
                 ),
                 timeout=timeout_seconds,
             )
@@ -173,7 +164,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                 "L3 temporal LLM call timed out",
                 pack,
                 timeout_seconds=timeout_seconds,
-                disable_thinking=disable_thinking,
             )
             return None
         except Exception:
@@ -194,7 +184,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
         *,
         prose_content: str,
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> TemporalStructureReview:
         summary_overrides = self._empty_temporal_summary_overrides()
         review = TemporalStructureReview(summary_overrides=summary_overrides)
@@ -202,7 +191,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
             pack,
             prose_content=prose_content,
             timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
         )
         if isinstance(payload, dict):
             try:
@@ -240,7 +228,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
         *,
         prose_content: str,
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> dict[str, Any] | None:
         try:
             return await asyncio.wait_for(
@@ -248,7 +235,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                     pack,
                     prose_content=prose_content,
                     timeout_seconds=timeout_seconds,
-                    disable_thinking=disable_thinking,
                 ),
                 timeout=timeout_seconds,
             )
@@ -257,7 +243,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                 "L3 temporal structure LLM call timed out",
                 pack,
                 timeout_seconds=timeout_seconds,
-                disable_thinking=disable_thinking,
             )
             return None
         except Exception:
@@ -289,7 +274,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
         pack: TemporalEvidencePack,
         *,
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> None:
         logger.warning(
             message,
@@ -297,7 +281,6 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin):
                 "summary_category": pack.summary_category,
                 "event_count": pack.source_event_count,
                 "timeout_seconds": timeout_seconds,
-                "thinking_enabled": not disable_thinking,
             },
         )
 

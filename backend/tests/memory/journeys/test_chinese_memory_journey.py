@@ -26,6 +26,7 @@ from _shared.personal_retrieval import personal_port
 from fastapi import FastAPI
 
 from _shared.memory_schema import apply_memory_shared_schema
+from magi.config.models import ThinkingDepth
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers.memory.router import memory_router
 from magi.bootstrap.tool_capabilities import _HostMemoryQueryPort
@@ -345,7 +346,7 @@ async def run_journey(tmp_path, monkeypatch, adapter, *, projection_timeout=20, 
             system_prompt="ANSWER_JOURNEY: Answer the user in Chinese using only the provided current profile.",
             messages=[{"role": "user", "content": prompt + "\n我现在叫什么？"}],
             temperature=0,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
         )
         assert "明日香改名" in response.content
         assert "明日香2" not in response.content
@@ -409,7 +410,7 @@ async def run_journey(tmp_path, monkeypatch, adapter, *, projection_timeout=20, 
                 }
             ],
             temperature=0,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
         )
         assert re.search("不足|不确定|无法|没有|不能确认|未找到|不清楚", answer.content)
         assert "你喜欢爵士乐" not in answer.content

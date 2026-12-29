@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit, urlunsplit
 
-from ..config.models import LLMScenario
+from ..config.models import LLMScenario, ThinkingDepth
 from ..core.logger import get_logger
 from ..i18n import llm_language_label, t
 from .communication import ConversationLanguage
@@ -677,7 +677,7 @@ class BootstrapDialogueService:
                 messages=[{"role": "user", "content": "Generate your opening line."}],
                 max_tokens=150,
                 temperature=0.9,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 priority=LLMRequestPriority.MEDIUM,
                 timeout_seconds=BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS,
                 event_context={
@@ -750,7 +750,7 @@ class BootstrapDialogueService:
                 messages=messages,
                 max_tokens=800,
                 temperature=0.8,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 event_context={
                     "request_kind": "personality:bootstrap_dialogue",
                     "agent_id": "personality:bootstrap",

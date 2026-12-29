@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..config import get_config
-from ..config.models import LLMScenario
+from ..config.models import LLMScenario, ThinkingDepth
 from ..core.logger import get_logger
 from ..llm.background_budget import get_background_llm_budget_guard
 from ..llm.provider import get_scenario_llm_pool
@@ -561,7 +561,7 @@ class PersonaJournalService:
                            "interactions, ungrounded claims about the user, contradicted claims, or treating assistant text as "
                            "user testimony. Citation presence alone is insufficient. Reject if uncertain."),
             messages=[{"role": "user", "content": prompt}], max_tokens=200, temperature=0,
-            json_mode=True, disable_thinking=True,
+            json_mode=True, thinking_depth=ThinkingDepth.NONE,
             event_context={"request_kind": "personality:journal_reflection", "agent_id": "personality:reflection_review"},
         )
 
@@ -571,6 +571,6 @@ class PersonaJournalService:
         bridge = LLMProviderBridge(adapter, before_dispatch=recheck)
         return await bridge.chat(
             system_prompt=_SYSTEM, messages=[{"role": "user", "content": prompt}],
-            max_tokens=1800, temperature=0.3, json_mode=True, disable_thinking=True,
+            max_tokens=1800, temperature=0.3, json_mode=True, thinking_depth=ThinkingDepth.NONE,
             event_context={"request_kind": "personality:journal_reflection", "agent_id": "personality:journal"},
         )

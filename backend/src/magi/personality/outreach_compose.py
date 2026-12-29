@@ -7,7 +7,7 @@ so the delivery pipeline never blocks on the LLM.
 """
 from __future__ import annotations
 
-from ..config.models import LLMScenario
+from ..config.models import LLMScenario, ThinkingDepth
 from ..core.logger import get_logger
 from ..i18n import llm_language_label, t
 from ..llm.provider import get_scenario_llm_pool
@@ -108,7 +108,7 @@ async def compose_outreach_line(
             messages=[{"role": "user", "content": user_prompt}],
             max_tokens=_OUTREACH_MAX_TOKENS,
             temperature=0.7,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
             event_context={"request_kind": "outreach:compose", "agent_id": "outreach:compose"},
         )
     except Exception:

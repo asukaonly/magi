@@ -6,7 +6,7 @@ import json
 from typing import Any, Callable, Optional, Sequence, cast
 
 from ....utils.diagnostic_logging import full_content_logging_enabled
-from ....config.models import LLMScenario, LLMSettings
+from ....config.models import LLMScenario, LLMSettings, ThinkingDepth
 from ....llm import LLMProviderBridge
 from .constants import (
     JSON_DIAGNOSTIC_CONTRACT_CHARS,
@@ -239,7 +239,7 @@ async def _call_generation_llm(
             max_tokens=max_tokens,
             temperature=temperature,
             json_mode=True,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
             event_context={
                 "request_kind": "personality:generation",
                 "agent_id": "personality_generation",

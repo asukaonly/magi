@@ -9,6 +9,7 @@ import math
 import time
 from typing import Any
 
+from ..config.models import ThinkingDepth
 from magi.core.logger import get_logger
 from magi.llm.background_budget import BackgroundBudgetExceededError
 from magi.core.model_priority import LLMRequestPriority
@@ -190,7 +191,7 @@ async def analyze_interaction_batch(
             max_tokens=8_192,
             temperature=0.1,
             json_mode=True,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
             before_dispatch=recheck,
             priority=LLMRequestPriority.MEDIUM,
             event_context={

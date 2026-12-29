@@ -9,6 +9,7 @@ from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Optional
 
+from ...config.models import ThinkingDepth
 from magi.llm.error_classifier import LLMErrorKind, classify_exception
 from magi.llm.output_limit import OutputLimitReached
 
@@ -268,7 +269,7 @@ class LLMIntentDecider:
                 messages=[{"role": "user", "content": user_prompt}],
                 max_tokens=768,
                 temperature=0.3,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 json_mode=True,
                 cache_system=True,
                 timeout_seconds=self._timeout,

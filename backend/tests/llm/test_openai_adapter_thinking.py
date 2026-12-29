@@ -1,9 +1,4 @@
-"""Tests for OpenAI adapter behaviour.
-
-Thinking-control is now handled exclusively by the provider bridge
-(``LLMProviderBridge._apply_provider_options``); the adapter no longer accepts
-``disable_thinking`` directly.
-"""
+"""The provider bridge owns reasoning options for the OpenAI transport."""
 from __future__ import annotations
 
 from types import SimpleNamespace

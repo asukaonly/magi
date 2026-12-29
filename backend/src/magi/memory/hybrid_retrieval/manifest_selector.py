@@ -12,6 +12,7 @@ import logging
 import time
 from typing import Any, List
 
+from ...config.models import ThinkingDepth
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .manifest_candidates import (
@@ -158,7 +159,7 @@ class ManifestSelector:
             max_tokens=256,
             temperature=0.0,
             json_mode=True,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
             timeout_seconds=self._config.manifest_selector_timeout_seconds,
             event_context={
                 "request_kind": "memory:hybrid_manifest_selector",

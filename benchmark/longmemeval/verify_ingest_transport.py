@@ -160,7 +160,6 @@ async def capture(variant: str, home: Path) -> dict[str, str]:
                 draft="Sample summary.",
                 issues=[{"reason": "source grounding"}],
                 timeout_seconds=120.0,
-                disable_thinking=True,
             ),
         }
         for name, make_call in calls.items():

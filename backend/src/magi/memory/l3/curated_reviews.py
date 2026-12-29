@@ -8,6 +8,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from ...config.models import ThinkingDepth
 from ...core.sqlite import sqlite_connection_async
 from ...core.model_priority import LLMRequestPriority
 from ...llm import LLMProviderBridge, LLMScenario
@@ -122,7 +123,7 @@ async def _generate(adapter: Any, language: str, excerpts: list[Row]) -> str:
         messages=[{"role": "user", "content": prompt}],
         json_mode=True,
         temperature=0.0,
-        disable_thinking=True,
+        thinking_depth=ThinkingDepth.NONE,
         cache_system=True,
         timeout_seconds=30.0,
         event_context={"request_kind": _KIND, "agent_id": "memory:l3"},

@@ -17,7 +17,7 @@ from memory.l2.test_llm_service import _FakeAdapter, _FakeScenarioPool
 from memory.l2 import test_personal_document_portrait as documents
 from magi.user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
 from magi.events.events import EventTypes
-from magi.config.models import LLMScenario
+from magi.config.models import LLMScenario, ThinkingDepth
 from magi.memory.l2.pipeline.prompts import render_phase1_extract_prompt
 
 _FAILURES = json.loads(
@@ -177,7 +177,7 @@ async def test_review_preserves_other_subjects_and_only_sees_cited_context():
     result = L2Phase1Result.from_dict(payload)
 
     async def review(**kwargs):
-        assert kwargs["disable_thinking"] is True
+        assert kwargs["thinking_depth"] is ThinkingDepth.NONE
         assert kwargs["scenario"] is LLMScenario.AUXILIARY
         data = json.loads(kwargs["prompt"])
         assert [c["claim_index"] for c in data["candidates"]] == [1]
@@ -322,10 +322,10 @@ async def test_strict_core_self_report_review_opt_in_routes_to_core_thinking(mon
     monkeypatch.setattr(mod, "get_config", lambda: fake_cfg)
     payload = json.loads(json.dumps(_FAILURES[0]["response"]))
     result = L2Phase1Result.from_dict(payload)
-    seen: list[tuple[LLMScenario, bool]] = []
+    seen: list[tuple[LLMScenario, ThinkingDepth | None]] = []
 
     async def review(**kwargs):
-        seen.append((kwargs["scenario"], kwargs["disable_thinking"]))
+        seen.append((kwargs["scenario"], kwargs["thinking_depth"]))
         return {"reviews": [{"claim_index": i, "verdict": "direct_self_report"} for i in range(len(result.fact_claims))]}
 
     await review_self_report_claims(
@@ -334,7 +334,7 @@ async def test_strict_core_self_report_review_opt_in_routes_to_core_thinking(mon
         event_window=L2EventWindow(),
         context_messages=[],
     )
-    assert seen == [(LLMScenario.CORE, False)]
+    assert seen == [(LLMScenario.CORE, None)]
 
 
 @pytest.mark.asyncio

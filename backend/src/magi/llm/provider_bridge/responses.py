@@ -446,7 +446,6 @@ class ProviderBridgeResponseMixin:
         usage: ProviderUsage | None,
         latency_ms: int,
         thinking_depth: ThinkingDepth,
-        disable_thinking: bool | None = None,
     ) -> None:
         thinking_depth = self.resolve_effective_reasoning_depth(thinking_depth)
         metadata = dict(provider_response.metadata or {})

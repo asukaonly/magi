@@ -60,17 +60,16 @@ class ProviderBridgeChatStreamingMixin:
         self,
         system_prompt: str,
         messages: List[Dict[str, Any]],
+        thinking_depth: ThinkingDepth,
         max_tokens: int | None = None,
         temperature: float = 0.7,
         json_mode: bool = False,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
-        thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
         """Streaming variant of chat_response()."""
         host = cast(ProviderBridgeStreamingHostProtocol, self)
-        depth = thinking_depth if thinking_depth is not None else ThinkingDepth.MEDIUM
         state = _ChatStreamState(started_at=time.time())
 
         async with host._limit_concurrency(
@@ -89,7 +88,7 @@ class ProviderBridgeChatStreamingMixin:
                     temperature=temperature,
                     timeout_seconds=timeout_seconds,
                     event_context=event_context,
-                    options={"json_mode": json_mode, "thinking_depth": depth.value},
+                    options={"json_mode": json_mode, "thinking_depth": thinking_depth.value},
                 )
             elif host.is_anthropic():
                 source = self._stream_anthropic_chat_response(
@@ -99,7 +98,7 @@ class ProviderBridgeChatStreamingMixin:
                     max_tokens=max_tokens,
                     temperature=temperature,
                     timeout_seconds=timeout_seconds,
-                    thinking_depth=depth,
+                    thinking_depth=thinking_depth,
                     state=state,
                     event_context=event_context,
                 )
@@ -112,7 +111,7 @@ class ProviderBridgeChatStreamingMixin:
                     temperature=temperature,
                     json_mode=json_mode,
                     timeout_seconds=timeout_seconds,
-                    thinking_depth=depth,
+                    thinking_depth=thinking_depth,
                     event_context=event_context,
                     state=state,
                 )

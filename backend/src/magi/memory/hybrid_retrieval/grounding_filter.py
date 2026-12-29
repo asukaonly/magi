@@ -60,6 +60,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from ...config.models import ThinkingDepth
 from ..answer_support import is_fact_question
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
@@ -376,7 +377,7 @@ class GroundingFilter:
                     messages=[{"role": "user", "content": prompt_payload}],
                     max_tokens=512,
                     temperature=temperature,
-                    disable_thinking=True,
+                    thinking_depth=ThinkingDepth.NONE,
                     json_mode=True,
                     timeout_seconds=self._timeout,
                     event_context={

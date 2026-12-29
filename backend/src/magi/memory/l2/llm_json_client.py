@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Protocol, cast
 
+from ...config.models import ThinkingDepth
 from ...core.logger import get_logger
 from ...core.model_priority import LLMRequestPriority
 from ...llm import (
@@ -89,7 +90,7 @@ class _L2JsonCall:
     turn_id: str | None
     session_id: str | None
     scenario: LLMScenario
-    disable_thinking: bool
+    thinking_depth: ThinkingDepth | None
     priority: LLMRequestPriority
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     before_dispatch: Callable[[], Awaitable[None]] | None = None
@@ -118,7 +119,7 @@ class L2LLMJsonClientMixin:
         session_id: str | None = None,
         log_context: dict[str, Any] | None = None,
         scenario: LLMScenario = LLMScenario.AUXILIARY,
-        disable_thinking: bool = True,
+        thinking_depth: ThinkingDepth | None = ThinkingDepth.NONE,
         priority: LLMRequestPriority | str | int | None = None,
         required_fields: dict[str, type] | None = None,
         contract_normalizer: Callable[[dict[str, Any]], list[str]] | None = None,
@@ -132,7 +133,7 @@ class L2LLMJsonClientMixin:
             turn_id=turn_id,
             session_id=session_id,
             scenario=scenario,
-            disable_thinking=disable_thinking,
+            thinking_depth=thinking_depth,
             priority=(
                 LLMRequestPriority.coerce(priority)
                 if priority is not None
@@ -265,7 +266,7 @@ class L2LLMJsonClientMixin:
                 "request_id": call.request_id,
                 "provider": provider,
                 "model": model,
-                "disable_thinking": call.disable_thinking,
+                "requested_thinking_depth": call.thinking_depth.value if call.thinking_depth is not None else None,
                 "json_mode": True,
                 "prompt_char_count": len(call.prompt),
                 "system_prompt_char_count": len(call.system_prompt),
@@ -330,7 +331,7 @@ class L2LLMJsonClientMixin:
             max_tokens=max_output_tokens,
             temperature=0.0,
             json_mode=True,
-            disable_thinking=call.disable_thinking,
+            thinking_depth=call.thinking_depth,
             # L2 extraction system prompts are constants (dynamic entities
             # ride in the user message) — cache them (marker vendors).
             cache_system=True,

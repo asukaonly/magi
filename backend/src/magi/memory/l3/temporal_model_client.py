@@ -39,7 +39,6 @@ class TemporalSummaryModelClient:
         pack: TemporalEvidencePack,
         *,
         timeout_seconds: float | None = None,
-        disable_thinking: bool | None = None,
     ) -> str | None:
         """Call the configured LLM for user-facing temporal summary prose."""
         llm_target = self._target_resolver()
@@ -54,7 +53,6 @@ class TemporalSummaryModelClient:
             prompt=self._prompt_renderer.render_prose_prompt(pack),
             json_mode=False,
             timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
             log_label="prose",
         )
         return raw or None
@@ -65,7 +63,6 @@ class TemporalSummaryModelClient:
         *,
         prose_content: str,
         timeout_seconds: float | None = None,
-        disable_thinking: bool | None = None,
     ) -> dict[str, Any] | None:
         """Call the configured LLM for optional temporal summary structure."""
         llm_target = self._target_resolver()
@@ -83,7 +80,6 @@ class TemporalSummaryModelClient:
             prompt=self._prompt_renderer.render_structure_prompt(pack, prose_content=safe_prose),
             json_mode=True,
             timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
             log_label="structure",
         )
         return self._parse_json_payload(raw, request_kind="memory:l3_temporal_summary_structure")
@@ -95,7 +91,6 @@ class TemporalSummaryModelClient:
         draft: str,
         issues: list[dict[str, object]],
         timeout_seconds: float,
-        disable_thinking: bool,
     ) -> str | None:
         """Repair only claims flagged by the source-grounded structure pass."""
         target = self._target_resolver()
@@ -116,7 +111,6 @@ class TemporalSummaryModelClient:
                 prompt=self._prompt_renderer.render_repair_prompt(pack, draft=safe_draft, issues=json.loads(safe_issues)),
                 json_mode=False,
                 timeout_seconds=timeout_seconds,
-                disable_thinking=disable_thinking,
                 log_label="repair",
             )
             or None
@@ -132,17 +126,12 @@ class TemporalSummaryModelClient:
         prompt: str,
         json_mode: bool,
         timeout_seconds: float | None,
-        disable_thinking: bool | None,
         log_label: str,
     ) -> str:
         resolved_timeout_seconds = timeout_seconds or self._policy.timeout_seconds_for_category(
             pack.summary_category
         )
-        resolved_disable_thinking = (
-            disable_thinking
-            if disable_thinking is not None
-            else self._policy.disable_thinking_for_category(pack.summary_category)
-        )
+        depth = self._policy.thinking_depth_for_category(pack.summary_category)
         provider = str(getattr(adapter, "provider_name", "unknown") or "unknown")
         model = str(getattr(adapter, "model_name", "unknown") or "unknown")
         log_context = {
@@ -152,7 +141,7 @@ class TemporalSummaryModelClient:
             "event_count": pack.source_event_count,
             "summary_category": pack.summary_category,
             "timeout_seconds": resolved_timeout_seconds,
-            "thinking_enabled": not resolved_disable_thinking,
+            "requested_thinking_depth": depth.value if depth is not None else None,
         }
         display_label = f" {log_label}" if log_label else ""
         logger.info("L3 temporal%s LLM call started", display_label, extra=log_context)
@@ -164,7 +153,7 @@ class TemporalSummaryModelClient:
                 temperature=0.0,
                 max_tokens=32_768 if json_mode else 16_384,
                 json_mode=json_mode,
-                disable_thinking=resolved_disable_thinking,
+                thinking_depth=depth,
                 cache_system=True,
                 timeout_seconds=resolved_timeout_seconds,
                 event_context={

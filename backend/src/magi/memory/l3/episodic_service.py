@@ -8,6 +8,7 @@ import logging
 import time
 from typing import Any
 
+from ...config.models import ThinkingDepth
 from ...i18n import llm_language_label
 from ...core.model_priority import LLMRequestPriority
 from ...llm import LLMProviderBridge, LLMScenario, ScenarioLLMPool
@@ -102,7 +103,7 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
                 messages=[{"role": "user", "content": prompt}],
                 json_mode=True,
                 temperature=0.3,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 cache_system=True,
                 timeout_seconds=self._llm_timeout_seconds,
                 event_context={

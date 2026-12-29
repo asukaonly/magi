@@ -8,6 +8,7 @@ import logging
 import time
 from typing import Any
 
+from ...config.models import ThinkingDepth
 from .assertion_query import assertion_slot_candidates
 from .assertion_relevance import _answer_text
 from .model_egress import prepare_model_prompt
@@ -162,7 +163,7 @@ class AssertionSemanticSelector:
             messages=[{"role": "user", "content": prompt}],
             max_tokens=512,
             temperature=0,
-            disable_thinking=True,
+            thinking_depth=ThinkingDepth.NONE,
             json_mode=True,
             timeout_seconds=self._timeout,
             event_context={

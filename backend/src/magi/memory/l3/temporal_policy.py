@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...config.models import ThinkingDepth
+
 _PERIOD_TIMEOUT_SECONDS = {
     "hour": 180.0,
     "day": 300.0,
@@ -9,14 +11,6 @@ _PERIOD_TIMEOUT_SECONDS = {
     "month": 600.0,
     "quarter": 600.0,
     "year": 600.0,
-}
-_PERIOD_DISABLE_THINKING = {
-    "hour": True,
-    "day": True,
-    "week": False,
-    "month": False,
-    "quarter": False,
-    "year": False,
 }
 _PERIOD_FOCUS_INSTRUCTIONS = {
     "hour": "Recall the specific activity or question in this hour. Do not infer a lasting pattern.",
@@ -45,8 +39,9 @@ class TemporalSummaryPolicy:
             return self._timeout_override_seconds
         return _PERIOD_TIMEOUT_SECONDS.get(str(category), _PERIOD_TIMEOUT_SECONDS["week"])
 
-    def disable_thinking_for_category(self, category: str) -> bool:
-        return _PERIOD_DISABLE_THINKING.get(str(category), False)
+    def thinking_depth_for_category(self, category: str) -> ThinkingDepth | None:
+        """Short recaps request off. Longer periods use the bridge default."""
+        return ThinkingDepth.NONE if category in {"hour", "day"} else None
 
     def focus_instruction(self, category: str) -> str:
         return _PERIOD_FOCUS_INSTRUCTIONS.get(

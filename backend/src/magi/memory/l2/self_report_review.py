@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ...config import get_config
-from ...config.models import LLMScenario
+from ...config.models import LLMScenario, ThinkingDepth
 from ...events.first_context import first_context_from_metadata
 from ..reply_feedback import feedback_scope
 from .chat_intent import directive_target_is_grounded, reviewed_chat_instruction
@@ -211,15 +211,15 @@ def _window_has_quoted_or_assistant_context(
     return False
 
 
-def _resolve_self_report_review_scenario() -> tuple[LLMScenario, bool]:
+def _resolve_self_report_review_scenario() -> tuple[LLMScenario, ThinkingDepth | None]:
     """Default to AUXILIARY without thinking; allow opt-in CORE strict review."""
     try:
         strict = bool(get_config().agent.memory.l2.strict_core_self_report_review)
     except Exception:
         strict = False
     if strict:
-        return LLMScenario.CORE, False
-    return LLMScenario.AUXILIARY, True
+        return LLMScenario.CORE, None
+    return LLMScenario.AUXILIARY, ThinkingDepth.NONE
 
 
 def _review_message(event: L2BatchEvent) -> dict[str, Any]:
@@ -303,7 +303,7 @@ async def review_self_report_claims(
     antecedent_ids = {
         event_id for candidate in candidates for event_id in candidate["antecedent_event_ids"]
     }
-    scenario, disable_thinking = _resolve_self_report_review_scenario()
+    scenario, thinking_depth = _resolve_self_report_review_scenario()
     messages = [_review_message(event) for event in event_window.events]
     instructions = SELF_REPORT_REVIEW_PROMPT
     if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
@@ -342,7 +342,7 @@ async def review_self_report_claims(
         ),
         request_kind="memory:l2_self_report_review",
         scenario=scenario,
-        disable_thinking=disable_thinking,
+        thinking_depth=thinking_depth,
         turn_id=event_window.event_ids[0] if event_window.event_ids else None,
         session_id=event_window.summary.session_id,
         priority=l2_llm_priority_for_event_window(event_window),

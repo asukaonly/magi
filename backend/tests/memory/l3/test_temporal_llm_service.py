@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.config.models import ThinkingDepth
 from magi.memory.l3.models import TemporalEvidenceItem, TemporalEvidencePack
 from magi.memory.l3.summary_store import _temporal_fallback_summary
 from magi.memory.l3.temporal_llm_service import TemporalSummaryLLMService
@@ -418,19 +419,19 @@ async def test_temporal_generation_admission_skips_both_model_stages(monkeypatch
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "category,default_timeout,disable_thinking",
+    "category,default_timeout,thinking_depth",
     [
-        ("hour", 180.0, True),
-        ("day", 300.0, True),
-        ("week", 600.0, False),
-        ("month", 600.0, False),
-        ("quarter", 600.0, False),
-        ("year", 600.0, False),
+        ("hour", 180.0, ThinkingDepth.NONE),
+        ("day", 300.0, ThinkingDepth.NONE),
+        ("week", 600.0, None),
+        ("month", 600.0, None),
+        ("quarter", 600.0, None),
+        ("year", 600.0, None),
     ],
 )
-@pytest.mark.parametrize("override", [None, 1.5])
+@pytest.mark.parametrize("override", [None, 1.5, 3.0])
 async def test_period_and_timeout_override_reach_both_model_requests(
-    monkeypatch, category, default_timeout, disable_thinking, override
+    monkeypatch, category, default_timeout, thinking_depth, override
 ):
     from magi.core.model_priority import LLMRequestPriority
 
@@ -454,7 +455,7 @@ async def test_period_and_timeout_override_reach_both_model_requests(
     for call in calls:
         assert call["timeout_seconds"] == (default_timeout if override is None else override)
         assert call["max_tokens"] == (32_768 if call["json_mode"] else 16_384)
-        assert call["disable_thinking"] is disable_thinking
+        assert call["thinking_depth"] is thinking_depth
         assert call["cache_system"] is True
         assert call["priority"] is LLMRequestPriority.LOW
         assert call["event_context"]["turn_id"] == "evt-1"

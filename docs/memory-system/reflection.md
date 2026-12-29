@@ -214,10 +214,10 @@ Temporal summary generation must honor the user's configured language preference
 
 Temporal LLM calls use period-specific generation profiles by default:
 
-- `hour` windows get up to `180` seconds per call, keep thinking disabled, and recall a specific activity or question.
-- `day` windows get up to `300` seconds per call, enable thinking, and select a few concrete details that distinguish the day.
-- `week` windows get up to `600` seconds per call, enable thinking, and connect supported developments in the same subject across the week.
-- `month`, `quarter`, and `year` windows get up to `600` seconds per call, enable thinking, and select meaningful changes, decisions and experiences rather than concatenating shorter reports or imposing a growth narrative.
+- `hour` windows get up to `180` seconds per call, request reasoning off, and recall a specific activity or question.
+- `day` windows get up to `300` seconds per call, request reasoning off, and select a few concrete details that distinguish the day.
+- `week` windows get up to `600` seconds per call, use the bridge reasoning default, and connect supported developments in the same subject across the week.
+- `month`, `quarter`, and `year` windows get up to `600` seconds per call, use the bridge reasoning default, and select meaningful changes, decisions and experiences rather than concatenating shorter reports or imposing a growth narrative.
 
 The optional `temporal_llm_timeout_seconds` setting overrides per-call timeouts
 for temporal and topic summaries. An unset value uses the period profile or

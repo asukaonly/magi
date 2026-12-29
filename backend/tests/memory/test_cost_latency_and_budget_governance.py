@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.config.models import LLMScenario
+from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm.background_budget import (
     BackgroundBudgetExceededError,
     BackgroundLLMBudgetGuard,
@@ -125,7 +125,7 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
         nonlocal review_llm_calls
         review_llm_calls += 1
         assert kwargs["scenario"] is LLMScenario.AUXILIARY
-        assert kwargs["disable_thinking"] is True
+        assert kwargs["thinking_depth"] is ThinkingDepth.NONE
         return {"reviews": [{"claim_index": 0, "verdict": "direct_self_report"}]}
 
     l2_extract_calls = 20
@@ -336,7 +336,6 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
         assert mock_prose.await_count == 0
 
         # ProviderBridge blocks background request_kind, allows foreground chat request_kind
-        from magi.config.models import ThinkingDepth
 
         auth = AsyncMock()
         adapter = SimpleNamespace(

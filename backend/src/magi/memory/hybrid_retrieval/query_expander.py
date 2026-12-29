@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
+from ...config.models import ThinkingDepth
 from magi.llm.error_classifier import LLMErrorKind, classify_exception
 from magi.llm.output_limit import OutputLimitReached
 
@@ -123,7 +124,7 @@ class QueryExpander:
                 messages=[{"role": "user", "content": safe_query}],
                 max_tokens=256,
                 temperature=0.2,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 json_mode=True,
                 timeout_seconds=self._timeout,
                 event_context={

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.chat.portrait.factory import _BridgeJsonAdapter
+from magi.config.models import ThinkingDepth
 
 
 class _FakeBridge:
@@ -28,7 +29,7 @@ async def test_bridge_json_adapter_returns_json_and_passes_chat_options() -> Non
     adapter = _BridgeJsonAdapter(
         bridge,
         label="topic",
-        thinking_depth="none",
+        thinking_depth=ThinkingDepth.NONE,
         timeout_seconds=25.0,
     )
 
@@ -44,7 +45,7 @@ async def test_bridge_json_adapter_returns_json_and_passes_chat_options() -> Non
             "messages": [{"role": "user", "content": "hello"}],
             "json_mode": True,
             "temperature": 0.2,
-            "thinking_depth": "none",
+            "thinking_depth": ThinkingDepth.NONE,
             "timeout_seconds": 25.0,
         }
     ]

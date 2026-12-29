@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.config.models import ThinkingDepth
 from magi.llm.output_limit import OutputLimitReached
 from magi.memory.hybrid_retrieval.llm_intent import IntentFallback
 from magi.memory.hybrid_retrieval.intent_decider import (
@@ -271,7 +272,7 @@ class TestLLMCallParams:
         call_kwargs = mock_bridge.chat.call_args
         assert call_kwargs.kwargs["max_tokens"] == 768
         assert call_kwargs.kwargs["temperature"] == 0.3
-        assert call_kwargs.kwargs["disable_thinking"] is True
+        assert call_kwargs.kwargs["thinking_depth"] is ThinkingDepth.NONE
         assert call_kwargs.kwargs["json_mode"] is True
         assert call_kwargs.kwargs["timeout_seconds"] == 3.0
         assert call_kwargs.kwargs["messages"] == [

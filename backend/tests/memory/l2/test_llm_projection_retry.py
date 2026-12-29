@@ -10,6 +10,7 @@ import aiosqlite
 import httpx
 import pytest
 
+from magi.config.models import ThinkingDepth
 from magi.llm.background_budget import BackgroundBudgetDecision, BackgroundBudgetExceededError
 
 from magi.core.model_priority import LLMRequestPriority
@@ -52,7 +53,7 @@ async def _provider_failure(monkeypatch, cause: Exception) -> L2LLMCallError:
                 turn_id=None,
                 session_id=None,
                 scenario=LLMScenario.AUXILIARY,
-                disable_thinking=True,
+                thinking_depth=ThinkingDepth.NONE,
                 priority=LLMRequestPriority.LOW,
             ),
             target=_L2JsonTarget(adapter=None, provider_bridge=None),
@@ -242,7 +243,7 @@ async def test_budget_exhaustion_preserves_attempt_and_reset_across_restart(
             call=_L2JsonCall(
                 system_prompt="", prompt="", request_kind=decision.request_kind,
                 turn_id=None, session_id=None, scenario=LLMScenario.AUXILIARY,
-                disable_thinking=True, priority=LLMRequestPriority.LOW,
+                thinking_depth=ThinkingDepth.NONE, priority=LLMRequestPriority.LOW,
             ),
             target=_L2JsonTarget(adapter=None, provider_bridge=None),
             context={}, started_at=time.perf_counter(),
