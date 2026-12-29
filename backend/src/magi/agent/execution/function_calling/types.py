@@ -38,6 +38,7 @@ class ToolCallResult:
     model_text: str | None = None
     effect_metadata: ToolCapabilityMetadata | None = None
     effect_state: ToolEffectState | None = None
+    file_read_scope: str | None = field(default=None, repr=False)
     action_receipts: tuple[ActionReceipt, ...] = ()
     delegated_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
 

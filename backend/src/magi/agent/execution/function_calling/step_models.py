@@ -48,7 +48,7 @@ class FunctionCallingStepState:
     tool_expansion_count: int = 0
     tool_progress: ToolProgress = field(default_factory=ToolProgress)
     all_tools_failed: bool = False
-    failed_tool_call_fingerprints: set[str] = field(default_factory=set)
+    blocked_attempts: dict[str, str | None] = field(default_factory=dict)
     suppressed_tool_names: set[str] = field(default_factory=set)
     contextual_resident_tools: set[str] = field(default_factory=set)
     model_capabilities: ModelCapabilityProfile | None = None

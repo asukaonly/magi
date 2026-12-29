@@ -14,7 +14,9 @@ or unreadable log cannot prove the current bytes were inspected.
 """
 from __future__ import annotations
 
+import hashlib
 import os
+from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.workspace_cache import SessionCache, resolve_session_cache
@@ -45,17 +47,26 @@ def _resolve_session_cache(context: Any) -> SessionCache | None:
         return None
 
 
+def file_read_scope(context: Any, file_path: str) -> str:
+    """Identify one session and file without exposing cache records to a provider."""
+    session = (getattr(context, "env_vars", None) or {}).get("session_id")
+    parts = (str(session), str(Path(context.workspace).resolve()), str(Path(file_path).absolute()))
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
 def record_read_in_session(
     context: Any, file_path: str, *, offset: int, data: bytes, observed: os.stat_result,
-) -> None:
-    """Record a successful read into the session cache, never raising."""
+) -> str | None:
+    """Return the scope only after the descriptor's revision and bytes were recorded."""
     sc = _resolve_session_cache(context)
     if sc is None:
-        return
+        return None
     try:
         sc.record_read(file_path, offset=offset, data=data, observed=observed)
-    except Exception:
+        return file_read_scope(context, file_path)
+    except (ValueError, OSError):
         logger.debug("read_constraint.record_failed", exc_info=True)
+        return None
 
 
 def require_prior_read(context: Any, file_path: str) -> str | None:

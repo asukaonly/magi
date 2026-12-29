@@ -17,7 +17,7 @@ from ..schema import (
     ToolSchema,
 )
 from ...utils.path_utils import resolve_path_from_workspace
-from ._file_mutation import FileConflict, FileRevision, publish_change, rejected
+from ._file_mutation import FileConflict, FileReadRequired, FileRevision, publish_change, rejected
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,8 @@ class FileWriteTool(Tool):
                 context, revision, data, op="write" if request.mode == "overwrite" else None,
                 details={"mode": request.mode, "encoding": request.encoding, "bytes_written": written},
             )
+        except FileReadRequired as exc:
+            return exc.result()
         except PermissionError:
             return rejected(f"Permission denied writing to file: {path}", ToolErrorCode.PERMISSION_DENIED)
         except IsADirectoryError:

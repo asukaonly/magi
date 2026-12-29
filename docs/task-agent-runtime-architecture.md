@@ -1143,7 +1143,15 @@ and failed retries, omitting an optional parameter and explicitly passing
 its declared default identify the same attempt under the offered schema.
 This comparison does not fill in arguments for authorization, execution,
 or effect accounting. An explicit terminal or non-retryable result still
-blocks it. Count complete tool batches
+blocks it. A pre-publication file rejection can instead return
+`FILE_READ_REQUIRED` with a proven no-effect receipt. A checkpoint preserves
+each blocked attempt and its optional session, workspace and file binding.
+A successful `file_read` must record the inspected revision before that
+binding can be cleared. A new write decision rechecks permission, the ledger,
+the inspected bytes and the live version. Other failures, unknown effects and
+unrelated reads never reopen the attempt.
+
+Count complete tool batches
 without new observations. After two static repeats or five unchanged batches
 with a temporary failure or ineligible polling batch, give the next decision one chance
 to change approach. New evidence, the next page, a changed state or a new

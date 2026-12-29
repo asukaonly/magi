@@ -62,6 +62,11 @@ class _RegisteredToolExecutor:
             )
         result = self._to_tool_call_result(request, arguments, invocation_result)
         result.effect_state = receipt.state
+        metadata = getattr(invocation_result, "metadata", None)
+        if request.tool_name in {"file_edit", "file_write", "file_read"} and isinstance(metadata, dict):
+            scope = metadata.get("file_read_scope")
+            if isinstance(scope, str) and scope:
+                result.file_read_scope = scope
         result.action_receipts = receipt.actions
         if request.tool_name == "agent" and result.success and isinstance(invocation_result, ForegroundDelivery):
             result.delegated_reads = invocation_result.observed_reads

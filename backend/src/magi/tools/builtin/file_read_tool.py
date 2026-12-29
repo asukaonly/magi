@@ -229,11 +229,12 @@ class FileReadTool(Tool):
             ):
                 return _error_result("File changed during read. Restart at offset=0.", ToolErrorCode.READ_ERROR)
         end = start + len(consumed)
+        scope = None
         if consumed or not total:
-            record_read_in_session(
+            scope = record_read_in_session(
                 context, request.file_path, offset=start, data=consumed, observed=observed,
             )
-        return ToolResult(success=True, data={
+        return ToolResult(success=True, metadata={"file_read_scope": scope} if scope else {}, data={
             "path": request.file_path, "content": text, "encoding": encoding,
             "offset": request.offset, "content_offset": start, "size": end - request.offset,
             "total_size": total, "version": version, "is_complete": end == total,

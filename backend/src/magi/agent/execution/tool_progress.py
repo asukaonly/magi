@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Iterable, Literal
 
 from .context_fingerprint import stable_hash
-from .tool_effects import ToolEffectReplayPolicy
+from .tool_effects import ToolEffectReplayPolicy, ToolEffectState
 from .tool_metadata import ToolEffectClass
 
 if TYPE_CHECKING:
@@ -52,6 +52,24 @@ def tool_attempt_fingerprint(name: str, arguments: dict[str, Any], schema: dict[
         if isinstance(field, dict) and "default" in field and key not in required
     }
     return stable_hash([name, {**defaults, **arguments}])
+
+
+def failure_prerequisite(result: ToolCallResult) -> str | None:
+    """The only renewable write rejection is a proven, pre-publication read requirement."""
+    if (result.tool_name in {"file_edit", "file_write"} and result.error_code == "FILE_READ_REQUIRED"
+            and result.effect_state is ToolEffectState.FAILED_NO_EFFECT):
+        return result.file_read_scope
+    return None
+
+
+def observe_read(blocks: dict[str, str | None], result: ToolCallResult) -> None:
+    """Allow re-admission after a recorded read. The tool still verifies the live revision."""
+    if (result.tool_name != "file_read" or not result.success or not result.file_read_scope
+            or not isinstance(result.data, dict) or not result.data.get("version")):
+        return
+    for fingerprint, scope in tuple(blocks.items()):
+        if scope == result.file_read_scope:
+            del blocks[fingerprint]
 
 
 def can_revisit_read(result: ToolCallResult) -> bool:

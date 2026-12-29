@@ -145,7 +145,7 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
     assert invoke.await_count == 3
     assert outcome.status == "continue"
     assert "saved" in state.messages[-1]["content"]
-    assert not state.failed_tool_call_fingerprints
+    assert not state.blocked_attempts
 
 
 @pytest.mark.asyncio

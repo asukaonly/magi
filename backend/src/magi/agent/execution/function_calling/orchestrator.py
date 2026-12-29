@@ -686,7 +686,7 @@ class FunctionCallingOrchestrator:
             step_limit=state.step_limit,
             tool_progress=state.tool_progress.snapshot(),
             all_tools_failed=state.all_tools_failed,
-            failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
+            blocked_attempts=dict(state.blocked_attempts),
             suppressed_tool_names=set(state.suppressed_tool_names),
             reason=reason,
             note=note,

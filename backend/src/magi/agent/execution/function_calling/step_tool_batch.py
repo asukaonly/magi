@@ -9,7 +9,7 @@ from typing import Any, Coroutine
 from ....core.logger import get_logger
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
-from ..tool_progress import can_revisit_read, tool_attempt_fingerprint
+from ..tool_progress import can_revisit_read, failure_prerequisite, observe_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
 from .step_models import (
     FunctionCallingStepOutcome,
@@ -286,7 +286,7 @@ class FunctionCallingToolBatchExecutor:
                     error_code="TOOL_NOT_OFFERED",
                 ),
             )
-        if fingerprint in state.failed_tool_call_fingerprints:
+        if fingerprint in state.blocked_attempts:
             return ToolExecutionRecord(
                 tool_call=tool_call,
                 fingerprint=fingerprint,
@@ -401,6 +401,7 @@ class FunctionCallingToolBatchExecutor:
                 error_text=result.error or "Run cancelled during tool execution",
             )
         if result.success:
+            observe_read(state.blocked_attempts, result)
             await self._apply_reasoning_depth_request(state=state, record=record, iteration=iteration)
         else:
             self._record_tool_failure(state, record)
@@ -680,7 +681,7 @@ class FunctionCallingToolBatchExecutor:
             return
         error_code = str(record.result.error_code or "").strip().upper()
         if not can_revisit_read(record.result):
-            state.failed_tool_call_fingerprints.add(record.fingerprint)
+            state.blocked_attempts.setdefault(record.fingerprint, failure_prerequisite(record.result))
         state.tool_failures.append(build_tool_failure_summary(record.result))
         if error_code in self._driver._SUPPRESS_TOOL_AFTER_ERROR_CODES:
             state.suppressed_tool_names.add(record.result.tool_name)

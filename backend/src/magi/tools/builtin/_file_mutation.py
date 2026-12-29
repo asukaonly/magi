@@ -19,7 +19,7 @@ from magi_plugin_sdk.workspace_cache import EditOp
 from ..schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ._edit_journal import record_edit_after, snapshot_before_edit
 from ..file_validation import file_content_digest
-from ._read_constraint import require_prior_read
+from ._read_constraint import file_read_scope, require_prior_read
 
 
 # Hold the lock only over the final metadata check and namespace operation.
@@ -29,6 +29,20 @@ _PUBLISH_LOCK = Lock()
 
 class FileConflict(ValueError):
     """The requested change is invalid for the current file version."""
+
+
+class FileReadRequired(FileConflict):
+    """The attempted write stopped before staging and needs an inspected revision."""
+
+    def __init__(self, message: str, scope: str | None) -> None:
+        super().__init__(message)
+        self.scope = scope
+
+    def result(self) -> ToolResult:
+        return ToolResult(
+            success=False, error=str(self), error_code=ToolErrorCode.FILE_READ_REQUIRED.value,
+            metadata={"effect_state": "none", "file_read_scope": self.scope},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +66,8 @@ class FileRevision:
         if size_limit is not None and version[2] > size_limit:
             raise FileConflict(f"File is larger than {size_limit} bytes")
         if require_read and (denial := require_prior_read(context, str(path))):
-            raise FileConflict(denial)
+            scope = file_read_scope(context, str(path)) if context.workspace else None
+            raise FileReadRequired(denial, scope)
         with path.open("rb") as handle:
             source = handle.read(size_limit + 1 if size_limit is not None else -1)
         revision = cls(path, source, version)

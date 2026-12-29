@@ -18,7 +18,7 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ._file_mutation import FileConflict, FileRevision, publish_change, rejected
+from ._file_mutation import FileConflict, FileReadRequired, FileRevision, publish_change, rejected
 
 # Maximum file size to edit (10MB)
 MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -213,6 +213,8 @@ class FileEditTool(Tool):
             return rejected(f"File not found: {request.file_path}", ToolErrorCode.FILE_NOT_FOUND)
         except IsADirectoryError:
             return rejected(f"Path is not a file: {request.file_path}", ToolErrorCode.NOT_A_FILE)
+        except FileReadRequired as exc:
+            return exc.result()
         except PermissionError:
             return rejected(f"Permission denied editing file: {request.file_path}", ToolErrorCode.PERMISSION_DENIED)
         except (UnicodeError, LookupError) as exc:
