@@ -1,5 +1,6 @@
 """Workspace policy applies at selection, final execution and traversal."""
 
+from _shared.capability_tools import dispatch_registered
 import os
 from unittest.mock import AsyncMock
 
@@ -64,7 +65,7 @@ async def test_workspace_rejection_is_consistent_at_both_dispatch_boundaries(tmp
     denied = host._apply_execution_guardrails("chat", "file_read", {"path": path}, str(tmp_path))
     assert isinstance(denied, WorkspaceViolation)
     assert denied.code is code
-    result = await registry.execute("file_read", {"path": path}, ToolExecutionContext(agent_id="u", workspace=str(tmp_path)))
+    result = await dispatch_registered(registry, "file_read", {"path": path}, ToolExecutionContext(agent_id="u", workspace=str(tmp_path)))
     assert not result.success
     assert result.error_code == code.value
     assert result.error == denied.message
@@ -99,7 +100,7 @@ async def test_registry_checks_targets_after_permission_wait(tmp_path):
     (root / "report.txt").symlink_to(tmp_path / "outside")
     tool = registry.get_tool("file_read")
     tool.execute = AsyncMock()
-    result = await registry.execute("file_read", args, ToolExecutionContext(agent_id="u", workspace=str(root)))
+    result = await dispatch_registered(registry, "file_read", args, ToolExecutionContext(agent_id="u", workspace=str(root)))
     assert not result.success and result.error_code == "ACCESS_DENIED"
     tool.execute.assert_not_awaited()
 
@@ -162,6 +163,6 @@ async def test_final_scope_check_follows_every_suspension(tmp_path, stage):
     context = ToolExecutionContext(
         agent_id="owner", workspace=str(root), before_dispatch=redirect if stage == "before_dispatch" else None,
     )
-    result = await registry.execute("file_read", {"path": "report.txt"}, context)
+    result = await dispatch_registered(registry, "file_read", {"path": "report.txt"}, context)
     assert not result.success and result.error_code == "ACCESS_DENIED"
     tool.execute.assert_not_awaited()

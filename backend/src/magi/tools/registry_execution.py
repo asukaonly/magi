@@ -10,6 +10,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,7 @@ from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, ha
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
 from .catalog_context import execution_schema
+from .effect_ledger import ToolEffectLedger
 from .registry_index import ToolRegistration
 
 logger = logging.getLogger(__name__)
@@ -32,14 +34,16 @@ _tool_invocation_lineage: contextvars.ContextVar[tuple[int, str] | None] = (
 )
 
 
-@dataclass(frozen=True)
-class _ToolInvocation:
+@dataclass(frozen=True, slots=True)
+class ToolDispatch:
+    """The exact implementation and, for writes, the ledger admitting it."""
+
     registration: ToolRegistration
-    schema: ToolSchema
+    ledger: ToolEffectLedger | None
 
-
-def _normalize_tool_name(tool_name: str) -> str:
-    return str(tool_name or "").strip()
+    @property
+    def name(self) -> str:
+        return self.registration.name
 
 
 def _failure_result(
@@ -58,10 +62,9 @@ def _failure_result(
     return ToolResult(**result_kwargs)
 
 
-def _tool_not_found_result(tool_name: str) -> ToolResult:
+def _stale_dispatch_result() -> ToolResult:
     return _failure_result(
-        error=f"Tool {tool_name} not found",
-        error_code=ToolErrorCode.TOOL_NOT_FOUND,
+        error="The registered tool or admitting ledger changed.", error_code=ToolErrorCode.POLICY_BLOCKED,
     )
 
 
@@ -149,42 +152,32 @@ class ToolRegistryExecutionMixin(ABC):
         self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> AbstractContextManager[CapabilityContext | None]: ...
 
+    @property
     @abstractmethod
-    def _registration(self, name: str) -> ToolRegistration | None: ...
+    def effect_ledger(self) -> ToolEffectLedger | None: ...
 
     @abstractmethod
     def _is_tool_enabled(self, tool_name: str) -> bool: ...
 
+    def _current(self, dispatch: ToolDispatch) -> bool:
+        return (
+            self._registrations.get(dispatch.name) is dispatch.registration
+            and (dispatch.ledger is None or dispatch.ledger is self.effect_ledger)
+        )
+
     async def execute(
-        self, tool_name: str, parameters: dict[str, Any], context: ToolExecutionContext
+        self, dispatch: ToolDispatch, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult:
-        """
-        Execute a tool.
-
-        Args:
-            tool_name: Tool name.
-            parameters: Tool parameters.
-            context: Execution context.
-
-        Returns:
-            Execution result.
-
-        Only ToolInvocationService should dispatch a registered business call.
-        The service owns hooks, authorization, effect admission and the single
-        tool_invocation span. The registry validates and executes the target.
-        """
+        """Validate and execute only the target admitted by ToolInvocationService."""
         lineage_id, lineage_token = await self._enter_user_content_invocation()
         try:
-            requested_tool_name = _normalize_tool_name(tool_name)
-            invocation = self._build_invocation(requested_tool_name)
-            if invocation is None:
-                return _tool_not_found_result(requested_tool_name)
-
-            blocked = self._check_execution_policy(invocation, tool_name, context)
+            if not self._current(dispatch):
+                return _stale_dispatch_result()
+            schema = execution_schema(dispatch.registration.tool)
+            blocked = self._check_execution_policy(dispatch, schema, context)
             if blocked:
                 return blocked
-
-            return await self._run_invocation(invocation, parameters, context, tool_name)
+            return await self._run_invocation(dispatch, parameters, context, schema)
         finally:
             await self._leave_user_content_invocation(
                 lineage_id=lineage_id,
@@ -280,53 +273,52 @@ class ToolRegistryExecutionMixin(ABC):
             f"Failed to clear user content from {len(failures)} registered tool(s)"
         ) from first_failure
 
-    def _build_invocation(self, requested_tool_name: str) -> _ToolInvocation | None:
-        entry = self._registration(requested_tool_name)
-        return _ToolInvocation(entry, execution_schema(entry.tool)) if entry is not None else None
-
     def _check_execution_policy(
         self,
-        invocation: _ToolInvocation,
-        display_tool_name: str,
+        dispatch: ToolDispatch,
+        schema: ToolSchema,
         context: ToolExecutionContext,
     ) -> ToolResult | None:
         if not run_allows_tool(
-            context.execution_preset, invocation.registration.name, memory=context.allow_memory_lookup,
+            context.execution_preset, dispatch.name, memory=context.allow_memory_lookup,
         ) or (
             context.execution_preset != "chat"
-            and invocation.registration.package_id not in (None, "core-tools")
+            and dispatch.registration.package_id not in (None, "core-tools")
         ):
             return _failure_result(
                 error="This tool is not allowed in this run", error_code=ToolErrorCode.POLICY_BLOCKED,
             )
-        if not self._is_tool_enabled(invocation.registration.name):
-            logger.warning("Tool %s is disabled by configuration", invocation.registration.name)
+        if not self._is_tool_enabled(dispatch.name):
+            logger.warning("Tool %s is disabled by configuration", dispatch.name)
             return _failure_result(
-                error=f"Tool {invocation.registration.name} is disabled by configuration",
+                error=f"Tool {dispatch.name} is disabled by configuration",
                 error_code=ToolErrorCode.POLICY_BLOCKED,
             )
 
-        return _schema_permission_result(invocation.schema, display_tool_name, context)
+        return _schema_permission_result(schema, dispatch.name, context)
 
     async def _validate_invocation_parameters(
         self,
-        invocation: _ToolInvocation,
+        dispatch: ToolDispatch,
         parameters: dict[str, Any],
     ) -> ToolResult | None:
-        valid, error_msg = await invocation.registration.tool.validate_parameters(parameters)
+        candidate = deepcopy(parameters)
+        valid, error_msg = await dispatch.registration.tool.validate_parameters(candidate)
+        if candidate != parameters:
+            return _invalid_parameters_result("Validation must not change authorized arguments")
         if valid:
             return None
         return _invalid_parameters_result(error_msg or "Invalid tool parameters")
 
     def _check_approval(
-        self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
+        self, dispatch: ToolDispatch, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult | None:
         """Reject a stale source, destination, implementation or payload before dispatch."""
-        name = invocation.registration.name
+        name = dispatch.name
         # The remote adapter consumes its own approval at the server boundary.
         if name.startswith("mcp__"):
             return None
-        if not context.consume_confirmation(name, parameters, target=invocation.registration.tool):
+        if not context.consume_confirmation(name, parameters, target=dispatch.registration.tool):
             return _failure_result(
                 error="This operation requires approval of the exact target and arguments.",
                 error_code=ToolErrorCode.POLICY_BLOCKED,
@@ -339,16 +331,16 @@ class ToolRegistryExecutionMixin(ABC):
 
     async def _run_invocation(
         self,
-        invocation: _ToolInvocation,
+        dispatch: ToolDispatch,
         parameters: dict[str, Any],
         context: ToolExecutionContext,
-        display_tool_name: str,
+        schema: ToolSchema,
     ) -> ToolResult:
         async def execute() -> ToolResult:
-            invalid = await self._validate_invocation_parameters(invocation, parameters)
+            invalid = await self._validate_invocation_parameters(dispatch, parameters)
             if invalid is not None:
                 return invalid
-            name = invocation.registration.name
+            name = dispatch.name
             # Validation can suspend after approval. Check the live source
             # and audience again at the last boundary before any invocation.
             if context.before_dispatch is not None:
@@ -359,12 +351,12 @@ class ToolRegistryExecutionMixin(ABC):
                         error="The source or audience could not be revalidated before dispatch.",
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
-            if self._registrations.get(name) is not invocation.registration:
-                return _failure_result(error="The registered tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
-            blocked = self._check_execution_policy(invocation, display_tool_name, context)
+            if not self._current(dispatch):
+                return _stale_dispatch_result()
+            blocked = self._check_execution_policy(dispatch, schema, context)
             if blocked is not None:
                 return blocked
-            scope_error = workspace_error(invocation.registration.name, parameters, context.workspace)
+            scope_error = workspace_error(dispatch.name, parameters, context.workspace)
             if scope_error:
                 return _failure_result(error=scope_error.message, error_code=scope_error.code)
 
@@ -378,11 +370,11 @@ class ToolRegistryExecutionMixin(ABC):
                     error="Project checks require an interactive conversation.", error_code=ToolErrorCode.POLICY_BLOCKED,
                 )
             if binds_approval_to_tool(name, parameters):
-                blocked = self._check_approval(invocation, parameters, context)
+                blocked = self._check_approval(dispatch, parameters, context)
                 if blocked is not None:
                     return blocked
             deadline.remaining()
-            tool = invocation.registration.tool
+            tool = dispatch.registration.tool
             binding: AbstractContextManager[PublicToolExecutionContext | None]
             if isinstance(tool, CapabilityTool):
                 binding = self._bind_capability(tool, parameters, context)
@@ -396,60 +388,29 @@ class ToolRegistryExecutionMixin(ABC):
                 return await tool.after_execution(result, projected)
 
         start_time = time.monotonic()
-        declared = invocation.schema.timeout
+        declared = schema.timeout
         deadline = Deadline.after(declared, source="tool")
         effective = max(0.0, min(declared, deadline.expires_at - start_time))
         try:
             result = await deadline.run(execute)
-            invocation.registration.stats.record_call(result.success, time.monotonic() - start_time)
+            dispatch.registration.stats.record_call(result.success, time.monotonic() - start_time)
             return result
         except asyncio.TimeoutError:
             execution_time = time.monotonic() - start_time
-            invocation.registration.stats.record_call(False, execution_time)
+            dispatch.registration.stats.record_call(False, execution_time)
             return _timeout_result(deadline, declared, effective, execution_time)
         except Exception as e:
             execution_time = time.monotonic() - start_time
-            invocation.registration.stats.record_call(False, execution_time)
+            dispatch.registration.stats.record_call(False, execution_time)
             if full_content_logging_enabled():
-                logger.exception("Tool %s execution failed", display_tool_name)
+                logger.exception("Tool %s execution failed", dispatch.name)
             else:
                 logger.warning(
                     "Tool %s execution failed | error_type=%s",
-                    display_tool_name,
+                    dispatch.name,
                     type(e).__name__,
                 )
             return _execution_error_result(e, execution_time)
 
-    async def execute_batch(
-        self, commands: list[dict[str, Any]], context: ToolExecutionContext, parallel: bool = False
-    ) -> list[ToolResult]:
-        """
-        Execute multiple tools in batch.
 
-        Args:
-            commands: Command list [{"tool": name, "parameters": {...}}, ...].
-            context: Execution context.
-            parallel: Whether to execute in parallel.
-
-        Returns:
-            List of results.
-        """
-        if parallel:
-            tasks = [
-                self.execute(cmd["tool"], cmd.get("parameters", {}), context) for cmd in commands
-            ]
-            return await asyncio.gather(*tasks, return_exceptions=True)  # type: ignore[return-value]
-
-        else:
-            results = []
-            for cmd in commands:
-                result = await self.execute(cmd["tool"], cmd.get("parameters", {}), context)
-                results.append(result)
-
-                if not result.success:
-                    break
-
-            return results
-
-
-__all__ = ["ToolRegistryExecutionMixin"]
+__all__ = ["ToolDispatch", "ToolRegistryExecutionMixin"]

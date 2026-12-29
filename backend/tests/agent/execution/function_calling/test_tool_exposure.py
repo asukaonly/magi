@@ -1,5 +1,6 @@
 """Exercise contextual admission with real tool schemas and scoped runtime stores."""
 
+from _shared.capability_tools import dispatch_registered
 from magi_plugin_sdk.run_trigger import RunTrigger
 import json
 from types import SimpleNamespace
@@ -315,7 +316,7 @@ async def test_plan_tools_update_actual_next_model_catalog(runtime, monkeypatch)
 @pytest.mark.asyncio
 async def test_history_query_stays_discoverable_without_active_tasks(runtime):
     host, _, _ = runtime
-    result = await host.tool_registry.execute(
+    result = await dispatch_registered(host.tool_registry,
         "find-relevant-tools",
         {"query": "task_query background task status result summary", "limit": 1},
         ToolExecutionContext(
@@ -325,7 +326,7 @@ async def test_history_query_stays_discoverable_without_active_tasks(runtime):
     assert result.success
     assert result.data["recommended_tools"] == ["task_query"]
     for name in ("exit_plan_mode", "request_reasoning_depth"):
-        result = await host.tool_registry.execute(
+        result = await dispatch_registered(host.tool_registry,
             "find-relevant-tools",
             {"query": name, "limit": 2},
             ToolExecutionContext(agent_id="chat"),

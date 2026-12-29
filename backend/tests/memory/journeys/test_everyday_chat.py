@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.tools.registry_execution import ToolDispatch
 import asyncio
 import json
 import os
@@ -102,8 +103,8 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
     calls = []
 
     class ObservedRegistry(ToolRegistry):
-        async def execute(self, tool_name: str, parameters, context):
-            result = await super().execute(tool_name, parameters, context)
+        async def execute(self, dispatch: ToolDispatch, parameters, context):
+            result = await super().execute(dispatch, parameters, context)
             calls.append({"args": parameters, "ok": result.success})
             return result
 

@@ -19,6 +19,8 @@ from magi.tools.effect_ledger import ToolEffectState
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
+from .tool_metadata import ToolCapabilityMetadata
+
 _FILE_TOOLS = frozenset({"file_read", "file_edit", "file_write", "read_chat_attachment"})
 RECEIPT_TOOLS = _FILE_TOOLS | EXTERNAL_SEND_NAMES | {"personal_task_update", "schedule"}
 
@@ -51,6 +53,7 @@ class ToolEffectReceipt:
 
     state: ToolEffectState | None = None
     actions: tuple[ActionReceipt, ...] = ()
+    metadata: ToolCapabilityMetadata | None = None
 
 
 def _object(value: Any) -> Mapping[str, Any]:

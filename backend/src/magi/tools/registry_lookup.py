@@ -69,7 +69,7 @@ class ToolRegistryLookup(RegistryIndex):
         """Describe the same registration that owns these statistics."""
         from .catalog_context import describe_tool
 
-        entry = self._registration(tool_name)
+        entry = self.lookup_registration(tool_name)
         if entry is None or not self._is_tool_enabled(entry.name):
             return None
         info = describe_tool(entry.tool)
@@ -104,7 +104,7 @@ class ToolRegistryLookup(RegistryIndex):
     def get_stats(self, tool_name: str | None = None) -> dict[str, Any]:
         """Return execution statistics for active registrations."""
         if tool_name:
-            entry = self._registration(tool_name)
+            entry = self.lookup_registration(tool_name)
             return {entry.name: entry.stats.get_stats()} if entry else {}
         with self._registration_lock:
             return {name: entry.stats.get_stats() for name, entry in self._registrations.items()}

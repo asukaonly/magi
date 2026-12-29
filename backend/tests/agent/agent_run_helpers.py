@@ -8,10 +8,24 @@ from agent.permission_helpers import AllowAllPermissionGateway
 
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+from magi.tools.registry_index import ToolRegistration
 
 
 class StubToolNames:
     """Registry doubles expose simple, conflict-free names."""
+
+    def lookup_registration(self, name: str) -> ToolRegistration | None:
+        entries = vars(self).setdefault("_entries", {})
+        if name not in entries:
+            tool = self.get_tool(name)
+            if tool is None:
+                return None
+            entries[name] = ToolRegistration(name, tool, None, None, None)
+        return entries[name]
+
+    @staticmethod
+    def resolve_tool_name(name: str) -> str:
+        return name
 
     @staticmethod
     def exported_tool_name(name: str, *, skill: bool = False) -> str:

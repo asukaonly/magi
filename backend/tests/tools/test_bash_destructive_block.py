@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import os
 from pathlib import Path
 
@@ -49,13 +50,13 @@ async def test_destructive_allowed_with_confirm(tmp_path: Path, monkeypatch) -> 
     (target / "f").write_text("x")
     args = {"command": f"rm -rf {target}"}
     ctx = ToolExecutionContext(agent_id="a", workspace=str(tmp_path), permissions=["dangerous_tools"])
-    assert not (await registry.execute("bash", {**args, "confirm_destructive": True}, ctx)).success
+    assert not (await dispatch_registered(registry, "bash", {**args, "confirm_destructive": True}, ctx)).success
     ctx.confirm_invocation("bash", args, target=object())
-    assert not (await registry.execute("bash", args, ctx)).success
+    assert not (await dispatch_registered(registry, "bash", args, ctx)).success
     ctx.confirm_invocation("bash", args, target=registry.get_tool("bash"))
     assert "confirm_destructive" not in {p.name for p in BashTool().schema.parameters}
-    res = await registry.execute("bash", args, ctx)
-    assert not (await registry.execute("bash", args, ctx)).success
+    res = await dispatch_registered(registry, "bash", args, ctx)
+    assert not (await dispatch_registered(registry, "bash", args, ctx)).success
     assert res.success, res.error
     assert not target.exists()
     assert res.data["risk_level"] == "destructive"

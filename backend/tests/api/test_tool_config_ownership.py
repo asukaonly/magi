@@ -1,5 +1,6 @@
 """Public API coverage for independently owned tool configuration."""
 
+from _shared.capability_tools import dispatch_registered
 from pathlib import Path
 from unittest.mock import AsyncMock
 from concurrent.futures import ThreadPoolExecutor
@@ -252,7 +253,7 @@ def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypat
     context = ToolExecutionContext(agent_id="user", permissions=["dangerous_tools"])
 
     def attempt():
-        return asyncio.run(registry.execute(name, {"command": "echo test"}, context))
+        return asyncio.run(dispatch_registered(registry, name, {"command": "echo test"}, context))
 
     assert name not in registry.list_tools()
     assert not build_tools_parameter(registry, [name])

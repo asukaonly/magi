@@ -1,5 +1,6 @@
 """Tests for tool enabled flags enforced at execution time."""
 
+from _shared.capability_tools import dispatch_registered
 import pytest
 
 import magi.config as config_module
@@ -36,7 +37,7 @@ async def test_registry_blocks_disabled_builtin_tool(monkeypatch):
     registry = ToolRegistry()
     registry.register(WeatherTool)
 
-    result = await registry.execute(
+    result = await dispatch_registered(registry,
         "weather",
         {"location": "Tokyo"},
         ToolExecutionContext(agent_id="test-agent"),
@@ -48,7 +49,7 @@ async def test_registry_blocks_disabled_builtin_tool(monkeypatch):
 
     execute.assert_not_awaited()
     config.tools.weather.enabled = True
-    allowed = await registry.execute(
+    allowed = await dispatch_registered(registry,
         "weather", {"location": "Tokyo"}, ToolExecutionContext(agent_id="test-agent")
     )
     assert allowed.success and allowed.data == "weather-result"

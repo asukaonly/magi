@@ -1,5 +1,6 @@
 """Explicit watch lifecycle, governed results, replay and in-flight cancellation."""
 
+from _shared.capability_tools import dispatch_registered
 from datetime import datetime
 import json
 import time
@@ -287,22 +288,22 @@ async def test_filtered_http_routes_and_current_user_tool_authorization(watches,
     name = "attention_watch_update"
     tool = registry.get_tool(name)
     params = command().model_dump(exclude_none=True)
-    assert not (await registry.execute(name, params, context)).success
+    assert not (await dispatch_registered(registry, name, params, context)).success
     context.confirm_invocation(name, params, target=tool)
-    assert not (await registry.execute(name, params, context)).success
-    assert (await registry.execute("attention_watch_query", {}, context)).success
+    assert not (await dispatch_registered(registry, name, params, context)).success
+    assert (await dispatch_registered(registry, "attention_watch_query", {}, context)).success
     quoted = {**params, "authorization_quote": "watch the release notes for version 2."}
-    assert not (await registry.execute(name, quoted, context)).success
+    assert not (await dispatch_registered(registry, name, quoted, context)).success
     context.confirm_invocation(name, params, target=tool)
-    assert not (await registry.execute(name, {**params, "request_id": "changed"}, context)).success
-    assert not (await registry.execute(name, params, context)).success
+    assert not (await dispatch_registered(registry, name, {**params, "request_id": "changed"}, context)).success
+    assert not (await dispatch_registered(registry, name, params, context)).success
     assert not (await watches.service.page("local_user")).items
     context.confirm_invocation(name, params, target=tool)
-    result = await registry.execute(name, params, context)
+    result = await dispatch_registered(registry, name, params, context)
     assert result.success, result
-    assert not (await registry.execute(name, params, context)).success
+    assert not (await dispatch_registered(registry, name, params, context)).success
     identity = result.data["watch"]["id"]
-    assert (await registry.execute("attention_watch_query", {"watch_id": identity}, context)).success
+    assert (await dispatch_registered(registry, "attention_watch_query", {"watch_id": identity}, context)).success
     app = FastAPI()
     app.include_router(
         _build_public_router(personal_tasks_router, _PUBLIC_ROUTE_METHODS["personal_tasks"]),
@@ -327,27 +328,27 @@ async def test_filtered_http_routes_and_current_user_tool_authorization(watches,
 @pytest.mark.parametrize("changed", ["user_id", "session_id", "turn_id"])
 async def test_watch_confirmation_belongs_to_one_caller_and_turn(watches, watch_invocation, changed):
     registry, context = watch_invocation
-    assert (await registry.execute("attention_watch_query", {}, context)).success
+    assert (await dispatch_registered(registry, "attention_watch_query", {}, context)).success
     name = "attention_watch_update"
     params = command().model_dump(exclude_none=True)
     context.confirm_invocation(name, params, target=registry.get_tool(name))
     context.env_vars[changed] = "different"
-    assert not (await registry.execute(name, params, context)).success
+    assert not (await dispatch_registered(registry, name, params, context)).success
     assert not (await watches.service.page("local_user")).items
 
 
 async def test_watch_change_after_connection_replacement_requires_a_fresh_list(watches, watch_invocation):
     registry, context = watch_invocation
     watches.evidence.watch_sources.return_value = {"release-notes": "source-a"}
-    listed = await registry.execute("attention_watch_query", {}, context)
+    listed = await dispatch_registered(registry, "attention_watch_query", {}, context)
     assert listed.success and "source-a" not in str(listed.data)
     name = "attention_watch_update"
     params = command().model_dump(exclude_none=True)
     context.confirm_invocation(name, params, target=registry.get_tool(name))
     watches.evidence.watch_sources.return_value = {"release-notes": "source-b"}
-    changed = await registry.execute(name, params, context)
+    changed = await dispatch_registered(registry, name, params, context)
     assert not changed.success and "unchanged sources" in changed.error
-    assert not (await registry.execute("attention_watch_query", {}, context)).success
+    assert not (await dispatch_registered(registry, "attention_watch_query", {}, context)).success
     assert not (await watches.service.page("local_user")).items
 
 

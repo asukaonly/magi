@@ -1,6 +1,7 @@
 """End-to-end: a tool invocation should land L4 procedural memory rows."""
 from __future__ import annotations
 
+from _shared.capability_tools import bind_fake_registry
 from _shared.memory_stores import build_memory_store
 import asyncio
 import sqlite3
@@ -47,6 +48,7 @@ async def test_tool_invocation_lands_in_l4():
 
     try:
         fake_registry = MagicMock()
+        bind_fake_registry(fake_registry)
         schema = fake_registry.get_tool.return_value.get_schema.return_value
         schema.effect_class = schema.effect_replay_policy = "read_only"
 
@@ -138,6 +140,7 @@ async def test_failed_tool_invocation_also_lands_with_failure_flag():
     await subscriber.start()
 
     fake_registry = MagicMock()
+    bind_fake_registry(fake_registry)
     schema = fake_registry.get_tool.return_value.get_schema.return_value
     schema.effect_class = schema.effect_replay_policy = "read_only"
 

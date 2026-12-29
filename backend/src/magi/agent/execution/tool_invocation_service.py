@@ -8,13 +8,14 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.tools import ToolResult
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
 from magi.tools.registry import ToolRegistry
+from magi.tools.registry_execution import ToolDispatch
 from magi.core.async_cleanup import finish_cleanup
 from magi.core.tool_context import ToolExecutionContext
 from magi.events.domain_payloads import TaskContext, ToolError
@@ -24,7 +25,7 @@ from magi.runtime_trace import build_root_span_id, build_trace_id, normalize_tur
 from magi.tools.effect_ledger import ToolEffectIntent, ToolEffectLedger, ToolEffectState
 
 from .action_binding import RECEIPT_TOOLS, ToolEffectReceipt, bind_actions
-from .tool_metadata import resolve_tool_capability_metadata
+from .tool_metadata import ToolCapabilityMetadata, declared_capability
 
 logger = logging.getLogger(__name__)
 _SUMMARY_LIMIT = 500
@@ -62,7 +63,7 @@ class InvocationContext:
     tool_category: str
     task_context: TaskContext
     execution_context: ToolExecutionContext
-    authorize_call: Callable[[ToolCall], Awaitable[Any | None]] | None = None
+    authorize_call: Callable[[ToolCall], Awaitable[ToolResult | None]] | None = None
     trigger: str = "model"
     effect_receipt: ToolEffectReceipt | None = None
     instruction_current: Callable[[], bool] | None = None
@@ -93,7 +94,7 @@ class _ToolExecutionSnapshot:
 
 @dataclass(slots=True)
 class _PreToolHookResult:
-    denied_result: Any | None
+    denied_result: ToolResult | None
     modified_call: ToolCall | None
 
 
@@ -112,15 +113,22 @@ class ToolInvocationService:
     def __init__(self, tool_registry: ToolRegistry) -> None:
         self._tool_registry = tool_registry
 
-    async def invoke(self, call: ToolCall, ctx: InvocationContext):
-        resolver = getattr(self._tool_registry, "resolve_tool_name", None)
-        canonical_name = resolver(call.name) if callable(resolver) else call.name
-        if isinstance(canonical_name, str) and canonical_name != call.name:
-            call = replace(call, name=canonical_name)
-        getter = getattr(self._tool_registry, "get_tool", None)
-        tool = getter(call.name) if callable(getter) else None
+    async def invoke(self, call: ToolCall, ctx: InvocationContext) -> ToolResult:
         from magi.plugins.operations import _BoundOperationTool
 
+        entry = self._tool_registry.lookup_registration(call.name)
+        if entry is None:
+            return _effect_denied_result(
+                call, error_code="TOOL_NOT_FOUND", message=f"Tool {call.name} not found",
+            )
+        tool = entry.tool
+        call = ToolCall(entry.name, deepcopy(dict(call.args)))
+
+        def revoked() -> bool:
+            return call.name != entry.name or self._tool_registry.lookup_registration(entry.name) is not entry
+
+        if ctx.effect_receipt is not None:
+            ctx.effect_receipt.metadata = declared_capability(tool, entry.name, arguments=call.args)
         operation_tool = tool if isinstance(tool, _BoundOperationTool) else None
         if operation_tool is not None:
             ctx = operation_tool.prepare_invocation(ctx)
@@ -141,11 +149,19 @@ class ToolInvocationService:
                 )
             call = hook_result.modified_call
 
+        if revoked():
+            return _revoked_result(call)
         if ctx.authorize_call is not None:
             denial = await ctx.authorize_call(call)
             if denial is not None:
                 return denial
+            if revoked():
+                return _revoked_result(call)
 
+        call = ToolCall(entry.name, deepcopy(dict(call.args)))
+        metadata = declared_capability(tool, entry.name, arguments=call.args)
+        if ctx.effect_receipt is not None:
+            ctx.effect_receipt.metadata = metadata
         if operation_tool is not None:
             denial = await operation_tool.admit_operation(dict(call.args), ctx)
             if denial is not None:
@@ -157,9 +173,13 @@ class ToolInvocationService:
         effect_attempt: _EffectAttempt | None = None
         dispatched = False
 
-        async def admit() -> Any | None:
+        async def admit() -> ToolResult | None:
             nonlocal effect_attempt
-            effect_attempt, denial = await self._begin_effect_attempt(call=call, ctx=ctx, runtime=runtime)
+            if revoked():
+                return _revoked_result(call)
+            effect_attempt, denial = await self._begin_effect_attempt(
+                call=call, ctx=ctx, runtime=runtime, metadata=metadata,
+            )
             return denial
 
         try:
@@ -186,8 +206,9 @@ class ToolInvocationService:
                     )
                 try:
                     authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
+                    target = ToolDispatch(entry, effect_attempt.ledger if effect_attempt is not None else None)
                     dispatched = True
-                    result = await self._tool_registry.execute(call.name, dict(call.args), ctx.execution_context)
+                    result = await self._tool_registry.execute(target, deepcopy(dict(call.args)), ctx.execution_context)
                     if authorized is not None:
                         actions = bind_actions(
                             call.name, authorized, success=(
@@ -226,10 +247,8 @@ class ToolInvocationService:
         call: ToolCall,
         ctx: InvocationContext,
         runtime: _InvocationRuntime,
-    ) -> tuple[_EffectAttempt | None, Any | None]:
-        metadata = resolve_tool_capability_metadata(
-            self._tool_registry, call.name, arguments=call.args,
-        )
+        metadata: ToolCapabilityMetadata,
+    ) -> tuple[_EffectAttempt | None, ToolResult | None]:
         sending = call.name in EXTERNAL_SEND_NAMES
         policy = metadata.replay_policy
         if not policy.requires_ledger:
@@ -566,15 +585,17 @@ def _idempotency_key_digest(
     return _stable_digest(value)
 
 
+def _revoked_result(call: ToolCall) -> ToolResult:
+    return _effect_denied_result(call, error_code="POLICY_BLOCKED", message="The registered tool changed.")
+
+
 def _effect_denied_result(
     call: ToolCall,
     *,
     error_code: str,
     message: str,
     attempt_id: str | None = None,
-) -> Any:
-    from magi_plugin_sdk.tools import ToolResult
-
+) -> ToolResult:
     return ToolResult(
         success=False,
         error=message,
@@ -660,8 +681,3 @@ async def _settle_interrupted_attempt(
             "Failed to persist interrupted tool effect outcome",
             extra={"effect_attempt_id": attempt.attempt_id},
         )
-
-
-def get_tool_invocation_service(tool_registry) -> ToolInvocationService:
-    """Build a ToolInvocationService backed by the global tool registry."""
-    return ToolInvocationService(tool_registry)

@@ -1,3 +1,4 @@
+from _shared.capability_tools import dispatch_registered
 from copy import deepcopy
 
 import pytest
@@ -274,7 +275,7 @@ async def test_nested_input_contract_matches_both_providers_and_guards_remote_ex
     async def invoke(args):
         context = ToolExecutionContext(agent_id="test", permissions=["authenticated", "dangerous_tools"])
         context.confirm_invocation(name, args, target=registry.get_tool(name))
-        return await registry.execute(name, args, context)
+        return await dispatch_registered(registry, name, args, context)
 
     FakeManager.last_call = None
     for args in (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 from types import SimpleNamespace
 
@@ -76,7 +77,7 @@ async def test_registry_returns_cancelled_result_for_late_worker_start(monkeypat
     await _cancel_child_runs(session_id="test-session", run_id="cancelled-run", run_revision=7, strict=True)
 
     async with task_execution_budget_scope(max_worker_launches=1) as budget:
-        result = await registry.execute(
+        result = await dispatch_registered(registry,
             "agent",
             _launch_parameters(),
             _tool_context(),
@@ -101,7 +102,7 @@ class _RegistryCallingTaskAgent(TaskAgent):
         _ = request
         latest_fact = context.latest_fact
         if latest_fact.payload["kind"] == "cancelled_launch":
-            return await self._registry.execute(
+            return await dispatch_registered(self._registry,
                 "agent",
                 _launch_parameters(),
                 _tool_context(),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import json
 import shutil
 from pathlib import Path
@@ -36,7 +37,7 @@ async def check(root: Path, *files: Path) -> dict:
     registry = ToolRegistry()
     registry.register(VerifyTool)
     context.confirm_invocation("verify", args, target=registry.get_tool("verify"))
-    result = await registry.execute("verify", args, context)
+    result = await dispatch_registered(registry, "verify", args, context)
     assert result.success, result.error
     return result.data
 
@@ -266,16 +267,16 @@ async def test_project_dependencies_are_never_loaded_by_a_read_only_check(tmp_pa
     registry = ToolRegistry()
     registry.register(VerifyTool)
     context = ToolExecutionContext(agent_id="test", workspace=str(tmp_path))
-    checked = await registry.execute("verify", {**args, "mode": "paths"}, context)
+    checked = await dispatch_registered(registry, "verify", {**args, "mode": "paths"}, context)
     assert checked.success and checked.data["validation_status"] == "inconclusive"
     assert "mode=project" in checked.data["results"][0]["reason"]
-    assert not (await registry.execute("verify", args, context)).success
+    assert not (await dispatch_registered(registry, "verify", args, context)).success
     context.confirm_invocation("verify", args, target=registry.get_tool("verify"))
-    assert not (await registry.execute("verify", {**args, "paths": ["other.ts"]}, context)).success
-    assert not (await registry.execute("verify", args, context)).success
+    assert not (await dispatch_registered(registry, "verify", {**args, "paths": ["other.ts"]}, context)).success
+    assert not (await dispatch_registered(registry, "verify", args, context)).success
     delegated = ToolExecutionContext(agent_id="test", workspace=str(tmp_path), execution_preset="child_review")
     delegated.confirm_invocation("verify", args, target=registry.get_tool("verify"))
-    assert not (await registry.execute("verify", args, delegated)).success
+    assert not (await dispatch_registered(registry, "verify", args, delegated)).success
     compiler.assert_not_awaited()
 
 

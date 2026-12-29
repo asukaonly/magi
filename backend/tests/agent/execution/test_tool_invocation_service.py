@@ -1,4 +1,6 @@
 from __future__ import annotations
+from magi.tools.registry_execution import ToolDispatch
+from _shared.capability_tools import bind_fake_registry
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -24,6 +26,7 @@ def fake_bus():
 @pytest.fixture
 def fake_registry():
     registry = MagicMock()
+    bind_fake_registry(registry)
     schema = registry.get_tool.return_value.get_schema.return_value
     schema.effect_class = schema.effect_replay_policy = "read_only"
     return registry
@@ -62,7 +65,7 @@ async def test_invocation_result_and_trace_identity_survive_observer_failure(
         await drain_pending()
     assert result is expected
     fake_registry.execute.assert_awaited_once_with(
-        "probe", {"path": "a.txt"}, ctx.execution_context
+        ToolDispatch(fake_registry.lookup_registration("probe"), None), {"path": "a.txt"}, ctx.execution_context
     )
     fake_bus.publish.assert_awaited_once()
     event = fake_bus.publish.await_args.args[0]

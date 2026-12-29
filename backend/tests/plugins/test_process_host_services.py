@@ -1,5 +1,6 @@
 """Exercise public typed host services through an actual external worker."""
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
@@ -120,7 +121,7 @@ class EchoTool(Tool):
                            tool_class=proxy.get_tools()[0])
     binding = next(iter(registry._entries.values()))
     try:
-        result = await tools.execute(binding.registered_name, {}, ctx)
+        result = await dispatch_registered(tools, binding.registered_name, {}, ctx)
         assert not result.success and result.error_code == "TIMEOUT", result
         assert cleaning.is_set() and cleaned.is_set()
         assert marker.read_text() == "cleaned"

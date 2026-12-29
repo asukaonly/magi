@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 from pathlib import Path
 import hashlib
 from dataclasses import replace
@@ -329,8 +330,8 @@ async def test_shell_written_invalid_file_remains_blocked_after_successful_comma
     registry.register(BashTool)
     registry.register(VerifyTool)
     shell, verify = registry.get_tool("bash"), registry.get_tool("verify")
-    changed = await registry.execute("bash", {"command": "printf 'def broken(:\\n' > broken.py"}, context)
-    checked = await registry.execute("verify", {"mode": "paths", "paths": ["broken.py"]}, context)
+    changed = await dispatch_registered(registry, "bash", {"command": "printf 'def broken(:\\n' > broken.py"}, context)
+    checked = await dispatch_registered(registry, "verify", {"mode": "paths", "paths": ["broken.py"]}, context)
     assert changed.success
     assert changed.data["return_code"] == 0
     assert checked.data["summary"]["fail"] == 1
@@ -353,18 +354,18 @@ async def test_saved_setting_does_not_own_unrelated_file_diagnostic(tmp_path):
     registry.register(SystemSettingsTool)
     registry.register(VerifyTool)
     setting, verify = registry.get_tool("system-settings"), registry.get_tool("verify")
-    saved = await registry.execute(
+    saved = await dispatch_registered(registry,
         "system-settings",
         {"action": "set", "path": "app.diagnostics.full_content_logging_enabled", "value": "false"}, context
     )
-    checked = await registry.execute("verify", {"mode": "paths", "paths": [str(path)]}, context)
+    checked = await dispatch_registered(registry, "verify", {"mode": "paths", "paths": [str(path)]}, context)
     assert saved.data["results"][0]["status"] == "pass"
     assert checked.data["summary"]["fail"] == 1
     assert CompletionGate().evaluate(
         policy=CompletionPolicy(), evidence=[_tool_evidence(setting, saved), _tool_evidence(verify, checked)],
         repair_iterations=0,
     ).outcome is CompletionOutcome.COMPLETE
-    empty = await registry.execute("verify", {"mode": "changed"}, context)
+    empty = await dispatch_registered(registry, "verify", {"mode": "changed"}, context)
     assert empty.data["results"] == []
     assert CompletionGate().evaluate(
         policy=CompletionPolicy(), evidence=[_tool_evidence(setting, saved), _tool_evidence(verify, empty)],

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 import json
 from types import SimpleNamespace
@@ -667,7 +668,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
         await prepay_task_llm_calls(2)
         await consume_task_llm_calls()
         result = await asyncio.create_task(
-            execution_registry.execute(
+            dispatch_registered(execution_registry,
                 "agent",
                 {
                     "action": "launch",

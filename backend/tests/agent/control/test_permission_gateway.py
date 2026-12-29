@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 from typing import Any
 
 import pytest
@@ -427,8 +428,8 @@ async def test_discovery_honors_blanket_denials_without_requesting_approval() ->
                 rule_id=f"restricted-{len(matcher)}", tool_name="file_edit", scope=PermissionScope.SESSION,
                 matcher=matcher, allow=False,
             ), session_id="owner")
-            candidates = (await registry.execute("find-relevant-tools", params, context)).data["recommended_tools"]
-            names = {item["name"] for item in (await registry.execute("get-capabilities", {}, context)).data["tools"]}
+            candidates = (await dispatch_registered(registry, "find-relevant-tools", params, context)).data["recommended_tools"]
+            names = {item["name"] for item in (await dispatch_registered(registry, "get-capabilities", {}, context)).data["tools"]}
             assert ("file_edit" in candidates) == bool(matcher)
             assert ("file_edit" in names) == bool(matcher)
         assert gateway.may_request_tool("file_edit", session_id="other")

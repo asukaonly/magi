@@ -44,6 +44,7 @@ from magi.core.command_models import CommandConflict, CommandRunResult
 from ..core.tool_context import ToolExecutionContext
 from ..tools.capabilities import build_tool_capabilities
 from ..tools.registry import ToolRegistry
+from ..tools.registry_index import ToolRegistration
 from .resolver import UserInvocableResolver, get_default_resolver
 
 logger = logging.getLogger(__name__)
@@ -82,10 +83,11 @@ class CommandRunner:
             agent_id=agent_id or user_id, workspace=workspace,
         )
         try:
+            target = self._registry.lookup_registration(command.tool_name)
             recorded = await self._transcript.claim(command, self._preflight(command))
             if recorded is not None:
                 return recorded
-            return await self._execute_and_record(command)
+            return await self._execute_and_record(command, target)
         except (ChatMessageConflictError, ChatTurnConflictError) as exc:
             raise CommandConflict("Command identity or session is no longer available") from exc
 
@@ -146,16 +148,17 @@ class CommandRunner:
             return _denied("Permission check failed.")
         return None if decision.allowed else _denied(decision.reason or "Permission denied.")
 
-    async def _execute_and_record(self, call: CommandSubmission) -> CommandRunResult:
+    async def _execute_and_record(
+        self, call: CommandSubmission, target: ToolRegistration | None,
+    ) -> CommandRunResult:
         started = time.monotonic()
-        target = self._registry.get_tool(call.tool_name)
         receipt = ToolEffectReceipt()
         effective = call
 
         def still_available() -> bool:
             return (
                 target is not None
-                and self._registry.get_tool(call.tool_name) is target
+                and self._registry.lookup_registration(call.tool_name) is target
                 and self._resolver.is_user_invocable(self._registry, call.tool_name)
                 and self._registry.get_tool_info(call.tool_name) is not None
             )
@@ -173,8 +176,10 @@ class CommandRunner:
             return await self._authorize(effective, context)
 
         context = self._execution_context(call, recheck)
-        try:
-            result = await self._service.invoke(
+        async def invoke() -> ToolResult:
+            if not still_available():
+                return _denied("The command is no longer available.")
+            return await self._service.invoke(
                 ToolCall(name=call.tool_name, args=deepcopy(call.arguments)),
                 InvocationContext(
                     tool_category="external_tool",
@@ -188,6 +193,8 @@ class CommandRunner:
                     trigger="user",
                 ),
             )
+        try:
+            result = await invoke()
         except Exception as exc:
             logger.error("Command failed tool=%s error_type=%s", call.tool_name, type(exc).__name__)
             result = ToolResult(

@@ -1,6 +1,7 @@
 """Tests for unified parent and child run guardrails."""
 from __future__ import annotations
 
+from agent.agent_run_helpers import StubToolNames
 import os
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -69,7 +70,14 @@ class _DummyLLMAdapter(LLMAdapter):
         return "openai"
 
 
-class _DummyToolRegistry:
+class _DummyToolRegistry(StubToolNames):
+    def get_tool(self, name):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(get_schema=lambda: SimpleNamespace(
+            name=name, effect_class="read_only", effect_replay_policy="read_only",
+        ))
+
     def is_skill(self, name: str) -> bool:
         _ = name
         return False
@@ -77,8 +85,8 @@ class _DummyToolRegistry:
     def get_tool_info(self, _name: str) -> dict[str, Any]:
         return {"dangerous": False}
 
-    async def execute(self, tool_name: str, arguments: dict[str, Any], _context) -> ToolResult:
-        return ToolResult(success=True, data={"tool_name": tool_name, "arguments": arguments})
+    async def execute(self, dispatch, arguments: dict[str, Any], _context) -> ToolResult:
+        return ToolResult(success=True, data={"tool_name": dispatch.name, "arguments": arguments})
 
 
 class _RecordingLLMPool:

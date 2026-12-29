@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from _shared.capability_tools import invoke_tool
+from _shared.capability_tools import dispatch_registered, invoke_tool
 from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.config.models import AppConfig
 from magi.tools.providers.http_errors import ProviderRateLimitError
@@ -179,7 +179,7 @@ async def test_registry_search_failure_attempts_each_provider_once(monkeypatch):
     )
     registry = ToolRegistry()
     registry.register(WebSearchTool, tool_instance=tool)
-    result = await registry.execute("web-search", {"query": "hello"}, _ctx())
+    result = await dispatch_registered(registry, "web-search", {"query": "hello"}, _ctx())
     assert result.success is False
     assert result.data["terminal"] is True
     assert result.data["attempted_providers"] == ["brave", "duckduckgo"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 from typing import Any, Dict
 from unittest.mock import AsyncMock
 
@@ -103,7 +104,7 @@ async def test_feature_gates_prevent_body_execution_until_all_requirements_are_p
     body = AsyncMock(return_value=ToolResult(success=True, data="executed"))
     tool.execute = body
     context = _context(enabled_features=features)
-    result = await registry.execute(name, {}, context)
+    result = await dispatch_registered(registry, name, {}, context)
     if missing:
         assert result.success is False
         assert result.error_code == ToolErrorCode.PERMISSION_DENIED.value

@@ -38,6 +38,7 @@ from magi.control.run_control import (
 )
 from ..context_compactor import ContextCompactor
 from ..checkpoint import AgentRunCheckpoint
+from ..tool_invocation_service import ToolInvocationService
 from ..task_budget import (
     DEFAULT_TASK_MAX_LLM_CALLS,
     UNATTENDED_TASK_MAX_LLM_CALLS,
@@ -143,6 +144,7 @@ class FunctionCallingOrchestrator:
         self._scenario_llm_pool = scenario_llm_pool
         self.postprocessor = FunctionCallingPostprocessor()
         self.tool_registry = tool_registry
+        self._tool_invocation_service = ToolInvocationService(tool_registry)
         self.skill_runner = skill_runner
         self.tool_result_callback = tool_result_callback
         self.loop_event_callback = loop_event_callback

@@ -1,7 +1,8 @@
 """Tests for CommandRunner."""
 
+from magi.tools.registry import ToolRegistry
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from magi_plugin_sdk.tools import (
@@ -65,20 +66,10 @@ class _DangerousTool(Tool):
         return ToolResult(success=True, data={"output": "wiped"})
 
 
-def _build_registry(tools: list[Tool]) -> MagicMock:
-    by_name = {t.get_schema().name: t for t in tools}
-    registry = MagicMock()
-    registry.resolve_tool_name.side_effect = lambda name: name
-    registry.get_tool.side_effect = lambda name: by_name.get(name)
-    registry.list_tools.return_value = list(by_name.keys())
-    registry.get_tool_info.side_effect = lambda name: (
-        by_name[name].get_info() if name in by_name else None
-    )
-
-    async def _execute(name, args, ctx):
-        return await by_name[name].execute(args, ctx)
-
-    registry.execute = _execute
+def _build_registry(tools: list[Tool]) -> ToolRegistry:
+    registry = ToolRegistry()
+    for tool in tools:
+        registry.register(type(tool), tool_instance=tool)
     return registry
 
 
@@ -330,7 +321,7 @@ async def test_dangerous_tool_allowed_by_gateway_runs(transcript, resolver, runt
     from magi.agent.background import BackgroundTaskStore
 
     registry = _build_registry([_DangerousTool()])
-    registry.effect_ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
 
     runner = CommandRunner(
         transcript=transcript.service,
@@ -354,7 +345,6 @@ async def test_dangerous_tool_allowed_by_gateway_runs(transcript, resolver, runt
 async def test_native_command_needs_enablement_and_permission(transcript, tmp_path, monkeypatch, runtime_paths_with_schema):
     from magi.agent.background import BackgroundTaskStore
     from magi.config import get_config
-    from magi.tools.registry import ToolRegistry
     from magi.tools.builtin.bash_tool import BashTool
 
     path = tmp_path / "explicit.toml"
@@ -384,3 +374,33 @@ async def test_native_command_needs_enablement_and_permission(transcript, tmp_pa
     context = call.await_args.args[1]
     assert (context.caller_user_id, context.caller_session_id) == ("user", "session")
     assert context.env_vars == {}
+
+
+@pytest.mark.asyncio
+async def test_command_cannot_transfer_approval_during_transcript_claim(transcript, resolver, monkeypatch):
+    echo = _EchoTool()
+    registry = _build_registry([echo])
+    gateway = SimpleNamespace(gate=AsyncMock())
+    runner = CommandRunner(
+        registry=registry, transcript=transcript.service, resolver=resolver,
+        permission_gateway_provider=lambda: gateway,
+    )
+    original_claim = transcript.service.claim
+
+    async def claim(command, preflight):
+        result = await original_claim(command, preflight)
+        assert registry.unregister("echo")
+        registry.register(_EchoTool, tool_instance=echo)
+        return result
+
+    monkeypatch.setattr(transcript.service, "claim", claim)
+    hook = AsyncMock()
+    monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", hook)
+    result = await runner.run_tool_command(
+        idempotency_key="click-1", user_id="u", session_id="s", tool_name="echo",
+        arguments={"text": "hi"}, invocation_text="/echo hi",
+    )
+    assert not result.success and result.error_code == "PERMISSION_DENIED"
+    assert [row.message_kind for row in transcript.rows] == ["command_invocation", "command_result"]
+    hook.assert_not_awaited()
+    gateway.gate.assert_not_awaited()

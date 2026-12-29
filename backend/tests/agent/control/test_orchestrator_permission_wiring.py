@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from agent.agent_run_helpers import StubToolNames
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -37,7 +38,7 @@ def ledger(runtime_paths_with_schema):
     return BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
 
 
-class _FakeToolRegistry:
+class _FakeToolRegistry(StubToolNames):
     """Minimal registry that records executions and lets tests pre-flag ``dangerous``."""
 
     def __init__(self, *, dangerous: bool = False) -> None:
@@ -55,8 +56,8 @@ class _FakeToolRegistry:
     def get_tool_info(self, _tool_name: str) -> dict[str, Any]:
         return {"dangerous": self._dangerous}
 
-    async def execute(self, tool_name: str, arguments: dict, _context) -> ToolResult:
-        self.executed.append((tool_name, arguments))
+    async def execute(self, dispatch, arguments: dict, _context) -> ToolResult:
+        self.executed.append((dispatch.name, arguments))
         return ToolResult(success=True, data="ok")
 
 

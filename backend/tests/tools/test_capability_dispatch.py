@@ -1,5 +1,6 @@
 """SDK projection, authority lifetime and registration boundaries."""
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 
 import pytest
@@ -40,9 +41,9 @@ async def test_only_one_revocable_port_reaches_implementation_and_postprocessing
     monkeypatch.setattr(tool, "after_execution", after)
     if cancel:
         with pytest.raises(asyncio.CancelledError):
-            await registry.execute(_NAME, {"query": "weather"}, host)
+            await dispatch_registered(registry, _NAME, {"query": "weather"}, host)
     else:
-        assert (await registry.execute(_NAME, {"query": "weather"}, host)).success
+        assert (await dispatch_registered(registry, _NAME, {"query": "weather"}, host)).success
         assert observed[0] is observed[1]
     context = observed[0]
     assert type(context) is CapabilityContext
@@ -66,7 +67,7 @@ async def test_rebinding_the_same_instance_retires_the_original_call():
         registry.register(FindRelevantToolsTool, tool_instance=tool)
 
     host = ToolExecutionContext(agent_id="chat", before_dispatch=replace)
-    result = await registry.execute(_NAME, {"query": "weather"}, host)
+    result = await dispatch_registered(registry, _NAME, {"query": "weather"}, host)
     assert not result.success and result.error_code == "POLICY_BLOCKED"
 
 
@@ -78,7 +79,7 @@ async def test_name_and_inheritance_alone_do_not_confer_discovery_access():
     registry = ToolRegistry()
     registry.register(Substitute)
     host = ToolExecutionContext(agent_id="chat")
-    result = await registry.execute(_NAME, {"query": "weather"}, host)
+    result = await dispatch_registered(registry, _NAME, {"query": "weather"}, host)
     assert not result.success and result.error_code == "POLICY_BLOCKED"
 
 
@@ -101,7 +102,7 @@ async def test_discovery_is_bound_to_the_validated_request_and_cannot_be_replaye
 
     monkeypatch.setattr("magi.tools.discovery_index.ToolDiscoveryIndex.search", search)
     monkeypatch.setattr(tool, "perform", perform)
-    result = await registry.execute(_NAME, {"query": "weather"}, ToolExecutionContext(agent_id="chat"))
+    result = await dispatch_registered(registry, _NAME, {"query": "weather"}, ToolExecutionContext(agent_id="chat"))
     assert result.success
     assert inputs == ["weather"]
 

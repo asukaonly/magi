@@ -9,6 +9,8 @@ from functools import partial
 from dataclasses import replace
 from typing import Any
 
+from magi_plugin_sdk.tools import ToolResult
+
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
@@ -59,12 +61,11 @@ class _RegisteredToolExecutor:
                 tool_name=request.tool_name,
                 success=receipt.state is ToolEffectState.SUCCEEDED,
                 effect_state=receipt.state,
-                effect_metadata=resolve_tool_capability_metadata(
-                    self._host.tool_registry, request.tool_name, arguments=arguments,
-                ),
+                effect_metadata=receipt.metadata,
             )
         result = self._to_tool_call_result(request, arguments, invocation_result)
         result.effect_state = receipt.state
+        result.effect_metadata = receipt.metadata
         metadata = getattr(invocation_result, "metadata", None)
         if request.tool_name in {"file_edit", "file_write", "file_read"} and isinstance(metadata, dict):
             scope = metadata.get("file_read_scope")
@@ -257,40 +258,34 @@ class _RegisteredToolExecutor:
         self,
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
-        context: Any,
+        context: ToolExecutionContext,
         receipt: ToolEffectReceipt,
-    ) -> Any:
+    ) -> ToolResult:
         from ....events.domain_payloads import TaskContext
         from ...execution.tool_invocation_service import (
             InvocationContext,
             ToolCall as _ServiceToolCall,
-            get_tool_invocation_service,
         )
 
-        service = getattr(self._host, "_tool_invocation_service", None)
-        if service is None:
-            service = get_tool_invocation_service(self._host.tool_registry)
-            self._host._tool_invocation_service = service
-
-        async def authorize_final_call(call: _ServiceToolCall) -> ToolCallResult | None:
+        async def authorize_final_call(call: _ServiceToolCall) -> ToolResult | None:
             final_request = replace(request, arguments=dict(call.args))
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):
-                return guarded
+                return ToolResult(success=False, error=guarded.error, error_code=guarded.error_code)
             if not consistent_with_request(
                 request.tool_name, guarded, user_input=request.user_message or "",
                 evidence=request.evidence, workspace=request.workspace_root,
             ):
-                return ToolCallResult(
-                    tool_call_id=request.tool_call.id, tool_name=request.tool_name, success=False,
+                return ToolResult(
+                    success=False,
                     error_code="ACTION_REQUEST_MISMATCH",
                     error="The proposed change conflicts with the current request. Verify the target and parameters.",
                 )
             try:
                 basis = await self._bind_memory_input(request, guarded, context)
             except UnverifiedInput as exc:
-                return ToolCallResult(
-                    tool_call_id=request.tool_call.id, tool_name=request.tool_name, success=False,
+                return ToolResult(
+                    success=False,
                     error_code="UNVERIFIED_INPUT", error=str(exc),
                 )
             denied = await self._check_permission_gateway(
@@ -299,7 +294,7 @@ class _RegisteredToolExecutor:
                 context=context, basis=basis,
             )
             if denied is not None:
-                return denied
+                return ToolResult(success=False, error=denied.error, error_code=denied.error_code)
             # Permission prompts can outlive the original audience or a source grant.
             if self._host.dispatch_check:
                 await self._host.dispatch_check()
@@ -309,7 +304,7 @@ class _RegisteredToolExecutor:
             self._log_tool_start(request, arguments)
             return None
 
-        return await service.invoke(
+        return await self._host._tool_invocation_service.invoke(
             _ServiceToolCall(name=request.tool_name, args=arguments),
             InvocationContext(
                 tool_category="external_tool",
@@ -330,7 +325,7 @@ class _RegisteredToolExecutor:
         self,
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
-        result: Any,
+        result: ToolResult,
     ) -> ToolCallResult:
         execution_time = time.time() - request.start_time
         if not result.success:
@@ -358,9 +353,6 @@ class _RegisteredToolExecutor:
             error=result.error,
             error_code=getattr(result, "error_code", None),
             execution_time=execution_time,
-            effect_metadata=resolve_tool_capability_metadata(
-                self._host.tool_registry, request.tool_name, arguments=arguments,
-            ),
         )
 
     def _log_slow_scan(

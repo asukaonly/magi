@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 from typing import Any, Dict
 
@@ -107,7 +108,7 @@ def _context(**kwargs: Any) -> ToolExecutionContext:
 
 @pytest.mark.asyncio
 async def test_invalid_parameters_short_circuit_execution():
-    result = await _registry(InvalidParamsTool).execute("invalid_probe", {}, _context())
+    result = await dispatch_registered(_registry(InvalidParamsTool), "invalid_probe", {}, _context())
 
     assert result.success is False
     assert result.error_code == ToolErrorCode.INVALID_PARAMETERS.value
@@ -138,7 +139,7 @@ async def test_tool_timeout_cancels_started_body_and_awaits_cleanup(monkeypatch)
     after = AsyncMock()
     monkeypatch.setattr(TimeoutTool, "after_execution", after)
     invocation = asyncio.create_task(
-        _registry(TimeoutTool).execute("timeout_probe", {}, _context())
+        dispatch_registered(_registry(TimeoutTool), "timeout_probe", {}, _context())
     )
     try:
         await asyncio.wait_for(started.wait(), 1)
@@ -156,7 +157,7 @@ async def test_tool_timeout_cancels_started_body_and_awaits_cleanup(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_execution_exception_returns_execution_error_code():
-    result = await _registry(RaisesTool).execute("raises_probe", {}, _context())
+    result = await dispatch_registered(_registry(RaisesTool), "raises_probe", {}, _context())
 
     assert result.success is False
     assert result.error_code == ToolErrorCode.EXECUTION_ERROR.value
@@ -193,7 +194,7 @@ async def test_execution_exception_log_omits_error_content_when_disabled(
         "WARNING",
         logger=registry_execution_module.logger.name,
     ):
-        result = await _registry(PrivateRaisesTool).execute(
+        result = await dispatch_registered(_registry(PrivateRaisesTool),
             "private_raises_probe",
             {},
             _context(),
@@ -224,11 +225,11 @@ async def test_permission_denial_prevents_body_and_hooks_but_allows_authorized_c
     monkeypatch.setattr(tool_class,"execute",execute)
     monkeypatch.setattr(tool_class,"after_execution",after)
     registry = _registry(tool_class)
-    denied = await registry.execute(tool_class.SCHEMA.name, {}, _context())
+    denied = await dispatch_registered(registry, tool_class.SCHEMA.name, {}, _context())
     assert not denied.success
     assert denied.error_code == error_code.value
     assert calls == []
-    allowed = await registry.execute(tool_class.SCHEMA.name, {}, _context(**allowed_context))
+    allowed = await dispatch_registered(registry, tool_class.SCHEMA.name, {}, _context(**allowed_context))
     assert allowed.success and allowed.data == "executed"
     assert calls == ["validate","execute","after"]
 
@@ -244,7 +245,7 @@ async def test_registry_expires_slow_validation_before_any_tool_body():
             await asyncio.sleep(0.2)
             return True, ""
 
-    result = await _registry(SlowValidation).execute("timeout_probe", {}, _context())
+    result = await dispatch_registered(_registry(SlowValidation), "timeout_probe", {}, _context())
     assert not result.success and result.error_code == ToolErrorCode.TIMEOUT.value
     assert result.metadata["timeout_source"] == "tool"
     assert result.metadata["effective_timeout_seconds"] == 0.01
@@ -265,9 +266,9 @@ async def test_external_delivery_requires_one_confirmation_of_the_exact_call(cha
         context.confirm_invocation("send_message", params, target=object() if change == "target" else tool)
     if change in params:
         params[change] = "another"
-    first = await registry.execute("send_message", params, context)
+    first = await dispatch_registered(registry, "send_message", params, context)
     assert first.success == (change == "none")
-    assert not (await registry.execute("send_message", params, context)).success
+    assert not (await dispatch_registered(registry, "send_message", params, context)).success
 
 
 @pytest.mark.asyncio
@@ -278,7 +279,7 @@ async def test_unreceiptable_delivery_never_reaches_the_adapter(missing):
     params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
     params.pop(missing, None)
     context.confirm_invocation("send_message", params, target=registry.get_tool("send_message"))
-    assert not (await registry.execute("send_message", params, context)).success
+    assert not (await dispatch_registered(registry, "send_message", params, context)).success
 
 
 @pytest.mark.asyncio
@@ -290,7 +291,7 @@ async def test_recall_revocation_during_validation_prevents_external_delivery():
     context = _context(env_vars={"session_id": "s"}, before_dispatch=revoked)
     params = {"recipient": "A", "channel_id": "private", "delivery_id": "id", "text": "body"}
     context.confirm_invocation("send_message", params, target=registry.get_tool("send_message"))
-    assert not (await registry.execute("send_message", params, context)).success
+    assert not (await dispatch_registered(registry, "send_message", params, context)).success
 
 @pytest.mark.asyncio
 async def test_recall_revocation_during_validation_stops_ordinary_tools_too():
@@ -311,6 +312,6 @@ async def test_recall_revocation_during_validation_stops_ordinary_tools_too():
         assert calls == ["checked"]
         raise RuntimeError("The original evidence changed")
 
-    result = await _registry(WriteTool).execute("write_note", {}, _context(before_dispatch=recheck))
+    result = await dispatch_registered(_registry(WriteTool), "write_note", {}, _context(before_dispatch=recheck))
     assert not result.success and result.error_code == ToolErrorCode.POLICY_BLOCKED.value
     assert calls == ["checked"]

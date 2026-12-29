@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.tools.registry_execution import ToolDispatch
 import asyncio
 import json
 import time
@@ -163,7 +164,7 @@ async def run_chat(
             observe_delivery(messages, calls)
 
     class ObservedRegistry(ToolRegistry):
-        async def execute(self, tool_name: str, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+        async def execute(self, dispatch: ToolDispatch, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
             start = time.perf_counter()
             call = {
                 "args": dict(parameters), "ok": False, "tool_call_id": context.env_vars.get("trace_tool_call_id"),
@@ -171,7 +172,7 @@ async def run_chat(
             }
             calls.append(call)
             try:
-                result = await super().execute(tool_name, parameters, context)
+                result = await super().execute(dispatch, parameters, context)
                 call.update(_observe(result, by_id))
                 return result
             except (Exception, asyncio.CancelledError) as exc:

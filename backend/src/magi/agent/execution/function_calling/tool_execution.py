@@ -138,11 +138,7 @@ def _prepare_registered_tool_execution_request(
 ) -> _RegisteredToolExecutionRequest:
     start_time = time.time()
     token = cancel_token if cancel_token is not None else null_cancel_token()
-    tool_name = tool_call.name
-    resolver = getattr(host.tool_registry, "resolve_tool_name", None)
-    canonical = resolver(tool_name) if callable(resolver) else tool_name
-    if isinstance(canonical, str):
-        tool_name = canonical
+    tool_name = host.tool_registry.resolve_tool_name(tool_call.name)
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
     return _RegisteredToolExecutionRequest(
         discovery_exclusions=discovery_exclusions,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import os
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -49,8 +50,8 @@ async def test_forgetting_stops_completed_turn_jobs_only_in_target_session(
         "env_vars": {"user_id": "user", "session_id": "other"},
     })
     try:
-        target = await registry.execute("bash", {"command": "sleep 30", "background": True}, target_context)
-        other = await registry.execute("bash", {"command": "sleep 30", "background": True}, other_context)
+        target = await dispatch_registered(registry, "bash", {"command": "sleep 30", "background": True}, target_context)
+        other = await dispatch_registered(registry, "bash", {"command": "sleep 30", "background": True}, other_context)
         target_job = shell.jobs._jobs[target.data["job_id"]]
         other_job = shell.jobs._jobs[other.data["job_id"]]
 

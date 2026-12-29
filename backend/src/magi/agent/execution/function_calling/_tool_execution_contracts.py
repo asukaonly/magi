@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from magi.control.cancel import CancelToken
 from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
+from ..tool_invocation_service import ToolInvocationService
 from .types import ToolCall, ToolCallResult
 from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_context import ToolExecutionContext
@@ -18,17 +19,17 @@ from magi.utils.workspace_access import WorkspaceViolation
 
 
 class _ToolRegistryProtocol(Protocol):
+    def resolve_tool_name(self, tool_name: str) -> str: ...
+
     def get_skill_metadata(self, name: str) -> Any | None: ...
 
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
-
-    async def execute(self, tool_name: str, arguments: dict[str, Any], context: Any) -> Any: ...
 
 
 class _FunctionCallingToolExecutionHostProtocol(Protocol):
     skill_runner: Any
     tool_registry: _ToolRegistryProtocol
-    _tool_invocation_service: Any
+    _tool_invocation_service: ToolInvocationService
     _SLOW_SCAN_WARNING_SECONDS: float
 
     def instruction_current(self) -> bool: ...

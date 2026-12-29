@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from agent.agent_run_helpers import StubToolNames
 import asyncio
 import hashlib
 import json
@@ -42,7 +43,7 @@ class _Tool:
         return self._schema
 
 
-class _Registry:
+class _Registry(StubToolNames):
     def __init__(
         self,
         *,
@@ -174,8 +175,9 @@ async def test_effect_intent_is_committed_before_execution_and_completed_without
     expected = ToolResult(success=True, data={"ok": True})
     observed = []
 
-    async def execute(name, received, context):
-        assert name == "effect_tool" and received == arguments
+    async def execute(dispatch, received, context):
+        assert dispatch.name == "effect_tool" and received == arguments
+        assert dispatch.ledger is ledger
         with sqlite3.connect(ledger.db_path) as connection:
             observed.extend(
                 connection.execute(

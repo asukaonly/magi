@@ -571,7 +571,13 @@ Slash recognition is owned before the model-facing run:
   transcript and hands the registered call to `ToolInvocationService`. The
   user and model paths share pre/post hooks, final argument authorization,
   exact-target confirmation, effect admission and the `tool_invocation` span.
-  Direct commands carry the `user` trigger and require no model generation.
+  The service pins one registration before hooks. Direct commands also pin
+  it across transcript admission. Validation sees its own argument copy.
+  The registry verifies that both the admitted registration and its write
+  ledger are still current after waiting for clear or validation. A replacement
+  never inherits approval, even when the same tool object is installed again.
+  Execution evidence uses the admitted effect metadata through post-hooks and
+  teardown. Direct commands carry the `user` trigger and require no model generation.
   A command rechecks availability before dispatch, records the effective
   arguments with the result and leaves unknown effects for reconciliation.
   Chat owns command admission. A client submission key names one immutable

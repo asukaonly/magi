@@ -103,7 +103,8 @@ class _RecordingToolRegistry(StubToolNames):
             }
         return None
 
-    async def execute(self, name: str, arguments: Dict[str, Any], context: Any) -> ToolResult:
+    async def execute(self, dispatch, arguments: Dict[str, Any], context: Any) -> ToolResult:
+        name = dispatch.name
         _ = context
         self.calls.append((name, dict(arguments)))
         return ToolResult(success=True, data={"ok": True, "tool": name, "arguments": arguments})
@@ -129,7 +130,8 @@ class _SequencedToolRegistry(StubToolNames):
             "dangerous": False,
         }
 
-    async def execute(self, name: str, arguments: Dict[str, Any], context: Any) -> ToolResult:
+    async def execute(self, dispatch, arguments: Dict[str, Any], context: Any) -> ToolResult:
+        name = dispatch.name
         _ = context
         self.calls.append((name, dict(arguments)))
         queue = self._results.get(name, [])

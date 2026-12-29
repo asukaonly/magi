@@ -1,6 +1,7 @@
 """file_read must record successful reads into the session cache."""
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 from pathlib import Path
 
 import pytest
@@ -79,18 +80,18 @@ async def test_authenticated_session_owns_read_retry_snapshot_and_verification(t
         agent_id="test", workspace=str(tmp_path), env_vars={"session_id": "other"},
         invocation=identity, permissions=["dangerous_tools"],
     )
-    assert (await registry.execute("file_read", {"path": "note.txt"}, context)).success
+    assert (await dispatch_registered(registry, "file_read", {"path": "note.txt"}, context)).success
     assert resolve_session_cache(tmp_path, "verified").has_read(target)
     assert not resolve_session_cache(tmp_path, "other").has_read(target)
     edit = {"path": "note.txt", "old_string": "original", "new_string": "updated"}
     other = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": "other"})})
-    blocked = await registry.execute("file_edit", edit, other)
+    blocked = await dispatch_registered(registry, "file_edit", edit, other)
     assert not blocked.success and blocked.error_code == "FILE_READ_REQUIRED"
-    assert (await registry.execute("file_edit", edit, context)).success
+    assert (await dispatch_registered(registry, "file_edit", edit, context)).success
     assert len(list(resolve_session_cache(tmp_path, "verified").iter_edits())) == 1
     assert not list(resolve_session_cache(tmp_path, "other").iter_edits())
-    checked = await registry.execute("verify", {"mode": "changed"}, context)
+    checked = await dispatch_registered(registry, "verify", {"mode": "changed"}, context)
     assert checked.success and checked.data["summary"]["pass"] == 1
     sessionless = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": None})})
-    assert (await registry.execute("file_read", {"path": "note.txt"}, sessionless)).success
+    assert (await dispatch_registered(registry, "file_read", {"path": "note.txt"}, sessionless)).success
     assert not resolve_session_cache(tmp_path, "other").has_read(target)

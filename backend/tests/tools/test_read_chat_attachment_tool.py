@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from _shared.capability_tools import invoke_tool
+from _shared.capability_tools import dispatch_registered, invoke_tool
 from magi.core.chat_assets.mutations import run_chat_asset_mutation
 from magi.tools.builtin.read_chat_attachment_tool import ReadChatAttachmentTool
 from magi.core.tool_context import ToolExecutionContext
@@ -233,7 +233,7 @@ async def test_attachment_scope_cannot_be_overridden_in_model_arguments(field):
         env_vars={"user_id": "local_user", "session_id": "session-1", "turn_id": "current"},
         capabilities=ToolCapabilities(chat=_FakeChatPort(None)),
     )
-    result = await registry.execute("read_chat_attachment", {"attachment_id": "att-1", field: "foreign"}, context)
+    result = await dispatch_registered(registry, "read_chat_attachment", {"attachment_id": "att-1", field: "foreign"}, context)
     assert not result.success and result.error_code == "INVALID_PARAMETERS"
 
 

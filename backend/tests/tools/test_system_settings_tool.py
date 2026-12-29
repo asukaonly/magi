@@ -2,6 +2,7 @@
 Tests for the refactored system-settings routing behavior.
 """
 
+from _shared.capability_tools import dispatch_registered
 from unittest.mock import Mock
 
 import pytest
@@ -32,7 +33,7 @@ def _registry() -> ToolRegistry:
 
 
 async def _invoke(parameters, context) -> ToolResult:
-    return await _registry().execute("system-settings", parameters, context)
+    return await dispatch_registered(_registry(), "system-settings", parameters, context)
 
 
 @pytest.mark.asyncio
@@ -241,13 +242,13 @@ async def test_setting_is_written_only_for_a_registered_owner(tool_name, tool_cl
     registry = ToolRegistry()
     registry.register(SystemSettingsTool)
     command = {"action": "set", "path": f"tool.{tool_name}.{setting_path}", "value": value}
-    denied = await registry.execute("system-settings", command, _context())
+    denied = await dispatch_registered(registry, "system-settings", command, _context())
     assert not denied.success and denied.error_code == "TOOL_NOT_FOUND"
     remove = registry.register(tool_class)
-    saved = await registry.execute("system-settings", command, _context())
+    saved = await dispatch_registered(registry, "system-settings", command, _context())
     assert saved.success and saved.data["results"][0]["matched"]
     remove()
-    assert not (await registry.execute("system-settings", command, _context())).success
+    assert not (await dispatch_registered(registry, "system-settings", command, _context())).success
 
 
 @pytest.mark.parametrize(
@@ -380,9 +381,9 @@ async def test_only_real_provider_owners_can_publish_settings():
     registry = ToolRegistry()
     registry.register(SystemSettingsTool)
     registry.register(Replacement)
-    catalog = await registry.execute("system-settings", {"action": "list"}, _context())
+    catalog = await dispatch_registered(registry, "system-settings", {"action": "list"}, _context())
     assert catalog.success and catalog.data["tool_paths"] == []
-    denied = await registry.execute("system-settings", {
+    denied = await dispatch_registered(registry, "system-settings", {
         "action": "set", "path": "tool.weather.default_provider", "value": "qweather",
     }, _context())
     assert not denied.success and denied.error_code == "UNSUPPORTED_PATH"
@@ -411,7 +412,7 @@ async def test_admission_is_rechecked_after_planning_a_change(monkeypatch, race)
             else:
                 raise PermissionError("Access revoked")
 
-    result = await registry.execute("system-settings", {
+    result = await dispatch_registered(registry, "system-settings", {
         "action": "set", "path": "tool.weather.default_provider", "value": "qweather",
     }, _context().model_copy(update={"before_dispatch": before}))
     assert len(visits) == 2

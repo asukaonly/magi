@@ -64,12 +64,12 @@ class RegistryIndex:
         with self._registration_lock:
             return tuple(self._registrations)
 
-    def _registration(self, name: str) -> ToolRegistration | None:
+    def lookup_registration(self, name: str) -> ToolRegistration | None:
         with self._registration_lock:
             return self._registrations.get(self.resolve_tool_name(name))
 
     def get_tool(self, tool_name: str) -> Tool | None:
-        registration = self._registration(tool_name)
+        registration = self.lookup_registration(tool_name)
         return registration.tool if registration else None
 
     def registration_guard(self, tool: Tool) -> Callable[[], bool]:

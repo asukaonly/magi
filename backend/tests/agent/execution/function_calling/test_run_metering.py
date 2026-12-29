@@ -50,7 +50,7 @@ class _Reads(StubToolNames):
             dangerous=False, requires_auth=False, metadata={},
         ))
 
-    async def execute(self, name, arguments, context):
+    async def execute(self, dispatch, arguments, context):
         self.reads.append(arguments["path"])
         if self.case in {"poll", "slow_poll"} and len(self.reads) < (6 if self.case == "poll" else 20):
             return ToolResult(success=True, data={"status": "pending", "retryable": True})
@@ -217,8 +217,8 @@ async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_st
     control.input_queue = RunInputInbox()
 
     class Reads(_Reads):
-        async def execute(self, name, arguments, context):
-            result = await super().execute(name, arguments, context)
+        async def execute(self, dispatch, arguments, context):
+            result = await super().execute(dispatch, arguments, context)
             if len(self.reads) == 3 and intervention in {"handoff", "exhausted"}:
                 control.detach_signal.request()
             if len(self.reads) == 4 and intervention == "steer":

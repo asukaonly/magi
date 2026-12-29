@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 from typing import Any
 
@@ -88,7 +89,7 @@ class _NestedParentTool(Tool):
     ) -> ToolResult:
         self.ready_for_nested.set()
         await self.run_nested.wait()
-        return await self.registry.execute("nested-child-test-tool", {}, context)
+        return await dispatch_registered(self.registry, "nested-child-test-tool", {}, context)
 
 
 def _context() -> ToolExecutionContext:
@@ -105,7 +106,7 @@ async def test_clear_boundary_drains_old_calls_and_blocks_new_calls() -> None:
     tool = registry.get_tool("blocking-test-tool")
     assert isinstance(tool, _BlockingTool)
 
-    first = asyncio.create_task(registry.execute("blocking-test-tool", {}, _context()))
+    first = asyncio.create_task(dispatch_registered(registry, "blocking-test-tool", {}, _context()))
     while tool.started < 1:
         await asyncio.sleep(0)
 
@@ -119,7 +120,7 @@ async def test_clear_boundary_drains_old_calls_and_blocks_new_calls() -> None:
 
     boundary = asyncio.create_task(hold_boundary())
     await asyncio.sleep(0)
-    second = asyncio.create_task(registry.execute("blocking-test-tool", {}, _context()))
+    second = asyncio.create_task(dispatch_registered(registry, "blocking-test-tool", {}, _context()))
     await asyncio.sleep(0)
 
     assert not boundary_entered.is_set()
@@ -147,7 +148,7 @@ async def test_clear_boundary_allows_nested_work_to_drain_without_deadlock() -> 
     parent = registry.get_tool("nested-parent-test-tool")
     assert isinstance(parent, _NestedParentTool)
 
-    execution = asyncio.create_task(registry.execute("nested-parent-test-tool", {}, _context()))
+    execution = asyncio.create_task(dispatch_registered(registry, "nested-parent-test-tool", {}, _context()))
     await parent.ready_for_nested.wait()
 
     boundary_entered = asyncio.Event()
@@ -173,7 +174,7 @@ async def test_cancelled_clear_boundary_releases_execution_admission() -> None:
     tool = registry.get_tool("blocking-test-tool")
     assert isinstance(tool, _BlockingTool)
 
-    first = asyncio.create_task(registry.execute("blocking-test-tool", {}, _context()))
+    first = asyncio.create_task(dispatch_registered(registry, "blocking-test-tool", {}, _context()))
     while tool.started < 1:
         await asyncio.sleep(0)
 
@@ -187,7 +188,7 @@ async def test_cancelled_clear_boundary_releases_execution_admission() -> None:
     with pytest.raises(asyncio.CancelledError):
         await boundary
 
-    second = asyncio.create_task(registry.execute("blocking-test-tool", {}, _context()))
+    second = asyncio.create_task(dispatch_registered(registry, "blocking-test-tool", {}, _context()))
     while tool.started < 2:
         await asyncio.sleep(0)
     tool.release_second.set()
@@ -222,8 +223,8 @@ async def test_clear_boundary_erases_builtin_tool_caches(monkeypatch) -> None:
 
     async def fetch_both():
         context = ToolExecutionContext(agent_id="agent")
-        first = await registry.execute("web-search", {"query": "private"}, context)
-        second = await registry.execute("web-fetch", {"url": "https://example.com", "mode": "http"}, context)
+        first = await dispatch_registered(registry, "web-search", {"query": "private"}, context)
+        second = await dispatch_registered(registry, "web-fetch", {"url": "https://example.com", "mode": "http"}, context)
         assert first.success and second.success
 
     await fetch_both()

@@ -13,7 +13,7 @@ from magi_plugin_sdk.runtime import PluginConnection
 
 from _shared.provider_tools import provider_tools
 from magi.plugins.providers import PluginProviderRegistry
-from _shared.capability_tools import invoke_tool
+from _shared.capability_tools import dispatch_registered, invoke_tool
 from magi.tools import delegation_context as module
 from magi.tools.builtin.delegate_to_external_coder_tool import (
     DelegateToExternalCoderTool,
@@ -309,13 +309,13 @@ async def test_live_provider_passes_real_validation_and_execution_then_revocatio
     )
     repo = _make_repo(tmp_path / "live-provider-repo")
     context = _ctx(repo)
-    result = await registry.execute("delegate_to_external_coder", parameters, context)
+    result = await dispatch_registered(registry, "delegate_to_external_coder", parameters, context)
     assert result.success, result.error
     assert len(agent.requests) == 1
     assert agent.requests[0].identity.connection_id == "account"
     remove()
     assert (await tool.validate_parameters(parameters))[0] is False
-    result = await registry.execute("delegate_to_external_coder", parameters, context)
+    result = await dispatch_registered(registry, "delegate_to_external_coder", parameters, context)
     assert not result.success and "adapter" in result.error
     direct = await tool.execute(parameters, context)
     assert not direct.success and direct.error_code == "POLICY_BLOCKED"
@@ -377,7 +377,7 @@ async def test_delegate_requires_live_user_enablement(live_tool, isolated_magi_h
     with pytest.raises(KeyError):
         registry.exported_tool_name(name)
     tool.execute = AsyncMock()
-    result = await registry.execute(name, {"prompt": "Review README"}, _ctx(tmp_path))
+    result = await dispatch_registered(registry, name, {"prompt": "Review README"}, _ctx(tmp_path))
     assert not result.success
     tool.execute.assert_not_awaited()
 
@@ -523,7 +523,7 @@ async def test_connection_changes_void_in_flight_delegations(live_tool, tmp_path
         workspace=str(repo), context=context,
     )
     assert decision.allowed
-    result = await registry.execute(name, arguments, context)
+    result = await dispatch_registered(registry, name, arguments, context)
     assert not result.success
     assert len(agent.requests) == (1 if phase == "stream" else 0)
     assert closed == (phase == "stream")

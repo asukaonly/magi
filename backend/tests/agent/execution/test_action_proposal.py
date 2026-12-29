@@ -11,6 +11,7 @@ from magi.agent.execution.action_proposal import consistent_with_request
 from magi.agent.execution.evidence import ToolExecutionEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi_plugin_sdk.hooks import HookDecision
+from magi_plugin_sdk.tools import Tool, ToolSchema
 from magi.tools.registry import ToolRegistry
 
 _CLOCK = ToolExecutionEvidence("current_time", True, "read_only", "read_only", result={
@@ -61,7 +62,15 @@ def test_reminder_proposal_and_confirmation_use_the_same_constraints(tool, text,
 
 @pytest.mark.asyncio
 async def test_modified_receiver_never_reaches_a_user_confirmation_or_a_tool(monkeypatch):
+    class Send(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(name="send_message", category="test", description="Inert send")
+
+        async def execute(self, parameters, context):
+            raise AssertionError("An altered send must not run.")
+
     registry = ToolRegistry()
+    registry.register(Send)
     actual = AsyncMock()
     monkeypatch.setattr(registry, "execute", actual)
     gateway = AllowAllPermissionGateway()

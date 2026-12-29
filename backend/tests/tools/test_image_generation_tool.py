@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from _shared.capability_tools import invoke_tool
+from _shared.capability_tools import dispatch_registered, invoke_tool
 from magi.config.llm_registry_models import LLMProviderRegistryModel
 from magi.config.models import (
     AppConfig,
@@ -269,7 +269,7 @@ async def test_image_generation_tool_reloads_config_before_execution(
     tool = ImageGenerationTool()
     registry = ToolRegistry()
     registry.register(ImageGenerationTool, tool_instance=tool)
-    blocked = await registry.execute("image-generation", {"prompt": "test"}, _context(tmp_path, capabilities=caps))
+    blocked = await dispatch_registered(registry, "image-generation", {"prompt": "test"}, _context(tmp_path, capabilities=caps))
     assert not blocked.success and not fake_adapter.requests
     monkeypatch.setattr(image_tool_module, "get_config", _config)
     assert execution_schema(tool).timeout == 181 and tool.get_schema().timeout == 180
@@ -402,7 +402,7 @@ async def test_provider_change_cancels_pending_reference_transfer(tmp_path, monk
         workspace=str(tmp_path), context=context,
     )
     assert decision.allowed
-    result = await registry.execute("image-generation", arguments, context)
+    result = await dispatch_registered(registry, "image-generation", arguments, context)
     assert not result.success and result.error_code == "POLICY_BLOCKED"
     assert len(adapter.requests) == len(provider.usage_spans) == (1 if during == "limit" else 0)
 

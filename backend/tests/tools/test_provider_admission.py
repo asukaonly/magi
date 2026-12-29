@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.capability_tools import dispatch_registered
 import asyncio
 from unittest.mock import AsyncMock
 
@@ -83,10 +84,10 @@ async def test_only_bound_parameters_cross_the_connection_and_reload_invalidates
     registry, config, connections, attach = _bind(monkeypatch)
     provider, remove = attach()
     parameters = {"query": "why", "start_date": "2025-01-02", "num_results": 2, "provider": "brave"}
-    first = await registry.execute("web-search", parameters, _context())
+    first = await dispatch_registered(registry, "web-search", parameters, _context())
     assert first.success and first.data["actual_provider"] == "source:search"
     provider.execute.assert_awaited_once_with(WebSearchRequest(query="why after:2025-01-02", num_results=2))
-    assert (await registry.execute("web-search", parameters, _context())).data["cached"]
+    assert (await dispatch_registered(registry, "web-search", parameters, _context())).data["cached"]
     for change in ("credentials", "connection", "proxy"):
         if change == "credentials":
             config.tools.web_search.providers["brave"].api_key = "another-private-key"
@@ -94,12 +95,12 @@ async def test_only_bound_parameters_cross_the_connection_and_reload_invalidates
             connections["source"] = connections["source"].model_copy(update={"revision": 2})
         else:
             config.network.port += 1
-        fresh = await registry.execute("web-search", parameters, _context())
+        fresh = await dispatch_registered(registry, "web-search", parameters, _context())
         assert fresh.success and not fresh.data.get("cached")
     assert provider.execute.await_count == 4
     remove()
     replacement, _ = attach()
-    assert (await registry.execute("web-search", parameters, _context())).success
+    assert (await dispatch_registered(registry, "web-search", parameters, _context())).success
     replacement.execute.assert_awaited_once()
     assert "private-" not in repr(registry.get_tool("web-search")._cache)
     assert "private-" not in repr(provider.execute.await_args_list)
@@ -124,7 +125,7 @@ async def test_grant_cannot_be_redirected_between_permission_and_execution(monke
     else:
         remove()
         attach()
-    rejected = await registry.execute("web-search", args, ctx)
+    rejected = await dispatch_registered(registry, "web-search", args, ctx)
     assert rejected.error_code == "POLICY_BLOCKED"
     provider.execute.assert_not_called()
     BraveSearchProvider.execute.assert_not_called()
@@ -142,7 +143,7 @@ async def test_revocation_while_waiting_for_a_rate_slot_stops_all_candidates(mon
             remove()
 
     monkeypatch.setattr("magi.tools.providers.dispatch.get_web_search_rate_limiter", Limiter)
-    result = await registry.execute("web-search", {"query": "ticket"}, _context())
+    result = await dispatch_registered(registry, "web-search", {"query": "ticket"}, _context())
     assert result.error_code == "POLICY_BLOCKED"
     provider.execute.assert_not_called()
     BraveSearchProvider.execute.assert_not_called()
@@ -159,7 +160,7 @@ async def test_disconnect_discards_late_data_and_prevents_fallback(monkeypatch):
         return WebSearchResult(results=[WebSearchHit(title="revoked", url="https://example.org/")])
 
     provider.execute.side_effect = disconnect
-    result = await registry.execute("web-search", {"query": "ticket"}, _context())
+    result = await dispatch_registered(registry, "web-search", {"query": "ticket"}, _context())
     assert result.error_code == "POLICY_BLOCKED" and "revoked" not in repr(result)
     assert registry.get_tool("web-search")._cache == {}
     BraveSearchProvider.execute.assert_not_called()
@@ -175,11 +176,11 @@ async def test_page_cache_requires_fresh_dns_admission_and_the_exact_session(mon
     monkeypatch.setattr("magi.tools.information_context.blocked_url_target_reason", dns)
     monkeypatch.setattr(HttpFetchProvider, "execute", read)
     task = {"url": "https://example.org/page", "mode": "http"}
-    assert (await registry.execute("web-fetch", task, _context())).success
-    assert (await registry.execute("web-fetch", task, _context())).data["cached"]
+    assert (await dispatch_registered(registry, "web-fetch", task, _context())).success
+    assert (await dispatch_registered(registry, "web-fetch", task, _context())).data["cached"]
     other = ToolExecutionContext(agent_id="test", env_vars={"session_id": "two", "user_id": "me"})
-    assert not (await registry.execute("web-fetch", task, other)).data.get("cached")
-    denied = await registry.execute("web-fetch", task, _context())
+    assert not (await dispatch_registered(registry, "web-fetch", task, other)).data.get("cached")
+    denied = await dispatch_registered(registry, "web-fetch", task, _context())
     assert denied.error_code == "POLICY_BLOCKED" and "cached article" not in str(denied)
     assert read.await_count == 2
 

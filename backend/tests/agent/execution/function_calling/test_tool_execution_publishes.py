@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
-from magi.agent.execution import tool_invocation_service
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
 from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
@@ -84,10 +83,11 @@ async def test_function_calling_path_publishes_via_service(runtime):
 
 
 @pytest.mark.asyncio
-async def test_function_calling_host_caches_service(runtime, monkeypatch):
+async def test_function_calling_host_uses_one_service(runtime, monkeypatch):
     orchestrator, bus = runtime
-    factory = Mock(wraps=tool_invocation_service.get_tool_invocation_service)
-    monkeypatch.setattr(tool_invocation_service, "get_tool_invocation_service", factory)
+    service = orchestrator._tool_invocation_service
+    invoke = AsyncMock(wraps=service.invoke)
+    monkeypatch.setattr(service, "invoke", invoke)
 
     first = await _execute(orchestrator, call_id="call-1", text="first result")
     second = await _execute(orchestrator, call_id="call-2", text="second result")
@@ -97,7 +97,7 @@ async def test_function_calling_host_caches_service(runtime, monkeypatch):
     assert second.success is True
     assert (first.tool_call_id, first.data) == ("call-1", "first result")
     assert (second.tool_call_id, second.data) == ("call-2", "second result")
-    factory.assert_called_once_with(orchestrator.tool_registry)
+    assert invoke.await_count == 2
     assert bus.publish.await_count == 2
 
 
@@ -361,4 +361,99 @@ async def test_runtime_teardown_closes_every_write_path_but_leaves_reads_availab
     result = await _execute(orchestrator, call_id="write", text="do not publish")
     assert not result.success and result.error_code == "TOOL_EFFECT_LEDGER_UNAVAILABLE"
     assert calls.await_count == 2
+    await drain_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["hook", "authorization", "admission", "validation", "unbind", "replace_ledger"])
+async def test_reinstallation_and_ledger_teardown_revoke_pending_calls(runtime, stage, monkeypatch):
+    import sqlite3
+    from magi.agent.background import BackgroundTaskStore
+
+    orchestrator, _ = runtime
+    registry = orchestrator.tool_registry
+    tool = registry.get_tool("echo")
+    tool.schema.effect_class = "external_write"
+    tool.schema.effect_replay_policy = "non_idempotent"
+    ledger = registry.effect_ledger
+    calls = AsyncMock(return_value=ToolResult(success=True))
+    monkeypatch.setattr(tool, "execute", calls)
+
+    def reinstall():
+        assert registry.unregister("echo")
+        registry.register(_EchoTool, tool_instance=tool)
+
+    if stage == "hook":
+        async def pre(*args, **kwargs):
+            reinstall()
+            return HookDecision.cont()
+
+        monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", pre)
+    if stage == "authorization":
+        gateway = orchestrator._resolve_permission_gateway()
+        gate = gateway.gate
+
+        async def authorize(**kwargs):
+            result = await gate(**kwargs)
+            reinstall()
+            return result
+
+        monkeypatch.setattr(gateway, "gate", authorize)
+    if stage == "admission":
+        begin = ledger.begin_tool_effect
+
+        async def change(*args, **kwargs):
+            result = await begin(*args, **kwargs)
+            reinstall()
+            return result
+
+        monkeypatch.setattr(ledger, "begin_tool_effect", change)
+
+    async def validate(parameters):
+        if stage == "validation":
+            reinstall()
+        if stage == "unbind":
+            registry.unbind_tool_effect_ledger()
+        if stage == "replace_ledger":
+            registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=ledger.db_path))
+        return True, None
+
+    check = AsyncMock(side_effect=validate)
+    monkeypatch.setattr(tool, "validate_parameters", check)
+    result = await _execute(orchestrator, call_id="replace", text="private")
+    assert not result.success and result.error_code == "POLICY_BLOCKED"
+    assert result.effect_metadata.effect_class.value == "external_write"
+    calls.assert_not_awaited()
+    assert check.await_count == int(stage in {"validation", "unbind", "replace_ledger"})
+    with sqlite3.connect(ledger.db_path) as db:
+        rows = db.execute("SELECT state FROM tool_effect_attempts").fetchall()
+    if stage in {"hook", "authorization"}:
+        assert not rows and result.effect_state is None
+    else:
+        assert rows == [("failed_no_effect",)]
+        assert result.effect_state.value == "failed_no_effect"
+    await drain_pending()
+
+
+@pytest.mark.asyncio
+async def test_completed_effect_uses_dispatched_metadata_after_self_removal(runtime, monkeypatch):
+    orchestrator, _ = runtime
+    registry = orchestrator.tool_registry
+    tool = registry.get_tool("echo")
+    tool.schema.effect_class = "local_write"
+    tool.schema.effect_replay_policy = "reconcilable"
+
+    async def replace_tool(parameters, context):
+        assert registry.unregister("echo")
+        registry.register(_EchoTool)
+        return ToolResult(success=True, data="ok")
+
+    monkeypatch.setattr(tool, "execute", replace_tool)
+    result = await _execute(orchestrator, call_id="replace", text="first")
+    assert result.success and result.effect_state.value == "succeeded"
+    assert result.effect_metadata.effect_class.value == "local_write"
+    assert result.effect_metadata.replay_policy.value == "reconcilable"
+    next_result = await _execute(orchestrator, call_id="read", text="second")
+    assert next_result.success and next_result.effect_state is None
+    assert next_result.effect_metadata.effect_class.value == "read_only"
     await drain_pending()

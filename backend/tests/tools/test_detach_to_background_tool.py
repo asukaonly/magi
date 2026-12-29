@@ -171,13 +171,15 @@ def _patch_trace_and_event_helpers(monkeypatch, orchestrator) -> None:  # type: 
 
 @pytest.mark.asyncio
 async def test_orchestrator_bind_makes_detach_tool_flip_signal_and_exit(
-    monkeypatch,
+    monkeypatch, runtime_paths_with_schema,
 ) -> None:
+    from magi.agent.background import BackgroundTaskStore
     from magi.tools.registry import ToolRegistry
     from magi.tools import capabilities
     from magi.bootstrap.tool_capabilities import build_tool_capabilities
 
     registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     registry.register(DetachToBackgroundTool)
     monkeypatch.setattr(capabilities, "_provider", build_tool_capabilities)
     orchestrator = FunctionCallingOrchestrator(
