@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.execution.task_budget import task_execution_budget_scope
 from magi.agent.workers.worker_actions import WorkerActionMixin
 from magi.agent.workers.worker_launch import WorkerLaunchMixin, _bind_worker
@@ -26,7 +27,7 @@ class _WorkerLaunchHost(WorkerActionMixin, WorkerLaunchMixin, WorkerStatusMixin)
         self._lock = asyncio.Lock()
         self._runs: dict[str, WorkerRunState] = {}
         self._pending_runs: dict[str, WorkerRunState] = {}
-        self._cancelled_run_keys: dict[tuple[str, str, int], float] = {}
+        self._cancelled_run_keys: dict[ChildOwner, float] = {}
         self.trace_events: list[str] = []
         self.seen_states: list[WorkerRunState] = []
         self.run_started_ids: list[str] = []
@@ -47,8 +48,8 @@ class _WorkerLaunchHost(WorkerActionMixin, WorkerLaunchMixin, WorkerStatusMixin)
         self.fail_registration = False
         self.fail_terminalization = False
 
-    async def cancel_run_workers(self, **kwargs: Any) -> list[str]:
-        return await ChildRunCoordinator.cancel_run_workers(self, **kwargs)  # type: ignore[arg-type]
+    async def cancel_run_workers(self, owner: ChildOwner, **kwargs: Any) -> list[str]:
+        return await ChildRunCoordinator.cancel_run_workers(self, owner, **kwargs)  # type: ignore[arg-type]
 
     def _resolve_tools_for_preset(self, preset: str) -> list[str]:
         return []
@@ -183,7 +184,7 @@ def _context(*, run_id: str = "run-1", run_revision: int = 0) -> ChildLaunchCont
 
 
 def _foreground_spec(context: ChildLaunchContext):
-    return _bind_worker(WorkerAssignment.model_validate(_parameters()), context, background=False)
+    return _bind_worker(WorkerAssignment.model_validate(_parameters()), context)
 
 
 def _parameters(*, description: str = "inspect code") -> dict[str, Any]:
@@ -349,9 +350,7 @@ async def test_run_cancellation_includes_private_single_worker_start() -> None:
     assert len(host._pending_runs) == 1
 
     cancelled_ids = await host.cancel_run_workers(
-        session_id="test-session",
-        run_id="run-1",
-        run_revision=3,
+        ChildOwner("test-user", "test-session", "run-1", 3),
         reason="test_run_cancelled",
     )
     assert len(cancelled_ids) == 1
@@ -373,9 +372,7 @@ async def test_run_cancellation_tombstone_rejects_late_worker_start() -> None:
     host = _WorkerLaunchHost()
 
     cancelled_ids = await host.cancel_run_workers(
-        session_id="test-session",
-        run_id="run-late",
-        run_revision=4,
+        ChildOwner("test-user", "test-session", "run-late", 4),
         reason="test_run_cancelled",
     )
     assert cancelled_ids == []
@@ -534,23 +531,15 @@ async def test_refresh_cancelled_task_does_not_raise_cancelled_error() -> None:
 @pytest.mark.asyncio
 async def test_refreshing_full_tombstone_cache_keeps_recent_run_cancelled() -> None:
     host = _WorkerLaunchHost()
-    refreshed_key = ("session-refreshed", "run-refreshed", 1)
+    refreshed_key = ChildOwner("test-user", "session-refreshed", "run-refreshed", 1)
     host._cancelled_run_keys[refreshed_key] = 1.0
     for index in range(1, 1024):
-        host._cancelled_run_keys[(f"session-{index}", f"run-{index}", index)] = float(index + 1)
+        host._cancelled_run_keys[ChildOwner("test-user", f"session-{index}", f"run-{index}", index)] = float(index + 1)
 
-    await host.cancel_run_workers(
-        session_id=refreshed_key[0],
-        run_id=refreshed_key[1],
-        run_revision=refreshed_key[2],
-    )
-    await host.cancel_run_workers(
-        session_id="session-new",
-        run_id="run-new",
-        run_revision=1025,
-    )
+    await host.cancel_run_workers(refreshed_key)
+    await host.cancel_run_workers(ChildOwner("test-user", "session-new", "run-new", 1025))
 
     assert len(host._cancelled_run_keys) == 1024
     assert refreshed_key in host._cancelled_run_keys
-    assert ("session-1", "run-1", 1) not in host._cancelled_run_keys
-    assert ("session-new", "run-new", 1025) in host._cancelled_run_keys
+    assert ChildOwner("test-user", "session-1", "run-1", 1) not in host._cancelled_run_keys
+    assert ChildOwner("test-user", "session-new", "run-new", 1025) in host._cancelled_run_keys

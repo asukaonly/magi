@@ -9,6 +9,7 @@ from agent.test_chat_postprocess_service import (
     _plain_non_streamed_context_and_result,
     chat_store as chat_store,
 )
+from magi.agent.child_owner import ChildOwner
 from magi.agent.lifecycle import AgentRuntimeModule
 from magi.agent.runtime_tools import AgentTool
 from magi.bootstrap.context import RuntimeBootstrapContext
@@ -57,6 +58,6 @@ async def test_foreground_stop_cannot_switch_owners_at_cancellation(
         assert plans.current_run_plan("session-1", run_id=run_id).status is PlanStatus.CANCELLED
         assert unrelated_plans.current_run_plan("session-1", run_id=run_id).status is PlanStatus.ACTIVE
     else:
-        key = ("session-1", run_id, context.session_run_revision)
+        key = ChildOwner("local_user", "session-1", run_id, context.session_run_revision)
         assert key in children.coordinator._cancelled_run_keys
         assert key not in unrelated_children.coordinator._cancelled_run_keys

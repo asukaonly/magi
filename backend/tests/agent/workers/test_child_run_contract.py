@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.background.contracts import BackgroundTask, BackgroundTaskStatus
 from magi.agent.execution.reasoning import (
     ReasoningPolicy,
@@ -71,8 +72,6 @@ class _Registry:
 def _state(
     *,
     status: str = "running",
-    ownership: str = "parent",
-    owner_run_id: str | None = "run-parent",
 ) -> WorkerRunState:
     now = time.time()
     return WorkerRunState(
@@ -85,23 +84,19 @@ def _state(
         parent_task_agent_id="user-1",
         target_task_agent_type="chat",
         target_task_agent_id="user-1",
-        user_id="user-1",
-        session_id="session-1",
+        owner=ChildOwner("user-1", "session-1", "run-parent", 0),
         turn_id="turn-1",
         created_at=now,
-        parent_run_id="run-parent",
-        ownership=ownership,
-        owner_run_id=owner_run_id,
         status=status,
         updated_at=now,
     )
 
 
-def _context(*, run_id: str = "run-parent", session_id: str = "session-1"):
+def _context(*, run_id: str = "run-parent", session_id: str = "session-1", revision: str = "0"):
     return ChildLaunchContext(
         agent_id="chat:user-1",
         workspace="/workspace",
-        env_vars={"user_id": "user-1", "run_id": run_id, "session_id": session_id},
+        env_vars={"user_id": "user-1", "run_id": run_id, "session_id": session_id, "run_revision": revision},
     )
 
 
@@ -214,6 +209,13 @@ async def test_targeted_cancel_requires_parent_ownership_and_lineage() -> None:
         _context(run_id="other-run"),
     )
     assert not wrong_parent.success
+    for action in ("status", "await", "cancel"):
+        for revision in ("1", "", "-1", "1.0", "０"):
+            denied = await coordinator.execute(
+                {**request, "action": action}, _context(revision=revision),
+            )
+            assert not denied.success
+            assert denied.error_code == "TOOL_NOT_FOUND"
     assert running.status == "running"
 
     cancelled = await coordinator.execute(request, _context())
@@ -455,3 +457,41 @@ def test_unsettled_children_cannot_return_even_a_structured_gap(status, delivery
             "findings": [], "evidence": [], "gaps": ["No file selected"], "next_steps": [],
         }))
     assert child_delivery(ChildRunPreset.READ_ONLY, outcome) is None
+
+
+@pytest.mark.asyncio
+async def test_foreground_cancellation_settles_before_a_queue_error_escapes():
+    coordinator = ChildRunCoordinator()
+    state = _state()
+    coordinator._runs[state.worker_id] = state
+
+    async def settle():
+        await state.cancel_token.wait()
+        await asyncio.sleep(0)
+        state.status = "cancelled"
+
+    async def fail(owner):
+        assert owner == state.owner
+        raise RuntimeError("Queue unavailable")
+
+    coordinator._background_task_manager = SimpleNamespace(revoke_children=fail)
+    state.task = asyncio.create_task(settle())
+    with pytest.raises(RuntimeError, match="Queue unavailable"):
+        await coordinator.cancel_run_workers(state.owner, include_background=True)
+    assert state.task.done() and state.status == "cancelled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("revision", [None, "-1", "", "０", "1.0"])
+async def test_invalid_revision_cannot_start_a_child(background, revision):
+    coordinator = ChildRunCoordinator()
+    context = _context(revision=revision or "")
+    if revision is None:
+        del context.env_vars["run_revision"]
+    result = await coordinator.execute({
+        "action": "launch", "description": "check", "prompt": "inspect", "preset": "read_only",
+        "run_in_background": background,
+    }, context)
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"
+    assert not coordinator._runs and not coordinator._pending_runs

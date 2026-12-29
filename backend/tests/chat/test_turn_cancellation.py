@@ -177,7 +177,7 @@ async def test_delayed_cancel_ack_does_not_signal_a_new_session_run(running, cha
     active = coordinator.get_active_run("session-1")
     assert result["run_id"] == old.session_run_id
     assert active.root_turn_id == "new" and active.status == "running"
-    assert agent._run_cleanup.children.cancel_run_workers.await_args.kwargs["run_id"] == old.session_run_id
+    assert agent._run_cleanup.children.cancel_run_workers.await_args.args[0].run_id == old.session_run_id
     assert agent._run_cleanup.plans.cancel_run_plan.await_args.kwargs["run_id"] == old.session_run_id
 
 

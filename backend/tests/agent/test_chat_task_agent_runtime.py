@@ -10,6 +10,7 @@ import pytest
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.control.run_control import CancellationRaised, DetachSignal, RetractRaised, null_run_control
@@ -822,7 +823,7 @@ async def test_add_fact_replace_cancels_owned_children_and_plan(control_store) -
         ("turn-2", "replace")
     ]
     children.cancel_run_workers.assert_awaited_once_with(
-        session_id="s-chat", run_id=root.run_id, run_revision=0, reason="session_run_cancelled", include_transferred=True,
+        ChildOwner("u-chat", "s-chat", root.run_id, 0), reason="session_run_cancelled", include_background=True,
     )
     assert plans.current_run_plan("s-chat", run_id=root.run_id).status.value == "cancelled"
     assert agent._fact_queue.empty()
@@ -1015,6 +1016,7 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
         "s-chat",
         root_attempt=ChatInputAttempt("turn-root", 0, 301),
         root_turn_id="turn-root",
+        trigger=build_user_message_trigger(source="api", requester="u-chat", content="work", turn_id="turn-root"),
         root_user_message="Finish the root task",
         run_id="run-root",
     )
@@ -1022,7 +1024,7 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
     barrier_calls: list[tuple[str, str, int, list[str]]] = []
     cancellation_order: list[str] = []
 
-    async def _cancel_run(**_kwargs):  # type: ignore[no-untyped-def]
+    async def _cancel_run(_owner, **_kwargs):  # type: ignore[no-untyped-def]
         cancellation_order.append("worker_cancel")
         return []
 
@@ -1118,12 +1120,13 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
         "s-chat",
         root_attempt=ChatInputAttempt("turn-root", 0, 501),
         root_turn_id="turn-root",
+        trigger=build_user_message_trigger(source="api", requester="u-chat", content="work", turn_id="turn-root"),
         root_user_message="Finish the root task",
         run_id="run-root",
     )
     worker_cancel_calls: list[str] = []
 
-    async def _cancel_run(**_kwargs):  # type: ignore[no-untyped-def]
+    async def _cancel_run(_owner, **_kwargs):  # type: ignore[no-untyped-def]
         turn = await chat_store.get_turn("turn-root")
         delivery = await chat_store.get_user_turn_delivery(turn_id="turn-root")
         assert turn is not None
@@ -1843,6 +1846,7 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
         root_turn_id="turn-replay",
         root_user_message="Replay me with clean context",
         run_id="run-replay",
+        trigger=build_user_message_trigger(source="api", requester="u-chat", content="work", turn_id="turn-replay"),
     )
     run_store.register_active_run_control(run, null_run_control())
     assert await agent.abandon_session_run_for_context_replay(
@@ -1852,8 +1856,8 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
     assert run_store.get_active_run("s-chat") is None
     assert run_store.get_active_run_control(run) is None
     children.cancel_run_workers.assert_awaited_once_with(
-        session_id="s-chat", run_id="run-replay", run_revision=0,
-        reason="session_run_cancelled", include_transferred=True,
+        ChildOwner("u-chat", "s-chat", "run-replay", 0),
+        reason="session_run_cancelled", include_background=True,
     )
 
     reopened = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))

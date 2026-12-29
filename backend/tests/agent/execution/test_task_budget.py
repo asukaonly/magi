@@ -186,7 +186,7 @@ async def test_unconfigured_launch_does_not_consume_worker_budget(parent: str, c
     context = ChildLaunchContext(
         agent_id="chat:u-chat",
         workspace="/tmp",
-        env_vars={"user_id": "u-chat", "session_id": "s-chat", "run_id": parent},
+        env_vars={"user_id": "u-chat", "session_id": "s-chat", "run_id": parent, "run_revision": "0"},
         permissions=["authenticated"],
     )
 
@@ -657,7 +657,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
     context = ChildLaunchContext(
         agent_id="chat:u-budget",
         workspace=str(tmp_path),
-        env_vars={"user_id": "u-budget", "session_id": "s-budget"},
+        env_vars={"user_id": "u-budget", "session_id": "s-budget", "run_id": "parent", "run_revision": "0"},
         permissions=["authenticated"],
     )
 

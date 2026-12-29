@@ -12,12 +12,14 @@ from ...core.logger import get_logger
 from ...llm.model_context import ResolvedModel
 from ...runtime_trace import RuntimeTraceStore
 from ...tools.registry import ToolRegistry, tool_registry
+from ..child_owner import ChildOwner
+from ..background.manager import BackgroundTaskManager
 from .worker_actions import WorkerActionMixin
 from .worker_execution import WorkerExecutionMixin
 from .worker_launch import WorkerLaunchMixin
 from .worker_prompting import WorkerPromptMixin
 from .worker_state import WorkerRunState
-from .worker_status import WorkerStatusMixin
+from .worker_status import WorkerStatusMixin, drain_workers
 from .worker_trace import WorkerTraceMixin
 
 logger = get_logger(__name__)
@@ -42,10 +44,10 @@ class ChildRunCoordinator(
         self._message_bus = None
         self._runtime_trace_store: RuntimeTraceStore | None = None
         self._permission_gateway_provider: Callable[[], Any] | None = None
-        self._background_task_manager: Any | None = None
+        self._background_task_manager: BackgroundTaskManager | None = None
         self._runs: Dict[str, WorkerRunState] = {}
         self._pending_runs: Dict[str, WorkerRunState] = {}
-        self._cancelled_run_keys: Dict[tuple[str, str, int], float] = {}
+        self._cancelled_run_keys: Dict[ChildOwner, float] = {}
         self._lock = asyncio.Lock()
         super().__init__()
 
@@ -59,7 +61,7 @@ class ChildRunCoordinator(
         scenario_llm_pool=None,
         active_model_provider: Callable[[], ResolvedModel] | None = None,
         permission_gateway_provider: Callable[[], Any] | None = None,
-        background_task_manager: Any | None = None,
+        background_task_manager: BackgroundTaskManager | None = None,
     ) -> None:
         """Inject runtime dependencies after bootstrap."""
         self._llm_adapter = llm_adapter
@@ -88,8 +90,7 @@ class ChildRunCoordinator(
             self._pending_runs.clear()
             self._cancelled_run_keys.clear()
         for run_state in run_states:
-            if run_state.cancel_token is not None:
-                run_state.cancel_token.cancel("user_content_cleared")
+            run_state.cancel_token.cancel("user_content_cleared")
         live_tasks = [
             run_state.task
             for run_state in run_states
@@ -104,44 +105,20 @@ class ChildRunCoordinator(
             self._pending_runs.clear()
 
     async def cancel_run_workers(
-        self,
-        *,
-        session_id: str,
-        run_id: str,
-        run_revision: int,
-        reason: str = "run_cancelled",
-        include_transferred: bool = False,
+        self, owner: ChildOwner, *, reason: str = "run_cancelled", include_background: bool = False,
     ) -> list[str]:
-        """Request cancellation for every live worker attached to one session run."""
-        run_key = (session_id, run_id, int(run_revision))
+        """Revoke owned work and prevent launches after cancellation."""
         async with self._lock:
-            self._cancelled_run_keys.pop(run_key, None)
-            self._cancelled_run_keys[run_key] = time.monotonic()
+            self._cancelled_run_keys.pop(owner, None)
+            self._cancelled_run_keys[owner] = time.monotonic()
             while len(self._cancelled_run_keys) > 1024:
                 oldest_key = next(iter(self._cancelled_run_keys))
                 self._cancelled_run_keys.pop(oldest_key, None)
-            public_states = [
-                run_state
-                for run_state in self._runs.values()
-                if run_state.session_id == session_id
-                and run_state.parent_run_id == run_id
-                and int(run_state.run_revision) == int(run_revision)
-                and run_state.status == "running"
-                and (include_transferred or run_state.ownership == "parent")
-            ]
-            pending_states = [
-                run_state
-                for run_state in self._pending_runs.values()
-                if run_state.session_id == session_id
-                and run_state.parent_run_id == run_id
-                and int(run_state.run_revision) == int(run_revision)
-                and run_state.status == "running"
-                and (include_transferred or run_state.ownership == "parent")
-            ]
+            public_states = [run for run in self._runs.values() if run.owner == owner and run.status == "running"]
+            pending_states = [run for run in self._pending_runs.values() if run.owner == owner and run.status == "running"]
             matching_states = public_states + pending_states
             for run_state in matching_states:
-                if run_state.cancel_token is not None:
-                    run_state.cancel_token.cancel(reason)
+                run_state.cancel_token.cancel(reason)
 
         cancelled_worker_ids = [run_state.worker_id for run_state in matching_states]
         pending_tasks = [
@@ -151,19 +128,13 @@ class ChildRunCoordinator(
         ]
         for task in pending_tasks:
             task.cancel()
-        if pending_tasks:
-            await asyncio.gather(*pending_tasks, return_exceptions=True)
-        live_tasks = [
-            run_state.task
-            for run_state in public_states
-            if run_state.task is not None and not run_state.task.done()
-        ]
-        if live_tasks:
-            _, pending = await asyncio.wait(live_tasks, timeout=2.0)
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+        try:
+            if include_background and self._background_task_manager is not None:
+                cancelled_worker_ids.extend(await self._background_task_manager.revoke_children(owner))
+        finally:
+            if pending_tasks:
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
+            await drain_workers(public_states)
         return cancelled_worker_ids
 
     async def _handle_tool_result(self, run_state: WorkerRunState, payload: Dict[str, Any]) -> None:

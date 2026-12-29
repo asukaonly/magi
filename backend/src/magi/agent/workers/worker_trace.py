@@ -45,8 +45,8 @@ class WorkerTraceMixin:
             await self._publish_context_usage_notification(run_state, context_usage)
         await self._publish_trace_update_notification(
             {
-                "user_id": run_state.user_id,
-                "session_id": run_state.session_id,
+                "user_id": run_state.owner.user_id,
+                "session_id": run_state.owner.session_id,
                 "turn_id": run_state.turn_id,
             }
         )
@@ -59,11 +59,11 @@ class WorkerTraceMixin:
         if self._runtime_trace_store is None:
             return
         turn_id = str(run_state.turn_id or "").strip()
-        if not run_state.user_id or not run_state.session_id or not turn_id:
+        if not turn_id:
             return
         payload = {
-            "user_id": run_state.user_id,
-            "session_id": run_state.session_id,
+            "user_id": run_state.owner.user_id,
+            "session_id": run_state.owner.session_id,
             "turn_id": turn_id,
             "used_tokens": int(context_usage.get("used_tokens") or 0),
             "window_size": int(context_usage.get("window_size") or 0),
@@ -74,8 +74,8 @@ class WorkerTraceMixin:
             RuntimeNotificationRecord(
                 notification_id=0,
                 channel=WORKER_CONTEXT_USAGE_CHANNEL,
-                user_id=run_state.user_id,
-                session_id=run_state.session_id,
+                user_id=run_state.owner.user_id,
+                session_id=run_state.owner.session_id,
                 turn_id=turn_id,
                 payload_json=json.dumps(payload, ensure_ascii=False),
                 created_at_ms=now_wall_ms(),
@@ -248,11 +248,6 @@ class WorkerTraceMixin:
         trace_key = self._worker_trace_key(run_state)
         attempt_index = 1
         timing = _worker_terminal_timing(run_state)
-        output_payload = {
-            "worker_id": run_state.worker_id,
-            "result_preview": run_state.result_preview,
-            "failure_reason": run_state.failure_reason,
-        }
         await publish_trace_span(
             event_bus=resolve_event_bus(fallback=self._message_bus),
             node_type="worker_attempt",
@@ -264,7 +259,7 @@ class WorkerTraceMixin:
             started_at_ms=timing.started_at_ms,
             ended_at_ms=timing.ended_at_ms or timing.started_at_ms,
             turn_id=trace_turn_id,
-            result_preview=output_payload["result_preview"],
+            result_preview=run_state.result_preview,
             error=_worker_error_payload(
                 run_state,
                 status=status,
@@ -282,11 +277,6 @@ class WorkerTraceMixin:
         trace_key = self._worker_trace_key(run_state)
         attempt_index = 1
         timing = _worker_terminal_timing(run_state)
-        output_payload = {
-            "result_preview": run_state.result_preview,
-            "result": dict(run_state.result or {}),
-            "failure_reason": run_state.failure_reason,
-        }
         await publish_trace_span(
             event_bus=resolve_event_bus(fallback=self._message_bus),
             node_type="worker",
@@ -300,7 +290,7 @@ class WorkerTraceMixin:
             started_at_ms=timing.started_at_ms,
             ended_at_ms=timing.ended_at_ms or timing.started_at_ms,
             turn_id=trace_turn_id,
-            result_preview=output_payload["result_preview"],
+            result_preview=run_state.result_preview,
             error=_worker_error_payload(
                 run_state,
                 status=status,

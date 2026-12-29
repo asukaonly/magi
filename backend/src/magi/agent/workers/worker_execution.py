@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Protocol, cast
 from ...agent.execution.function_calling import FunctionCallingOrchestrator
 from ...agent.execution.function_calling.run_input import AgentRunRequest
 from ...agent.turn_input import UserTurnInput
-from ...control.run_control import null_run_control
+from ...control.run_control import RunControl, null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
 from ...core.logger import get_logger
 from .worker_state import WorkerRunState
@@ -240,16 +240,16 @@ def _build_agent_run_request(
         turn=UserTurnInput(
             text=run_state.prompt,
             attachments=[],
-            user_id=run_state.user_id,
-            session_id=run_state.session_id or run_state.worker_id,
+            user_id=run_state.owner.user_id,
+            session_id=run_state.owner.session_id,
         ),
         system_prompt=prompt_layers.system_prompt,
         selected_tools=selected_tools,
-        user_id=run_state.user_id,
-        session_id=run_state.session_id or run_state.worker_id,
+        user_id=run_state.owner.user_id,
+        session_id=run_state.owner.session_id,
         run_id=run_state.child_run_id,
-        run_revision=run_state.run_revision,
-        parent_run_id=run_state.parent_run_id,
+        run_revision=run_state.owner.revision,
+        parent_run_id=run_state.owner.run_id,
         turn_id=run_state.turn_id,
         conversation_history=[],
         max_iterations=max_iterations,
@@ -272,7 +272,7 @@ def _build_agent_run_request(
     )
 
 
-def _worker_run_control(run_state: WorkerRunState):
+def _worker_run_control(run_state: WorkerRunState) -> RunControl:
     control = null_run_control()
     control.cancel_token = run_state.cancel_token
     return control

@@ -138,7 +138,7 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
                 {"action": action, "worker_id": state.worker_id},
                 ChildLaunchContext(
                     agent_id="chat:owner", workspace=str(tmp_path),
-                    env_vars={"user_id": "owner", "session_id": "session", "run_id": "parent"},
+                    env_vars={"user_id": "owner", "session_id": "session", "run_id": "parent", "run_revision": "7"},
                 ),
             )
             assert report.data["child_run_id"] == state.child_run_id
@@ -177,7 +177,7 @@ def test_partial_group_settles_only_against_private_member_receipts(counts, sett
 
     runs = [
         SimpleNamespace(
-            observed_reads=(), ownership="parent", status="partial",
+            observed_reads=(), status="partial",
             settled_effects=EffectCounts(applied=value[0], uncertain=value[1]) if value else None,
         )
         for value in counts

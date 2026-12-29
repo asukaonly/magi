@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.execution.child_preset import ChildRunPreset
 from magi.agent.runtime_tools import AgentTool
 from magi.agent.workers.worker_state import WorkerRunState
@@ -265,19 +266,16 @@ async def test_worker_manager_clear_cancels_runs_and_erases_retained_content() -
         parent_task_agent_id="default",
         target_task_agent_type="chat",
         target_task_agent_id="default",
-        user_id="user-1",
-        session_id="session-1",
+        owner=ChildOwner("user-1", "session-1", "run-1", 1),
         turn_id="turn-1",
-        parent_run_id="run-1",
-        owner_run_id="run-1",
         created_at=1.0,
         result={"private": "result"},
         parent_context_summary="private context",
         task=worker_task,
     )
     manager._runs[state.worker_id] = state
-    old_key = ("session-1", "run-1", 1)
-    new_key = ("session-2", "run-2", 2)
+    old_key = state.owner
+    new_key = ChildOwner("user-1", "session-2", "run-2", 2)
     manager._cancelled_run_keys[old_key] = 1.0
 
     async def clear_registered_tools() -> None:
@@ -289,11 +287,7 @@ async def test_worker_manager_clear_cancels_runs_and_erases_retained_content() -
     try:
         await asyncio.wait_for(teardown_started.wait(), timeout=2)
         assert not clear_task.done()
-        await manager.cancel_run_workers(
-            session_id=new_key[0],
-            run_id=new_key[1],
-            run_revision=new_key[2],
-        )
+        await manager.cancel_run_workers(new_key)
     finally:
         release_teardown.set()
         if not teardown_started.is_set():

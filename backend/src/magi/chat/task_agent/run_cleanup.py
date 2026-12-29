@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.control.session_store import ControlSessionStore
 from magi.core.logger import get_logger
@@ -14,7 +15,7 @@ logger = get_logger(__name__)
 
 class ChildRunCancellation(Protocol):
     async def cancel_run_workers(
-        self, *, session_id: str, run_id: str, run_revision: int, reason: str, include_transferred: bool,
+        self, owner: ChildOwner, *, reason: str, include_background: bool,
     ) -> list[str]: ...
 
 
@@ -29,9 +30,11 @@ class SessionRunCleanup:
         failures: list[Exception] = []
         if self.children is not None:
             try:
+                if run.trigger is None:
+                    raise ValueError("Missing parent requester for child cancellation")
                 child_ids = await self.children.cancel_run_workers(
-                    session_id=run.session_id, run_id=run.run_id, run_revision=run.revision,
-                    reason="session_run_cancelled", include_transferred=strict,
+                    ChildOwner(run.trigger.requester, run.session_id, run.run_id, run.revision),
+                    reason="session_run_cancelled", include_background=strict,
                 )
             except Exception as exc:
                 logger.warning("Failed to cancel child runs", session_id=run.session_id, run_id=run.run_id, exc_info=True)

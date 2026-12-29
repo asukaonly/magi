@@ -10,7 +10,7 @@ from collections.abc import Callable
 import aiosqlite
 
 from ...core.logger import get_logger
-from magi.control.cancel import CancelToken
+from magi.control.cancel import CancellationProbe
 from ...core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus, ScheduledTaskActive
 
@@ -32,7 +32,7 @@ class BackgroundTaskRowStoreMixin:
         return task
 
     async def create_pending_group(
-        self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        self, tasks: list[BackgroundTask], *, cancel_token: CancellationProbe | None,
         on_committing: Callable[[], None] | None,
     ) -> None:
         """Publish every task and its first transition in one SQLite transaction."""

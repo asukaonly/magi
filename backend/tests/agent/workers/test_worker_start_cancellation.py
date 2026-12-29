@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.child_owner import ChildOwner
+from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.execution.task_budget import task_execution_budget_scope
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import TaskAgent
@@ -61,9 +63,7 @@ def _configured_registry() -> tuple[ToolRegistry, AgentTool]:
 
 async def _add_tombstone(tool: AgentTool) -> None:
     await tool.coordinator.cancel_run_workers(
-        session_id="test-session",
-        run_id="cancelled-run",
-        run_revision=7,
+        ChildOwner("test-user", "test-session", "cancelled-run", 7),
         reason="parent_run_cancelled",
     )
 
@@ -76,7 +76,10 @@ async def test_registry_returns_cancelled_result_for_late_worker_start() -> None
 
     registry, tool = _configured_registry()
     cleanup = SessionRunCleanup(ControlSessionStore(), tool.coordinator)
-    await cleanup.cancel(AgentRun(session_id="test-session", run_id="cancelled-run", revision=7), strict=True)
+    await cleanup.cancel(AgentRun(
+        session_id="test-session", run_id="cancelled-run", revision=7,
+        trigger=build_user_message_trigger(source="api", requester="test-user", content="work", turn_id="turn"),
+    ), strict=True)
 
     async with task_execution_budget_scope(max_worker_launches=1) as budget:
         result = await dispatch_registered(registry,

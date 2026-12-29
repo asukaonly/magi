@@ -17,7 +17,7 @@ from typing import Awaitable, Callable
 
 import structlog
 
-from magi.control.cancel import CancelToken
+from magi.control.cancel import CancellationProbe
 from magi.core.async_cleanup import finish_cleanup
 from magi.config.models import BackgroundTasksSettings
 from ..child_owner import ChildOwner
@@ -245,7 +245,7 @@ class BackgroundTaskManager:
         spec: BackgroundTaskSpec,
         *,
         task_id: str | None = None,
-        cancel_token: CancelToken | None = None,
+        cancel_token: CancellationProbe | None = None,
         on_admitted: Callable[[str], Awaitable[None]] | None = None,
     ) -> BackgroundTask:
         """Publish a durable handle before allowing the dispatcher to run."""
@@ -254,7 +254,7 @@ class BackgroundTaskManager:
         return task
 
     async def enqueue_group(
-        self, specs: list[BackgroundTaskSpec], *, parallel: bool, cancel_token: CancelToken | None,
+        self, specs: list[BackgroundTaskSpec], *, parallel: bool, cancel_token: CancellationProbe | None,
     ) -> list[BackgroundTask]:
         """Validate the entire group before any member becomes visible to the dispatcher."""
         if not specs:
@@ -269,7 +269,7 @@ class BackgroundTaskManager:
         return tasks
 
     async def _admit_tasks(
-        self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        self, tasks: list[BackgroundTask], *, cancel_token: CancellationProbe | None,
         on_admitted: Callable[[str], Awaitable[None]] | None = None,
         on_committing: Callable[[], None] | None = None,
     ) -> None:

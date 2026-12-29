@@ -23,6 +23,7 @@ from typing import Protocol, runtime_checkable
 
 __all__ = [
     "CancelToken",
+    "CancellationProbe",
     "CancelReason",
     "NullCancelToken",
     "EventCancelToken",
@@ -34,13 +35,17 @@ __all__ = [
 CancelReason = str
 
 
-@runtime_checkable
-class CancelToken(Protocol):
-    """Cooperative cancellation signal polled by long-running runs."""
+class CancellationProbe(Protocol):
+    """Minimal cancellation check at an admission or commit boundary."""
 
     async def is_cancelled(self) -> bool:  # pragma: no cover - protocol
         """Return ``True`` once cancellation has been requested."""
         ...
+
+
+@runtime_checkable
+class CancelToken(CancellationProbe, Protocol):
+    """Cooperative cancellation signal for long-running work."""
 
     @property
     def reason(self) -> CancelReason | None:  # pragma: no cover - protocol

@@ -157,6 +157,7 @@ async def test_cancel_and_read_require_original_owner_and_lineage(children):
         for handle, caller in [
             (key, context(user_id="foreign")), (key, context(session_id="foreign")),
             (key, context(run_id="foreign")), (other.task_id, context()),
+            (key, context(run_revision="2")), (key, context(run_revision="invalid")),
         ]:
             result = await tool.execute({"action": action, "worker_id": handle}, caller)
             assert not result.success and result.error_code == "TOOL_NOT_FOUND"

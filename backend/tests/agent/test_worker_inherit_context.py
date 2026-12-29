@@ -87,13 +87,12 @@ class TestParentDialogue:
 @pytest.mark.parametrize("inherit", [False, True])
 def test_worker_only_inherits_the_host_snapshot_by_explicit_request(inherit) -> None:
     context = ChildLaunchContext(agent_id="main", parent_dialogue="user: trusted", env_vars={
-        "user_id": "owner", "session_id": "session", "run_id": "run",
+        "user_id": "owner", "session_id": "session", "run_id": "run", "run_revision": "0",
     })
     assert "trusted" not in str(context.model_dump()) and "trusted" not in repr(context)
     spec = _bind_worker(
         WorkerAssignment(description="Inspect", prompt="Inspect", inherit_context=inherit),
         context,
-        background=False,
     )
     assert spec.parent_context_summary == ("user: trusted" if inherit is True else "")
 

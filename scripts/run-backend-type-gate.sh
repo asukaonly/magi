@@ -184,7 +184,7 @@ done
 
 # Check the product and runtime boundaries against their imported contracts.
 BOUNDARY_TARGETS=(
-  magi/core/tool_context.py magi/agent/execution/child_context.py magi/agent/workers/handoff.py
+  magi/core/tool_context.py magi/agent/execution/child_context.py magi/agent/child_owner.py
   # agent
   magi/memory/post_turn_history.py magi/chat/task_agent/previous_exchange.py
   "$ROOT_DIR/chat-storage/src/magi_chat_storage/messages.py"
@@ -210,7 +210,7 @@ BOUNDARY_TARGETS=(
   magi/agent/execution/model_context_port.py magi/agent/execution/reasoning.py
   magi/agent/execution/task_budget.py magi/agent/execution/tool_invocation_service.py
   magi/agent/execution/plugin_operation_invoker.py magi/agent/execution/function_calling
-  magi/agent/workers/worker_manager.py
+  magi/agent/workers
   magi/agent/execution/tool_metadata.py magi/agent/execution/tool_output_text.py
   magi/agent/execution/web_tool_rendering.py magi/agent/message_utils.py
   magi/agent/response_rhythm.py magi/agent/runtime magi/agent/scheduled_agent_task.py

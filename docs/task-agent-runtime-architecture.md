@@ -2045,7 +2045,10 @@ late content but retain observed effect counts. Runs with unresolved effects
 or applied changes followed by failure or cancellation need reconciliation
 before any retry. A fresh attempt cannot blindly repeat them.
 
-All child actions require the same user, session and parent run. A handle is
+All child actions require the same user, session, parent run and revision.
+The coordinator uses one ChildOwner for launch, status, await and cancel.
+Missing or invalid identity cannot fall back to a default user or revision.
+A handle is
 an identifier, never a grant. The parent can request cancellation through the
 background manager. A later run can query task summaries via the scoped task
 query tool. All group responses use `children` and keep accessible results even
@@ -2057,6 +2060,14 @@ revision. A missing revision cannot prove the original child grant. Revoking
 that parent closes the pending group and records cancellation for its active
 attempts in a single transaction, before signalling workers. A revoked child
 cannot be restarted through the generic retry action.
+
+An ordinary stop signals foreground children and closes the parent to new
+launches. Already transferred work retains its own lifecycle. A record-access
+withdrawal or context replay also revokes those transfers. The coordinator
+marks the exact parent closed first. Admission checks that closure before
+insertion and at the group commit boundary. Revocation takes the same
+admission lock so any group already committed is included. Both foreground
+and background work must settle before revocation succeeds.
 
 Presets are capability policies, not semantic task classes:
 

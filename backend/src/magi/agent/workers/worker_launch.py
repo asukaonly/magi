@@ -14,10 +14,10 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 from ...core.tool_scope import scoped_tools
 from ...core.logger import get_logger
 from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
+from ..child_owner import ChildOwner
 from ..execution.child_context import ChildLaunchContext
-from ..background.manager import BackgroundTaskAdmissionBlockedError
+from ..background.manager import BackgroundTaskAdmissionBlockedError, BackgroundTaskManager
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec
-from magi.control.cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
 from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
 from ..execution.child_preset import (
@@ -54,17 +54,12 @@ class _WorkerStartSpec:
     before_dispatch: Callable[[], Awaitable[None]] | None
     allow_memory_lookup: bool
     turn_id: str | None
-    user_id: str
-    session_id: str
+    owner: ChildOwner
     parent_task_agent_type: str
     parent_task_agent_id: str
     target_task_agent_type: str
     target_task_agent_id: str
-    parent_run_id: str | None
     foreground_parent: bool
-    run_revision: int
-    ownership: str
-    owner_run_id: str | None
     reasoning_policy: Any
     user_message_generation: int | None
     execution_workspace: str
@@ -75,8 +70,8 @@ class _WorkerLaunchHostProtocol(Protocol):
     _lock: asyncio.Lock
     _runs: Dict[str, WorkerRunState]
     _pending_runs: Dict[str, WorkerRunState]
-    _cancelled_run_keys: Dict[tuple[str, str, int], float]
-    _background_task_manager: Any
+    _cancelled_run_keys: Dict[ChildOwner, float]
+    _background_task_manager: BackgroundTaskManager | None
 
     async def _start_worker(
         self,
@@ -135,6 +130,21 @@ class _WorkerLaunchHostProtocol(Protocol):
     async def _emit_worker_started_trace(self, run_state: WorkerRunState) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class _ChildAdmission:
+    """Recheck withdrawal both under the admission lock and before group commit."""
+
+    host: _WorkerLaunchHostProtocol
+    owner: ChildOwner
+    context: ChildLaunchContext
+
+    async def is_cancelled(self) -> bool:
+        cancelled: bool = await self.context.is_cancelled()
+        if self.owner in self.host._cancelled_run_keys:
+            raise BackgroundTaskAdmissionBlockedError("The parent run has ended")
+        return cancelled
+
+
 class WorkerLaunchMixin:
     """Start foreground, background, and batch worker runs."""
 
@@ -144,7 +154,7 @@ class WorkerLaunchMixin:
         context: ChildLaunchContext,
     ) -> ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
-        spec = _bind_worker(request, context, background=request.run_in_background)
+        spec = _bind_worker(request, context)
         if isinstance(spec, ToolResult):
             return spec
         if request.run_in_background:
@@ -171,15 +181,15 @@ class WorkerLaunchMixin:
         )
         budget = current_task_budget()
         return BackgroundTaskSpec(
-            user_id=spec.user_id,
-            session_id=spec.session_id,
+            user_id=spec.owner.user_id,
+            session_id=spec.owner.session_id,
             origin_turn_id=spec.turn_id or "",
             title=spec.description,
             goal=spec.prompt,
             trigger=RunTrigger(
-                trigger_type="child_run", source_channel="agent", requester=spec.user_id,
+                trigger_type="child_run", source_channel="agent", requester=spec.owner.user_id,
                 priority="foreground" if spec.foreground_parent else "background",
-                correlation=[spec.parent_run_id] if spec.parent_run_id else [],
+                correlation=[spec.owner.run_id],
             ),
             selected_tools=selected_tools,
             system_prompt=prompt_layers.system_prompt,
@@ -190,7 +200,7 @@ class WorkerLaunchMixin:
             allow_memory_lookup=spec.allow_memory_lookup,
             execution_preset=f"child_{spec.preset.value}",
             reasoning_policy=spec.reasoning_policy.to_dict(),
-            parent_run_id=spec.parent_run_id, parent_run_revision=spec.run_revision,
+            parent_run_id=spec.owner.run_id, parent_run_revision=spec.owner.revision,
             final_response_json_mode=True,
             workspace_path=spec.execution_workspace,
             max_iterations=spec.max_iterations,
@@ -199,7 +209,7 @@ class WorkerLaunchMixin:
                 {
                     "provider": "child_run",
                     "preset": spec.preset.value,
-                    "parent_run_id": spec.parent_run_id,
+                    "parent_run_id": spec.owner.run_id,
                     "ownership": "background",
                 },
             ),
@@ -213,7 +223,8 @@ class WorkerLaunchMixin:
         parallel: bool,
         single: bool,
     ) -> ToolResult:
-        manager = cast(_WorkerLaunchHostProtocol, self)._background_task_manager
+        host = cast(_WorkerLaunchHostProtocol, self)
+        manager = host._background_task_manager
         if manager is None:
             return ToolResult(
                 success=False, error="Background child runtime is unavailable",
@@ -223,7 +234,9 @@ class WorkerLaunchMixin:
 
         try:
             tasks: list[BackgroundTask] = await finish_cleanup(
-                manager.enqueue_group(prepared, parallel=parallel, cancel_token=context.cancellation)
+                manager.enqueue_group(
+                    prepared, parallel=parallel, cancel_token=_ChildAdmission(host, specs[0].owner, context),
+                )
             )
         except BackgroundTaskAdmissionBlockedError as exc:
             return ToolResult(
@@ -240,7 +253,7 @@ class WorkerLaunchMixin:
                 "run_in_background": True,
                 "needs_await": True,
                 "ownership": "background",
-                "parent_run_id": spec.parent_run_id,
+                "parent_run_id": spec.owner.run_id,
             }
             for spec, task in zip(specs, tasks, strict=True)
         ]
@@ -326,7 +339,7 @@ class WorkerLaunchMixin:
         host = cast(_WorkerLaunchHostProtocol, self)
         specs: list[_WorkerStartSpec] = []
         for assignment in options.assignments():
-            spec = _bind_worker(assignment, context, background=options.run_in_background)
+            spec = _bind_worker(assignment, context)
             if isinstance(spec, ToolResult):
                 return spec
             specs.append(spec)
@@ -402,8 +415,6 @@ class WorkerLaunchMixin:
 def _bind_worker(
     assignment: WorkerAssignment,
     context: ChildLaunchContext,
-    *,
-    background: bool,
 ) -> _WorkerStartSpec | ToolResult:
     preset = assignment.preset
     if context.execution_preset != "chat" and preset is ChildRunPreset.WORKSPACE_WRITE:
@@ -412,17 +423,13 @@ def _bind_worker(
             error="A delegated run cannot grant workspace edits to another run",
             error_code=ToolErrorCode.POLICY_BLOCKED.value,
         )
-    user_id = str(context.env_vars.get("user_id") or "").strip()
-    parent_type, parent_id = _resolve_parent_task_agent(context, user_id)
-    parent_run_id, run_revision = _resolve_run_identity(context)
-    if background and not (
-        user_id and parent_run_id and str(context.env_vars.get("session_id") or "").strip()
-    ):
+    owner = ChildOwner.from_call(context.env_vars)
+    if owner is None:
         return ToolResult(
-            success=False, error="Background children require an authenticated parent run",
+            success=False, error="Child execution requires a parent run and revision",
             error_code=ToolErrorCode.INVALID_PARAMETERS.value,
         )
-
+    parent_type, parent_id = _resolve_parent_task_agent(context, owner.user_id)
     return _WorkerStartSpec(
         preset=preset,
         description=assignment.description,
@@ -433,17 +440,12 @@ def _bind_worker(
         allow_memory_lookup=context.allow_memory_lookup,
         parent_context_summary=context.parent_dialogue if assignment.inherit_context else "",
         turn_id=optional_string(context.env_vars.get("turn_id")),
-        user_id=user_id,
-        session_id=str(context.env_vars.get("session_id", "")),
+        owner=owner,
         parent_task_agent_type=parent_type,
         parent_task_agent_id=parent_id,
         target_task_agent_type=parent_type,
         target_task_agent_id=parent_id,
-        parent_run_id=parent_run_id,
         foreground_parent=context.execution_preset == "chat",
-        run_revision=run_revision,
-        ownership="background" if background else "parent",
-        owner_run_id=None if background else parent_run_id,
         reasoning_policy=resolve_child_reasoning_policy(
             preset=preset,
             parent_policy=context.parent_policy,
@@ -470,19 +472,6 @@ def _resolve_parent_task_agent(
         or "default"
     )
     return parent_type, parent_id
-
-
-def _resolve_run_identity(
-    context: ChildLaunchContext,
-) -> tuple[str | None, int]:
-    run_id = str(context.env_vars.get("run_id") or "").strip()
-    try:
-        run_revision = int(
-            context.env_vars.get("run_revision") or 0
-        )
-    except (TypeError, ValueError):
-        run_revision = 0
-    return run_id or None, run_revision
 
 
 def _resolve_user_message_generation(
@@ -513,13 +502,8 @@ def _build_worker_run_state(spec: _WorkerStartSpec) -> WorkerRunState:
         parent_task_agent_id=spec.parent_task_agent_id,
         target_task_agent_type=spec.target_task_agent_type,
         target_task_agent_id=spec.target_task_agent_id,
-        user_id=spec.user_id,
-        session_id=spec.session_id,
+        owner=spec.owner,
         turn_id=spec.turn_id,
-        parent_run_id=spec.parent_run_id,
-        run_revision=spec.run_revision,
-        ownership=spec.ownership,
-        owner_run_id=spec.owner_run_id,
         reasoning_policy=spec.reasoning_policy,
         user_message_generation=spec.user_message_generation,
         created_at=created_at,
@@ -530,7 +514,6 @@ def _build_worker_run_state(spec: _WorkerStartSpec) -> WorkerRunState:
         allow_memory_lookup=spec.allow_memory_lookup,
         started_at_ms=int(created_at * 1000),
         started_monotonic=time.monotonic(),
-        cancel_token=EventCancelToken(),
     )
 
 
@@ -585,7 +568,7 @@ async def _run_worker_after_start_gate(
             else:
                 _mark_cancelled_worker_state(run_state)
             return
-    if run_state.cancel_token is not None and await run_state.cancel_token.is_cancelled():
+    if await run_state.cancel_token.is_cancelled():
         if run_state.startup_committed:
             await _best_effort_terminalize_cancelled_worker(host, run_state)
         else:
@@ -630,12 +613,7 @@ async def _commit_worker_runs(
         previous_pending_runs = dict(host._pending_runs)
         try:
             for run_state in run_states:
-                run_key = _worker_run_key(run_state)
-                rejection_reason = _worker_start_rejection_reason(
-                    host,
-                    run_state,
-                    run_key=run_key,
-                )
+                rejection_reason = _worker_start_rejection_reason(host, run_state)
                 if rejection_reason is not None:
                     raise _WorkerStartRejected(rejection_reason)
             for run_state in run_states:
@@ -661,9 +639,8 @@ async def _register_pending_worker_run(
     run_state: WorkerRunState,
 ) -> None:
     async with host._lock:
-        if _worker_run_key(run_state) in host._cancelled_run_keys:
-            if run_state.cancel_token is not None:
-                run_state.cancel_token.cancel("run_cancelled_before_worker_start")
+        if run_state.owner in host._cancelled_run_keys:
+            run_state.cancel_token.cancel("run_cancelled_before_worker_start")
             raise _WorkerStartRejected("run_cancelled_before_worker_start")
         host._pending_runs[run_state.worker_id] = run_state
 
@@ -671,14 +648,12 @@ async def _register_pending_worker_run(
 def _worker_start_rejection_reason(
     host: _WorkerLaunchHostProtocol,
     run_state: WorkerRunState,
-    *,
-    run_key: tuple[str, str, int],
 ) -> str | None:
     if host._pending_runs.get(run_state.worker_id) is not run_state:
         return "worker_start_no_longer_pending"
-    if run_key in host._cancelled_run_keys:
+    if run_state.owner in host._cancelled_run_keys:
         return "run_cancelled_before_worker_start"
-    if run_state.cancel_token is not None and run_state.cancel_token.reason is not None:
+    if run_state.cancel_token.reason is not None:
         return str(run_state.cancel_token.reason)
     if run_state.status != "running":
         return "worker_start_no_longer_running"
@@ -691,14 +666,6 @@ def _worker_start_rejected_result(reason: str) -> ToolResult:
         data={"reason": reason},
         error="Worker startup was cancelled before commit",
         error_code=ToolErrorCode.CANCELLED.value,
-    )
-
-
-def _worker_run_key(run_state: WorkerRunState) -> tuple[str, str, int]:
-    return (
-        run_state.session_id,
-        run_state.parent_run_id or "",
-        int(run_state.run_revision),
     )
 
 
@@ -747,8 +714,7 @@ async def _request_worker_task_cancellation(
 ) -> None:
     tasks: List[asyncio.Task[None]] = []
     for run_state in run_states:
-        if run_state.cancel_token is not None:
-            run_state.cancel_token.cancel(reason)
+        run_state.cancel_token.cancel(reason)
         task = run_state.task
         if task is None or task.done():
             continue

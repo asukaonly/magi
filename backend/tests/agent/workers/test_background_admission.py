@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+from magi.agent.child_owner import ChildOwner
+from magi.agent.run_triggers import build_user_message_trigger
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
+from magi.chat.task_agent.run_cleanup import SessionRunCleanup
+from magi.control.session_store import ControlSessionStore
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 
@@ -17,8 +22,8 @@ from magi.agent.runtime_tools.agent_tool import AgentTool
 from magi.agent.execution.child_context import ChildLaunchContext
 
 
-def _pair(manager, *, parallel=False):
-    tool = AgentTool()
+def _pair(manager, *, parallel=False, tool=None):
+    tool = tool or AgentTool()
     tool.coordinator._background_task_manager = manager
     return tool.execute(
         {
@@ -199,7 +204,7 @@ async def test_background_group_cannot_delegate_a_wider_write_authority():
         },
         ChildLaunchContext(
             agent_id="background:test", workspace=".", execution_preset="background",
-            env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent"},
+            env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent", "run_revision": "1"},
         ),
     )
     assert not result.success and "workspace edits" in result.error
@@ -253,8 +258,8 @@ async def test_lost_group_commit_ack_never_refunds_admitted_children(runtime_pat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("matched", [True, False])
-async def test_parent_withdrawal_reaches_only_its_durable_children(runtime_paths_with_schema, matched):
+@pytest.mark.parametrize("strict", [True, False])
+async def test_parent_withdrawal_reaches_only_its_durable_children(runtime_paths_with_schema, strict):
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
     started = asyncio.Event()
     release = asyncio.Event()
@@ -298,10 +303,13 @@ async def test_parent_withdrawal_reaches_only_its_durable_children(runtime_paths
             children = await launch()
             await asyncio.wait_for(started.wait(), 3)
             other = [*await launch("other"), *await launch(revision=5)]
-        from magi.agent.child_owner import ChildOwner
 
-        cancelled = await manager.revoke_children(ChildOwner("test", "demo", "parent", 4 if matched else 99))
-        if matched:
+        cleanup = SessionRunCleanup(ControlSessionStore(), tool.coordinator)
+        cancelled = await cleanup.cancel(AgentRun(
+            session_id="demo", run_id="parent", revision=4,
+            trigger=build_user_message_trigger(source="api", requester="test", content="work", turn_id="root"),
+        ), strict=strict)
+        if strict:
             assert set(cancelled) == set(children)
             for task_id in children:
                 current = await manager.get_task(task_id)
@@ -323,7 +331,6 @@ async def test_parent_withdrawal_reaches_only_its_durable_children(runtime_paths
 @pytest.mark.asyncio
 async def test_revoke_group_is_atomic_and_excludes_other_owners(runtime_paths_with_schema, monkeypatch):
     from magi.agent.background.contracts import BackgroundTask
-    from magi.agent.child_owner import ChildOwner
 
     path = str(runtime_paths_with_schema.background_tasks_db_path)
     store = BackgroundTaskStore(db_path=path)
@@ -358,3 +365,49 @@ async def test_revoke_group_is_atomic_and_excludes_other_owners(runtime_paths_wi
     assert {task.task_id for task in cancelled} == {task.task_id for task in tasks[:2]}
     assert set(await reopened.list_pending_ids()) == {task.task_id for task in tasks[2:]}
     assert not await reopened.cancel_children(owner, reason="parent_revoked", updated_at=1002.0)
+
+
+@pytest.mark.asyncio
+async def test_parent_withdrawal_during_group_insert_prevents_commit(runtime_paths_with_schema, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    run = AsyncMock()
+    manager = BackgroundTaskManager(store=store, run_fn=run)
+    await manager.start()
+    tool = AgentTool()
+    cleanup = SessionRunCleanup(ControlSessionStore(), tool.coordinator)
+    parent = AgentRun(
+        session_id="demo", run_id="parent", revision=1,
+        trigger=build_user_message_trigger(source="api", requester="test", content="work", turn_id="root"),
+    )
+    inserted, revoking = asyncio.Event(), asyncio.Event()
+    original = store._insert_event_row
+    revoke = manager.revoke_children
+
+    async def pause(db, event):
+        await original(db, event)
+        inserted.set()
+        await asyncio.wait_for(revoking.wait(), 3)
+
+    async def mark(owner):
+        revoking.set()
+        return await revoke(owner)
+
+    monkeypatch.setattr(store, "_insert_event_row", pause)
+    monkeypatch.setattr(manager, "revoke_children", mark)
+    try:
+        async with task_execution_budget_scope() as budget:
+            launch = asyncio.create_task(_pair(manager, tool=tool))
+            await asyncio.wait_for(inserted.wait(), 3)
+            assert await asyncio.wait_for(cleanup.cancel(parent, strict=True), 3) == []
+            for result in (await launch, await _pair(manager, tool=tool)):
+                assert not result.success
+                assert result.error_code == "POLICY_BLOCKED"
+                assert result.metadata["effect_state"] == "none"
+            assert budget.worker_launches == 0
+        assert await store.count_tasks() == 0
+        run.assert_not_awaited()
+    finally:
+        revoking.set()
+        await manager.stop()

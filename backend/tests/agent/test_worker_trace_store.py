@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.agent.child_owner import ChildOwner
 from magi.agent.execution.function_calling import ExecutionOutcome
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, stream_scope
@@ -63,13 +64,11 @@ def _run_state() -> WorkerRunState:
         preset=ChildRunPreset.READ_ONLY,
         description="scan auth flow",
         prompt="Locate token generation points",
-        parent_run_id="run-1",
         parent_task_agent_type="chat",
         parent_task_agent_id="chat:u-chat",
         target_task_agent_type="chat",
         target_task_agent_id="u-chat",
-        user_id="u-chat",
-        session_id="s-chat",
+        owner=ChildOwner("u-chat", "s-chat", "run-1", 0),
         turn_id="turn-1",
         created_at=now,
         updated_at=now,

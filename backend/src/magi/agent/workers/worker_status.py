@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Dict, Protocol, cast
 
 from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from magi.core.tool_context import ToolExecutionContext
+from ..child_owner import ChildOwner
 from ..background.contracts import BackgroundTask, BackgroundTaskStatus
 from ..execution.child_preset import child_preset_policy, parse_child_preset
 from ..execution.child_result import ForegroundDelivery
@@ -35,7 +36,7 @@ def foreground_delivery(result: ToolResult, runs: list[WorkerRunState]) -> ToolR
             return result.model_copy(update={"operation_status": "uncertain"})
         committed = False
         for run in runs:
-            if (run.ownership != "parent" or run.status not in {"completed", "partial", "failed", "cancelled"}
+            if (run.status not in {"completed", "partial", "failed", "cancelled"}
                     or run.settled_effects is None or run.settled_effects.uncertain):
                 return result.model_copy(update={"operation_status": "uncertain"})
             committed |= bool(run.settled_effects.applied)
@@ -43,12 +44,23 @@ def foreground_delivery(result: ToolResult, runs: list[WorkerRunState]) -> ToolR
             "metadata": {**result.metadata, "effect_state": "committed" if committed else "none"},
         })
     if not reads or any(
-        run.status != "completed" or run.ownership != "parent"
+        run.status != "completed"
         or child_preset_policy(run.preset).allowed_effects != {ToolEffectClass.READ_ONLY}
         for run in runs
     ):
         return result
     return ForegroundDelivery.completed(result.data, reads)
+
+
+async def drain_workers(states: list[WorkerRunState]) -> None:
+    """Give signalled children a bounded grace period to settle before stopping their tasks."""
+    tasks = [state.task for state in states if state.task is not None and not state.task.done()]
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=2.0)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
 
 class WorkerStatusMixin:
@@ -66,19 +78,14 @@ class WorkerStatusMixin:
                 return await _manage_background(
                     host._background_task_manager, worker_id, action, context, timeout_seconds,
                 )
-            if state.ownership != "parent" or not _owns_child(
-                context, state.user_id, state.session_id, state.owner_run_id, state.allow_memory_lookup,
-            ):
+            if not _owns_child(context, state.owner, state.allow_memory_lookup):
                 return _not_found(worker_id)
             task = state.task
             if action == "cancel" and state.status == "running":
-                if state.cancel_token is not None:
-                    state.cancel_token.cancel("targeted_child_cancel")
-                if task is not None and not task.done():
-                    _, pending = await asyncio.wait([task], timeout=2.0)
-                    if pending:
-                        task.cancel()
-                        await asyncio.gather(task, return_exceptions=True)
+                if context.before_dispatch is not None:
+                    await context.before_dispatch()
+                state.cancel_token.cancel("targeted_child_cancel")
+                await drain_workers([state])
             if action == "await" and task is not None and not task.done():
                 await asyncio.wait([task], timeout=timeout_seconds)
             await self._refresh_run_state(state)
@@ -135,8 +142,8 @@ class WorkerStatusMixin:
             "child_run_id": run_state.child_run_id,
             "status": run_state.status,
             "preset": run_state.preset.value,
-            "parent_run_id": run_state.parent_run_id,
-            "ownership": run_state.ownership,
+            "parent_run_id": run_state.owner.run_id,
+            "ownership": "parent",
             "description": run_state.description,
             "turn_id": run_state.turn_id,
             "parent_task_agent_type": run_state.parent_task_agent_type,
@@ -180,16 +187,11 @@ def _mark_cancelled_run_state(run_state: WorkerRunState) -> None:
 
 
 def _owns_child(
-    context: ToolExecutionContext, user_id: str, session_id: str, parent_run_id: str | None,
-    allow_memory_lookup: bool,
+    context: ToolExecutionContext, owner: ChildOwner | None, allow_memory_lookup: bool,
 ) -> bool:
     """A child handle conveys identity only. Authority stays with the live parent."""
-    env = context.env_vars
-    return bool(
-        user_id and session_id and parent_run_id
-        and env.get("user_id") == user_id
-        and env.get("session_id") == session_id
-        and env.get("run_id") == parent_run_id
+    return (
+        owner is not None and ChildOwner.from_call(context.env_vars) == owner
         and (context.allow_memory_lookup or not allow_memory_lookup)
     )
 
@@ -245,7 +247,7 @@ async def _manage_background(
     if (
         not spec.execution_preset.startswith("child_")
         or parse_child_preset(spec.execution_preset.removeprefix("child_")) is None
-        or not _owns_child(context, spec.user_id, spec.session_id, spec.parent_run_id, spec.allow_memory_lookup)
+        or not _owns_child(context, spec.child_owner, spec.allow_memory_lookup)
         or (spec.requires_authorization and context.before_dispatch is None)
     ):
         return _not_found(worker_id)

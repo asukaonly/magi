@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from magi.control.cancel import EventCancelToken
+from ..child_owner import ChildOwner
 from ..execution.action_binding import ActionReceipt
 from ..execution.evidence import EffectCounts
 from ..execution.reasoning import ReasoningPolicy
@@ -33,14 +34,9 @@ class WorkerRunState:
     parent_task_agent_id: str
     target_task_agent_type: str
     target_task_agent_id: str
-    user_id: str
-    session_id: str
+    owner: ChildOwner
     turn_id: str | None
     created_at: float
-    parent_run_id: str | None = None
-    run_revision: int = 0
-    ownership: str = "parent"
-    owner_run_id: str | None = None
     reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
     user_message_generation: int | None = None
     status: str = "running"
@@ -51,7 +47,7 @@ class WorkerRunState:
     error: str | None = None
     failure_reason: str | None = None
     task: asyncio.Task | None = None
-    cancel_token: EventCancelToken | None = None
+    cancel_token: EventCancelToken = field(default_factory=EventCancelToken)
     selected_tools: list[str] = field(default_factory=list)
     parent_context_summary: str = ""
     before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)

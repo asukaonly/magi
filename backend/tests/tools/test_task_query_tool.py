@@ -155,6 +155,7 @@ async def test_queries_do_not_replay_private_or_assembled_instructions(task_cont
     task = BackgroundTask.new(BackgroundTaskSpec(
         trigger=origins[preset], allow_memory_lookup=preset not in {"batch", "scheduled"},
         parent_run_id="parent" if preset == "child_explore" else None,
+        parent_run_revision=0 if preset == "child_explore" else None,
         user_id="alice", session_id="session-a", origin_turn_id="turn-a", title="Research",
         execution_preset=preset, goal="PRIVATE prompt", requires_authorization=preset == "background",
     ), task_id="a")
