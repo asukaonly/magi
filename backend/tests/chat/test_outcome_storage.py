@@ -104,3 +104,94 @@ async def test_sqlite_reply_rollback_and_replay(tmp_path, mode, published):
 @pytest.mark.parametrize(("mode", "published"), _CASES)
 async def test_mysql_reply_rollback_and_replay(mysql_chat, mode, published):
     await _exercise_outcome(mysql_chat[0], mode, published=published)
+
+
+async def _accept_controls(store, monkeypatch) -> None:
+    import asyncio
+
+    from magi_chat_storage import run_inputs
+    from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputControl
+
+    async def admit(turn_id, command):
+        await create_turn(store, turn=turn_id)
+        assert await store.mark_user_turn_delivery_queued(
+            turn_id=turn_id, delivery_attempt_no=0, command_id=command, updated_at_ms=111,
+        )
+        assert await store.mark_user_turn_delivery_admitted(
+            turn_id=turn_id, delivery_attempt_no=0, command_id=command, updated_at_ms=112,
+        )
+        return ChatInputAttempt(turn_id, 0, command)
+
+    root = await admit("root", 11)
+    first = await admit("first", 12)
+    second = await admit("second", 13)
+    stop = await admit("stop", 14)
+    replacement = await admit("replacement", 15)
+    run = dict(session_id="s1", user_id="u1", root=root, run_id="live", run_revision=0, updated_at_ms=201)
+    cancel = dict(
+        turn_id="root", expected_session_id="s1", expected_user_id="u1", run_id="live",
+        run_revision=0, reason="user_cancel", updated_at_ms=202,
+    )
+    for mismatch in (dict(root=replace(root, runtime_command_id=21)), dict(session_id="s2"), dict(user_id="u2")):
+        assert await store.merge_admitted_run_inputs(**(run | mismatch), inputs=(first,)) is None
+    assert not await store.merge_admitted_run_inputs(
+        **run, inputs=(root, replace(first, delivery_attempt_no=1), replace(first, runtime_command_id=14)),
+    )
+    assert await store.cancel_user_turn_delivery_if_active(
+        **cancel, control=ChatInputControl(replace(stop, runtime_command_id=21), "stop"),
+    ) is None
+
+    original_close = run_inputs._close
+
+    async def fail_after_first_write(db, **kwargs):
+        await original_close(db, **kwargs)
+        raise RuntimeError("transaction interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(run_inputs, "_close", fail_after_first_write)
+        with pytest.raises(RuntimeError, match="transaction interrupted"):
+            await store.merge_admitted_run_inputs(**run, inputs=(first, second))
+        with pytest.raises(RuntimeError, match="transaction interrupted"):
+            await store.cancel_user_turn_delivery_if_active(**cancel, control=ChatInputControl(stop, "stop"))
+    for attempt in (root, first, second, stop):
+        assert (await store.get_user_turn_delivery(turn_id=attempt.turn_id)).delivery_state == "admitted"
+        assert (await store.get_turn(attempt.turn_id)).status in ("running", "queued")
+
+    results = await asyncio.gather(*[
+        store.merge_admitted_run_inputs(**run, inputs=(first, second, first)) for _ in range(2)
+    ])
+    assert sorted(len(items) for items in results) == [0, 2]
+    merged = next(items for items in results if items)
+    assert [item.turn.turn_id for item in merged] == ["first", "second"]
+    for item in merged:
+        assert item.content == "Turn on the living room light"
+        assert item.turn.status == "merged" and item.turn.response_anchor_turn_id == "root"
+        assert item.turn == await store.get_turn(item.turn.turn_id)
+        assert (await store.get_user_turn_delivery(turn_id=item.turn.turn_id)).delivery_state == "terminal"
+
+    outcome = await store.cancel_user_turn_delivery_if_active(**cancel, control=ChatInputControl(stop, "stop"))
+    assert outcome.changed and outcome.turn == await store.get_turn("root")
+    assert outcome.control_turn == await store.get_turn("stop")
+    assert outcome.control_turn.superseded_by_turn_id == "root"
+    assert outcome.turn.status == "cancelled" and outcome.control_turn.status == "merged"
+    assert await store.cancel_user_turn_delivery_if_active(**cancel, control=ChatInputControl(stop, "stop")) is None
+    assert await store.merge_admitted_run_inputs(**run, inputs=(replacement,)) is None
+    repeated = await store.cancel_user_turn_delivery_if_active(
+        **cancel, control=ChatInputControl(replacement, "replace"),
+    )
+    assert repeated.turn == outcome.turn and not repeated.changed and repeated.control_turn is None
+    assert (await store.get_user_turn_delivery(turn_id="replacement")).delivery_state == "admitted"
+
+
+async def test_sqlite_stop_and_followup_are_atomic(tmp_path, monkeypatch):
+    paths = RuntimePaths(base_dir=tmp_path)
+    apply_chain_schema("chat", paths.chat_db_path)
+    store = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
+    try:
+        await _accept_controls(store, monkeypatch)
+    finally:
+        await store.shutdown()
+
+
+async def test_mysql_stop_and_followup_are_atomic(mysql_chat, monkeypatch):
+    await _accept_controls(mysql_chat[0], monkeypatch)

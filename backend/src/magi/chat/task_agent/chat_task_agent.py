@@ -290,7 +290,7 @@ class ChatTaskAgent(
                 return FactAdmissionResult(queued=False, superseded=True)
             if not await self._fact_delivery_is_executable(fact):
                 return FactAdmissionResult(queued=False, superseded=admit is not None)
-            if await self._admit_run_input(payload, active):
+            if await self._admit_run_input(payload, active, fact.chat_input_attempt()):
                 return FactAdmissionResult(queued=True)
             return await super()._enqueue_fact(fact)
 

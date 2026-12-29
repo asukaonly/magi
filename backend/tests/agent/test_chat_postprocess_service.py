@@ -3403,7 +3403,7 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
 
     async def cancel_during_delivery_planning(turn: ChatRuntimeContext) -> DeliveryPlan:
         assert await chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=turn_id,
+            expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
             run_id=context.session_run_id,
             run_revision=context.session_run_revision,
             reason="user_cancel",
@@ -3478,7 +3478,7 @@ async def test_durable_outcome_wins_before_late_cancel(
         )
         assert accepted
         assert not await chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=turn_id,
+            expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
             run_id=context.session_run_id,
             run_revision=context.session_run_revision,
             reason="user_cancel",
@@ -3517,7 +3517,7 @@ async def test_durable_cancel_blocks_no_message_completion(
     turn_id = f"turn-cancel-no-message-{response_mode}"
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
     assert await chat_store.cancel_user_turn_delivery_if_active(
-        turn_id=turn_id,
+        expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
         run_id="run-1",
         run_revision=0,
         reason="user_cancel",
@@ -3580,7 +3580,7 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
     result.response_text = "private rejected answer"
     async def cancel_during_delivery_planning(turn: ChatRuntimeContext) -> DeliveryPlan:
         assert await chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=turn_id,
+            expected_session_id="session-1", expected_user_id="local_user", turn_id=turn_id,
             run_id=context.session_run_id,
             run_revision=context.session_run_revision,
             reason="user_cancel",

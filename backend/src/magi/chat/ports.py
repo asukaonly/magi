@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
+from magi_plugin_sdk.storage_models.chat_input import (
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatMergedInput,
+)
 from .ownership_ports import ChatConsumedEventsRepository, ChatArtifactRepository
 
 from ..delivery.outbox import DeliveryOutbox
@@ -246,17 +249,16 @@ class ChatOutcomeRepository(Protocol):
         delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None: ...
 
+    async def merge_admitted_run_inputs(
+        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
+        run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
+    ) -> tuple[ChatMergedInput, ...] | None: ...
+
     async def cancel_user_turn_delivery_if_active(
-        self,
-        *,
-        turn_id: str,
-        expected_session_id: str | None = None,
-        expected_user_id: str | None = None,
-        run_id: str | None,
-        run_revision: int,
-        reason: str,
-        updated_at_ms: int,
-    ) -> bool: ...
+        self, *, turn_id: str, expected_session_id: str, expected_user_id: str | None,
+        run_id: str | None, run_revision: int, reason: str, updated_at_ms: int,
+        control: ChatInputControl | None = None,
+    ) -> ChatCancellation | None: ...
 
     async def finalize_user_turn_delivery_failure(
         self,

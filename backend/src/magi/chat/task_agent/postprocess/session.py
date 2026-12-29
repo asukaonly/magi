@@ -6,6 +6,7 @@ import asyncio
 import inspect
 from typing import Any, Callable, Protocol, cast
 
+from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInputControl
 from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.agent.trace import now_wall_ms
@@ -132,26 +133,24 @@ class ChatPostprocessSessionMixin:
         run_id: str | None,
         run_revision: int,
         reason: str,
+        control: ChatInputControl | None = None,
     ) -> ChatTurnRecord | None:
         """Close exactly one admitted turn, including its delivery and owned context."""
         host = cast(_SessionPostprocessHostProtocol, self)
         store = host._chat_store
         if store is None or not turn_id or not session_id:
             return None
-        changed = await store.cancel_user_turn_delivery_if_active(
+        receipt: ChatCancellation | None = await store.cancel_user_turn_delivery_if_active(
             turn_id=turn_id, expected_session_id=session_id, expected_user_id=user_id,
-            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(),
+            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(), control=control,
         )
-        turn: ChatTurnRecord | None = await store.get_turn(turn_id)
-        if (
-            turn is None or turn.status != "cancelled" or turn.session_id != session_id
-            or (user_id is not None and turn.user_id != user_id)
-            or (run_id is not None and (turn.run_id, turn.run_revision) != (run_id, run_revision))
-        ):
+        if receipt is None:
             return None
-        if changed:
-            await host._trace_closed_turn(turn)
-        return turn
+        if receipt.control_turn is not None:
+            await host._trace_closed_turn(receipt.control_turn)
+        if receipt.changed:
+            await host._trace_closed_turn(receipt.turn)
+        return receipt.turn
 
     async def _release_pending_user_inputs(
         self,

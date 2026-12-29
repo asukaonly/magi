@@ -144,7 +144,7 @@ class ChatTurns:
         )
         if row is None:
             return None
-        return self._row_to_turn(row)
+        return self.row_to_turn(row)
 
     async def get_latest_superseded_turn(self, *, anchor_turn_id: str) -> ChatTurnRecord | None:
         """Return the most recent turn superseded by one anchor turn."""
@@ -160,10 +160,10 @@ class ChatTurns:
         )
         if row is None:
             return None
-        return self._row_to_turn(row)
+        return self.row_to_turn(row)
 
     @staticmethod
-    def _row_to_turn(row: ChatRow) -> ChatTurnRecord:
+    def row_to_turn(row: ChatRow) -> ChatTurnRecord:
         return ChatTurnRecord(
             turn_id=str(row["turn_id"]),
             session_id=str(row["session_id"]),

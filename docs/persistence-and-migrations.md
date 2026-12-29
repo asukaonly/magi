@@ -757,6 +757,14 @@ attempt cannot close a newer one. Recovery without command identity may close
 only the currently stored attempt and only after verifying the durable terminal
 surface.
 
+The [run input writer](../chat-storage/src/magi_chat_storage/run_inputs.py)
+serializes follow-ups against cancellation and assistant commits. It accepts the
+exact admitted root and input commands in their original order. The transcript
+supplies the visible text. A merge closes both the follow-up and its delivery,
+and a strict stop closes the stop message with its root in the same transaction.
+An admitted replacement stays open for redelivery. A repeat cancellation can
+observe an existing receipt without promoting the working context again.
+
 Terminal-surface recovery closes the chat turn and its exact delivery attempt
 in one `chat.db` transaction. It may update an existing queued or running turn
 to completed when the durable final or complete rhythm surface proves the

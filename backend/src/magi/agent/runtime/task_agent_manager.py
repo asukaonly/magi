@@ -17,6 +17,7 @@ from .chat_message_delete import (
     ChatMessageDeleteCoordinator,
     ChatMessageDeleteHold,
 )
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from .contracts import FactRecord
 from .task_agent import TaskAgent
 from .types import TaskAgentType, build_task_agent_key, get_task_agent_type_value
@@ -39,17 +40,8 @@ class InstanceMetadata:
     pending_queue_size: int = 0
 
 
-@dataclass(frozen=True, slots=True)
-class _UserMessageDeliveryIdentity:
-    """Durable identity for one physical user-message delivery attempt."""
-
-    turn_id: str
-    delivery_attempt_no: int
-    runtime_command_id: int
-
-
 async def _admit_user_message(
-    admit: Callable[..., Awaitable[bool]], identity: _UserMessageDeliveryIdentity,
+    admit: Callable[..., Awaitable[bool]], identity: ChatInputAttempt,
 ) -> bool:
     return await admit(
         turn_id=identity.turn_id,
@@ -442,7 +434,7 @@ class TaskAgentManager:
                             )
                             return False
                         agent = await self._ensure_agent_unlocked(agent_type, agent_id)
-                        delivery_identity = self._user_message_delivery_identity(fact)
+                        delivery_identity = fact.chat_input_attempt()
                         if delivery_identity is None:
                             result = await agent.add_fact(fact)
                         else:
@@ -543,39 +535,6 @@ class TaskAgentManager:
             session_id=session_id,
             turn_id=turn_id or None,
             correlation_id=fact.correlation_id,
-        )
-
-    @staticmethod
-    def _user_message_delivery_identity(
-        fact: FactRecord,
-    ) -> _UserMessageDeliveryIdentity | None:
-        if fact.event_type != EventTypes.USER_MESSAGE:
-            return None
-        payload = fact.payload if isinstance(fact.payload, dict) else {}
-        raw_attempt_no = fact.delivery_attempt_no
-        raw_command_id = fact.runtime_command_id
-        if raw_attempt_no is None and raw_command_id is None:
-            return None
-        turn_id = str(payload.get("turn_id") or "").strip()
-        if not turn_id or raw_attempt_no is None or raw_command_id is None:
-            raise ValueError(
-                "Managed user message requires turn, attempt, and command identity"
-            )
-        if isinstance(raw_attempt_no, bool) or isinstance(raw_command_id, bool):
-            raise ValueError("Managed user-message delivery identity is invalid")
-        try:
-            delivery_attempt_no = int(raw_attempt_no)
-            runtime_command_id = int(raw_command_id)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                "Managed user-message delivery identity is invalid"
-            ) from exc
-        if delivery_attempt_no < 0 or runtime_command_id <= 0:
-            raise ValueError("Managed user-message delivery identity is invalid")
-        return _UserMessageDeliveryIdentity(
-            turn_id=turn_id,
-            delivery_attempt_no=delivery_attempt_no,
-            runtime_command_id=runtime_command_id,
         )
 
     def list_instance_keys(self) -> list[str]:

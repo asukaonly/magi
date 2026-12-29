@@ -172,6 +172,13 @@ class _AdmissionPausedChatAgent(ChatTaskAgent):
         )
 
 
+def _admitted_follow_up(content: str, *, turn_id: str) -> FactRecord:
+    fact = _user_fact(content, turn_id=turn_id)
+    fact.delivery_attempt_no = 0
+    fact.runtime_command_id = 302
+    return fact
+
+
 def _user_fact(content: str, *, turn_id: str) -> FactRecord:
     return FactRecord(
         agent_id="chat:u-chat",
@@ -655,7 +662,7 @@ async def test_add_fact_strict_cancel_requests_cancel_on_active_run(control_stor
     assert agent._session_run_coordinator.get_active_run("s-chat").status == "running"
 
     # Enqueue a fact whose normalized form exactly equals a cancel phrase.
-    cancel_fact = _user_fact(phrase, turn_id="turn-cancel")
+    cancel_fact = _admitted_follow_up(phrase, turn_id="turn-cancel")
     enqueued = await agent.add_fact(cancel_fact)
 
     assert enqueued is True
@@ -756,7 +763,7 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
         user_id="u-chat", session_id="s-chat", content=message(root_scope), turn_id="root",
         record_selection=selection if root_scope == "selected" else None,
     ))
-    fact = _user_fact(message(incoming_scope), turn_id="next")
+    fact = _admitted_follow_up(message(incoming_scope), turn_id="next")
     if incoming_scope == "selected":
         fact.payload["record_selection"] = selection.model_dump(mode="json")
     assert await agent.add_fact(fact)
@@ -804,7 +811,7 @@ async def test_add_fact_replace_cancels_owned_children_and_plan_without_injectio
 
     monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_children)
     monkeypatch.setattr(session_control_module, "_cancel_owned_run_plan", _cancel_plan)
-    replacement_fact = _user_fact("Work on checkout instead.", turn_id="turn-2")
+    replacement_fact = _admitted_follow_up("Work on checkout instead.", turn_id="turn-2")
     replacement_fact.payload["run_disposition"] = "replace"
 
     enqueued = await agent.add_fact(replacement_fact)
@@ -887,7 +894,7 @@ async def test_strict_cancel_waits_for_run_admission_boundary(control_store, mon
     try:
         await asyncio.wait_for(agent.final_check_passed.wait(), timeout=1.0)
         cancel_task = asyncio.create_task(
-            agent.add_fact(_user_fact("Stop!", turn_id="turn-cancel"))
+            agent.add_fact(_admitted_follow_up("Stop!", turn_id="turn-cancel"))
         )
         await asyncio.sleep(0)
         assert not cancel_task.done()

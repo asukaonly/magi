@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputControl
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import FactQueue
 from magi.agent.trace import now_wall_ms
@@ -26,7 +27,6 @@ from magi.agent.task_agents.handlers.run_contracts import (
 
 from .cancel_protocol import is_strict_cancel_text
 from .record_lookup import accepts_plain_input
-from .session_run_decisions import TurnSupersession
 from .session_run_coordinator import replacement_reason
 
 logger = get_logger(__name__)
@@ -403,7 +403,9 @@ class ChatSessionControlMixin:
             raise RuntimeError("Unsafe chat run could not be cleared for replay")
         return True
 
-    async def _admit_run_input(self, payload: UserMessagePayload, active: AgentRun) -> bool:
+    async def _admit_run_input(
+        self, payload: UserMessagePayload, active: AgentRun, attempt: ChatInputAttempt | None,
+    ) -> bool:
         """Apply a control only to the same run that owned admission."""
         coordinator = self._session_run_coordinator
         session_id = payload.session_id
@@ -420,7 +422,10 @@ class ChatSessionControlMixin:
                 return False
             coordinator.handle_user_turn(payload)
             return True
+        if attempt is None:
+            raise ValueError("In-flight controls require an admitted chat input")
         closed = await self._postprocess_service.cancel_turn(
+            control=ChatInputControl(attempt, "replace" if reason else "stop"),
             turn_id=active.root_turn_id, session_id=session_id, user_id=payload.user_id,
             run_id=active.run_id, run_revision=active.revision, reason=reason or "user_cancel",
         )
@@ -431,13 +436,6 @@ class ChatSessionControlMixin:
             anchor_turn_id=active.root_turn_id, requested_by="user", reason=closed.error_text or "user_cancel",
             replacement=payload if reason else None,
         )
-        if reason is None:
-            await self._postprocess_service.persist_turn_supersessions(
-                superseded_turns=[TurnSupersession(
-                    turn_id=payload.turn_id, anchor_turn_id=active.root_turn_id, reason="message",
-                )],
-                updated_at_ms=now_wall_ms(),
-            )
         await _cancel_child_runs(
             session_id=session_id, run_id=active.run_id, run_revision=active.revision, strict=bool(reason),
         )

@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Iterable, Mapping
 
+from magi_plugin_sdk.storage_models.chat_input import (
+    ChatCancellation, ChatInputAttempt, ChatInputControl, ChatMergedInput,
+)
 from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.storage_models.chat import (
     ChatAssistantMemoryOutboxRecord,
@@ -48,6 +51,7 @@ from magi_chat_storage.ownership import ChatArtifactOwnershipStore
 from magi_chat_storage.post_turn_outbox import PostTurnOutbox
 from magi_chat_storage.recall_citations import retire_recall_citations
 from magi_chat_storage.relational import ChatDatabase
+from magi_chat_storage.run_inputs import RunInputs
 from magi_chat_storage.sessions import ChatSessions
 from magi_chat_storage.task_execution_budgets import TaskExecutionBudgets
 from magi_chat_storage.turns import ChatTurns
@@ -79,6 +83,7 @@ class RelationalChatRepository:
         self._delivery_ledger = UserTurnDeliveryLedger(self._connections)
         self._delivery_recovery = UserTurnDeliveryRecovery(self._connections, self._model_context)
         self._delivery_failures = DeliveryFailures(self._connections, self._model_context)
+        self._inputs = RunInputs(self._connections, self._model_context)
         self._outcomes = AssistantOutcomes(
             self._connections, self._attachments, self._model_context, self.assistant_memory_outbox,
         )
@@ -555,14 +560,23 @@ class RelationalChatRepository:
             terminal_status=terminal_status, terminal_error=terminal_error, delivery_plan=delivery_plan,
         )
 
+    async def merge_admitted_run_inputs(
+        self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
+        run_revision: int, inputs: tuple[ChatInputAttempt, ...], updated_at_ms: int,
+    ) -> tuple[ChatMergedInput, ...] | None:
+        return await self._inputs.merge_admitted_run_inputs(
+            session_id=session_id, user_id=user_id, root=root, run_id=run_id, run_revision=run_revision,
+            inputs=inputs, updated_at_ms=updated_at_ms,
+        )
+
     async def cancel_user_turn_delivery_if_active(
-        self, *, turn_id: str, expected_session_id: str | None = None,
-        expected_user_id: str | None = None, run_id: str | None, run_revision: int, reason: str,
-        updated_at_ms: int,
-    ) -> bool:
-        return await self._outcomes.cancel_user_turn_delivery_if_active(
+        self, *, turn_id: str, expected_session_id: str, expected_user_id: str | None,
+        run_id: str | None, run_revision: int, reason: str, updated_at_ms: int,
+        control: ChatInputControl | None = None,
+    ) -> ChatCancellation | None:
+        return await self._inputs.cancel_user_turn_delivery_if_active(
             turn_id=turn_id, expected_session_id=expected_session_id, expected_user_id=expected_user_id,
-            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=updated_at_ms,
+            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=updated_at_ms, control=control,
         )
 
     async def list_ready_post_turn_outcomes(self) -> list[dict[str, Any]]:

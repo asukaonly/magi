@@ -271,7 +271,10 @@ protocol-2 package is admitted when the runtime SDK meets `min_sdk_version`;
 host and worker still require exact SDK agreement with each other at handshake.
 The host dependency floor covers the scoped channel and effect contracts,
 authoritative source metadata, strict hook decisions and chat storage ports.
-Use the shared chat workflows from version `0.1.2` with this SDK.
+Use the shared chat workflows from version `0.1.2` with this SDK. This
+unreleased contract includes typed delivery attempts, committed follow-up
+messages and cancellation receipts. The shared workflow owns their transaction
+for both relational providers.
 The handshake version field is not restricted to one patch release. This does
 not admit protocol 1. Default Source identities hash canonical named JSON keys,
 preserving value types and field boundaries; missing or empty identity keys

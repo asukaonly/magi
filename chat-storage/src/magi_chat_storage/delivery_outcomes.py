@@ -1,4 +1,4 @@
-"""Atomic persistence for accepted chat outcomes and cancellation."""
+"""Atomic persistence for accepted assistant outcomes."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from magi_plugin_sdk.storage_models.post_turn import PostTurnSource
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.storage_models.chat import (
     CHAT_DELIVERY_STATE_ADMITTED,
-    CHAT_DELIVERY_STATE_QUEUED,
-    CHAT_DELIVERY_STATE_READY,
     CHAT_DELIVERY_STATE_TERMINAL,
     ChatAssistantMemoryProjection,
     ChatMessageRecord,
@@ -29,11 +27,9 @@ from magi_chat_storage.context_usage import (
 from magi_chat_storage.model_context import ChatModelContextStore
 from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi_chat_storage.outcome_ownership import (
-    ACTIVE_TURN_STATUSES,
     fetch_outcome_owner,
     fetch_unmanaged_outcome_owner,
     outcome_owner_matches,
-    run_identity_matches,
     unmanaged_outcome_owner_matches,
 )
 from magi_chat_storage.outcome_surface import inspect_reply
@@ -42,15 +38,9 @@ from magi_chat_storage.reaction import apply_reaction
 from magi_chat_storage.relational import AsyncChatConnection
 from magi_chat_storage.retired_turns import require_active_turn
 
-_NONTERMINAL_DELIVERY_STATES = (
-    CHAT_DELIVERY_STATE_READY,
-    CHAT_DELIVERY_STATE_QUEUED,
-    CHAT_DELIVERY_STATE_ADMITTED,
-)
-
 
 class AssistantOutcomes:
-    """Linearize assistant completion and cancellation in ``chat.db``."""
+    """Linearize assistant outcomes in ``chat.db``."""
 
     def __init__(
         self, connections: ChatWriteConnections, attachments: ChatAttachments,
@@ -463,128 +453,6 @@ class AssistantOutcomes:
         if should_notify_projection:
             self._assistant_memory_outbox.notify_after_commit()
         return committed_messages
-
-    async def cancel_user_turn_delivery_if_active(
-        self,
-        *,
-        turn_id: str,
-        expected_session_id: str | None = None,
-        expected_user_id: str | None = None,
-        run_id: str | None,
-        run_revision: int,
-        reason: str,
-        updated_at_ms: int,
-    ) -> bool:
-        """Atomically persist cancellation only while completion is still open.
-
-        Optional owner constraints are checked inside the same write
-        transaction as the state transition.  This lets an API request safely
-        cancel work that has not created an in-memory run yet without trusting
-        a caller-supplied turn ID on its own.
-        """
-
-        normalized_turn_id = str(turn_id or "").strip()
-        normalized_session_id = str(expected_session_id or "").strip()
-        normalized_user_id = str(expected_user_id or "").strip()
-        if not normalized_turn_id:
-            return False
-        await self._connections.initialize()
-        async with self._connections.session() as db:
-
-            await db.begin_write()
-            try:
-                owner = await fetch_outcome_owner(
-                    db,
-                    turn_id=normalized_turn_id,
-                )
-                if owner is None or str(owner["status"]) not in ACTIVE_TURN_STATUSES:
-                    await db.rollback()
-                    return False
-                if (
-                    normalized_session_id
-                    and str(owner["session_id"]) != normalized_session_id
-                ):
-                    await db.rollback()
-                    return False
-                if normalized_user_id and str(owner["user_id"]) != normalized_user_id:
-                    await db.rollback()
-                    return False
-                if str(owner["delivery_state"]) not in _NONTERMINAL_DELIVERY_STATES:
-                    await db.rollback()
-                    return False
-                if not run_identity_matches(
-                    owner,
-                    run_id=run_id,
-                    run_revision=run_revision,
-                ):
-                    await db.rollback()
-                    return False
-
-                cancelled = await db.execute(
-                    """
-                    UPDATE chat_turns
-                    SET status = 'cancelled',
-                        run_id = ?,
-                        run_revision = ?,
-                        updated_at_ms = ?,
-                        completed_at_ms = ?,
-                        error_text = COALESCE(error_text, ?)
-                    WHERE turn_id = ?
-                      AND status IN ('queued', 'running')
-                    """,
-                    (
-                        run_id or owner["run_id"],
-                        int(run_revision if run_id else owner["run_revision"] or 0),
-                        int(updated_at_ms),
-                        int(updated_at_ms),
-                        str(reason or "user_cancel"),
-                        normalized_turn_id,
-                    ),
-                )
-                terminal = await db.execute(
-                    """
-                    UPDATE chat_user_turn_delivery
-                    SET delivery_state = ?,
-                        updated_at_ms = ?
-                    WHERE turn_id = ?
-                      AND delivery_state IN (?, ?, ?)
-                    """,
-                    (
-                        CHAT_DELIVERY_STATE_TERMINAL,
-                        int(updated_at_ms),
-                        normalized_turn_id,
-                        CHAT_DELIVERY_STATE_READY,
-                        CHAT_DELIVERY_STATE_QUEUED,
-                        CHAT_DELIVERY_STATE_ADMITTED,
-                    ),
-                )
-                if (
-                    int(cancelled.rowcount or 0) != 1
-                    or int(terminal.rowcount or 0) != 1
-                ):
-                    await db.rollback()
-                    return False
-                effective_run_id = str(run_id or owner["run_id"] or "").strip()
-                if effective_run_id:
-                    outcome_text, outcome_kind = model_context_terminal_outcome(
-                        status="cancelled",
-                        error_text=reason,
-                    )
-                    await self._model_context.promote_run_in_transaction(
-                        db,
-                        session_id=str(owner["session_id"]),
-                        run_id=effective_run_id,
-                        turn_id=normalized_turn_id,
-                        outcome_text=outcome_text,
-                        outcome_kind=outcome_kind,
-                        persona_id=None,
-                        completed_at_ms=int(updated_at_ms),
-                    )
-                await db.commit()
-                return True
-            except BaseException:
-                await db.rollback()
-                raise
 
     @staticmethod
     def _derive_assistant_memory_projection(
