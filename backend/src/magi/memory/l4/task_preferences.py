@@ -117,7 +117,7 @@ async def _retire_scope(db: aiosqlite.Connection, scope_digest: str, accepted_at
 
 
 async def _persist_slot(
-    db: aiosqlite.Connection, slot: _TaskSlot, *, params: dict[str, str], sources: list[str],
+    db: aiosqlite.Connection, slot: _TaskSlot, *, params: dict[str, str], sources: tuple[str, ...],
     accepted_at: float, preference: str, confidence: float, now: float,
 ) -> str | None:
     """Apply one resolved aspect inside the enclosing statement's transaction."""
@@ -264,7 +264,7 @@ class L4TaskPreferenceMixin:
             written = []
             for slot in slots:
                 skill_id = await _persist_slot(
-                    db, slot, params=dict(params), sources=list(sources), accepted_at=accepted_at,
+                    db, slot, params=dict(params), sources=sources, accepted_at=accepted_at,
                     preference=preference, confidence=confidence, now=now,
                 )
                 if not skill_id:
