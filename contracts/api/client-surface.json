@@ -1862,6 +1862,16 @@
       "surface": "management"
     },
     {
+      "method": "POST",
+      "path": "/api/timeline/album",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/album/imports",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/asset/{asset_ref}",
       "surface": "product"
@@ -1967,6 +1977,16 @@
       "surface": "product"
     },
     {
+      "method": "POST",
+      "path": "/api/timeline/keeps",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/keeps/read",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/mood-calendar",
       "surface": "product"
@@ -1983,7 +2003,42 @@
     },
     {
       "method": "POST",
+      "path": "/api/timeline/reflections",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/reflections/read",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/reflections/unlink",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
       "path": "/api/timeline/revisit-feedback",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/seals",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/seals/list",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/seals/open",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/seals/release",
       "surface": "product"
     },
     {

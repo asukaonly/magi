@@ -927,6 +927,48 @@
         "title": "ChatDisplayMessage",
         "type": "object"
       },
+      "ChatKeep": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "title": "Keep",
+            "type": "boolean"
+          },
+          "message_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id",
+          "keep"
+        ],
+        "title": "ChatKeep",
+        "type": "object"
+      },
+      "ChatKeepStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "ChatKeepStatus",
+        "type": "object"
+      },
       "ChatMemoryProjectedEvent": {
         "additionalProperties": false,
         "properties": {
@@ -976,6 +1018,29 @@
           "data"
         ],
         "title": "ChatMemoryProjectedEvent",
+        "type": "object"
+      },
+      "ChatReference": {
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id"
+        ],
+        "title": "ChatReference",
         "type": "object"
       },
       "ChatSessionSummary": {
@@ -16680,6 +16745,128 @@
           }
         },
         "summary": "Experience Evidence",
+        "tags": [
+          "Timeline"
+        ]
+      }
+    },
+    "/api/timeline/keeps": {
+      "post": {
+        "operationId": "keep_message_api_timeline_keeps_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatKeep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatKeepStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Message",
+        "tags": [
+          "Timeline"
+        ]
+      }
+    },
+    "/api/timeline/keeps/read": {
+      "post": {
+        "operationId": "keep_status_api_timeline_keeps_read_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatKeepStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Status",
         "tags": [
           "Timeline"
         ]

@@ -137,6 +137,19 @@ async def test_keep_is_idempotent_content_free_and_separate_from_model_consent(a
     assert len((await client.post("album", json=CHAT)).json()["items"]) == 3
 
 
+async def test_mobile_keep_requires_current_generation_when_supplied(album, monkeypatch):
+    client, _ = album
+    monkeypatch.setenv("MAGI_DATA_EPOCH", "current")
+    client.headers["x-magi-data-epoch"] = "earlier"
+    assert (await client.post("keeps/read", json=MESSAGE)).status_code == 409
+    assert (await client.post("keeps", json=dict(MESSAGE, keep=True))).status_code == 409
+    client.headers["x-magi-data-epoch"] = "current"
+    check = await client.post("keeps/read", json=MESSAGE)
+    assert check.headers["cache-control"] == "no-store" and check.json() == {"kept": False}
+    saved = await client.post("keeps", json=dict(MESSAGE, keep=True))
+    assert saved.headers["cache-control"] == "no-store" and saved.json() == {"kept": True}
+
+
 async def test_keep_requires_exact_owner_projection_and_visible_device(album):
     client, memory = album
     await memory.l1.store(

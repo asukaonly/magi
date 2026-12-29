@@ -13,6 +13,7 @@ from ...timeline.album.candidates import Month
 from ...timeline.album.imports import import_months
 from ...timeline.album.keeps import chat_keep
 from ...timeline.album.reading import Intent, Scope, read_album
+from ..data_epoch import check_expected_data_epoch
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_experiences import _history, _result
 
@@ -30,7 +31,17 @@ class ChatKeep(ChatReference):
     keep: bool
 
 
-@timeline_album_router.post("/keeps/read", dependencies=[Depends(memory_operation_boundary)])
+class ChatKeepStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    kept: bool
+
+
+@timeline_album_router.post(
+    "/keeps/read",
+    response_model=ChatKeepStatus,
+    dependencies=[Depends(check_expected_data_epoch), Depends(memory_operation_boundary)],
+)
 async def keep_status(request: Request, response: Response, body: ChatReference) -> dict[str, bool]:
     response.headers["Cache-Control"] = "no-store"
     return {
@@ -45,7 +56,11 @@ async def keep_status(request: Request, response: Response, body: ChatReference)
     }
 
 
-@timeline_album_router.post("/keeps", dependencies=[Depends(memory_operation_boundary)])
+@timeline_album_router.post(
+    "/keeps",
+    response_model=ChatKeepStatus,
+    dependencies=[Depends(check_expected_data_epoch), Depends(memory_operation_boundary)],
+)
 async def keep_message(request: Request, response: Response, body: ChatKeep) -> dict[str, bool]:
     response.headers["Cache-Control"] = "no-store"
     return {

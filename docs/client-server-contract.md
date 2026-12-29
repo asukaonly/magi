@@ -95,6 +95,21 @@ write transaction. A replay returns the current item or its deletion receipt,
 even when the original response was lost. Reusing an ID with changed content
 returns 409. Never issue a new ID to retry an uncertain creation.
 
+### Keep a message in its original month
+
+Send the captured `x-magi-data-epoch` and the exact owner `session_id` and
+`message_id` to `POST /api/timeline/keeps/read`. To change the mark use
+`POST /api/timeline/keeps` with the same identifiers and a required boolean
+`keep`. Both return `{ "kept": true }` or `{ "kept": false }`. A supplied stale
+epoch is rejected with 409 before resolving the original. The mark belongs to
+the center. It is a reference to a visible, projected user message and carries
+no message text, copy of an attachment, or permission to send it to a model.
+
+On an uncertain write, check the exact pair again in the same data generation.
+Do not replay an old choice over a newer one made on another device. An
+unavailable original (including pending projection or withdrawal) is not a
+negative receipt. Leave the conversation intact and allow a later check.
+
 ## Notifications and device push
 
 The durable `/api/notifications` inbox carries an optional typed `target`: a chat,
