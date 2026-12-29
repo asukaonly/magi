@@ -84,7 +84,7 @@ async def test_reference_lookup_narrows_metadata_and_rechecks_live_policy(monkey
 
 
 @pytest.mark.asyncio
-async def test_external_scope_is_attached_to_the_authorized_operation_only(monkeypatch):
+async def test_external_scope_is_attached_to_the_authorized_operation_only(monkeypatch, runtime_paths_with_schema):
     from magi.memory.hybrid_retrieval.models import RetrievalPayload
     from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
     from magi.memory.use_context import model_lookup
@@ -97,7 +97,9 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
         {**chat, "memory_domain": "external_activity"}, {**chat, "source": "diary"},
     ]
     request = RetrievalQuery(user_id="u", query="old records")
-    service = HybridRetrievalService.__new__(HybridRetrievalService)
+    service = HybridRetrievalService(SimpleNamespace(
+        l1=None, l2=None, l3=None, l4=None, memory_db_path=runtime_paths_with_schema.memory_db_path,
+    ))
     prior = replace(request, query="When I lost my key, what did you reply?")
 
     async def search(q):
