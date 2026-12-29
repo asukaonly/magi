@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from _shared.db_schema import apply_chain_schema
@@ -77,7 +78,7 @@ async def test_mysql_snapshot_preserves_new_turn(mysql_chat, mysql_chat_reader):
 async def assert_session_cleanup_revisions(store, reader):
     owners = {"selected": "alice", "sibling": "alice", "other": "bob"}
     for session_id, user_id in owners.items():
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id=session_id,
             user_id=user_id,
             turn_id=f"turn-{session_id}",

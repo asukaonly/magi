@@ -407,45 +407,17 @@ class RelationalChatRepository:
             reference, created_at_ms=created_at_ms,
         )
 
-    async def create_user_turn(
-        self, *, session_id: str, user_id: str, turn_id: str, message_text: str,
-        attachment_payloads: list[dict[str, object]] | None = None,
-        message_payload: dict[str, object] | None = None, created_at_ms: int,
-        reply_to_message_id: str | None = None, run_id: str | None = None, run_revision: int = 0,
-        run_disposition: str | None = None, persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None, request_fingerprint: str = '',
-    ) -> ChatMessageRecord:
-        result = await self.create_user_turn_once(
-            session_id=session_id,
-            user_id=user_id,
-            turn_id=turn_id,
-            message_text=message_text,
-            attachment_payloads=attachment_payloads,
-            message_payload=message_payload,
-            created_at_ms=created_at_ms,
-            reply_to_message_id=reply_to_message_id,
-            run_id=run_id,
-            run_revision=run_revision,
-            run_disposition=run_disposition,
-            persona_id=persona_id,
-            runtime_envelope=runtime_envelope,
-            request_fingerprint=request_fingerprint,
-        )
-        return result.message
-
     async def create_user_turn_once(
         self, *, session_id: str, user_id: str, turn_id: str, message_text: str,
         attachment_payloads: list[dict[str, object]] | None = None,
         message_payload: dict[str, object] | None = None, created_at_ms: int,
-        reply_to_message_id: str | None = None, run_id: str | None = None, run_revision: int = 0,
-        run_disposition: str | None = None, persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None, request_fingerprint: str = '',
+        reply_to_message_id: str | None = None, persona_id: str | None = None,
+        runtime_envelope: dict[str, object], request_fingerprint: str,
     ) -> CreateUserTurnResult:
         return await self._acceptance.create_user_turn_once(
             session_id=session_id, user_id=user_id, turn_id=turn_id, message_text=message_text,
             attachment_payloads=attachment_payloads, message_payload=message_payload,
-            created_at_ms=created_at_ms, reply_to_message_id=reply_to_message_id, run_id=run_id,
-            run_revision=run_revision, run_disposition=run_disposition, persona_id=persona_id,
+            created_at_ms=created_at_ms, reply_to_message_id=reply_to_message_id, persona_id=persona_id,
             runtime_envelope=runtime_envelope, request_fingerprint=request_fingerprint,
         )
 

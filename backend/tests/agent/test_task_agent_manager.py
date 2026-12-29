@@ -15,6 +15,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
     pytest = _PytestFallback()
 
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.runtime import TaskAgent, TaskAgentManager, TaskAgentType
 from magi.agent.task_agents import DefaultTaskAgent
 from magi.agent.runtime.contracts import FactRecord
@@ -1109,7 +1110,7 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
 
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="managed-interrupt",
         user_id="user-1",
         turn_id="turn-root",
@@ -1128,7 +1129,7 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
         command_id=801,
         updated_at_ms=1710000000002,
     )
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="managed-interrupt",
         user_id="user-1",
         turn_id="turn-stop",

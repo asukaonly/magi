@@ -694,6 +694,12 @@ redelivery from duplicate transport. Repeating the same attempt is idempotent;
 only a higher attempt creates a new command, including after completed command
 rows have been cleaned up.
 
+`create_user_turn_once` is the sole user-turn acceptance operation. It requires
+a request fingerprint and a nonempty delivery envelope. The new queued turn
+has no run or disposition. Repeated submissions return the existing receipt
+after matching the original request. Acceptance cannot bind the turn to an
+execution or select its revision.
+
 Before loading a managed chat context, `claim_admitted_run` binds the exact
 admitted command to one run ID and revision in the selected chat store. The
 turn changes from queued to running in that transaction. A second run cannot

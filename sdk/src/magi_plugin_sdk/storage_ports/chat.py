@@ -111,25 +111,6 @@ class ChatTranscriptRepository(Protocol):
 
 
 class ChatAcceptanceRepository(Protocol):
-    async def create_user_turn(
-        self,
-        *,
-        session_id: str,
-        user_id: str,
-        turn_id: str,
-        message_text: str,
-        attachment_payloads: list[dict[str, object]] | None = None,
-        message_payload: dict[str, object] | None = None,
-        created_at_ms: int,
-        reply_to_message_id: str | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
-        persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None,
-        request_fingerprint: str = "",
-    ) -> ChatMessageRecord: ...
-
     async def create_user_turn_once(
         self,
         *,
@@ -141,12 +122,9 @@ class ChatAcceptanceRepository(Protocol):
         message_payload: dict[str, object] | None = None,
         created_at_ms: int,
         reply_to_message_id: str | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
         persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None,
-        request_fingerprint: str = "",
+        runtime_envelope: dict[str, object],
+        request_fingerprint: str,
     ) -> CreateUserTurnResult: ...
 
     async def load_user_turn_once(

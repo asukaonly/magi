@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 
 import sqlite3
@@ -23,13 +24,13 @@ _MODEL_CONTEXT_TABLES = (
 
 
 async def _seed_model_context(store: ChatStore, *, session_id: str) -> str:
-    message = await store.create_user_turn(
+    message = (await accept_chat_input(store,
         session_id=session_id,
         user_id="user-1",
         turn_id="turn-1",
         message_text="private prompt",
         created_at_ms=1,
-    )
+    )).message
     snapshot = await store.append_model_context(
         session_id=session_id,
         items=(

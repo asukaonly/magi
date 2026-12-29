@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from dependency_injector import providers
 from _shared.chat_stores import build_chat_reader
 
@@ -91,13 +91,12 @@ async def _create_admitted_turn(
     runtime_command_id: int = 101,
     run_id: str | None = None,
 ) -> None:
-    await store.create_user_turn(
+    await store.create_user_turn_once(
         session_id=session_id,
         user_id="user-1",
         turn_id=turn_id,
         message_text=f"message for {turn_id}",
         created_at_ms=100,
-        run_id=run_id,
         runtime_envelope={
             "source": "api",
             "user_id": "user-1",
@@ -130,6 +129,10 @@ async def _create_admitted_turn(
         command_id=runtime_command_id,
         updated_at_ms=130,
     )
+    if run_id is not None:
+        attempt = ChatInputAttempt(turn_id, delivery_attempt_no, runtime_command_id)
+        claim = ChatRunClaim(ChatInputOwner(session_id, "user-1", attempt), run_id, 0)
+        assert await store.claim_admitted_run(claim=claim, updated_at_ms=131)
 
 
 async def _wait_for_terminal(store: ChatStore, *, turn_id: str) -> None:
@@ -713,8 +716,7 @@ async def test_pipeline_failure_preserves_already_persisted_final_response(
     )
     turn = await store.get_turn(turn_id)
     assert turn is not None
-    turn.response_mode = "final_only"
-    await store.upsert_turn(turn)
+    assert turn.response_mode == "final_only"
     await store.append_message(
         ChatMessageRecord(
             message_id="msg-existing-final",

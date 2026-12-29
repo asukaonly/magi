@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 from magi.chat.session_mutations import chat_session_mutation
 from magi.chat.storage.sqlite_store import SqliteChatRepository
@@ -83,7 +84,7 @@ async def test_late_bootstrap_waits_for_ingress_and_leaves_the_user_turn_last(
         ))
         await asyncio.sleep(0)
         assert not opening.done()
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id=session, user_id="user", turn_id="first", message_text="Call me Alex",
             created_at_ms=1_700_000_000_000,
         )

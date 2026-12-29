@@ -186,9 +186,6 @@ async def insert_user_turn_row(
     user_id: str,
     turn_id: str,
     created_at_ms: int,
-    run_id: str | None,
-    run_revision: int,
-    run_disposition: str | None,
 ) -> None:
     """Insert the queued turn row inside its owning acceptance transaction."""
 
@@ -253,9 +250,9 @@ async def insert_user_turn_row(
             created_at_ms,
             None,
             None,
-            run_id,
-            run_revision,
-            run_disposition,
+            None,
+            0,
+            None,
             turn_id,
             None,
             None,

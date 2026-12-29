@@ -8,14 +8,9 @@ from typing import Any
 def normalize_runtime_envelope(value: object) -> dict[str, Any]:
     """Copy one JSON-compatible envelope into its durable normalized shape."""
 
-    if value is None:
-        return {}
-    if not isinstance(value, dict):
-        raise TypeError("Runtime delivery envelope must be an object")
-    normalized = deserialize_runtime_envelope(serialize_runtime_envelope(value))
-    if not normalized:
-        return {}
-    return normalized
+    if not isinstance(value, dict) or not value:
+        raise ValueError("A runtime delivery envelope must be a nonempty object")
+    return deserialize_runtime_envelope(serialize_runtime_envelope(value))
 
 
 def serialize_runtime_envelope(value: object) -> str:

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.chat_inputs import accept_chat_input
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_memory_store
 from _shared.user_projections import build_user_projection_repositories
@@ -51,13 +52,13 @@ async def test_forget_parking_spot_retracts_both_originals_after_restart(
         projector = ChatProjector(event_bus=SimpleNamespace(publish=publish))
 
         async def add_turn(session, turn, text, offset):
-            message = await chat.create_user_turn(
+            message = (await accept_chat_input(chat,
                 user_id=user,
                 session_id=session,
                 turn_id=turn,
                 message_text=text,
                 created_at_ms=now_ms + offset,
-            )
+            )).message
             await projector.project_user_message(
                 user_id=user,
                 session_id=session,

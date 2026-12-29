@@ -46,7 +46,7 @@ async def running(chat_store, monkeypatch):
 
 async def _follow_up(store, *, text="New request", disposition="message"):
     await _create_admitted_user_turn(
-        store, turn_id="next", command_id=102, message_text=text, run_disposition=disposition,
+        store, turn_id="next", command_id=102, message_text=text,
     )
     fact = _plain_non_streamed_context_and_result(turn_id="next")[0].latest_fact
     fact.payload.update(content=text, run_disposition=disposition)

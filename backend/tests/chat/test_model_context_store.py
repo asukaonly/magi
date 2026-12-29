@@ -1,5 +1,6 @@
 from __future__ import annotations
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
+from _shared.chat_inputs import accept_chat_input
 from magi.core.persistence_errors import PersistenceConflictError
 
 import sqlite3
@@ -260,7 +261,7 @@ async def _commit_visible_answer(store: ChatStore):
 async def test_visible_outcome_atomically_promotes_working_context(tmp_path) -> None:
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
     await _create_session(store)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-1",
@@ -342,7 +343,7 @@ async def test_visible_outcome_atomically_promotes_working_context(tmp_path) -> 
 async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> None:
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
     await _create_session(store)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-1",
@@ -426,7 +427,7 @@ async def test_outcome_failure_rolls_back_model_context_promotion(tmp_path) -> N
 async def test_cancellation_promotes_runtime_outcome_without_draft(tmp_path) -> None:
     store = ChatStore(db_path=str(tmp_path / "chat.db"))
     await _create_session(store)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-1",
@@ -621,7 +622,7 @@ async def test_private_read_lasts_only_for_the_live_context(private_read_store, 
 
     store = private_read_store
     await _create_session(store)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-1",

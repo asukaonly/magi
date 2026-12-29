@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from _shared.chat_inputs import accept_chat_input
 import pytest
 
 
@@ -24,7 +25,7 @@ async def test_chat_turn_run_metadata_round_trips(runtime_paths_with_schema) -> 
     await store.initialize()
 
     try:
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id="session-1",
             user_id="user-1",
             turn_id="turn-1",

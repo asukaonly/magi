@@ -34,6 +34,12 @@ from magi_chat_storage.user_turn_acceptance_rows import (
 from magi_chat_storage.user_turn_delivery_rows import fetch_user_turn_delivery_state
 
 
+def _require_fingerprint(value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("User-turn acceptance requires a request fingerprint")
+    return value.strip()
+
+
 class UserTurnAcceptance:
     """Persist one accepted user turn as a single chat transaction."""
 
@@ -57,12 +63,9 @@ class UserTurnAcceptance:
         message_payload: dict[str, object] | None = None,
         created_at_ms: int,
         reply_to_message_id: str | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
         persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None,
-        request_fingerprint: str = "",
+        runtime_envelope: dict[str, object],
+        request_fingerprint: str,
     ) -> CreateUserTurnResult:
         """Create one user turn or return the matching committed retry."""
 
@@ -81,7 +84,7 @@ class UserTurnAcceptance:
         )
         normalized_runtime_envelope = normalize_runtime_envelope(runtime_envelope)
         runtime_envelope_json = serialize_runtime_envelope(normalized_runtime_envelope)
-        normalized_request_fingerprint = str(request_fingerprint or "").strip()
+        normalized_request_fingerprint = _require_fingerprint(request_fingerprint)
         committed_workspace_path: str | None = None
         async with self._connections.session() as db:
             await db.begin_write()
@@ -151,9 +154,6 @@ class UserTurnAcceptance:
                     user_id=user_id,
                     turn_id=turn_id,
                     created_at_ms=created_at_ms,
-                    run_id=run_id,
-                    run_revision=run_revision,
-                    run_disposition=run_disposition,
                 )
                 await insert_user_message_row(db, message)
                 if has_managed_asset_payloads(attachment_payloads):
@@ -228,7 +228,7 @@ class UserTurnAcceptance:
                 runtime_envelope,
                 persisted_request_fingerprint,
             ) = await fetch_user_turn_delivery_state(db, turn_id=turn_id)
-        if persisted_request_fingerprint != str(request_fingerprint or "").strip():
+        if persisted_request_fingerprint != _require_fingerprint(request_fingerprint):
             raise ChatTurnConflictError(f"Turn '{turn_id}' was retried with a different request")
         return CreateUserTurnResult(
             message=existing_message,

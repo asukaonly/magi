@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
@@ -483,7 +484,7 @@ async def test_chat_background_run_continues_root_turn_budget(
     runtime_paths_with_schema,
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s",
         user_id="u",
         turn_id="turn-root",
@@ -530,7 +531,7 @@ async def test_chat_background_run_continues_root_turn_budget(
 @pytest.mark.asyncio
 async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s1", user_id="u1", turn_id="turn-1", message_text="detach", created_at_ms=100,
     )
     await chat_store.ensure_task_execution_budget(root_turn_id="turn-1", max_llm_calls=42, max_worker_launches=2)

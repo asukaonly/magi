@@ -185,8 +185,6 @@ async def _create_delivery(
         turn_id=turn_id,
         message_text=message,
         created_at_ms=created_at_ms,
-        run_id=run_id,
-        run_disposition=run_disposition,
         runtime_envelope=_runtime_envelope(
             user_id=user_id,
             session_id=session_id,
@@ -195,6 +193,13 @@ async def _create_delivery(
         ),
         request_fingerprint=f"fingerprint-{turn_id}",
     )
+    if run_id is not None or run_disposition is not None:
+        # Simulate pre-restart state without granting the queue writer live authority.
+        with sqlite3.connect(store.db_path) as db:
+            db.execute(
+                "UPDATE chat_turns SET run_id = ?, run_disposition = ? WHERE turn_id = ?",
+                (run_id, run_disposition, turn_id),
+            )
     if projected:
         await store.mark_user_turn_projection_completed(
             turn_id=turn_id,

@@ -10,6 +10,7 @@ import pytest
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.child_owner import ChildOwner
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
@@ -194,7 +195,7 @@ async def _create_admitted_turn(
     turn_id: str,
     command_id: int,
 ) -> None:
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id=session_id,
         user_id=user_id,
         turn_id=turn_id,
@@ -1089,13 +1090,12 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s-chat",
         user_id="u-chat",
         turn_id="turn-root",
         message_text="Finish the root task",
         created_at_ms=1710000000000,
-        run_id="run-root",
     )
     assert await chat_store.mark_user_turn_delivery_queued(
         turn_id="turn-root",
@@ -1114,7 +1114,7 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
         llm_adapter=_FakeLLMAdapter(),
         chat_store=chat_store,
     )
-    agent._session_run_coordinator._run_store.create_active_run(
+    active = agent._session_run_coordinator._run_store.create_active_run(
         "s-chat",
         root_attempt=ChatInputAttempt("turn-root", 0, 501),
         root_turn_id="turn-root",
@@ -1122,6 +1122,7 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
         root_user_message="Finish the root task",
         run_id="run-root",
     )
+    assert await chat_store.claim_admitted_run(claim=active.claim, updated_at_ms=1710000000003)
     worker_cancel_calls: list[str] = []
 
     async def _cancel_run(_owner, **_kwargs):  # type: ignore[no-untyped-def]
@@ -1169,7 +1170,7 @@ async def test_pre_admission_cancel_rejects_wrong_owner(
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s-owner",
         user_id="u-owner",
         turn_id="turn-owner",
@@ -1212,7 +1213,7 @@ async def test_cancelled_admitted_turn_is_removed_from_agent_queue(
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s-chat",
         user_id="u-chat",
         turn_id="turn-cancel-queued-fact",
@@ -1703,7 +1704,7 @@ async def test_completed_turn_wins_before_pre_admission_cancel(
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
-    await chat_store.create_user_turn(
+    await accept_chat_input(chat_store,
         session_id="s-completed",
         user_id="u-completed",
         turn_id="turn-completed",

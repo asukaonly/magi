@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 
 import asyncio
@@ -136,8 +137,8 @@ async def test_ordinary_user_turn_is_not_serialized_by_asset_boundary(
 
     holder = asyncio.create_task(hold_boundary())
     await holder_entered.wait()
-    message = await asyncio.wait_for(
-        store.create_user_turn(
+    message = (await asyncio.wait_for(
+        accept_chat_input(store,
             session_id="session-plain",
             user_id="user-1",
             turn_id="turn-plain",
@@ -145,7 +146,7 @@ async def test_ordinary_user_turn_is_not_serialized_by_asset_boundary(
             created_at_ms=100,
         ),
         timeout=0.5,
-    )
+    )).message
 
     assert message.turn_id == "turn-plain"
     release_holder.set()
@@ -183,7 +184,7 @@ async def test_owner_commit_wins_before_gc_and_preserves_asset(
 
     monkeypatch.setattr(store._attachments, "replace_for_message", blocked_replace)
     send = asyncio.create_task(
-        store.create_user_turn(
+        accept_chat_input(store,
             session_id="session-send-first",
             user_id="user-1",
             turn_id="turn-send-first",
@@ -227,7 +228,7 @@ async def test_gc_snapshot_wins_before_owner_commit_and_send_rolls_back(
 ) -> None:
     paths = runtime_paths_with_schema
     store = ChatStore(db_path=str(paths.chat_db_path), runtime_paths=paths)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-gc-first",
         user_id="user-1",
         turn_id="turn-seed",
@@ -266,7 +267,7 @@ async def test_gc_snapshot_wins_before_owner_commit_and_send_rolls_back(
     )
     await _wait_for_thread_event(snapshot_taken)
     send = asyncio.create_task(
-        store.create_user_turn(
+        accept_chat_input(store,
             session_id="session-gc-first",
             user_id="user-1",
             turn_id="turn-gc-first",
@@ -311,7 +312,7 @@ async def test_upload_publishes_no_half_file_and_gc_waits(
 
     paths = runtime_paths_with_schema
     store = ChatStore(db_path=str(paths.chat_db_path), runtime_paths=paths)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-upload",
         user_id="user-1",
         turn_id="turn-seed",
@@ -413,14 +414,14 @@ async def test_each_owner_write_path_claims_managed_assets(
         content=b"user",
         mime_type="text/plain",
     )
-    user_message = await store.create_user_turn(
+    user_message = (await accept_chat_input(store,
         session_id="session-owner-paths",
         user_id="user-1",
         turn_id="turn-user-owner",
         message_text="user",
         attachment_payloads=[user_attachment],
         created_at_ms=100,
-    )
+    )).message
 
     appended_attachment = await run_chat_asset_mutation(
         ingestion.ingest_attachment,
@@ -451,7 +452,7 @@ async def test_each_owner_write_path_claims_managed_assets(
         attachment_payloads=[appended_attachment],
     )
 
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-owner-paths",
         user_id="user-1",
         turn_id="turn-outcome-owner",
@@ -563,14 +564,14 @@ async def test_explicit_attachment_replacement_clears_old_owner_and_gc_reclaims_
         content=b"old owner",
         mime_type="text/plain",
     )
-    message = await store.create_user_turn(
+    message = (await accept_chat_input(store,
         session_id="session-replace-owner",
         user_id="user-1",
         turn_id="turn-replace-owner",
         message_text="old",
         attachment_payloads=[attachment],
         created_at_ms=100,
-    )
+    )).message
     replacement_record = replace(
         message,
         payload_json=json.dumps(
@@ -623,17 +624,17 @@ async def test_idempotent_user_turn_retry_with_empty_payload_cannot_clear_owner(
         content=b"kept",
         mime_type="text/plain",
     )
-    message = await store.create_user_turn(
+    message = (await accept_chat_input(store,
         session_id="session-idempotent-owner",
         user_id="user-1",
         turn_id="turn-idempotent-owner",
         message_text="kept",
         attachment_payloads=[attachment],
         created_at_ms=100,
-    )
+    )).message
 
     with pytest.raises(ChatTurnConflictError):
-        await store.create_user_turn_once(
+        await accept_chat_input(store,
             session_id="session-idempotent-owner",
             user_id="user-1",
             turn_id="turn-idempotent-owner",
@@ -662,7 +663,7 @@ async def test_explicit_empty_outcome_attachment_map_uses_asset_boundary(
 ) -> None:
     paths = runtime_paths_with_schema
     store = ChatStore(db_path=str(paths.chat_db_path), runtime_paths=paths)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-empty-outcome",
         user_id="user-1",
         turn_id="turn-empty-outcome",
@@ -735,7 +736,7 @@ async def test_no_attachment_outcome_is_not_serialized_by_asset_boundary(
 ) -> None:
     paths = runtime_paths_with_schema
     store = ChatStore(db_path=str(paths.chat_db_path), runtime_paths=paths)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-plain-outcome",
         user_id="user-1",
         turn_id="turn-plain-outcome",
@@ -818,14 +819,14 @@ async def test_invalid_attachment_replacement_rolls_back_without_losing_owner(
         content=b"kept",
         mime_type="text/plain",
     )
-    message = await store.create_user_turn(
+    message = (await accept_chat_input(store,
         session_id="session-invalid-replace",
         user_id="user-1",
         turn_id="turn-invalid-replace",
         message_text="kept",
         attachment_payloads=[attachment],
         created_at_ms=100,
-    )
+    )).message
     outside = tmp_path / "outside.txt"
     outside.write_bytes(b"outside")
 
@@ -878,7 +879,7 @@ async def test_attachment_read_rejects_soft_deleted_session(
         content=b"private",
         mime_type="text/plain",
     )
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-soft-deleted",
         user_id="user-1",
         turn_id="turn-soft-deleted",

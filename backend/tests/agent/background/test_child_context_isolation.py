@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
@@ -120,7 +121,7 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
     names = list(CapabilityResolver(registry).resolve().initial_exposed_tools)
 
     async def enqueue(label, goal):
-        await chat.create_user_turn(
+        await accept_chat_input(chat,
             session_id="session-" + label,
             user_id="demo" if label == "A" else other_user,
             turn_id="turn-" + label,

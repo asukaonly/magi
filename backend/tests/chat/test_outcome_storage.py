@@ -290,3 +290,31 @@ async def test_sqlite_run_is_bound_only_to_the_admitted_attempt(tmp_path):
 
 async def test_mysql_run_is_bound_only_to_the_admitted_attempt(mysql_chat):
     await _bind_root(mysql_chat[0])
+
+
+@pytest.mark.parametrize("invalid", ["run_id", "run_disposition", "run_revision", "empty_token", "empty_envelope"])
+async def test_only_a_claim_can_bind_an_enqueued_turn(tmp_path, invalid):
+    paths = RuntimePaths(base_dir=tmp_path)
+    apply_chain_schema("chat", paths.chat_db_path)
+    store = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
+    envelope = dict(
+        source="api", session_id="s", user_id="u", turn_id="t", message="input", attachments=[], metadata={},
+        runtime_namespace="desktop",
+    )
+    kwargs = dict(
+        session_id="s", user_id="u", turn_id="t", message_text="input", created_at_ms=100,
+        runtime_envelope=envelope, request_fingerprint="request",
+    )
+    try:
+        if invalid in {"empty_token", "empty_envelope"}:
+            kwargs.update({"request_fingerprint": "   "} if invalid == "empty_token" else {"runtime_envelope": {}})
+            with pytest.raises(ValueError):
+                await store.create_user_turn_once(**kwargs)
+        else:
+            kwargs[invalid] = {"run_id": "forged", "run_disposition": "root", "run_revision": 1}[invalid]
+            with pytest.raises(TypeError, match=invalid):
+                await store.create_user_turn_once(**kwargs)
+        assert await store.get_turn("t") is None
+        assert await store.get_user_turn_delivery(turn_id="t") is None
+    finally:
+        await store.shutdown()

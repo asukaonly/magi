@@ -10,6 +10,7 @@ from sqlalchemy import text
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from _shared.chat_inputs import accept_chat_input
 from _shared.accepted_chat_outcome import commit_first_delivery
 from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.contracts import ChatMessageRecord
@@ -322,7 +323,7 @@ async def test_native_attachment_page_can_split_one_message(mysql_chat, mysql_ch
         asset.write_text(name, encoding="utf-8")
         items.append(dict(attachment_id=name, kind="file", original_name="file.txt", size_bytes=1,
                           storage_path=asset.relative_to(paths.base_dir).as_posix()))
-    await store.create_user_turn_once(session_id="s", user_id="u", turn_id="t", message_text="file",
+    await accept_chat_input(store, session_id="s", user_id="u", turn_id="t", message_text="file",
                                       created_at_ms=100, attachment_payloads=items)
     page = await mysql_chat_reader.aget_session_attachment_page("u", "s", limit=2)
     assert [row["attachment_id"] for row in page.references] == ["a", "b"]
@@ -428,7 +429,7 @@ async def test_native_reader_cleanup_failure_reopens_exact_asset_receipt(mysql_c
     asset = paths.chat_files_dir / "s1" / "t1" / "attachment1__private.txt"
     asset.parent.mkdir(parents=True)
     asset.write_text("private attachment", encoding="utf-8")
-    accepted = await store.create_user_turn_once(session_id="s1", user_id="u1", turn_id="t1",
+    accepted = await accept_chat_input(store, session_id="s1", user_id="u1", turn_id="t1",
         message_text="private transcript", created_at_ms=100, attachment_payloads=[{
             "attachment_id": "attachment1", "kind": "file", "original_name": "private.txt",
             "mime_type": "text/plain", "size_bytes": asset.stat().st_size,

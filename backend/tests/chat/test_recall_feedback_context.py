@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.task_agents.handlers.recall_feedback import build_recall_feedback_prompt
 
 import pytest
@@ -30,7 +31,7 @@ class _Resolver(ChatRecallFeedbackContextMixin):
 
 
 async def _seed_memory_answer(store: ChatStore) -> None:
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-1",
@@ -144,7 +145,7 @@ async def test_feedback_on_a_correction_keeps_the_original_question(
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
     await _seed_memory_answer(store)
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-1",
         user_id="user-1",
         turn_id="turn-2",

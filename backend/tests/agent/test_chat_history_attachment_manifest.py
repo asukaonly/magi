@@ -5,6 +5,7 @@ import re
 
 import pytest
 
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 from _shared.capability_tools import invoke_tool
 from magi.agent.execution.action_binding import bind_actions
@@ -39,10 +40,10 @@ async def session(runtime_paths_with_schema, monkeypatch):
                 attachment_id=identity, kind="file", original_name=name, parse_status="parsed",
                 page_count=28, character_count=14355, storage_path=path.relative_to(paths.base_dir).as_posix(),
             ))
-        messages[turn] = await store.create_user_turn(
+        messages[turn] = (await accept_chat_input(store,
             session_id="sample", user_id="owner", turn_id=turn, message_text="File",
             attachment_payloads=items, created_at_ms=1000 + len(messages),
-        )
+        )).message
 
     original = get_runtime_paths().base_dir
     set_runtime_dir(paths.base_dir)

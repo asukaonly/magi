@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from _shared.chat_inputs import accept_chat_input
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import TaskAgentBatchDiscarded
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
@@ -34,7 +35,7 @@ def chat_db_path(tmp_path: Path, ensure_db_schema) -> Path:
 
 
 async def _create_root_turn(store: ChatStore, turn_id: str = "turn-root") -> None:
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-budget",
         user_id="user-budget",
         turn_id=turn_id,

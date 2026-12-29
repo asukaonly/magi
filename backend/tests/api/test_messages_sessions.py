@@ -1,3 +1,4 @@
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 import json
 import sqlite3
@@ -1543,7 +1544,7 @@ def test_create_user_turn_persists_reply_target_and_display_history_returns_prev
 
     store = ChatStore(db_path=str(service.repository.database.path))
     __import__("asyncio").run(
-        store.create_user_turn(
+        accept_chat_input(store,
             session_id="s-reply",
             user_id="u1",
             turn_id="turn-reply",
@@ -1742,15 +1743,15 @@ def test_update_message_label_persists_and_display_history_returns_label(tmp_pat
     store = ChatStore(db_path=str(chat_db_path))
     __import__("asyncio").run(store.initialize())
 
-    user_message = __import__("asyncio").run(
-        store.create_user_turn(
+    user_message = (__import__("asyncio").run(
+        accept_chat_input(store,
             session_id="s-label",
             user_id="u1",
             turn_id="turn-label",
             message_text="Useful answer",
             created_at_ms=100,
         )
-    )
+    )).message
 
     __import__("asyncio").run(
         store.update_message_label(
@@ -1799,15 +1800,15 @@ def test_hide_message_excludes_it_from_display_history(tmp_path, monkeypatch):
     store = ChatStore(db_path=str(chat_db_path))
     __import__("asyncio").run(store.initialize())
 
-    user_message = __import__("asyncio").run(
-        store.create_user_turn(
+    user_message = (__import__("asyncio").run(
+        accept_chat_input(store,
             session_id="s-hide",
             user_id="u1",
             turn_id="turn-hide",
             message_text="hide me",
             created_at_ms=100,
         )
-    )
+    )).message
 
     __import__("asyncio").run(
         store.hide_message(

@@ -72,7 +72,7 @@ class ScopedChatHost:
                 expected = next((item for item in args.get("messages", [])
                                  if item.get("message_id") == message.get("message_id")), None)
                 payloads = args.get("attachment_payloads_by_message_id", {}).get(message.get("message_id"))
-            elif operation in {"create_user_turn", "create_user_turn_once"}:
+            elif operation == "create_user_turn_once":
                 expected = args
             elif operation != "append_message":
                 expected = None
@@ -82,7 +82,7 @@ class ScopedChatHost:
                 raise PermissionError("Attachment request exceeds the original write")
             return
         if name == "claim_workspace_identity":
-            if operation in {"create_user_turn", "create_user_turn_once"}:
+            if operation == "create_user_turn_once":
                 expected = (args.get("runtime_envelope") or {}).get("workspace_path")
             elif operation in {"create_new_session", "acreate_new_session", "update_session_workspace", "aupdate_session_workspace"}:
                 expected = args.get("workspace_path")
@@ -177,7 +177,7 @@ class ChatStorageProxy:
         values = call.arguments
         guarded = (
             call.operation == "append_message" and values.get("attachment_payloads") is not None
-            or call.operation in {"create_user_turn", "create_user_turn_once"} and has_managed_asset_payloads(values.get("attachment_payloads"))
+            or call.operation == "create_user_turn_once" and has_managed_asset_payloads(values.get("attachment_payloads"))
             or call.operation in {"commit_user_turn_assistant_outcome", "commit_unmanaged_assistant_outcome"}
             and has_explicit_asset_payload_map(values.get("attachment_payloads_by_message_id"))
         )

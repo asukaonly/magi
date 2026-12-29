@@ -232,7 +232,6 @@ async def _create_admitted_user_turn(
     session_id: str = "session-1",
     persona_id: str | None = None,
     command_id: int = 101,
-    run_disposition: str | None = None,
 ) -> None:
     """Create one durable user turn whose current attempt is admitted."""
 
@@ -242,7 +241,6 @@ async def _create_admitted_user_turn(
         turn_id=turn_id,
         message_text=message_text,
         created_at_ms=1710000000000,
-        run_disposition=run_disposition,
         runtime_envelope={
             "source": "api",
             "user_id": "local_user",

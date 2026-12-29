@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 
 import json
@@ -256,7 +257,6 @@ async def test_recovery_can_close_each_nonterminal_state_when_final_already_exis
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=100,
-            run_id=f"run-{turn_id}",
             runtime_envelope={
                 "session_id": "session-final-recovery",
                 "turn_id": turn_id,
@@ -266,6 +266,9 @@ async def test_recovery_can_close_each_nonterminal_state_when_final_already_exis
             },
             request_fingerprint=f"fingerprint-{turn_id}",
         )
+        # Simulate an interrupted execution with only the run identity persisted.
+        with sqlite3.connect(store.db_path) as db:
+            db.execute("UPDATE chat_turns SET run_id = ? WHERE turn_id = ?", (f"run-{turn_id}", turn_id))
     assert await store.mark_user_turn_delivery_queued(
         turn_id="turn-queued-final",
         delivery_attempt_no=0,
@@ -352,7 +355,6 @@ async def test_recovery_keeps_failed_surface_out_of_assistant_model_history(
         turn_id="turn-failed-recovery",
         message_text="do work",
         created_at_ms=100,
-        run_id="run-failed-recovery",
         runtime_envelope={
             "session_id": "session-failed-recovery",
             "turn_id": "turn-failed-recovery",
@@ -362,6 +364,11 @@ async def test_recovery_keeps_failed_surface_out_of_assistant_model_history(
         },
         request_fingerprint="fingerprint-failed-recovery",
     )
+    with sqlite3.connect(store.db_path) as db:
+        db.execute(
+            "UPDATE chat_turns SET run_id = ? WHERE turn_id = ?",
+            ("run-failed-recovery", "turn-failed-recovery"),
+        )
     await store.append_message(
         ChatMessageRecord(
             message_id="turn-failed-recovery-assistant",
@@ -1019,7 +1026,7 @@ async def test_chat_store_activates_latest_context_summary(runtime_paths_with_sc
     await store.initialize()
 
     try:
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id="session-1",
             user_id="user-1",
             turn_id="turn-1",
@@ -1100,7 +1107,7 @@ async def test_chat_store_activates_summary_only_for_expected_history_version(
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
     try:
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id="session-conditional",
             user_id="user-1",
             turn_id="turn-1",
@@ -1162,14 +1169,14 @@ async def test_chat_store_history_survives_reinitialization(runtime_paths_with_s
     await store.initialize()
 
     try:
-        user_message = await store.create_user_turn(
+        user_message = (await accept_chat_input(store,
             session_id="session-1",
             user_id="user-1",
             turn_id="turn-1",
             message_text="What did I say about sushi?",
             created_at_ms=100,
             persona_id="persona-history",
-        )
+        )).message
         await store.append_message(
             ChatMessageRecord(
                 message_id="msg-assistant-1",
@@ -1230,7 +1237,7 @@ async def test_chat_store_persists_attachment_metadata_on_user_turn(runtime_path
     await store.initialize()
 
     try:
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id="session-1",
             user_id="user-1",
             turn_id="turn-attachments",
@@ -1285,7 +1292,7 @@ async def test_chat_store_indexes_original_and_derived_message_assets(
     derived_path.write_text("derived", encoding="utf-8")
 
     store = ChatStore(db_path=str(runtime_paths.chat_db_path))
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-assets",
         user_id="user-1",
         turn_id="turn-assets",
@@ -1381,7 +1388,7 @@ async def test_chat_store_rejects_a_retargeted_derived_file_without_partial_rows
         runtime_paths=runtime_paths,
     )
     with pytest.raises(ChatAssetOwnershipError):
-        await store.create_user_turn(
+        await accept_chat_input(store,
             session_id="session-assets",
             user_id="user-1",
             turn_id="turn-assets",
@@ -1527,7 +1534,7 @@ async def test_delivery_cancel_requires_matching_session_and_user(
 
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
-    await store.create_user_turn(
+    await accept_chat_input(store,
         session_id="session-owned",
         user_id="user-owned",
         turn_id="turn-owned",
