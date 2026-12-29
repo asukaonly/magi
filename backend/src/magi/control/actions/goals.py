@@ -72,9 +72,12 @@ class ActionGoal:
     instruction_index: int = 0
 
     @classmethod
-    def parse(cls, kind: Action, text: str, target: str = "", *, index: int = 0) -> ActionGoal:
+    def parse(
+        cls, kind: Action, text: str, target: str = "", *, index: int = 0, targets: tuple[str, ...] = (),
+    ) -> ActionGoal:
         literals = (m[0][1:-1] for m in QUOTED.finditer(text))
-        quoted = next((value for value in literals if value and (kind == "send" or value != target)), "")
+        names = () if kind == "send" else targets or (target,)
+        quoted = next((value for value in literals if value and value not in names), "")
         outside = mask_quoted(text)
         goal = cls(kind, target, instruction_index=index)
         if kind == "file":

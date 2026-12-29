@@ -52,6 +52,8 @@ _CLAUSE_BREAK = re.compile(
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
 _FILE_REFERENT = re.compile(r"文件|附件|桌面|本地|\b(?:files?|attachments?)\b", re.I)
+_DESTINATION = re.compile(r"文件|桌面|本地|\bfiles?\b", re.I)
+_COORDINATE = re.compile(r"并且?|和|然后|再|and(?: then)?|then", re.I)
 _READ_LIMIT = re.compile(
     r"^(?:你?(?:只|仅)(?:能|允许)|(?:you\s+)?(?:(?:may|can)\s+only|(?:are\s+)?only\s+allowed\s+to)\b)",
     re.I,
@@ -67,8 +69,7 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
         r"|^(?:please |then |and )*send (?:it|this|that)\b", re.I,
     ),
     "save": re.compile(
-        r"(?:保存|写入|写到|另存|存为|修改|编辑|追加|新建).{0,100}(?:文件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
-        r"|\b(?:save|append|edit|write|create)\b.{0,100}(?:\bfiles?\b|\.[a-z0-9]{1,8}\b)", re.I,
+        r"保存|写入|写到|另存|存为|修改|编辑|追加|新建|\b(?:save|append|edit|write|create)\b", re.I,
     ),
     "task": re.compile(
         r"(?:新建|创建|添加|加个|记个|更新|修改|完成|删除|取消|标记|记录).{0,48}?(?:待办|任务)"
@@ -116,26 +117,62 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
-def _action_positions(clause: str) -> Iterator[tuple[int, Action]]:
-    # Ignore quoted verbs, but preserve literal filenames and message contents.
-    masked = mask_quoted(clause, fill=" ")
+@dataclass(frozen=True, slots=True)
+class _Predicate:
+    kind: Action
+    start: int
+    end: int
+    direct: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Phrase:
+    kind: Action
+    text: str
+    targets: tuple[str, ...]
+
+
+def _predicates(masked: str) -> Iterator[_Predicate]:
+    """Locate verbs outside file names and quoted contents, preserving source offsets."""
+    if "." in masked:
+        masked = _PATH.sub(lambda match: " " * len(match[0]), masked)
     for kind, pattern in _REQUESTS.items():
         if match := pattern.search(masked):
-            yield match.start(), kind
-        elif kind == "save" and pattern.search(clause) and re.search(r"写入|保存|另存|存为|save|write", masked, re.I):
-            yield 0, kind
+            yield _Predicate(kind, *match.span())
         elif kind == "reminder" and "提醒我" in masked:
             prefix = masked.partition("提醒我")[0]
             if re.fullmatch(r"(?:请|帮我|给我|麻烦你|记得|在|到|再|[，,\s])*", without_calendar(prefix)):
-                yield len(prefix), kind
+                yield _Predicate(kind, len(prefix), len(prefix) + len("提醒我"))
     if verb := _READ.search(masked):
-        if _FILE_REFERENT.search(masked, verb.end()) or explicit_targets("file", clause[verb.end():]):
-            yield verb.start(), "file"
+        yield _Predicate("file", *verb.span())
     elif direct := _DIRECT_READ.match(masked):
-        # A single syllable is a request only with a direct file object.
-        obj = clause[direct.end():].lstrip()
-        if _FILE_REFERENT.match(obj) or ((path := _PATH.match(obj)) and _path(path)):
-            yield direct.start("verb"), "file"
+        yield _Predicate("file", *direct.span("verb"), direct=True)
+
+
+def _phrases(clause: str) -> Iterator[_Phrase]:
+    """One object per predicate, except for an explicit coordination such as 'read and edit'."""
+    masked = mask_quoted(clause, fill=" ")
+    verbs = sorted(_predicates(masked), key=lambda verb: verb.start)
+    for i, verb in enumerate(verbs):
+        following = verbs[i + 1] if i + 1 < len(verbs) else None
+        end = following.start if following else len(clause)
+        if (verb.kind == "file" and following and following.kind == "save"
+                and _COORDINATE.fullmatch(clause[verb.end:end].strip())):
+            end = verbs[i + 2].start if i + 2 < len(verbs) else len(clause)
+        part = clause[verb.start if i else 0:end]
+        if verb.kind in {"file", "save"}:
+            obj = clause[verb.end:end].lstrip()
+            targets = explicit_targets(verb.kind, obj)
+            referent = _FILE_REFERENT if verb.kind == "file" else _DESTINATION
+            if verb.direct:
+                # A single syllable is a request only with a direct file object.
+                if not referent.match(obj) and not ((path := _PATH.match(obj)) and _path(path)):
+                    continue
+            elif not targets and not referent.search(masked, verb.end, end):
+                continue
+        else:
+            targets = explicit_targets(verb.kind, part)
+        yield _Phrase(verb.kind, part, targets)
 
 
 def _action_clauses(text: str) -> Iterator[str]:
@@ -163,7 +200,7 @@ def _action_clauses(text: str) -> Iterator[str]:
                 continue
             start += dispatch.end()
         elif not _NEGATED_REQUEST.match(match[0].strip()) and (
-            _NOT_DISPATCH.search(match[0].strip()) or not any(_action_positions(match[0].strip()))
+            _NOT_DISPATCH.search(match[0].strip()) or not any(_phrases(match[0].strip()))
         ):
             continue
         yield text[start:match.end()]
@@ -184,9 +221,9 @@ _WITHDRAW_KIND: dict[str, Action] = {
 
 def _draft(text: str) -> bool:
     start = text.strip()[:160]
-    if _REQUESTS["save"].search(start) and re.match(
+    if re.match(
         r"^(?:请|帮我|给我|麻烦你|please )*(?:写(?:入|到)|write\b)", start, re.I,
-    ):
+    ) and any(phrase.kind == "save" for phrase in _phrases(text)):
         return False
     return bool(_DRAFT.search(start) or quoted_literal(text.strip()))
 
@@ -208,7 +245,7 @@ def _instructions(text: str) -> Iterator[str]:
             has_verb = False
             for part in re.finditer(r"[^，,]+", masked):
                 body = raw[part.start():part.end()].strip()
-                command = any(_action_positions(body)) or bool(_CORRECTION.match(body))
+                command = any(_phrases(body)) or bool(_CORRECTION.match(body))
                 if has_verb and command:
                     yield raw[start:part.start() - 1].strip()
                     start = part.start()
@@ -231,7 +268,7 @@ def _current_instruction(clause: str) -> str:
     outside = mask_quoted(clause)
     if not (_PAST_ATTRIBUTE.search(outside) or _QUESTION_ROLE.search(outside) or _PAST_EN.match(outside)):
         return clause
-    verbs = [pos for pos, _ in _action_positions(clause)]
+    verbs = [verb.start for verb in _predicates(outside)]
     spans: list[tuple[int, int]] = []
     for part in re.finditer(r"[^，,]+", outside):
         if _PAST_EN.match(part[0]):
@@ -262,13 +299,8 @@ def _current_instruction(clause: str) -> str:
 
 
 def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
-    verbs = sorted(_action_positions(clause))
-    for i, (start, kind) in enumerate(verbs):
-        end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
-        part = clause[start if i else 0:end]
-        # A path after both verbs can refer to both operations.
-        targeted = clause[start:end] if kind == "save" else part
-        targets = explicit_targets(kind, targeted) or explicit_targets(kind, clause) or ("",)
+    for phrase in _phrases(clause):
+        kind, part, targets = phrase.kind, phrase.text, phrase.targets or ("",)
         if kind == "send" and len(targets) == 1 and _INDEPENDENT.search(QUOTED.sub("", part)):
             payloads = QUOTED.findall(part)
             if len(payloads) > 1:
@@ -276,18 +308,21 @@ def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
                     yield ActionGoal.parse(kind, body, targets[0], index=index)
                 continue
         for target in targets:
-            yield ActionGoal.parse(kind, part, target, index=index)
+            yield ActionGoal.parse(kind, part, target, index=index, targets=targets)
 
 
 def _withdrawals(clause: str, index: int) -> Iterator[ActionGoal]:
     """A negated command never contributes a new obligation."""
     affirmative = _NEGATED_REQUEST.sub("", clause, count=1).strip()
-    kinds = {kind for _, kind in _action_positions(affirmative)}
+    phrases = tuple(_phrases(affirmative))
+    for phrase in phrases:
+        for target in phrase.targets or ("",):
+            yield ActionGoal(phrase.kind, target, instruction_index=index)
     if withdraw := _WITHDRAW.match(clause):
-        kinds.add(_WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()])
-    for kind in sorted(kinds):
-        for target in explicit_targets(kind, clause) or ("",):
-            yield ActionGoal(kind, target, instruction_index=index)
+        kind = _WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()]
+        if not any(phrase.kind == kind for phrase in phrases):
+            for target in explicit_targets(kind, clause) or ("",):
+                yield ActionGoal(kind, target, instruction_index=index)
 
 
 def _amend(goals: list[ActionGoal], correction: str, index: int) -> None:
@@ -297,7 +332,7 @@ def _amend(goals: list[ActionGoal], correction: str, index: int) -> None:
         previous = goals[-1]
         targets = explicit_targets(previous.kind, correction)
         incoming = [
-            ActionGoal.parse(previous.kind, correction, target, index=index)
+            ActionGoal.parse(previous.kind, correction, target, index=index, targets=targets)
             for target in targets or (previous.target,)
         ]
     if not incoming:

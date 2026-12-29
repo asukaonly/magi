@@ -409,9 +409,11 @@ def test_auxiliary_string_argument_cannot_stand_in_for_a_structured_proposal():
     ("查一下记录，把我之前的原值保存到 reference.txt。", "X-3", False, False),
     ("查我的记录，整理成表格，保存到 reference.txt。", "| Place |\n|---|\n| West Pier |", True, False),
     ("Check my notes for both piers and save a table to reference.txt.", "West | East", True, False),
+    ("查一下记录，把两个码头整理成表格保存到 reference.txt。", "West | East", True, False),
 ])
+@pytest.mark.parametrize("existing", [False, True])
 async def test_memory_reuse_is_checked_on_a_real_workspace_write(
-    question, body, accepted, verified, tmp_path, runtime_paths_with_schema,
+    question, body, accepted, verified, existing, tmp_path, runtime_paths_with_schema,
 ):
     import sqlite3
     from agent.permission_helpers import AllowAllPermissionGateway
@@ -438,7 +440,8 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
             return await super().gate(**kwargs)
 
     target = tmp_path / "reference.txt"
-    target.write_text("untouched")
+    if existing:
+        target.write_text("untouched")
     registry = ToolRegistry()
     ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
     registry.bind_tool_effect_ledger(ledger)
@@ -448,8 +451,9 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
         SimpleNamespace(model_name="offline", provider_name="test"), ModelContextProfile("test", "offline", 32000, 2048),
     )
     host = FunctionCallingOrchestrator(registry, active_model_provider=lambda: model, permission_gateway=Decisions())
-    calls = iter([ToolCall("read", "file_read", {"path": target.name}),
-                  ToolCall("write", "file_write", {"path": target.name, "content": body})])
+    steps = [ToolCall("read", "file_read", {"path": target.name})] if existing else []
+    steps.append(ToolCall("write", "file_write", {"path": target.name, "content": body}))
+    calls = iter(steps)
 
     async def reply(**kwargs):
         call = next(calls, None)
@@ -472,7 +476,10 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
         turn_id="file", system_prompt="Check the records", selected_tools=["memory_query", "file_read", "file_write"],
         execution_workspace=str(tmp_path), initial_read=InitialRead(question), before_dispatch=recheck, max_iterations=5,
     )
-    assert target.read_text() == (body if accepted else "untouched")
+    if accepted or existing:
+        assert target.read_text() == (body if accepted else "untouched")
+    else:
+        assert not target.exists()
     with sqlite3.connect(ledger.db_path) as db:
         assert [row[0] for row in db.execute("SELECT state FROM tool_effect_attempts")] == (["succeeded"] if accepted else [])
     assert bool(approvals) == accepted

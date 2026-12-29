@@ -950,3 +950,50 @@ def test_quoted_command_as_operand_does_not_suppress_the_outer_request(pair):
 
 def test_apostrophes_are_not_opening_quotes():
     assert [g.target for g in requested_actions("Read John's report.txt. Send Ana a message.")] == ["report.txt", "Ana"]
+
+
+@pytest.mark.parametrize(("text", "reads", "output"), [
+    ("查一下记录，把我之前的原值保存到 reference.txt。", [], "reference.txt"),
+    ("查看我的记忆并写入 reference.txt。", [], "reference.txt"),
+    ("查看我的记忆，写入“reference.txt”。", [], "reference.txt"),
+    ("Read my notes and save a table to reference.txt.", [], "reference.txt"),
+    ("Open my records and save it as ‘reference.txt’.", [], "reference.txt"),
+    ("Read my original and write it to the file `dest.txt`.", [], "dest.txt"),
+    ("读取 a.txt 后保存到 b.txt。", ["a.txt"], "b.txt"),
+    ("读取文件并将摘要保存到 b.txt。", [""], "b.txt"),
+    ("读取附件并另存为“复件.txt”。", [""], "复件.txt"),
+    ("Read the attached file and save the summary to report.md.", [""], "report.md"),
+    ("读取并编辑 same.txt。", ["same.txt"], "same.txt"),
+    ('Read and edit "same.txt".', ["same.txt"], "same.txt"),
+    ("读取“input.txt”后保存到“output.txt”。", ["input.txt"], "output.txt"),
+    ("读取 A.txt 和 B.txt 后另存到 C.txt。", ["A.txt", "B.txt"], "C.txt"),
+])
+def test_only_a_shared_object_may_bind_both_read_and_write(text, reads, output):
+    goals = requested_actions(text)
+    assert [(g.kind, g.target) for g in goals] == [*(("file", path) for path in reads), ("save", output)]
+    assert not goals[-1].content_digest
+
+
+@pytest.mark.parametrize("text", [
+    "不要读取 a.txt 并保存到 b.txt。",
+    'Do not open "a.txt" and write it to "b.txt".',
+])
+def test_withdrawal_binds_each_file_to_its_own_operation(text):
+    from magi.control.actions.requirements import action_requirements
+
+    constraints = action_requirements(text)
+    assert not constraints.required
+    assert [(g.kind, g.target) for g in constraints.forbidden] == [("file", "a.txt"), ("save", "b.txt")]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Read save.txt.", [("file", "save.txt")]),
+    ("Read files A.txt and save.txt.", [("file", "A.txt"), ("file", "save.txt")]),
+    ("Please save read.md.", [("save", "read.md")]),
+    ('Read and edit "read.txt" and "write.txt".',
+     [("file", "read.txt"), ("file", "write.txt"), ("save", "read.txt"), ("save", "write.txt")]),
+])
+def test_file_names_are_neither_commands_nor_write_contents(text, expected):
+    goals = requested_actions(text)
+    assert [(g.kind, g.target) for g in goals] == expected
+    assert not any(g.content_digest for g in goals)

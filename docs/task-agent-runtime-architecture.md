@@ -1455,8 +1455,13 @@ quoted literal boundaries for owner restrictions, read operands, action
 targets and proof. Preserve the exact quoted data, including line breaks,
 without promoting its words to new actions, claims or recipients. Split a
 negative follow-up outside quoted payloads so its targets cannot replace or
-expand the preceding obligation. Bind read requirements to the observed
-object. Repeated instructions for one literal path must all hold for its
+expand the preceding obligation. Bind each operation to its own object,
+including in withdrawals. A coordinated “read and edit” can share a path.
+Reading personal records or an unnamed attachment before exporting a file
+does not require reading the destination as source material. The tool still
+checks its version before overwriting it. Keep filenames out of both the
+verb scan and the literal write contents. Repeated instructions for one
+literal path must all hold for its
 current revision. A permission qualifier with no path constrains the
 requested reads without demanding another file. Distinct targets and
 independent unnamed requests still require separate evidence. Questions,
