@@ -11,9 +11,7 @@ from magi.core.chat_assets.mutations import run_chat_asset_mutation
 from magi.chat.stickers import ChatStickerLibrary
 from magi.agent.execution.failures import execution_failure_code
 from magi.agent.runtime.contracts import FactRecord
-from magi.agent.trace import (
-    now_wall_ms,
-)
+from magi.runtime_trace.timing import now_wall_ms
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMergedInput, ChatRunClaim
 from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository

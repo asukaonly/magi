@@ -10,7 +10,7 @@ from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInpu
 from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.chat.execution_controls import LiveChatControls
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.core.logger import get_logger
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn

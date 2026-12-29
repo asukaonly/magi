@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.runtime_trace import RuntimeTraceStore
 from magi.runtime_trace.notification_payloads import (
     CHAT_MESSAGE_UPSERTED,

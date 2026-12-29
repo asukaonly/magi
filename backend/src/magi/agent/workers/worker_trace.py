@@ -4,20 +4,16 @@ from __future__ import annotations
 
 import json
 import time
-import uuid
 from typing import Any, Dict
 
-from ...agent.trace import build_trace_timing, now_wall_ms
-from ...core.logger import get_logger
+from magi.runtime_trace.timing import build_trace_timing, now_wall_ms
 from ...events.domain_payloads import ToolError
-from ...events.events import Event, EventLevel
 from ...runtime_trace import RuntimeNotificationRecord
 from ...runtime_trace.ids import build_root_span_id, build_trace_id
 from ...runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
 from .worker_state import WorkerRunState
 
 WORKER_CONTEXT_USAGE_CHANNEL = "worker_context_usage"
-logger = get_logger(__name__)
 
 
 class WorkerTraceMixin:
@@ -25,7 +21,6 @@ class WorkerTraceMixin:
 
     _message_bus: Any
     _runtime_trace_store: Any
-    _task_agent_manager: Any
 
     async def _handle_worker_loop_event(
         self, run_state: WorkerRunState, payload: Dict[str, Any]
@@ -37,9 +32,6 @@ class WorkerTraceMixin:
         if self._runtime_trace_store is None or trace_turn_id is None:
             return
 
-        # llm_call SpanCompleted is now published by provider_bridge
-        # (see llm/provider_bridge/responses.py:_emit_usage_event); the
-        # B-era after-the-fact projection has been removed (D phase 4).
         context_usage = payload.get("context_usage")
         if isinstance(context_usage, dict):
             await self._publish_context_usage_notification(run_state, context_usage)
@@ -81,47 +73,6 @@ class WorkerTraceMixin:
                 created_at_ms=now_wall_ms(),
             )
         )
-
-    async def _emit_trace_runtime_event(
-        self,
-        *,
-        event_type: str,
-        payload: dict[str, object],
-        correlation_id: str | None = None,
-        success: bool = True,
-    ) -> None:
-        _ = success
-        await self._publish_worker_bus_event(
-            event_type=event_type,
-            payload=payload,
-            correlation_id=str(correlation_id or payload.get("span_id") or uuid.uuid4()),
-        )
-
-    async def _publish_worker_bus_event(
-        self,
-        *,
-        event_type: str,
-        payload: Dict[str, Any],
-        correlation_id: str,
-    ) -> None:
-        try:
-            if self._message_bus is not None:
-                await self._message_bus.publish(
-                    Event(
-                        type=event_type,
-                        data=payload,
-                        source="agent_tool",
-                        level=EventLevel.INFO,
-                        correlation_id=correlation_id,
-                    )
-                )
-        except Exception as exc:
-            logger.debug(
-                "Failed to publish child trace event | event_type=%s error=%s",
-                event_type,
-                exc,
-            )
-        await self._publish_trace_update_notification(payload)
 
     async def _publish_trace_update_notification(self, payload: Dict[str, Any]) -> None:
         if self._runtime_trace_store is None:

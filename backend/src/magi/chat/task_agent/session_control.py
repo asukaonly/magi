@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputControl
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.runtime.task_agent import FactQueue
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.chat.execution_controls import ActiveTurnControls
 from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_READY,

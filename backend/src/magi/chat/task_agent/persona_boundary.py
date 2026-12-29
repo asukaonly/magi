@@ -35,7 +35,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.chat import ChatContextSummaryRecord, ChatRepository
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm.window_budget import (

@@ -7,7 +7,7 @@ from typing import Any
 
 from magi.agent.task_agents.common import CapabilitySelection, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext, TurnAdmissionDecision
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger

@@ -2303,6 +2303,9 @@ retries share a decision ID and step index, with a distinct attempt number and
 reason. Compaction uses the structured provider response, charges every summary
 chunk separately and reuses the active dispatch authorization. Empty or failed
 summaries emit a fallback event and keep active constraints verbatim.
+Runtime timing belongs to `runtime_trace.timing`. Lifecycle publishers use
+typed `SpanCompleted` events or the run journal. The agent layer has no
+separate node event protocol or independent trace emitter.
 A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The

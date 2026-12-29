@@ -18,7 +18,7 @@ from uuid import uuid4
 from ...agent.background import BackgroundTask, BackgroundTaskStatus
 from ...agent.batch.contracts import BatchJobStatus, BatchRunIdentity
 from ...agent.batch.store import default_batch_store
-from ...agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from ...core.logger import get_logger
 from ..contracts import OutreachIntent, OutreachKind, Urgency
 from ..identity import canonical_intent_json

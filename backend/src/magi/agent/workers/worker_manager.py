@@ -40,7 +40,6 @@ class ChildRunCoordinator(
         self._scenario_llm_pool = None
         self._active_model_provider: Callable[[], ResolvedModel] | None = None
         self._tool_registry: ToolRegistry = tool_registry
-        self._task_agent_manager = None
         self._message_bus = None
         self._runtime_trace_store: RuntimeTraceStore | None = None
         self._permission_gateway_provider: Callable[[], Any] | None = None
@@ -55,7 +54,6 @@ class ChildRunCoordinator(
         self,
         llm_adapter,
         tool_registry_instance: Optional[ToolRegistry] = None,
-        task_agent_manager=None,
         message_bus=None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         scenario_llm_pool=None,
@@ -67,8 +65,6 @@ class ChildRunCoordinator(
         self._llm_adapter = llm_adapter
         if tool_registry_instance is not None:
             self._tool_registry = tool_registry_instance
-        if task_agent_manager is not None:
-            self._task_agent_manager = task_agent_manager
         if message_bus is not None:
             self._message_bus = message_bus
         if runtime_trace_store is not None:

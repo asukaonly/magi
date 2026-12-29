@@ -48,7 +48,6 @@ class AgentTool(Tool):
         self,
         llm_adapter,
         tool_registry_instance: Optional[ToolRegistry] = None,
-        task_agent_manager=None,
         message_bus=None,
         runtime_trace_store=None,
         scenario_llm_pool=None,
@@ -60,7 +59,6 @@ class AgentTool(Tool):
         self.coordinator.configure(
             llm_adapter=llm_adapter,
             tool_registry_instance=tool_registry_instance,
-            task_agent_manager=task_agent_manager,
             message_bus=message_bus,
             runtime_trace_store=runtime_trace_store,
             scenario_llm_pool=scenario_llm_pool,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Protocol
 from uuid import uuid4
 
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi_plugin_sdk.conversation import ConversationEvent
 
 from magi.control.run_control import DetachRequested, RetractRequested, RunControl

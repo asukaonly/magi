@@ -144,7 +144,7 @@ class AgentRuntimeModule(LifecycleModule):
             post_turn_understanding_service=post_turn_understanding_service,
         )
         self._publish_agent_runtime(task_agent_manager, agent_runtime)
-        self._configure_agent_tool(deps, task_agent_manager, background_wiring)
+        self._configure_agent_tool(deps, background_wiring)
         await self._start_runtime_services(agent_runtime, background_wiring)
 
     async def _prepare_full_clear_dependencies(self) -> None:
@@ -320,7 +320,6 @@ class AgentRuntimeModule(LifecycleModule):
     def _configure_agent_tool(
         self,
         deps: _AgentRuntimeDependencies,
-        task_agent_manager: TaskAgentManager,
         background_wiring: BackgroundTaskWiring,
     ) -> None:
         agent_tool = deps.agent_tool
@@ -328,7 +327,6 @@ class AgentRuntimeModule(LifecycleModule):
             agent_tool.configure(
                 llm_adapter=deps.llm_adapter,
                 tool_registry_instance=tool_registry,
-                task_agent_manager=task_agent_manager,
                 message_bus=deps.message_bus,
                 runtime_trace_store=deps.runtime_trace_store,
                 scenario_llm_pool=deps.llm_pool,

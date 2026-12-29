@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable, Callable
 
-from ..agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from ..core.logger import get_logger
 from ..scheduler.contracts import ScheduledExecutionResult
 

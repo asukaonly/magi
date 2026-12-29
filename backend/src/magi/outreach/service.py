@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from typing import Any, Awaitable, Callable
 
-from ..agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from ..agent.post_turn_understanding import AcceptedBackgroundCompletion
 from ..core.logger import get_logger
 from .contracts import (

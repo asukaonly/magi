@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING
 
-from magi.agent.trace import now_wall_ms
+from magi.runtime_trace.timing import now_wall_ms
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     fresh_task_execution_budget_context,
