@@ -256,7 +256,10 @@ async def test_external_agent_service_resolves_sdk_adapter_and_cancels(
         settings=CodeAgentSettings(enabled=True),
         timeout_s=10,
     )
-    service = CodeAgentService(provider_registry=registry)
+    from magi.tools.delegation_context import bind_external_agent
+
+    selected = registry.select("external_agent", req.adapter)
+    service = CodeAgentService(external_adapter=bind_external_agent(selected, req, trigger="model"))
     adapter, binary, error = service._resolve_adapter(req)
     assert error is None
     token, emit = CancelToken(), AsyncMock()

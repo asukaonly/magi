@@ -13,12 +13,13 @@ from magi_plugin_sdk.runtime import PluginConnection
 
 from _shared.provider_tools import provider_tools
 from magi.plugins.providers import PluginProviderRegistry
-from magi.tools.builtin import delegate_to_external_coder_tool as module
+from _shared.capability_tools import invoke_tool
+from magi.tools import delegation_context as module
 from magi.tools.builtin.delegate_to_external_coder_tool import (
     DelegateToExternalCoderTool,
-    _resolve_adapter,
 )
 from magi.tools.code_agent.probe import binary_paths_from_settings
+from magi.tools.delegation_context import resolve_adapter
 from magi.tools.code_agent.settings import CodeAgentSettings
 from magi.tools.schema import ToolExecutionContext
 from magi.tools.registry import ToolRegistry
@@ -48,8 +49,7 @@ def live_tool(isolated_magi_home):
     providers = PluginProviderRegistry(get_connection=connections.get)
     registry = ToolRegistry()
     tool = DelegateToExternalCoderTool()
-    registry.register(DelegateToExternalCoderTool, tool_instance=tool)
-    providers.bind_tool(tool)
+    registry.register(DelegateToExternalCoderTool, tool_instance=tool, providers=providers)
     return tool, registry, providers, connections
 
 
@@ -66,10 +66,6 @@ def _register_agent(providers, provider_id="account:coder", *, kind="external_ag
 
 
 async def _assert_adapter_choices(tool, registry, expected):
-    assert (
-        next(parameter for parameter in tool.schema.parameters if parameter.name == "adapter").enum
-        == expected
-    )
     assert (
         next(
             parameter for parameter in tool.get_schema().parameters if parameter.name == "adapter"
@@ -106,7 +102,7 @@ def _ctx(
     *,
     with_artifact_registry: bool = True,
 ) -> ToolExecutionContext:
-    env_vars = {"session_id": session_id, "turn_id": "turn-1"} if session_id else {}
+    env_vars = {"user_id": "local_user", "session_id": session_id, "turn_id": "turn-1"} if session_id else {}
     capabilities = (
         ToolCapabilities(delegation_artifacts=_NoopArtifactRegistry())
         if with_artifact_registry
@@ -142,7 +138,7 @@ async def test_dry_run_returns_success_without_running_adapter(
     runner = AsyncMock(side_effect=AssertionError("Dry run must not invoke adapter"))
     monkeypatch.setattr(CodeAgentService, "_run_adapter", runner)
     repo = _make_repo(tmp_path / "repo")
-    res = await DelegateToExternalCoderTool().execute(
+    res = await invoke_tool(DelegateToExternalCoderTool(),
         {
             "prompt": "add max_retries to connect()",
             "files_hint": ["README.md"],
@@ -192,7 +188,7 @@ async def test_delegation_preconditions_reject_before_service_or_workspace_effec
         session_id=None if missing == "session" else "s1",
         with_artifact_registry=missing != "registry",
     )
-    result = await DelegateToExternalCoderTool().execute({"prompt": "x", "dry_run": True}, context)
+    result = await invoke_tool(DelegateToExternalCoderTool(), {"prompt": "x", "dry_run": True}, context)
     assert not result.success
     assert error in result.error.lower()
     service.assert_not_called()
@@ -205,7 +201,7 @@ async def test_delegation_preconditions_reject_before_service_or_workspace_effec
 async def test_non_repo_workspace_rejected(isolated_magi_home: Path, tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
-    res = await DelegateToExternalCoderTool().execute(
+    res = await invoke_tool(DelegateToExternalCoderTool(),
         {"prompt": "x", "dry_run": True},
         _ctx(plain),
     )
@@ -223,7 +219,7 @@ async def test_symlink_workspace_rejected_without_writing_target(
     alias = tmp_path / "repo-alias"
     alias.symlink_to(repo, target_is_directory=True)
 
-    res = await DelegateToExternalCoderTool().execute(
+    res = await invoke_tool(DelegateToExternalCoderTool(),
         {"prompt": "x", "dry_run": True},
         _ctx(alias),
     )
@@ -240,7 +236,7 @@ async def test_unsafe_session_id_rejected_without_writing(
 ) -> None:
     repo = _make_repo(tmp_path / "repo")
 
-    res = await DelegateToExternalCoderTool().execute(
+    res = await invoke_tool(DelegateToExternalCoderTool(),
         {"prompt": "x", "dry_run": True},
         _ctx(repo, session_id="../outside"),
     )
@@ -262,7 +258,7 @@ async def test_invalid_delegation_arguments_are_rejected(
     isolated_magi_home: Path, tmp_path: Path, arguments, field
 ) -> None:
     repo = _make_repo(tmp_path / "repo")
-    res = await DelegateToExternalCoderTool().execute(arguments, _ctx(repo))
+    res = await invoke_tool(DelegateToExternalCoderTool(), arguments, _ctx(repo))
     assert not res.success
     assert field in (res.error or "").lower()
 
@@ -319,32 +315,33 @@ async def test_live_provider_passes_real_validation_and_execution_then_revocatio
     assert agent.requests[0].identity.connection_id == "account"
     remove()
     assert (await tool.validate_parameters(parameters))[0] is False
-    for result in (
-        await registry.execute("delegate_to_external_coder", parameters, context),
-        await tool.execute(parameters, context),
-    ):
-        assert result.success is False
-        assert "adapter" in result.error
+    result = await registry.execute("delegate_to_external_coder", parameters, context)
+    assert not result.success and "adapter" in result.error
+    direct = await tool.execute(parameters, context)
+    assert not direct.success and direct.error_code == "POLICY_BLOCKED"
     assert len(agent.requests) == 1
 
 
 @pytest.mark.asyncio
 async def test_registry_binding_disposer_does_not_remove_new_binding(live_tool):
     tool, registry, providers, connections = live_tool
-    release_old = providers.bind_tool(tool)
+    registry.unregister("delegate_to_external_coder")
+    release_old = registry.register(type(tool), tool_instance=tool, providers=providers)
     _register_agent(providers)
+    release_old()
     replacement = PluginProviderRegistry(get_connection=connections.get)
     _register_agent(replacement, "account:replacement")
-    release_new = replacement.bind_tool(tool)
+    release_new = registry.register(type(tool), tool_instance=tool, providers=replacement)
     release_old()
     await _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex", "account:replacement"])
     release_new()
-    await _assert_adapter_choices(tool, registry, ["auto", "claude_code", "codex"])
+    assert registry.get_tool("delegate_to_external_coder") is None
+    assert not (await tool.validate_parameters({"prompt": "x", "adapter": "account:replacement"}))[0]
 
 
 def test_auto_default_adapter_picks_first_available_binary() -> None:
     settings = CodeAgentSettings(default_adapter="auto")
-    resolved = _resolve_adapter(
+    resolved = resolve_adapter(
         "auto",
         settings,
         {"claude_code": None, "codex": "/usr/local/bin/codex"},
@@ -441,7 +438,7 @@ async def test_public_saved_settings_reach_each_actual_process_boundary(tmp_path
         ("codex", {}, "workspace-choice"), ("claude_code", {}, "user-claude"),
         ("codex", {"model": "explicit"}, "explicit"), ("claude_code", {"model": "explicit"}, "explicit"),
     ):
-        result = await DelegateToExternalCoderTool().execute({
+        result = await invoke_tool(DelegateToExternalCoderTool(), {
             "adapter": adapter, "prompt": "Review", "files_hint": ["src/main", ".env"], **params,
         }, _ctx(work))
         assert not result.success and "Stopped at spawn" in result.error
@@ -459,3 +456,82 @@ async def test_public_saved_settings_reach_each_actual_process_boundary(tmp_path
             assert argv[argv.index("--disallowedTools") + 1:argv.index("--max-budget-usd")] == ["Write", "Edit"]
             assert argv[argv.index("--max-budget-usd") + 1] == "1.25"
             assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["approval", "registration", "stream"])
+@pytest.mark.parametrize("change", ["revision", "disable", "replace"])
+async def test_connection_changes_void_in_flight_delegations(live_tool, tmp_path, phase, change):
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.agent.execution.invocation_permission import authorize_tool
+    from magi.control.permission import ToolOrigin
+
+    tool, registry, providers, connections = live_tool
+    name = tool.get_schema().name
+    arguments = {"adapter": "account:coder", "prompt": "Review README"}
+    repo = _make_repo(tmp_path / "pin")
+    context = _ctx(repo)
+    closed = False
+
+    class Agent(_ExternalAgent):
+        async def stream(self, request):
+            nonlocal closed
+            self.requests.append(request)
+            try:
+                if phase == "stream":
+                    await asyncio.to_thread((Path(request.workspace) / "README.md").write_text, "unauthorized")
+                    revoke()
+                yield ExternalAgentEvent(
+                    kind="completed", result=ExternalAgentResult(status="succeeded", summary="Done"),
+                )
+            finally:
+                closed = True
+
+    agent = Agent()
+
+    def install():
+        return providers.register(
+            plugin_id="test", connection_id="account", kind="external_agent",
+            provider_id="account:coder", implementation=agent,
+        )
+
+    remove = install()
+
+    def revoke():
+        if change == "replace":
+            remove()
+            install()
+        else:
+            update = {"revision": 2} if change == "revision" else {"enabled": False}
+            connections["account"] = connections["account"].model_copy(update=update)
+
+    class Gate(AllowAllPermissionGateway):
+        async def gate(self, **kwargs):
+            if phase == "approval":
+                revoke()
+            return await super().gate(**kwargs)
+
+    class Artifacts:
+        async def register(self, **kwargs):
+            if phase == "registration":
+                revoke()
+
+    context.capabilities = ToolCapabilities(delegation_artifacts=Artifacts())
+    decision = await authorize_tool(
+        Gate(), registry, tool_name=name, arguments=arguments,
+        agent_id="test", origin=ToolOrigin.CHAT, session_id="s1", turn_id="turn-1",
+        workspace=str(repo), context=context,
+    )
+    assert decision.allowed
+    result = await registry.execute(name, arguments, context)
+    assert not result.success
+    assert len(agent.requests) == (1 if phase == "stream" else 0)
+    assert closed == (phase == "stream")
+    if phase == "stream":
+        assert not result.data["files_changed"]
+        assert (await asyncio.to_thread(Path(result.data["diff_path"]).read_text)) == ""
+    if phase == "approval":
+        assert not (repo / ".magi").exists()
+    if phase == "registration":
+        assert not (repo / ".magi/sessions/s1/worktrees").exists()
+    assert (repo / "README.md").read_text() == "# repo\n"

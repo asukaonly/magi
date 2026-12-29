@@ -86,11 +86,19 @@ class ModelProvider(Protocol):
     def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]: ...
 
 
+class ExternalAgentStream(Protocol):
+    """Cancellation must release the worker stream even after a partial event."""
+
+    def __aiter__(self) -> AsyncIterator[ExternalAgentEvent]: ...
+    async def __anext__(self) -> ExternalAgentEvent: ...
+    async def aclose(self) -> None: ...
+
+
 class ExternalAgentProvider(Protocol):
     async def invoke(self, request: ExternalAgentRequest) -> ExternalAgentResult: ...
     def stream(
         self, request: ExternalAgentRequest
-    ) -> AsyncIterator[ExternalAgentEvent]: ...
+    ) -> ExternalAgentStream: ...
 
 
 __all__ = [
@@ -103,5 +111,6 @@ __all__ = [
     "ExternalAgentResult",
     "ExternalAgentEvent",
     "ModelProvider",
+    "ExternalAgentStream",
     "ExternalAgentProvider",
 ]

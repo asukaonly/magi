@@ -324,10 +324,7 @@ class Tool(ABC):
         parameters: Dict[str, Any],
     ) -> tuple[bool, Optional[str]]:
         """Validate parameters against the declared schema."""
-        if not self.schema:
-            return True, None
-
-        for param in self.schema.parameters:
+        for param in self.get_schema().parameters:
             if param.required and param.name not in parameters:
                 return False, f"Missing required parameter: {param.name}"
 

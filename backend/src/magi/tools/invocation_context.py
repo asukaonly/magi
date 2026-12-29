@@ -75,6 +75,8 @@ def capability_context(
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
     from .builtin.task_query_tool import TaskQueryTool
+    from .builtin.delegate_to_external_coder_tool import DelegateToExternalCoderTool
+    from .delegation_context import delegation_service
     from .builtin.memory_query_tool import MemoryQueryTool
     from .memory_context import memory_service
     from .builtin.trace_query_tool import TraceQueryTool
@@ -96,6 +98,8 @@ def capability_context(
             return
         if type(tool) is TaskQueryTool:
             services = task_service(scope, host, parameters)
+        elif type(tool) is DelegateToExternalCoderTool:
+            services = delegation_service(scope, registry, tool, host, parameters)
         elif type(tool) is MemoryQueryTool:
             services = memory_service(scope, host, parameters)
         elif type(tool) is TraceQueryTool:

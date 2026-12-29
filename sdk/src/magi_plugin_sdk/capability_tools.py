@@ -58,6 +58,7 @@ class CapabilityServices:
     detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    delegate: Callable[[], Awaitable[ToolResult]] | None = None
     lookup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_trace: Callable[[], Awaitable[TraceDetails | None]] | None = None
     query_tasks: Callable[[], Awaitable[dict[str, Any]]] | None = None

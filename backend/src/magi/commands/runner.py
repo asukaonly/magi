@@ -109,7 +109,7 @@ class CommandRunner:
     ) -> ToolExecutionContext:
         return ToolExecutionContext(
             agent_id=call.agent_id,
-            execution_preset="chat",
+            execution_preset="chat", call_trigger="user",
             before_dispatch=before_dispatch,
             workspace=call.workspace or "",
             env_vars={

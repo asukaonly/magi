@@ -3,7 +3,7 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
@@ -23,6 +23,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
 
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
     before_dispatch: Callable[[], Awaitable[None]] | None = Field(default=None, exclude=True, repr=False, frozen=True)
+    call_trigger: Literal["model", "user"] = Field(default="model", exclude=True, frozen=True)
     execution_preset: str = Field(default="chat", exclude=True, frozen=True)
     recall_dialogue: tuple[ConversationTurn, ...] = Field(default=(), exclude=True, repr=False, frozen=True)
     allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
@@ -73,10 +74,15 @@ class ToolExecutionContext(PublicToolExecutionContext):
     def protect_input(self, name: str, arguments: dict[str, Any], verify: Callable[[], bool]) -> None:
         """Keep an observed input bound to the exact invocation through validation."""
         key = self._approval_key(name, arguments)
+        previous = self._input_check
 
         def consume(tool: str, params: dict[str, Any]) -> bool:
             self._input_check = _spent_input
-            return key == self._approval_key(tool, params) and verify()
+            return (
+                key == self._approval_key(tool, params)
+                and (previous is None or previous(tool, params))
+                and verify()
+            )
 
         self._input_check = consume
 

@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
+from contextlib import aclosing
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from magi_plugin_sdk.providers import ExternalAgentEvent, ExternalAgentRequest
+from magi_plugin_sdk.providers import ExternalAgentEvent, ExternalAgentProvider, ExternalAgentRequest
+
+from magi_plugin_sdk.runtime import InvocationIdentity
 
 from .base import AdapterRunOutcome, CancelToken, OnEvent, wait_for_run_or_cancel
 from ..contracts import CostInfo, DelegateRequest, RunEvent
 
 
+@dataclass(frozen=True, slots=True)
 class PluginExternalAgentAdapter:
-    def __init__(self, provider: Any, *, connection: Any, valid: Any) -> None:
-        self._provider = provider
-        self._connection = connection
-        self._valid = valid
+    """A single provider, its host-minted recipient and a revocation check."""
+
+    provider: ExternalAgentProvider
+    identity: InvocationIdentity
+    current: Callable[[], bool]
 
     async def run(
         self,
@@ -30,18 +36,10 @@ class PluginExternalAgentAdapter:
         cancel_token: CancelToken,
         binary_path: str,
     ) -> AdapterRunOutcome:
-        from ....plugins.operation_authorization import build_host_invocation
-
-        if not self._valid():
-            raise RuntimeError("External agent provider connection was revoked")
-        identity = build_host_invocation(
-            self._connection,
-            trigger="model",
-            task_id=req.delegation_id,
-            session_id=req.session_id,
-        )
+        if not self.current() or self.identity.task_id != req.delegation_id or self.identity.session_id != req.session_id:
+            raise PermissionError("External agent provider connection was revoked")
         request = ExternalAgentRequest(
-            identity=identity,
+            identity=self.identity,
             prompt=req.prompt,
             workspace=str(cwd),
             files_hint=req.files_hint,
@@ -49,15 +47,14 @@ class PluginExternalAgentAdapter:
             timeout_seconds=req.timeout_s,
             model=req.model,
         )
-        stream = self._provider.stream(request)
 
         async def consume() -> AdapterRunOutcome:
             completed = None
             count = 0
-            try:
+            async with aclosing(self.provider.stream(request)) as stream:
                 async for raw in stream:
                     count += 1
-                    if not self._valid() or count > 100000:
+                    if not self.current() or count > 100000:
                         raise RuntimeError(
                             "External agent provider revoked or stream limit exceeded"
                         )
@@ -78,6 +75,8 @@ class PluginExternalAgentAdapter:
                                 payload=dict(event.payload),
                             )
                         )
+                if not self.current():
+                    raise PermissionError("External agent provider connection was revoked")
                 if completed is None:
                     raise ValueError("External agent stream ended without a result")
                 return AdapterRunOutcome(
@@ -96,8 +95,6 @@ class PluginExternalAgentAdapter:
                         output_tokens=completed.usage.output_tokens,
                     ),
                 )
-            finally:
-                await stream.aclose()
 
         async def terminate() -> None:
             # Cancelling the consumer closes the bounded worker stream in finally.

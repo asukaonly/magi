@@ -1497,9 +1497,14 @@ than inviting an automatic retry. Progress is persisted through the runtime
 trace notification path with the host-issued invocation identity. Settings
 resources use the same authorization boundary as read-only operations.
 
-Provider selection is live: unloading or replacing a provider invalidates
-model caches and tool bindings. Model and external-agent providers exchange SDK
-request/result/event types rather than backend adapters or service objects.
+Unloading or replacing a provider invalidates model caches and tool bindings.
+Model and external-agent providers exchange SDK requests, results and events.
+An external-agent choice is bound to a specific tool registration, provider
+registration and active connection revision before permission is evaluated.
+The host issues the invocation identity and binds artifact registration,
+delivery and cancellation to the current turn. The adapter receives a single
+provider. Its stream must implement asynchronous close. A revoked stream
+cannot publish a successful result or a patch.
 
 ## Plugin Marketplace
 

@@ -154,7 +154,7 @@ class PluginContributionRegistrar:
                     if manifest.source == "builtin":
                         disposers.append(self._tool_registry.register(
                             tool_class, tool_instance=tool, owner_id=connection_id,
-                            registered_name=schema.name, plugin_id=plugin_id,
+                            registered_name=schema.name, plugin_id=plugin_id, providers=self._provider_registrar,
                         ))
                         continue
                     disposers.append(

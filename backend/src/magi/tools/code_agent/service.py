@@ -10,10 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Optional
 
-from magi.core.tool_capabilities import (
-    DelegationArtifactPort,
-    DelegationEventPort,
-)
+from collections.abc import Awaitable
+
+from .adapters.plugin import PluginExternalAgentAdapter
 from magi_plugin_sdk.fs import append_jsonl, atomic_write_text
 
 from magi_plugin_sdk.code_agent_paths import CodeAgentArtifactLocator
@@ -48,6 +47,16 @@ def _default_adapters_factory() -> dict[AdapterName, CodeAgentAdapter]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class DelegationLifecycle:
+    """Host operations bound to a specific workspace, owner, turn and delegation."""
+
+    register: Callable[[], Awaitable[None]]
+    emit: OnEvent | None = None
+    update: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None
+    wait_cancelled: Callable[[], Awaitable[str]] | None = None
+
+
 @dataclass
 class _DelegationRunContext:
     req: DelegateRequest
@@ -55,9 +64,7 @@ class _DelegationRunContext:
     paths: CodeAgentArtifactLocator
     delegation_dir: Path
     events_path: Path
-    on_event: Optional[OnEvent]
-    broadcaster_user_id: str
-    delegation_events: DelegationEventPort | None
+    lifecycle: DelegationLifecycle
 
     def write_request(self) -> None:
         request_path = self.paths.artifact_file(
@@ -66,61 +73,19 @@ class _DelegationRunContext:
         )
         atomic_write_text(request_path, json.dumps(self.req.artifact()))
 
-    async def broadcast_event_safely(self, ev: RunEvent) -> None:
-        port = self.delegation_events
-        if not self.broadcaster_user_id or port is None:
-            return
-        try:
-            await port.broadcast_event(
-                user_id=self.broadcaster_user_id,
-                session_id=self.req.session_id,
-                turn_id=self.req.turn_id,
-                delegation_id=self.req.delegation_id,
-                event=ev,
-            )
-        except Exception:
-            pass
-
-    async def broadcast_state_safely(
-        self,
-        state: str,
-        summary: dict | None = None,
-    ) -> None:
-        port = self.delegation_events
-        if not self.broadcaster_user_id or port is None:
-            return
-        try:
-            await port.broadcast_state(
-                user_id=self.broadcaster_user_id,
-                session_id=self.req.session_id,
-                turn_id=self.req.turn_id,
-                delegation_id=self.req.delegation_id,
-                state=state,  # type: ignore[arg-type]
-                summary=summary or {},
-            )
-        except Exception:
-            pass
+    async def publish(self, state: str, summary: dict[str, Any] | None = None) -> None:
+        if self.lifecycle.update is not None:
+            await self.lifecycle.update(state, summary or {})
 
     async def emit(self, ev: RunEvent) -> None:
-        try:
-            events_path = self.paths.artifact_file(
-                "events.jsonl",
-                require_delegation=True,
-            )
-            append_jsonl(events_path, ev.model_dump())
-        except Exception:
-            pass
-        await self.broadcast_event_safely(ev)
-        if self.on_event is not None:
-            await self.on_event(ev)
+        events_path = self.paths.artifact_file("events.jsonl", require_delegation=True)
+        await asyncio.to_thread(append_jsonl, events_path, ev.model_dump())
+        if self.lifecycle.emit is not None:
+            await self.lifecycle.emit(ev)
 
     async def finalize(self, result: DelegateResult) -> DelegateResult:
-        if result.cancelled:
-            await self.broadcast_state_safely("cancelled", result.model_dump())
-        elif result.error and not result.success:
-            await self.broadcast_state_safely("failed", result.model_dump())
-        else:
-            await self.broadcast_state_safely("finished", result.model_dump())
+        status = "cancelled" if result.cancelled else "finished" if result.success else "failed"
+        await self.publish(status, result.model_dump())
         return result
 
 
@@ -133,7 +98,7 @@ class CodeAgentService:
     )
     binary_paths: Optional[dict[AdapterName, Optional[str]]] = None
     cleanup_worktree: bool = False
-    provider_registry: Any = None
+    external_adapter: PluginExternalAgentAdapter | None = None
 
     _ACTIVE_CANCEL_TOKENS: ClassVar[dict[str, CancelToken]] = {}
 
@@ -158,12 +123,8 @@ class CodeAgentService:
         self,
         req: DelegateRequest,
         *,
-        artifact_registry: DelegationArtifactPort | None,
+        lifecycle: DelegationLifecycle,
         dry_run: bool = False,
-        on_event: Optional[OnEvent] = None,
-        user_id: Optional[str] = None,
-        delegation_events: DelegationEventPort | None = None,
-        cancellation: Any | None = None,
     ) -> DelegateResult:
         start = time.monotonic()
         paths = CodeAgentArtifactLocator(
@@ -183,24 +144,15 @@ class CodeAgentService:
                 start,
                 str(exc),
             )
-        if artifact_registry is None:
-            raise RuntimeError("code-agent artifact registry is required")
-        await artifact_registry.register(
-            session_id=paths.session_id,
-            turn_id=req.turn_id,
-            delegation_id=paths.delegation_id,
-            workspace_path=str(paths.workspace_root),
-        )
+        await lifecycle.register()
         paths.ensure_delegation_dir()
         context = self._build_run_context(
             req,
             paths=paths,
-            on_event=on_event,
-            user_id=user_id,
-            delegation_events=delegation_events,
+            lifecycle=lifecycle,
         )
         context.write_request()
-        await context.broadcast_state_safely("started")
+        await context.publish("started")
 
         if reason := self._settings_error(req):
             return await context.finalize(self._fail(req, context, reason))
@@ -231,7 +183,7 @@ class CodeAgentService:
             binary_path=binary_path,
             worktree=worktree,
             context=context,
-            cancellation=cancellation,
+            cancellation=lifecycle.wait_cancelled,
         )
         result, snapshot = self._record_adapter_result(req, context, outcome, worktree)
         result = self._maybe_auto_apply_successful_result(
@@ -242,8 +194,9 @@ class CodeAgentService:
         self._cleanup_worktree_if_needed(req, worktree)
         return await context.finalize(result)
 
-    @staticmethod
-    def _settings_error(req: DelegateRequest) -> str | None:
+    def _settings_error(self, req: DelegateRequest) -> str | None:
+        if self.external_adapter is not None and not self.external_adapter.current():
+            return "External agent provider connection was revoked"
         try:
             current = load_settings(workspace_root=req.workspace_root)
         except (OSError, ValueError):
@@ -259,9 +212,7 @@ class CodeAgentService:
         req: DelegateRequest,
         *,
         paths: CodeAgentArtifactLocator,
-        on_event: Optional[OnEvent],
-        user_id: Optional[str],
-        delegation_events: DelegationEventPort | None,
+        lifecycle: DelegationLifecycle,
     ) -> _DelegationRunContext:
         delegation_dir = paths.existing_delegation_dir()
         if delegation_dir is None:  # pragma: no cover - created by delegate
@@ -276,9 +227,7 @@ class CodeAgentService:
             paths=paths,
             delegation_dir=delegation_dir,
             events_path=events_path,
-            on_event=on_event,
-            broadcaster_user_id=(user_id or "").strip(),
-            delegation_events=delegation_events,
+            lifecycle=lifecycle,
         )
 
     def _create_worktree_or_failure(
@@ -340,22 +289,10 @@ class CodeAgentService:
         req: DelegateRequest,
     ) -> tuple[CodeAgentAdapter | None, str | None, str | None]:
         adapter = self.adapters_factory().get(req.adapter)
-        if self.provider_registry is not None and adapter is None:
-            replacement = self.provider_registry.get("external_agent", req.adapter)
-            if replacement is not None:
-                from .adapters.plugin import PluginExternalAgentAdapter
-
-                adapter = PluginExternalAgentAdapter(
-                    replacement,
-                    connection=self.provider_registry.connection_for(
-                        "external_agent", req.adapter
-                    ),
-                    valid=lambda: self.provider_registry.get(
-                        "external_agent", req.adapter
-                    )
-                    is replacement,
-                )
-                return adapter, "plugin", None
+        if adapter is None and self.external_adapter is not None:
+            if self.external_adapter.current():
+                return self.external_adapter, "plugin", None
+            return None, None, "External agent provider connection was revoked"
         if adapter is None:
             return None, None, f"adapter not configured: {req.adapter}"
 
@@ -377,7 +314,7 @@ class CodeAgentService:
         binary_path: str,
         worktree: Path,
         context: _DelegationRunContext,
-        cancellation: Any | None,
+        cancellation: Callable[[], Awaitable[str]] | None,
     ) -> AdapterRunOutcome:
         cancel_token = CancelToken()
         cancellation_bridge: asyncio.Task[None] | None = None
@@ -422,17 +359,10 @@ class CodeAgentService:
 
     @staticmethod
     async def _bridge_external_cancellation(
-        cancellation: Any,
+        cancellation: Callable[[], Awaitable[str]],
         cancel_token: CancelToken,
     ) -> None:
-        try:
-            await cancellation.wait()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return
-        reason = getattr(cancellation, "reason", None)
-        cancel_token.cancel(str(reason or "runtime_cancelled"))
+        cancel_token.cancel(await cancellation())
 
     def _record_adapter_result(
         self,
@@ -441,7 +371,14 @@ class CodeAgentService:
         outcome: AdapterRunOutcome,
         worktree: Path,
     ) -> tuple[DelegateResult, DiffSnapshot]:
-        snapshot = collect_diff(worktree)
+        if self.external_adapter is not None and not self.external_adapter.current():
+            outcome = AdapterRunOutcome(
+                exit_code=-1, summary=None, cost=outcome.cost,
+                error="External agent provider connection was revoked", cancelled=outcome.cancelled,
+            )
+            snapshot = DiffSnapshot(stats=DiffStats())
+        else:
+            snapshot = collect_diff(worktree)
         if (
             req.adapter == "codex" and req.settings.codex.sandbox == "read-only"
             and (snapshot.status_porcelain or snapshot.unified_diff)
@@ -459,7 +396,7 @@ class CodeAgentService:
 
         result = DelegateResult(
             delegation_id=req.delegation_id,
-            success=outcome.exit_code == 0 and outcome.error is None,
+            success=outcome.exit_code == 0 and outcome.error is None and not outcome.cancelled,
             exit_code=outcome.exit_code,
             duration_ms=self._duration_ms(context.start),
             adapter=req.adapter,
@@ -485,11 +422,7 @@ class CodeAgentService:
     ) -> DelegateResult:
         if not result.success or not snapshot.unified_diff.strip():
             return result
-        try:
-            settings = load_settings(workspace_root=Path(req.workspace_root))
-        except Exception:
-            return result
-        if settings != req.settings or not settings.enabled or not settings.auto_apply:
+        if not req.settings.auto_apply or self._settings_error(req):
             return result
         apply_outcome = apply_delegation(
             workspace_root=Path(req.workspace_root),
@@ -582,4 +515,4 @@ class CodeAgentService:
         )
 
 
-__all__ = ["CodeAgentService"]
+__all__ = ["CodeAgentService", "DelegationLifecycle"]

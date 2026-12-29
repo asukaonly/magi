@@ -18,6 +18,15 @@ class _ProviderBinding:
     implementation: Any
 
 
+@dataclass(frozen=True, slots=True)
+class SelectedProvider:
+    """One live provider registration and its owner at selection time."""
+
+    implementation: Any
+    connection: PluginConnection
+    current: Callable[[], bool]
+
+
 class PluginProviderRegistry:
     """Keep provider selection live so replacements and unloads take effect."""
 
@@ -91,6 +100,22 @@ class PluginProviderRegistry:
             return None
         return binding.implementation
 
+    def select(self, kind: ProviderKind, provider_id: str) -> SelectedProvider | None:
+        """A replacement, reconnect or changed connection invalidates a pending operation."""
+        key = (kind, provider_id)
+        binding = self._providers.get(key)
+        if binding is None:
+            return None
+        connection = self._get_connection(binding.connection_id)
+        if connection is None or not connection.enabled or connection.plugin_id != binding.plugin_id:
+            return None
+        snapshot = connection.model_copy(deep=True)
+
+        def current() -> bool:
+            return self._providers.get(key) is binding and self._get_connection(binding.connection_id) == snapshot
+
+        return SelectedProvider(binding.implementation, snapshot, current)
+
     def names(self, kind: ProviderKind) -> list[str]:
         """Return providers selectable for the requested service kind."""
         return [
@@ -121,11 +146,10 @@ class PluginProviderRegistry:
         return self._get_connection(self._providers[(kind, provider_id)].connection_id)
 
     def bind_tool(self, tool: Any) -> Callable[[], None]:
-        """Attach live selection to production search and external-agent tools."""
+        """Attach live selection to the search provider catalog."""
         name = tool.get_schema().name
         kind = {
             "web-search": "web_search",
-            "delegate_to_external_coder": "external_agent",
         }.get(name)
         binder = getattr(tool, "bind_provider_registry", None)
         if kind is None or not callable(binder):
@@ -133,4 +157,4 @@ class PluginProviderRegistry:
         return binder(self, kind=kind)
 
 
-__all__ = ["PluginProviderRegistry", "ProviderKind"]
+__all__ = ["PluginProviderRegistry", "ProviderKind", "SelectedProvider"]

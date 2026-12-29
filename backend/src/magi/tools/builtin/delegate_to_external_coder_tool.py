@@ -2,57 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
-
-import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Dict, cast
+from typing import Any
 
-from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentArtifactPathError
-from ..code_agent.contracts import (
-    AdapterName,
-    DelegateRequest,
-)
-from ..code_agent.probe import binary_paths_from_settings
-from ..code_agent.service import CodeAgentService
-from ..code_agent.settings import CodeAgentSettings, load_settings
-from ..schema import (
-    ParameterType,
-    Tool,
-    ToolErrorCode,
-    ToolExecutionContext,
-    ToolParameter,
-    ToolResult,
-    ToolSchema,
-)
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool, unavailable
+from magi_plugin_sdk.tools import ParameterType, ToolParameter, ToolResult, ToolSchema
 
-_ADAPTER_ORDER: tuple[AdapterName, ...] = ("claude_code", "codex")
-_VALID_ADAPTERS: tuple[str, ...] = ("auto", *_ADAPTER_ORDER)
-
-
-@dataclass(frozen=True)
-class _DelegateInput:
-    prompt: str
-    adapter_param: str
-    session_id: str
-    workspace: str
-
-
-def _resolve_adapter(
-    adapter_param: str,
-    settings: CodeAgentSettings,
-    binary_paths: dict[AdapterName, str | None],
-) -> AdapterName:
-    if adapter_param != "auto":
-        return cast(AdapterName, adapter_param)
-    if settings.default_adapter != "auto":
-        return settings.default_adapter
-    for candidate in _ADAPTER_ORDER:
-        if binary_paths.get(candidate):
-            return candidate
-    return "claude_code"
+LOCAL_ADAPTERS = ("claude_code", "codex")
 
 
 def _delegate_parameters() -> list[ToolParameter]:
@@ -96,7 +52,6 @@ def _delegate_parameters() -> list[ToolParameter]:
             type=ParameterType.INTEGER,
             description="Hard timeout for the delegation (60-3600 seconds).",
             required=False,
-            default=600,
             min_value=60,
             max_value=3600,
         ),
@@ -119,103 +74,23 @@ def _delegate_metadata() -> dict[str, Any]:
         "domains": ["codebase"],
         "operations": ["edit"],
         "tool_hint": (
-            "Use when a change touches multiple files, needs iterative "
-            "verify cycles, or when two failed in-line attempts already "
-            "happened."
+            "Use for a multi-file coding task with a clear acceptance criterion."
         ),
     }
 
 
-def _missing_value_result(error: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=error,
-        error_code=ToolErrorCode.MISSING_VALUE.value,
-    )
+class DelegateToExternalCoderTool(CapabilityTool):
+    """Advertise a live adapter catalog and execute only a bound delegation."""
 
+    adapter_names: Callable[[], tuple[str, ...]] | None = None
 
-def _invalid_parameters_result(error: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=error,
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-    )
-
-
-def _delegate_input(
-    parameters: Dict[str, Any],
-    context: ToolExecutionContext,
-    plugin_adapters: tuple[str, ...] = (),
-) -> _DelegateInput | ToolResult:
-    prompt = str(parameters.get("prompt") or "").strip()
-    if not prompt:
-        return _missing_value_result("prompt is required")
-
-    adapter_param = str(parameters.get("adapter") or "auto").strip()
-    available_adapters = tuple(dict.fromkeys((*_VALID_ADAPTERS, *plugin_adapters)))
-    if adapter_param not in available_adapters:
-        return _invalid_parameters_result(
-            f"adapter must be one of {available_adapters}"
-        )
-
-    sid = str((context.env_vars or {}).get("session_id") or "").strip()
-    if not sid:
-        return _invalid_parameters_result(
-            "delegate_to_external_coder requires an active session"
-        )
-
-    workspace = getattr(context, "workspace", None)
-    if not workspace:
-        return _invalid_parameters_result("workspace is missing in context")
-
-    return _DelegateInput(
-        prompt=prompt,
-        adapter_param=adapter_param,
-        session_id=sid,
-        workspace=workspace,
-    )
-
-
-def _files_hint(parameters: Dict[str, Any]) -> list[str] | ToolResult:
-    raw_files_hint = parameters.get("files_hint")
-    if raw_files_hint is None:
-        return []
-    if not isinstance(raw_files_hint, list):
-        return _invalid_parameters_result("files_hint must be a list of strings")
-    return [str(path) for path in raw_files_hint]
-
-
-class DelegateToExternalCoderTool(Tool):
-    """Delegate coding tasks to built-in CLIs or live external-agent providers."""
-
-    @property
-    def schema(self) -> ToolSchema | None:
-        """Give every exporter and validator an independent, current schema."""
-        if self._schema is None:
-            return None
-        schema = self._schema.model_copy(deep=True)
-        providers = getattr(self, "_provider_registry", None)
-        names = providers.names("external_agent") if providers is not None else ()
+    def get_schema(self) -> ToolSchema:
+        schema = super().get_schema().model_copy(deep=True)
+        providers = self.adapter_names() if self.adapter_names is not None else ()
         for parameter in schema.parameters:
             if parameter.name == "adapter":
-                parameter.enum = list(dict.fromkeys((*_VALID_ADAPTERS, *names)))
+                parameter.enum = list(dict.fromkeys(("auto", *LOCAL_ADAPTERS, *providers)))
         return schema
-
-    @schema.setter
-    def schema(self, value: ToolSchema | None) -> None:
-        self._schema = value
-
-    def bind_provider_registry(self, registry: Any, *, kind: str) -> Callable[[], None]:
-        """Bind external adapter selection to the shared provider registry."""
-        token = object()
-        self._provider_binding = token
-        self._provider_registry = registry
-
-        def dispose() -> None:
-            if self._provider_binding is token:
-                self._provider_registry = None
-
-        return dispose
 
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
@@ -226,8 +101,7 @@ class DelegateToExternalCoderTool(Tool):
                 "fixes that need iterative typecheck/test cycles. The external "
                 "tool runs in an isolated git worktree under "
                 ".magi/sessions/<sid>/worktrees/<delegation_id>/; the result "
-                "returns as a unified diff and a summary. Do NOT use for: "
-                "questions, single-line edits, exploration."
+                "returns as a unified diff and a summary."
             ),
             category="agent",
             version="1.0.0",
@@ -241,111 +115,22 @@ class DelegateToExternalCoderTool(Tool):
             metadata=_delegate_metadata(),
         )
 
-    async def execute(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        providers = getattr(self, "_provider_registry", None)
-        delegate_input = _delegate_input(
-            parameters,
-            context,
-            tuple(providers.names("external_agent")) if providers is not None else (),
-        )
-        if isinstance(delegate_input, ToolResult):
-            return delegate_input
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
+        valid, error = await super().validate_parameters(parameters)
+        if not valid:
+            return False, error
+        schema = self.get_schema()
+        if parameters.keys() - {item.name for item in schema.parameters}:
+            return False, "Unexpected code delegation parameters"
+        if not parameters["prompt"].strip():
+            return False, "A non-empty prompt is required"
+        if any(not isinstance(path, str) for path in parameters.get("files_hint", [])):
+            return False, "files_hint must be a list of strings"
+        return True, None
 
-        artifact_registry = (
-            getattr(context.capabilities, "delegation_artifacts", None)
-            if context.capabilities
-            else None
-        )
-        if artifact_registry is None:
-            return _invalid_parameters_result(
-                "Code delegation artifact registry is unavailable"
-            )
-
-        try:
-            settings = load_settings(workspace_root=delegate_input.workspace)
-        except (OSError, ValueError):
-            return _invalid_parameters_result("Invalid code tool settings")
-        if not settings.enabled:
-            return _invalid_parameters_result(
-                "External code tools are disabled in settings"
-            )
-
-        binary_paths = await asyncio.to_thread(binary_paths_from_settings, settings)
-        resolved_adapter = _resolve_adapter(
-            delegate_input.adapter_param,
-            settings,
-            binary_paths,
-        )
-
-        timeout_s = int(
-            parameters.get("timeout_s") or settings.constraints.default_timeout_s
-        )
-        timeout_s = max(60, min(3600, timeout_s))
-
-        files_hint = _files_hint(parameters)
-        if isinstance(files_hint, ToolResult):
-            return files_hint
-
-        try:
-            req = DelegateRequest(
-                delegation_id=uuid.uuid4().hex,
-                session_id=delegate_input.session_id,
-                turn_id=str((context.env_vars or {}).get("turn_id") or "").strip(),
-                adapter=resolved_adapter,
-                prompt=delegate_input.prompt,
-                files_hint=files_hint,
-                workspace_root=str(
-                    await asyncio.to_thread(lambda: Path(delegate_input.workspace).expanduser().absolute())
-                ),
-                settings=settings,
-                timeout_s=timeout_s,
-                requested_model=parameters.get("model"),
-            )
-        except ValueError as exc:
-            return _invalid_parameters_result(str(exc))
-
-        service = CodeAgentService(
-            binary_paths=binary_paths,
-            cleanup_worktree=False,
-            provider_registry=getattr(self, "_provider_registry", None),
-        )
-        user_id = str((context.env_vars or {}).get("user_id") or "").strip() or None
-        try:
-            result = await service.delegate(
-                req,
-                dry_run=bool(parameters.get("dry_run")),
-                user_id=user_id,
-                delegation_events=(
-                    context.capabilities.delegation_events
-                    if context.capabilities
-                    else None
-                ),
-                artifact_registry=artifact_registry,
-                cancellation=context.cancellation,
-            )
-        except CodeAgentArtifactPathError as exc:
-            return _invalid_parameters_result(str(exc))
-        result_data = result.model_dump()
-        if result.artifact_registered:
-            result_data["assistant_payload"] = {
-                "code_agent_delegations": [
-                    {
-                        "delegation_id": result.delegation_id,
-                        "turn_id": req.turn_id,
-                        "workspace_path": req.workspace_root,
-                    }
-                ],
-            }
-        return ToolResult(
-            success=result.success,
-            data=result_data,
-            error=result.error,
-            error_code=None if result.success else ToolErrorCode.EXECUTION_ERROR.value,
-        )
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        operation = context.services.delegate
+        return await operation() if operation else unavailable()
 
 
 __all__ = ["DelegateToExternalCoderTool"]

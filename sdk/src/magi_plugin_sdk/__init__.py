@@ -29,7 +29,7 @@ from .hooks import HookContext, HookDecision, HookEventType, HookOutcome, HookHa
 from .providers import (
     ProviderUsage, ProviderToolCall, ModelRequest, ModelResult, ModelEvent,
     ExternalAgentRequest, ExternalAgentResult, ExternalAgentEvent,
-    ModelProvider, ExternalAgentProvider,
+    ModelProvider, ExternalAgentProvider, ExternalAgentStream,
 )
 from .runtime import (
     SDK_VERSION, PLUGIN_PROTOCOL_VERSION, PluginConnection, ConnectionStatus,
@@ -208,6 +208,7 @@ __all__ = [
     "ExternalAgentEvent",
     "ModelProvider",
     "ExternalAgentProvider",
+    "ExternalAgentStream",
     "SDK_VERSION", "PLUGIN_PROTOCOL_VERSION", "PluginConnection", "ConnectionStatus",
     "CapabilityGrant", "InvocationIdentity", "ResourceRef", "SourceChange",
     "SourceCoverage", "SourceCoverageScope", "SourceScope", "QueryableSource", "SourceQueryCapabilities",

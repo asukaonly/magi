@@ -21,6 +21,7 @@ from magi.tools.code_agent.contracts import (
     DelegateRequest,
     RunEvent,
 )
+from magi.tools.delegation_context import bind_lifecycle
 from magi.tools.code_agent.service import CodeAgentService
 
 
@@ -79,15 +80,10 @@ class _NoopArtifactRegistry:
 
 
 async def _delegate(
-    service: CodeAgentService,
-    req: DelegateRequest,
-    **kwargs: Any,
+    service: CodeAgentService, req: DelegateRequest, *, dry_run: bool = False, **kwargs: Any,
 ):
-    return await service.delegate(
-        req,
-        artifact_registry=_NoopArtifactRegistry(),
-        **kwargs,
-    )
+    kwargs.setdefault("artifact_registry", _NoopArtifactRegistry())
+    return await service.delegate(req, dry_run=dry_run, lifecycle=bind_lifecycle(req, **kwargs))
 
 
 @pytest.fixture
@@ -317,7 +313,7 @@ async def test_service_registers_artifact_before_first_workspace_write(
     )
     req = _request(repo)
 
-    result = await service.delegate(
+    result = await _delegate(service,
         req,
         dry_run=True,
         artifact_registry=registry,
@@ -360,30 +356,10 @@ async def test_service_registration_failure_writes_no_artifact(
     )
 
     with pytest.raises(RuntimeError, match="registry unavailable"):
-        await service.delegate(
+        await _delegate(service,
             _request(repo),
             dry_run=True,
             artifact_registry=_FailingArtifactRegistry(),
-        )
-    assert not (repo / ".magi").exists()
-
-
-@pytest.mark.asyncio
-async def test_service_missing_registry_writes_no_artifact(
-    isolated_magi_home: Path,
-    tmp_path: Path,
-) -> None:
-    repo = _make_repo(tmp_path / "repo")
-    service = CodeAgentService(
-        adapters_factory=lambda: {"claude_code": _FakeAdapter(name="claude_code")},
-        binary_paths={"claude_code": "/unused", "codex": "/unused"},
-    )
-
-    with pytest.raises(RuntimeError, match="artifact registry is required"):
-        await service.delegate(
-            _request(repo),
-            artifact_registry=None,
-            dry_run=True,
         )
     assert not (repo / ".magi").exists()
 
@@ -409,7 +385,7 @@ async def test_service_checks_git_before_registering_artifact(
     )
     req = _request(workspace)
 
-    result = await service.delegate(
+    result = await _delegate(service,
         req,
         dry_run=dry_run,
         artifact_registry=_ArtifactRegistry(),
@@ -684,7 +660,7 @@ async def test_disabled_delegate_cannot_create_work_or_call_adapter(isolated_mag
     repo = _make_repo(tmp_path / "repo")
     (isolated_magi_home / "code_agent.toml").write_text("enabled = false")
     artifacts = AsyncMock()
-    result = await CodeAgentService().delegate(_request(repo), artifact_registry=artifacts)
+    result = await _delegate(CodeAgentService(), _request(repo), artifact_registry=artifacts)
     assert not result.success and "disabled" in result.error
     assert not (repo / ".magi").exists()
     artifacts.register.assert_not_awaited()
@@ -700,7 +676,7 @@ async def test_revocation_during_admission_stops_before_worktree(isolated_magi_h
 
     service = CodeAgentService()
     service._create_worktree_or_failure = Mock()
-    result = await service.delegate(_request(_make_repo(tmp_path / "repo")), artifact_registry=Registry())
+    result = await _delegate(service, _request(_make_repo(tmp_path / "repo")), artifact_registry=Registry())
     assert not result.success and "disabled" in result.error
     service._create_worktree_or_failure.assert_not_called()
 
@@ -715,7 +691,7 @@ async def test_policy_change_while_registering_stops_before_worktree(isolated_ma
 
     service = CodeAgentService()
     service._create_worktree_or_failure = Mock()
-    result = await service.delegate(_request(_make_repo(tmp_path / "repo"), adapter="codex"), artifact_registry=Registry())
+    result = await _delegate(service, _request(_make_repo(tmp_path / "repo"), adapter="codex"), artifact_registry=Registry())
     assert not result.success and "settings changed" in result.error
     service._create_worktree_or_failure.assert_not_called()
 

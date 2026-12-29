@@ -26,6 +26,7 @@ from .registry_stats import ToolExecutionStats
 from .schema import Tool
 
 if TYPE_CHECKING:
+    from magi.plugins.providers import PluginProviderRegistry
     from ..skills.schema import SkillMetadata
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class ToolRegistry(
     def __init__(self) -> None:
         self._registration_lock = threading.RLock()
         self._tool_package_ids: dict[str, str | None] = {}
+        self._tool_providers: dict[str, PluginProviderRegistry] = {}
         self._tool_owners: dict[str, object | None] = {}
         self._tool_registration_tokens: dict[str, object] = {}
         self._tools: dict[str, type[Tool]] = {}
@@ -86,6 +88,22 @@ class ToolRegistry(
 
         return capability_context(self, tool, parameters, context)
 
+    def registration_guard(self, tool: Tool) -> Callable[[], bool]:
+        """Pin this registration even when the same object is later registered again."""
+        name = tool.get_schema().name
+        token = self._tool_registration_tokens.get(name)
+        return lambda: (
+            token is not None and self._tool_registration_tokens.get(name) is token
+            and self._tool_instances.get(name) is tool
+        )
+
+    def providers_for(self, tool: Tool) -> PluginProviderRegistry | None:
+        """Return the host catalog bound to exactly this active registration."""
+        name = tool.get_schema().name
+        if self._tool_instances.get(name) is not tool:
+            return None
+        return self._tool_providers.get(name)
+
     def register(
         self,
         tool_class: type[Tool],
@@ -94,6 +112,7 @@ class ToolRegistry(
         tool_instance: Tool | None = None,
         registered_name: str | None = None,
         plugin_id: str | None = None,
+        providers: PluginProviderRegistry | None = None,
     ) -> Callable[[], None]:
         """
         Register a tool.
@@ -113,6 +132,15 @@ class ToolRegistry(
         with self._registration_lock:
             if tool_name in self._tools or tool_name in self._tool_aliases:
                 raise ValueError(f"Tool already registered: {tool_name}")
+            if providers is not None:
+                from .builtin.delegate_to_external_coder_tool import DelegateToExternalCoderTool
+
+                if type(temp_instance) is DelegateToExternalCoderTool:
+                    temp_instance.adapter_names = lambda: (
+                        tuple(providers.names("external_agent"))
+                        if self._tool_registration_tokens.get(tool_name) is token else ()
+                    )
+                    self._tool_providers[tool_name] = providers
             self._tool_package_ids[tool_name] = plugin_id
             self._tools[tool_name] = tool_class
             self._tool_instances[tool_name] = temp_instance
@@ -157,6 +185,7 @@ class ToolRegistry(
             self._category_index[schema.category].remove(tool_name)
             for tag in dict.fromkeys(schema.tags):
                 self._tag_index[tag].remove(tool_name)
+            self._tool_providers.pop(tool_name, None)
             del self._tool_package_ids[tool_name]
             del self._tools[tool_name]
             del self._tool_instances[tool_name]
