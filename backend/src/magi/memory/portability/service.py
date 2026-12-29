@@ -276,6 +276,7 @@ class MemoryPortabilityService:
                 snapshot=snapshot,
                 output_directory=destination_directory,
                 include_l0=include_l0,
+                live_memory=self.runtime_paths.memory_db_path,
             )
             self.operations.succeed(
                 operation_id,

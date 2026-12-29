@@ -46,6 +46,17 @@ persisted attention. Restore accepts the version 2 vault format.
 
 ## Readable export visibility
 
+If the snapshot contains sealed records, the ZIP is restricted to unsealed
+active and archived originals, eligible manual entries and their managed
+assets. It also excludes other messages in the same identified chat turn.
+Aggregate, audit and profile fields can repeat details without complete
+attribution, so the restricted package omits derived records and L0 even
+when requested. The confirmation screen, package README and manifest
+(`selection=unsealed_originals`) describe the reduced scope. Source counts
+reflect emitted originals. A seal or release during packaging invalidates
+the ZIP before publication. A full restorable vault preserves the source
+records and seal state. Already exported copies remain with their owner.
+
 The writer groups records under `l0/`, `l1/`, `l2/`, `l3/`, `l4/`,
 `governance/`, and `archives/<date>/`. Each record carries `record_type`,
 `schema_version` and `layer`. The same field definitions drive serialization,

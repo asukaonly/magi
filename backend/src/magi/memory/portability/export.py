@@ -39,6 +39,8 @@ from .export_identity import (
 from .export_knowledge import (
     KNOWLEDGE_RECORDS,
 )
+from .export_seals import export_seals, publish_guard, seal_predicate
+from ..sealed_originals import SealedOriginals
 from .export_optional import (
     _ARCHIVE_EXPORT_SPECS,
     _L0_EXPORT_SPECS,
@@ -76,6 +78,7 @@ def build_readable_export(
     snapshot: SnapshotBundle,
     output_directory: Path,
     include_l0: bool,
+    live_memory: Path | None = None,
 ) -> tuple[Path, dict[str, object]]:
     """Write stable JSONL DTOs, their exact field contract, and managed assets."""
 
@@ -122,6 +125,11 @@ def build_readable_export(
                 "l1": _snapshot_file(snapshot, "databases/l1_events.db"),
                 "memory": _snapshot_file(snapshot, "databases/memory.db"),
             }
+            seals = export_seals(database_paths["memory"])
+            if seals.events:
+                include_l0 = False
+                manifest["includes_l0"] = False
+                manifest["selection"] = "unsealed_originals"
             specs = (*_CURRENT_EXPORT_SPECS, *(_L0_EXPORT_SPECS if include_l0 else ()))
             for spec in specs:
                 export_files[spec.archive_path] = _write_spec_jsonl(
@@ -130,6 +138,7 @@ def build_readable_export(
                     spec,
                     spec.archive_path,
                     referenced_assets,
+                    seals,
                 )
             for item in snapshot.files:
                 if item.purpose == "archive":
@@ -142,6 +151,7 @@ def build_readable_export(
                             spec,
                             archive_path,
                             referenced_assets,
+                            seals,
                         )
             assets = [
                 item
@@ -157,13 +167,23 @@ def build_readable_export(
                 "l3_summaries": export_files["l3/summaries.jsonl"]["record_count"],
                 "manual_entry_assets": len(assets),
             }
+            if seals.events:
+                manifest["source_counts"] = {
+                    "l1_events": export_files["l1/events.jsonl"]["record_count"],
+                    "manual_entries": export_files["l2/manual_entries.jsonl"]["record_count"],
+                    "manual_entry_assets": len(assets),
+                    "archives": sum(
+                        1 for name, spec_file in export_files.items()
+                        if name.startswith("archives/") and spec_file["record_count"]
+                    ),
+                }
             manifest["files"] = export_files
             _write_text(
                 archive,
                 "schema.json",
                 json.dumps(export_files, ensure_ascii=False, indent=2, sort_keys=True),
             )
-            _write_text(archive, "README.txt", _export_readme(include_l0, export_files))
+            _write_text(archive, "README.txt", _export_readme(include_l0, export_files, bool(seals.events)))
             _write_text(
                 archive,
                 "manifest.json",
@@ -171,7 +191,8 @@ def build_readable_export(
             )
         partial_path.chmod(0o600)
         _fsync_file(partial_path)
-        os.replace(partial_path, output_path)
+        with publish_guard(live_memory, seals):
+            os.replace(partial_path, output_path)
         _fsync_directory(output_directory)
         return output_path, manifest
     except MemoryPortabilityError:
@@ -220,6 +241,7 @@ def _write_spec_jsonl(
     spec: _ExportSpec,
     archive_path: str,
     referenced_assets: set[str],
+    seals: SealedOriginals,
 ) -> dict[str, object]:
     identifiers = {spec.table, *spec.order_by, *(field.source for field in spec.fields)}
     if any(re.fullmatch(r"[a-z0-9_]+", identifier) is None for identifier in identifiers):
@@ -245,9 +267,10 @@ def _write_spec_jsonl(
             raise _schema_mismatch(spec, missing_columns)
         select_list = ", ".join(f'"{column}"' for column in source_columns)
         order_by = ", ".join(f'"{column}"' for column in spec.order_by)
+        allowed = seal_predicate(connection, spec.table, seals)
         cursor = connection.execute(
             f'SELECT {select_list} FROM "{spec.table}" '
-            f"WHERE {spec.visibility_sql} ORDER BY {order_by}"
+            f"WHERE ({spec.visibility_sql}) AND ({allowed}) ORDER BY {order_by}"
         )
         info = zipfile.ZipInfo(archive_path)
         info.compress_type = zipfile.ZIP_DEFLATED
@@ -345,12 +368,18 @@ def _write_text(archive: zipfile.ZipFile, archive_path: str, content: str) -> No
 def _export_readme(
     include_l0: bool,
     export_files: dict[str, dict[str, object]],
+    sealed: bool,
 ) -> str:
     l0_note = (
         "L0 short-term attention is included because it was explicitly requested."
         if include_l0
         else "L0 short-term attention is omitted by default because it is disposable chat context."
     )
+    if sealed:
+        l0_note = (
+            "Sealed records are excluded. This package contains only eligible originals and their managed assets. "
+            "Short-term context, derived records and governance records are omitted to protect sealed sources."
+        )
     field_guide = []
     for path, contract in sorted(export_files.items()):
         fields = contract.get("fields")
@@ -372,7 +401,7 @@ def _export_readme(
         "configuration, and persona state are not included. Original chat evidence "
         "referenced by an L1 event may not exist on another device.\n\n"
         "Deleted memories and their owned source payloads or procedure traces are omitted. "
-        "Content-free forgetting markers remain in the governance files.\n\n"
+        "Unrestricted packages also include content-free forgetting markers.\n\n"
         f"{l0_note}\n\n"
         "JSONL field guide\n" + "\n".join(field_guide) + "\n"
     )
