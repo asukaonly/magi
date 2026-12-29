@@ -1,10 +1,12 @@
 """History caches and explicit session validation for chat task agents."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
+from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage
 from magi.chat import ChatRepository
+from magi.chat.read_ports import ChatReadRepository
 from magi.chat.model_context import ModelContextEvent
 from magi.core.logger import get_logger
 from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
@@ -78,7 +80,7 @@ class ChatContextAssembler:
         *,
         history_cache_max_sessions: int = 500,
         chat_store: ChatRepository | None = None,
-        chat_read_service_factory: Callable[[], Any] | None = None,
+        chat_read_service_factory: Callable[[], ChatReadRepository] | None = None,
         scenario_llm_pool: Any | None = None,
         llm_adapter: Any | None = None,
         persona_boundary_summary_generator: PersonaBoundarySummaryGenerator | None = None,
@@ -154,22 +156,27 @@ class ChatContextAssembler:
                 for event in model_context.replay_events
             ]
             contains_current_turn = model_context.contains_turn(current_turn_id)
-        cached_entry = self._conversation_history.get(history_key)
-        if (
-            cached_entry is not None
-            and cached_entry.version == durable_version
-            and cached_entry.active_persona_id == normalized_persona_id
-            and cached_entry.run_id == run_id
-            and cached_entry.contains_current_turn == contains_current_turn
-        ):
-            return cached_entry
         try:
             read_service = self._get_chat_read_service()
-            attachment_manifest = self._load_attachment_manifest(
+            session_summary = await self._load_attachment_manifest(
                 read_service=read_service,
                 user_id=user_id,
                 session_id=session_id,
             )
+            # Deleting an attachment need not advance the model context revision.
+            cached = self._conversation_history.get(history_key)
+            if (
+                cached is not None
+                and cached.version == durable_version
+                and cached.active_persona_id == normalized_persona_id
+                and cached.run_id == run_id
+                and cached.contains_current_turn == contains_current_turn
+            ):
+                if cached.session_summary != session_summary:
+                    cached = replace(cached, session_summary=session_summary)
+                    self._conversation_history[history_key] = cached
+                self._update_lru_cache(history_key)
+                return cached
             retained_history, persona_boundary_summary = await self._persona_boundary.summarize(
                 session_id=session_id,
                 history=canonical_history,
@@ -184,9 +191,7 @@ class ChatContextAssembler:
             cached_history = CachedConversationHistory(
                 version=durable_version,
                 messages=model_history,
-                session_summary=self._combine_session_summaries(
-                    attachment_manifest,
-                ),
+                session_summary=session_summary,
                 active_persona_id=normalized_persona_id,
                 run_id=run_id,
                 contains_current_turn=contains_current_turn,
@@ -258,16 +263,6 @@ class ChatContextAssembler:
             logger.debug("Evicted history cache | key=%s", oldest_key)
 
     @staticmethod
-    def _combine_session_summaries(
-        attachment_manifest: str | None = None,
-    ) -> str | None:
-        attachment_text = str(attachment_manifest or "").strip()
-        sections: list[str] = []
-        if attachment_text:
-            sections.extend(["# Session Attachment References", attachment_text])
-        return "\n".join(sections).strip() or None
-
-    @staticmethod
     def _build_persona_boundary_compaction(
         *,
         retained_history: list[Any],
@@ -297,31 +292,9 @@ class ChatContextAssembler:
         return compacted
 
     @staticmethod
-    def _build_session_attachment_manifest(messages: list[Any]) -> str | None:
-        references: list[dict[str, Any]] = []
-        for message in messages:
-            attachments = getattr(message, "attachments", None)
-            if not isinstance(attachments, list):
-                continue
-            for attachment in attachments:
-                if not isinstance(attachment, dict):
-                    continue
-                attachment_id = str(attachment.get("attachment_id") or "").strip()
-                if not attachment_id:
-                    continue
-                reference = dict(attachment)
-                turn_id = str(getattr(message, "turn_id", "") or "").strip()
-                if turn_id:
-                    reference["turn_id"] = turn_id
-                references.append(reference)
-        return ChatContextAssembler._build_attachment_manifest_from_references(references)
-
-    @staticmethod
-    def _build_attachment_manifest_from_references(
-        references: list[dict[str, Any]],
-    ) -> str | None:
+    def _render_attachment_manifest(page: ChatAttachmentPage) -> str | None:
         all_entries: list[str] = []
-        for attachment in references:
+        for attachment in page.references:
             attachment_id = str(attachment.get("attachment_id") or "").strip()
             if not attachment_id:
                 continue
@@ -347,26 +320,27 @@ class ChatContextAssembler:
             all_entries.append("- " + "; ".join(details))
         if not all_entries:
             return None
-        omitted = max(0, len(all_entries) - _SESSION_ATTACHMENT_MANIFEST_LIMIT)
-        entries = all_entries[-_SESSION_ATTACHMENT_MANIFEST_LIMIT:]
         lines = [
+            "# Session Attachment References",
             "These are lightweight references to files attached in this session.",
             "Use `read_chat_attachment` with an `attachment_id` when the user asks about an earlier attachment; do not guess attachment contents from memory.",
-            *entries,
+            *all_entries,
         ]
-        if omitted:
-            lines.append(f"- {omitted} older attachment reference(s) omitted from this prompt manifest.")
+        if page.before:
+            lines.append(
+                f'Older files are omitted. Continue with read_chat_attachment(action="list", before="{page.before}").'
+            )
         return "\n".join(lines).strip()
 
-    def _load_attachment_manifest(
+    async def _load_attachment_manifest(
         self,
         *,
-        read_service: Any,
+        read_service: ChatReadRepository,
         user_id: str,
         session_id: str,
     ) -> str | None:
         try:
-            references = read_service.get_session_attachment_references(
+            page = await read_service.aget_session_attachment_page(
                 user_id=user_id,
                 session_id=session_id,
                 limit=_SESSION_ATTACHMENT_MANIFEST_LIMIT,
@@ -379,7 +353,7 @@ class ChatContextAssembler:
                 exc,
             )
             return None
-        return self._build_attachment_manifest_from_references(references)
+        return self._render_attachment_manifest(page)
 
     @staticmethod
     def _normalize_persona_id(persona_id: str | None) -> str | None:
@@ -389,7 +363,7 @@ class ChatContextAssembler:
         # ``persona_boundary.py`` since only the summarizer used them.
         return str(persona_id or "").strip() or None
 
-    def _get_chat_read_service(self):  # type: ignore[no-untyped-def]
+    def _get_chat_read_service(self) -> ChatReadRepository:
         if self._chat_read_service_factory is not None:
             read_service = self._chat_read_service_factory()
         else:

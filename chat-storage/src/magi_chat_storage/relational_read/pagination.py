@@ -33,6 +33,12 @@ def decode_page_cursor(
 ) -> tuple[int, int, str] | None:
     if cursor is None:
         return None
+    key = decode_ordered_key(cursor, scope=scope, revision=revision, fields=3)
+    return key[0], key[1], key[2]
+
+
+def decode_ordered_key(cursor: str, *, scope: list[str], revision: str, fields: int) -> list[Any]:
+    """Check the order key shared by message pages and positions inside a message."""
     try:
         if not cursor or len(cursor) > 4096:
             raise ValueError("Invalid cursor size")
@@ -50,7 +56,8 @@ def decode_page_cursor(
         if (
             not isinstance(value[2], str)
             or not isinstance(key, list)
-            or len(key) != 3
+            or len(key) != fields
+            or (fields == 4 and (type(key[3]) is not int or not 0 <= key[3] < 2**63))
             or type(key[0]) is not int
             or type(key[1]) is not int
             or not isinstance(key[2], str)
@@ -63,7 +70,7 @@ def decode_page_cursor(
         raise InvalidPageCursor("Invalid chat page cursor") from exc
     if value[2] != revision:
         raise StalePageCursor("Chat page snapshot changed")
-    return key[0], key[1], key[2]
+    return key
 
 
 class _TraceSnapshotChanged(RuntimeError):

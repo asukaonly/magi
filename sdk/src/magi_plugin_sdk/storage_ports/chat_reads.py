@@ -6,7 +6,7 @@ from magi_plugin_sdk.storage_models.chat_client import TurnSnapshot
 
 from typing import Any, Protocol
 
-from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentLocation, ChatDisplayMessage, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
+from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage, ChatAttachmentLocation, ChatDisplayMessage, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
 from magi_plugin_sdk.storage_models.chat import ChatContextUsageSnapshot, ChatUserTurnDeliveryRecord
 from magi_plugin_sdk.storage_models.chat_cleanup import ChatCleanupTransactions
 from magi_plugin_sdk.storage_models.chat_ownership import ChatAssetOwnershipRepository
@@ -107,9 +107,9 @@ class ChatQueryRepository(Protocol):
         self, user_id: str, session_id: str
     ) -> "ChatContextUsageSnapshot | None": ...
 
-    async def aget_session_attachment_references(
-        self, user_id: str, session_id: str, limit: int = 40
-    ) -> list[dict[str, Any]]: ...
+    async def aget_session_attachment_page(
+        self, user_id: str, session_id: str, *, limit: int = 40, before: str | None = None,
+    ) -> ChatAttachmentPage: ...
 
     async def aget_display_history(
         self, user_id: str, session_id: str, limit: int = 200
@@ -135,10 +135,6 @@ class ChatQueryRepository(Protocol):
     def get_latest_context_usage(
         self, user_id: str, session_id: str
     ) -> ChatContextUsageSnapshot | None: ...
-
-    def get_session_attachment_references(
-        self, user_id: str, session_id: str, limit: int = 40
-    ) -> list[dict[str, Any]]: ...
 
     def get_display_history(
         self, user_id: str, session_id: str, limit: int = 200

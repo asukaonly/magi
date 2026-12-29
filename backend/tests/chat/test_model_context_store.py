@@ -608,7 +608,8 @@ def private_read_store(request, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("compact", [False, True])
 async def test_private_read_lasts_only_for_the_live_context(private_read_store, compact):
-    from unittest.mock import Mock
+    from unittest.mock import AsyncMock, Mock
+    from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage
 
     from magi.chat.task_agent.context_assembler import ChatContextAssembler
     from magi.chat.task_agent.model_context_port import ChatModelContextPort
@@ -657,7 +658,7 @@ async def test_private_read_lasts_only_for_the_live_context(private_read_store, 
     working = await store.load_model_context(session_id="session-1", run_id="run-1")
     assert "hidden-" in str(working.to_prompt_messages())
     attachments = Mock()
-    attachments.get_session_attachment_references.return_value = []
+    attachments.aget_session_attachment_page = AsyncMock(return_value=ChatAttachmentPage([]))
     assembler = ChatContextAssembler(chat_store=store, chat_read_service_factory=lambda: attachments)
     recovered = await assembler.get_or_load_history(
         "user-1", "session-1", run_id="run-1", current_turn_id="turn-1",

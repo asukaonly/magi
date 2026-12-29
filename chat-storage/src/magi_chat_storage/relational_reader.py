@@ -20,7 +20,7 @@ from logging import getLogger as get_logger
 
 from .host import ChatStorageHost
 from magi_plugin_sdk.storage_models.chat_frontier import MESSAGE_FRONTIER_SELECT_SQL, MESSAGE_ORDER_SQL, build_inclusive_frontier_filter
-from magi_plugin_sdk.storage_models.chat_reads import ChatDisplayMessage, ChatAttachmentLocation, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
+from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage, ChatDisplayMessage, ChatAttachmentLocation, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
 from magi_chat_storage.relational_read.delivery_operations import ChatDeliveryOperationsMixin
 from magi_chat_storage.relational_read.history_cleanup import HistoryCleanup
 from magi_chat_storage.relational_read.history_operations import ChatHistoryOperationsMixin
@@ -287,14 +287,14 @@ class RelationalChatReadRepository(
 
         return await self._run_threaded(lambda reader: reader.get_latest_context_usage(user_id, session_id))
 
-    async def aget_session_attachment_references(
-        self,
-        user_id: str,
-        session_id: str,
-        limit: int = 40,
-    ) -> list[dict[str, Any]]:
-        """Load recent session attachment references without blocking the event loop."""
-        return await self._run_threaded(lambda reader: reader.get_session_attachment_references(user_id, session_id, limit))
+    async def aget_session_attachment_page(
+        self, user_id: str, session_id: str, *, limit: int = 40, before: str | None = None,
+    ) -> ChatAttachmentPage:
+        from .relational_read.attachment_page import attachment_page
+
+        return await self._run_threaded(
+            lambda reader: attachment_page(reader, user_id, session_id, limit=limit, before=before)
+        )
 
     async def aget_display_history(
         self,

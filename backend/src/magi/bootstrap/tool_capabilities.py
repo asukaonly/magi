@@ -264,6 +264,16 @@ class _HostChatPort:
             self._ingestion_service = LocalChatAttachmentIngestionService()
         return self._ingestion_service
 
+    async def list_attachments(
+        self, *, user_id: str, session_id: str, before: str | None,
+    ) -> dict[str, Any]:
+        from magi.chat.provider import get_chat_read_service
+
+        page = await get_chat_read_service().aget_session_attachment_page(
+            user_id, session_id, limit=20, before=before,
+        )
+        return {"references": page.references, "next_before": page.before}
+
     def get_attachment_payload(self, user_id, session_id, attachment_id):
         from magi.chat.provider import get_chat_read_service
         return get_chat_read_service().get_attachment_payload(user_id, session_id, attachment_id)

@@ -271,6 +271,8 @@ def compact_prepare_chat_attachments_tool_data(data: Dict[str, Any]) -> Dict[str
 def compact_read_chat_attachment_tool_data(
     data: Dict[str, Any], *, max_text_chars: int
 ) -> Dict[str, Any]:
+    if "references" in data:
+        return {"next_before": data.get("next_before"), "references": data["references"]}
     text = str(data.get("text") or "")
     compact: Dict[str, Any] = {
         "attachment": data.get("attachment"),

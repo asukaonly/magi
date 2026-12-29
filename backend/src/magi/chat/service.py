@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar
 
+from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage
 from magi_plugin_sdk.storage_ports.chat_reads import ChatStorageReads
 
 from ..core.chat_assets.mutations import run_chat_asset_mutation
@@ -284,10 +285,10 @@ class ChatService:
     ) -> "ChatContextUsageSnapshot | None":
         return await self.repository.aget_latest_context_usage(user_id, session_id)
 
-    async def aget_session_attachment_references(
-        self, user_id: str, session_id: str, limit: int = 40
-    ) -> list[dict[str, Any]]:
-        return await self.repository.aget_session_attachment_references(user_id, session_id, limit)
+    async def aget_session_attachment_page(
+        self, user_id: str, session_id: str, *, limit: int = 40, before: str | None = None,
+    ) -> ChatAttachmentPage:
+        return await self.repository.aget_session_attachment_page(user_id, session_id, limit=limit, before=before)
 
     async def aget_display_history(
         self, user_id: str, session_id: str, limit: int = 200
@@ -398,11 +399,6 @@ class ChatService:
         self, user_id: str, session_id: str
     ) -> ChatContextUsageSnapshot | None:
         return self.repository.get_latest_context_usage(user_id, session_id)
-
-    def get_session_attachment_references(
-        self, user_id: str, session_id: str, limit: int = 40
-    ) -> list[dict[str, Any]]:
-        return self.repository.get_session_attachment_references(user_id, session_id, limit)
 
     def get_display_history(
         self, user_id: str, session_id: str, limit: int = 200

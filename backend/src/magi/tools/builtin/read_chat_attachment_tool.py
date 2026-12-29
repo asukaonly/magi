@@ -88,16 +88,23 @@ class ReadChatAttachmentTool(Tool):
         self.schema = ToolSchema(
             name="read_chat_attachment",
             description=(
-                "Read a managed chat attachment from the current session by attachment_id. "
+                "Read one managed chat attachment by attachment_id or list older references by before token. "
                 "Use this when the user asks about an earlier uploaded or generated chat attachment, "
                 "such as a PDF report, text file, or image. Prefer file_read for explicit filesystem paths."
             ),
             category="chat",
             parameters=[
                 ToolParameter(
+                    name="action", type=ParameterType.STRING, enum=["read", "list"], default="read",
+                    description="Read one file, or list the current session's attachment references.",
+                ),
+                ToolParameter(
+                    name="before", type=ParameterType.STRING,
+                    description="For list only. Copy the continuation from the manifest or next_before. Omit for newest.",
+                ),
+                ToolParameter(
                     name="attachment_id",
                     type=ParameterType.STRING,
-                    required=True,
                     description="Attachment id from the session attachment references.",
                 ),
                 ToolParameter(
@@ -143,6 +150,10 @@ class ReadChatAttachmentTool(Tool):
         parameters: dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
+        if parameters.get("action") == "list":
+            return await self._list_page(parameters, context)
+        if parameters.get("action", "read") != "read" or "before" in parameters:
+            return _invalid_parameters_result("Use action=list for attachment references.")
         request = self._build_read_request(parameters, context)
         if isinstance(request, ToolResult):
             return request
@@ -189,6 +200,24 @@ class ReadChatAttachmentTool(Tool):
             metadata=metadata,
             chat_port=chat_port,
         )
+
+    @staticmethod
+    async def _list_page(parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+        before = parameters.get("before")
+        if set(parameters) - {"action", "before"} or (before is not None and not isinstance(before, str)):
+            return _invalid_parameters_result("List accepts only an optional before token.")
+        port = _chat_port(context)
+        if not (port and context.allow_memory_lookup and context.caller_user_id and context.caller_session_id):
+            return ToolResult(
+                success=False, error="Chat history is unavailable.", error_code=ToolErrorCode.POLICY_BLOCKED.value,
+            )
+        try:
+            page = await port.list_attachments(
+                user_id=context.caller_user_id, session_id=context.caller_session_id, before=before,
+            )
+        except ValueError:
+            return _invalid_parameters_result("Invalid attachment continuation. List again without a token.")
+        return ToolResult(success=True, data=page)
 
     def _build_read_request(
         self,

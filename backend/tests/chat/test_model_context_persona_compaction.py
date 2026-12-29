@@ -14,9 +14,9 @@ from magi.utils.model_context_messages import (
 
 
 class _VisibleHistory:
-    def get_session_attachment_references(self, **kwargs):  # type: ignore[no-untyped-def]
-        _ = kwargs
-        return []
+    async def aget_session_attachment_page(self, **kwargs):
+        from magi_plugin_sdk.storage_models.chat_reads import ChatAttachmentPage
+        return ChatAttachmentPage([])
 
 
 async def _create_session(store: ChatStore) -> None:

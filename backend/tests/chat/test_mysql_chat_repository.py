@@ -15,6 +15,7 @@ from magi.chat.contracts import ChatMessageRecord
 from magi.chat.errors import ChatTurnConflictError
 from magi.chat.model_context import ModelContextItem, ModelContextRevisionConflictError
 from _shared.mysql_chat_repository import MysqlChatRepository
+from _shared.mysql_fixtures import create_turn
 from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
 from magi.core.persistence_errors import PersistenceConflictError
 from _shared.mysql_storage_plugin.database import MysqlDatabase, MysqlSettings
@@ -48,8 +49,6 @@ async def mysql_chat(monkeypatch, tmp_path):
             await connection.execute(text(f"DROP DATABASE {name}"))
         await admin.close()
 
-
-from _shared.mysql_fixtures import create_turn
 
 
 async def test_native_schema_owner_and_concurrent_acceptance(mysql_chat):
@@ -290,6 +289,48 @@ async def mysql_chat_reader(mysql_chat, monkeypatch):
         reads.close()
 
 
+def test_native_attachment_page_binds_message_and_array_position():
+    from unittest.mock import Mock
+
+    from _shared.mysql_storage_plugin.chat.database import bind_parameters
+    from magi_chat_storage.relational_read.attachment_page import attachment_page
+    from magi_chat_storage.statements import render_sql
+
+    reader = Mock()
+    conn = reader._get_conn.return_value
+    row = dict(turn_id="t", kind="file", original_name="A", page_count=2, character_count=42,
+               parse_status="parsed", created_at_ms=10, sequence_no=3, message_id="m")
+    conn.execute.return_value.fetchall.return_value = [
+        dict(row, attachment_id=str(i), item_position=i) for i in (2, 1)
+    ]
+    first = attachment_page(reader, "u", "s", limit=1, before=None)
+    assert first.before and first.references[0]["attachment_id"] == "2"
+    attachment_page(reader, "u", "s", limit=1, before=first.before)
+    sql, bindings = conn.execute.call_args.args
+    native = bind_parameters(render_sql(sql, "mysql"), len(bindings))
+    assert "JSON_TABLE" in native and "FOR ORDINALITY" in native and "json_each" not in native
+    assert bindings == ("u", "s", 10, 3, "m", 2, 2)
+
+
+async def test_native_attachment_page_can_split_one_message(mysql_chat, mysql_chat_reader):
+    store, _, paths = mysql_chat
+    items = []
+    for name in ("z", "a", "b"):
+        asset = paths.chat_files_dir / "s" / "t" / f"{name}__file.txt"
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_text(name, encoding="utf-8")
+        items.append(dict(attachment_id=name, kind="file", original_name="file.txt", size_bytes=1,
+                          storage_path=asset.relative_to(paths.base_dir).as_posix()))
+    await store.create_user_turn_once(session_id="s", user_id="u", turn_id="t", message_text="file",
+                                      created_at_ms=100, attachment_payloads=items)
+    page = await mysql_chat_reader.aget_session_attachment_page("u", "s", limit=2)
+    assert [row["attachment_id"] for row in page.references] == ["a", "b"]
+    assert page.before
+    earlier = await mysql_chat_reader.aget_session_attachment_page("u", "s", before=page.before)
+    assert [row["attachment_id"] for row in earlier.references] == ["z"]
+    assert earlier.before is None
+
+
 def test_native_search_binds_text_and_keyset_without_sqlite_functions():
     from unittest.mock import Mock
 
@@ -466,7 +507,7 @@ async def test_native_ownership_dependencies_and_artifact_registry(mysql_chat, m
     assert not await store.find_runs_that_consumed(session_id="s1", message_id="m1")
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    subprocess.run(["git", "init", str(workspace)], check=True, capture_output=True)
+    await asyncio.to_thread(subprocess.run, ["git", "init", str(workspace)], check=True, capture_output=True)
     registry = ChatCodeDelegationArtifactRegistry(repository=store)
     await registry.register(session_id="s1", turn_id="t1", delegation_id="a"*32, workspace_path=str(workspace))
     async with store.database.session() as connection:

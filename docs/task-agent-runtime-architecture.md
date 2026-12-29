@@ -994,6 +994,12 @@ requested context, command exit/timeout status and both output streams, diff
 errors, and explicit omission notices. Attachment continuation offsets refer to
 the text actually exposed to the model, including any observation-budget cut.
 Image attachment references remain structured and do not imply pixel inspection.
+The session manifest includes the newest 40 visible attachment references and
+a continuation when older files exist. `read_chat_attachment(action="list")`
+lists up to 20 references in the current session, accepts `before` from the
+manifest or a preceding page and returns `next_before`. The model receives the
+references and continuation together. Listing has no file-read receipt and
+exposes no storage path. Reading requires the exact attachment ID.
 
 For local text files, offset, limit, size, total_size and next_offset use bytes.
 A page returns at most 16 KiB of encoded text, stopping at a character boundary

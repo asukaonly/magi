@@ -231,6 +231,8 @@ def bind_actions(
     """Check structured readbacks only. Do not treat tool prose or hints as evidence."""
     data = _object(result)
     try:
+        if name == "read_chat_attachment" and arguments.get("action") == "list":
+            return ()
         if name in _FILE_TOOLS:
             return (_file(name, arguments, data, success, workspace),)
         if name == "personal_task_update":

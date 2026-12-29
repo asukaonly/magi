@@ -1826,6 +1826,12 @@ reader factory and workspace preferences when it composes `ChatService`.
 The application owns attachment payload resolution and cross-store cleanup in
 `chat/read_ports.py` and `chat/service.py`. Database transactions and row
 mapping live in `magi_chat_storage.relational_read`.
+The async `aget_session_attachment_page` operation joins live messages to their
+owned attachment records. Its user- and session-scoped position includes the
+message timestamp, sequence, ID and original attachment ordinal. Each page
+rechecks visibility, so deleting the anchor does not prevent traversal and
+deleted messages disappear from subsequent pages. Rows within a page follow
+conversation order. No storage location crosses this boundary.
 For a session summary field, start with [the SDK model and its wire serializer](../sdk/src/magi_plugin_sdk/storage_models/chat_reads.py)
 and [the shared row mapper](../chat-storage/src/magi_chat_storage/relational_read/serialization.py).
 The [session summary reader](../chat-storage/src/magi_chat_storage/relational_read/session_summaries.py)

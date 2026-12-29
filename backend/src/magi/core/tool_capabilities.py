@@ -112,6 +112,10 @@ class ChatPort(Protocol):
     host chat internals directly.
     """
 
+    async def list_attachments(
+        self, *, user_id: str, session_id: str, before: str | None,
+    ) -> dict[str, Any]: ...
+
     def get_attachment_payload(
         self,
         user_id: str,

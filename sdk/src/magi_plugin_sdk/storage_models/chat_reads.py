@@ -6,6 +6,14 @@ from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
+class ChatAttachmentPage:
+    """Visible references in conversation order, with a live continuation to older files."""
+
+    references: list[dict[str, Any]]
+    before: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ChatAttachmentLocation:
     """Owned attachment metadata for native streaming, without database-specific rows."""
 
