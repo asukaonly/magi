@@ -13,7 +13,6 @@ from magi.agent.trace import now_wall_ms
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskExecutionBudgetStore,
-    fresh_task_execution_budget_context,
     task_execution_budget_scope,
 )
 from magi.chat import ChatReadRepository, ChatRepository
@@ -53,8 +52,8 @@ from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .fact_classifier import ClassifiedFact
-from .session_run_decisions import SessionFactDecision
+from .fact_classifier import ClassifiedFact, classify_chat_batch
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.execution.failures import execution_failure_code
 from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, null_run_control
 from .postprocess.terminal import failure_notice
@@ -182,7 +181,6 @@ class ChatTaskAgent(
         self._chat_read_service = runtime_parts.chat_read_service
         self._context_service = runtime_parts.context_service
         self._context_assembler = runtime_parts.context_assembler
-        self._fact_classifier = runtime_parts.fact_classifier
         self._session_run_coordinator = runtime_parts.session_run_coordinator
         self._postprocess_service = runtime_parts.postprocess_service
         self.function_calling_orchestrator = runtime_parts.function_calling_orchestrator
@@ -300,61 +298,35 @@ class ChatTaskAgent(
             if not batch_facts:
                 raise TaskAgentBatchDiscarded
             base_context = self._runtime_context(merged_facts)
-            latest_fact = base_context.latest_fact
-            classified = self._fact_classifier.classify(
-                agent_id=self.agent_id,
-                latest_fact=latest_fact,
-                batch_facts=batch_facts,
-            )
+            classified = classify_chat_batch(agent_id=self.agent_id, batch_facts=batch_facts)
             self._context_assembler.require_session_id(
                 classified.user_id,
                 classified.session_id,
             )
             await self._reconcile_finished_active_run(classified.session_id)
-            await self._before_execution_run_admission(classified=classified)
-            with fresh_task_execution_budget_context():
-                run_decision = self._session_run_coordinator.route(classified)
+            active_run = self._session_run_coordinator.route(classified)
             turn_control = null_run_control()
-            if run_decision.active_run is not None:
+            if active_run is not None:
                 turn_control.cancel_token = SessionRunCancelToken(
                     coordinator=self._session_run_coordinator,
                     session_id=classified.session_id,
-                    run_id=run_decision.active_run.run_id,
-                    revision=int(run_decision.active_run.revision or 0),
+                    run_id=active_run.run_id,
+                    revision=active_run.revision,
                 )
-                root = run_decision.active_run.root_attempt
+                root = active_run.root_attempt
                 if root is not None:
                     turn_control.input_queue = self._session_run_coordinator.create_run_input_queue(
                         session_id=classified.session_id, user_id=classified.user_id, root=root,
-                        run_id=run_decision.active_run.run_id, revision=run_decision.active_run.revision,
+                        run_id=active_run.run_id, revision=active_run.revision,
                         merge_inputs=self._postprocess_service.merge_run_inputs,
                     )
-                self._session_run_coordinator.register_active_run_control(run_decision.active_run, turn_control)
-            await self._after_execution_run_admitted(
-                classified=classified,
-                run_decision=run_decision,
-            )
+                self._session_run_coordinator.register_active_run_control(active_run, turn_control)
 
-        context_inputs = await self._load_context_inputs(classified, run_decision)
-
+        context_inputs = await self._load_context_inputs(classified, active_run)
         return self._build_chat_runtime_context(
-            base_context=base_context,
-            latest_fact=latest_fact,
-            batch_facts=batch_facts,
-            classified=classified,
-            run_decision=run_decision,
-            context_inputs=context_inputs,
-            turn_control=turn_control,
+            base_context=base_context, batch_facts=batch_facts, classified=classified,
+            active_run=active_run, context_inputs=context_inputs, turn_control=turn_control,
         )
-
-    async def _before_execution_run_admission(
-        self,
-        *,
-        classified: ClassifiedFact,
-    ) -> None:
-        """Test seam after final delivery validation and before run creation."""
-
-        _ = classified
 
     async def _revalidate_execution_batch(
         self,
@@ -376,16 +348,6 @@ class ChatTaskAgent(
         self._fact_memory = [fact for fact in self._fact_memory if id(fact) not in removed_ids]
         filtered_merged_facts = [fact for fact in merged_facts if id(fact) not in removed_ids]
         return filtered_merged_facts, executable_batch
-
-    async def _after_execution_run_admitted(
-        self,
-        *,
-        classified: ClassifiedFact,
-        run_decision: SessionFactDecision,
-    ) -> None:
-        """Test seam after an active run wins the execution boundary."""
-
-        _ = (classified, run_decision)
 
     async def _raise_if_execution_cancelled(
         self,
@@ -419,12 +381,11 @@ class ChatTaskAgent(
             return
         await self._postprocess_service.finish_session_run(active)
 
-    async def _load_context_inputs(self, classified: ClassifiedFact, run_decision: SessionFactDecision) -> _ChatContextInputs:
+    async def _load_context_inputs(self, classified: ClassifiedFact, active_run: AgentRun | None) -> _ChatContextInputs:
         session_id = self._context_assembler.require_session_id(classified.user_id, classified.session_id)
-        active_persona_id = await self._resolve_context_persona_id(run_decision.latest_payload)
-        active_run = run_decision.active_run
-        turn_id = getattr(run_decision.latest_payload, "turn_id", None) or getattr(active_run, "root_turn_id", None)
-        recall_feedback = await self._resolve_recall_feedback_context(run_decision.latest_payload)
+        active_persona_id = await self._resolve_context_persona_id(classified.payload)
+        turn_id = getattr(classified.payload, "turn_id", None) or getattr(active_run, "root_turn_id", None)
+        recall_feedback = await self._resolve_recall_feedback_context(classified.payload)
         # Prior messages and tool state may duplicate a withdrawn citation.
         if recall_feedback:
             history_context = CachedConversationHistory(version=0, messages=[])
@@ -437,7 +398,7 @@ class ChatTaskAgent(
                 current_turn_id=str(turn_id or "").strip() or None,
             )
         history_key = self._context_assembler.history_key(classified.user_id, session_id)
-        reply_context = None if recall_feedback else await self._resolve_reply_context(run_decision.latest_payload)
+        reply_context = None if recall_feedback else await self._resolve_reply_context(classified.payload)
         try:
             sticker_catalog = await asyncio.to_thread(ChatStickerLibrary().catalog, classified.user_id)
         except (ValueError, OSError) as exc:
@@ -461,15 +422,14 @@ class ChatTaskAgent(
         self,
         *,
         base_context: TaskAgentRuntimeContext,
-        latest_fact: FactRecord | None,
         batch_facts: list[FactRecord],
         classified: ClassifiedFact,
-        run_decision: SessionFactDecision,
+        active_run: AgentRun | None,
         context_inputs: _ChatContextInputs,
         turn_control: RunControl,
     ) -> ChatRuntimeContext:
         return ChatRuntimeContext(
-            latest_fact=latest_fact,
+            latest_fact=classified.source_fact,
             recent_facts=base_context.recent_facts,
             batch_facts=batch_facts,
             agent_id=self.agent_id,
@@ -483,24 +443,14 @@ class ChatTaskAgent(
             sticker_catalog=context_inputs.sticker_catalog,
             recent_tool_errors=context_inputs.recent_tool_errors,
             recent_tool_state=context_inputs.recent_tool_state,
-            latest_user_message=run_decision.planner_user_message,
-            incoming_fact_kind=run_decision.planner_fact_kind,
-            latest_payload=run_decision.latest_payload,
-            user_message_generation=_fact_user_message_generation(
-                run_decision.planner_fact,
-                latest_fact,
-            ),
-            active_run=run_decision.active_run,
-            session_run_id=(
-                run_decision.active_run.run_id if run_decision.active_run is not None else None
-            ),
-            session_run_revision=(
-                run_decision.active_run.revision if run_decision.active_run is not None else 0
-            ),
-            session_run_disposition=run_decision.run_disposition,
-            planner_fact=run_decision.planner_fact,
-            planner_fact_kind=run_decision.planner_fact_kind,
-            planner_payload=run_decision.latest_payload,
+            latest_user_message=classified.user_message,
+            incoming_fact_kind=classified.kind,
+            latest_payload=classified.payload,
+            user_message_generation=classified.source_fact.user_message_generation,
+            active_run=active_run,
+            session_run_id=active_run.run_id if active_run is not None else None,
+            session_run_revision=active_run.revision if active_run is not None else 0,
+            session_run_disposition="root" if active_run is not None else None,
             reply_context=context_inputs.reply_context,
             recall_feedback=context_inputs.recall_feedback,
             session_summary=context_inputs.history_context.session_summary,
@@ -783,13 +733,6 @@ class ChatTaskAgent(
 
     def clear_conversation_history(self, user_id: str, session_id: str) -> None:
         self._context_assembler.clear_conversation_history(user_id, session_id)
-
-
-def _fact_user_message_generation(*facts: FactRecord | None) -> int | None:
-    for fact in facts:
-        if fact is not None and fact.user_message_generation is not None:
-            return int(fact.user_message_generation)
-    return None
 
 
 def _resolve_chat_runtime_preferences() -> _ChatRuntimePreferences:

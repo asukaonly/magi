@@ -12,11 +12,10 @@ from magi.control.run_control import RetractRequested
 from magi.agent.runtime.contracts import FactRecord
 from magi.core.logger import get_logger
 from magi.agent.run_triggers import build_user_message_trigger
-from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
+from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from .fact_classifier import ClassifiedFact
 from .delivery_dispatch import ChatDeliveryDispatchPort
-from .session_run_decisions import SessionFactDecision
 from .session_run_lifecycle import SessionRunLifecycleMixin
 from .session_turn_queue import SessionRunTurnQueueMixin
 from .record_lookup import has_turn_record_scope, narrows_active_read
@@ -142,62 +141,26 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         control.retract_signal.request(payload)
         return True
 
-    def route(self, classified_fact: ClassifiedFact) -> SessionFactDecision:
-        """Only an admitted user turn may own a foreground execution."""
-        if classified_fact.latest_user_payload is not None:
-            return self.handle_user_turn(
-                classified_fact.latest_user_payload,
-                source_fact=classified_fact.latest_user_fact,
-            )
-        return SessionFactDecision(
-            active_run=None,
-            planner_fact=classified_fact.source_fact,
-            planner_fact_kind=classified_fact.kind,
-            planner_user_message=classified_fact.user_message,
-            latest_payload=classified_fact.source_payload,
-            user_id=classified_fact.user_id,
-            session_id=classified_fact.session_id,
-        )
+    def route(self, fact: ClassifiedFact) -> AgentRun | None:
+        """Only a user command may own a foreground execution."""
+        if isinstance(fact.payload, UserMessagePayload):
+            return self.handle_user_turn(fact.payload, source_fact=fact.source_fact)
+        return None
 
     def handle_user_turn(
-        self,
-        payload: UserMessagePayload,
-        *,
-        source_fact: FactRecord | None = None,
-    ) -> SessionFactDecision:
+        self, payload: UserMessagePayload, *, source_fact: FactRecord | None = None,
+    ) -> AgentRun:
         """Start a root only after admission has resolved any active execution."""
-        active_run = self._run_store.get_active_run(payload.session_id)
-        turn_id = self._resolve_turn_id(payload=payload, source_fact=source_fact)
-        if active_run is None or active_run.status == "cancelled":
-            return self._start_root_user_turn(
-                payload=payload,
-                turn_id=turn_id,
-                source_fact=source_fact,
-            )
-
-        raise ValueError("A second root requires durable cancellation or completion of the active run")
-
-    def queue_admitted_message(self, payload: UserMessagePayload, attempt: ChatInputAttempt) -> None:
-        """Retain only delivery identity. The transcript owns the model input."""
         active = self._run_store.get_active_run(payload.session_id)
-        if (
-            active is None or not active.trigger or active.trigger.requester != payload.user_id
-            or attempt.turn_id != payload.turn_id or replacement_reason(payload, active)
-        ):
-            raise ValueError("Message does not belong to the active run")
-        self._run_store.append_pending_turn(payload.session_id, attempt)
-
-    def _start_root_user_turn(
-        self,
-        *,
-        payload: UserMessagePayload,
-        turn_id: str,
-        source_fact: FactRecord | None,
-    ) -> SessionFactDecision:
+        if active is not None and active.status != "cancelled":
+            raise ValueError("A second root requires durable cancellation or completion of the active run")
+        turn_id = payload.turn_id
+        if not turn_id or not turn_id.strip():
+            raise ValueError("A chat run requires its original user turn identity")
         owner = source_fact.chat_input_owner() if source_fact is not None else None
         if owner is not None and (owner.session_id, owner.user_id) != (payload.session_id, payload.user_id):
             raise ValueError("Admitted command does not match the active run owner")
-        active_run = self._run_store.create_active_run(
+        return self._run_store.create_active_run(
             payload.session_id,
             root_turn_id=turn_id,
             root_attempt=owner.attempt if owner is not None else None,
@@ -212,13 +175,13 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 isolated_record_scope=has_turn_record_scope(payload),
             ),
         )
-        return SessionFactDecision(
-            active_run=active_run,
-            planner_fact=source_fact,
-            planner_fact_kind=IncomingFactKind.USER_MESSAGE,
-            planner_user_message=payload.content,
-            latest_payload=payload,
-            user_id=payload.user_id,
-            session_id=payload.session_id,
-            run_disposition="root",
-        )
+
+    def queue_admitted_message(self, payload: UserMessagePayload, attempt: ChatInputAttempt) -> None:
+        """Retain only delivery identity. The transcript owns the model input."""
+        active = self._run_store.get_active_run(payload.session_id)
+        if (
+            active is None or not active.trigger or active.trigger.requester != payload.user_id
+            or attempt.turn_id != payload.turn_id or replacement_reason(payload, active)
+        ):
+            raise ValueError("Message does not belong to the active run")
+        self._run_store.append_pending_turn(payload.session_id, attempt)

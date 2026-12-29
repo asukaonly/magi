@@ -298,7 +298,7 @@ class ChatPostProcessService(
     async def _prepare_chat_postprocess(
         self, context: ChatRuntimeContext, result: ExecutionResult,
     ) -> PreparedChatReply | ChatParseOutcome:
-        source = context.planner_fact or context.latest_fact
+        source = context.latest_fact
         if (
             context.incoming_fact_kind is not IncomingFactKind.USER_MESSAGE
             or result.mode is ExecutionMode.FACT_ONLY or source is None

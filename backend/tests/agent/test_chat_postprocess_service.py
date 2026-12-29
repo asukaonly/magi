@@ -3541,7 +3541,7 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
                 turn_id="turn-pending",
             )
         )
-        assert decision.run_disposition == "root"
+        assert decision.root_turn_id == "turn-pending"
 
     service = ChatPostProcessService(
         agent_id="chat:local_user",

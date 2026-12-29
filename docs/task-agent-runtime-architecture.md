@@ -653,8 +653,11 @@ The generic `TaskAgent` pipeline names its stages after their actual runtime
 responsibilities: `admit_context`, `resolve_capabilities`,
 `build_execution_request`, `execute_request`, and `finalize_result`:
 
-- `ChatFactClassifier` normalizes fact envelopes into `USER_MESSAGE` or
-  `OTHER_FACT` and extracts typed payloads;
+- `classify_chat_batch` selects the single user command from the transferred
+  batch and normalizes its payload once. A batch with only observations uses
+  its last event. In chat, `latest_fact` means that selected source. The raw
+  order remains available in `batch_facts`. Revalidation, admission and
+  settlement use this same source. Correlation IDs cannot supply a turn ID.
 - `ChatTurnAdmissionService` routes non-user facts to `ExecutionMode.FACT_ONLY`;
 - a standalone Chinese or English “remember” request with stated content uses
   the committed user chat message as its sole L1 source. The host confirms the

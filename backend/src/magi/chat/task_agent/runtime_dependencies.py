@@ -30,7 +30,6 @@ def build_chat_task_agent_runtime_parts(
         chat_read_service=context_parts.chat_read_service,
         context_service=context_parts.context_service,
         context_assembler=context_parts.context_assembler,
-        fact_classifier=context_parts.fact_classifier,
         session_run_coordinator=execution_parts.session_run_coordinator,
         postprocess_service=execution_parts.postprocess_service,
         function_calling_orchestrator=execution_parts.function_calling_orchestrator,

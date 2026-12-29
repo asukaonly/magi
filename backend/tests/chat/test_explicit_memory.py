@@ -58,8 +58,6 @@ def make_request(text, *, user="owner", mode=ExecutionMode.REMEMBER):
     turn = UserMessagePayload(user_id=user, session_id="session-a", turn_id="turn-a", content=text)
     context = SimpleNamespace(
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        planner_fact_kind=IncomingFactKind.OTHER_FACT,
-        planner_fact=None,
         latest_payload=turn,
         latest_user_message=text,
         session_id="session-a",

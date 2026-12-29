@@ -8,16 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
-from ....agent.runtime.contracts import FactRecord
 from magi.agent.execution.initial_read import InitialRead
 from magi.control.run_control import RunControl, null_run_control
 from ..common import (
     BaseAdmissionDecision,
     BaseRuntimeContext,
     ExecutionRequest,
-    GenericFactPayload,
-    IncomingFactKind,
-    TaskFactPayload,
 )
 from .run_contracts import AgentRun
 from ...execution.capability_resolver import CapabilityResolution
@@ -79,9 +75,6 @@ class ChatRuntimeContext(BaseRuntimeContext):
     session_run_id: str | None = None
     session_run_revision: int = 0
     session_run_disposition: str | None = None
-    planner_fact: FactRecord | None = None
-    planner_fact_kind: IncomingFactKind = IncomingFactKind.OTHER_FACT
-    planner_payload: TaskFactPayload = field(default_factory=GenericFactPayload)
     reply_context: "ChatReplyContext | None" = None
     recall_feedback: "RecallFeedbackContext | None" = None
     owner_recall_delivery_plan: DeliveryPlan | None = None

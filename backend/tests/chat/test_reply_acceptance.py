@@ -114,12 +114,9 @@ async def test_typed_owner_and_turn_must_match_source_and_store(replies, changed
 
 
 @pytest.mark.asyncio
-async def test_only_the_planner_fact_supplies_delivery_identity_in_a_mixed_batch(replies):
+async def test_delivery_uses_the_selected_command_after_a_late_observation(replies):
     store, service, context, emitter, send = replies
-    context.planner_fact = context.latest_fact
-    context.planner_fact_kind = IncomingFactKind.USER_MESSAGE
-    context.latest_fact = _fact("second")
-    context.batch_facts.append(context.latest_fact)
+    context.batch_facts.append(FactRecord(agent_id="chat:local_user", event_type="ToolResult", payload={}))
     await service.handle(context, ExecutionResult(mode=None, response_text="yes", turn_id="first"))
     assert (await store.get_turn("first")).status == "completed"
     assert (await store.get_turn("second")).status != "completed"

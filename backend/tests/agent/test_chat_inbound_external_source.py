@@ -85,7 +85,7 @@ def test_fresh_run_preserves_parsed_source_in_live_trigger(source, expected_type
     assert restored.source == payload.source
     coordinator = SessionRunCoordinator()
     decision = coordinator.handle_user_turn(restored)
-    assert decision.active_run is not None
+    assert decision is not None
     expected = RunTrigger(
         trigger_type=expected_type,
         source_channel=expected_channel,
@@ -94,10 +94,10 @@ def test_fresh_run_preserves_parsed_source_in_live_trigger(source, expected_type
         correlation=["turn-1"],
         payload={"content": "hello"},
     )
-    assert decision.active_run.trigger == expected
+    assert decision.trigger == expected
     live = coordinator.get_active_run("session-1")
     assert live is not None
-    assert live.run_id == decision.active_run.run_id
+    assert live.run_id == decision.run_id
     assert live.trigger == expected
 
 

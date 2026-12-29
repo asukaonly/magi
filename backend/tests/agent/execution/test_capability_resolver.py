@@ -218,7 +218,6 @@ async def test_ordinary_user_text_does_not_change_initial_tool_schema() -> None:
     registry = _Registry()
     coordinator = ChatExecutionCoordinator(
         tool_registry=registry,
-        fact_classifier=SimpleNamespace(),
         handler_registry=SimpleNamespace(),
         agent_run_handler=SimpleNamespace(),
     )

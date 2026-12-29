@@ -22,7 +22,6 @@ from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
 from magi.chat.task_agent.context_assembler import ChatContextAssembler
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
-from magi.chat.task_agent.fact_classifier import ChatFactClassifier
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import build_delivery_plan
@@ -40,7 +39,6 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
     dispatcher = SimpleNamespace(deliver_final_response=AsyncMock(return_value=delivered))
     coordinator = ChatExecutionCoordinator(
         tool_registry=ToolRegistry(),
-        fact_classifier=ChatFactClassifier(),
         handler_registry=ExecutionHandlerRegistry(),
         agent_run_handler=handler,
         delivery_dispatcher=dispatcher,
@@ -80,7 +78,7 @@ async def test_unprepared_run_cannot_consume_chat_messages() -> None:
     handler = SimpleNamespace(execute=AsyncMock())
     log = SimpleNamespace(list_visible_message_ids=AsyncMock())
     coordinator = ChatExecutionCoordinator(
-        tool_registry=ToolRegistry(), fact_classifier=ChatFactClassifier(),
+        tool_registry=ToolRegistry(),
         handler_registry=ExecutionHandlerRegistry(), agent_run_handler=handler, conversation_log=log,
     )
     context = _owner_turn()
@@ -114,7 +112,7 @@ def _owner_turn(
 
 def _coordinator(dispatcher: ChatDeliveryDispatcher) -> ChatExecutionCoordinator:
     return ChatExecutionCoordinator(
-        tool_registry=ToolRegistry(), fact_classifier=ChatFactClassifier(),
+        tool_registry=ToolRegistry(),
         handler_registry=ExecutionHandlerRegistry(), agent_run_handler=SimpleNamespace(),
         delivery_dispatcher=dispatcher,
     )

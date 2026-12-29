@@ -123,30 +123,13 @@ class _AdmissionPausedChatAgent(ChatTaskAgent):
         self.cancellation_committed = asyncio.Event()
         self.context_load_calls = 0
 
-    async def _before_execution_run_admission(
-        self,
-        *,
-        classified,
-    ) -> None:  # type: ignore[no-untyped-def]
-        _ = classified
+    async def _reconcile_finished_active_run(self, session_id: str) -> None:
+        await super()._reconcile_finished_active_run(session_id)
         self.final_check_passed.set()
         await self.release_run_admission.wait()
 
-    async def _after_execution_run_admitted(
-        self,
-        *,
-        classified,
-        run_decision,
-    ) -> None:  # type: ignore[no-untyped-def]
-        _ = (classified, run_decision)
+    async def _load_context_inputs(self, classified, active_run):
         self.run_admitted.set()
-
-    async def _load_context_inputs(
-        self,
-        classified,
-        run_decision,
-    ):  # type: ignore[no-untyped-def]
-        _ = run_decision
         self.context_load_calls += 1
         await self.cancellation_committed.wait()
         return SimpleNamespace(
@@ -318,15 +301,10 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
             batch_facts = list(self._last_batch_facts)
             assert sum(fact.event_type == EventTypes.USER_MESSAGE for fact in batch_facts) == 1
             routed_batches.append([fact.event_type for fact in batch_facts])
-            latest_fact = batch_facts[-1]
-            classified = self._fact_classifier.classify(
-                agent_id=self.agent_id,
-                latest_fact=latest_fact,
-                batch_facts=batch_facts,
-            )
+            classified = chat_task_agent_module.classify_chat_batch(agent_id=self.agent_id, batch_facts=batch_facts)
             decision = self._session_run_coordinator.route(classified)
-            assert classified.latest_user_payload is not None
-            turn_id = classified.latest_user_payload.turn_id
+            assert isinstance(classified.payload, UserMessagePayload)
+            turn_id = classified.payload.turn_id
             routed_turns.append(turn_id)
             return SimpleNamespace(turn_id=turn_id, decision=decision)
 
@@ -353,8 +331,8 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
 
         async def finalize_result(self, context, result) -> None:  # type: ignore[no-untyped-def]
             _ = result
-            active = context.decision.active_run
-            assert context.decision.run_disposition == "root"
+            active = context.decision
+            assert active is not None
             assert active.root_turn_id == context.turn_id
             completed, pending = self._session_run_coordinator.complete_run_with_pending_inputs(active)
             assert completed and not pending
@@ -471,9 +449,9 @@ async def test_chat_task_agent_prefers_user_fact_over_tool_loop_trace_in_mixed_b
     context = await agent.build_context(merged)
     decision = await agent.admit_context(context)
 
-    assert context.latest_fact == tool_loop_fact
-    assert context.planner_fact == user_fact
-    assert context.planner_fact_kind == IncomingFactKind.USER_MESSAGE
+    assert context.latest_fact == user_fact
+    assert context.batch_facts == [user_fact, tool_loop_fact]
+    assert context.incoming_fact_kind == IncomingFactKind.USER_MESSAGE
     assert context.latest_user_message == "Help me inspect the login flow."
     assert decision.execution_mode is None
 
@@ -820,7 +798,7 @@ async def test_add_fact_replace_cancels_owned_children_and_plan_without_injectio
         ),
         source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
-    assert root.active_run is not None
+    assert root is not None
     cleanup_calls: list[tuple[str, bool]] = []
 
     async def _cancel_children(**kwargs):  # type: ignore[no-untyped-def]
@@ -974,23 +952,17 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
     agent.cancellation_committed.set()
     detach_signal = DetachSignal()
 
-    async def _bind_detach_signal(
-        *,
-        classified,
-        run_decision,
-    ) -> None:  # type: ignore[no-untyped-def]
-        control = agent._session_run_coordinator.get_active_run_control(run_decision.active_run)
+    load_context = agent._load_context_inputs
+
+    async def _load_with_detach(classified, active_run):
+        control = agent._session_run_coordinator.get_active_run_control(active_run)
         control.detach_signal = detach_signal
-        agent.run_admitted.set()
+        return await load_context(classified, active_run)
 
     async def _ignore_control_notification(**_kwargs):  # type: ignore[no-untyped-def]
         return None
 
-    monkeypatch.setattr(
-        agent,
-        "_after_execution_run_admitted",
-        _bind_detach_signal,
-    )
+    monkeypatch.setattr(agent, "_load_context_inputs", _load_with_detach)
     monkeypatch.setattr(
         agent._postprocess_service,
         "emit_execution_control_notification",
@@ -1552,7 +1524,7 @@ async def test_stop_after_preliminary_delivery_check_wins_before_run_creation(
     async def _forbid_control_notification(**_kwargs) -> None:  # type: ignore[no-untyped-def]
         return None
 
-    monkeypatch.setattr(agent._fact_classifier, "classify", _forbid_classification)
+    monkeypatch.setattr(chat_task_agent_module, "classify_chat_batch", _forbid_classification)
     monkeypatch.setattr(agent, "_load_context_inputs", _forbid_context)
     monkeypatch.setattr(agent._coordinator, "admit_context", _forbid_admission)
     monkeypatch.setattr(
@@ -2000,7 +1972,7 @@ async def test_pending_delete_linearizes_before_checkpoint_consumption() -> None
         active_run = run_store.get_active_run("s-chat")
         assert active_run is not None
         assert active_run.pending_turns == []
-        assert context.planner_fact_kind == IncomingFactKind.OTHER_FACT
+        assert context.incoming_fact_kind == IncomingFactKind.OTHER_FACT
         assert "deleted follow-up" not in context.latest_user_message
     finally:
         if agent._fact_transfer_lock.locked():
@@ -2163,3 +2135,25 @@ async def test_release_pending_inputs_requeues_original_durable_turn(
     finally:
         await queue.stop()
         await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_mixed_batch_redrive_cannot_admit_the_previous_user_command(control_store, monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.agent.runtime.task_agent import TaskAgentBatchDiscarded
+
+    await _admit_inputs(control_store, "turn-1")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
+    user = _admitted_root("Check the source", turn_id="turn-1")
+    tool = _tool_loop_fact()
+    context = await agent.build_context(await agent.merge_facts([user, tool]))
+    assert await control_store.prepare_user_turn_delivery_attempt(
+        turn_id="turn-1", expected_attempt_no=0, updated_at_ms=1710000009990,
+    )
+    admit = AsyncMock()
+    monkeypatch.setattr(agent._coordinator, "admit_context", admit)
+    with pytest.raises(TaskAgentBatchDiscarded):
+        await agent.admit_context(context)
+    admit.assert_not_awaited()
+    assert context.latest_fact is user
+    assert context.batch_facts == [user, tool]

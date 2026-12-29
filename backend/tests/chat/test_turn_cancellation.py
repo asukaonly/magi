@@ -35,7 +35,7 @@ async def running(chat_store, monkeypatch):
     context, _ = _plain_non_streamed_context_and_result()
     run = context.active_run = agent._session_run_coordinator.handle_user_turn(
         context.latest_payload, source_fact=context.latest_fact,
-    ).active_run
+    )
     context.session_run_id = run.run_id
     return agent, context
 

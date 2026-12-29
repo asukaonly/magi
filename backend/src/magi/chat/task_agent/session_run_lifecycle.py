@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
-from magi.agent.runtime.contracts import FactRecord
 from magi.control.run_control import RunControl
 from magi.control.cancel import SessionRunCancelToken
-from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun,
     PendingTurn,
@@ -83,15 +80,3 @@ class SessionRunLifecycleMixin:
 
     def unregister_active_run_control(self, run: AgentRun, control: RunControl) -> None:
         self._run_store.unregister_active_run_control(run, control)
-
-    def _resolve_turn_id(
-        self,
-        *,
-        payload: UserMessagePayload,
-        source_fact: FactRecord | None,
-    ) -> str:
-        if payload.turn_id:
-            return payload.turn_id
-        if isinstance(source_fact, FactRecord) and source_fact.correlation_id:
-            return source_fact.correlation_id
-        return uuid4().hex

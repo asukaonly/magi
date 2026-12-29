@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from magi.chat.task_agent.delivery_dispatch import ChatDeliveryDispatchPort, ChatPreviewPort
     from magi.chat.task_agent.context_assembler import ChatContextAssembler
     from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
-    from magi.chat.task_agent.fact_classifier import ChatFactClassifier
     from magi.chat.task_agent.postprocess.session import ReleaseInputs
     from magi.chat.task_agent.postprocess_service import ChatPostProcessService
     from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
@@ -68,7 +67,6 @@ class ChatTaskAgentRuntimeParts:
     chat_read_service: ChatReadRepository
     context_service: ContextAssemblyService
     context_assembler: ChatContextAssembler
-    fact_classifier: ChatFactClassifier
     session_run_coordinator: SessionRunCoordinator
     postprocess_service: ChatPostProcessService
     function_calling_orchestrator: FunctionCallingOrchestrator

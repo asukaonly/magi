@@ -37,8 +37,8 @@ SONG = "请查一下我的记忆，9 月 2 日听了哪首歌，谁唱的？"
 def admit(text, **kwargs):
     turn = UserMessagePayload(user_id="owner", session_id="s", turn_id="turn", content=text, **kwargs)
     context = SimpleNamespace(
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE, planner_fact_kind=IncomingFactKind.OTHER_FACT,
-        planner_fact=None, latest_payload=turn, latest_user_message=text, session_id="s", user_id="owner",
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        latest_payload=turn, latest_user_message=text, session_id="s", user_id="owner",
         session_run_id="run", session_run_revision=1, runtime_key="chat:s", history=[],
     )
     decision = ChatTurnAdmissionService().resolve(context)

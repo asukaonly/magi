@@ -21,8 +21,7 @@ class ChatTurnAdmissionService:
     """Separate domain events from ordinary user turns without semantic routing."""
 
     def resolve(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
-        kind = _resolve_fact_kind(context)
-        if kind is IncomingFactKind.OTHER_FACT:
+        if context.incoming_fact_kind is IncomingFactKind.OTHER_FACT:
             return _decision(
                 "non_user_fact",
                 ExecutionMode.FACT_ONLY,
@@ -110,15 +109,6 @@ def _reasoning_preference(context: ChatRuntimeContext) -> ReasoningPreference:
         return ReasoningPreference(value)
     except ValueError:
         return ReasoningPreference.AUTO
-
-
-def _resolve_fact_kind(context: ChatRuntimeContext) -> IncomingFactKind:
-    if (
-        context.planner_fact is not None
-        or context.planner_fact_kind is not IncomingFactKind.OTHER_FACT
-    ):
-        return context.planner_fact_kind
-    return context.incoming_fact_kind
 
 
 __all__ = ["ChatTurnAdmissionService"]

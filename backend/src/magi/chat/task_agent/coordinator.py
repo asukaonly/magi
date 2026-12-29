@@ -28,7 +28,6 @@ from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .memory_access import turn_memory_use
 from magi.memory.use_context import ChatReceipt, UseContext, current_use
-from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
 
 if TYPE_CHECKING:
@@ -49,7 +48,6 @@ class ChatExecutionCoordinator:
         self,
         *,
         tool_registry: Any,
-        fact_classifier: ChatFactClassifier,
         handler_registry: ExecutionHandlerRegistry,
         agent_run_handler: AgentRunHandler,
         capability_trace_callback: CapabilityTraceCallback | None = None,
@@ -59,7 +57,6 @@ class ChatExecutionCoordinator:
         resolve_source: SourceResolver | None = None,
         attachment_resolver: AttachmentResolverPort | None = None,
     ) -> None:
-        self._fact_classifier = fact_classifier
         # Resolves managed attachment payloads when classifying a turn's
         # effective attachments. Chat wires a chat-backed resolver; the null
         # implementation keeps attachment-free runtimes independent of chat storage.

@@ -23,10 +23,7 @@ from magi.agent.task_agents.handlers import (
 )
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
 from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest, TurnAdmissionDecision
-from magi.chat.task_agent.fact_classifier import (
-    ChatFactClassifier,
-    IncomingFactKind,
-)
+from magi.agent.task_agents.common import IncomingFactKind
 from magi.agent.task_agents.common.contracts import (
     ExecutionResult,
     CapabilitySelection,
@@ -114,7 +111,6 @@ def _build_request(ctx: ChatRuntimeContext) -> PreparedAgentRunRequest:
 def _build_coordinator(*, conversation_log, handler=None) -> ChatExecutionCoordinator:
     return ChatExecutionCoordinator(
         tool_registry=_FakeToolRegistry(),
-        fact_classifier=ChatFactClassifier(),
         handler_registry=ExecutionHandlerRegistry(),
         agent_run_handler=handler if handler is not None else _FakeAgentRunHandler(),
         conversation_log=conversation_log,

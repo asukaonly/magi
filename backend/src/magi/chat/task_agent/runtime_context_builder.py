@@ -10,7 +10,6 @@ from magi.agent.execution.attachment_resolver import LazyAttachmentResolver
 from magi.agent.runtime.types import TaskAgentType
 from magi.chat import ChatReadRepository
 from magi.chat.task_agent.context_assembler import ChatContextAssembler
-from magi.chat.task_agent.fact_classifier import ChatFactClassifier
 from magi.chat.task_agent.prompt_service import ChatPromptService
 from magi.context import (
     ContextAssemblyService,
@@ -37,7 +36,6 @@ class ChatContextRuntimeParts:
     attachment_resolver: LazyAttachmentResolver
     context_service: ContextAssemblyService
     context_assembler: ChatContextAssembler
-    fact_classifier: ChatFactClassifier
     prompt_service: ChatPromptService
 
 
@@ -78,7 +76,6 @@ def build_chat_context_runtime_parts(
             context_retrieval_service=context_retrieval_service,
         ),
         context_assembler=_build_context_assembler(config, chat_read_service_factory),
-        fact_classifier=ChatFactClassifier(),
         prompt_service=ChatPromptService(),
     )
 

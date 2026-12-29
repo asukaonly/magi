@@ -68,7 +68,7 @@ class ChatPostprocessSessionMixin:
             or run.root_attempt is None
         ):
             return None
-        source = context.planner_fact or context.latest_fact
+        source = context.latest_fact
         if source is None:
             return None
         try:

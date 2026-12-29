@@ -19,8 +19,6 @@ def _context(kind: IncomingFactKind) -> ChatRuntimeContext:
         ChatRuntimeContext,
         SimpleNamespace(
             incoming_fact_kind=kind,
-            planner_fact=None,
-            planner_fact_kind=IncomingFactKind.OTHER_FACT,
             latest_payload=SimpleNamespace(reasoning_preference=ReasoningPreference.AUTO.value),
         ),
     )

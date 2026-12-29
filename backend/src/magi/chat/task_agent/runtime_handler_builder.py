@@ -99,7 +99,6 @@ def _build_coordinator(
 ) -> ChatExecutionCoordinator:
     return ChatExecutionCoordinator(
         tool_registry=tool_registry,
-        fact_classifier=context_parts.fact_classifier,
         handler_registry=handler_registry,
         agent_run_handler=agent_run_handler,
         capability_trace_callback=execution_parts.postprocess_service.record_capability_resolution,
