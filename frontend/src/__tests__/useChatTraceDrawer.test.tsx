@@ -77,6 +77,7 @@ describe('trace drawer read ownership', () => {
     expect(tab.result.current.loadingTrace).toBe(true);
     await act(async () => second.resolve(chatTrace('view', 'other')));
     expect(tab.result.current.traceSnapshot?.sessionId).toBe('other');
+    expect(tab.result.current.traceSnapshot?.taskUsage).toEqual(result.task_usage);
     expect(get.mock.calls[0][3]?.aborted).toBe(true);
     tab.rerender('session');
     expect(tab.result.current.drawerOpen).toBe(false);

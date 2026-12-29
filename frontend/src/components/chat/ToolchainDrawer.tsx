@@ -33,6 +33,7 @@ import {
   type NormalizedExecutionTraceSnapshot,
 } from '@/domain/chat/state';
 import { cn } from '@/lib/utils';
+import { TaskUsagePanel } from './TaskUsagePanel';
 import { formatTraceKind, formatTraceLabel, formatTraceStatus } from './traceDisplay';
 
 interface ToolchainDrawerProps {
@@ -92,18 +93,12 @@ const formatTraceTime = (value?: number | null, locale?: string): string => {
   return `${formatted}.${milliseconds}`;
 };
 
-const formatTokenCount = (input?: number, output?: number, reasoning?: number): string => {
-  const parts: string[] = [];
-  if (input) parts.push(`In ${input.toLocaleString()}`);
-  if (output) parts.push(`Out ${output.toLocaleString()}`);
-  if (reasoning) parts.push(`Think ${reasoning.toLocaleString()}`);
-  return parts.length > 0 ? parts.join(' / ') : '--';
+const formatTokenCount = (t: TFunction<'app'>, input: number, output: number, reasoning: number): string => {
+  if (!input && !output && !reasoning) return '--';
+  return t(reasoning ? 'chat.trace.summaryTokensWithReasoning' : 'chat.trace.summaryTokensValue', {
+    input: input.toLocaleString(), output: output.toLocaleString(), reasoning: reasoning.toLocaleString(),
+  });
 };
-
-const formatCacheTokens = (read?: number, write?: number): string =>
-  // Always show both counts (incl. 0) so a cache MISS is visible and
-  // distinguishable from "no data" — the whole point of the panel (#98).
-  `Read ${(read ?? 0).toLocaleString()} / Write ${(write ?? 0).toLocaleString()}`;
 
 const asRecord = (value: unknown): Record<string, unknown> => (
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -280,13 +275,16 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
         {hasTokenInfo && (
           <DetailField
             label={t('chat.trace.summaryTokens')}
-            value={formatTokenCount(Number(meta.input_tokens || 0), Number(meta.output_tokens || 0), Number(meta.reasoning_tokens || 0))}
+            value={formatTokenCount(t, Number(meta.input_tokens || 0), Number(meta.output_tokens || 0), Number(meta.reasoning_tokens || 0))}
           />
         )}
         {hasTokenInfo && (
           <DetailField
             label={t('chat.trace.cacheTokens')}
-            value={formatCacheTokens(Number(meta.cache_read_tokens || 0), Number(meta.cache_write_tokens || 0))}
+            value={t('chat.trace.cacheTokensValue', {
+              read: Number(meta.cache_read_tokens || 0).toLocaleString(),
+              write: Number(meta.cache_write_tokens || 0).toLocaleString(),
+            })}
           />
         )}
         {hasValue(meta.execution_mode) && <DetailField label={t('chat.trace.executionMode')} value={String(meta.execution_mode)} />}
@@ -572,9 +570,10 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className={traceLabelClass}>{t('chat.trace.summaryTokens')}</div>
+                  <div className={traceLabelClass}>{t('chat.trace.turnTokens')}</div>
                   <div className="mt-0.5 text-sm font-medium text-foreground">
                     {formatTokenCount(
+                      t,
                       snapshot.summary.totalInputTokens,
                       snapshot.summary.totalOutputTokens,
                       snapshot.summary.totalReasoningTokens,
@@ -584,6 +583,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
+                {snapshot.taskUsage && <TaskUsagePanel key={snapshot.turnId} usage={snapshot.taskUsage} />}
                 {snapshot.contextSent && (
                   <ContextSentPanel
                     contextSent={snapshot.contextSent}

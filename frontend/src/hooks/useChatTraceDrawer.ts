@@ -51,7 +51,7 @@ export function useChatTraceDrawer({ currentSessionId }: UseChatTraceDrawerOptio
         try {
           const result = await messagesApi.getTrace(DEFAULT_USER_ID, sessionId, turnId, controller.signal);
           if (!active()) return;
-          const snapshot = normalizeTraceSnapshot(result.trace);
+          const snapshot = normalizeTraceSnapshot(result);
           setRead({ owner, snapshot, failed: false });
         } catch {
           if (active()) setRead({ owner, snapshot: null, failed: true });

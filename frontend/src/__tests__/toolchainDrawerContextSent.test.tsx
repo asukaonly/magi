@@ -20,33 +20,36 @@ vi.mock('react-i18next', () => ({
 
 describe('P1-D2 ToolchainDrawer Context Sent panel', () => {
   it('renders a collapsible Context Sent panel showing provider, redaction, brief, memory, and sections', () => {
-    const { trace } = chatTrace();
+    const result = chatTrace();
     const snapshot = normalizeTraceSnapshot({
-      ...trace,
-      context_sent: {
-        provider: 'anthropic',
-        model: 'claude-sonnet-4-6',
-        is_local_provider: false,
-        redacted: true,
-        excluded_local_only_count: 2,
-        recent_life_brief_items: ['Browsing: Rust Async Book [chrome_history | evt-1]'],
-        recalled_memory_items: ['Prefers concise TypeScript replies'],
-        system_prompt_sections: [
-          {
-            title: 'System Definition',
-            preview: 'Be grounded and truthful.',
-            char_count: 25,
-          },
-        ],
-        working_context_sections: [
-          {
-            title: 'Recent Authorized Activity (Background Only)',
-            preview: '- Browsing: Rust Async Book',
-            char_count: 27,
-          },
-        ],
-        message_count: 2,
-        captured_at: 1_760_000_000,
+      ...result,
+      trace: {
+        ...result.trace,
+        context_sent: {
+          provider: 'anthropic',
+          model: 'claude-sonnet-4-6',
+          is_local_provider: false,
+          redacted: true,
+          excluded_local_only_count: 2,
+          recent_life_brief_items: ['Browsing: Rust Async Book [chrome_history | evt-1]'],
+          recalled_memory_items: ['Prefers concise TypeScript replies'],
+          system_prompt_sections: [
+            {
+              title: 'System Definition',
+              preview: 'Be grounded and truthful.',
+              char_count: 25,
+            },
+          ],
+          working_context_sections: [
+            {
+              title: 'Recent Authorized Activity (Background Only)',
+              preview: '- Browsing: Rust Async Book',
+              char_count: 27,
+            },
+          ],
+          message_count: 2,
+          captured_at: 1_760_000_000,
+        },
       },
     });
 

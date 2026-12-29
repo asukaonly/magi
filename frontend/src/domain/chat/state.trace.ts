@@ -2,7 +2,8 @@ import type {
   ExecutionTraceContextSection,
   ExecutionTraceContextSent,
   ExecutionTraceNode,
-  ExecutionTraceSnapshot,
+  TaskUsage,
+  TraceResponse,
   ExecutionTraceSummary,
 } from '@/api';
 
@@ -88,6 +89,7 @@ export interface NormalizedExecutionTraceSnapshot {
   supersessionReason?: string | null;
   summary: NormalizedExecutionTraceSummary;
   root: NormalizedExecutionTraceNode;
+  taskUsage: TaskUsage | null;
   contextSent?: NormalizedExecutionTraceContextSent | null;
 }
 
@@ -352,7 +354,8 @@ const normalizeContextSent = (
   };
 };
 
-export const normalizeTraceSnapshot = (raw: ExecutionTraceSnapshot | null | undefined): NormalizedExecutionTraceSnapshot | null => {
+export const normalizeTraceSnapshot = (response: TraceResponse): NormalizedExecutionTraceSnapshot | null => {
+  const raw = response.trace;
   if (!raw) return null;
   const summary = normalizeTraceSummary(raw.summary);
   if (!summary) return null;
@@ -370,6 +373,7 @@ export const normalizeTraceSnapshot = (raw: ExecutionTraceSnapshot | null | unde
     supersessionReason: raw.supersession_reason || null,
     summary,
     root: normalizeTraceNode(raw.root),
+    taskUsage: response.task_usage,
     contextSent: normalizeContextSent(raw.context_sent),
   };
 };

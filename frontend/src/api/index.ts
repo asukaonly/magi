@@ -24,6 +24,7 @@ export type {
   ExecutionTraceContextSent,
   ExecutionTraceSnapshot,
   TaskUsage,
+  TraceResponse,
 } from './trace-contract';
 
 export { configApi } from './modules/config';

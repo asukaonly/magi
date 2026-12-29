@@ -2294,6 +2294,13 @@ may cross groups and auxiliary calls may be retried. Neither group decision
 counts nor retry counts should be added to the dispatch total. The tool-facing
 reader omits both the provider input and the task ledger.
 
+The desktop trace header describes this turn. Its task usage disclosure shows
+the observed decision count, provider requests, auxiliary requests, retries,
+known tokens and missing measurements for the task. It identifies groups by
+branch number, provider, model and request kind, and separates estimated
+charges by native currency. An unavailable price or token count is distinct
+from a measured zero. No ledger means no task totals.
+
 LLM trace previews describe runtime-normalized content, not raw provider
 responses. The native provider bridge builds `response_preview` from parsed
 `ProviderResponse.content` (or visible streaming text), collapses whitespace,
