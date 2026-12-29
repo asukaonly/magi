@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { APP_EVENTS } from '@/constants/events';
-import { requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
+import { checkAlbumCoverage, requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
 import { ImportAlbumButton } from '@/components/history-imports/ImportAlbumButton';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
@@ -226,6 +226,54 @@ it('uses a confirmed photo connection for this device and ignores account change
   expect(screen.queryByText('Spring')).toBeNull();
   await screen.findByText(/No selections in this scope/);
   expect(tickets()).toHaveLength(1);
+});
+
+const counts = {
+  references: 1, unavailable: 0, excluded: 0, missed: 0, preview: 0, candidates: 1,
+  selected: 0, permitted: 0, shortlisted: 0, partial: false,
+};
+
+it('checks a known original without keeping it, changing the ranking, or preparing a model call', async () => {
+  setup();
+  await screen.findByText(note.text);
+  await userEvent.click(button('Arrange this month'));
+  await userEvent.click(button('Check known originals'));
+  expect(transport.post).toHaveBeenCalledTimes(1);
+  const record = {
+    event_id: 'archived', timestamp: start + 4, title: 'Old page', content: 'Reference text',
+    source_type: 'note', summary: '', match: 'time', correction_status: 'uncorrected',
+    correction_event_id: null, archived: true,
+  };
+  transport.post.mockResolvedValueOnce({
+    events: [record], experiences: [], experience_search: 'available', next_cursor: null, coverage: 'complete',
+  });
+  await userEvent.click(button('Find in month'));
+  await userEvent.click(await screen.findByRole('checkbox', {name: /Reference text/}));
+  expect(transport.post).toHaveBeenCalledWith('/timeline/find', expect.objectContaining({
+    start, end, query: '', include_archived: true,
+  }));
+  transport.post.mockResolvedValueOnce(counts);
+  await userEvent.click(button('Check 1'));
+  await screen.findByText(/1 reached the new selection pool/);
+  expect(screen.queryByText('Reference text')).toBeNull();
+  expect(transport.post).toHaveBeenCalledTimes(3);
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/album', {
+    ...scope, intent: 'check', references: ['archived'],
+  }, expect.objectContaining({signal: expect.any(AbortSignal)}));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByLabelText('Use a model for this selection'));
+  expect(screen.queryByRole('button', {name: 'Check known originals'})).toBeNull();
+});
+
+it('rejects inconsistent coverage or any returned original', async () => {
+  const request = () => checkAlbumCoverage(scope, ['anchor'], new AbortController().signal);
+  for (const change of [
+    {candidates: 2}, {unavailable: 1}, {shortlisted: 1}, {permitted: 2},
+    {preview: 2}, {selected: 2}, {references: 0}, {text: 'unexpected'},
+  ]) {
+    transport.post.mockResolvedValueOnce({...counts, ...change});
+    await expect(request()).rejects.toThrow();
+  }
 });
 
 it('rejects wrong owners, windows, extra prose, unauthorized images, and duplicate or unordered clips',async()=>{

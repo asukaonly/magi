@@ -164,7 +164,10 @@ calendar tracks prior exposure and alternates the initial order. Only
 after comparison can the reader reveal the selectors and optionally see
 the date range of an explicitly saved experience. Ratings are transient.
 
-The optional candidate check uses `POST /api/timeline/album` with
+In **Arrange this month**, leave model selection off and choose **Check
+known originals**. Search the month, select a few results and check the
+counts. Closing the dialog discards the list. The check stays out of blind
+trials and single-import readings. It uses `POST /api/timeline/album` with
 `intent: "check"` and 1–12 distinct original IDs. It rebuilds the month
 without keep boosts and without adding the reference IDs to the pool.
 The check uses no model, stores no ratings and returns counts only. It

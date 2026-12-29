@@ -59,6 +59,37 @@ export async function requestAlbum(
   return result;
 }
 
+export const referenceLimit = 12;
+const count = z.number().int().min(0).max(referenceLimit);
+const coverage = z.object({
+  references: count,
+  unavailable: count,
+  excluded: count,
+  missed: count,
+  preview: count,
+  candidates: count,
+  selected: count.max(4),
+  permitted: count,
+  shortlisted: count,
+  partial: z.boolean(),
+}).strict();
+export type AlbumCoverage = z.infer<typeof coverage>;
+
+export async function checkAlbumCoverage(scope: AlbumScope, references: string[], signal: AbortSignal) {
+  if (scope.import_job_id || !references.length || references.length > referenceLimit ||
+      new Set(references).size !== references.length || references.some(key => !key.trim())) {
+    throw new Error('Unexpected reference selection');
+  }
+  const response = await api.post('/timeline/album', {...scope, intent: 'check', references}, {signal});
+  const result = coverage.parse(unwrapGatewayPayload(response));
+  const {unavailable, excluded, missed, candidates, selected, permitted, shortlisted} = result;
+  if (result.references !== references.length || unavailable + excluded + missed + candidates !== references.length ||
+      result.preview > candidates + missed || selected > candidates || permitted > candidates || shortlisted > permitted) {
+    throw new Error('Unexpected coverage counts');
+  }
+  return result;
+}
+
 const monthList = z.object({
   months:z.array(z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/)).max(1200), partial:z.boolean(),
 }).strict();

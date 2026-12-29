@@ -573,6 +573,17 @@
       "collapse": "在本页收起草稿",
       "resume": "继续写"
     },
+    "check": {
+      "title": "核对几条原件",
+      "hint": "从本月可查的原件中选取最多 {{limit}} 条，可能包含聊天。核对时不考虑留存标记，不保存清单，不调用模型。",
+      "find": "查本月原件",
+      "more": "查看更多原件",
+      "failed": "未能核对这些原件，请检查所选月份后重试。",
+      "submit": "核对 {{total}} 条",
+      "matched": "你选的 {{references}} 条原件中，原预览覆盖 {{preview}} 条，新候选包含 {{candidates}} 条。按本地规则会展示 {{selected}} 条。",
+      "losses": "{{unavailable}} 条不可读或不在本月，{{excluded}} 条被范围或筛选规则排除，{{missed}} 条符合条件却未进入候选。",
+      "model": "{{permitted}} 条符合模型处理条件，去重并限制数量后最多能送入 {{shortlisted}} 条。本次未发送。"
+    },
     "album": {
       "previous": "回看上个月",
       "week": "第 {{number}} 周",

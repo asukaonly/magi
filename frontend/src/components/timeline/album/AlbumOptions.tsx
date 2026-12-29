@@ -6,6 +6,7 @@ import { monthKeyForDate } from '@/domain/timeline/calendarWindow';
 import { PhotoPermissions } from '../experiences/photos/PhotoSettings';
 import type { ExperiencePhotos } from '../experiences/photos/useExperiencePhotos';
 import type { MonthWindow } from './MonthCalendar';
+import { CoverageCheck } from './CoverageCheck';
 
 type Mode = 'local' | 'select' | 'compare';
 interface Props extends MonthWindow {
@@ -90,6 +91,8 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
           {t(model ? 'timeline.album.send' : 'timeline.album.apply')}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>
+        {!model && !blind && !initial.import_job_id &&
+          <CoverageCheck key={key} scope={scope} start={start} end={end}/>}
       </div>
     </div>
   </section>;

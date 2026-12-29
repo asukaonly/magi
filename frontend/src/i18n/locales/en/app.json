@@ -573,6 +573,17 @@
       "collapse": "Keep draft on this page",
       "resume": "Continue writing"
     },
+    "check": {
+      "title": "Check known originals",
+      "hint": "Choose up to {{limit}} originals from this month, including searchable chats. This check ignores keep marks. It saves no selections and sends nothing to a model.",
+      "find": "Find in month",
+      "more": "More originals",
+      "failed": "Couldn’t verify these originals. Check the current month and try again.",
+      "submit": "Check {{total}}",
+      "matched": "Of {{references}} originals, {{preview}} appeared in the old preview, {{candidates}} reached the new selection pool and {{selected}} would appear under local rules.",
+      "losses": "{{unavailable}} unavailable or outside this month · {{excluded}} excluded by scope or filters · {{missed}} eligible but missing",
+      "model": "{{permitted}} pass the model content filters. Up to {{shortlisted}} would fit after deduplication and limits. Nothing was sent."
+    },
     "album": {
       "previous": "Revisit last month",
       "week": "Week {{number}}",
