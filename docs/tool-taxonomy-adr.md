@@ -74,10 +74,11 @@ conversation.
 
 ### 4. Enforcement (plugin-isolation contract)
 
-- Forbid capability implementations (`tools.builtin`, `tools.code_agent`, the bundled catalog and external packages) from importing **any** `magi.*` host package, including `magi.control` — uniform, not a special case for control.
+- Both `tools.builtin` and `tools.code_agent` may import their own implementation modules, SDK and libraries. The entire host package is forbidden, including future host modules. Keep each implementation package initializer free of re-exports.
+- The host selects a projection by exact implementation type. Its inventory covers both platform catalogs. Unrecognized types cannot enter execution or postprocessing. The SDK imports no host modules. The only bundled plugin import from Magi is the capability inventory in `plugins/core-tools/plugin.py`.
 - The skill execution engine is a host integration. Plugin skill content is loaded through the skill loader and receives no control-plane import rights.
 - The bundled plugin registers only the capability catalog. Runtime control tools register as one reversible group at service startup and are retired at shutdown. Plugin reload never owns those registrations.
-- Capability tools (incl. `ask_user`, `detach`) stay in the plugin scope and use SDK ports only.
+- Capability tools (incl. `ask_user_question`, `detach`) stay in the plugin scope and use SDK ports only.
 - Runtime-control tools live in `magi.control.tools` (outside the plugin source scope) and legally import the control plane.
 
 ## Options Considered

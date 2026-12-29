@@ -27,6 +27,7 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 
 pytest \
+  tests/architecture/test_capability_dependencies.py \
   tests/transport/test_http_app.py \
   tests/transport/test_http_middleware.py \
   tests/runtime/test_tauri_dev_backend_lifecycle.py \

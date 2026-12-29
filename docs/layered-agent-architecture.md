@@ -46,10 +46,13 @@ CI enforces three import contracts in `backend/.importlinter`.
   dependency container and bootstrap assembly are the structural exceptions.
   Inject a collaborator or lower a shared value contract when a dependency
   would point back up the stack.
-- `plugin-isolation` checks direct dependencies of capability tool
-  implementations in `tools/builtin` and `tools/code_agent` on the named
-  host layers. The host skill engine loads and runs skill content. It belongs
-  to the host dependency graph.
+- `plugin-isolation` forbids direct imports of the entire `magi` package from
+  `tools/builtin` and `tools/code_agent`. Each implementation may import its
+  own internal modules. SDK contracts and injected ports are the only bridge
+  to the host. The backend smoke suite independently checks both packages,
+  the SDK and bundled plugins, including imports inside functions, annotations
+  and dynamic module loaders. The core tools plugin imports only the bundled
+  class inventory from Magi. The skill engine belongs to the host graph.
 - `chat-write-storage` keeps chat applications, agent execution and product
   surfaces behind repository contracts. Storage adapters stay outside those
   callers.
