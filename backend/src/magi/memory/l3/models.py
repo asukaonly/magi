@@ -104,6 +104,8 @@ class L3Candidate:
     review_state: str | None = None
     insight_metadata: dict[str, object] = field(default_factory=dict)
     claim_dependencies: list[dict[str, str]] = field(default_factory=list)
+    # Episode ID to (narrative, detail). An empty mapping replaces earlier slices.
+    diary_slices: dict[str, tuple[str, str]] | None = None
 
     def __post_init__(self) -> None:
         if self.summary_type is None:

@@ -17,6 +17,7 @@ Design:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 
@@ -25,30 +26,35 @@ DEFAULT_MAX_CHARS = 80
 DEDUP_PREFIX_LEN = 40
 
 
-def build_excerpts(
+@dataclass(frozen=True, slots=True)
+class Excerpt:
+    event_id: str
+    timestamp: float
+    text: str
+
+
+def select_excerpts(
     l1_events: Iterable[dict[str, Any]],
     *,
     max_excerpts: int = DEFAULT_MAX_EXCERPTS,
     max_chars_per_excerpt: int = DEFAULT_MAX_CHARS,
-) -> list[str]:
-    """Pick up to N representative content strings from a window of L1 events.
+) -> list[Excerpt]:
+    """Keep the source identity of each representative snippet through ranking and deduplication.
 
     Args:
-        l1_events: Sequence of L1 event dicts as returned by
-            ``L1EventQueriesMixin.query_events``. Reads ``content`` and
-            ``timestamp`` fields; everything else is ignored.
+        l1_events: Eligible members of one episode, in stable chronological order.
         max_excerpts: Upper bound on returned excerpts. Default 5.
         max_chars_per_excerpt: Truncate any single excerpt longer than this.
             A trailing ``…`` is appended on truncation. Default 80 chars.
 
     Returns:
-        List of cleaned content strings, chronologically ordered (oldest
+        List of cleaned excerpts, chronologically ordered (oldest
         first). Empty list when there are no events with usable content.
     """
     # Step 1: keep events with non-empty content, normalize. Manual-entry
     # events get a "用户原话：" prefix so the LLM treats them as the
     # highest-signal evidence in the bundle — they ARE the user's words.
-    candidates: list[tuple[float, str, bool]] = []  # (ts, text, is_manual)
+    candidates: list[tuple[float, str, bool, str]] = []
     for event in l1_events:
         raw = event.get("content")
         if not isinstance(raw, str):
@@ -61,38 +67,30 @@ def build_excerpts(
         except (TypeError, ValueError):
             ts = 0.0
         is_manual = str(event.get("source") or "") == "manual_entry"
-        candidates.append((ts, text, is_manual))
+        candidates.append((ts, text, is_manual, event["event_id"]))
 
     if not candidates:
         return []
 
     # Step 2: sort. Manual entries first (regardless of length), then by
     # length desc within each group so the most-informative survives dedup.
-    candidates.sort(key=lambda triple: (not triple[2], -len(triple[1])))
+    candidates.sort(key=lambda item: (not item[2], -len(item[1])))
 
     # Step 3: dedupe by lowercased 40-char prefix.
     seen_prefixes: set[str] = set()
-    kept: list[tuple[float, str, bool]] = []
-    for triple in candidates:
-        ts, text, is_manual = triple
+    kept: list[Excerpt] = []
+    for ts, text, is_manual, event_id in candidates:
         prefix = text[:DEDUP_PREFIX_LEN].lower().strip()
         if prefix in seen_prefixes:
             continue
         seen_prefixes.add(prefix)
-        kept.append(triple)
+        body = _truncate(text, max_chars_per_excerpt)
+        kept.append(Excerpt(event_id, ts, f"用户原话：{body}" if is_manual else body))
         if len(kept) >= max_excerpts:
             break
 
     # Step 4: re-sort chronologically; LLM reads events in user-experienced order.
-    kept.sort(key=lambda triple: triple[0])
-
-    # Step 5: truncate to per-excerpt char budget. Manual entries get a
-    # tag so the LLM's prompt-side instructions can reference them.
-    out: list[str] = []
-    for _, text, is_manual in kept:
-        body = _truncate(text, max_chars_per_excerpt)
-        out.append(f"用户原话：{body}" if is_manual else body)
-    return out
+    return sorted(kept, key=lambda item: item.timestamp)
 
 
 def _truncate(text: str, max_chars: int) -> str:

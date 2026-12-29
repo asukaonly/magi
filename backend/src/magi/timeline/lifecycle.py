@@ -194,9 +194,10 @@ class TimelineSchedulersModule(LifecycleModule):
         from .narrative.orchestrator import DiaryNarrativeOrchestrator
         from .narrative.llm_client import DiaryNarrativeLLMClient
 
-        if deps.l2_store is None or deps.l3_store is None:
+        if deps.l1_store is None or deps.l2_store is None or deps.l3_store is None:
             logger_schedulers.warning(
-                "Skipping diary narrative scheduler: l2=%s l3=%s",
+                "Skipping diary narrative scheduler: l1=%s l2=%s l3=%s",
+                deps.l1_store is not None,
                 deps.l2_store is not None,
                 deps.l3_store is not None,
             )
@@ -205,10 +206,7 @@ class TimelineSchedulersModule(LifecycleModule):
         llm_client = DiaryNarrativeLLMClient(scenario_llm_pool=deps.scenario_pool)
         orchestrator = DiaryNarrativeOrchestrator(
             memory_boundary=require_initialized(self._context.memory.unified_memory, "unified memory"),
-            l2_store=deps.l2_store,
-            l3_store=deps.l3_store,
             llm_client=llm_client,
-            l1_store=deps.l1_store,
         )
         contrib = DiaryNarrativeSchedulerContrib(orchestrator=orchestrator)
         # The orchestrator guards its evidence reads and writes around the model call.

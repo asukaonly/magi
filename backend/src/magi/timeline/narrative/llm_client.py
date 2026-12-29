@@ -80,13 +80,15 @@ class DiaryNarrativeLLMClient(L2LLMJsonClientMixin):
 
 def diary_input_fingerprint(
     *, scale: str, period_start: float, period_end: float, episodes: list[dict],
-    place_hints: Iterable[str], excerpts_by_episode: dict[str, list[str]],
+    excerpts_by_episode: dict[str, list[str]], sources_by_episode: dict[str, list[str]],
 ) -> str:
     prompt, episode_ids = _build_generation_prompt(
         scale=scale, period_start=period_start, period_end=period_end, episodes=episodes,
-        place_hints=place_hints, excerpts_by_episode=excerpts_by_episode,
+        place_hints=(), excerpts_by_episode=excerpts_by_episode,
     )
-    evidence = json.dumps([DIARY_NARRATIVE_SYSTEM_PROMPT, prompt, episode_ids], ensure_ascii=False)
+    evidence = json.dumps(
+        [DIARY_NARRATIVE_SYSTEM_PROMPT, prompt, episode_ids, sources_by_episode], ensure_ascii=False, sort_keys=True,
+    )
     return hashlib.sha256(evidence.encode("utf-8")).hexdigest()
 
 

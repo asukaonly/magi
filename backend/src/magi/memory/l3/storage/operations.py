@@ -201,7 +201,7 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
                             """,
                             (candidate_json, candidate_json),
                         ) as cursor:
-                            summaries = await cursor.fetchall()
+                            summaries = list(await cursor.fetchall())
 
                         now = time.time()
                         for summary in summaries:
@@ -456,8 +456,8 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
         insight_key is reused: ``summary_id`` / ``created_at`` are preserved,
         ``source_event_ids`` are merged (existing order first, new ids appended),
         and ``insight_metadata`` is merged (new values overwrite). This realizes
-        the design contract that recurring insights upsert by ``insight_key``
-        instead of producing a new row each time the gate fires.
+        the design contract that recurring insights upsert by ``insight_key``.
+        Diaries replace the entire source set and the slices from the previous generation.
         """
         host = cast(_L3SummaryPersistenceHostProtocol, self)
         detached_chunk_ids: list[str] = []
@@ -564,6 +564,23 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
             candidate=candidate,
             source_task_ids=source_task_ids,
         )
+        if candidate.diary_slices is not None:
+            if not summary["source_event_ids"] or not summary["insight_metadata"].get("diary_input_fingerprint"):
+                raise SummaryWriteGuardRejected("Diary slices require a traceable summary")
+            await db.execute(
+                """UPDATE episodes SET slice_narrative=NULL, slice_sensory_detail=NULL, diary_summary_id=NULL
+                   WHERE diary_summary_id=?""",
+                (summary["summary_id"],),
+            )
+            if candidate.diary_slices:
+                cursor = await db.executemany(
+                    """UPDATE episodes SET slice_narrative=?, slice_sensory_detail=?, diary_summary_id=?, updated_at=?
+                       WHERE episode_id=? AND status IN ('active','candidate')""",
+                    [(text, detail, summary["summary_id"], now, key)
+                     for key, (text, detail) in candidate.diary_slices.items()],
+                )
+                if cursor.rowcount != len(candidate.diary_slices):
+                    raise SummaryWriteGuardRejected("Diary episodes changed before publication")
         return summary
 
     @staticmethod
@@ -626,6 +643,14 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
             existing_summary.get("insight_metadata"),
             candidate.insight_metadata,
         )
+        if candidate.diary_slices is not None:
+            merged_event_ids = list(candidate.source_event_ids)
+            # A review snapshot can repeat prose from an earlier set of sources.
+            if not set(existing_summary["source_event_ids"]).issubset(merged_event_ids):
+                for review in merged_metadata.get("review_history") or []:
+                    if isinstance(review, dict):
+                        review.pop("content", None)
+                        review.pop("source_event_ids", None)
         return {
             "summary_id": existing_summary["summary_id"],
             "summary_type": str(candidate.summary_type),
@@ -691,6 +716,23 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
             )
             return bool(rows)
 
+    async def diary_slice_sources(self, episode_ids: list[str]) -> list[dict[str, Any]]:
+        """Read the exact slice and all its prompt sources together for device authorization."""
+        host = cast(_L3SummaryPersistenceHostProtocol, self)
+        await host.initialize()
+        async with sqlite_connection_async(host.db_path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                f"""SELECT e.episode_id, e.slice_narrative, e.slice_sensory_detail, summaries.source_event_ids
+                    FROM episodes e JOIN summaries ON summaries.summary_id=e.diary_summary_id
+                    WHERE e.episode_id IN (SELECT value FROM json_each(?)) AND {active_summary_predicate()}""",
+                (json.dumps(episode_ids),),
+            )
+        return [
+            {"episode_id": key, "slice_narrative": text, "slice_sensory_detail": detail,
+             "source_event_ids": json.loads(ids)}
+            for key, text, detail, ids in rows
+        ]
+
     async def _find_summary_by_insight_key(self, insight_key: str) -> Optional[Dict[str, Any]]:
         host = cast(_L3SummaryPersistenceHostProtocol, self)
         async with sqlite_connection_async(host.db_path) as db:
@@ -750,7 +792,7 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
                 (summary_id,),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [row_to_summary_event_link(row) for row in rows]
+        return [row_to_summary_event_link(dict(row)) for row in rows]
 
     async def list_summary_task_links(self, summary_id: str) -> List[Dict[str, Any]]:
         """Return task links for a summary."""
@@ -768,7 +810,7 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
                 (summary_id,),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [row_to_summary_task_link(row) for row in rows]
+        return [row_to_summary_task_link(dict(row)) for row in rows]
 
     async def get_episodic_summary_by_episode_id(self, episode_id: str) -> Optional[Dict[str, Any]]:
         """Return the most recent L3 episodic summary linked to an L2 episode."""

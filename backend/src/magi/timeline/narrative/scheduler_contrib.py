@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 from ...core.logger import get_logger
 from ...scheduler.contracts import (
@@ -56,24 +56,27 @@ class _OrchestratorProtocol(Protocol):
     async def generate_for_window(
         self,
         *,
-        scale: str,
+        scale: Literal["day"],
         period_start: float,
         period_end: float,
         insight_key: str,
-        place_hints=...,
         force: bool = False,
     ) -> object: ...
 
 
 class _SchedulerProtocol(Protocol):
-    async def register_handler(self, target_type, handler) -> None: ...
+    def register_handler(self, target_type, handler) -> None: ...
+
+    async def schedule_interval(
+        self, *, schedule_id: str, target_type: ScheduledTargetType, target_key: str,
+        seconds: float, target_payload: dict[str, object],
+    ) -> object: ...
 
 
 class DiaryNarrativeSchedulerContrib:
     """Register an end-of-day diary narrative job.
 
-    The handler computes "yesterday's day window" relative to the trigger time
-    (UTC for now; localization is a Plan 3 concern), then dispatches to the
+    The handler computes yesterday's local day relative to the trigger time, then dispatches to the
     orchestrator with insight_key = "diary-day-YYYY-MM-DD".
 
     Week/month variants can be added by extending this contributor with
@@ -149,7 +152,6 @@ class DiaryNarrativeSchedulerContrib:
                 period_start=window.period_start,
                 period_end=window.period_end,
                 insight_key=window.insight_key,
-                place_hints=[],
                 force=force,
             )
         except Exception as exc:

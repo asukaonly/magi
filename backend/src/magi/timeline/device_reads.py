@@ -19,7 +19,23 @@ async def readable_episodes(history: PersonalHistory, rows: list[dict[str, Any]]
         {"row": row, "source_event_ids": members.get(row["episode_id"], [])}
         for row in rows if len(members.get(row["episode_id"], [])) >= (row.get("source_event_count") or 0)
     ]
-    return [item["row"] for item in await history.derivatives(candidates)]
+    visible = [item["row"] for item in await history.derivatives(candidates)]
+    # A model can repeat a different episode's evidence in any slice of a diary.
+    keys = [row["episode_id"] for row in visible if row.get("slice_narrative") or row.get("slice_sensory_detail")]
+    if not keys:
+        return visible
+    store = history.memory.l3
+    slices = await store.diary_slice_sources(keys) if store is not None else []
+    authorized = {item["episode_id"]: item for item in await history.derivatives(slices)}
+    result = []
+    for row in visible:
+        current = authorized.get(row["episode_id"], {})
+        result.append({
+            **row,
+            "slice_narrative": current.get("slice_narrative") or "",
+            "slice_sensory_detail": current.get("slice_sensory_detail") or "",
+        })
+    return result
 
 
 async def readable_sources(history: PersonalHistory, sources: ViewportSourceData) -> ViewportSourceData:

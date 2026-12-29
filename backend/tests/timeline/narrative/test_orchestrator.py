@@ -1,311 +1,150 @@
-"""Tests for DiaryNarrativeOrchestrator (end-to-end with stubbed LLM)."""
-
-from __future__ import annotations
+"""Exercise diary orchestration with real memory stores and a stubbed model."""
 
 import asyncio
 
 import pytest
 
-from magi.memory.l2.store import L2CognitionStore
-from magi.memory.l3.summary_store import L3SummaryStore
-from magi.timeline.narrative.orchestrator import DiaryNarrativeOrchestrator
 from magi.timeline.narrative.output_schema import DiaryNarrativeOutput, DiarySliceNarrative
 
-
-class _Boundary:
-    def __init__(self):
-        self.lock = asyncio.Lock()
-        self.epoch = 0
-
-    def memory_operation_guard(self):
-        return self.lock
-
-    def memory_operation_epoch(self):
-        return self.epoch
-
-
-class _StubClient:
-    def __init__(self, output: DiaryNarrativeOutput) -> None:
-        self._output = output
-        self.calls: list[dict] = []
-
-    async def generate(self, **kwargs) -> DiaryNarrativeOutput:
-        self.calls.append(kwargs)
-        return self._output
-
-
-class _StubL1Store:
-    """Returns a fixed list of L1 events regardless of time bounds.
-
-    Used to verify the orchestrator forwards excerpts to the LLM client.
-    """
-
-    def __init__(self, events_by_window: dict[tuple[float, float], list[dict]] | None = None,
-                 default_events: list[dict] | None = None) -> None:
-        self._events_by_window = events_by_window or {}
-        self._default = default_events or []
-        self.calls: list[dict] = []
-
-    async def query_events(self, **kwargs) -> list[dict]:
-        self.calls.append(kwargs)
-        start = float(kwargs.get("start_time") or 0.0)
-        end = float(kwargs.get("end_time") or 0.0)
-        return self._events_by_window.get((start, end), self._default)
+from .helpers import DAY, WINDOW, Recorder, add_episode, add_event, diary
 
 
 @pytest.mark.asyncio
-async def test_generate_for_window_writes_essence_to_l3_and_narratives_to_l2(
-    l2_store_with_schema: L2CognitionStore,
-):
-    # Set up an L3 store against the same tmp DB
-    l3_store = L3SummaryStore(db_path=l2_store_with_schema.db_path)
-    await l3_store.initialize()
+async def test_generate_for_window_writes_essence_to_l3_and_narratives_to_l2(store):
+    memory, _ = store
+    await add_episode(memory, "ep-a", await add_event(memory, "a", "下午读文档"))
+    await add_episode(memory, "ep-b", await add_event(memory, "b", "深夜还亮着屏", offset=300))
 
-    # Seed two episodes in the window, both active
-    await l2_store_with_schema.create_episode(
-        episode_id="ep-a",
-        time_start=100.0,
-        time_end=200.0,
-    )
-    await l2_store_with_schema.update_episode(episode_id="ep-a", status="active")
-    await l2_store_with_schema.create_episode(
-        episode_id="ep-b",
-        time_start=300.0,
-        time_end=400.0,
-    )
-    await l2_store_with_schema.update_episode(episode_id="ep-b", status="active")
+    class Client(Recorder):
+        async def generate(self, **kwargs):
+            self.calls.append(kwargs)
+            return DiaryNarrativeOutput(
+                essence_prose="这是一段周日的样子。",
+                narrative_style="diary_2p",
+                slices=[
+                    DiarySliceNarrative("ep-a", "下午你读了文档。", "光线柔软。"),
+                    DiarySliceNarrative("ep-b", "深夜还亮着屏。"),
+                    DiarySliceNarrative("missing", "unknown"),
+                ],
+            )
 
-    stub_output = DiaryNarrativeOutput(
-        essence_prose="这是一段周日的样子。",
-        narrative_style="diary_2p",
-        slices=[
-            DiarySliceNarrative(
-                episode_id="ep-a",
-                slice_narrative="下午你读了文档。",
-                slice_sensory_detail="光线柔软。",
-            ),
-            DiarySliceNarrative(episode_id="ep-b", slice_narrative="深夜还亮着屏。"),
-        ],
-    )
-    client = _StubClient(stub_output)
-
-    orchestrator = DiaryNarrativeOrchestrator(
-        memory_boundary=_Boundary(),
-        l2_store=l2_store_with_schema,
-        l3_store=l3_store,
-        llm_client=client,
-    )
-
-    result = await orchestrator.generate_for_window(
-        scale="day",
-        period_start=0.0,
-        period_end=500.0,
-        insight_key="diary-2026-05-17",
-    )
-
-    assert result.episode_count == 2
+    client = Client()
+    job = diary(memory, client)
+    result = await job.generate_for_window(**DAY)
+    assert result.episode_count == result.slices_written == 2
     assert result.essence_prose_chars > 0
-
-    # L2 episodes received their narratives
-    ep_a = await l2_store_with_schema.get_episode(episode_id="ep-a")
+    ep_a = await memory.l2.get_episode(episode_id="ep-a")
     assert ep_a["slice_narrative"] == "下午你读了文档。"
     assert ep_a["slice_sensory_detail"] == "光线柔软。"
-    ep_b = await l2_store_with_schema.get_episode(episode_id="ep-b")
+    ep_b = await memory.l2.get_episode(episode_id="ep-b")
     assert ep_b["slice_narrative"] == "深夜还亮着屏。"
     assert ep_b["slice_sensory_detail"] == ""
-
-    # L3 received the essence prose
-    found = await l3_store._find_summary_by_insight_key(insight_key="diary-2026-05-17")
-    assert found is not None
+    found = await memory.l3._find_summary_by_insight_key(WINDOW.insight_key)
     assert found["narrative_style"] == "diary_2p"
     assert found["essence_prose"] == "这是一段周日的样子。"
-
+    assert set(found["source_event_ids"]) == {"a", "b"}
     assert len(client.calls) == 1
-    assert client.calls[0]["excerpts_by_episode"] == {}
-    window = dict(scale="day", period_start=0.0, period_end=500.0, insight_key="diary-2026-05-17")
-    await orchestrator.generate_for_window(**window)
+    await job.generate_for_window(**DAY)
     assert len(client.calls) == 1
-    await l2_store_with_schema.update_episode(episode_id="ep-a", label="Later evidence")
-    await orchestrator.generate_for_window(**window)
+    await add_episode(memory, "ep-c", await add_event(memory, "c", "Later evidence"))
+    await job.generate_for_window(**DAY)
     assert len(client.calls) == 2
-    await orchestrator.generate_for_window(**window, force=True)
+    await job.generate_for_window(**DAY, force=True)
     assert len(client.calls) == 3
 
 
 @pytest.mark.asyncio
-async def test_generate_for_window_skips_when_no_episodes(
-    l2_store_with_schema: L2CognitionStore,
-):
-    l3_store = L3SummaryStore(db_path=l2_store_with_schema.db_path)
-    await l3_store.initialize()
-
-    client = _StubClient(DiaryNarrativeOutput(essence_prose="", slices=[]))
-    orchestrator = DiaryNarrativeOrchestrator(
-        memory_boundary=_Boundary(),
-        l2_store=l2_store_with_schema, l3_store=l3_store, llm_client=client,
-    )
-
-    result = await orchestrator.generate_for_window(
-        scale="day", period_start=0.0, period_end=500.0, insight_key="diary-empty",
-    )
-
-    assert result.episode_count == 0
-    assert result.essence_prose_chars == 0
-    # LLM was NOT called
+async def test_generate_for_window_skips_empty_or_unattributed_inputs(store):
+    memory, _ = store
+    client = Recorder()
+    job = diary(memory, client)
+    for case in ("none", "missing", "unrelated"):
+        if case == "missing":
+            await add_episode(memory, "empty", "missing")
+            await memory.l2.update_episode(episode_id="empty", label="Not evidence")
+        if case == "unrelated":
+            await add_event(memory, "other", "same time")
+        result = await job.generate_for_window(**DAY, force=True)
+        assert result.episode_count == result.essence_prose_chars == 0
     assert client.calls == []
-    # No L3 summary was created
-    found = await l3_store._find_summary_by_insight_key(insight_key="diary-empty")
-    assert found is None
+    assert await memory.l3._find_summary_by_insight_key(WINDOW.insight_key) is None
 
 
 @pytest.mark.asyncio
-async def test_generate_for_window_handles_empty_llm_output(
-    l2_store_with_schema: L2CognitionStore,
-):
-    """If the LLM returns empty content (e.g. rate-limited), the orchestrator should be a no-op."""
-    l3_store = L3SummaryStore(db_path=l2_store_with_schema.db_path)
-    await l3_store.initialize()
+@pytest.mark.parametrize("slices", [[], [DiarySliceNarrative("ep", "orphan")]])
+async def test_empty_or_slices_only_output_does_not_replace_saved_diary(store, slices):
+    memory, _ = store
+    await add_episode(memory, "ep", await add_event(memory, "a", "existing prose"))
+    await diary(memory, Recorder()).generate_for_window(**DAY)
+    before = await memory.l3._find_summary_by_insight_key(WINDOW.insight_key)
 
-    await l2_store_with_schema.create_episode(
-        episode_id="ep-x",
-        time_start=100.0,
-        time_end=200.0,
-    )
-    await l2_store_with_schema.update_episode(episode_id="ep-x", status="active")
+    class Unavailable(Recorder):
+        async def generate(self, **kwargs):
+            self.calls.append(kwargs)
+            return DiaryNarrativeOutput(slices=slices)
 
-    from magi.memory.l3.models import L3Candidate
-
-    await l2_store_with_schema.update_episode(
-        episode_id="ep-x",
-        slice_narrative="existing narrative",
-        slice_sensory_detail="existing detail",
-    )
-    await l3_store.upsert_candidate(
-        candidate=L3Candidate(
-            summary_type="temporal",
-            summary_category="day",
-            content="existing summary",
-            insight_key="diary-empty-llm",
-            source_event_ids=[],
-        ),
-        summary_overrides={"essence_prose": "existing prose", "narrative_style": "diary_2p"},
-    )
-    before = await l3_store._find_summary_by_insight_key(insight_key="diary-empty-llm")
-    assert before["essence_prose"] == "existing prose"
-    output = DiaryNarrativeOutput.from_raw({})
-    assert output.essence_prose == ""
-    assert output.narrative_style == "default"
-    assert output.slices == []
-    client = _StubClient(output)
-    orchestrator = DiaryNarrativeOrchestrator(
-        memory_boundary=_Boundary(),
-        l2_store=l2_store_with_schema,
-        l3_store=l3_store,
-        llm_client=client,
-    )
-
-    result = await orchestrator.generate_for_window(
-        scale="day",
-        period_start=0.0,
-        period_end=500.0,
-        insight_key="diary-empty-llm",
-    )
-
-    assert result.essence_prose_chars == 0
-    # Episode narrative was NOT written (empty output)
-    ep = await l2_store_with_schema.get_episode(episode_id="ep-x")
-    assert ep["slice_narrative"] == "existing narrative"
-    assert ep["slice_sensory_detail"] == "existing detail"
-    # An empty response must not replace the saved summary.
-    found = await l3_store._find_summary_by_insight_key(insight_key="diary-empty-llm")
-    assert found == before
+    client = Unavailable()
+    result = await diary(memory, client).generate_for_window(**DAY, force=True)
+    assert result.essence_prose_chars == result.slices_written == 0
+    ep = await memory.l2.get_episode(episode_id="ep")
+    assert ep["slice_narrative"] == ep["slice_sensory_detail"] == "existing prose"
+    assert await memory.l3._find_summary_by_insight_key(WINDOW.insight_key) == before
     assert len(client.calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_generate_for_window_forwards_l1_excerpts_to_llm(
-    l2_store_with_schema: L2CognitionStore,
-):
-    """When l1_store is wired, orchestrator should query per-episode and
-    pass excerpts under each episode_id to the LLM client."""
-    l3_store = L3SummaryStore(db_path=l2_store_with_schema.db_path)
-    await l3_store.initialize()
-
-    await l2_store_with_schema.create_episode(
-        episode_id="ep-a", time_start=100.0, time_end=200.0,
+async def test_only_selected_episode_members_in_half_open_period_supply_text_and_lineage(store):
+    memory, _ = store
+    await add_episode(memory, "ep-a",
+                      await add_event(memory, "a", "论文导读", offset=0),
+                      await add_event(memory, "dup", "论文导读", offset=150),
+                      await add_event(memory, "early", "yesterday", offset=-1),
+                      await add_event(memory, "late", "tomorrow", offset=WINDOW.period_end - WINDOW.period_start))
+    await add_episode(memory, "ep-b", await add_event(memory, "b", "设计文档", offset=350))
+    await add_event(memory, "stranger", "unrelated")
+    await memory.l2.add_episode_events(
+        episode_id="ep-a", event_ids=[await add_event(memory, "excluded", "not a member")],
+        membership_role="excluded",
     )
-    await l2_store_with_schema.update_episode(episode_id="ep-a", status="active")
-    await l2_store_with_schema.create_episode(
-        episode_id="ep-b", time_start=300.0, time_end=400.0,
-    )
-    await l2_store_with_schema.update_episode(episode_id="ep-b", status="active")
+    client = Recorder()
+    await diary(memory, client).generate_for_window(**DAY)
+    assert client.calls[0]["excerpts_by_episode"] == {"ep-a": ["论文导读"], "ep-b": ["设计文档"]}
+    summary = await memory.l3._find_summary_by_insight_key(WINDOW.insight_key)
+    assert set(summary["source_event_ids"]) == {"a", "b"}
+    assert summary["source_event_count"] == 2
 
-    # Different L1 content per window so we can verify routing.
-    l1_store = _StubL1Store(events_by_window={
-        (100.0, 200.0): [
-            {"content": "Anthropic sleep agency 论文导读", "timestamp": 150.0},
-            {"content": "Anthropic sleep agency 论文导读", "timestamp": 160.0},  # dup
-        ],
-        (300.0, 400.0): [
-            {"content": "GitHub Copilot memory 设计文档", "timestamp": 350.0},
-        ],
-    })
-
-    client = _StubClient(DiaryNarrativeOutput(essence_prose="x", slices=[]))
-    orchestrator = DiaryNarrativeOrchestrator(
-        memory_boundary=_Boundary(),
-        l2_store=l2_store_with_schema, l3_store=l3_store, llm_client=client,
-        l1_store=l1_store,
-    )
-
-    await orchestrator.generate_for_window(
-        scale="day", period_start=0.0, period_end=500.0, insight_key="diary-excerpts",
-    )
-
-    assert len(client.calls) == 1
-    excerpts = client.calls[0]["excerpts_by_episode"]
-    assert excerpts["ep-a"] == ["Anthropic sleep agency 论文导读"]
-    assert excerpts["ep-b"] == ["GitHub Copilot memory 设计文档"]
-    # L1 queried per-episode with the right window
-    queried_windows = [(c["start_time"], c["end_time"]) for c in l1_store.calls]
-    assert (100.0, 200.0) in queried_windows
-    assert (300.0, 400.0) in queried_windows
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["clear", "edit"])
-async def test_model_wait_releases_guard_and_discards_stale_diary(l2_store_with_schema, change):
-    store = l2_store_with_schema
-    l3 = L3SummaryStore(db_path=store.db_path)
-    await l3.initialize()
-    await store.create_episode(episode_id="ep", time_start=100, time_end=200)
-    await store.update_episode(episode_id="ep", status="active")
-    boundary = _Boundary()
+@pytest.mark.parametrize("change", ["clear", "edit", "forget"])
+async def test_model_wait_releases_guard_and_discards_stale_diary(store, change):
+    memory, _ = store
+    await add_episode(memory, "ep", await add_event(memory, "a", "original"))
     entered, release = asyncio.Event(), asyncio.Event()
 
-    class DelayedClient:
+    class DelayedClient(Recorder):
         async def generate(self, **kwargs):
             entered.set()
             await release.wait()
-            return DiaryNarrativeOutput(
-                essence_prose="stale", slices=[DiarySliceNarrative(episode_id="ep", slice_narrative="stale")],
-            )
+            return await super().generate(**kwargs)
 
-    orchestrator = DiaryNarrativeOrchestrator(
-        memory_boundary=boundary, l2_store=store, l3_store=l3, llm_client=DelayedClient(),
-    )
-    task = asyncio.create_task(orchestrator.generate_for_window(
-        scale="day", period_start=0, period_end=300, insight_key="diary",
-    ))
+    task = asyncio.create_task(diary(memory, DelayedClient()).generate_for_window(**DAY))
     try:
-        await asyncio.wait_for(entered.wait(), 2)
-        async with asyncio.timeout(2), boundary.lock:
+        await asyncio.wait_for(entered.wait(), 5)
+        async with asyncio.timeout(5):
             if change == "clear":
-                boundary.epoch += 1
+                await memory.clear_all_memory()
+                # Even an identical re-import cannot restore the previous generation.
+                await add_episode(memory, "ep", await add_event(memory, "a", "original"))
+            elif change == "forget":
+                await memory.forget_source_event("a")
             else:
-                await store.update_episode(episode_id="ep", label="new evidence")
+                await memory.l2.remove_episode_events(episode_id="ep", event_ids=["a"])
+                await memory.l2.add_episode_events(
+                    episode_id="ep", event_ids=[await add_event(memory, "replacement", "original")],
+                )
     finally:
         release.set()
         result = await task
     assert result.essence_prose_chars == result.slices_written == 0
-    assert await l3._find_summary_by_insight_key(insight_key="diary") is None
-    assert not (await store.get_episode(episode_id="ep"))["slice_narrative"]
+    assert await memory.l3._find_summary_by_insight_key(WINDOW.insight_key) is None
+    assert not (await memory.l2.get_episode(episode_id="ep"))["slice_narrative"]

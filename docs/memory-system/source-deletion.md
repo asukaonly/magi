@@ -35,6 +35,13 @@ file. A failed unlink leaves the queue entry available for retry.
 
 ## Canonical Source Deletion
 
+Scheduled diary recaps record the original event IDs of all selected excerpts
+in the summary and its evidence links. Withdrawal of any one source hides the
+entire generated recap and clears every episode slice from that generation,
+including slices on otherwise unrelated episodes. The next successful run
+can replace it using the remaining eligible episodes. Rejecting or retiring
+a diary also clears its slices. This does not remove user labels or notes.
+
 Bulk source deletion takes the union of active and archived event IDs in the
 explicitly selected connection or all-account scope. A short-lived opaque
 preview token binds this scope and the sorted membership digest. Confirmation

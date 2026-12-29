@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from magi.timeline.narrative.event_excerpts import build_excerpts
+from magi.timeline.narrative.event_excerpts import select_excerpts
+
+
+def _texts(events, **kwargs):
+    rows = [{**event, "event_id": str(index)} for index, event in enumerate(events)]
+    return [item.text for item in select_excerpts(rows, **kwargs)]
 
 
 def _event(content: str, *, ts: float = 0.0) -> dict:
@@ -20,7 +25,7 @@ def _event(content: str, *, ts: float = 0.0) -> dict:
     ],
 )
 def test_normalization_keeps_only_nonempty_text(events, expected):
-    assert build_excerpts(events) == expected
+    assert _texts(events) == expected
 
 
 def test_selects_longest_candidates_before_putting_survivors_in_time_order():
@@ -29,7 +34,7 @@ def test_selects_longest_candidates_before_putting_survivors_in_time_order():
         _event("a longer and more informative content string", ts=200.0),
         _event("middling content here", ts=50.0),
     ]
-    assert build_excerpts(events, max_excerpts=2) == [
+    assert _texts(events, max_excerpts=2) == [
         "middling content here",
         "a longer and more informative content string",
     ]
@@ -39,7 +44,7 @@ def test_selects_longest_candidates_before_putting_survivors_in_time_order():
 def test_prefix_dedup_retains_one_representative_and_unrelated_content(duplicate):
     first = "A" * 40 + " initial page title with the longest useful description"
     events = [_event(first, ts=1.0), _event(duplicate, ts=2.0), _event("Unrelated page", ts=3.0)]
-    assert build_excerpts(events, max_excerpts=5, max_chars_per_excerpt=200) == [
+    assert _texts(events, max_excerpts=5, max_chars_per_excerpt=200) == [
         first,
         "Unrelated page",
     ]
@@ -55,7 +60,7 @@ def test_prefix_dedup_retains_one_representative_and_unrelated_content(duplicate
     ],
 )
 def test_excerpt_budget_preserves_prefix_and_only_marks_truncated_content(text, limit, expected):
-    assert build_excerpts([_event(text, ts=1.0)], max_excerpts=1, max_chars_per_excerpt=limit) == [
+    assert _texts([_event(text, ts=1.0)], max_excerpts=1, max_chars_per_excerpt=limit) == [
         expected
     ]
 
@@ -65,7 +70,7 @@ def test_handles_missing_timestamp_gracefully():
         {"content": "no timestamp here"},
         {"content": "has timestamp", "timestamp": 100.0},
     ]
-    result = build_excerpts(events, max_excerpts=2)
+    result = _texts(events, max_excerpts=2)
     # Both kept; sorted chronologically with missing ts treated as 0
     assert result == ["no timestamp here", "has timestamp"]
 
@@ -86,7 +91,7 @@ def test_manual_entries_get_priority_prefix_and_survive_dedup_cap():
         {"content": "今天好累，想躺平",
          "timestamp": 130.0, "source": "manual_entry"},
     ]
-    result = build_excerpts(events, max_excerpts=3)
+    result = _texts(events, max_excerpts=3)
     # Manual entry must be in the result and prefixed
     assert any(r.startswith("用户原话：今天好累") for r in result)
 
@@ -100,7 +105,7 @@ def test_nonmanual_sources_keep_their_exact_content_without_quote_tag():
             "source": "chrome_history",
         },
     ]
-    assert build_excerpts(events, max_excerpts=2) == [
+    assert _texts(events, max_excerpts=2) == [
         "regular browser title",
         "用户原话 ish content but from chrome",
     ]

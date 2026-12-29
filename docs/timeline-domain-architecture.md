@@ -506,10 +506,27 @@ Detailed execution plans, delivery sequencing, and temporary UI workups for the
 review surface belong in `docs/dev/` rather than this root architecture
 document.
 
-Scheduled diary generation fingerprints the complete model prompt and its episode ID mapping. An unchanged day reuses the completed diary. Changed evidence and explicit manual regeneration run the model again.
+Scheduled diaries use active and candidate episodes to find participating
+members. The memory owner loads the exact readable L1 originals. Only current,
+cognition-eligible members within the local half-open day can supply excerpts.
+Episode times in the prompt come from those excerpts. Cached labels, topics,
+entities and independent place hints cannot stand in for original evidence.
+An empty selection skips generation.
+
+The input fingerprint covers the prompt, short episode IDs and the selected
+source identities per episode. An unchanged day reuses its completed diary.
+Changed evidence and explicit manual regeneration run the model again.
 Diary generation releases the memory guard during inference. Before publishing,
 it rechecks the clear epoch and the input fingerprint under the guard. The
 orchestrator discards the pending response if either has changed.
+
+The temporal summary, its exact event links and the generated episode slices
+publish in one memory transaction. A new diary replaces all three. A slice
+can repeat evidence from anywhere in that prompt, so each slice belongs to
+the complete diary. A response without a usable day recap cannot publish
+slices. Paired devices must be able to read every source of the diary before
+they can see generated slice text, including in standout titles. Missing
+authorization leaves independently readable episodes and annotations intact.
 
 ## Module Responsibilities
 

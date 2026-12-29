@@ -23,7 +23,7 @@ from magi.memory.l2.corrections.relationship_conflict_effects import (
 )
 from magi.memory.l2.store import L2CognitionStore
 
-MEMORY_HEAD_REVISION = "v82_task_scope"
+MEMORY_HEAD_REVISION = "v83_diary_evidence"
 
 
 def _memory_migration_config(db_path: Path):
