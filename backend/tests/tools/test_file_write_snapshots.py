@@ -8,12 +8,11 @@ import pytest
 from magi_plugin_sdk.workspace_cache import SnapshotRef, resolve_session_cache
 from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.file_write_tool import FileWriteTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> ToolExecutionContext:
-    env_vars = {"session_id": session_id} if session_id else {}
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars=env_vars)
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace), caller_session_id=session_id or "")
 
 
 @pytest.mark.asyncio

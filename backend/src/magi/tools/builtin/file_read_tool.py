@@ -9,11 +9,10 @@ from typing import Any
 
 from magi_plugin_sdk.workspace_cache import file_version
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -105,7 +104,7 @@ def _file_read_metadata() -> dict[str, Any]:
 
 def _read_request(
     parameters: dict[str, Any],
-    context: ToolExecutionContext,
+    context: CapabilityContext,
 ) -> _ReadRequest:
     return _ReadRequest(
         file_path=resolve_path_from_workspace(
@@ -159,7 +158,7 @@ def _page_encoding(encoding: str, prefix: bytes) -> tuple[str, int]:
     return name, 0
 
 
-class FileReadTool(Tool):
+class FileReadTool(CapabilityTool):
     """Read text pages and record the exact bytes inspected in this session."""
 
     def _init_schema(self) -> None:
@@ -179,8 +178,8 @@ class FileReadTool(Tool):
             metadata=_file_read_metadata(),
         )
 
-    async def execute(
-        self, parameters: dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         """Read a bounded page, even when no limit was specified."""
         request = _read_request(parameters, context)
@@ -203,7 +202,7 @@ class FileReadTool(Tool):
             return _error_result(str(exc), ToolErrorCode.READ_ERROR)
 
     @staticmethod
-    def _read_page(request: _ReadRequest, context: ToolExecutionContext) -> ToolResult:
+    def _read_page(request: _ReadRequest, context: CapabilityContext) -> ToolResult:
         if not stat.S_ISREG(os.stat(request.file_path).st_mode):
             return _error_result("Expected a regular file", ToolErrorCode.NOT_A_FILE)
         with open(request.file_path, "rb") as handle:

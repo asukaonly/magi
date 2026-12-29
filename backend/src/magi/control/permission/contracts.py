@@ -103,7 +103,7 @@ class PermissionRequest:
     def requires_single_approval(tool_name: str, risk_level: RiskLevel, arguments: dict[str, Any]) -> bool:
         """A previous decision cannot establish a new target or recipient."""
         return (
-            risk_level is RiskLevel.DESTRUCTIVE or binds_approval_to_tool(tool_name)
+            risk_level is RiskLevel.DESTRUCTIVE or binds_approval_to_tool(tool_name, arguments)
             or (tool_name == "agent" and "handoff" in arguments)
         )
 

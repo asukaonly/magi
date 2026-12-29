@@ -13,11 +13,11 @@ from magi.tools.builtin.file_edit_tool import FileEditTool
 from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.file_write_tool import FileWriteTool
 from magi.tools.builtin.verify_tool import VerifyTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
 async def _publish(tmp_path, name, op="create"):
-    ctx = ToolExecutionContext(agent_id="test", workspace=str(tmp_path), env_vars={"session_id": "s"})
+    ctx = CapabilityContext(agent_id="test", workspace=str(tmp_path), caller_session_id="s")
     if op != "create":
         (tmp_path / name).write_text("original content", encoding="utf-8")
         assert (await FileReadTool().execute({"path": name}, ctx)).success

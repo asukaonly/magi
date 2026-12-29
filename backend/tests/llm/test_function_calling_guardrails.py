@@ -184,7 +184,7 @@ async def test_child_scans_keep_explicit_lockfile_targets(
 ) -> None:
     from magi.tools.builtin.glob_tool import GlobTool
     from magi.tools.builtin.grep_tool import GrepTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi_plugin_sdk.capability_tools import CapabilityContext
 
     target = tmp_path / "package-lock.json"
     target.write_text('{"dependency": "1.0"}\n', encoding="utf-8")
@@ -198,7 +198,7 @@ async def test_child_scans_keep_explicit_lockfile_targets(
     )
     tool = GlobTool() if tool_name == "glob" else GrepTool()
     result = await tool.execute(
-        guarded, ToolExecutionContext(agent_id="child", workspace=str(tmp_path))
+        guarded, CapabilityContext(agent_id="child", workspace=str(tmp_path))
     )
     assert result.success, result.error
     assert len(result.data["matches"]) == 1

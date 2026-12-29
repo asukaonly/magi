@@ -33,7 +33,7 @@ async def authorize_tool(
     memory_basis: str | None = None,
 ) -> PermissionDecision:
     """Evaluate the final arguments and bind fresh approval to the actual recipient."""
-    if target is None and binds_approval_to_tool(tool_name):
+    if target is None and binds_approval_to_tool(tool_name, arguments):
         target = registry.get_tool(tool_name)
     info = registry.get_tool_info(tool_name) or {}
     metadata = info.get("metadata") or {}

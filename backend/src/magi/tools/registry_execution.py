@@ -16,7 +16,7 @@ from typing import Any
 from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
 from magi_plugin_sdk.deadline import Deadline
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
-from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool, runs_project_code
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
 from .registry_stats import ToolExecutionStats
@@ -391,7 +391,11 @@ class ToolRegistryExecutionMixin(ABC):
                     error="The evidence or proposed input changed before dispatch.",
                     error_code=ToolErrorCode.POLICY_BLOCKED,
                 )
-            if binds_approval_to_tool(name):
+            if runs_project_code(name, parameters) and context.execution_preset != "chat":
+                return _failure_result(
+                    error="Project checks require an interactive conversation.", error_code=ToolErrorCode.POLICY_BLOCKED,
+                )
+            if binds_approval_to_tool(name, parameters):
                 blocked = self._check_approval(invocation, parameters, context)
                 if blocked is not None:
                     return blocked

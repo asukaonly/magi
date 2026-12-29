@@ -13,11 +13,10 @@ from magi_plugin_sdk.workspace_cache import (
     resolve_session_cache,
 )
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -27,7 +26,7 @@ from ._file_mutation import FileRevision, publish_change
 logger = logging.getLogger(__name__)
 
 
-class FileRollbackTool(Tool):
+class FileRollbackTool(CapabilityTool):
     """Restore prior file content recorded by ``file_edit`` / ``file_write``."""
 
     MODE_LAST = "last"
@@ -90,10 +89,10 @@ class FileRollbackTool(Tool):
             },
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         mode = str(parameters.get("mode") or "last").strip()
         path_param = parameters.get("path")
@@ -106,7 +105,7 @@ class FileRollbackTool(Tool):
                 error_code=ToolErrorCode.INVALID_MODE.value,
             )
 
-        sid = str((context.env_vars or {}).get("session_id") or "").strip()
+        sid = context.caller_session_id
         if not sid:
             return ToolResult(
                 success=False,
@@ -207,7 +206,7 @@ class FileRollbackTool(Tool):
         )
 
     async def _restore_one(
-        self, sc: SessionCache, rec: EditRecord, context: ToolExecutionContext, *, dry_run: bool,
+        self, sc: SessionCache, rec: EditRecord, context: CapabilityContext, *, dry_run: bool,
     ) -> dict[str, Any]:
         absolute = sc.root.workspace_root / rec.path
         details = {"path": rec.path, "before_op": rec.op}

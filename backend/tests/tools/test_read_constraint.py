@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from pathlib import Path
-from types import SimpleNamespace
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 from magi_plugin_sdk.workspace_cache import resolve_session_cache
 from magi.tools.builtin._read_constraint import (
@@ -13,17 +13,8 @@ from magi.tools.builtin._read_constraint import (
 )
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> SimpleNamespace:
-    """Build the minimal context shape the helpers need.
-
-    The helpers only touch ``context.workspace`` and
-    ``context.env_vars.get("session_id")``; a SimpleNamespace is enough to
-    keep these tests independent of the SDK BaseModel surface.
-    """
-    return SimpleNamespace(
-        workspace=str(workspace),
-        env_vars={"session_id": session_id} if session_id else {},
-    )
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="test", workspace=str(workspace), caller_session_id=(session_id or "").strip())
 
 
 @pytest.mark.parametrize("session_id", [None, "   "])

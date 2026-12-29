@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 from magi.tools.builtin._edit_journal import (
     record_edit_after,
@@ -10,11 +10,8 @@ from magi.tools.builtin._edit_journal import (
 )
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> SimpleNamespace:
-    return SimpleNamespace(
-        workspace=str(workspace),
-        env_vars={"session_id": session_id} if session_id else {},
-    )
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="test", workspace=str(workspace), caller_session_id=(session_id or "").strip())
 
 
 def test_snapshot_outside_workspace_returns_none(tmp_path: Path) -> None:
@@ -32,7 +29,7 @@ def test_record_without_snapshot_leaves_file_and_workspace_cache_untouched(tmp_p
     target = tmp_path / "f.txt"
     target.write_bytes(b"v1")
     cache = Mock(side_effect=AssertionError("Unexpected cache access"))
-    monkeypatch.setattr("magi.tools.builtin._edit_journal.resolve_session_cache", cache)
+    monkeypatch.setattr("magi.tools.builtin._read_constraint.resolve_session_cache", cache)
     record_edit_after(str(target), None, op="replace", sha_after="unrecorded")
     cache.assert_not_called()
     assert target.read_bytes() == b"v1"

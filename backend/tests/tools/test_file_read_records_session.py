@@ -7,12 +7,11 @@ import pytest
 
 from magi_plugin_sdk.workspace_cache import resolve_session_cache
 from magi.tools.builtin.file_read_tool import FileReadTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> ToolExecutionContext:
-    env_vars = {"session_id": session_id} if session_id else {}
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars=env_vars)
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace), caller_session_id=session_id or "")
 
 
 @pytest.mark.asyncio
@@ -57,3 +56,41 @@ async def test_file_read_failure_does_not_record(tmp_path: Path) -> None:
     if cache_dir.exists():
         reads = cache_dir / "read-ranges.jsonl"
         assert not reads.exists() or reads.read_text() == ""
+
+
+@pytest.mark.asyncio
+async def test_authenticated_session_owns_read_retry_snapshot_and_verification(tmp_path: Path) -> None:
+    from magi_plugin_sdk.runtime import InvocationIdentity
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.tools.builtin.file_edit_tool import FileEditTool
+    from magi.tools.builtin.verify_tool import VerifyTool
+    from magi.tools.registry import ToolRegistry
+
+    target = tmp_path / "note.txt"
+    target.write_text("original")
+    registry = ToolRegistry()
+    for tool in (FileReadTool, FileEditTool, VerifyTool):
+        registry.register(tool)
+    identity = InvocationIdentity(
+        principal_id="owner", session_id="verified", trigger="model",
+        invocation_id="read", plugin_id="core-tools", connection_id="core",
+    )
+    context = ToolExecutionContext(
+        agent_id="test", workspace=str(tmp_path), env_vars={"session_id": "other"},
+        invocation=identity, permissions=["dangerous_tools"],
+    )
+    assert (await registry.execute("file_read", {"path": "note.txt"}, context)).success
+    assert resolve_session_cache(tmp_path, "verified").has_read(target)
+    assert not resolve_session_cache(tmp_path, "other").has_read(target)
+    edit = {"path": "note.txt", "old_string": "original", "new_string": "updated"}
+    other = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": "other"})})
+    blocked = await registry.execute("file_edit", edit, other)
+    assert not blocked.success and blocked.error_code == "FILE_READ_REQUIRED"
+    assert (await registry.execute("file_edit", edit, context)).success
+    assert len(list(resolve_session_cache(tmp_path, "verified").iter_edits())) == 1
+    assert not list(resolve_session_cache(tmp_path, "other").iter_edits())
+    checked = await registry.execute("verify", {"mode": "changed"}, context)
+    assert checked.success and checked.data["summary"]["pass"] == 1
+    sessionless = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": None})})
+    assert (await registry.execute("file_read", {"path": "note.txt"}, sessionless)).success
+    assert not resolve_session_cache(tmp_path, "other").has_read(target)

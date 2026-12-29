@@ -11,7 +11,7 @@ from magi.agent.execution.function_calling.types import ToolCallResult
 from magi.utils.model_context_messages import strip_runtime_context_metadata
 from magi.utils.tool_result_metadata import tool_result_metadata
 from magi.tools.builtin.file_read_tool import FileReadTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
 def observation(
@@ -385,7 +385,7 @@ async def test_real_file_read_result_keeps_structured_contract_and_renders_plain
     path = tmp_path / "example.txt"
     path.write_text(contents)
     result = await FileReadTool().execute(
-        {"path": str(path)}, ToolExecutionContext(agent_id="test", workspace=str(tmp_path))
+        {"path": str(path)}, CapabilityContext(agent_id="test", workspace=str(tmp_path))
     )
     message = observation("file_read", result.data)
     assert result.success is True

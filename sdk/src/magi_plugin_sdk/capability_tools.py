@@ -34,6 +34,7 @@ class CapabilityListing:
 class CapabilityServices:
     """Only the selected operation is bound for this invocation."""
 
+    cancelled: Callable[[], Awaitable[bool]] | None = None
     discover: Callable[[], Awaitable[DiscoveryResult]] | None = None
     listing: CapabilityListing | None = None
     control_job: Callable[[], Awaitable[ToolResult]] | None = None
@@ -43,9 +44,16 @@ class CapabilityContext(ToolExecutionContext):
     """Public facts and restricted services for a single capability call."""
 
     model_config = ConfigDict(frozen=True)
+    caller_session_id: str = ""
+    project_approved: bool = False
+    ripgrep_directory: str | None = None
     services: InstanceOf[CapabilityServices] = Field(
         default_factory=CapabilityServices, exclude=True, repr=False,
     )
+
+    async def is_cancelled(self) -> bool:
+        """Poll the current call's stop signal before publishing files."""
+        return self.services.cancelled is not None and await self.services.cancelled()
 
 
 def unavailable() -> ToolResult:

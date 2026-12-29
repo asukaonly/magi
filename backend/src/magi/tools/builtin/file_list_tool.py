@@ -22,11 +22,10 @@ from magi_plugin_sdk.workspace_paths import (
     resolve_path_from_workspace,
 )
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -136,7 +135,7 @@ def _file_list_examples() -> list[dict[str, Any]]:
 
 def _file_list_request(
     parameters: Dict[str, Any],
-    context: ToolExecutionContext,
+    context: CapabilityContext,
 ) -> _FileListRequest:
     return _FileListRequest(
         target_path=resolve_path_from_workspace(
@@ -163,7 +162,7 @@ def _sort_entries(entries: list[dict[str, Any]], sort_by: str) -> None:
     entries.sort(key=sort_key_map[sort_by])
 
 
-class FileListTool(Tool):
+class FileListTool(CapabilityTool):
     """List entries inside a directory with structured metadata."""
 
     def _init_schema(self) -> None:
@@ -188,10 +187,10 @@ class FileListTool(Tool):
             metadata={"search_terms": ["目录浏览", "文件夹列表", "列出文件", "子目录", "folder contents"]},
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         request = _file_list_request(parameters, context)
         if request.sort_by not in _SORT_KEYS:
@@ -327,7 +326,7 @@ class FileListTool(Tool):
 
     def _entry_data(
         self,
-        entry: os.DirEntry,
+        entry: os.DirEntry[str],
         *,
         base_path: str,
         depth: int,
@@ -364,7 +363,7 @@ class FileListTool(Tool):
             "depth": depth,
         }
 
-    def _relative_path(self, entry: os.DirEntry, base_path: str) -> str:
+    def _relative_path(self, entry: os.DirEntry[str], base_path: str) -> str:
         try:
             return os.path.relpath(entry.path, base_path)
         except ValueError:

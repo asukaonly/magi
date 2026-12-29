@@ -9,11 +9,10 @@ import re
 from typing import Any
 
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -162,7 +161,7 @@ def _file_edit_metadata() -> dict[str, Any]:
     }
 
 
-def _edit_request(parameters: dict[str, Any], context: ToolExecutionContext) -> _EditRequest:
+def _edit_request(parameters: dict[str, Any], context: CapabilityContext) -> _EditRequest:
     return _EditRequest(
         file_path=resolve_path_from_workspace(parameters["path"], workspace=context.workspace),
         old_string=parameters["old_string"],
@@ -172,7 +171,7 @@ def _edit_request(parameters: dict[str, Any], context: ToolExecutionContext) -> 
     )
 
 
-class FileEditTool(Tool):
+class FileEditTool(CapabilityTool):
     """
     File edit tool
 
@@ -197,8 +196,8 @@ class FileEditTool(Tool):
             metadata=_file_edit_metadata(),
         )
 
-    async def execute(
-        self, parameters: dict[str, Any], context: ToolExecutionContext,
+    async def perform(
+        self, parameters: dict[str, Any], context: CapabilityContext,
     ) -> ToolResult:
         """Replace the requested original ranges after checking their file revision."""
         request = _edit_request(parameters, context)

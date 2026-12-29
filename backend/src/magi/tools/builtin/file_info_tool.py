@@ -12,11 +12,10 @@ import os
 import stat as stat_mod
 from typing import Any, Dict
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -38,7 +37,7 @@ def _kind_from_mode(mode: int, is_symlink: bool) -> str:
     return "other"
 
 
-class FileInfoTool(Tool):
+class FileInfoTool(CapabilityTool):
     """Return structured metadata for a single file or directory."""
 
     def _init_schema(self) -> None:
@@ -80,14 +79,14 @@ class FileInfoTool(Tool):
             metadata={"search_terms": ["文件属性", "文件大小", "元数据", "修改时间", "访问权限"]},
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         return await asyncio.to_thread(self._inspect, parameters, context)
 
-    def _inspect(self, parameters: Dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+    def _inspect(self, parameters: Dict[str, Any], context: CapabilityContext) -> ToolResult:
         target_path = resolve_path_from_workspace(
             parameters.get("path"),
             workspace=context.workspace,

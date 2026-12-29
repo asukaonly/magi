@@ -9,24 +9,23 @@ from typing import Any, Dict
 
 from magi_plugin_sdk.file_validation import file_content_digest
 from magi_plugin_sdk.fs import append_jsonl
-from magi_plugin_sdk.workspace_cache import resolve_session_cache
 from magi_plugin_sdk.workspace_paths import is_sensitive_user_path
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
 )
-from ._verifiers import VerifyOutcome, verify_file, verify_typescript_projects
+from ._read_constraint import session_cache
+from ._verifiers import VerifyOutcome, VerifyStatus, verify_file, verify_typescript_projects
 
 logger = logging.getLogger(__name__)
 
 
-class VerifyTool(Tool):
+class VerifyTool(CapabilityTool):
     """Run a fast type-aware check against one or more files."""
 
     MODE_PATHS = "paths"
@@ -101,10 +100,10 @@ class VerifyTool(Tool):
             "operations": ["verify"],
         }
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         mode = str(parameters.get("mode", self.MODE_PATHS))
         timeout_s = int(parameters.get("timeout_s", 30))
@@ -124,15 +123,12 @@ class VerifyTool(Tool):
                 error_code=ToolErrorCode.INVALID_MODE.value,
             )
 
-        if mode == self.MODE_PROJECT and (
-            context.execution_preset != "chat" or not context.consume_confirmation("verify", parameters)
-        ):
+        if mode == self.MODE_PROJECT and not context.project_approved:
             return ToolResult(
                 success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
                 error="Running a workspace compiler requires a fresh, interactive user approval.",
             )
-        sid = str((context.env_vars or {}).get("session_id") or "").strip()
-        sc = self._resolve_cache(context, sid)
+        sc = await asyncio.to_thread(session_cache, context)
         paths_result = await asyncio.to_thread(self._resolve_verify_paths, mode=mode, parameters=parameters, sc=sc)
         if isinstance(paths_result, ToolResult):
             return paths_result
@@ -242,7 +238,8 @@ class VerifyTool(Tool):
             if not absolute.is_relative_to(workspace_root):
                 outcomes.append(self._outside_workspace_outcome(raw))
                 continue
-            status, reason = "fail", "Path still exists"
+            status: VerifyStatus = "fail"
+            reason: str | None = "Path still exists"
             try:
                 absolute.lstat()
             except FileNotFoundError:
@@ -299,16 +296,6 @@ class VerifyTool(Tool):
             "skipped": sum(1 for o in outcomes if o.status == "skipped"),
             "timeout": sum(1 for o in outcomes if o.status == "timeout"),
         }
-
-    @staticmethod
-    def _resolve_cache(context: ToolExecutionContext, sid: str):
-        if not sid or not getattr(context, "workspace", None):
-            return None
-        try:
-            return resolve_session_cache(context.workspace, sid)
-        except Exception:
-            logger.warning("verify.cache_init_failed", exc_info=True)
-            return None
 
     @staticmethod
     def _collect_changed_paths(sc) -> list[str]:

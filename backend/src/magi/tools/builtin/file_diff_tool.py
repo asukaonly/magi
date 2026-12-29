@@ -14,11 +14,10 @@ from magi_plugin_sdk.workspace_cache import (
     resolve_session_cache,
 )
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -29,7 +28,7 @@ logger = logging.getLogger(__name__)
 _BINARY_MARKER = "[binary diff suppressed]"
 
 
-class FileDiffTool(Tool):
+class FileDiffTool(CapabilityTool):
     """Render unified diffs against snapshots stored by file_edit / file_write."""
 
     MODE_LAST = "last"
@@ -82,10 +81,10 @@ class FileDiffTool(Tool):
             },
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         mode = str(parameters.get("mode") or "last").strip()
         path_param = parameters.get("path")
@@ -97,7 +96,7 @@ class FileDiffTool(Tool):
                 error_code=ToolErrorCode.INVALID_MODE.value,
             )
 
-        sid = str((context.env_vars or {}).get("session_id") or "").strip()
+        sid = context.caller_session_id
         if not sid:
             return ToolResult(
                 success=False,

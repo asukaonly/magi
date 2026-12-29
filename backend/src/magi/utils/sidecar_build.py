@@ -11,6 +11,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from magi_plugin_sdk.ripgrep import architecture_key, executable_name as rg_name, platform_key
+
 from .inference_runtime import validate_inference_runtime
 
 SIDE_EFFECT_HIDDEN_IMPORTS = (
@@ -73,29 +75,6 @@ CORE_PLUGIN_IDS = (
 RUNTIME_BINARY_DIRECTORIES = (
     ("runtime/bin/ripgrep", "runtime/bin/ripgrep"),
 )
-
-
-def _platform_key() -> str:
-    if sys.platform == "win32":
-        return "windows"
-    if sys.platform == "darwin":
-        return "macos"
-    if sys.platform.startswith("linux"):
-        return "linux"
-    return sys.platform
-
-
-def _architecture_key() -> str:
-    machine = platform.machine().lower()
-    if machine in {"amd64", "x86_64", "x64"}:
-        return "x64"
-    if machine in {"aarch64", "arm64"}:
-        return "arm64"
-    return machine or "unknown"
-
-
-def _ripgrep_executable_name() -> str:
-    return "rg.exe" if os.name == "nt" else "rg"
 
 
 def _detect_optional_hidden_imports() -> list[str]:
@@ -166,7 +145,7 @@ def build_packaged_binary_entries(
     """Return runtime binary files that should ship with the sidecar."""
     resolved_repo_root = (repo_root or Path(__file__).resolve().parents[4]).resolve()
     entries: list[tuple[Path, str]] = []
-    executable_name = _ripgrep_executable_name()
+    executable_name = rg_name()
 
     for source_name, destination_name in RUNTIME_BINARY_DIRECTORIES:
         source_path = resolved_repo_root / source_name
@@ -184,7 +163,7 @@ def build_packaged_binary_entries(
 
     system_ripgrep = shutil.which("rg")
     if system_ripgrep:
-        destination = f"runtime/bin/ripgrep/{_platform_key()}-{_architecture_key()}"
+        destination = f"runtime/bin/ripgrep/{platform_key()}-{architecture_key()}"
         return [(Path(system_ripgrep).resolve(), destination)]
 
     return []

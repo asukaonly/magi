@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from magi.tools.builtin.file_info_tool import FileInfoTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _context(workspace: str = ".") -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="test-agent", workspace=workspace)
+def _context(workspace: str = ".") -> CapabilityContext:
+    return CapabilityContext(agent_id="test-agent", workspace=workspace)
 
 
 @pytest.mark.asyncio

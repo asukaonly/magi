@@ -11,11 +11,11 @@ from magi.tools.builtin import _file_mutation as mutation
 from magi.tools.builtin.file_edit_tool import FileEditTool
 from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.file_write_tool import FileWriteTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityServices
 
 
 def ctx(tmp_path, **kwargs):
-    return ToolExecutionContext(agent_id="test", workspace=str(tmp_path), env_vars={"session_id": "s"}, **kwargs)
+    return CapabilityContext(agent_id="test", workspace=str(tmp_path), caller_session_id="s", **kwargs)
 
 
 async def prepare(tmp_path, data, **kwargs):
@@ -67,7 +67,10 @@ async def test_exact_replacements(tmp_path, data, old, new, all_matches, expecte
 @pytest.mark.parametrize("event", ["edit", "rewrite", "late", "cancel"])
 async def test_race_before_and_after_publication(tmp_path, event, monkeypatch):
     cancel = asyncio.Event()
-    context, target = await prepare(tmp_path, b"before", cancellation=cancel)
+    async def cancelled():
+        return cancel.is_set()
+
+    context, target = await prepare(tmp_path, b"before", services=CapabilityServices(cancelled=cancelled))
     stage, publish = mutation._stage, mutation._publish
 
     def after_stage(*args):
@@ -117,6 +120,6 @@ async def test_one_writer_per_read_version_and_actual_byte_counts(tmp_path):
 @pytest.mark.asyncio
 async def test_missing_session_read_log_fails_closed(tmp_path, monkeypatch):
     context, target = await prepare(tmp_path, b"original")
-    monkeypatch.setattr("magi.tools.builtin._read_constraint._resolve_session_cache", lambda _: None)
+    monkeypatch.setattr("magi.tools.builtin._read_constraint.session_cache", lambda _: None)
     result = await FileWriteTool().execute({"path": "test.txt", "content": "wrong"}, context)
     assert not result.success and target.read_bytes() == b"original"

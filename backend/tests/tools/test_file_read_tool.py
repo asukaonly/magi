@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from magi.tools.builtin.file_read_tool import FileReadTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _context(workspace: str = "./workspace") -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="test-agent", workspace=workspace)
+def _context(workspace: str = "./workspace") -> CapabilityContext:
+    return CapabilityContext(agent_id="test-agent", workspace=workspace)
 
 
 @pytest.mark.asyncio
@@ -139,7 +139,7 @@ async def test_default_and_large_pages_bound_actual_reads_and_session_journal(tm
         return handle
 
     monkeypatch.setattr(builtins, "open", track)
-    ctx = ToolExecutionContext(agent_id="test", workspace=str(tmp_path), env_vars={"session_id": "s"})
+    ctx = CapabilityContext(agent_id="test", workspace=str(tmp_path), caller_session_id="s")
     args = {"path": target.name, **({"limit": limit} if limit else {})}
     page = (await FileReadTool().execute(args, ctx)).data
     assert page["size"] == page["next_offset"] == 16384 and not page["is_complete"]

@@ -16,14 +16,15 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 from magi_plugin_sdk.workspace_cache import (
     EditOp,
     SessionCache,
     SnapshotRef,
-    resolve_session_cache,
 )
+
+from ._read_constraint import session_cache
 
 logger = logging.getLogger(__name__)
 
@@ -37,21 +38,6 @@ class SnapshotContext:
     session_cache: SessionCache
 
 
-def _resolve_session_cache(context: Any) -> SessionCache | None:
-    env_vars = getattr(context, "env_vars", None) or {}
-    sid = str(env_vars.get("session_id") or "").strip()
-    if not sid:
-        return None
-    workspace = getattr(context, "workspace", None)
-    if not workspace:
-        return None
-    try:
-        return resolve_session_cache(workspace, sid)
-    except Exception:
-        logger.warning("edit_journal.cache_init_failed", exc_info=True)
-        return None
-
-
 def _within_workspace(workspace: str, file_path: str) -> bool:
     try:
         Path(file_path).resolve().relative_to(Path(workspace).resolve())
@@ -60,17 +46,17 @@ def _within_workspace(workspace: str, file_path: str) -> bool:
         return False
 
 
-def snapshot_before_edit(context: Any, file_path: str, data: bytes) -> SnapshotContext | None:
+def snapshot_before_edit(context: CapabilityContext, file_path: str, data: bytes) -> SnapshotContext | None:
     """Store the exact version used to compute the mutation.
 
     Returns ``None`` when there is no active session, the file does not
     exist, the path is outside the workspace, or any underlying I/O / cache
     operation fails. The mutating tool then proceeds without an audit entry.
     """
-    sc = _resolve_session_cache(context)
+    sc = session_cache(context)
     if sc is None:
         return None
-    workspace = getattr(context, "workspace", None) or ""
+    workspace = context.workspace
     if not _within_workspace(workspace, file_path):
         return None
     try:

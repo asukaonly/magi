@@ -455,11 +455,11 @@ async def test_full_file_claim_requires_every_displayed_range_from_one_revision(
     from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
     from magi.agent.execution.function_calling.types import ToolCallResult
     from magi.tools.builtin.file_read_tool import FileReadTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi_plugin_sdk.capability_tools import CapabilityContext
 
     path = tmp_path / "A.txt"
     path.write_bytes(("🙂\r\n" * 380).encode())
-    context = ToolExecutionContext(agent_id="chat", workspace=str(tmp_path))
+    context = CapabilityContext(agent_id="chat", workspace=str(tmp_path))
     question = "请读取整个文件 A.txt 的全文"
     formatter = FunctionCallingPostprocessor(max_payload_chars=512)
 

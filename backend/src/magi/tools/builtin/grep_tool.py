@@ -7,16 +7,12 @@ import base64
 import fnmatch
 import json
 import os
-import platform
 import re
-import shutil
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Dict
 
-from magi.utils.packaged_paths import get_repo_root
+from magi_plugin_sdk.ripgrep import resolve_executable
 from magi_plugin_sdk.deadline import Deadline
 from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
@@ -30,11 +26,10 @@ from magi_plugin_sdk.workspace_paths import (
     scan_exclusions,
 )
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -73,54 +68,6 @@ class _RipgrepMatchState:
 class _PythonGrepState:
     matches: list[dict[str, Any]] = field(default_factory=list)
     files_searched: int = 0
-
-
-def _ripgrep_executable_name() -> str:
-    return "rg.exe" if os.name == "nt" else "rg"
-
-
-def _platform_key() -> str:
-    if sys.platform == "win32":
-        return "windows"
-    if sys.platform == "darwin":
-        return "macos"
-    if sys.platform.startswith("linux"):
-        return "linux"
-    return sys.platform
-
-
-def _architecture_key() -> str:
-    machine = platform.machine().lower()
-    if machine in {"amd64", "x86_64", "x64"}:
-        return "x64"
-    if machine in {"aarch64", "arm64"}:
-        return "arm64"
-    return machine or "unknown"
-
-
-def _bundled_ripgrep_candidates() -> list[Path]:
-    executable = _ripgrep_executable_name()
-    platform_name = _platform_key()
-    arch_name = _architecture_key()
-    base = get_repo_root() / "runtime" / "bin" / "ripgrep"
-    return [
-        base / f"{platform_name}-{arch_name}" / executable,
-        base / platform_name / executable,
-        base / executable,
-    ]
-
-
-def _resolve_ripgrep_executable() -> str | None:
-    """Return a bundled or system ripgrep executable path, if available."""
-    for candidate in _bundled_ripgrep_candidates():
-        if candidate.is_file():
-            return str(candidate)
-
-    for candidate in ("rg", "ripgrep"):
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    return None
 
 
 def _json_text(value: Any) -> str:
@@ -387,7 +334,7 @@ def _grep_metadata() -> dict[str, Any]:
     }
 
 
-class GrepTool(Tool):
+class GrepTool(CapabilityTool):
     """
     Grep tool
 
@@ -411,8 +358,8 @@ class GrepTool(Tool):
             metadata=_grep_metadata(),
         )
 
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: Dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         """Execute grep search"""
         request = await asyncio.to_thread(self._build_grep_request, parameters, context)
@@ -433,7 +380,7 @@ class GrepTool(Tool):
             if excluded_file_result is not None:
                 return excluded_file_result
 
-            ripgrep_result = await self._try_ripgrep_search(request)
+            ripgrep_result = await self._try_ripgrep_search(request, context.ripgrep_directory)
             if ripgrep_result is not None:
                 return ToolResult(success=True, data=ripgrep_result)
 
@@ -470,7 +417,7 @@ class GrepTool(Tool):
     @staticmethod
     def _build_grep_request(
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> _GrepRequest:
         return _GrepRequest(
             pattern=parameters["pattern"],
@@ -523,8 +470,9 @@ class GrepTool(Tool):
     async def _try_ripgrep_search(
         self,
         request: _GrepRequest,
+        directory: str | None,
     ) -> dict[str, Any] | None:
-        executable = await asyncio.to_thread(_resolve_ripgrep_executable)
+        executable = await asyncio.to_thread(resolve_executable, directory)
         if executable is None:
             return None
 
@@ -670,7 +618,9 @@ class GrepTool(Tool):
         message: dict[str, Any],
         run_cwd: str | None,
     ) -> dict[str, Any] | None:
-        data = message.get("data") if isinstance(message.get("data"), dict) else {}
+        data = message.get("data")
+        if not isinstance(data, dict):
+            return None
         path_text = _json_text(data.get("path"))
         line_text = _strip_line_end(_json_text(data.get("lines")))
         line_number = int(data.get("line_number") or 0)

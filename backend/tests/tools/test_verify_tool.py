@@ -12,16 +12,17 @@ from magi.tools.builtin.file_edit_tool import FileEditTool
 from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.file_write_tool import FileWriteTool
 from magi.tools.builtin.verify_tool import VerifyTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
+from magi.core.tool_context import ToolExecutionContext
+from magi.tools.registry import ToolRegistry
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.contracts import CompletionOutcome
 from magi.agent.execution.evidence import ToolExecutionEvidence
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> ToolExecutionContext:
-    env_vars = {"session_id": session_id} if session_id else {}
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars=env_vars)
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace), caller_session_id=session_id or "")
 
 
 @pytest.mark.asyncio
@@ -315,16 +316,21 @@ async def test_absence_requires_explicit_paths_and_does_not_accept_dangling_syml
 
 
 @pytest.mark.asyncio
-async def test_shell_written_invalid_file_remains_blocked_after_successful_command_exit(tmp_path):
+async def test_shell_written_invalid_file_remains_blocked_after_successful_command_exit(tmp_path, monkeypatch):
     import sys
+    from magi.config import get_config
     from magi.tools.builtin.bash_tool import BashTool
 
     if sys.platform == "win32":
         pytest.skip("Bash is the native POSIX shell")
-    context = _ctx(tmp_path)
-    shell, verify = BashTool(), VerifyTool()
-    changed = await shell.execute({"command": "printf 'def broken(:\\n' > broken.py"}, context)
-    checked = await verify.execute({"mode": "paths", "paths": ["broken.py"]}, context)
+    context = ToolExecutionContext(agent_id="a", workspace=str(tmp_path), permissions=["dangerous_tools"])
+    registry = ToolRegistry()
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    registry.register(BashTool)
+    registry.register(VerifyTool)
+    shell, verify = registry.get_tool("bash"), registry.get_tool("verify")
+    changed = await registry.execute("bash", {"command": "printf 'def broken(:\\n' > broken.py"}, context)
+    checked = await registry.execute("verify", {"mode": "paths", "paths": ["broken.py"]}, context)
     assert changed.success
     assert changed.data["return_code"] == 0
     assert checked.data["summary"]["fail"] == 1
@@ -340,19 +346,23 @@ async def test_saved_setting_does_not_own_unrelated_file_diagnostic(tmp_path):
 
     path = tmp_path / "existing.py"
     path.write_text("def broken(:\n")
-    context = _ctx(tmp_path)
-    setting, verify = SystemSettingsTool(), VerifyTool()
-    saved = await setting.execute(
+    context = ToolExecutionContext(agent_id="a", workspace=str(tmp_path), env_vars={"session_id": "s1"})
+    registry = ToolRegistry()
+    registry.register(SystemSettingsTool)
+    registry.register(VerifyTool)
+    setting, verify = registry.get_tool("system-settings"), registry.get_tool("verify")
+    saved = await registry.execute(
+        "system-settings",
         {"action": "set", "path": "app.diagnostics.full_content_logging_enabled", "value": "false"}, context
     )
-    checked = await verify.execute({"mode": "paths", "paths": [str(path)]}, context)
+    checked = await registry.execute("verify", {"mode": "paths", "paths": [str(path)]}, context)
     assert saved.data["results"][0]["status"] == "pass"
     assert checked.data["summary"]["fail"] == 1
     assert CompletionGate().evaluate(
         policy=CompletionPolicy(), evidence=[_tool_evidence(setting, saved), _tool_evidence(verify, checked)],
         repair_iterations=0,
     ).outcome is CompletionOutcome.COMPLETE
-    empty = await verify.execute({"mode": "changed"}, context)
+    empty = await registry.execute("verify", {"mode": "changed"}, context)
     assert empty.data["results"] == []
     assert CompletionGate().evaluate(
         policy=CompletionPolicy(), evidence=[_tool_evidence(setting, saved), _tool_evidence(verify, empty)],

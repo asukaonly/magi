@@ -28,9 +28,12 @@ def is_external_send(name: str) -> bool:
     return any(marker in lowered for marker in EXTERNAL_SEND_NAMES)
 
 
-def binds_approval_to_tool(name: str) -> bool:
+def binds_approval_to_tool(name: str, arguments: Mapping[str, Any]) -> bool:
     """Bind one-time approval to the active implementation."""
-    return name == "attention_watch_update" or name.startswith("mcp__") or is_external_send(name)
+    return (
+        name == "attention_watch_update" or name.startswith("mcp__")
+        or is_external_send(name) or runs_project_code(name, arguments)
+    )
 
 
 def has_delivery_identity(arguments: Mapping[str, Any], session_id: str | None) -> bool:

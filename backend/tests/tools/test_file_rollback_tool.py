@@ -9,15 +9,14 @@ from magi_plugin_sdk.workspace_cache import resolve_session_cache
 from magi.tools.builtin.file_edit_tool import FileEditTool
 from magi.tools.builtin.file_read_tool import FileReadTool
 from magi.tools.builtin.file_rollback_tool import FileRollbackTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _ctx(workspace: Path, session_id: str | None = "s1") -> ToolExecutionContext:
-    env_vars = {"session_id": session_id} if session_id else {}
-    return ToolExecutionContext(agent_id="a", workspace=str(workspace), env_vars=env_vars)
+def _ctx(workspace: Path, session_id: str | None = "s1") -> CapabilityContext:
+    return CapabilityContext(agent_id="a", workspace=str(workspace), caller_session_id=session_id or "")
 
 
-async def _make_two_edits(workspace: Path) -> tuple[Path, Path, ToolExecutionContext]:
+async def _make_two_edits(workspace: Path) -> tuple[Path, Path, CapabilityContext]:
     a = workspace / "a.py"
     b = workspace / "b.py"
     a.write_text("a1\n")

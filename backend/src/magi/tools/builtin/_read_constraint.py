@@ -18,7 +18,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 from magi_plugin_sdk.workspace_cache import SessionCache, resolve_session_cache
 
@@ -32,33 +32,28 @@ _BLOCK_TEMPLATE = (
 )
 
 
-def _resolve_session_cache(context: Any) -> SessionCache | None:
-    env_vars = getattr(context, "env_vars", None) or {}
-    sid = str(env_vars.get("session_id") or "").strip()
-    if not sid:
-        return None
-    workspace = getattr(context, "workspace", None)
-    if not workspace:
+def session_cache(context: CapabilityContext) -> SessionCache | None:
+    if not context.caller_session_id or not context.workspace:
         return None
     try:
-        return resolve_session_cache(workspace, sid)
+        return resolve_session_cache(context.workspace, context.caller_session_id)
     except Exception:
         logger.warning("read_constraint.cache_init_failed", exc_info=True)
         return None
 
 
-def file_read_scope(context: Any, file_path: str) -> str:
+def file_read_scope(context: CapabilityContext, file_path: str) -> str:
     """Identify one session and file without exposing cache records to a provider."""
-    session = (getattr(context, "env_vars", None) or {}).get("session_id")
+    session = context.caller_session_id
     parts = (str(session), str(Path(context.workspace).resolve()), str(Path(file_path).absolute()))
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 def record_read_in_session(
-    context: Any, file_path: str, *, offset: int, data: bytes, observed: os.stat_result,
+    context: CapabilityContext, file_path: str, *, offset: int, data: bytes, observed: os.stat_result,
 ) -> str | None:
     """Return the scope only after the descriptor's revision and bytes were recorded."""
-    sc = _resolve_session_cache(context)
+    sc = session_cache(context)
     if sc is None:
         return None
     try:
@@ -69,11 +64,11 @@ def record_read_in_session(
         return None
 
 
-def require_prior_read(context: Any, file_path: str) -> str | None:
+def require_prior_read(context: CapabilityContext, file_path: str) -> str | None:
     """Return a block message when the edit must be refused, else ``None``."""
-    if not str((getattr(context, "env_vars", None) or {}).get("session_id") or "").strip():
+    if not context.caller_session_id:
         return None
-    sc = _resolve_session_cache(context)
+    sc = session_cache(context)
     try:
         if sc is not None and sc.has_read(file_path):
             return None

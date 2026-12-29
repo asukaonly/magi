@@ -24,6 +24,18 @@ class InvocationScope:
     def __init__(self) -> None:
         self._revokers: list[Callable[[], None]] = []
 
+    def observe(self, read: Callable[[], Awaitable[_T]]) -> Callable[[], Awaitable[_T]]:
+        """Allow read-only polling while the invocation is active."""
+        reader = [read]
+        self._revokers.append(reader.clear)
+
+        async def invoke() -> _T:
+            if not reader:
+                raise PermissionError("Capability invocation expired")
+            return await reader[0]()
+
+        return invoke
+
     def once(self, operation: Callable[[], Awaitable[_T]]) -> Callable[[], Awaitable[_T]]:
         pending = [operation]
         self._revokers.append(pending.clear)
@@ -56,10 +68,14 @@ def capability_context(
     from .builtin.find_relevant_tools_tool import FindRelevantToolsTool
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
+    from .workspace_context import WORKSPACE_TOOLS, workspace_context
 
     scope = InvocationScope()
     try:
         services = CapabilityServices()
+        if type(tool) in WORKSPACE_TOOLS:
+            yield workspace_context(scope, tool, parameters, host)
+            return
         if type(tool) is FindRelevantToolsTool:
             query = parameters["query"].strip()
             limit = max(1, int(parameters.get("limit") or 2))

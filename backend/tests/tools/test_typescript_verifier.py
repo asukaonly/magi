@@ -10,6 +10,7 @@ import pytest
 
 from magi.tools.builtin import _verifiers
 from magi.tools.builtin.verify_tool import VerifyTool
+from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolExecutionContext
 
 COMPILER = Path(__file__).resolve().parents[3] / "frontend" / "node_modules" / "typescript"
@@ -32,8 +33,10 @@ def project(tmp_path: Path) -> Path:
 async def check(root: Path, *files: Path) -> dict:
     args = {"mode": "project", "paths": [str(file) for file in files], "timeout_s": 20}
     context = ToolExecutionContext(agent_id="test", workspace=str(root))
-    context.confirm_invocation("verify", args)
-    result = await VerifyTool().execute(args, context)
+    registry = ToolRegistry()
+    registry.register(VerifyTool)
+    context.confirm_invocation("verify", args, target=registry.get_tool("verify"))
+    result = await registry.execute("verify", args, context)
     assert result.success, result.error
     return result.data
 
@@ -260,18 +263,19 @@ async def test_project_dependencies_are_never_loaded_by_a_read_only_check(tmp_pa
     target = tmp_path / "demo.ts"
     target.write_text("export const name = 'demo'")
     args = {"mode": "project", "paths": ["demo.ts"]}
-    tool = VerifyTool()
+    registry = ToolRegistry()
+    registry.register(VerifyTool)
     context = ToolExecutionContext(agent_id="test", workspace=str(tmp_path))
-    checked = await tool.execute({**args, "mode": "paths"}, context)
+    checked = await registry.execute("verify", {**args, "mode": "paths"}, context)
     assert checked.success and checked.data["validation_status"] == "inconclusive"
     assert "mode=project" in checked.data["results"][0]["reason"]
-    assert not (await tool.execute(args, context)).success
-    context.confirm_invocation("verify", args)
-    assert not (await tool.execute({**args, "paths": ["other.ts"]}, context)).success
-    assert not (await tool.execute(args, context)).success
+    assert not (await registry.execute("verify", args, context)).success
+    context.confirm_invocation("verify", args, target=registry.get_tool("verify"))
+    assert not (await registry.execute("verify", {**args, "paths": ["other.ts"]}, context)).success
+    assert not (await registry.execute("verify", args, context)).success
     delegated = ToolExecutionContext(agent_id="test", workspace=str(tmp_path), execution_preset="child_review")
-    delegated.confirm_invocation("verify", args)
-    assert not (await tool.execute(args, delegated)).success
+    delegated.confirm_invocation("verify", args, target=registry.get_tool("verify"))
+    assert not (await registry.execute("verify", args, delegated)).success
     compiler.assert_not_awaited()
 
 

@@ -11,11 +11,11 @@ import pytest
 
 from magi.tools.builtin import grep_tool as grep_module
 from magi.tools.builtin.grep_tool import GrepTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _context(workspace: str = "./workspace") -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="test-agent", workspace=workspace)
+def _context(workspace: str = "./workspace") -> CapabilityContext:
+    return CapabilityContext(agent_id="test-agent", workspace=workspace)
 
 
 @pytest.mark.asyncio
@@ -115,7 +115,7 @@ async def test_grep_falls_back_to_python_when_ripgrep_is_missing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(grep_module, "_resolve_ripgrep_executable", lambda: None)
+    monkeypatch.setattr(grep_module, "resolve_executable", lambda directory: None)
     source_file = tmp_path / "app.py"
     source_file.write_text("alpha\nTARGET_TOKEN\nomega\n", encoding="utf-8")
 
@@ -179,7 +179,7 @@ async def test_grep_uses_ripgrep_json_output_when_available(
         fake_rg.chmod(0o755)
 
     monkeypatch.setenv("MAGI_FAKE_RG_FILE", str(source_file))
-    monkeypatch.setattr(grep_module, "_resolve_ripgrep_executable", lambda: str(fake_rg))
+    monkeypatch.setattr(grep_module, "resolve_executable", lambda directory: str(fake_rg))
 
     tool = GrepTool()
     result = await tool.execute(
@@ -219,7 +219,7 @@ async def test_search_stop_reaps_the_process_before_any_fallback(monkeypatch, tm
         spawned.set()
         return process
 
-    monkeypatch.setattr(grep_module, "_resolve_ripgrep_executable", lambda: "rg")
+    monkeypatch.setattr(grep_module, "resolve_executable", lambda directory: "rg")
     monkeypatch.setattr(grep_module.asyncio, "create_subprocess_exec", spawn)
     if expire:
         monkeypatch.setattr(grep_module, "_RIPGREP_TIMEOUT_SECONDS", 0.15)

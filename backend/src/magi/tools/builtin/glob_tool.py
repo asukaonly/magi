@@ -18,11 +18,10 @@ from magi_plugin_sdk.workspace_paths import (
     valid_scan_pattern,
 )
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -141,7 +140,7 @@ def _glob_metadata() -> dict[str, Any]:
     }
 
 
-class GlobTool(Tool):
+class GlobTool(CapabilityTool):
     """
     Glob tool
 
@@ -165,8 +164,8 @@ class GlobTool(Tool):
             metadata=_glob_metadata(),
         )
 
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: Dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         """Execute glob search"""
         request = self._build_glob_request(parameters, context)
@@ -198,7 +197,7 @@ class GlobTool(Tool):
     @staticmethod
     def _build_glob_request(
         parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> _GlobRequest:
         return _GlobRequest(
             pattern=parameters["pattern"],

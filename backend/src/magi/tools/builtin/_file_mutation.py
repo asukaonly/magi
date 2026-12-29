@@ -10,13 +10,14 @@ from pathlib import Path
 import stat
 import tempfile
 from threading import Lock
-from typing import Any, BinaryIO
+from typing import IO, Any
 
 from magi_plugin_sdk.async_cleanup import finish_cleanup
 from magi_plugin_sdk.fs import path_is_link
 from magi_plugin_sdk.workspace_cache import EditOp
 
-from ..schema import ToolErrorCode, ToolExecutionContext, ToolResult
+from magi_plugin_sdk.capability_tools import CapabilityContext
+from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 from ._edit_journal import record_edit_after, snapshot_before_edit
 from magi_plugin_sdk.file_validation import file_content_digest
 from ._read_constraint import file_read_scope, require_prior_read
@@ -53,7 +54,7 @@ class FileRevision:
 
     @classmethod
     def capture(
-        cls, path: Path, *, context: ToolExecutionContext, require_read: bool,
+        cls, path: Path, *, context: CapabilityContext, require_read: bool,
         allow_create: bool = False, size_limit: int | None = None,
     ) -> FileRevision:
         path = path.absolute()
@@ -94,13 +95,13 @@ def _identity(path: Path) -> tuple[int, ...]:
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode)
 
 
-def _stage(output: BinaryIO, data: bytes, revision: FileRevision) -> None:
+def _stage(output: IO[bytes], path: Path, data: bytes, revision: FileRevision) -> None:
     if output.write(data) != len(data):
         raise OSError("Incomplete staged file write")
     output.flush()
     os.fsync(output.fileno())
     if revision.identity is not None:
-        os.chmod(output.name, stat.S_IMODE(revision.identity[-1]) & 0o777)
+        os.chmod(path, stat.S_IMODE(revision.identity[-1]) & 0o777)
         if file_content_digest(revision.path) != hashlib.sha256(revision.source or b"").hexdigest():
             raise FileConflict("File contents changed. Read the file again.")
 
@@ -122,7 +123,7 @@ def rejected(error: str, code: ToolErrorCode = ToolErrorCode.INVALID_PARAMETERS)
 
 
 async def publish_change(
-    context: ToolExecutionContext, revision: FileRevision, data: bytes,
+    context: CapabilityContext, revision: FileRevision, data: bytes,
     *, op: EditOp | None, details: dict[str, Any],
 ) -> ToolResult:
     """Publish exactly the planned bytes, then verify their digest before reporting success."""
@@ -139,7 +140,7 @@ async def publish_change(
     staged = Path(handle.name)
     try:
         with handle:
-            await finish_cleanup(asyncio.to_thread(_stage, handle, data, revision))
+            await finish_cleanup(asyncio.to_thread(_stage, handle.file, staged, data, revision))
         if await context.is_cancelled():
             return rejected("File operation cancelled.", ToolErrorCode.CANCELLED)
         _publish(revision, staged)

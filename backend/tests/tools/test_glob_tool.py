@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from magi.tools.builtin.glob_tool import GlobTool
-from magi.tools.schema import ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 
 
-def _context(workspace: str = "./workspace") -> ToolExecutionContext:
-    return ToolExecutionContext(agent_id="test-agent", workspace=workspace)
+def _context(workspace: str = "./workspace") -> CapabilityContext:
+    return CapabilityContext(agent_id="test-agent", workspace=workspace)
 
 
 @pytest.mark.asyncio

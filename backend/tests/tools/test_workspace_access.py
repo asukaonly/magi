@@ -12,6 +12,7 @@ from magi.tools.builtin.glob_tool import GlobTool
 from magi.tools.builtin.grep_tool import GrepTool
 from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolErrorCode, ToolExecutionContext
+from magi_plugin_sdk.capability_tools import CapabilityContext
 from magi.utils.runtime import get_default_chat_workspace_path
 from magi.utils.workspace_access import WorkspaceViolation, workspace_error
 
@@ -106,7 +107,7 @@ async def test_registry_checks_targets_after_permission_wait(tmp_path):
 @pytest.mark.parametrize("python_search", [False, True])
 async def test_traversal_does_not_follow_links_or_read_protected_files(tmp_path, monkeypatch, python_search):
     if python_search:
-        monkeypatch.setattr("magi.tools.builtin.grep_tool._resolve_ripgrep_executable", lambda: None)
+        monkeypatch.setattr("magi.tools.builtin.grep_tool.resolve_executable", lambda directory: None)
     root = tmp_path / "root"
     root.mkdir()
     (root / "visible.txt").write_text("MARKER visible")
@@ -117,7 +118,7 @@ async def test_traversal_does_not_follow_links_or_read_protected_files(tmp_path,
     outside.write_text("MARKER private")
     (root / "redirect.txt").symlink_to(outside)
     (root / "linked-directory").symlink_to(tmp_path, target_is_directory=True)
-    ctx = ToolExecutionContext(agent_id="test", workspace=str(root))
+    ctx = CapabilityContext(agent_id="test", workspace=str(root))
     grep = await GrepTool().execute({"pattern": "MARKER", "glob": "**/*", "exclude": []}, ctx)
     assert grep.success and grep.data["match_count"] == 1, grep
     assert grep.data["matches"][0]["content"] == "MARKER visible"
@@ -132,7 +133,7 @@ async def test_traversal_does_not_follow_links_or_read_protected_files(tmp_path,
 def test_grep_option_like_pattern_is_data(tmp_path):
     tool = GrepTool()
     request = tool._build_grep_request(
-        {"pattern": "--help"}, ToolExecutionContext(agent_id="test", workspace=os.fspath(tmp_path)),
+        {"pattern": "--help"}, CapabilityContext(agent_id="test", workspace=os.fspath(tmp_path)),
     )
     argv = tool._build_ripgrep_plan("rg", request).argv
     assert list(argv)[-3:] == ["--", "--help", "."]

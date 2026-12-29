@@ -7,11 +7,10 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, Any
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -29,7 +28,7 @@ class _FileWriteRequest:
     create_dirs: bool
 
 
-class FileWriteTool(Tool):
+class FileWriteTool(CapabilityTool):
     """
     File write tool
 
@@ -40,8 +39,8 @@ class FileWriteTool(Tool):
         """initialize Schema"""
         self.schema = _build_file_write_schema()
 
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: Dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         """Stage the intended bytes and return their verified content identity."""
         request = _parse_file_write_request(parameters)

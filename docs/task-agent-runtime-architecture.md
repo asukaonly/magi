@@ -1176,7 +1176,10 @@ blocks it. A pre-publication file rejection can instead return
 `FILE_READ_REQUIRED` with a proven no-effect receipt. A checkpoint preserves
 each blocked attempt and its optional session, workspace and file binding.
 A successful `file_read` must record the inspected revision before that
-binding can be cleared. A new write decision rechecks permission, the ledger,
+binding can be cleared. Read guards, edit snapshots, diffs and validation use
+the same host-resolved session. An invocation identity overrides environmental
+session hints, including when that identity has no session.
+A new write decision rechecks permission, the ledger,
 the inspected bytes and the live version. Other failures, unknown effects and
 unrelated reads never reopen the attempt.
 
@@ -1285,7 +1288,9 @@ It enforces these current invariants:
   that journal. Neither mode runs workspace code.
 - Static checks in `verify` do not execute workspace code. `mode=project`
   requires explicit paths and a fresh, one-shot user approval in an interactive
-  run. Its effect ledger treats local compiler execution as non-idempotent.
+  run. Approval is consumed by the host for the exact arguments and registered
+  implementation. The verifier receives only the decision for this invocation.
+  Its effect ledger treats local compiler execution as non-idempotent.
   TypeScript and JSX use the installed project compiler and actual source
   references. Without approval, a static check returns an inconclusive result
   for these files. A successful result must include the target in the program.
