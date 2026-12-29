@@ -89,9 +89,8 @@ async def emit_stream_event(event: LLMStreamEvent) -> None:
     Adds the contextual ``source`` label when the event does not already
     carry one. Drops user-visible text events whose source is not one of
     the user-facing final response streams so planner/worker LLM output
-    cannot leak into the assistant bubble. Sink failures are swallowed
-    since streaming is best-effort: a misbehaving consumer must not
-    break the LLM call.
+    cannot leak into the assistant bubble. The publisher owns transient
+    transport errors. Run-control interrupts must reach the producer.
     """
 
     sink = _STREAM_SINK.get()
@@ -107,10 +106,7 @@ async def emit_stream_event(event: LLMStreamEvent) -> None:
         and event.source not in _USER_VISIBLE_SOURCES
     ):
         return
-    try:
-        await sink(event)
-    except Exception:  # noqa: BLE001 - streaming is best-effort
-        pass
+    await sink(event)
 
 
 @asynccontextmanager

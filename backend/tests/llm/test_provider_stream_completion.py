@@ -543,3 +543,27 @@ def test_projection_leaves_native_tool_messages_and_signal_intact():
     assert response.tool_calls[0].name == "lookup"
     assert response.metadata == {"finish_reason": "tool_calls"}
     assert response.assistant_message["content"] == "Reading.<tool_result>private</tool_result>"
+
+
+@pytest.mark.asyncio
+async def test_stream_guard_interrupts_before_the_next_provider_step():
+    from magi.control.run_control import null_run_control
+    from magi.llm.interrupts import RetractRaised, run_interruptible
+    from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event
+
+    control = null_run_control()
+    steps = []
+
+    async def consume(event):
+        steps.append(event.text)
+
+    async def generate():
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text="visible"))
+        control.retract_signal.request()
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text="withdrawn"))
+        steps.append("continued after withdrawal")
+
+    async with stream_scope(consume):
+        with pytest.raises(RetractRaised):
+            await run_interruptible(control, generate)
+    assert steps == ["visible"]

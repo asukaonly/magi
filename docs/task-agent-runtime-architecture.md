@@ -2093,7 +2093,9 @@ turn. The desktop projects live responses, message upserts and history with
 the same turn and message identity rules. A final reply may take over only
 its own transient slot. A delayed chunk cannot reopen a settled reply.
 One `ChatPreviewStream` owns the turn's expression filter and preview sequence.
-It passes only typed, public events to the channel. A provider's `done` ends
+It passes only typed, public events to the channel. Only that publisher
+absorbs transient delivery failures. A stop or withdrawal at the stream
+guard interrupts the producer before its next step. A provider's `done` ends
 its preview stream and does not prove completion of a turn or an action.
 Execution failure replaces provisional text with the same safe notice used
 for the durable reply. Closing the stream drains a current write and rejects
