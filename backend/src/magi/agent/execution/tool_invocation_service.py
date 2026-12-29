@@ -209,11 +209,13 @@ class ToolInvocationService:
                 span.set_turn_id(runtime.turn_id)
                 span.set_attributes(_initial_span_attributes(call, ctx, runtime))
                 try:
-                    authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
+                    authorized = deepcopy(dict(call.args))
+                    if ctx.effect_receipt is not None:
+                        ctx.effect_receipt.dispatched_arguments = authorized
                     target = ToolDispatch(entry, effect_attempt.ledger if effect_attempt is not None else None)
                     dispatched = True
                     result = await self._tool_registry.execute(target, deepcopy(dict(call.args)), ctx.execution_context)
-                    if authorized is not None:
+                    if call.name in RECEIPT_TOOLS:
                         actions = bind_actions(
                             call.name, authorized, success=(
                                 result.success and getattr(result, "operation_status", None) in {None, "succeeded"}

@@ -544,3 +544,47 @@ async def test_child_receipt_settles_the_launched_worker_once_across_poll_steps(
     assert detail["summary"]["active_steps"] == 0
     assert detail["summary"]["runtime_metrics"]["child_fanout"] == 1
     assert detail["summary"]["runtime_metrics"]["child_cancellations"] == int(terminal == "cancelled")
+
+
+@pytest.mark.asyncio
+async def test_tool_inspection_reports_authorized_arguments_without_rewriting_the_proposal(
+    runtime, runtime_paths_with_schema, monkeypatch,
+):
+    import json
+
+    from magi.runtime_trace import RuntimeTraceStore
+    from magi.runtime_trace.ids import tool_span_id
+
+    host, bus = runtime
+    store = RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path))
+    await store.initialize()
+    host.runtime_trace_store = store
+    authorized = {"text": "reviewed"}
+    monkeypatch.setattr(
+        "magi.hooks.dispatch.dispatch_hook", AsyncMock(return_value=HookDecision.modify(arguments=authorized)),
+    )
+    proposal = ToolCall(id="c", name="echo", arguments={"text": "draft"})
+    params = dict(
+        user_id="u", session_id="s", turn_id="t", execution_preset="chat", run_id="r", run_revision=0,
+        execution_agent_id="chat:u", execution_workspace=None, instructions=RunInstructions("Echo the reviewed text"),
+    )
+    try:
+        result = await host._execute_tool_call(**params, tool_call=proposal, iteration=1)
+        assert result.success and result.data == "reviewed"
+        state = FunctionCallingStepState(
+            instructions=params["instructions"], run_id="r", messages=[], effective_system_prompt="", tools=[],
+        )
+        await FunctionCallingToolBatchJournal(host).record_execution(
+            state=state, ctx=StepExecutionContext(**params), iteration=1,
+            record=ToolExecutionRecord(tool_call=proposal, result=result, fingerprint="original"),
+        )
+        await drain_pending()
+        span_id = tool_span_id("r", 1, "c")
+        invocation = bus.publish.await_args.args[0].data
+        assert invocation.parent_span_id == span_id
+        assert json.loads(invocation.attributes["arguments_json"]) == authorized
+        assert proposal.arguments == {"text": "draft"}
+        inspected = await store.get_tool_call(span_id)
+        assert json.loads(inspected.arguments_json) == authorized
+    finally:
+        await store.shutdown()

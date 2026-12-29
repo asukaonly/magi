@@ -7,7 +7,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -54,6 +54,7 @@ class ToolEffectReceipt:
     state: ToolEffectState | None = None
     actions: tuple[ActionReceipt, ...] = ()
     metadata: ToolCapabilityMetadata | None = None
+    dispatched_arguments: dict[str, Any] | None = field(default=None, repr=False)
 
 
 def _object(value: Any) -> Mapping[str, Any]:

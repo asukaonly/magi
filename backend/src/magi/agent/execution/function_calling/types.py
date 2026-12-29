@@ -41,6 +41,7 @@ class ToolCallResult:
     file_read_scope: str | None = field(default=None, repr=False)
     action_receipts: tuple[ActionReceipt, ...] = ()
     delegated_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
+    dispatched_arguments: dict[str, Any] | None = field(default=None, repr=False)
 
 
 DeliveryStatus = Literal["unknown", "completed", "partial", "uncertain", "none", "pending"]

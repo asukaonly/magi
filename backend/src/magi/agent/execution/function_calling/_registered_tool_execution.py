@@ -49,11 +49,9 @@ class _RegisteredToolExecutor:
 
     async def execute(self, request: _RegisteredToolExecutionRequest) -> ToolCallResult:
         context = self._build_execution_context(request)
-        arguments = dict(request.arguments)
-
         receipt = ToolEffectReceipt()
         try:
-            invocation_result = await self._invoke_tool(request, arguments, context, receipt)
+            invocation_result = await self._invoke_tool(request, context, receipt)
         except asyncio.CancelledError:
             if receipt.state is None or not await request.token.is_cancelled():
                 raise
@@ -64,7 +62,7 @@ class _RegisteredToolExecutor:
                 effect_state=receipt.state,
                 effect_metadata=receipt.metadata,
             )
-        result = self._to_tool_call_result(request, arguments, invocation_result)
+        result = self._to_tool_call_result(request, receipt.dispatched_arguments, invocation_result)
         result.effect_state = receipt.state
         result.effect_metadata = receipt.metadata
         metadata = getattr(invocation_result, "metadata", None)
@@ -258,7 +256,6 @@ class _RegisteredToolExecutor:
     async def _invoke_tool(
         self,
         request: _RegisteredToolExecutionRequest,
-        arguments: dict[str, Any],
         context: ToolExecutionContext,
         receipt: ToolEffectReceipt,
     ) -> ToolResult:
@@ -302,13 +299,11 @@ class _RegisteredToolExecutor:
             if self._host.dispatch_check:
                 await self._host.dispatch_check()
             call.args = dict(guarded)
-            arguments.clear()
-            arguments.update(call.args)
-            self._log_tool_start(request, arguments)
+            self._log_tool_start(request, guarded)
             return None
 
         return await self._host._tool_invocation_service.invoke(
-            _ServiceToolCall(name=request.tool_name, args=arguments),
+            _ServiceToolCall(name=request.tool_name, args=request.arguments),
             InvocationContext(
                 tool_category="external_tool",
                 task_context=TaskContext(
@@ -327,7 +322,7 @@ class _RegisteredToolExecutor:
     def _to_tool_call_result(
         self,
         request: _RegisteredToolExecutionRequest,
-        arguments: dict[str, Any],
+        arguments: dict[str, Any] | None,
         result: ToolResult,
     ) -> ToolCallResult:
         execution_time = time.time() - request.start_time
@@ -346,9 +341,11 @@ class _RegisteredToolExecutor:
                     len(str(result.error or "")),
                     result.error_code,
                 )
-        self._log_slow_scan(request, arguments, execution_time)
+        if arguments is not None:
+            self._log_slow_scan(request, arguments, execution_time)
         return ToolCallResult(
             tool_call_id=request.tool_call.id,
+            dispatched_arguments=arguments,
             tool_name=request.tool_name,
             success=result.success,
             data=result.data,

@@ -16,7 +16,7 @@ from magi.tools.effect_ledger import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 from .child_instructions import child_payloads, requested_child_reads, with_instruction_coverage
 from .step_models import FunctionCallingStepState, StepExecutionContext
-from .types import ToolCallResult
+from .types import ToolCall, ToolCallResult
 
 logger = get_logger(__name__)
 
@@ -41,9 +41,17 @@ _ADMISSION_REJECTION_CODES = frozenset(
 class ToolExecutionRecord:
     """One requested tool call and its normalized execution result."""
 
-    tool_call: Any
+    tool_call: ToolCall
     result: ToolCallResult
     fingerprint: str
+
+    @property
+    def observed_call(self) -> ToolCall:
+        """Inspect the actual dispatch, or the original proposal when no dispatch occurred."""
+        arguments = self.result.dispatched_arguments
+        if arguments is None:
+            return self.tool_call
+        return ToolCall(id=self.tool_call.id, name=self.tool_call.name, arguments=arguments)
 
 
 class FunctionCallingToolBatchJournal:
@@ -139,7 +147,7 @@ class FunctionCallingToolBatchJournal:
         if not stopped and record.tool_call.name == "agent" and isinstance(result.data, dict):
             result.data = with_instruction_coverage(
                 result.data, state.tool_evidence,
-                launching=(record.tool_call.arguments or {}).get("action", "launch") == "launch",
+                launching=(record.observed_call.arguments or {}).get("action", "launch") == "launch",
                 version=state.instructions.version,
             )
         metadata = result.effect_metadata or resolve_tool_capability_metadata(
@@ -270,7 +278,7 @@ class FunctionCallingToolBatchJournal:
             user_message=ctx.instructions.text,
             execution_preset=ctx.execution_preset,
             iteration=iteration,
-            tool_call=record.tool_call,
+            tool_call=record.observed_call,
             result=result,
         )
         await self._driver._persist_tool_trace(
@@ -279,7 +287,7 @@ class FunctionCallingToolBatchJournal:
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
-            tool_call=record.tool_call,
+            tool_call=record.observed_call,
             result=result,
         )
         return evidence
@@ -294,7 +302,7 @@ class FunctionCallingToolBatchJournal:
         if state.journal is None or record.tool_call.name != "agent":
             return
         result = record.result
-        action = str((record.tool_call.arguments or {}).get("action") or "launch")
+        action = str((record.observed_call.arguments or {}).get("action") or "launch")
         for payload in child_payloads(result.data):
             child_run_id = str(payload.get("child_run_id") or "").strip()
             if not child_run_id:

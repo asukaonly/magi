@@ -2314,7 +2314,10 @@ delivery facts and workers publish child lifecycles and context snapshots.
 The loop records a `tool_call` observation for the model request, including
 refusals. Only the invocation service emits a `tool_invocation` for a dispatch.
 A child callback cannot turn an unexecuted request into a memory event or
-publish a second invocation for a dispatched request.
+publish a second invocation for a dispatched request. Tool inspection and
+child lifecycle projection use the dispatcher's frozen arguments after hooks,
+scope checks and permission. Unexecuted requests retain the proposal. The
+provider transcript and retry fingerprint keep the original model request.
 Neither reconstructs usage from assistant text or loop results. Closing a
 stream after its terminal event cannot create a second, failed span.
 The provider bridge assigns a distinct dispatch ID after admission and
