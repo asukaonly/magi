@@ -19,6 +19,7 @@ def test_native_event_and_product_payloads_match_language_independent_contract()
         ("chat_message_upserted", "upsert"), ("chat_message_hidden", "hidden"),
         ("chat_memory_projected", "memoryProjected"),
         ("turn_execution_control", "control"), ("agent_response_chunk", "chunk"),
+        ("agent_response", "response"), ("turn_ux_plan", "presentation"), ("context_usage", "usage"),
     ]:
         ProductEvent.model_validate({**native, "event_type": event_type, "data": fixtures[fixture]})
     with pytest.raises(ValidationError):
@@ -33,3 +34,30 @@ def test_projection_hint_requires_exact_message_identity_only() -> None:
     for data in ({**source, "text": "private"}, {**source, "session_id": ""}, {"message_id": "m"}):
         with pytest.raises(ValidationError):
             ProductEvent.model_validate({**native, "event_type": "chat_memory_projected", "data": data})
+
+
+@pytest.mark.parametrize(("event_type", "fixture", "invalid"), [
+    ("chat_message_upserted", "upsert", {"message_id": "other"}),
+    ("chat_message_upserted", "upsert", {"session_id": "other"}),
+    ("chat_message_hidden", "hidden", {"session_id": "other"}),
+    ("chat_message_hidden", "hidden", {"user_id": ""}),
+    ("agent_response", "response", {"is_final": False}),
+    ("agent_response", "response", {"is_final": 1}),
+    ("agent_response", "response", {"message_id": None}),
+    ("agent_response", "response", {"message_kind": "assistant_interim"}),
+    ("agent_response", "response", {"turn_id": ""}),
+    ("agent_response", "response", {"ux_plan": {"assistant_surface_mode": "none"}}),
+    ("turn_ux_plan", "presentation", {"ux_plan": {"assistant_surface_mode": "reaction_only"}}),
+    ("turn_ux_plan", "presentation", {"message_id": "phantom"}),
+    ("agent_response_chunk", "chunk", {"seq": -1}),
+    ("agent_response_chunk", "chunk", {"is_final": True}),
+    ("agent_response_chunk", "chunk", {"event": {"kind": "done"}}),
+    ("turn_execution_control", "control", {"session_id": " "}),
+])
+def test_invalid_live_identity_or_reply_phase_is_rejected(event_type, fixture, invalid):
+    native = json.loads((CONTRACTS / "frontend-native-notification.json").read_text())
+    data = json.loads((CONTRACTS / "frontend-events-examples.json").read_text())[fixture]
+    envelope = {**native, "event_type": event_type, "data": data}
+    ProductEvent.model_validate(envelope)
+    with pytest.raises(ValidationError):
+        ProductEvent.model_validate({**envelope, "data": {**data, **invalid}})

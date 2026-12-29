@@ -493,7 +493,7 @@ def build_event_examples() -> dict:
     from magi.api.routers.messages_models import HistoryPageResponse, SessionPageResponse
     from magi.core.chat_read_models import ChatDisplayMessage, ChatSessionSummary
     from magi.core.client_events import ProductMessageIdentity
-    from magi_plugin_sdk.delivery import DeliveryContent
+    from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
     from magi.runtime_trace import notification_payloads as notifications
     from magi.tools.code_agent.contracts import DelegateResult, DiffStats, RunEvent
 
@@ -545,11 +545,25 @@ def build_event_examples() -> dict:
             ).model_dump(),
             "response": notifications.agent_response_payload(
                 user_id="fixture-user", session_id=session.session_id,
-                reply=DeliveryContent(text="Hello", turn_id="fixture-turn", message_id=message.message_id),
+                reply=DeliveryContent(text="Hello", turn_id="fixture-turn", message_id=message.message_id,
+                                      message_kind=message.message_kind),
             ),
             "chunk": notifications.agent_response_chunk_payload(
+                user_id="fixture-user", session_id=session.session_id,
+                chunk=DeliveryChunk.model_validate({
+                    "turn_id": "fixture-turn", "event": {"kind": "text_delta", "text": "Hello"}, "seq": 1,
+                }),
+            ),
+            "usage": notifications.context_usage_payload(
                 user_id="fixture-user", session_id=session.session_id, turn_id="fixture-turn",
-                event={"kind": "text_delta", "text": "Hello"}, is_final=False, seq=1,
+                context_usage={
+                    "used_tokens": 100, "context_window": 8192, "input_capacity": 7168,
+                    "compaction_threshold": 6144, "measurement": "actual", "updated_at_ms": 1000,
+                },
+            ),
+            "presentation": notifications.turn_ux_plan_payload(
+                user_id="fixture-user", session_id=session.session_id, turn_id="fixture-turn",
+                ux_plan={"assistant_surface_mode": "reaction_only", "reaction_emoji": "👌"}, timestamp_ms=1000,
             ),
             "control": notifications.execution_control_payload(
                 user_id="fixture-user", session_id=session.session_id, turn_id="fixture-turn",

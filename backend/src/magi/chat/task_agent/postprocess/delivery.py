@@ -72,7 +72,7 @@ class ChatPostprocessDeliveryMixin:
         if not prepared.has_message:
             await host._runtime_notifier.emit_turn_ux_plan(
                 user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
-                ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
+                ux_plan=prepared.ux_plan, timestamp_ms=prepared.now_ms,
             )
             return ChatParseOutcome(False, False, False, False)
 

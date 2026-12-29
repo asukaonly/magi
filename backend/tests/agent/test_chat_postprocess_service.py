@@ -3899,6 +3899,7 @@ async def test_handle_writes_no_agent_response_without_delivery_seam(
 
 @pytest.mark.asyncio
 async def test_handle_streamed_delivers_final_to_external_channels_only(
+    runtime_paths_with_schema: RuntimePaths,
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
 ) -> None:
@@ -3915,34 +3916,14 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
         )
         return DeliveryFanoutResult()
 
-    class _FakeDisplayMessage:
-        def to_dict(self):
-            return {
-                "message_id": "msg-streamed",
-                "turn_id": "turn-streamed",
-                "role": "assistant",
-                "content": "Why did the chicken cross the road?",
-                "attachments": [],
-            }
-
-    class _FakeSessionSummary:
-        def to_dict(self):
-            return {"session_id": "session-1", "title": "New Chat"}
-
-    class _FakeReadService:
-        async def aget_display_message(self, user_id, session_id, message_id):
-            return _FakeDisplayMessage()
-
-        async def aget_session_summary(self, user_id, session_id):
-            return _FakeSessionSummary()
-
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        chat_read_service_factory=lambda: _FakeReadService(),
+        chat_read_service_factory=lambda: reader,
         delivery=reply_port(_fake_seam),
     )
     await _create_running_user_turn(
@@ -3952,7 +3933,10 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
     result.response_text = "Why did the chicken cross the road?"
     result.streamed = True
 
-    await service.handle(context, result)
+    try:
+        await service.handle(context, result)
+    finally:
+        reader.close()
 
     assert len(seam_calls) == 1
     assert seam_calls[0]["content"].text == "Why did the chicken cross the road?"
@@ -3961,6 +3945,10 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
     channels = [n.channel for n in notifications]
     assert "agent_response" not in channels, channels
     assert "execution_control" in channels, channels
+    upsert, = (json.loads(row.payload_json) for row in notifications if row.channel == "chat_message_upserted")
+    assert upsert["message_id"] == upsert["message"]["message_id"] == seam_calls[0]["content"].message_id
+    assert upsert["message"]["turn_id"] == seam_calls[0]["content"].turn_id
+    assert upsert["session_summary"]["session_id"] == "session-1"
 
 
 @pytest.mark.asyncio

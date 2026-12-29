@@ -117,10 +117,21 @@
     "trace_summary": null,
     "turn_id": "fixture-turn"
   },
+  "presentation": {
+    "session_id": "fixture-session",
+    "timestamp": 1.0,
+    "turn_id": "fixture-turn",
+    "user_id": "fixture-user",
+    "ux_plan": {
+      "assistant_surface_mode": "reaction_only",
+      "reaction_emoji": "👌"
+    }
+  },
   "response": {
     "content": "Hello",
     "is_final": true,
     "message_id": "fixture-message",
+    "message_kind": "assistant_final",
     "session_id": "fixture-session",
     "timestamp": 1.0,
     "turn_id": "fixture-turn",
@@ -225,5 +236,19 @@
       "workspace_path": null
     },
     "user_id": "fixture-user"
+  },
+  "usage": {
+    "input_capacity": 7168,
+    "measurement": "actual",
+    "model_id": null,
+    "model_provider": null,
+    "session_id": "fixture-session",
+    "threshold": 6144,
+    "timestamp": 1.0,
+    "turn_id": "fixture-turn",
+    "updated_at_ms": 1000,
+    "used_tokens": 100,
+    "user_id": "fixture-user",
+    "window_size": 8192
   }
 }

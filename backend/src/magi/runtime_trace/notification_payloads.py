@@ -6,8 +6,16 @@ import json
 import time
 from typing import Any
 
-from magi_plugin_sdk.delivery import DeliveryContent
-from magi.core.client_events import ProductResponseDisplay
+from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
+from magi.core.chat_read_models import ChatDisplayMessage, ChatSessionSummary
+from magi.core.client_events import (
+    ProductMessageHidden,
+    ProductMessageUpsert,
+    ProductResponseDisplay,
+    ProductResponsePreview,
+    ProductTurnControl,
+    ProductTurnPresentation,
+)
 
 from .contracts import RuntimeNotificationRecord
 
@@ -47,18 +55,13 @@ def chat_message_upsert_payload(
     user_id: str,
     session_id: str,
     message_id: str,
-    message: Any,
-    session_summary: Any | None,
+    message: ChatDisplayMessage,
+    session_summary: ChatSessionSummary | None,
 ) -> dict[str, Any]:
-    return {
-        "user_id": user_id,
-        "session_id": session_id,
-        "message_id": message_id,
-        "message": message.to_dict(),
-        "session_summary": (
-            session_summary.to_dict() if session_summary is not None else None
-        ),
-    }
+    return ProductMessageUpsert.model_validate({
+        "user_id": user_id, "session_id": session_id, "message_id": message_id,
+        "message": message.to_dict(), "session_summary": session_summary,
+    }).model_dump(mode="json")
 
 
 def chat_message_hidden_payload(
@@ -66,16 +69,11 @@ def chat_message_hidden_payload(
     user_id: str,
     session_id: str,
     message_id: str,
-    session_summary: Any | None,
+    session_summary: ChatSessionSummary | None,
 ) -> dict[str, Any]:
-    return {
-        "user_id": user_id,
-        "session_id": session_id,
-        "message_id": message_id,
-        "session_summary": (
-            session_summary.to_dict() if session_summary is not None else None
-        ),
-    }
+    return ProductMessageHidden(
+        user_id=user_id, session_id=session_id, message_id=message_id, session_summary=session_summary,
+    ).model_dump(mode="json")
 
 
 def turn_ux_plan_payload(
@@ -84,19 +82,12 @@ def turn_ux_plan_payload(
     session_id: str,
     turn_id: str,
     ux_plan: dict[str, Any],
-    message_id: str | None,
-    message_kind: str | None,
-    timestamp_ms: int | None,
+    timestamp_ms: int,
 ) -> dict[str, Any]:
-    return {
-        "user_id": user_id,
-        "session_id": session_id,
-        "turn_id": turn_id,
-        "message_id": message_id,
-        "message_kind": message_kind,
-        "ux_plan": ux_plan,
-        "timestamp": (timestamp_ms / 1000.0) if timestamp_ms is not None else time.time(),
-    }
+    return ProductTurnPresentation(
+        user_id=user_id, session_id=session_id, turn_id=turn_id,
+        ux_plan=ux_plan, timestamp=timestamp_ms / 1000.0,
+    ).model_dump(mode="json")
 
 
 def trace_update_payload(
@@ -127,16 +118,10 @@ def execution_control_payload(
     can_cancel: bool,
     label: str | None,
 ) -> dict[str, Any]:
-    return {
-        "user_id": user_id,
-        "session_id": session_id,
-        "turn_id": turn_id,
-        "run_id": run_id,
-        "state": state,
-        "can_cancel": can_cancel,
-        "label": label,
-        "timestamp": time.time(),
-    }
+    return ProductTurnControl(
+        user_id=user_id, session_id=session_id, turn_id=turn_id, run_id=run_id,
+        state=state, can_cancel=can_cancel, label=label, timestamp=time.time(),
+    ).model_dump(mode="json")
 
 
 def context_usage_payload(
@@ -170,36 +155,21 @@ def context_usage_payload(
 
 def agent_response_payload(*, user_id: str, session_id: str, reply: DeliveryContent) -> dict[str, Any]:
     """Project only public fields from an accepted host delivery."""
-    return ProductResponseDisplay(
-        user_id=user_id, session_id=session_id, content=reply.text, is_final=True, timestamp=time.time(),
-        turn_id=reply.turn_id, message_id=reply.message_id, message_kind=reply.message_kind,
-        attachments=[dict(item) for item in reply.attachments], persona_id=reply.persona_id,
-        message_payload=reply.message_payload, ux_plan=reply.ux_plan, trace_available=reply.trace_available,
-    ).model_dump(mode="json", exclude_defaults=True)
+    return ProductResponseDisplay.model_validate({
+        "user_id": user_id, "session_id": session_id, "turn_id": reply.turn_id,
+        "content": reply.text, "is_final": True, "timestamp": time.time(),
+        "message_id": reply.message_id, "message_kind": reply.message_kind,
+        "attachments": list(reply.attachments), "persona_id": reply.persona_id,
+        "message_payload": reply.message_payload, "ux_plan": reply.ux_plan, "trace_available": reply.trace_available,
+    }).model_dump(mode="json", exclude_defaults=True)
 
 
-def agent_response_chunk_payload(
-    *,
-    user_id: str,
-    session_id: str,
-    turn_id: str,
-    event: dict[str, Any],
-    is_final: bool,
-    seq: int,
-    persona_id: str | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "user_id": user_id,
-        "session_id": session_id,
-        "turn_id": turn_id,
-        "event": event,
-        "is_final": bool(is_final),
-        "seq": int(seq),
-        "timestamp": time.time(),
-    }
-    if persona_id is not None:
-        payload["persona_id"] = persona_id
-    return payload
+def agent_response_chunk_payload(*, user_id: str, session_id: str, chunk: DeliveryChunk) -> dict[str, Any]:
+    return ProductResponsePreview(
+        user_id=user_id, session_id=session_id, turn_id=chunk.turn_id,
+        event=chunk.event, is_final=chunk.event.kind == "done",
+        seq=chunk.seq, timestamp=time.time(), persona_id=chunk.persona_id,
+    ).model_dump(mode="json", exclude_none=True)
 
 
 __all__ = [

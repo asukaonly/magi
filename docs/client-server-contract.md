@@ -217,6 +217,15 @@ subscribes to diagnostics while its trace drawer is open; the normal chat uses
 only product events. Background/delegation updates invalidate their product
 snapshots instead of exposing their execution transport as the core protocol.
 
+Chat events identify their user and session. A message change names the
+same message as its embedded row and, when present, the same session as
+its summary. A turn event always has a turn ID. `agent_response` carries
+an accepted final message or rhythm segment with its own durable message
+ID. `agent_response_chunk` carries a preview. Only its `done` event ends
+that preview. Stream completion alone never concludes a turn.
+`turn_ux_plan` carries a committed silence or reaction with no assistant
+message identity. A reaction decorates the original user turn.
+
 The drawer owns one read for the selected session and turn. A matching
 diagnostic update or final response, a sequence gap, or a reconnect can wake
 the reader. Overlapping wakeups queue one refresh. Closing the view, changing

@@ -3,7 +3,8 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, JsonValue, RootModel
+from pydantic import Field, JsonValue, RootModel, StrictBool, field_validator, model_validator
+from typing_extensions import Self
 from magi_plugin_sdk.storage_models.chat_client import ProductTextPreview
 
 from .chat_read_models import ChatDisplayMessage, ChatSessionSummary
@@ -18,36 +19,48 @@ class EventIdentity(ClientModel):
     event_id: str = Field(min_length=1, max_length=100)
 
 
-class ProductMessageUpsert(ClientModel):
-    user_id: str
-    session_id: str
-    message_id: str
-    message: ChatDisplayMessage
-    session_summary: ChatSessionSummary | None = None
-
-
-class ProductMessageHidden(ClientModel):
-    user_id: str
-    session_id: str
-    message_id: str
-    session_summary: ChatSessionSummary | None = None
+ProductIdentity = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
 
 class ProductMessageIdentity(ClientModel):
-    user_id: str = Field(min_length=1)
-    session_id: str = Field(min_length=1)
-    message_id: str = Field(min_length=1)
+    user_id: ProductIdentity
+    session_id: ProductIdentity
+    message_id: ProductIdentity
+
+
+class _ProductMessageChange(ProductMessageIdentity):
+    session_summary: ChatSessionSummary | None = None
+
+    @model_validator(mode="after")
+    def check_session(self) -> Self:
+        if self.session_summary is not None and self.session_summary.session_id != self.session_id:
+            raise ValueError("A message change must describe its own session")
+        return self
+
+
+class ProductMessageUpsert(_ProductMessageChange):
+    message: ChatDisplayMessage
+
+    @model_validator(mode="after")
+    def check_message(self) -> Self:
+        if self.message.message_id != self.message_id:
+            raise ValueError("A message change must describe its own message")
+        return self
+
+
+class ProductMessageHidden(_ProductMessageChange):
+    """Invalidate the named message without attaching its former content."""
 
 
 class ProductTurnIdentity(ClientModel):
-    user_id: str
-    session_id: str
-    turn_id: str
+    user_id: ProductIdentity
+    session_id: ProductIdentity
+    turn_id: ProductIdentity
 
 
 class ProductTurnControl(ProductTurnIdentity):
     run_id: str | None = None
-    state: str
+    state: ProductIdentity
     can_cancel: bool
     label: str | None = None
     timestamp: float
@@ -55,34 +68,58 @@ class ProductTurnControl(ProductTurnIdentity):
 
 class ProductTurnPresentation(ProductTurnIdentity):
     ux_plan: dict[str, JsonValue]
-    message_id: str | None = None
-    message_kind: str | None = None
     timestamp: float
+
+    @model_validator(mode="after")
+    def check_presentation(self) -> Self:
+        mode = self.ux_plan.get("assistant_surface_mode")
+        if mode == "none":
+            return self
+        emoji = self.ux_plan.get("reaction_emoji")
+        if mode != "reaction_only" or not isinstance(emoji, str) or not emoji.strip():
+            raise ValueError("A non-message presentation requires silence or a reaction")
+        return self
 
 
 class ProductResponsePreview(ProductTurnIdentity):
     event: ProductTextPreview
-    is_final: bool
-    seq: int
+    is_final: StrictBool
+    seq: int = Field(ge=0, strict=True)
     timestamp: float
     persona_id: str | None = None
 
+    @model_validator(mode="after")
+    def check_end(self) -> Self:
+        if self.is_final != (self.event.kind == "done"):
+            raise ValueError("Only a completed preview can end a stream")
+        return self
 
-class ProductResponseDisplay(ClientModel):
-    user_id: str
-    session_id: str
+
+class ProductResponseDisplay(ProductTurnIdentity):
     content: str
-    is_final: bool
+    is_final: Literal[True]
     timestamp: float
-    turn_id: str | None = None
-    message_id: str | None = None
-    message_kind: str | None = None
+    message_id: ProductIdentity
+    message_kind: Literal["assistant_final", "assistant_rhythm_segment"]
     persona_id: str | None = None
     message_payload: dict[str, JsonValue] | None = None
     attachments: list[dict[str, JsonValue]] = Field(default_factory=list)
     reply_to_message_id: str | None = None
     ux_plan: dict[str, JsonValue] | None = None
     trace_available: bool = False
+
+    @field_validator("is_final", mode="before")
+    @classmethod
+    def check_final(cls, value: object) -> Literal[True]:
+        if value is not True:
+            raise ValueError("A response must be final")
+        return True
+
+    @model_validator(mode="after")
+    def check_surface(self) -> Self:
+        if self.ux_plan and self.ux_plan.get("assistant_surface_mode", "final_only") != "final_only":
+            raise ValueError("A response cannot also be a non-message presentation")
+        return self
 
 
 class ProductContextUsage(ProductTurnIdentity):

@@ -354,7 +354,10 @@ export interface components {
              */
             user_id?: string | null;
         };
-        /** ProductMessageHidden */
+        /**
+         * ProductMessageHidden
+         * @description Invalidate the named message without attaching its former content.
+         */
         ProductMessageHidden: {
             /** Message Id */
             message_id: string;
@@ -404,18 +407,18 @@ export interface components {
             }[];
             /** Content */
             content: string;
-            /** Is Final */
-            is_final: boolean;
             /**
-             * Message Id
-             * @default null
+             * Is Final
+             * @constant
              */
-            message_id?: string | null;
+            is_final: true;
+            /** Message Id */
+            message_id: string;
             /**
              * Message Kind
-             * @default null
+             * @enum {string}
              */
-            message_kind?: string | null;
+            message_kind: "assistant_final" | "assistant_rhythm_segment";
             /**
              * Message Payload
              * @default null
@@ -442,11 +445,8 @@ export interface components {
              * @default false
              */
             trace_available?: boolean;
-            /**
-             * Turn Id
-             * @default null
-             */
-            turn_id?: string | null;
+            /** Turn Id */
+            turn_id: string;
             /** User Id */
             user_id: string;
             /**
@@ -538,16 +538,6 @@ export interface components {
         };
         /** ProductTurnPresentation */
         ProductTurnPresentation: {
-            /**
-             * Message Id
-             * @default null
-             */
-            message_id?: string | null;
-            /**
-             * Message Kind
-             * @default null
-             */
-            message_kind?: string | null;
             /** Session Id */
             session_id: string;
             /** Timestamp */

@@ -7197,6 +7197,8 @@
             "title": "Model Provider"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7209,6 +7211,8 @@
             "type": "number"
           },
           "turn_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Turn Id",
             "type": "string"
           },
@@ -7229,6 +7233,8 @@
             "type": "integer"
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           },
@@ -7366,12 +7372,17 @@
       },
       "ProductMessageHidden": {
         "additionalProperties": false,
+        "description": "Invalidate the named message without attaching its former content.",
         "properties": {
           "message_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Message Id",
             "type": "string"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7387,6 +7398,8 @@
             "default": null
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           }
@@ -7404,16 +7417,19 @@
         "properties": {
           "message_id": {
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Message Id",
             "type": "string"
           },
           "session_id": {
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
           "user_id": {
             "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           }
@@ -7433,10 +7449,14 @@
             "$ref": "#/components/schemas/ChatDisplayMessage"
           },
           "message_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Message Id",
             "type": "string"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7452,6 +7472,8 @@
             "default": null
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           }
@@ -7512,32 +7534,23 @@
             "type": "string"
           },
           "is_final": {
+            "const": true,
             "title": "Is Final",
             "type": "boolean"
           },
           "message_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Message Id"
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Message Id",
+            "type": "string"
           },
           "message_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "assistant_final",
+              "assistant_rhythm_segment"
             ],
-            "default": null,
-            "title": "Message Kind"
+            "title": "Message Kind",
+            "type": "string"
           },
           "message_payload": {
             "anyOf": [
@@ -7579,6 +7592,8 @@
             "title": "Reply To Message Id"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7592,18 +7607,14 @@
             "type": "boolean"
           },
           "turn_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Turn Id"
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Turn Id",
+            "type": "string"
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           },
@@ -7626,9 +7637,12 @@
         "required": [
           "user_id",
           "session_id",
+          "turn_id",
           "content",
           "is_final",
-          "timestamp"
+          "timestamp",
+          "message_id",
+          "message_kind"
         ],
         "title": "ProductResponseDisplay",
         "type": "object"
@@ -7656,10 +7670,13 @@
             "title": "Persona Id"
           },
           "seq": {
+            "minimum": 0,
             "title": "Seq",
             "type": "integer"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7668,10 +7685,14 @@
             "type": "number"
           },
           "turn_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Turn Id",
             "type": "string"
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           }
@@ -7804,10 +7825,14 @@
             "title": "Run Id"
           },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
           "state": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "State",
             "type": "string"
           },
@@ -7816,10 +7841,14 @@
             "type": "number"
           },
           "turn_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Turn Id",
             "type": "string"
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           }
@@ -7838,31 +7867,9 @@
       "ProductTurnPresentation": {
         "additionalProperties": false,
         "properties": {
-          "message_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Message Id"
-          },
-          "message_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Message Kind"
-          },
           "session_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Session Id",
             "type": "string"
           },
@@ -7871,10 +7878,14 @@
             "type": "number"
           },
           "turn_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Turn Id",
             "type": "string"
           },
           "user_id": {
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "User Id",
             "type": "string"
           },

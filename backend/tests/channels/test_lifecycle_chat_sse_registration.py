@@ -230,7 +230,9 @@ async def test_channel_startup_wires_sse_delivery_and_persistent_receipts(
         assert registry.get("fake_plugin") is (plugin_channel if with_plugin else None)
         result = await module._chat_delivery_dispatcher.deliver_final_response(
             claim=ChatRunClaim(ChatInputOwner("s1", "u1", ChatInputAttempt("t", 0, 4)), "run-1", 2),
-            content=DeliveryContent(text="startup delivery", turn_id="t"),
+            content=DeliveryContent(
+                text="startup delivery", turn_id="t", message_id="m", message_kind="assistant_final",
+            ),
         )
         assert result.failures == ()
         assert len(result.receipts) == 1

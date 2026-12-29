@@ -119,11 +119,9 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
     target = ChannelTarget(
         channel_type="chat_sse", external_chat_id="", magi_session_id="s1", magi_user_id="u1"
     )
+    identity = {"turn_id": "t1", "message_id": "m1", "message_kind": "assistant_final"}
     extras = (
         {
-            "turn_id": "t1",
-            "message_id": "m1",
-            "message_kind": "assistant",
             "persona_id": "p1",
             "trace_available": True,
             "ux_plan": {"shape": "reply"},
@@ -132,8 +130,8 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
         if rich
         else {}
     )
-    attachments = ({"kind": "image", "uri": "image.png"},) if rich else ()
-    content = DeliveryContent(text="full reply", attachments=attachments, delivery_id="key", **extras)
+    attachments = ({"attachment_id": "img", "kind": "image", "original_name": "image.png"},) if rich else ()
+    content = DeliveryContent(text="full reply", attachments=attachments, delivery_id="key", **identity, **extras)
     router = DeliveryRouter(
         channel_registry=SimpleNamespace(get=lambda key: ch if key == "chat_sse" else None)
     )
@@ -157,6 +155,7 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
         123456,
     )
     expected = {
+        **identity,
         "user_id": "u1",
         "session_id": "s1",
         "content": "full reply",
@@ -164,7 +163,7 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
         "timestamp": 123.456,
     }
     if rich:
-        expected.update(extras, attachments=[{"kind": "image", "uri": "image.png"}])
+        expected.update(extras, attachments=list(attachments))
     assert json.loads(rec.payload_json) == expected
 
 
@@ -230,10 +229,28 @@ async def test_sse_never_confirms_an_uncommitted_notification(outcome, caplog) -
     target = ChannelTarget("chat_sse", "", magi_session_id="session", magi_user_id="user")
     router = DeliveryRouter(channel_registry=SimpleNamespace(get=lambda _: channel))
     result = await router.fanout_deliver(
-        content=DeliveryContent(text="SECRET-REPLY", delivery_id="key"), targets=[target],
+        content=DeliveryContent(
+            text="SECRET-REPLY", delivery_id="key", message_id="m", message_kind="assistant_final", turn_id="t",
+        ), targets=[target],
     )
     assert result.receipts == ()
     failure, = result.failures
     assert failure.delivery_attempted
     append.assert_awaited_once()
     assert "SECRET-REPLY" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [
+    {"message_kind": "assistant_interim"}, {"message_id": None}, {"turn_id": None},
+    {"ux_plan": {"assistant_surface_mode": "none"}},
+])
+async def test_incomplete_or_non_message_response_never_enters_native_feed(stub_trace_store, invalid):
+    from pydantic import ValidationError
+
+    channel = ChatSseChannel(trace_store=stub_trace_store)
+    target = ChannelTarget("chat_sse", "", magi_session_id="session", magi_user_id="user")
+    identity = {"turn_id": "t", "message_id": "m", "message_kind": "assistant_final"}
+    with pytest.raises(ValidationError):
+        await channel.deliver(target, DeliveryContent(text="reply", **{**identity, **invalid}))
+    assert not stub_trace_store.records

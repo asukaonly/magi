@@ -83,15 +83,7 @@ class ChatSseChannel(Channel[DeliveryContent]):
                 user_id=user_id,
                 session_id=session_id,
                 turn_id=turn_id,
-                payload=agent_response_chunk_payload(
-                    user_id=user_id,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    event=chunk.event.model_dump(exclude_none=True),
-                    is_final=chunk.event.kind == "done",
-                    seq=chunk.seq,
-                    persona_id=chunk.persona_id,
-                ),
+                payload=agent_response_chunk_payload(user_id=user_id, session_id=session_id, chunk=chunk),
                 created_at_ms=int(time.time() * 1000),
             ),
         )

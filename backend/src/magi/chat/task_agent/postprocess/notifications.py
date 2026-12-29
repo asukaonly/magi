@@ -82,9 +82,7 @@ class ChatRuntimeNotifier:
         session_id: str,
         turn_id: str,
         ux_plan: dict[str, Any] | None,
-        message_id: str | None,
-        message_kind: str | None,
-        timestamp_ms: int | None,
+        timestamp_ms: int,
     ) -> None:
         if self._runtime_trace_store is None or not turn_id or not ux_plan:
             return
@@ -99,8 +97,6 @@ class ChatRuntimeNotifier:
                     session_id=session_id,
                     turn_id=turn_id,
                     ux_plan=ux_plan,
-                    message_id=message_id,
-                    message_kind=message_kind,
                     timestamp_ms=timestamp_ms,
                 ),
                 created_at_ms=now_wall_ms(),
