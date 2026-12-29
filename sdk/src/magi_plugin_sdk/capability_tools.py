@@ -1,0 +1,70 @@
+"""Invocation-scoped ports for in-process capabilities.
+
+The host selects a single tool's ports after validating the request. Only
+public facts are serializable. Neither the registry nor approval state belongs
+to a tool implementation.
+"""
+
+from __future__ import annotations
+
+from abc import abstractmethod
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, final
+
+from pydantic import ConfigDict, Field, InstanceOf
+
+from .tools import Tool, ToolErrorCode, ToolExecutionContext, ToolResult
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryResult:
+    recommendations: tuple[dict[str, Any], ...]
+    exported_names: tuple[str, ...]
+    metrics: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityListing:
+    tools: tuple[dict[str, Any], ...]
+    skills: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityServices:
+    """Only the selected operation is bound for this invocation."""
+
+    discover: Callable[[], Awaitable[DiscoveryResult]] | None = None
+    listing: CapabilityListing | None = None
+    control_job: Callable[[], Awaitable[ToolResult]] | None = None
+
+
+class CapabilityContext(ToolExecutionContext):
+    """Public facts and restricted services for a single capability call."""
+
+    model_config = ConfigDict(frozen=True)
+    services: InstanceOf[CapabilityServices] = Field(
+        default_factory=CapabilityServices, exclude=True, repr=False,
+    )
+
+
+def unavailable() -> ToolResult:
+    """Reject execution without the host-issued capability."""
+    return ToolResult(
+        success=False, error="This capability is unavailable for the current invocation.",
+        error_code=ToolErrorCode.POLICY_BLOCKED.value,
+    )
+
+
+class CapabilityTool(Tool):
+    """A capability must receive only its projected SDK context."""
+
+    @final
+    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+        if type(context) is not CapabilityContext:
+            return unavailable()
+        return await self.perform(parameters, context)
+
+    @abstractmethod
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        """Perform the operation with the current invocation's ports."""

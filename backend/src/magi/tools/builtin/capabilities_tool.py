@@ -1,22 +1,13 @@
-"""
-Capabilities Tool - List all available tools and skills
-"""
-from typing import Dict, Any, List
-from ..schema import Tool, ToolSchema, ToolExecutionContext, ToolResult, ToolParameter, ParameterType
-from ..registry import ToolRegistry
+"""Describe the capabilities that the current caller can request."""
+
+from typing import Any
+
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool, unavailable
+from magi_plugin_sdk.tools import ParameterType, ToolParameter, ToolResult, ToolSchema
 
 
-class CapabilitiesTool(Tool):
-    """
-    Capabilities Tool
-
-    Lists all available tools and skills with their descriptions.
-    """
-
-    _tool_registry_ref: ToolRegistry
-
+class CapabilitiesTool(CapabilityTool):
     def _init_schema(self) -> None:
-        """initialize Schema"""
         self.schema = ToolSchema(
             name="get-capabilities",
             description="List tools and skills you can request. Calls still require authorization.",
@@ -56,57 +47,15 @@ class CapabilitiesTool(Tool):
             tags=["system", "discovery", "info"],
         )
 
-    async def execute(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext
-    ) -> ToolResult:
-        """Execute capabilities query"""
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        listing = context.services.listing
+        if listing is None:
+            return unavailable()
+        tools_list = list(listing.tools)
+        skills_list = list(listing.skills)
         filter_type = parameters.get("filter_type", "all")
         category = parameters.get("category")
 
-        tools_list: List[Dict[str, Any]] = []
-        skills_list: List[Dict[str, Any]] = []
-
-        registry = self._tool_registry_ref
-        requestable = registry.requestable_names(context)
-
-        # Get tools
-        if filter_type in ["all", "tools"]:
-            tool_names = registry.list_tools(category=category)
-            for name in tool_names:
-                if name not in requestable:
-                    continue
-                info = registry.get_tool_info(name)
-                if info:
-                    tools_list.append({
-                        "name": info["name"],
-                        "description": info["description"],
-                        "category": info["category"],
-                        "input_schema": info["input_schema"],
-                        "dangerous": info.get("dangerous", False),
-                    })
-
-        # Get skills
-        if filter_type in ["all", "skills"]:
-            for skill_name in registry.get_skill_names():
-                if skill_name not in requestable:
-                    continue
-                metadata = registry.get_skill_metadata(skill_name)
-                if metadata:
-                    # Apply category filter if specified
-                    if category and metadata.category != category:
-                        continue
-                    skills_list.append({
-                        "name": metadata.name,
-                        "description": metadata.description,
-                        "category": metadata.category or "skill",
-                        "argument_hint": metadata.argument_hint,
-                        "user_invocable": metadata.user_invocable,
-                        "tags": metadata.tags,
-                    })
-
-        # Build summary
         summary_parts = []
         if filter_type in ["all", "tools"]:
             summary_parts.append(f"{len(tools_list)} tools")

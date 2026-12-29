@@ -114,7 +114,7 @@ async def test_terminal_job_reader_failure_is_not_reported_as_still_running(tmp_
         release.set()
         await manager._jobs[started.data["job_id"]].task
         for action in ("wait", "poll", "stop"):
-            result = await manager.control({"action": action, "job_id": started.data["job_id"]}, context)
+            result = await manager.control({"action": action, "job_id": started.data["job_id"]}, ("user", "session", "session"))
             assert not result.success
             assert result.data["status"] == "failed"
             assert result.error_code == "EXECUTION_ERROR"

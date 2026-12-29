@@ -2,11 +2,11 @@
 
 from typing import Any
 
-from ._platform import native_shell_tool_name
-from ..schema import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool, unavailable
+from magi_plugin_sdk.tools import ParameterType, ToolParameter, ToolResult, ToolSchema
 
 
-class ShellJobTool(Tool):
+class ShellJobTool(CapabilityTool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
             name="shell_job",
@@ -28,9 +28,8 @@ class ShellJobTool(Tool):
             metadata={"read_only_actions": ["list", "poll", "wait"], "domains": ["runtime"], "operations": ["inspect", "stop"]},
         )
 
-    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
-        registry = getattr(self, "_tool_registry_ref", None)
-        shell = registry.get_tool(native_shell_tool_name()) if registry is not None else None
-        if shell is None:
-            return ToolResult(success=False, error="Native shell is unavailable.", error_code="UNSUPPORTED")
-        return await shell.jobs.control(parameters, context)
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        control_job = context.services.control_job
+        if control_job is None:
+            return unavailable()
+        return await control_job()

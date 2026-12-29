@@ -314,8 +314,8 @@ async def test_plan_tools_update_actual_next_model_catalog(runtime, monkeypatch)
 @pytest.mark.asyncio
 async def test_history_query_stays_discoverable_without_active_tasks(runtime):
     host, _, _ = runtime
-    discovery = host.tool_registry.get_tool("find-relevant-tools")
-    result = await discovery.execute(
+    result = await host.tool_registry.execute(
+        "find-relevant-tools",
         {"query": "task_query background task status result summary", "limit": 1},
         ToolExecutionContext(
             agent_id="chat", env_vars={"user_id": "alice", "session_id": "session-a"}
@@ -324,7 +324,8 @@ async def test_history_query_stays_discoverable_without_active_tasks(runtime):
     assert result.success
     assert result.data["recommended_tools"] == ["task_query"]
     for name in ("exit_plan_mode", "request_reasoning_depth"):
-        result = await discovery.execute(
+        result = await host.tool_registry.execute(
+            "find-relevant-tools",
             {"query": name, "limit": 2},
             ToolExecutionContext(agent_id="chat"),
         )

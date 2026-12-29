@@ -7,12 +7,15 @@ import contextvars
 import logging
 import time
 import uuid
+from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
 from magi_plugin_sdk.deadline import Deadline
+from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, binds_approval_to_tool, has_delivery_identity, run_allows_tool
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from ..utils.workspace_access import workspace_error
@@ -28,6 +31,7 @@ _tool_invocation_lineage: contextvars.ContextVar[tuple[int, str] | None] = (
 
 @dataclass(frozen=True)
 class _ToolInvocation:
+    registration: object
     requested_name: str
     canonical_name: str
     tool: Tool
@@ -132,9 +136,11 @@ def _schema_permission_result(
     return None
 
 
-class ToolRegistryExecutionMixin:
+class ToolRegistryExecutionMixin(ABC):
     """Execute registered tools and record execution statistics."""
 
+    _tool_registration_tokens: dict[str, object]
+    _tool_package_ids: dict[str, str | None]
     _tool_instances: dict[str, Tool]
     _stats: dict[str, ToolExecutionStats]
     _user_content_clear_condition: asyncio.Condition
@@ -142,8 +148,18 @@ class ToolRegistryExecutionMixin:
     _active_tool_invocations: int
     _active_tool_invocation_lineages: dict[str, int]
 
+    @abstractmethod
+    def _bind_capability(
+        self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> AbstractContextManager[CapabilityContext]: ...
+
+    @abstractmethod
     def get_tool(self, tool_name: str) -> Tool | None: ...
+
+    @abstractmethod
     def resolve_tool_name(self, tool_name: str) -> str: ...
+
+    @abstractmethod
     def _is_tool_enabled(self, tool_name: str) -> bool: ...
 
     async def execute(
@@ -278,6 +294,7 @@ class ToolRegistryExecutionMixin:
             return None
 
         return _ToolInvocation(
+            registration=self._tool_registration_tokens[canonical_tool_name],
             requested_name=requested_tool_name,
             canonical_name=canonical_tool_name,
             tool=tool,
@@ -295,7 +312,7 @@ class ToolRegistryExecutionMixin:
             context.execution_preset, invocation.canonical_name, memory=context.allow_memory_lookup,
         ) or (
             context.execution_preset != "chat"
-            and getattr(invocation.tool, "_plugin_package_id", None) not in (None, "core-tools")
+            and self._tool_package_ids.get(invocation.canonical_name) not in (None, "core-tools")
         ):
             return _failure_result(
                 error="This tool is not allowed in this run", error_code=ToolErrorCode.POLICY_BLOCKED,
@@ -317,15 +334,13 @@ class ToolRegistryExecutionMixin:
         valid, error_msg = await invocation.tool.validate_parameters(parameters)
         if valid:
             return None
-        return _invalid_parameters_result(error_msg)
+        return _invalid_parameters_result(error_msg or "Invalid tool parameters")
 
     def _check_approval(
         self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult | None:
         """Reject a stale source, destination, implementation or payload before dispatch."""
         name = invocation.canonical_name
-        if invocation.tool is not self.get_tool(name):
-            return _failure_result(error="The approved tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
         # The remote adapter consumes its own approval at the server boundary.
         if name.startswith("mcp__"):
             return None
@@ -362,6 +377,11 @@ class ToolRegistryExecutionMixin:
                         error="The source or audience could not be revalidated before dispatch.",
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
+            if self._tool_registration_tokens.get(name) is not invocation.registration:
+                return _failure_result(error="The registered tool changed.", error_code=ToolErrorCode.POLICY_BLOCKED)
+            blocked = self._check_execution_policy(invocation, display_tool_name, context)
+            if blocked is not None:
+                return blocked
             scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
             if scope_error:
                 return _failure_result(error=scope_error.message, error_code=scope_error.code)
@@ -376,9 +396,16 @@ class ToolRegistryExecutionMixin:
                 if blocked is not None:
                     return blocked
             deadline.remaining()
-            result = await invocation.tool.execute(parameters, context)
-            deadline.remaining()
-            return await invocation.tool.after_execution(result, context)
+            tool = invocation.tool
+            binding: AbstractContextManager[PublicToolExecutionContext]
+            if isinstance(tool, CapabilityTool):
+                binding = self._bind_capability(tool, parameters, context)
+            else:
+                binding = nullcontext(context)
+            with binding as projected:
+                result = await tool.execute(parameters, projected)
+                deadline.remaining()
+                return await tool.after_execution(result, projected)
 
         start_time = time.monotonic()
         declared = invocation.schema.timeout

@@ -13,14 +13,13 @@ from magi_plugin_sdk.subprocess import DEFAULT_OUTPUT_TAIL_BYTES, BoundedSubproc
 from ..schema import ToolExecutionContext, ToolResult
 
 
-def _owner(context: ToolExecutionContext) -> tuple[str, str, str]:
-    user = context.env_vars.get("user_id", "")
-    session = context.env_vars.get("session_id", "")
+def job_owner(*, user: str, session: str, task_id: str | None, agent_id: str) -> tuple[str, str, str]:
+    """Bind jobs to the launching principal and the narrowest available run scope."""
     if session:
         return user, "session", session
-    if context.task_id:
-        return user, "task", context.task_id
-    return user, "agent", context.agent_id
+    if task_id:
+        return user, "task", task_id
+    return user, "agent", agent_id
 
 
 @dataclass
@@ -96,7 +95,10 @@ class ShellJobs:
         run: Callable[..., Awaitable[BoundedSubprocessResult]],
         render: Callable[[BoundedSubprocessResult], ToolResult],
     ) -> ToolResult:
-        owner = _owner(context)
+        owner = job_owner(
+            user=context.caller_user_id, session=context.caller_session_id,
+            task_id=context.task_id, agent_id=context.agent_id,
+        )
         # Evict only old terminal receipts; live work is never evicted.
         completed = sorted(
             (job for job in self._jobs.values() if job.owner == owner and job.finished_at is not None),
@@ -169,15 +171,15 @@ class ShellJobs:
             job.finished_at = time.monotonic()
             job.ready.set()
 
-    async def control(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+    async def control(self, parameters: dict[str, Any], owner: tuple[str, str, str]) -> ToolResult:
         action = parameters.get("action", "poll")
         if action == "list":
             return ToolResult(success=True, data={"jobs": [
                 {key: job.observation().data[key] for key in ("job_id", "shell_tool", "command", "status")}
-                for job in self._jobs.values() if job.owner == _owner(context)
+                for job in self._jobs.values() if job.owner == owner
             ]})
         job = self._jobs.get(parameters.get("job_id", ""))
-        if job is None or job.owner != _owner(context):
+        if job is None or job.owner != owner:
             return ToolResult(success=False, error="Shell job not found in this conversation.", error_code="NOT_FOUND")
         try:
             if action == "stop":

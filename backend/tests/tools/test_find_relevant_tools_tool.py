@@ -35,7 +35,7 @@ class TestFindRelevantToolsTool:
 
         assert tool is not None
         # No memory_query port needed; the tool falls back gracefully when None.
-        result = await tool.execute(
+        result = await registry.execute("find-relevant-tools",
             {
                 "query": "I already know the trip was in Hangzhou on 2025-05-01 and now I need the weather.",
                 "limit": 1,
@@ -70,7 +70,7 @@ class TestFindRelevantToolsTool:
         tool = registry.get_tool("find-relevant-tools")
 
         assert tool is not None
-        result = await tool.execute(
+        result = await registry.execute("find-relevant-tools",
             {
                 "query": "帮我找能看日程空档和会议安排的能力，也可能需要天气",
                 "limit": 2,
@@ -137,7 +137,7 @@ class TestFindRelevantToolsTool:
             },
         ]
         with patch.object(ToolDiscoveryIndex, "search", return_value=candidates) as search:
-            result = await tool.execute(
+            result = await registry.execute("find-relevant-tools",
                 {"query": "calendar slots", "limit": 2}, _make_context_with_memory_query()
             )
         assert search.call_count == 1
@@ -162,7 +162,6 @@ class TestFindRelevantToolsTool:
         registry = ToolRegistry()
         for cls in [FindRelevantToolsTool, WebSearchTool, WebFetchTool, WeatherTool]:
             registry.register(cls)
-        tool = registry.get_tool("find-relevant-tools")
         candidates = [
             {
                 "name": name,
@@ -187,16 +186,16 @@ class TestFindRelevantToolsTool:
         )
         params = {"query": "weather lookup", "limit": 2}
         with patch.object(ToolDiscoveryIndex, "search", return_value=candidates) as search:
-            baseline = await tool.execute(
+            baseline = await registry.execute("find-relevant-tools",
                 params, _make_context_with_memory_query(env_vars={"session_id": "baseline"})
             )
-            result = await tool.execute(
+            result = await registry.execute("find-relevant-tools",
                 params,
                 _make_context_with_memory_query(
                     SimpleNamespace(get_tool_advisory=advisory), env_vars={"session_id": "advised"}
                 ),
             )
-            opted_out = await tool.execute(
+            opted_out = await registry.execute("find-relevant-tools",
                 params, _make_context_with_memory_query(
                     SimpleNamespace(get_tool_advisory=advisory), env_vars={"session_id": "advised"}
                 ).model_copy(update={"allow_memory_lookup": False}),
@@ -232,7 +231,7 @@ class TestFindRelevantToolsTool:
 
         params = {"query": "run a shell command to inspect the local project", "limit": 1}
         context = _make_context_with_memory_query(env_vars={"session_id": "permission-check"})
-        allowed = await tool.execute(params, context)
+        allowed = await registry.execute("find-relevant-tools", params, context)
         assert allowed.data["recommended_tools"] == ["bash"]
         assert context.permissions == ["authenticated"]
         assert "current_tools" not in {param.name for param in tool.schema.parameters}
@@ -242,10 +241,13 @@ class TestFindRelevantToolsTool:
             {"execution_preset": "background"},
             {"discovery_exclusions": frozenset({"bash"})},
         ):
-            denied = await tool.execute(params, context.model_copy(update=policy))
-            assert denied.data["recommended_tools"] == []
+            denied = await registry.execute("find-relevant-tools", params, context.model_copy(update=policy))
+            if "execution_preset" in policy:
+                assert not denied.success and denied.error_code == "POLICY_BLOCKED"
+            else:
+                assert denied.data["recommended_tools"] == []
         monkeypatch.setattr(get_config().tools.bash, "enabled", False)
-        disabled = await tool.execute(params, context)
+        disabled = await registry.execute("find-relevant-tools", params, context)
         assert disabled.data["recommended_tools"] == []
 
     @pytest.mark.asyncio
@@ -273,7 +275,7 @@ class TestFindRelevantToolsTool:
         tool = registry.get_tool("find-relevant-tools")
 
         assert tool is not None
-        result = await tool.execute(
+        result = await registry.execute("find-relevant-tools",
             {
                 "query": "calendar meeting availability",
                 "limit": 1,
@@ -317,9 +319,9 @@ class TestFindRelevantToolsTool:
             "limit": 1,
         }
 
-        first = await tool.execute(params, ctx)
+        first = await registry.execute("find-relevant-tools", params, ctx)
         monkeypatch.setattr(registry.get_tool("weather").get_schema(), "allowed_roles", ["admin"])
-        second = await tool.execute(params, ctx)
+        second = await registry.execute("find-relevant-tools", params, ctx)
 
         assert first.data["recommended_tools"] == ["weather"]
         assert second.data["recommended_tools"] == []
@@ -358,7 +360,7 @@ class TestFindRelevantToolsTool:
             "limit": 1,
         }
 
-        first = await tool.execute(params, ctx)
+        first = await registry.execute("find-relevant-tools", params, ctx)
         registry.register_skill_index(
             {
                 "weather-planning": SkillMetadata(
@@ -370,7 +372,7 @@ class TestFindRelevantToolsTool:
                 )
             }
         )
-        second = await tool.execute(params, ctx)
+        second = await registry.execute("find-relevant-tools", params, ctx)
 
         assert second.data["discovery_metrics"]["candidate_count"] > first.data["discovery_metrics"]["candidate_count"]
         assert call_count == 2
@@ -412,8 +414,7 @@ async def test_finder_exposes_only_current_provider_names(tmp_path):
     registry.register_skill_index({
         name: SkillMetadata(name=name, description="Inspect a project", directory=tmp_path),
     })
-    finder = registry.get_tool("find-relevant-tools")
-    result = await finder.execute({"query": name}, _make_context_with_memory_query())
+    result = await registry.execute("find-relevant-tools", {"query": name}, _make_context_with_memory_query())
 
     assert result.data["recommended_tools"] == [name]
     schema, = build_tools_parameter(registry, [name])
@@ -437,9 +438,8 @@ async def test_finder_drops_a_tool_revoked_during_advisory_lookup(monkeypatch):
         monkeypatch.setattr(registry.get_tool("weather").get_schema(), "allowed_roles", ["admin"])
         return []
 
-    finder = registry.get_tool("find-relevant-tools")
     context = _make_context_with_memory_query(SimpleNamespace(get_tool_advisory=revoke))
-    result = await finder.execute({"query": "weather"}, context)
+    result = await registry.execute("find-relevant-tools", {"query": "weather"}, context)
 
     assert result.success and result.data["recommended_tools"] == []
     assert json.loads(result.model_text) == {"recommended_tools": []}

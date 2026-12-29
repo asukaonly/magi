@@ -53,6 +53,18 @@ Capabilities the host chooses to share with plugins are exposed as **SDK ports o
 
 **Permission read is not exposed as a port:** what a plugin legitimately needs to know ("what am I allowed to do") is delivered by the host *onto the context* (`permissions` already exists), rather than the plugin reading the permission gateway. The gateway stays host-exclusive (read and write).
 
+### Invocation boundaries
+
+The registry owns package identity and registration lifetimes. It checks the
+registration again after asynchronous validation and before dispatch. In-process
+capabilities receive a projected SDK `CapabilityContext` for execution and
+post-processing. A port is selected by the registered implementation and bound
+to the validated invocation. Single-use callbacks expire on return, failure or
+cancellation. Registry access, approvals, grants and the host context stay with
+the caller. Tool discovery and listing expose requestable entries only. The
+host rechecks eligibility after awaiting memory advisory data. Shell job
+operations are bound to the initiating principal and conversation.
+
 ### 4. Enforcement (plugin-isolation contract)
 
 - Forbid capability implementations (`tools.builtin`, `tools.code_agent`, the bundled catalog and external packages) from importing **any** `magi.*` host package, including `magi.control` — uniform, not a special case for control.

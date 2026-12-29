@@ -1,0 +1,83 @@
+"""Project host authority into a single, revocable SDK invocation."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from copy import deepcopy
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityServices, CapabilityTool
+
+from magi.core.tool_context import ToolExecutionContext
+from .discovery_service import DiscoveryService, list_capabilities
+
+if TYPE_CHECKING:
+    from .registry import ToolRegistry
+
+_T = TypeVar("_T")
+
+
+class InvocationScope:
+    """Bind single-use operations, releasing captured state even on cancellation."""
+
+    def __init__(self) -> None:
+        self._revokers: list[Callable[[], None]] = []
+
+    def once(self, operation: Callable[[], Awaitable[_T]]) -> Callable[[], Awaitable[_T]]:
+        pending = [operation]
+        self._revokers.append(pending.clear)
+
+        async def invoke() -> _T:
+            if not pending:
+                raise PermissionError("Capability invocation expired")
+            return await pending.pop()()
+
+        return invoke
+
+    def close(self) -> None:
+        for revoke in self._revokers:
+            revoke()
+        self._revokers.clear()
+
+
+@contextmanager
+def capability_context(
+    registry: ToolRegistry,
+    tool: CapabilityTool,
+    parameters: dict[str, Any],
+    host: ToolExecutionContext,
+) -> Iterator[CapabilityContext]:
+    """Select grants by concrete implementation, never by a caller-supplied name."""
+    from .builtin._platform import native_shell_tool_name
+    from .builtin._shell_jobs import job_owner
+    from .builtin.bash_tool import BashTool
+    from .builtin.capabilities_tool import CapabilitiesTool
+    from .builtin.find_relevant_tools_tool import FindRelevantToolsTool
+    from .builtin.powershell_tool import PowerShellTool
+    from .builtin.shell_job_tool import ShellJobTool
+
+    scope = InvocationScope()
+    try:
+        services = CapabilityServices()
+        if type(tool) is FindRelevantToolsTool:
+            query = parameters["query"].strip()
+            limit = max(1, int(parameters.get("limit") or 2))
+            services = CapabilityServices(
+                discover=scope.once(lambda: DiscoveryService().search(registry, host, query, limit)),
+            )
+        elif type(tool) is CapabilitiesTool:
+            services = CapabilityServices(listing=list_capabilities(registry, host, parameters))
+        elif type(tool) is ShellJobTool:
+            shell = registry.get_tool(native_shell_tool_name())
+            if type(shell) is BashTool or type(shell) is PowerShellTool:
+                jobs = shell.jobs
+                owner = job_owner(
+                    agent_id=host.agent_id, task_id=host.task_id,
+                    user=host.caller_user_id, session=host.caller_session_id,
+                )
+                payload = deepcopy(parameters)
+                services = CapabilityServices(control_job=scope.once(lambda: jobs.control(payload, owner)))
+        yield CapabilityContext(agent_id=host.agent_id, services=services)
+    finally:
+        scope.close()

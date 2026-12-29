@@ -11,7 +11,12 @@ import logging
 import threading
 from collections import defaultdict
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any
+
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+
+from magi.core.tool_context import ToolExecutionContext
 
 from .registry_execution import ToolRegistryExecutionMixin
 from .registry_lookup import ToolRegistryLookupMixin
@@ -40,6 +45,7 @@ class ToolRegistry(
 
     def __init__(self) -> None:
         self._registration_lock = threading.RLock()
+        self._tool_package_ids: dict[str, str | None] = {}
         self._tool_owners: dict[str, object | None] = {}
         self._tool_registration_tokens: dict[str, object] = {}
         self._tools: dict[str, type[Tool]] = {}
@@ -73,6 +79,13 @@ class ToolRegistry(
         """Return the bound ledger and whether effect calls require it."""
         return self._tool_effect_ledger, self._tool_effect_ledger_required
 
+    def _bind_capability(
+        self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,
+    ) -> AbstractContextManager[CapabilityContext]:
+        from .invocation_context import capability_context
+
+        return capability_context(self, tool, parameters, context)
+
     def register(
         self,
         tool_class: type[Tool],
@@ -103,11 +116,7 @@ class ToolRegistry(
         with self._registration_lock:
             if tool_name in self._tools or tool_name in self._tool_aliases:
                 raise ValueError(f"Tool already registered: {tool_name}")
-            temp_instance._tool_registry_ref = self
-            if plugin_id is not None:
-                temp_instance._plugin_package_id = plugin_id
-            if isinstance(owner_id, str):
-                temp_instance._plugin_connection_id = owner_id
+            self._tool_package_ids[tool_name] = plugin_id
             self._tools[tool_name] = tool_class
             self._tool_instances[tool_name] = temp_instance
             self._tool_owners[tool_name] = owner_id
@@ -151,6 +160,7 @@ class ToolRegistry(
             self._category_index[schema.category].remove(tool_name)
             for tag in dict.fromkeys(schema.tags):
                 self._tag_index[tag].remove(tool_name)
+            del self._tool_package_ids[tool_name]
             del self._tools[tool_name]
             del self._tool_instances[tool_name]
             del self._tool_owners[tool_name]
