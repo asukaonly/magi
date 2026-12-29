@@ -73,7 +73,7 @@ class _FakeChatPort:
             "size_bytes": Path(file_path).stat().st_size,
         }
 
-    def get_attachment_payload(self, user_id, session_id, attachment_id):
+    async def aget_attachment_payload(self, user_id, session_id, attachment_id):
         return None
 
     async def prepare_runtime_attachment(self, *, session_id, turn_id, attachment):
@@ -323,10 +323,10 @@ async def test_edits_use_only_current_chat_image_attachments(tmp_path, monkeypat
     reference.write_bytes(b"source")
     adapter = _FakeAdapter(response=ImageGenerationResponse(images=[ImageArtifact(b64="cG5n")], model="MiniMax-H3-Image"))
     chat = _FakeChatPort()
-    def resolve(user_id, session_id, attachment_id):
+    async def resolve(user_id, session_id, attachment_id):
         assert session_id == "session-1" and attachment_id == "ref"
         return {"kind": "image", "storage_path": str(reference)} if owned else None
-    monkeypatch.setattr(chat, "get_attachment_payload", resolve)
+    monkeypatch.setattr(chat, "aget_attachment_payload", resolve)
     caps = ToolCapabilities(chat=chat, image_gen=_FakeImageGenPort(adapter))
     result = await ImageGenerationTool().execute(
         {"prompt": "Edit", "reference_attachment_ids": ["ref"]}, _context(tmp_path, capabilities=caps)

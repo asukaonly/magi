@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.core.chat_assets.mutations import run_chat_asset_mutation
 from magi.tools.builtin.read_chat_attachment_tool import ReadChatAttachmentTool
 from magi.tools.schema import ToolExecutionContext
@@ -22,7 +23,7 @@ class _FakeChatPort:
         from magi.chat.attachment_ingestion import LocalChatAttachmentIngestionService
         self._ingestion = LocalChatAttachmentIngestionService()
 
-    def get_attachment_payload(
+    async def aget_attachment_payload(
         self,
         user_id: str,
         session_id: str,
@@ -46,9 +47,6 @@ class _FakeChatPort:
             turn_id=turn_id,
             attachment=attachment,
         )
-
-    async def ingest_local_file(self, *, session_id, turn_id, file_path, original_name=None, mime_type=None):
-        return {}
 
 
 def _context() -> ToolExecutionContext:
@@ -87,7 +85,7 @@ async def test_read_chat_attachment_reads_text_attachment_by_id(tmp_path: Path) 
         )
         tool = ReadChatAttachmentTool()
 
-        result = await tool.execute({"attachment_id": "att-1", "limit": 8}, ctx)
+        result = await invoke_tool(tool, {"attachment_id": "att-1", "limit": 8}, ctx)
 
         assert result.success is True
         assert result.data["text"] == "Alpha\nBe"
@@ -128,7 +126,7 @@ async def test_read_chat_attachment_returns_image_metadata_without_path(tmp_path
         )
         tool = ReadChatAttachmentTool()
 
-        result = await tool.execute({"attachment_id": "att-1"}, ctx)
+        result = await invoke_tool(tool, {"attachment_id": "att-1"}, ctx)
 
         assert result.success is True
         assert result.data["content_kind"] == "image"
@@ -144,7 +142,7 @@ async def test_read_chat_attachment_requires_session_id() -> None:
     caps = ToolCapabilities(chat=_FakeChatPort(None))
     tool = ReadChatAttachmentTool()
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         {"attachment_id": "att-1"},
         ToolExecutionContext(
             agent_id="chat-agent",
@@ -174,7 +172,7 @@ async def test_read_long_attachment_pages_through_tail_and_cached_content() -> N
     ctx.capabilities = ToolCapabilities(chat=_FakeChatPort(payload))
     tool = ReadChatAttachmentTool()
 
-    first = await tool.execute({"attachment_id": "att-1", "limit": 120_000}, ctx)
+    first = await invoke_tool(tool, {"attachment_id": "att-1", "limit": 120_000}, ctx)
     assert first.success is True
     assert first.data["text"] == text[:120_000]
     assert first.data["total_chars"] == len(text)
@@ -183,7 +181,7 @@ async def test_read_long_attachment_pages_through_tail_and_cached_content() -> N
     assert first.data["source_truncated"] is False
 
     for _ in range(2):
-        tail = await tool.execute({"attachment_id": "att-1", "offset": first.data["next_offset"]}, ctx)
+        tail = await invoke_tool(tool, {"attachment_id": "att-1", "offset": first.data["next_offset"]}, ctx)
         assert tail.success is True
         assert tail.data["text"] == "Tail"
         assert tail.data["total_chars"] == len(text)
@@ -212,11 +210,12 @@ async def test_cached_attachment_preserves_source_extraction_metadata() -> None:
     ctx = _context()
     ctx.capabilities = ToolCapabilities(chat=_FakeChatPort(payload))
 
-    result = await ReadChatAttachmentTool().execute({"attachment_id": "att-1"}, ctx)
+    result = await invoke_tool(ReadChatAttachmentTool(), {"attachment_id": "att-1"}, ctx)
 
     assert result.success is True
     assert result.data["text"] == "Extracted text"
     assert result.data["source_truncated"] is True
+    assert "(partial)" in result.data["summary"]
     assert result.data["page_count"] == 8
     assert result.data["parse_status"] == "parsed"
 
@@ -253,10 +252,63 @@ async def test_private_attachment_is_bound_to_invocation_and_only_current_upload
         capabilities=ToolCapabilities(chat=_FakeChatPort(payload)), invocation=identity,
     )
     tool = ReadChatAttachmentTool()
-    denied = await tool.execute({"attachment_id": "att-1"}, context)
+    denied = await invoke_tool(tool, {"attachment_id": "att-1"}, context)
     assert not denied.success and "PRIVATE" not in str(denied)
     payload["turn_id"] = "current"
-    result = await tool.execute({"attachment_id": "att-1"}, context)
+    result = await invoke_tool(tool, {"attachment_id": "att-1"}, context)
     assert result.success and result.data["attachment"]["original_name"] == "PRIVATE"
     sessionless = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": None})})
-    assert not (await tool.execute({"attachment_id": "att-1"}, sessionless)).success
+    assert not (await invoke_tool(tool, {"attachment_id": "att-1"}, sessionless)).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_available", [True, False])
+async def test_preview_is_never_used_as_a_full_read(source_available):
+    from magi.agent.execution.action_binding import bind_actions
+
+    source = get_runtime_paths().chat_files_dir / "session-1/turn-1/att-1__notes.txt"
+    source.parent.mkdir(exist_ok=True, parents=True)
+    if source_available:
+        source.write_text("Beginning and essential tail", encoding="utf-8")
+    payload = {
+        "attachment_id": "att-1", "turn_id": "turn-1", "kind": "text_file",
+        "original_name": "notes.txt", "mime_type": "text/plain",
+        "parse_status": "parsed", "storage_path": str(source),
+        "derived_text_excerpt": "Beginning", "size_bytes": 28,
+    }
+    ctx = _context()
+    ctx.capabilities = ToolCapabilities(chat=_FakeChatPort(payload))
+    arguments = {"attachment_id": "att-1"}
+    result = await invoke_tool(ReadChatAttachmentTool(), arguments, ctx)
+    assert result.success is source_available
+    receipts = bind_actions(
+        "read_chat_attachment", arguments, success=result.success, result=result.data,
+        user_id="local_user", session_id="session-1", workspace=None,
+    )
+    if source_available:
+        assert result.data["text"] == "Beginning and essential tail"
+        assert receipts[0].complete
+    else:
+        assert not any(receipt.complete for receipt in receipts)
+        assert "Beginning" not in str(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [
+    {"turn_id": None}, {"session_id": "elsewhere"}, {"attachment_id": "another"},
+])
+async def test_wrong_or_unknown_asset_origin_is_not_replaced_by_call_scope(override):
+    payload = {"attachment_id": "att-1", "kind": "image", "turn_id": "first", "original_name": "SECRET", **override}
+    ctx = _context()
+    ctx.capabilities = ToolCapabilities(chat=_FakeChatPort(payload))
+    result = await invoke_tool(ReadChatAttachmentTool(), {"attachment_id": "att-1"}, ctx)
+    assert not result.success and "SECRET" not in str(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("update", [
+    {"offset": True}, {"limit": 120_001}, {"offset": 1.5}, {"before": "token"}, {"file_path": "/other"},
+])
+async def test_unsupported_page_parameters_fail_before_read(update):
+    result = await invoke_tool(ReadChatAttachmentTool(), {"attachment_id": "att-1", **update}, _context())
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"

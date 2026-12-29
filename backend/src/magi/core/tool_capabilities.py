@@ -108,7 +108,7 @@ class MemoryQueryPort(Protocol):
 class ChatPort(Protocol):
     """Port for chat attachments and user-owned sticker libraries.
 
-    Wraps ChatReadRepository.get_attachment_payload and
+    Wraps ChatReadRepository.aget_attachment_payload and
     LocalChatAttachmentIngestionService.prepare_runtime_attachment /
     ingest_local_file. Tools call through this port so they never import
     host chat internals directly.
@@ -118,7 +118,7 @@ class ChatPort(Protocol):
         self, *, user_id: str, session_id: str, before: str | None,
     ) -> dict[str, Any]: ...
 
-    def get_attachment_payload(
+    async def aget_attachment_payload(
         self,
         user_id: str,
         session_id: str,

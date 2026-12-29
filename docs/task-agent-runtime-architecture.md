@@ -1033,6 +1033,11 @@ lists up to 20 references in the current session, accepts `before` from the
 manifest or a preceding page and returns `next_before`. The model receives the
 references and continuation together. Listing has no file-read receipt and
 exposes no storage path. Reading requires the exact attachment ID.
+The host binds each read to its authenticated owner and session, checks the
+stored source turn, and limits reads to the current upload when recall is off.
+Only the requested page or image metadata reaches the capability. The host
+rebuilds missing derived text from a managed original. A preview excerpt alone
+cannot satisfy a read or produce a complete read receipt.
 
 For local text files, offset, limit, size, total_size and next_offset use bytes.
 A page returns at most 16 KiB of encoded text, stopping at a character boundary

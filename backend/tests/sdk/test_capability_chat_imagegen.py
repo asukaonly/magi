@@ -59,8 +59,8 @@ async def test_chat_capability_forwards_reads_and_guards_attachment_mutations(
 ):
     from magi.core.chat_assets.mutations import chat_asset_mutation_is_held
 
-    read = Mock()
-    read.get_attachment_payload.return_value = {"id": "attachment-1", "content": "stored"}
+    read = Mock(aget_attachment_payload=AsyncMock())
+    read.aget_attachment_payload.return_value = {"id": "attachment-1", "content": "stored"}
     monkeypatch.setattr("magi.chat.provider.get_chat_read_service", lambda: read)
     attachment = {"id": "attachment-2", "mime": "image/png"}
     prepared, ingested = object(), object()
@@ -81,11 +81,11 @@ async def test_chat_capability_forwards_reads_and_guards_attachment_mutations(
     monkeypatch.setattr(
         "magi.chat.attachment_ingestion.LocalChatAttachmentIngestionService", constructor
     )
-    assert capabilities.chat.get_attachment_payload("owner", "session-1", "attachment-1") == {
+    assert await capabilities.chat.aget_attachment_payload("owner", "session-1", "attachment-1") == {
         "id": "attachment-1",
         "content": "stored",
     }
-    read.get_attachment_payload.assert_called_once_with("owner", "session-1", "attachment-1")
+    read.aget_attachment_payload.assert_awaited_once_with("owner", "session-1", "attachment-1")
     assert (
         await capabilities.chat.prepare_runtime_attachment(
             session_id="session-2", turn_id="turn-2", attachment=attachment

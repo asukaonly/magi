@@ -51,6 +51,21 @@ class CapabilityListing:
 
 
 @dataclass(frozen=True, slots=True)
+class AttachmentContent:
+    """An authorized page of extracted text or image metadata, without paths."""
+
+    metadata: dict[str, Any]
+    text: str | None = None
+    offset: int = 0
+    limit: int = 0
+    total_chars: int = 0
+    version: str = ""
+    source_truncated: bool = False
+    parse_status: str | None = None
+    page_count: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CapabilityServices:
     """Only the selected operation is bound for this invocation."""
 
@@ -59,6 +74,8 @@ class CapabilityServices:
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
     manage_stickers: Callable[[], Awaitable[dict[str, Any]]] | None = None
+    read_attachment: Callable[[], Awaitable[AttachmentContent]] | None = None
+    list_attachments: Callable[[], Awaitable[dict[str, Any]]] | None = None
     prepare_attachments: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None
     delegate: Callable[[], Awaitable[ToolResult]] | None = None
     lookup: Callable[[], Awaitable[dict[str, Any]]] | None = None

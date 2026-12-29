@@ -395,7 +395,7 @@ class ImageGenerationTool(Tool):
         for attachment_id in attachment_ids:
             chat = context.capabilities.chat if context.capabilities else None
             session = context.env_vars.get("session_id")
-            attachment = chat.get_attachment_payload(
+            attachment = await chat.aget_attachment_payload(
                 context.env_vars.get("user_id") or CANONICAL_LOCAL_USER, session, attachment_id
             ) if chat and session else None
             if not attachment or attachment.get("kind") != "image":

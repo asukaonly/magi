@@ -6,6 +6,7 @@ import re
 import pytest
 
 from _shared.chat_stores import build_chat_reader
+from _shared.capability_tools import invoke_tool
 from magi.agent.execution.action_binding import bind_actions
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling.types import ToolCallResult
@@ -79,7 +80,7 @@ async def test_older_files_are_discoverable_via_production_manifest_and_reader(s
     )
     parameters = {"action": "list", "before": continuation}
     assert (await tool.validate_parameters(parameters))[0]
-    page = await tool.execute(parameters, context)
+    page = await invoke_tool(tool, parameters, context)
     assert page.success and page.data["next_before"] is None
     assert [item["attachment_id"] for item in page.data["references"]] == ["att-0", "att-1"]
     assert "storage" not in str(page.data)
@@ -91,12 +92,12 @@ async def test_older_files_are_discoverable_via_production_manifest_and_reader(s
     seen = FunctionCallingPostprocessor().project_tool_result("read_chat_attachment", call, evidence_ref="a")
     assert json.loads(seen.message["content"])["data"]["references"] == page.data["references"]
     assert not seen.receipts
-    result = await tool.execute({"attachment_id": "att-0"}, context)
+    result = await invoke_tool(tool, {"attachment_id": "att-0"}, context)
     assert result.success and "file 0" in str(result.data)
     for implied in ({"session_id": "other"}, {"attachment_id": "att-0"}, {"before": "invalid"}):
-        assert not (await tool.execute({**parameters, **implied}, context)).success
+        assert not (await invoke_tool(tool, {**parameters, **implied}, context)).success
     hidden = context.model_copy(update={"allow_memory_lookup": False})
-    assert not (await tool.execute(parameters, hidden)).success
+    assert not (await invoke_tool(tool, parameters, hidden)).success
 
 
 @pytest.mark.asyncio
