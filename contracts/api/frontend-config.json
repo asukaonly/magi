@@ -4563,8 +4563,8 @@
           "default",
           "enum",
           "placeholder",
-          "is_template",
-          "providers"
+          "providers",
+          "is_template"
         ],
         "title": "ToolConfigSpecResponse",
         "type": "object"

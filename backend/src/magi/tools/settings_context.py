@@ -20,6 +20,7 @@ from magi.config.models import AppConfig
 from magi.core.tool_context import ToolExecutionContext
 
 from .builtin.system_settings_paths import SettingsPath
+from .providers.catalog import INFORMATION_TOOLS, provider_catalog
 from .settings_values import Setting, app_specs
 from .tool_settings import provider_setting, published_specs
 
@@ -34,7 +35,8 @@ def _list_settings(registry: ToolRegistry) -> ToolResult:
         {**spec.model_dump(), "path": f"tool.{name}.{spec.path}", "tool": name, "scope": "tool"}
         for name in registry.list_tools()
         if (tool := registry.get_tool(name)) is not None
-        for spec in published_specs(tool)
+        if type(tool) in INFORMATION_TOOLS
+        for spec in published_specs(tool, provider_catalog(tool, plugins=registry.providers_for(tool)))
     ]
     app_paths = [item["path"] for item in app]
     tool_paths = [item["path"] for item in tools]
@@ -90,6 +92,7 @@ async def _apply(
     if parameters["action"] == "list":
         return _list_settings(registry)
     address = SettingsPath.parse(parameters["path"])
+    catalog = None
     active = None
     provider = None
     if address.tool_name:
@@ -98,7 +101,9 @@ async def _apply(
             return _reject(ToolErrorCode.TOOL_NOT_FOUND, "Setting owner is not registered.")
         active = registry.registration_guard(tool)
         try:
-            provider = provider_setting(tool, address.target_path)
+            if type(tool) in INFORMATION_TOOLS:
+                catalog = provider_catalog(tool, plugins=registry.providers_for(tool))
+            provider = provider_setting(tool, address.target_path, catalog)
         except ValueError:
             return _reject(ToolErrorCode.UNSUPPORTED_PATH, "The tool does not publish that field.")
 
@@ -131,7 +136,7 @@ async def _apply(
                     await host.before_dispatch()
                 except (PermissionError, RuntimeError):
                     return _reject(ToolErrorCode.POLICY_BLOCKED, "Setting authorization expired before saving.")
-            if active is not None and not active():
+            if (active is not None and not active()) or (catalog is not None and not catalog.current()):
                 return _reject(ToolErrorCode.POLICY_BLOCKED, "Setting owner changed before saving.")
             return await finish_cleanup(_commit(setting, current, proposed, refresh))
 

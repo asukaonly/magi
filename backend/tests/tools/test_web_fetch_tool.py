@@ -4,14 +4,16 @@ Tests for web-fetch tool behavior and fallback logic.
 
 import asyncio
 import socket
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
-from magi.config.models import ProviderConfig
+from magi.config.models import AppConfig, ProviderConfig
+from magi.tools.providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
 from magi.tools.utils.network_safety import blocked_url_target_reason
-from magi.tools.schema import ToolExecutionContext, ToolResult, ToolErrorCode
+from magi.tools.schema import ToolExecutionContext, ToolErrorCode
 
 
 def _context() -> ToolExecutionContext:
@@ -27,6 +29,14 @@ def test_fetch_reports_content_truncation_even_without_provider_metadata(include
     assert result.data["content"] == "abcde"
     assert result.data["total_chars"] == 10
     assert result.data["content_truncated"] is True
+
+
+def _stub_transports(monkeypatch, call):
+    async def execute(provider, parameters, config):
+        return await call(provider.name, parameters)
+
+    for provider in (HttpFetchProvider, PlaywrightFetchProvider, CurlFetchProvider):
+        monkeypatch.setattr(provider, "execute", execute)
 
 
 def _allow_tool_network_safety(monkeypatch) -> None:
@@ -45,7 +55,7 @@ def _allow_tool_network_safety(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr(
-        "magi.tools.builtin.web_fetch_tool.blocked_url_target_reason",
+        "magi.tools.information_context.blocked_url_target_reason",
         allow,
     )
 
@@ -197,7 +207,7 @@ async def test_http_fetch_provider_bounds_response_bytes(monkeypatch):
 @pytest.mark.asyncio
 async def test_invalid_url_returns_error():
     tool = WebFetchTool()
-    result = await tool.execute({"url": "example.com"}, _context())
+    result = await invoke_tool(tool, {"url": "example.com"}, _context())
 
     assert result.success is False
     assert result.error_code == ToolErrorCode.INVALID_URL.value
@@ -213,17 +223,17 @@ async def test_invalid_url_returns_error():
     ],
 )
 @pytest.mark.asyncio
-async def test_local_network_targets_are_blocked_before_provider_access(case_target_url):
+async def test_local_network_targets_are_blocked_before_provider_access(case_target_url, monkeypatch):
     tool = WebFetchTool()
     called = False
 
-    async def fake_execute_with_provider(self, provider_name, params):
+    async def fetch(provider_name, params):
         nonlocal called
         called = True
-        return ToolResult(success=True, data={"provider": provider_name, "html": "unexpected"})
+        return {"provider": provider_name, "html": "unexpected"}
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
-    result = await tool.execute({"url": case_target_url}, _context())
+    _stub_transports(monkeypatch, fetch)
+    result = await invoke_tool(tool, {"url": case_target_url}, _context())
     assert result.success is False
     assert result.error_code == ToolErrorCode.POLICY_BLOCKED.value
     assert called is False
@@ -233,37 +243,28 @@ async def test_local_network_targets_are_blocked_before_provider_access(case_tar
 async def test_private_network_allowlist_passes_policy_to_provider(monkeypatch):
     tool = WebFetchTool()
     captured = {}
-    fake_config = SimpleNamespace(
-        network=SimpleNamespace(proxy_url=lambda: None),
-        tools=SimpleNamespace(
-            web_fetch=SimpleNamespace(
-                allow_rfc2544_benchmark_range=True,
-                allow_private_network=True,
-                private_network_allowlist=["localhost:3000"],
-            )
-        ),
-    )
-    monkeypatch.setattr("magi.tools.builtin.web_fetch_tool.get_config", lambda: fake_config)
+    config = AppConfig()
+    config.tools.web_fetch.allow_private_network = True
+    config.tools.web_fetch.private_network_allowlist = ["localhost:3000"]
+    config.tools.web_fetch.allow_rfc2544_benchmark_range = True
+    monkeypatch.setattr("magi.tools.providers.catalog.get_config", lambda: config)
 
-    async def fake_execute_with_provider(self, provider_name, params):
+    async def fetch(provider_name, params):
         captured["params"] = params
-        return ToolResult(
-            success=True,
-            data={
-                "provider": provider_name,
-                "url": params["url"],
-                "final_url": params["url"],
-                "status_code": 200,
-                "content_type": "text/html",
-                "title": "Local",
-                "html": "<html><body><p>ok</p></body></html>",
-                "rendered": False,
-            },
-        )
+        return {
+            "provider": provider_name,
+            "url": params["url"],
+            "final_url": params["url"],
+            "status_code": 200,
+            "content_type": "text/html",
+            "title": "Local",
+            "html": "<html><body><p>ok</p></body></html>",
+            "rendered": False,
+        }
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
+    _stub_transports(monkeypatch, fetch)
 
-    result = await tool.execute({"url": "http://localhost:3000", "mode": "http"}, _context())
+    result = await invoke_tool(tool, {"url": "http://localhost:3000", "mode": "http"}, _context())
 
     assert result.success is True
     assert captured["params"]["allow_rfc2544_benchmark_range"] is True
@@ -286,7 +287,7 @@ async def test_fake_ip_block_reason_distinguishes_hostname_from_literal(
 
     tool = WebFetchTool()
     execute = AsyncMock()
-    monkeypatch.setattr(tool, "execute_with_provider", execute)
+    _stub_transports(monkeypatch, execute)
 
     async def fake_block(*args, **kwargs):  # type: ignore[no-untyped-def]
         _ = (args, kwargs)
@@ -296,11 +297,11 @@ async def test_fake_ip_block_reason_distinguishes_hostname_from_literal(
         )
 
     monkeypatch.setattr(
-        "magi.tools.builtin.web_fetch_tool.blocked_url_target_reason",
+        "magi.tools.information_context.blocked_url_target_reason",
         fake_block,
     )
 
-    result = await tool.execute({"url": url}, _context())
+    result = await invoke_tool(tool, {"url": url}, _context())
 
     assert result.success is False
     assert result.error_code == ToolErrorCode.POLICY_BLOCKED.value
@@ -315,27 +316,24 @@ async def test_web_fetch_reuses_cached_success(monkeypatch):
     tool = WebFetchTool()
     calls = 0
 
-    async def fake_execute_with_provider(self, provider_name, params):
+    async def fetch(provider_name, params):
         nonlocal calls
         calls += 1
-        return ToolResult(
-            success=True,
-            data={
-                "provider": provider_name,
-                "url": params["url"],
-                "final_url": params["url"],
-                "status_code": 200,
-                "content_type": "text/html",
-                "title": "Cached",
-                "html": f"<html><body><p>call {calls}</p></body></html>",
-                "rendered": False,
-            },
-        )
+        return {
+            "provider": provider_name,
+            "url": params["url"],
+            "final_url": params["url"],
+            "status_code": 200,
+            "content_type": "text/html",
+            "title": "Cached",
+            "html": f"<html><body><p>call {calls}</p></body></html>",
+            "rendered": False,
+        }
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
+    _stub_transports(monkeypatch, fetch)
 
-    first = await tool.execute({"url": "https://example.com", "mode": "http"}, _context())
-    second = await tool.execute({"url": "https://example.com", "mode": "http"}, _context())
+    first = await invoke_tool(tool, {"url": "https://example.com", "mode": "http"}, _context())
+    second = await invoke_tool(tool, {"url": "https://example.com", "mode": "http"}, _context())
 
     assert first.success is True
     assert second.success is True
@@ -349,40 +347,34 @@ async def test_auto_fallback_uses_browser_for_js_shell(monkeypatch):
     _allow_tool_network_safety(monkeypatch)
     tool = WebFetchTool()
 
-    async def fake_execute_with_provider(self, provider_name, params):
+    async def fetch(provider_name, params):
         if provider_name == "http":
-            return ToolResult(
-                success=True,
-                data={
-                    "provider": "http",
-                    "url": params["url"],
-                    "final_url": params["url"],
-                    "status_code": 200,
-                    "content_type": "text/html",
-                    "title": "",
-                    "html": "<html><body><div id='app'></div><script>a()</script><script>b()</script><script>c()</script></body></html>",
-                    "rendered": False,
-                },
-            )
+            return {
+                "provider": "http",
+                "url": params["url"],
+                "final_url": params["url"],
+                "status_code": 200,
+                "content_type": "text/html",
+                "title": "",
+                "html": "<html><body><div id='app'></div><script>a()</script><script>b()</script><script>c()</script></body></html>",
+                "rendered": False,
+            }
         if provider_name == "browser":
-            return ToolResult(
-                success=True,
-                data={
-                    "provider": "browser",
-                    "url": params["url"],
-                    "final_url": params["url"],
-                    "status_code": 200,
-                    "content_type": "text/html",
-                    "title": "Rendered Page",
-                    "html": "<html><body><h1>Hello</h1><p>Rendered content</p></body></html>",
-                    "rendered": True,
-                },
-            )
-        return ToolResult(success=False, error="should not call curl")
+            return {
+                "provider": "browser",
+                "url": params["url"],
+                "final_url": params["url"],
+                "status_code": 200,
+                "content_type": "text/html",
+                "title": "Rendered Page",
+                "html": "<html><body><h1>Hello</h1><p>Rendered content</p></body></html>",
+                "rendered": True,
+            }
+        raise RuntimeError('should not call curl')
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
+    _stub_transports(monkeypatch, fetch)
 
-    result = await tool.execute({"url": "https://example.com", "mode": "auto"}, _context())
+    result = await invoke_tool(tool, {"url": "https://example.com", "mode": "auto"}, _context())
 
     assert result.success is True
     assert result.data["provider"] == "browser"
@@ -394,42 +386,36 @@ async def test_auto_fallback_to_curl_when_browser_fails(monkeypatch):
     _allow_tool_network_safety(monkeypatch)
     tool = WebFetchTool()
 
-    async def fake_execute_with_provider(self, provider_name, params):
+    async def fetch(provider_name, params):
         if provider_name == "http":
-            return ToolResult(
-                success=True,
-                data={
-                    "provider": "http",
-                    "url": params["url"],
-                    "final_url": params["url"],
-                    "status_code": 200,
-                    "content_type": "text/html",
-                    "title": "",
-                    "html": "<html><body><div id='root'></div><script>a()</script><script>b()</script><script>c()</script></body></html>",
-                    "rendered": False,
-                },
-            )
+            return {
+                "provider": "http",
+                "url": params["url"],
+                "final_url": params["url"],
+                "status_code": 200,
+                "content_type": "text/html",
+                "title": "",
+                "html": "<html><body><div id='root'></div><script>a()</script><script>b()</script><script>c()</script></body></html>",
+                "rendered": False,
+            }
         if provider_name == "browser":
-            return ToolResult(success=False, error="playwright missing", error_code="PROVIDER_ERROR")
+            raise RuntimeError('playwright missing')
         if provider_name == "curl":
-            return ToolResult(
-                success=True,
-                data={
-                    "provider": "curl",
-                    "url": params["url"],
-                    "final_url": params["url"],
-                    "status_code": None,
-                    "content_type": "text/html",
-                    "title": "",
-                    "html": "<html><body><p>fallback</p></body></html>",
-                    "rendered": False,
-                },
-            )
-        return ToolResult(success=False, error="unexpected provider")
+            return {
+                "provider": "curl",
+                "url": params["url"],
+                "final_url": params["url"],
+                "status_code": None,
+                "content_type": "text/html",
+                "title": "",
+                "html": "<html><body><p>fallback</p></body></html>",
+                "rendered": False,
+            }
+        raise RuntimeError('unexpected provider')
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
+    _stub_transports(monkeypatch, fetch)
 
-    result = await tool.execute({"url": "https://example.com", "mode": "auto"}, _context())
+    result = await invoke_tool(tool, {"url": "https://example.com", "mode": "auto"}, _context())
 
     assert result.success is True
     assert result.data["provider"] == "curl"
@@ -441,24 +427,21 @@ async def test_default_output_is_markdown(monkeypatch):
     _allow_tool_network_safety(monkeypatch)
     tool = WebFetchTool()
 
-    async def fake_execute_with_provider(self, provider_name, params):
-        return ToolResult(
-            success=True,
-            data={
-                "provider": provider_name,
-                "url": params["url"],
-                "final_url": params["url"],
-                "status_code": 200,
-                "content_type": "text/html",
-                "title": "Doc",
-                "html": "<html><body><h1>Title</h1><p>Paragraph</p></body></html>",
-                "rendered": False,
-            },
-        )
+    async def fetch(provider_name, params):
+        return {
+            "provider": provider_name,
+            "url": params["url"],
+            "final_url": params["url"],
+            "status_code": 200,
+            "content_type": "text/html",
+            "title": "Doc",
+            "html": "<html><body><h1>Title</h1><p>Paragraph</p></body></html>",
+            "rendered": False,
+        }
 
-    tool.execute_with_provider = MethodType(fake_execute_with_provider, tool)
+    _stub_transports(monkeypatch, fetch)
 
-    result = await tool.execute({"url": "https://example.com", "mode": "http"}, _context())
+    result = await invoke_tool(tool, {"url": "https://example.com", "mode": "http"}, _context())
 
     assert result.success is True
     assert result.data["output_format"] == "markdown"
@@ -470,29 +453,26 @@ async def test_default_output_is_markdown(monkeypatch):
 async def test_unattended_fetch_does_not_inherit_private_network_or_browser(monkeypatch, preset):
     from unittest.mock import AsyncMock
 
-    config = SimpleNamespace(
-        tools=SimpleNamespace(web_fetch=SimpleNamespace(
-            allow_private_network=True, private_network_allowlist=["localhost:3000"],
-            allow_rfc2544_benchmark_range=True,
-        )),
-        network=SimpleNamespace(proxy_url=lambda: None),
-    )
-    monkeypatch.setattr("magi.tools.builtin.web_fetch_tool.get_config", lambda: config)
+    config = AppConfig()
+    config.tools.web_fetch.allow_private_network = True
+    config.tools.web_fetch.private_network_allowlist = ["localhost:3000"]
+    config.tools.web_fetch.allow_rfc2544_benchmark_range = True
+    monkeypatch.setattr("magi.tools.providers.catalog.get_config", lambda: config)
     tool = WebFetchTool()
-    direct = AsyncMock(return_value=ToolResult(success=True))
-    monkeypatch.setattr(tool, "_handle_direct_fetch", direct)
+    direct = AsyncMock(return_value={"html": "direct"})
+    _stub_transports(monkeypatch, direct)
     context = ToolExecutionContext(agent_id="background", execution_preset=preset)
     for url in ("http://127.0.0.1:3000", "http://198.18.0.1"):
-        result = await tool.execute({"url": url}, context)
+        result = await invoke_tool(tool, {"url": url}, context)
         assert not result.success
     direct.assert_not_awaited()
-    result = await tool.execute({"url": "https://1.1.1.1", "mode": "browser"}, context)
+    result = await invoke_tool(tool, {"url": "https://1.1.1.1", "mode": "browser"}, context)
     assert result.success
-    request = direct.await_args.args[0]
-    assert request.mode == "http" and not request.private_network_allowlist
-    assert not request.allow_private_network and not request.allow_rfc2544_benchmark_range
-    config.network.proxy_url = lambda: "http://localhost:3000"
-    result = await tool.execute({"url": "https://1.1.1.1"}, context)
+    mode, request = direct.await_args.args
+    assert mode == "http" and not request["private_network_allowlist"]
+    assert not request["allow_private_network"] and not request["allow_rfc2544_benchmark_range"]
+    config.network.enabled = True
+    result = await invoke_tool(tool, {"url": "https://1.1.1.1"}, context)
     assert not result.success and direct.await_count == 1
 
 
@@ -508,11 +488,11 @@ async def test_fetch_shares_one_declared_timeout_between_all_providers(monkeypat
     async def fail(mode, parameters):
         attempts.append((mode, parameters["timeout_ms"]))
         await asyncio.sleep(0.01)
-        return ToolResult(success=False, error="unavailable")
+        raise RuntimeError('unavailable')
 
-    monkeypatch.setattr(tool, "execute_with_provider", fail)
+    _stub_transports(monkeypatch, fail)
     await Deadline.after(2, source="attempt").run(
-        lambda: tool.execute({"url": "https://example.invalid/1", "timeout_ms": 120000}, _context()),
+        lambda: invoke_tool(tool, {"url": "https://example.invalid/1", "timeout_ms": 120000}, _context()),
     )
     assert [name for name, _ in attempts] == ["http", "browser", "curl"]
     assert 0 < attempts[2][1] < attempts[1][1] < attempts[0][1] <= 2000
@@ -528,9 +508,9 @@ async def test_fetch_deadline_stops_before_next_provider(monkeypatch):
         attempts.append(mode)
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(tool, "execute_with_provider", hang)
+    _stub_transports(monkeypatch, hang)
     result = await asyncio.wait_for(
-        tool.execute({"url": "https://example.invalid/2", "timeout_ms": 1000}, _context()), 3,
+        invoke_tool(tool, {"url": "https://example.invalid/2", "timeout_ms": 1000}, _context()), 3,
     )
     assert not result.success and result.error_code == ToolErrorCode.TIMEOUT.value
     assert attempts == ["http"]

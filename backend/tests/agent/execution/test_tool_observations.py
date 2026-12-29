@@ -121,17 +121,17 @@ def test_search_budget_omits_whole_identifiers_and_marks_shortened_snippets(max_
     assert "omitted" in content
 
 
-def test_empty_duplicate_and_generated_answer_search_results_are_distinct() -> None:
+def test_empty_cached_and_generated_answer_search_results_are_distinct() -> None:
     empty = observation("web-search", {"results": []})["content"]
-    duplicate = observation(
-        "web-search", {"cached": True, "llm_guidance": "Reuse the earlier search results."}
+    cached = observation(
+        "web-search", {"cached": True, "results": [{"title": "Source", "url": "https://example.org/"}]}
     )["content"]
     answer = observation(
         "web-search",
         {"results": [{"title": "AI Answer", "url": "", "description": "Provider synthesis"}]},
     )["content"]
     assert "No results found" in empty
-    assert "Reuse the earlier" in duplicate
+    assert "https://example.org/" in cached
     assert "not a source page" in answer
     assert "Provider synthesis" in answer
 
@@ -163,7 +163,7 @@ def test_fetch_keeps_text_beyond_generic_preview_and_marks_both_limits() -> None
 def test_failure_retains_machine_readable_recovery_and_does_not_spoof_success() -> None:
     message = observation(
         "web-search",
-        {"retryable": False, "terminal": True, "llm_guidance": "Configure another provider."},
+        {"retryable": False, "terminal": True},
         success=False,
         error="Provider challenge",
         error_code="PROVIDER_CHALLENGE",

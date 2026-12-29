@@ -347,7 +347,7 @@ def build_tool_failure_summary(result: ToolCallResult) -> dict[str, Any]:
             "available_providers",
             "supported_providers",
             "fallback_reason",
-            "user_message_template",
+            "retry_after_seconds",
             "config_tool",
         )
         diagnostics = {

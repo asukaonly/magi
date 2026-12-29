@@ -232,7 +232,6 @@ import pytest
             "magi_plugin_sdk.logging",
             "configure_basic_logging",
         ),
-        ("magi.tools.schema", "MultiProviderTool", "magi_plugin_sdk.tools", "MultiProviderTool"),
     ],
 )
 def test_backend_and_sdk_exports_have_one_symbol_owner(

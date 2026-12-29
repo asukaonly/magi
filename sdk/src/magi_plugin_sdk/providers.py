@@ -22,6 +22,31 @@ class ProviderToolCall(RuntimeModel):
     arguments: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class WebSearchRequest(RuntimeModel):
+    """A connection receives the authorized query and result limit only."""
+
+    query: str = Field(min_length=1)
+    num_results: int = Field(ge=1, le=50)
+
+
+class WebSearchHit(RuntimeModel):
+    title: str
+    url: str
+    description: str = ""
+    published_at: str | None = None
+
+
+class WebSearchResult(RuntimeModel):
+    results: list[WebSearchHit] = Field(max_length=50)
+
+
+class WebSearchProvider(Protocol):
+    """Use the plugin connection's own settings for readiness and execution."""
+
+    def is_ready(self) -> bool: ...
+    async def execute(self, request: WebSearchRequest) -> WebSearchResult: ...
+
+
 class ModelRequest(RuntimeModel):
     identity: InvocationIdentity
     model: str = Field(min_length=1, max_length=256)
@@ -104,6 +129,10 @@ class ExternalAgentProvider(Protocol):
 __all__ = [
     "ProviderUsage",
     "ProviderToolCall",
+    "WebSearchRequest",
+    "WebSearchHit",
+    "WebSearchResult",
+    "WebSearchProvider",
     "ModelRequest",
     "ModelResult",
     "ModelEvent",

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import magi.config as config_module
-import magi.tools.builtin.weather_tool as weather_tool_module
+from _shared.capability_tools import invoke_tool
+from magi.tools.providers.catalog import provider_catalog
 import magi.tools.providers.weather.qweather as qweather_module
 from magi.config.models import AppConfig
 from magi.i18n import language_context
@@ -15,16 +15,12 @@ from magi.tools.providers.weather.qweather import QWeatherProvider
 from magi.tools.schema import ToolExecutionContext
 
 
-def test_weather_tool_defaults_to_keyless_open_meteo(monkeypatch):
+def test_weather_tool_defaults_to_keyless_open_meteo():
     config = AppConfig()
-    monkeypatch.setattr(config_module, "get_config", lambda: config)
-    monkeypatch.setattr(weather_tool_module, "get_config", lambda: config)
-
-    tool = WeatherTool()
-
+    catalog = provider_catalog(WeatherTool(), config=config)
     assert config.tools.weather.default_provider == "openmeteo"
-    assert tool.get_all_provider_names() == ["openmeteo", "qweather"]
-    assert tool.get_available_providers() == ["openmeteo"]
+    assert catalog.names == ("openmeteo", "qweather")
+    assert catalog.available == ("openmeteo",)
 
 
 @pytest.mark.asyncio
@@ -110,24 +106,16 @@ async def test_open_meteo_current_weather_uses_geocoding_and_forecast(monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language,expected", [("en", "en"), ("zh-CN", "zh")])
 async def test_default_weather_provider_receives_current_language(monkeypatch, language, expected):
-    config = AppConfig()
-    monkeypatch.setattr(weather_tool_module, "get_config", lambda: config)
-
     captured = {}
     tool = WeatherTool()
 
-    async def fake_execute_with_provider(provider_name, params):
-        captured["provider_name"] = provider_name
-        captured["params"] = params
-        return weather_tool_module.ToolResult(
-            success=True,
-            data={"provider": provider_name},
-        )
+    async def execute(provider, params, config):
+        captured.update(provider_name=provider.name, params=params)
+        return {"provider": provider.name}
 
-    monkeypatch.setattr(tool, "execute_with_provider", fake_execute_with_provider)
-
+    monkeypatch.setattr(OpenMeteoProvider, "execute", execute)
     with language_context(language):
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"location": "北京"},
             ToolExecutionContext(agent_id="test-agent"),
         )

@@ -182,6 +182,12 @@ Tool-specific expectations:
 - built-in tool enable switches are enforced at execution time, not just displayed in settings
 - registered and enabled web-search and web-fetch are included in ordinary chat's initial tool catalog, subject to feature and model availability; users do not need a tool-discovery step before searching or reading a page. This exposes the capability without automatically making network requests or changing tool permissions and network policy.
 - weather defaults to keyless Open-Meteo for global first-run usability; QWeather remains available for users who prefer it and requires an API key, with API host kept as an optional override when the default endpoint is not accepted by the account
+- weather, search and fetch share the host provider catalog used by tool
+  settings. Only native transports accept center provider credentials or proxy
+  URLs. Endpoint settings reject embedded credentials and query strings.
+  Changing the connection, provider, credentials, network policy or execution
+  audience invalidates cached search and page results. Every fetch renews its
+  address checks before a cache hit can release content.
 - web search starts with the configured default provider and may fall back to other configured providers in a deterministic order; tool results should expose the actual provider and whether fallback was used, and an identical successful query can return a deep copy of the full provider result within the same agent, owner and session for 15 minutes, including on a repeated call in one turn. Query case, spacing, date bounds and provider selection are distinct
 - web-search accepts either, both, or neither of `start_date` and `end_date`; each supplied date must be a valid ISO date, and the start must not follow the end when both are present. Omitted bounds stay open rather than defaulting to today. Bounds are forwarded as `after:` / `before:` query hints, with only the supplied bounds recorded in `date_range_applied`; filtering remains provider-dependent. Invalid dates fail before provider execution and can be corrected in the same run.
 - web-search request pacing is shared across workers for providers with account-level request ceilings; Brave requests reserve process-wide one-second slots, and an HTTP `Retry-After` response extends the shared cooldown before that provider is used again while other configured providers remain eligible for fallback

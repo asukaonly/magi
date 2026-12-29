@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from magi_plugin_sdk.tools import ProviderPolicyError
 from yarl import URL
 
 RFC2544_BENCHMARK_NETWORK = ipaddress.ip_network("198.18.0.0/15")
@@ -119,7 +118,7 @@ class ApprovedWebFetchTarget:
     addresses: tuple[str, ...]
 
 
-class WebFetchPolicyError(ProviderPolicyError):
+class WebFetchPolicyError(RuntimeError):
     """The requested destination could not be authorized for web fetch."""
 
 

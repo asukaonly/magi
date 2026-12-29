@@ -6,6 +6,14 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 
+class SearchChallenge(RuntimeError):
+    """The transport identified an anti-bot page by status and response content."""
+
+
+class WeatherEndpointError(RuntimeError):
+    """The service rejected the configured weather API host."""
+
+
 class ProviderRateLimitError(RuntimeError):
     """Raised when a provider rejects a request with HTTP 429."""
 
@@ -47,4 +55,4 @@ def parse_retry_after_seconds(
     return max(0.0, (deadline - current).total_seconds())
 
 
-__all__ = ["ProviderRateLimitError", "parse_retry_after_seconds"]
+__all__ = ["SearchChallenge", "WeatherEndpointError", "ProviderRateLimitError", "parse_retry_after_seconds"]

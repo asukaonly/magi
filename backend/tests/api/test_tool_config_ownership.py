@@ -274,6 +274,9 @@ def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypat
     ("web-fetch", {"allow_private_network": "true"}),
     ("web-search", {"providers.duckduckgo.api_key": "unused"}),
     ("web-search", {"default_provider": "not-installed"}),
+    ("web-search", {"providers.searxng.base_url": "https://login:pass@search.example"}),
+    ("web-search", {"providers.duckduckgo.base_url": "https://search.example/?key=secret"}),
+    ("weather", {"providers.qweather.base_url": "example.com:invalid"}),
     ("weather", {"providers.qweather.extra.api_key": "unused"}),
     ("weather", {"providers.openmeteo.api_key": "unused"}),
 ])

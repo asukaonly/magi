@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
 from typing import Any, Literal
 
 from magi_plugin_sdk.runtime import PluginConnection
@@ -16,6 +17,7 @@ class _ProviderBinding:
     plugin_id: str
     connection_id: str
     implementation: Any
+    registration_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +27,7 @@ class SelectedProvider:
     implementation: Any
     connection: PluginConnection
     current: Callable[[], bool]
+    registration_id: str
 
 
 class PluginProviderRegistry:
@@ -114,7 +117,7 @@ class PluginProviderRegistry:
         def current() -> bool:
             return self._providers.get(key) is binding and self._get_connection(binding.connection_id) == snapshot
 
-        return SelectedProvider(binding.implementation, snapshot, current)
+        return SelectedProvider(binding.implementation, snapshot, current, binding.registration_id)
 
     def names(self, kind: ProviderKind) -> list[str]:
         """Return providers selectable for the requested service kind."""
@@ -144,17 +147,6 @@ class PluginProviderRegistry:
         if self.get(kind, provider_id) is None:
             raise KeyError(provider_id)
         return self._get_connection(self._providers[(kind, provider_id)].connection_id)
-
-    def bind_tool(self, tool: Any) -> Callable[[], None]:
-        """Attach live selection to the search provider catalog."""
-        name = tool.get_schema().name
-        kind = {
-            "web-search": "web_search",
-        }.get(name)
-        binder = getattr(tool, "bind_provider_registry", None)
-        if kind is None or not callable(binder):
-            return lambda: None
-        return binder(self, kind=kind)
 
 
 __all__ = ["PluginProviderRegistry", "ProviderKind", "SelectedProvider"]

@@ -134,8 +134,11 @@ class ToolRegistry(
                 raise ValueError(f"Tool already registered: {tool_name}")
             if providers is not None:
                 from .builtin.delegate_to_external_coder_tool import DelegateToExternalCoderTool
+                from .builtin.web_search_tool import WebSearchTool
 
-                if type(temp_instance) is DelegateToExternalCoderTool:
+                if type(temp_instance) is WebSearchTool:
+                    self._tool_providers[tool_name] = providers
+                elif type(temp_instance) is DelegateToExternalCoderTool:
                     temp_instance.adapter_names = lambda: (
                         tuple(providers.names("external_agent"))
                         if self._tool_registration_tokens.get(tool_name) is token else ()

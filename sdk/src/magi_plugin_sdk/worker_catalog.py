@@ -204,7 +204,7 @@ class WorkerCatalog:
                     "display_name": str(
                         getattr(implementation, "display_name", provider_id)
                     ),
-                    "ready": bool(implementation.is_ready(dict(plugin.settings)))
+                    "ready": bool(implementation.is_ready())
                     if kind == "web_search"
                     else True,
                 }

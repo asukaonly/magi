@@ -8,8 +8,10 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from _shared.capability_tools import invoke_tool
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
-from magi.config.models import ProviderConfig
+from magi.config.models import AppConfig, ProviderConfig
+from magi.tools.providers.web_fetch import CurlFetchProvider, PlaywrightFetchProvider
 from magi.tools.providers.web_fetch.http_fetch import HttpFetchProvider
 from magi.tools.schema import ToolErrorCode, ToolExecutionContext
 from magi.tools.utils.network_safety import WebFetchPolicyError
@@ -52,16 +54,15 @@ async def test_http_uses_the_approved_addresses_and_keeps_each_origin(monkeypatc
 async def test_policy_denial_is_terminal_through_automatic_web_fetch(monkeypatch):
     tool = WebFetchTool()
     monkeypatch.setattr(
-        "magi.tools.builtin.web_fetch_tool.blocked_url_target_reason", AsyncMock(return_value=None)
+        "magi.tools.information_context.blocked_url_target_reason", AsyncMock(return_value=None)
     )
-    first = tool.get_provider("http")
     first_call = AsyncMock(side_effect=WebFetchPolicyError("Destination is unavailable."))
-    monkeypatch.setattr(first, "execute", first_call)
+    monkeypatch.setattr(HttpFetchProvider, "execute", first_call)
     browser = AsyncMock()
     curl = AsyncMock()
-    monkeypatch.setattr(tool.get_provider("browser"), "execute", browser)
-    monkeypatch.setattr(tool.get_provider("curl"), "execute", curl)
-    result = await tool.execute(
+    monkeypatch.setattr(PlaywrightFetchProvider, "execute", browser)
+    monkeypatch.setattr(CurlFetchProvider, "execute", curl)
+    result = await invoke_tool(tool,
         {"url": "https://unavailable.example/catalogue", "mode": "auto"},
         ToolExecutionContext(agent_id="test"),
     )
@@ -73,29 +74,23 @@ async def test_policy_denial_is_terminal_through_automatic_web_fetch(monkeypatch
 
 @pytest.mark.asyncio
 async def test_cached_page_uses_current_routing_and_access_settings(monkeypatch):
-    from types import SimpleNamespace
-
-    from magi.tools.schema import ToolResult
-
     tool = WebFetchTool()
-    options = SimpleNamespace(allow_private_network=False, private_network_allowlist=[])
-    network = SimpleNamespace(proxy_url=lambda: None)
-    monkeypatch.setattr("magi.tools.builtin.web_fetch_tool.get_config", lambda: SimpleNamespace(
-        tools=SimpleNamespace(web_fetch=options), network=network,
-    ))
+    config = AppConfig()
+    options = config.tools.web_fetch
+    monkeypatch.setattr("magi.tools.providers.catalog.get_config", lambda: config)
     monkeypatch.setattr(
-        "magi.tools.builtin.web_fetch_tool.blocked_url_target_reason", AsyncMock(return_value=None)
+        "magi.tools.information_context.blocked_url_target_reason", AsyncMock(return_value=None)
     )
-    fetch = AsyncMock(return_value=ToolResult(success=True, data={"provider": "http", "html": "text"}))
-    monkeypatch.setattr(tool, "execute_with_provider", fetch)
+    fetch = AsyncMock(return_value={"provider": "http", "html": "text"})
+    monkeypatch.setattr(HttpFetchProvider, "execute", fetch)
     context = ToolExecutionContext(agent_id="test")
     params = {"url": "https://cache.example/catalogue", "mode": "http"}
-    first = await tool.execute(params, context)
+    first = await invoke_tool(tool, params, context)
     assert first.success
-    assert (await tool.execute(params, context)).data["cached"]
+    assert (await invoke_tool(tool, params, context)).data["cached"]
     options.allow_private_network = True
     options.private_network_allowlist = ["assets.example"]
-    assert not (await tool.execute(params, context)).data.get("cached")
-    network.proxy_url = lambda: "http://proxy.example:8080"
-    assert not (await tool.execute(params, context)).data.get("cached")
+    assert not (await invoke_tool(tool, params, context)).data.get("cached")
+    config.network.enabled = True
+    assert not (await invoke_tool(tool, params, context)).data.get("cached")
     assert fetch.await_count == 3

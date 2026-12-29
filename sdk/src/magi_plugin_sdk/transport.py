@@ -65,7 +65,7 @@ _TYPE_NAMES = {
     audio: "AudioClip AudioOutputTarget AudioTargetInfo AudioPlaybackReceipt AudioPlaybackState",
     contracts: "PluginManifest DeviceCollectorSpec ExtensionFieldOption ExtensionFieldSpec ActivationFirstContextSpec ActivationFlowSpec SettingsUIBlockSpec PluginSettingsActionSpec PluginSettingsActionResult PluginSettingsResourceSpec PluginSettingsResourcePayload TemporalSummaryFeatureBudget TemporalSummarySourceFeatures DerivedAssertionRuleSpec ExtractionProfileSpec SummaryProfileSpec ContributionType PluginCapability PluginPermissions LocalizedText Triggers SuggestionSurfaceSpec SuggestionSurfacesSpec SuggestionDescriptor PluginDisplayGroupSpec LocalRequirementFileExists LocalRequirementExecutableInPath LocalRequirementAppInstalled",
     sources: "SourceSpec ContentBlock ActivityFacet SourceActivity SourceNarration TimelinePresentation SourceMemoryPolicy SourceRecall SourceOutput SourceOutputMetadata SourceSyncContext L2BatchPolicy",
-    tools: "ParameterType ToolErrorCode ToolParameter ToolSchema ToolExecutionContext ToolResult ToolConfigSpec",
+    tools: "ParameterType ToolErrorCode ToolParameter ToolSchema ToolExecutionContext ToolResult",
     channels: "ChannelTarget ChannelInboundClearStrategy ChannelProviderTimeEvidence ChannelCursorClearProof ChannelInboundClearRequest InboundMessage ChannelInboundRejectionReason ChannelInboundContext OutboundContent ChannelSessionMapping ChannelConfig ChannelMessageDispatchOutcome ChannelControlCommandResult",
     delivery: "DeliveryReceipt DeliveryChunk DeliveryContent",
     history_imports: "HistoryImporterSpec HistoryImportRecord HistoryImportSource HistoryImportParseResult",
@@ -74,7 +74,7 @@ _TYPE_NAMES = {
     source_query: "SourceQueryCapabilities SourceQueryRequest SourceQueryResult SourceEvidence",
     control: "ControlRequest",
     conversation: "ContentBlock ConversationEvent",
-    providers: "ProviderUsage ProviderToolCall ModelRequest ModelResult ModelEvent ExternalAgentRequest ExternalAgentResult ExternalAgentEvent",
+    providers: "WebSearchHit WebSearchRequest WebSearchResult ProviderUsage ProviderToolCall ModelRequest ModelResult ModelEvent ExternalAgentRequest ExternalAgentResult ExternalAgentEvent",
     hooks: "HookContext HookDecision HookEventType HookOutcome",
 }
 TYPES = {

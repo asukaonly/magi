@@ -1189,7 +1189,10 @@ arguments after hooks: reading settings, listing stickers, or inspecting
 schedules does not create a write-validation obligation, while mutations retain
 their declared effect and replay restrictions.
 A registry invocation dispatches once. Tool schemas have no implicit retry
-settings. Providers can fall back within the tool's deadline. A subsequent
+settings. Providers can fall back within the tool's deadline. Information
+tools receive single-use attempts for the approved query, ordered by the
+host. Revocation during admission, pacing or a network call stops fallback
+and excludes late data from the cache and the observation. A subsequent
 agent request requires a new effect and budget decision.
 Only a declared read-only operation with read-only replay policy can revisit
 a missing target or transient failure at unchanged arguments. For progress

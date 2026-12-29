@@ -61,6 +61,8 @@ def capability_context(
     host: ToolExecutionContext,
 ) -> Iterator[CapabilityContext]:
     """Select grants by concrete implementation, never by a caller-supplied name."""
+    from .providers.catalog import INFORMATION_TOOLS
+    from .information_context import information_service
     from .builtin.image_generation_tool import ImageGenerationTool
     from .image_context import image_service
     from .builtin.schedule_tool import ScheduleTool
@@ -107,7 +109,9 @@ def capability_context(
         if type(tool) is BashTool or type(tool) is PowerShellTool:
             yield shell_context(tool, parameters, host)
             return
-        if type(tool) is TaskQueryTool:
+        if type(tool) in INFORMATION_TOOLS:
+            services = information_service(scope, registry, tool, host, parameters)
+        elif type(tool) is TaskQueryTool:
             services = task_service(scope, host, parameters)
         elif type(tool) is DelegateToExternalCoderTool:
             services = delegation_service(scope, registry, tool, host, parameters)

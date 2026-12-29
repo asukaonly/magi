@@ -45,8 +45,7 @@ def _search(data: dict[str, Any], *, max_items: int, snippet_limit: int, max_cha
         out.add(f"Date hints: {hints}. Filtering depends on the provider.", reserve=100)
     results = data.get("results")
     if not isinstance(results, list):
-        guidance = str(data.get("llm_guidance") or "No result list returned.")
-        out.body(guidance)
+        out.body("No result list returned.")
         return out.render()
     if not results:
         out.add("No results found.")

@@ -273,24 +273,10 @@
     },
     "web_search": {
       "no_providers": {
-        "error": "当前没有可用的搜索提供商。请先让用户配置搜索提供商 API key，然后再重试。",
-        "llm_guidance": "搜索提供商配置可用前，不要重试 web-search。如果其他可用工具能完成任务，请继续使用，例如读取已知网址。只有仍需搜索时，再请用户配置搜索提供商。",
-        "user_message": "要继续联网搜索，请先确认搜索工具已经配置好。配置可用后，我可以继续当前搜索。"
-      },
-      "all_providers_failed": {
-        "error": "所有已配置的搜索提供商都失败了：{providers}。",
-        "llm_guidance": "已按顺序尝试了所有已配置的搜索提供商，本次查询全部失败。本轮不要再继续重试 web-search。请用中文告知用户哪些提供商失败，并让其检查提供商配置或网络连接，或稍后再试。",
-        "user_message": "本次所有已配置的搜索提供商都失败了（{providers}）。请检查搜索提供商设置或网络，然后我再重试。"
+        "error": "尚未配置可用的搜索服务。"
       },
       "duckduckgo_challenge": {
-        "error": "DuckDuckGo 触发了反机器人验证。请配置其他 web-search 提供商后再重试。",
-        "llm_guidance": "DuckDuckGo 触发了反机器人验证，本次请求不要重试它。如果其他可用工具能完成任务，请继续使用，例如读取已知网址。只有仍需搜索时，再请用户配置其他搜索提供商。",
-        "user_message": "DuckDuckGo 这次触发了反机器人验证，没法返回稳定结果。请先在设置中配置 Brave、Perplexity 或 Tavily，然后我可以继续搜索。",
-        "fallback_reason": "DuckDuckGo 返回了反机器人验证页面，而不是可用的搜索结果。"
-      },
-      "temporary_provider_failure": {
-        "llm_guidance": "搜索提供商超时或受到限流。可以有限重试，并遵守返回的等待时间；也可以使用其他可用工具继续完成任务。",
-        "user_message": "搜索暂时不可用（{providers}）。我可以重试，或使用其他可用工具继续。"
+        "error": "DuckDuckGo 触发了反机器人验证。请配置其他 web-search 提供商后再重试。"
       }
     },
     "config": {

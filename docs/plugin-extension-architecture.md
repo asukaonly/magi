@@ -1498,7 +1498,14 @@ trace notification path with the host-issued invocation identity. Settings
 resources use the same authorization boundary as read-only operations.
 
 Unloading or replacing a provider invalidates model caches and tool bindings.
-Model and external-agent providers exchange SDK requests, results and events.
+The SDK provider protocols define the supported calls. A web search
+provider implements `is_ready()` and `execute(WebSearchRequest) -> WebSearchResult`
+on an instance bound to its own connection. The request carries only the
+effective query and requested result count. The host keeps native service keys,
+proxy credentials, recipient selection and process-wide pacing. The response
+contains bounded search hits and cannot set tool controls or provider
+identity. Model and external-agent providers exchange SDK requests,
+results and events.
 An external-agent choice is bound to a specific tool registration, provider
 registration and active connection revision before permission is evaluated.
 The host issues the invocation identity and binds artifact registration,

@@ -21,7 +21,15 @@ def pin_recipient(
     registry: RecipientRegistry, name: str, arguments: dict[str, Any], host: ToolExecutionContext,
 ) -> None:
     """Record dynamic recipients before approval and revalidate at consumption."""
-    if name == "delegate_to_external_coder":
+    if name in {"weather", "web-fetch", "web-search"}:
+        from .providers.catalog import INFORMATION_TOOLS, provider_catalog
+
+        tool = registry.get_tool(name)
+        if isinstance(tool, Tool) and type(tool) in INFORMATION_TOOLS:
+            current = registry.registration_guard(tool)
+            catalog = provider_catalog(tool, plugins=registry.providers_for(tool))
+            host.protect_input(name, arguments, lambda: current() and catalog.current())
+    elif name == "delegate_to_external_coder":
         from .delegation_context import pin_delegation
 
         pin_delegation(registry, name, arguments, host)

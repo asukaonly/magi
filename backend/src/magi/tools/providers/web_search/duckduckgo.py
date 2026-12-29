@@ -13,7 +13,7 @@ import aiohttp
 
 from magi.tools.providers.base import Provider
 from magi.config.models import ProviderConfig
-from ..http_errors import ProviderRateLimitError, parse_retry_after_seconds
+from ..http_errors import ProviderRateLimitError, SearchChallenge, parse_retry_after_seconds
 
 
 class _DuckDuckGoResultsParser(HTMLParser):
@@ -142,7 +142,7 @@ class DuckDuckGoSearchProvider(Provider):
                 html = await response.text()
                 if response.status != 200:
                     if self._is_challenge_response(response.status, html):
-                        raise Exception(
+                        raise SearchChallenge(
                             "DuckDuckGo search challenge triggered. The provider returned an anti-bot verification page instead of search results."
                         )
                     if response.status == 429:

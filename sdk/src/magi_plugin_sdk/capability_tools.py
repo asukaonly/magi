@@ -75,6 +75,23 @@ class AttachmentContent:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderAttempt:
+    """One eligible provider, bound to the authorized request."""
+
+    name: str
+    execute: Callable[[], Awaitable[ToolResult]]
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderPlan:
+    """No provider objects, configuration or connection handles cross this boundary."""
+
+    primary: str
+    attempts: tuple[ProviderAttempt, ...]
+    cache_key: bytes
+
+
+@dataclass(frozen=True, slots=True)
 class CapabilityServices:
     """Only the selected operation is bound for this invocation."""
 
@@ -82,6 +99,7 @@ class CapabilityServices:
     detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    open_providers: Callable[[], Awaitable[ProviderPlan | ToolResult]] | None = None
     manage_setting: Callable[[], Awaitable[ToolResult]] | None = None
     manage_schedule: Callable[[], Awaitable[ToolResult]] | None = None
     manage_stickers: Callable[[], Awaitable[dict[str, Any]]] | None = None

@@ -149,8 +149,6 @@ class PluginContributionRegistrar:
                     )
                     if self._operation_registrar is None:
                         raise RuntimeError("Plugin operation registry is unavailable")
-                    if self._provider_registrar is not None:
-                        disposers.append(self._provider_registrar.bind_tool(tool))
                     if manifest.source == "builtin":
                         disposers.append(self._tool_registry.register(
                             tool_class, tool_instance=tool, owner_id=connection_id,

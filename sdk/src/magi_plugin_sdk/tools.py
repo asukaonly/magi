@@ -7,9 +7,7 @@ and provider implementations remain backend-owned.
 
 from __future__ import annotations
 
-import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from copy import deepcopy
 from enum import Enum
 from typing import Annotated, Any, Dict, List, Literal, Optional
@@ -279,27 +277,6 @@ class ToolResult(BaseModel):
         )
 
 
-class ToolConfigSpec(BaseModel):
-    """Tool-managed configuration item."""
-
-    path: str = Field(..., description="Relative config path managed by the tool")
-    type: str = Field(default="string", description="Config value type")
-    description: str = Field(default="", description="Config item description")
-    sensitive: bool = Field(default=False, description="Can be set but not read")
-    read_only: bool = Field(default=False, description="Cannot be changed")
-    required: bool = Field(default=False, description="Whether this config is required")
-    default: Optional[Any] = Field(default=None, description="Default value")
-    enum: Optional[List[Any]] = Field(
-        default=None, description="Enum values for selection"
-    )
-    placeholder: Optional[str] = Field(
-        default=None, description="Input placeholder hint"
-    )
-    providers: Optional[List[str]] = Field(
-        default=None, description="Providers that this spec applies to"
-    )
-
-
 class Tool(ABC):
     """Tool base class."""
 
@@ -408,161 +385,10 @@ class Tool(ABC):
         """Check if the tool is ready to use."""
         return True
 
-    def list_config_specs(self) -> List[ToolConfigSpec]:
-        """Return tool-managed configuration specs."""
-        return []
-
-
-class ProviderPolicyError(RuntimeError):
-    """A provider rejected an operation under an enforced policy."""
-
-
-class MultiProviderTool(Tool):
-    """Base class for tools that can execute through multiple providers."""
-
-    def __init__(self):
-        super().__init__()
-        self._providers: Dict[str, Any] = {}
-        self._provider_registry: Any = None
-        self._provider_kind: str = "web_search"
-        self._register_providers()
-
-    def bind_provider_registry(self, registry: Any, *, kind: str) -> Callable[[], None]:
-        """Attach the host's live provider selection seam."""
-        binding = (registry, kind, object())
-        self._provider_binding = binding
-        self._provider_registry = registry
-        self._provider_kind = kind
-
-        def dispose() -> None:
-            if self._provider_binding is binding:
-                self._provider_registry = None
-
-        return dispose
-
-    @property
-    def provider_revision(self) -> Any:
-        return (
-            self._provider_registry.revision
-            if self._provider_registry is not None
-            else None
-        )
-
-    @abstractmethod
-    def _register_providers(self) -> None:
-        """Register available providers."""
-
-    @abstractmethod
-    def _get_provider_config(self, provider_name: str) -> Any:
-        """Return provider-specific configuration."""
-
-    def register_provider(self, provider: Any) -> Callable[[], None]:
-        """Register a provider implementation and return its exact-owner disposer."""
-        self._providers[provider.name] = provider
-
-        def dispose() -> None:
-            if self._providers.get(provider.name) is provider:
-                del self._providers[provider.name]
-
-        return dispose
-
-    def get_provider(self, name: str) -> Optional[Any]:
-        """Get a provider by name."""
-        if self._provider_registry is not None:
-            provider = self._provider_registry.get(self._provider_kind, name)
-            if provider is not None:
-                return provider
-        return self._providers.get(name)
-
-    def get_available_providers(self) -> List[str]:
-        """Get provider names that are currently ready to use."""
-        available = []
-        for name in self.get_all_provider_names():
-            provider = self.get_provider(name)
-            config = self._get_provider_config(name)
-            if provider.is_ready(config):
-                available.append(name)
-        return available
-
-    def get_all_provider_names(self) -> List[str]:
-        """Get all registered provider names."""
-        names = list(self._providers)
-        if self._provider_registry is not None:
-            names.extend(self._provider_registry.names(self._provider_kind))
-        return list(dict.fromkeys(names))
-
-    def is_ready(self) -> bool:
-        """Check if at least one provider is ready."""
-        return len(self.get_available_providers()) > 0
-
-    async def execute_with_provider(
-        self,
-        provider_name: str,
-        params: Dict[str, Any],
-    ) -> ToolResult:
-        """Execute using a specific provider."""
-        provider = self.get_provider(provider_name)
-
-        if not provider:
-            return ToolResult(
-                success=False,
-                error=f"Unknown provider: {provider_name}",
-                error_code="INVALID_PROVIDER",
-            )
-
-        config = self._get_provider_config(provider_name)
-
-        if not provider.is_ready(config):
-            return ToolResult(
-                success=False,
-                error=f"Provider '{provider_name}' is not configured. Please set the required API key.",
-                error_code="PROVIDER_NOT_CONFIGURED",
-            )
-
-        try:
-            result = await provider.execute(params, config)
-            return ToolResult(success=True, data=result)
-        except ProviderPolicyError as e:
-            return ToolResult(success=False, error=str(e), error_code=ToolErrorCode.POLICY_BLOCKED.value)
-        except ValueError as e:
-            return ToolResult(
-                success=False,
-                error=str(e),
-                error_code="INVALID_CONFIG",
-            )
-        except (TimeoutError, asyncio.TimeoutError) as e:
-            return ToolResult(
-                success=False,
-                error=str(e) or "Provider request timed out",
-                error_code="TIMEOUT",
-            )
-        except Exception as e:
-            if getattr(e, "status_code", None) == 429:
-                retry_after_seconds = getattr(e, "retry_after_seconds", None)
-                data = (
-                    {"retry_after_seconds": retry_after_seconds}
-                    if retry_after_seconds is not None
-                    else None
-                )
-                return ToolResult(
-                    success=False,
-                    data=data,
-                    error=str(e),
-                    error_code="RATE_LIMITED",
-                )
-            return ToolResult(
-                success=False,
-                error=str(e),
-                error_code="PROVIDER_ERROR",
-            )
-
 
 __all__ = [
-    "MultiProviderTool",
-    "ProviderPolicyError",
     "ParameterType",
     "Tool",
-    "ToolConfigSpec",
     "ToolErrorCode",
     "ToolExecutionContext",
     "ToolParameter",

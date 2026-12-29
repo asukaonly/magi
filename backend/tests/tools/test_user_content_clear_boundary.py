@@ -203,7 +203,7 @@ async def test_cancelled_clear_boundary_releases_execution_admission() -> None:
 
 
 @pytest.mark.asyncio
-async def test_clear_boundary_erases_builtin_tool_caches() -> None:
+async def test_clear_boundary_erases_builtin_tool_caches(monkeypatch) -> None:
     registry = ToolRegistry()
     registry.register(WebSearchTool)
     registry.register(WebFetchTool)
@@ -213,18 +213,30 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
     assert isinstance(search, WebSearchTool)
     assert isinstance(fetch, WebFetchTool)
 
-    search._result_cache[("agent", "provider", (), "query", 1)] = (
-        1.0,
-        {"results": ["private"]},
-    )
-    fetch._fetch_cache[("https://example.com", "auto", "text", "load", 1, 1, True)] = (
-        1.0,
-        {"content": "private"},
-    )
+    from unittest.mock import AsyncMock
 
+    from magi.tools.providers.web_fetch import HttpFetchProvider
+    from magi.tools.providers.web_search import DuckDuckGoSearchProvider
+
+    query = AsyncMock(return_value={"results": [{"title": "private"}]})
+    read = AsyncMock(return_value={"html": "private"})
+    monkeypatch.setattr(DuckDuckGoSearchProvider, "execute", query)
+    monkeypatch.setattr(HttpFetchProvider, "execute", read)
+    monkeypatch.setattr("magi.tools.information_context.blocked_url_target_reason", AsyncMock(return_value=None))
+
+    async def fetch_both():
+        context = ToolExecutionContext(agent_id="agent")
+        first = await registry.execute("web-search", {"query": "private"}, context)
+        second = await registry.execute("web-fetch", {"url": "https://example.com", "mode": "http"}, context)
+        assert first.success and second.success
+
+    await fetch_both()
+    await fetch_both()
+    assert query.await_count == read.await_count == 1
     async with registry.user_content_clear_boundary():
-        assert search._result_cache == {}
-        assert fetch._fetch_cache == {}
+        assert search._cache == fetch._cache == {}
+    await fetch_both()
+    assert query.await_count == read.await_count == 2
 
 
 @pytest.mark.asyncio

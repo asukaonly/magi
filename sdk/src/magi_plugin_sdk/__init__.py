@@ -27,6 +27,7 @@ from .audio import (
 from .context import PluginContext, PluginCredentials
 from .hooks import HookContext, HookDecision, HookEventType, HookOutcome, HookHandler
 from .providers import (
+    WebSearchHit, WebSearchRequest, WebSearchResult, WebSearchProvider,
     ProviderUsage, ProviderToolCall, ModelRequest, ModelResult, ModelEvent,
     ExternalAgentRequest, ExternalAgentResult, ExternalAgentEvent,
     ModelProvider, ExternalAgentProvider, ExternalAgentStream,
@@ -155,10 +156,8 @@ from .subprocess import (
     RegistryEntry,
 )
 from .tools import (
-    MultiProviderTool,
     ParameterType,
     Tool,
-    ToolConfigSpec,
     ToolErrorCode,
     ToolExecutionContext,
     ToolParameter,
@@ -198,6 +197,10 @@ __all__ = [
     "HookEventType",
     "HookOutcome",
     "HookHandler",
+    "WebSearchHit",
+    "WebSearchRequest",
+    "WebSearchResult",
+    "WebSearchProvider",
     "ProviderUsage",
     "ProviderToolCall",
     "ModelRequest",
@@ -296,10 +299,8 @@ __all__ = [
     "TemporalSummaryFeatureBudget",
     "TemporalSummarySourceFeatures",
     # Tools
-    "MultiProviderTool",
     "ParameterType",
     "Tool",
-    "ToolConfigSpec",
     "ToolErrorCode",
     "ToolExecutionContext",
     "ToolParameter",

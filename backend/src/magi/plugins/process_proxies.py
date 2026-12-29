@@ -13,6 +13,7 @@ from magi_plugin_sdk.audio import (
     AudioClip, AudioOutputChannel, AudioOutputTarget, AudioPlaybackReceipt, AudioTargetInfo,
 )
 from magi_plugin_sdk.sources import Source
+from magi_plugin_sdk.providers import WebSearchRequest, WebSearchResult
 from magi_plugin_sdk.tools import Tool, ToolExecutionContext, ToolResult
 from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.worker_catalog import SOURCE_METHODS
@@ -430,12 +431,14 @@ class WebSearchProviderProxy:
         self.name = descriptor["id"]
         self.display_name = descriptor["display_name"]
 
-    def is_ready(self, config: Any) -> bool:
-        return self.descriptor["ready"] and self.owner.diagnostics["healthy"]
+    def is_ready(self) -> bool:
+        return bool(self.descriptor["ready"] and self.owner.diagnostics["healthy"])
 
-    async def execute(self, parameters: dict[str, Any], config: Any) -> dict[str, Any]:
-        value = config.model_dump(mode="json") if hasattr(config, "model_dump") else dict(config)
-        return await self.owner.invoke(self.descriptor["target"], "execute", parameters, value)
+    async def execute(self, request: WebSearchRequest) -> WebSearchResult:
+        result = await self.owner.invoke(self.descriptor["target"], "execute", request)
+        if not isinstance(result, WebSearchResult):
+            raise ValueError("Invalid search provider response")
+        return result
 
 
 class ProtocolProviderProxy:

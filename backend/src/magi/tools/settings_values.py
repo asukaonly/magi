@@ -8,13 +8,12 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, TypeAdapter
 from pydantic.fields import FieldInfo
-from magi_plugin_sdk.tools import ToolConfigSpec
 
 from magi.config import list_app_config_specs
 from magi.config.models import AppConfig
 from magi.utils.log_redaction import is_sensitive_log_field
 from .builtin.system_settings_paths import SettingsPath
-from .tool_settings import provider_value
+from .tool_settings import ToolConfigSpec, provider_value
 
 
 def _read_only(path: str) -> bool:

@@ -5,11 +5,12 @@ Provides tool listing, details, testing and other functions
 """
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Literal
+from typing import List, Optional, Dict, Any
 import logging
 
 from ... import i18n as core_i18n
 from ...plugins.provider import resolve_plugin_manager
+from ...tools.tool_settings import ToolConfigSpec
 from ..services.revisions import require_snapshot_revision, snapshot_revision
 
 logger = logging.getLogger(__name__)
@@ -32,21 +33,10 @@ class ToolProviderInfo(BaseModel):
     required_config: List[str] = Field(default_factory=list, description="Required config paths")
 
 
-class ToolConfigSpecResponse(BaseModel):
+class ToolConfigSpecResponse(ToolConfigSpec):
     """Tool config spec for API response"""
-    path: str = Field(..., description="Config path (relative to tool namespace)")
-    type: Literal["string", "integer", "float", "boolean", "array", "object"] = Field(
-        default="string", description="Config value type"
-    )
-    description: str = Field(default="", description="Config item description")
-    sensitive: bool = Field(default=False, description="Can be set but not read")
-    read_only: bool = Field(default=False, description="Cannot be changed")
-    required: bool = Field(default=False, description="Whether this config is required")
-    default: Optional[Any] = Field(default=None, description="Default value")
-    enum: Optional[List[Any]] = Field(default=None, description="Enum values for selection")
-    placeholder: Optional[str] = Field(default=None, description="Input placeholder hint")
+
     is_template: bool = Field(default=False, description="Whether this is a template path (e.g., providers.{provider}.api_key)")
-    providers: Optional[List[str]] = Field(default=None, description="Providers that this spec applies to")
 
 
 class ToolConfigResponse(BaseModel):
@@ -116,12 +106,6 @@ def _resolve_tool_instance(tool_name: str):
     return None
 
 
-def _is_multi_provider_tool(tool) -> bool:
-    """Check if tool is a multi-provider tool"""
-    from ...tools.schema import MultiProviderTool
-    return isinstance(tool, MultiProviderTool)
-
-
 def _get_provider_display_name(provider_name: str) -> str:
     """Convert provider name to display name"""
     name_map = {
@@ -143,58 +127,36 @@ def _tool_config_revision(tool_name: str, config: Any) -> str:
 
 def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
     """Build ToolConfigResponse from a tool instance"""
-    schema = tool.get_schema()
-    from ...tools.tool_settings import published_specs
-
-    config_specs_raw = published_specs(tool)
-
-    # Convert config specs to response format
-    config_specs = []
-    for spec in config_specs_raw:
-        is_template = "{provider}" in spec.path
-        config_specs.append(ToolConfigSpecResponse(
-            path=spec.path,
-            type=spec.type,
-            description=spec.description,
-            sensitive=spec.sensitive,
-            read_only=spec.read_only,
-            required=getattr(spec, 'required', False),
-            default=getattr(spec, 'default', None),
-            enum=getattr(spec, 'enum', None),
-            placeholder=getattr(spec, 'placeholder', None),
-            is_template=is_template,
-            providers=getattr(spec, 'providers', None),
-        ))
-
-    # Build providers info for multi-provider tools
-    providers = []
-    is_multi_provider = _is_multi_provider_tool(tool)
-    if is_multi_provider:
-        all_providers = tool.get_all_provider_names()
-        available_providers = tool.get_available_providers()
-        for provider_name in all_providers:
-            required_config = _required_provider_paths(config_specs_raw, provider_name)
-            providers.append(ToolProviderInfo(
-                name=provider_name,
-                display_name=_get_provider_display_name(provider_name),
-                is_ready=provider_name in available_providers,
-                required_config=required_config,
-            ))
-
-    # Get current values (non-sensitive)
-    current_values = {}
     from ...config import get_config
-    config = get_config()
-
     from ...tools.availability import tool_enabled
     from ...tools.catalog_context import tool_ready
+    from ...tools.providers.catalog import INFORMATION_TOOLS, provider_catalog
+    from ...tools.registry import tool_registry
+    from ...tools.tool_settings import published_specs
 
+    schema = tool.get_schema()
+    config = get_config()
+    catalog = (
+        provider_catalog(tool, plugins=tool_registry.providers_for(tool), config=config)
+        if type(tool) in INFORMATION_TOOLS else None
+    )
+    specs = published_specs(tool, catalog)
+    config_specs = [
+        ToolConfigSpecResponse(**spec.model_dump(), is_template="{provider}" in spec.path) for spec in specs
+    ]
+    providers = [
+        ToolProviderInfo(
+            name=slot.name, display_name=_get_provider_display_name(slot.name),
+            is_ready=slot.ready, required_config=_required_provider_paths(specs, slot.name),
+        ) for slot in catalog.providers
+    ] if catalog else []
+    current_values: dict[str, Any] = {}
     if tool_name == "weather":
         current_values["default_provider"] = config.tools.weather.default_provider
-        current_values.update(_provider_current_values(config.tools.weather.providers, config_specs_raw))
+        current_values.update(_provider_current_values(config.tools.weather.providers, specs))
     elif tool_name == "web-search":
         current_values["default_provider"] = config.tools.web_search.default_provider
-        current_values.update(_provider_current_values(config.tools.web_search.providers, config_specs_raw))
+        current_values.update(_provider_current_values(config.tools.web_search.providers, specs))
     elif tool_name == "web-fetch":
         current_values.update({
             "allow_rfc2544_benchmark_range": config.tools.web_fetch.allow_rfc2544_benchmark_range,
@@ -207,26 +169,26 @@ def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
         configurable=isinstance(getattr(config.tools, tool_name.replace("-", "_"), None), BaseModel),
         revision=_tool_config_revision(tool_name, config),
         display_name=_get_tool_display_name(tool_name),
-        description=schema.description if schema else "",
-        category=schema.category if schema else "general",
-        version=schema.version if schema else "1.0.0",
+        description=schema.description,
+        category=schema.category,
+        version=schema.version,
         enabled=tool_enabled(tool_name, config=config),
-        is_ready=tool_ready(tool),
-        is_multi_provider=is_multi_provider,
+        is_ready=bool(catalog.available) if catalog else tool_ready(tool),
+        is_multi_provider=catalog is not None,
         providers=providers,
         config_specs=config_specs,
         current_values=current_values,
     )
 
 
-def _required_provider_paths(config_specs_raw: list[Any], provider_name: str) -> list[str]:
+def _required_provider_paths(specs: list[ToolConfigSpec], provider_name: str) -> list[str]:
     required_paths: list[str] = []
 
-    for spec in config_specs_raw:
-        if not getattr(spec, "required", False):
+    for spec in specs:
+        if not spec.required:
             continue
 
-        supported_providers = getattr(spec, "providers", None)
+        supported_providers = spec.providers
         if supported_providers and provider_name not in supported_providers:
             continue
 
@@ -241,15 +203,15 @@ def _required_provider_paths(config_specs_raw: list[Any], provider_name: str) ->
 
 def _provider_current_values(
     provider_configs: dict[str, Any],
-    config_specs_raw: list[Any],
+    specs: list[ToolConfigSpec],
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
 
-    for spec in config_specs_raw:
+    for spec in specs:
         path = str(spec.path)
-        if getattr(spec, "sensitive", False):
+        if spec.sensitive:
             continue
-        supported_providers = getattr(spec, "providers", None) or list(provider_configs.keys())
+        supported_providers = spec.providers or list(provider_configs.keys())
         if path == "default_provider":
             continue
         if "{provider}" not in path:
@@ -349,10 +311,11 @@ async def update_tool_config(tool_name: str, request: ToolConfigUpdateRequest):
             ),
         )
 
+    from ...tools.registry import tool_registry
     from ...tools.tool_settings import tool_updates
 
     try:
-        updates = tool_updates(tool, request.updates)
+        updates = tool_updates(tool, request.updates, plugins=tool_registry.providers_for(tool))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid or unsupported tool setting") from exc
 

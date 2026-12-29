@@ -675,6 +675,8 @@ async def test_operations_hooks_and_provider_streams_use_public_types(plugin_set
         ModelResult,
         ExternalAgentRequest,
         ExternalAgentResult,
+        WebSearchRequest,
+        WebSearchResult,
     )
     from magi_plugin_sdk.runtime import InvocationIdentity
 
@@ -700,9 +702,12 @@ class ExternalProvider:
     async def stream(self, request):
         yield ExternalAgentEvent(kind="stdout",payload={"text":"progress"})
         yield ExternalAgentEvent(kind="completed",result=ExternalAgentResult(status="succeeded"))
+from magi_plugin_sdk.providers import WebSearchRequest, WebSearchResult, WebSearchHit
 class WebProvider:
-    def is_ready(self, config): return True
-    async def execute(self, parameters, config): return {"query":parameters["query"]}
+    def is_ready(self): return True
+    async def execute(self, request):
+        assert type(request) is WebSearchRequest and set(request.model_dump()) == {"query", "num_results"}
+        return WebSearchResult(results=[WebSearchHit(title=request.query,url="https://example.org/")])
 class TestPlugin(Plugin):
     def get_providers(self):
         return [("model","test-model",ModelProvider()),("external_agent","test-agent",ExternalProvider()),("web_search","test-web",WebProvider())]
@@ -750,10 +755,9 @@ class TestPlugin(Plugin):
         assert [
             event.kind async for event in providers["external_agent"].stream(agent_request)
         ] == ["stdout", "completed"]
-        assert providers["web_search"].is_ready({})
-        assert await providers["web_search"].execute({"query": "fixture"}, {}) == {
-            "query": "fixture"
-        }
+        assert providers["web_search"].is_ready()
+        page = await providers["web_search"].execute(WebSearchRequest(query="fixture", num_results=1))
+        assert isinstance(page, WebSearchResult) and page.results[0].title == "fixture"
     finally:
         await proxy.shutdown()
 

@@ -1,67 +1,19 @@
-"""
-Web Fetch Tool - Fetch and extract web page content
-"""
+"""Fetch and extract page content using host-authorized transports."""
 
 import asyncio
-import copy
-import hashlib
-import ipaddress
-import re
-import time
-from dataclasses import dataclass, field, replace
 from html import unescape
-from typing import Any, Dict, List
-from urllib.parse import urlparse
+import re
+from typing import Any
 
-from magi_plugin_sdk.deadline import Deadline, remaining_seconds
-from magi.config.models import ProviderConfig
-from ..providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
-from ..schema import (
-    MultiProviderTool,
-    ParameterType,
-    ToolExecutionContext,
-    ToolParameter,
-    ToolResult,
-    ToolSchema,
-    ToolErrorCode,
-)
-from ..utils.network_safety import (
-    RFC2544_FAKE_IP_COMPATIBILITY_REQUIRED,
-    blocked_url_target_reason,
-)
-from ...config import get_config
+from magi_plugin_sdk.capability_tools import CapabilityContext, ProviderPlan
+from magi_plugin_sdk.deadline import Deadline
+from magi_plugin_sdk.tools import ParameterType, ToolErrorCode, ToolParameter, ToolResult, ToolSchema
 
-_FETCH_CACHE_TTL_SECONDS = 900.0
+from ._provider_cache import CachedProviderTool
 
 
-@dataclass(frozen=True)
-class _FetchRequest:
-    url: str
-    mode: str
-    output_format: str
-    wait_until: str
-    timeout_ms: int
-    max_chars: int
-    include_metadata: bool
-    allow_rfc2544_benchmark_range: bool
-    allow_private_network: bool
-    private_network_allowlist: tuple[str, ...]
-    proxy_url: str | None = field(repr=False)
-
-    def cache_key(self) -> tuple['_FetchRequest', bytes | None]:
-        # Credential changes select a different upstream without storing the secret in the cache.
-        upstream = hashlib.sha256(self.proxy_url.encode()).digest() if self.proxy_url else None
-        return (replace(self, proxy_url=None), upstream)
-
-
-class WebFetchTool(MultiProviderTool):
-    """Fetch web page content with automatic fallback strategies."""
-
-    def __init__(self) -> None:
-        self._fetch_cache: dict[
-            tuple[_FetchRequest, bytes | None], tuple[float, dict[str, Any]]
-        ] = {}
-        super().__init__()
+class WebFetchTool(CachedProviderTool):
+    """Read the public or explicitly authorized page within one deadline."""
 
     def _parameters(self) -> list[ToolParameter]:
         return [
@@ -170,23 +122,12 @@ class WebFetchTool(MultiProviderTool):
             metadata=self._metadata(),
         )
 
-    def _register_providers(self) -> None:
-        self.register_provider(HttpFetchProvider())
-        self.register_provider(PlaywrightFetchProvider())
-        self.register_provider(CurlFetchProvider())
-
-    def _get_provider_config(self, provider_name: str) -> ProviderConfig:
-        return ProviderConfig()
-
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
-    ) -> ToolResult:
-        timeout_ms = int(parameters.get("timeout_ms", 15000))
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        timeout_ms = parameters.get("timeout_ms", 15000)
         deadline = Deadline.after(timeout_ms / 1000, source="web_fetch")
+        run = super().perform
         try:
-            return await deadline.run(
-                lambda: self._handle_fetch(parameters, interactive=context.execution_preset == "chat"),
-            )
+            return await deadline.run(lambda: run(parameters, context))
         except asyncio.TimeoutError:
             return ToolResult(
                 success=False, error_code=ToolErrorCode.TIMEOUT.value,
@@ -194,277 +135,39 @@ class WebFetchTool(MultiProviderTool):
                 metadata={"timeout_source": deadline.source, "requested_timeout_ms": timeout_ms},
             )
 
-    async def clear_user_content(self) -> None:
-        """Discard cached URLs and fetched page content."""
-        self._fetch_cache.clear()
-
-    async def _handle_fetch(self, parameters: Dict[str, Any], *, interactive: bool) -> ToolResult:
-        url = str(parameters.get("url", "")).strip()
-        if not self._is_valid_url(url):
-            return ToolResult(
-                success=False,
-                error="Invalid 'url'. URL must start with http:// or https:// and include host.",
-                error_code=ToolErrorCode.INVALID_URL.value,
-            )
-
-        config = get_config()
-        request = self._build_fetch_request(parameters, config, url)
-        if not interactive:
-            if request.proxy_url:
-                return ToolResult(
-                    success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
-                    error="Unattended fetch requires a direct connection to a verified public address",
-                )
-            request = replace(
-                request, mode="http", allow_private_network=False, private_network_allowlist=(),
-                allow_rfc2544_benchmark_range=False,
-            )
-        block_reason = await blocked_url_target_reason(
-            request.url,
-            allow_private_network=request.allow_private_network,
-            private_network_allowlist=request.private_network_allowlist,
-            allow_rfc2544_benchmark_range=request.allow_rfc2544_benchmark_range,
-        )
-        if block_reason:
-            return self._blocked_url_result(request.url, block_reason)
-
-        cached = self._build_cached_fetch_result_for_request(request)
-        if cached is not None:
-            return cached
-
-        fetch_params = self._provider_fetch_params(request)
-        if request.mode != "auto":
-            return await self._handle_direct_fetch(request, fetch_params)
-        return await self._handle_auto_fetch(request, fetch_params)
-
-    def _build_fetch_request(
-        self,
-        parameters: Dict[str, Any],
-        config: Any,
-        url: str,
-    ) -> _FetchRequest:
-        web_fetch_config = getattr(getattr(config, "tools", None), "web_fetch", None)
-        return _FetchRequest(
-            url,
-            mode=str(parameters.get("mode", "auto")).strip().lower(),
-            output_format=str(parameters.get("output_format", "markdown")).strip().lower(),
-            timeout_ms=int(parameters.get("timeout_ms", 15000)),
-            wait_until=str(parameters.get("wait_until", "networkidle")).strip().lower(),
-            max_chars=int(parameters.get("max_chars", 20000)),
-            include_metadata=bool(parameters.get("include_metadata", True)),
-            allow_rfc2544_benchmark_range=bool(
-                getattr(web_fetch_config, "allow_rfc2544_benchmark_range", True)
-            ),
-            allow_private_network=bool(getattr(web_fetch_config, "allow_private_network", False)),
-            private_network_allowlist=tuple(getattr(web_fetch_config, "private_network_allowlist", []) or ()),
-            proxy_url=config.network.proxy_url(),
-        )
-
-    @staticmethod
-    def _blocked_url_result(url: str, block_reason: str) -> ToolResult:
-        parsed_host = (urlparse(url).hostname or "").strip().strip("[]")
-        try:
-            ipaddress.ip_address(parsed_host)
-            is_domain = False
-        except ValueError:
-            is_domain = True
-        fake_ip_compatibility_available = is_domain and "RFC 2544 benchmark range" in block_reason
-        guidance = (
-            "Ask the user to enable trusted TUN fake-IP compatibility, then retry once. "
-            "Do not enable private-network fetch or broaden the private allowlist."
-            if fake_ip_compatibility_available
-            else (
-                "Do not retry this URL with web-fetch. Ask the user to provide "
-                "a public URL or use an explicit local tool/workspace path if "
-                "they intended to inspect local resources."
-            )
-        )
-        return ToolResult(
-            success=False,
-            error=f"Blocked web-fetch URL: {block_reason}",
-            error_code=ToolErrorCode.POLICY_BLOCKED.value,
-            data={
-                "url": url,
-                "reason": block_reason,
-                "reason_code": (
-                    RFC2544_FAKE_IP_COMPATIBILITY_REQUIRED
-                    if fake_ip_compatibility_available
-                    else ToolErrorCode.POLICY_BLOCKED.value
-                ),
-                "llm_guidance": guidance,
-            },
-        )
-
-    @staticmethod
-    def _provider_fetch_params(request: _FetchRequest) -> dict[str, Any]:
-        return {
-            "url": request.url,
-            "timeout_ms": request.timeout_ms,
-            "wait_until": request.wait_until,
-            "proxy_url": request.proxy_url,
-            "allow_rfc2544_benchmark_range": request.allow_rfc2544_benchmark_range,
-            "allow_private_network": request.allow_private_network,
-            "private_network_allowlist": list(request.private_network_allowlist),
-        }
-
-    async def _attempt_fetch(self, mode: str, parameters: dict[str, Any]) -> ToolResult:
-        # DNS and every fallback use the same remaining duration.
-        left = remaining_seconds(parameters["timeout_ms"] / 1000)
-        return await self.execute_with_provider(mode, {**parameters, "timeout_ms": max(1, int(left * 1000))})
-
-    async def _handle_direct_fetch(
-        self,
-        request: _FetchRequest,
-        fetch_params: dict[str, Any],
-    ) -> ToolResult:
-        provider_result = await self._attempt_fetch(request.mode, fetch_params)
-        if not provider_result.success:
-            return provider_result
-        output = self._build_and_record_output(
-            request,
-            provider_data=provider_result.data,
-            mode=request.mode,
-            attempts=[request.mode],
-        )
-        return output
-
-    async def _handle_auto_fetch(
-        self,
-        request: _FetchRequest,
-        fetch_params: dict[str, Any],
-    ) -> ToolResult:
-        attempts: List[str] = []
-
-        http_result = await self._attempt_fetch("http", fetch_params)
-        attempts.append("http")
-        if http_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
-            return http_result
-        if http_result.success and http_result.data:
-            html = str(http_result.data.get("html", ""))
-            text = self._to_text(html)
-            if not self._looks_like_js_shell(html, text):
-                return self._build_and_record_output(
-                    request,
-                    provider_data=http_result.data,
-                    mode="auto",
-                    attempts=attempts,
-                )
-
-        browser_result = await self._attempt_fetch("browser", fetch_params)
-        attempts.append("browser")
-        if browser_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
-            return browser_result
-        if browser_result.success and browser_result.data:
-            return self._build_and_record_output(
-                request,
-                provider_data=browser_result.data,
-                mode="auto",
-                attempts=attempts,
-            )
-
-        curl_result = await self._attempt_fetch("curl", fetch_params)
-        attempts.append("curl")
-        if curl_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
-            return curl_result
-        if curl_result.success and curl_result.data:
-            return self._build_and_record_output(
-                request,
-                provider_data=curl_result.data,
-                mode="auto",
-                attempts=attempts,
-            )
-
-        return self._auto_fetch_failure_result(
-            attempts=attempts,
-            http_result=http_result,
-            browser_result=browser_result,
-            curl_result=curl_result,
-        )
-
-    def _build_and_record_output(
-        self,
-        request: _FetchRequest,
-        *,
-        provider_data: dict[str, Any],
-        mode: str,
-        attempts: list[str],
-    ) -> ToolResult:
-        output = self._build_output(
-            provider_data=provider_data,
-            output_format=request.output_format,
-            max_chars=request.max_chars,
-            include_metadata=request.include_metadata,
-            mode=mode,
-            attempts=attempts,
-        )
-        self._record_fetch_result_for_request(request, output)
-        return output
-
-    @staticmethod
-    def _auto_fetch_failure_result(
-        *,
-        attempts: list[str],
-        http_result: ToolResult,
-        browser_result: ToolResult,
-        curl_result: ToolResult,
-    ) -> ToolResult:
-        if (
-            http_result.success is False
-            and browser_result.success is False
-            and curl_result.success is False
-        ):
-            return ToolResult(
-                success=False,
-                error=(
-                    f"All web-fetch providers failed. "
-                    f"http={http_result.error}; browser={browser_result.error}; curl={curl_result.error}"
-                ),
-                error_code=ToolErrorCode.ALL_PROVIDERS_FAILED.value,
-                data={"attempts": attempts},
+    async def resolve(self, parameters: dict[str, Any], plan: ProviderPlan) -> ToolResult:
+        attempts: list[str] = []
+        for candidate in plan.attempts:
+            attempts.append(candidate.name)
+            result = await candidate.execute()
+            if not result.success:
+                if plan.primary != "auto" or result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
+                    return result
+                continue
+            if not isinstance(result.data, dict):
+                continue
+            if plan.primary == "auto" and candidate.name == "http":
+                html = str(result.data.get("html", ""))
+                if self._looks_like_js_shell(html, self._to_text(html)):
+                    continue
+            return self._build_output(
+                result.data, output_format=parameters.get("output_format", "markdown"),
+                max_chars=parameters.get("max_chars", 20000), include_metadata=parameters.get("include_metadata", True),
+                mode=plan.primary, attempts=attempts,
             )
         return ToolResult(
-            success=False,
-            error="Failed to fetch web page content",
-            error_code=ToolErrorCode.FETCH_FAILED.value,
-            data={"attempts": attempts},
+            success=False, error="No web-fetch transport returned a usable page.",
+            error_code=ToolErrorCode.ALL_PROVIDERS_FAILED.value, data={"attempts": attempts},
         )
-
-    def _build_cached_fetch_result_for_request(self, request: _FetchRequest) -> ToolResult | None:
-        self._prune_fetch_cache()
-        cached = self._fetch_cache.get(request.cache_key())
-        if cached is None:
-            return None
-        _, data = cached
-        payload = copy.deepcopy(data)
-        payload["cached"] = True
-        payload["cache_ttl_seconds"] = int(_FETCH_CACHE_TTL_SECONDS)
-        return ToolResult(success=True, data=payload)
-
-    def _record_fetch_result_for_request(self, request: _FetchRequest, result: ToolResult) -> None:
-        if result.success and isinstance(result.data, dict):
-            self._fetch_cache[request.cache_key()] = (time.time(), copy.deepcopy(result.data))
-
-    def _is_valid_url(self, url: str) -> bool:
-        try:
-            parsed = urlparse(url)
-            return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-        except ValueError:
-            return False
-
-    def _prune_fetch_cache(self) -> None:
-        cutoff = time.time() - _FETCH_CACHE_TTL_SECONDS
-        stale_keys = [key for key, (seen_at, _) in self._fetch_cache.items() if seen_at < cutoff]
-        for key in stale_keys:
-            self._fetch_cache.pop(key, None)
 
     def _build_output(
         self,
-        provider_data: Dict[str, Any],
+        provider_data: dict[str, Any],
         output_format: str,
         max_chars: int,
         include_metadata: bool,
         mode: str,
-        attempts: List[str],
+        attempts: list[str],
     ) -> ToolResult:
         html = str(provider_data.get("html", ""))
         if output_format == "html":
@@ -543,13 +246,11 @@ class WebFetchTool(MultiProviderTool):
         content = re.sub(r"(?is)<style.*?>.*?</style>", " ", content)
         content = re.sub(r"(?is)<noscript.*?>.*?</noscript>", " ", content)
 
-        for level in range(6, 0, -1):
-            pattern = rf"(?is)<h{level}[^>]*>(.*?)</h{level}>"
-            prefix = "#" * level
-            content = re.sub(
-                pattern, lambda m, prefix=prefix: f"\n{prefix} {self._to_text(m.group(1))}\n", content
-            )
+        def heading(match: re.Match[str]) -> str:
+            prefix = "#" * int(match[1])
+            return f"\n{prefix} {self._to_text(match[2])}\n"
 
+        content = re.sub(r"(?is)<h([1-6])\b[^>]*>(.*?)</h\1>", heading, content)
         content = re.sub(
             r"(?is)<li[^>]*>(.*?)</li>", lambda m: f"\n- {self._to_text(m.group(1))}", content
         )
