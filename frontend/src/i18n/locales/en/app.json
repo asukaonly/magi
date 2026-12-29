@@ -529,6 +529,11 @@
   },
   "timeline": {
     "seal": {
+      "groupAction": "Seal selection",
+      "groupTitle": "Set aside {{total}} originals?",
+      "groupDescription": "These records and the experiences that use them will be hidden from Timeline, suggestions and memory search. You can restore each item or turn separately. If any record is unavailable, nothing changes.",
+      "groupLimit": "Up to {{limit}} originals per seal action",
+      "groupDone": "Sealed {{total}} items",
       "action": "Seal this record",
       "shelf": "Sealed records",
       "title": "Set this record aside?",

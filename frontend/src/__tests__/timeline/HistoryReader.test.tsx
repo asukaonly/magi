@@ -53,6 +53,28 @@ function Destination() {
   return <output>{JSON.stringify(location.state)}</output>;
 }
 
+it('seals an explicit calendar selection only after a separate confirmation', async () => {
+  const user = userEvent.setup();
+  const choose = vi.fn();
+  const close = vi.fn();
+  const response = result('Morning');
+  response.data.events.push(result('Evening').data.events[0]);
+  transport.post.mockResolvedValueOnce(response).mockResolvedValueOnce({selected: 2, sealed: 2});
+  render(<MemoryRouter><HistoryReader initialSelecting initialSearch={{query: ''}}
+    calendar={{start: 0, scale: 'day', scrollTop: 0, timezone: 'UTC', trail: []}}
+    onChoose={choose} onClose={close}/></MemoryRouter>);
+  await user.click(await screen.findByRole('checkbox', {name: 'Morning'}));
+  expect(screen.queryByRole('button', {name: 'Seal selection'})).toBeNull();
+  await user.click(screen.getByRole('checkbox', {name: 'Evening'}));
+  await user.click(screen.getByRole('button', {name: 'Seal selection'}));
+  const dialog = await screen.findByRole('dialog', {name: 'Set aside 2 originals?'});
+  expect(transport.post).toHaveBeenCalledTimes(1);
+  await user.click(within(dialog).getByRole('button', {name: 'Seal selection'}));
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/seals', {event_ids: ['Morning', 'Evening']});
+  expect(close).toHaveBeenCalledOnce();
+  expect(choose).not.toHaveBeenCalled();
+});
+
 it.each([null, 'Recent'])('keeps the first linked hit as more matches arrive after %s', async first => {
   const user = userEvent.setup();
   const response = (title:string, focus:string|null, next:string|null) => ({

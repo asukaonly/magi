@@ -12,7 +12,7 @@ import { ChoiceField } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HistoryDateRange } from './HistoryDateRange';
 import { ReflectionAction } from './album/Reflections';
-import { SealAction } from './album/SealedRecords';
+import { SealAction, SealSelected } from './album/SealedRecords';
 import { TimelinePrivacyButton } from './TimelinePrivacy';
 import { searchClues } from './searchClues';
 import { DiscoveryCoverage, DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
@@ -418,6 +418,8 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => {setSelected([]); setExpanded(false);}}>
             {t('timeline.find.clearSelected')}
           </Button>
+          {calendar && eligible.length > 1 && <SealSelected ids={eligible.map(item => item.event_id)}
+            disabled={Boolean(busy || loading)} onSealed={onClose}/>}
           <Button className="ml-auto" disabled={busy || loading} onClick={() => onChoose(eligible.map(item => item.event_id))}>
             {t('timeline.find.choose', {count:eligible.length})}
           </Button>

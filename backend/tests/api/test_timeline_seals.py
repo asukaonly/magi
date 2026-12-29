@@ -25,6 +25,34 @@ async def _seal(client, key="first"):
     return result.json()
 
 
+async def test_selections_are_atomic_and_share_one_restore_handle_per_turn(album):
+    client, memory = album
+    await memory.l1.store(
+        replace(
+            _event("answer", author_type="assistant", turn_id="turn-first", content="same turn"),
+            user_id=CANONICAL_LOCAL_USER,
+        )
+    )
+    client.headers["x-magi-client-id"] = "paired"
+    for keys in (["first", "absent"], ["first", "private"]):
+        assert (await client.post("seals", json={"event_ids": keys})).status_code == 404
+        assert not (await client.post("seals/list", json={})).json()["items"]
+    for keys in ([], ["first"], ["first", "first"], ["first", " "], [str(i) for i in range(51)]):
+        assert (await client.post("seals", json={"event_ids": keys})).status_code == 422
+    keys = ["answer", "second", "first"]
+    receipt = await client.post("seals", json={"event_ids": keys})
+    assert receipt.json() == {"selected": 3, "sealed": 2}
+    assert not (await client.post("album", json=CHAT)).json()["items"]
+    shelf = (await client.post("seals/list", json={})).json()
+    assert len(shelf["items"]) == 2
+    for item in shelf["items"]:
+        handle = {"seal_id": item["seal_id"]}
+        assert (await client.post("seals/open", json=handle)).json()["content"] != "same turn"
+        assert (await client.post("seals/release", json=handle)).status_code == 200
+    for key in keys:
+        assert (await client.get(f"events/{key}/around")).status_code == 200
+
+
 async def test_seal_suppresses_a_turn_but_preserves_the_underlying_original_and_keep(album):
     client, memory = album
     await memory.l1.store(

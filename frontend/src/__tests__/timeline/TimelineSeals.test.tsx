@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
-import { openSealed, sealedPage } from '@/api/modules/timelineSeals';
+import { openSealed, sealSelection, sealedPage } from '@/api/modules/timelineSeals';
 import { SealedRecords, SealAction } from '@/components/timeline/album/SealedRecords';
 import { APP_EVENTS } from '@/constants/events';
 import { useChatShellStore } from '@/stores';
@@ -20,14 +20,28 @@ beforeEach(async () => {
 });
 afterEach(() => useChatShellStore.setState({timelineDatesOnly:false}));
 
+it('only accepts matching selection sizes and permits two sides of one sealed turn', async () => {
+  await expect(sealSelection(['a', 'a'])).rejects.toThrow();
+  expect(transport.post).not.toHaveBeenCalled();
+  for (const invalid of [{selected: 3, sealed: 2}, {selected: 2, sealed: 3}, {selected: 2, sealed: 0}]) {
+    transport.post.mockResolvedValueOnce(invalid);
+    await expect(sealSelection(['a', 'b'])).rejects.toThrow();
+  }
+  transport.post.mockResolvedValueOnce({selected: 2, sealed: 1});
+  await expect(sealSelection(['a', 'b'])).resolves.toBe(1);
+});
+
 it('explains turn scope, lets the reader back out and sends only the original ID', async () => {
   transport.post.mockResolvedValueOnce({seal_id:item.seal_id});
   const closed = vi.fn();
   const changed = vi.fn();
   window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED,changed);
-  render(<SealAction source="chat" eventId="original" onSealed={closed}/>);
+  render(<MemoryRouter initialEntries={['/timeline']}>
+    <SealAction source="chat" eventId="original" onSealed={closed}/>
+  </MemoryRouter>);
   await userEvent.click(button('Seal this record'));
   expect(screen.getByText(/matching reply/)).toBeVisible();
+  expect(button('Dates only')).toBeVisible();
   await userEvent.click(button('Cancel'));
   expect(transport.post).not.toHaveBeenCalled();
   await userEvent.click(button('Seal this record'));

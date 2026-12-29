@@ -208,6 +208,11 @@ known. A note keeps its seal when edited. Other copies, earlier downloads,
 the original conversation and independent notes remain available. Sealing
 does not remove material already sent to a recipient.
 
+In calendar search, select 2–50 originals to set aside in one operation.
+Every selected original must still be readable. If one is unavailable,
+the whole selection is rejected. Matching messages from one turn share
+one restore handle. Restoring one handle never restores the rest of a batch.
+
 Open **Sealed records** deliberately to see dates and sources. Opening
 the text of one item leaves it sealed. Restoring puts it back under the
 usual access and selection rules. Neither opening nor restoring widens

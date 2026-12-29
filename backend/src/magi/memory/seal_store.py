@@ -19,41 +19,57 @@ class SealStore:
         self.path = history.memory.memory_db_path
 
     async def seal(self, event_id: str) -> str:
+        return (await self.seal_selection([event_id]))[0]
+
+    async def seal_selection(self, event_ids: list[str]) -> list[str]:
+        """Verify every original before changing any. A paired turn needs one handle."""
+        if not 1 <= len(event_ids) <= 50 or len(set(event_ids)) != len(event_ids):
+            raise unavailable()
         revision = await governance_revision(self.history.memory)
-        events = await self.history.originals([event_id], include_archived=True)
-        if not events:
+        events = await self.history.originals(event_ids, include_archived=True)
+        if not events and len(event_ids) == 1:
             # A retry may only recover an existing handle that still resolves for this device.
             async with sqlite_connection_async(self.path, profile="readonly") as db:
                 rows = await db.execute_fetchall(
                     "SELECT seal_id FROM timeline_seals WHERE owner_id=? AND event_id=?",
-                    (self.owner, event_id),
+                    (self.owner, event_ids[0]),
                 )
             if not rows or not await self.history.sealed_originals([rows[0][0]]):
                 raise unavailable()
-            return str(rows[0][0])
-        event = events[0]
-        entry = event.get("source_item_id") if event["source"] == "manual_entry" else None
-        turn = session = None
-        if event["source"] == "chat" and event.get("session_id") and event.get("turn_id"):
-            session, turn = event["session_id"], event["turn_id"]
-        seal_id = uuid4().hex
+            return [str(rows[0][0])]
+        if {event["event_id"] for event in events} != set(event_ids):
+            raise unavailable()
+        turns: set[tuple[str, str]] = set()
+        handles: list[str] = []
         async with sqlite_transaction_async(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             if revision[1:] != await visibility_revision(db):
                 raise HistoryChanged
-            if event["source"] == "manual_entry" and not await db.execute_fetchall(
-                """SELECT 1 FROM manual_entries WHERE entry_id=? AND l1_event_id=?
-                   AND pending_l1_event_id IS NULL AND deleted_at IS NULL AND delete_requested_at IS NULL""",
-                (entry, event_id),
-            ):
-                raise unavailable()
-            await db.execute(
-                """INSERT INTO timeline_seals(seal_id,owner_id,event_id,entry_id,session_id,turn_id)
-                   VALUES(?,?,?,?,?,?)""",
-                (seal_id, self.owner, event_id, entry, session, turn),
-            )
+            for event in sorted(events, key=lambda row: row.get("author_type") != "user"):
+                event_id = event["event_id"]
+                entry = turn = session = None
+                if event["source"] == "chat" and event.get("session_id") and event.get("turn_id"):
+                    session, turn = event["session_id"], event["turn_id"]
+                    if (session, turn) in turns:
+                        continue
+                    turns.add((session, turn))
+                if event["source"] == "manual_entry":
+                    entry = event.get("source_item_id")
+                    if not await db.execute_fetchall(
+                        """SELECT 1 FROM manual_entries WHERE entry_id=? AND l1_event_id=?
+                           AND pending_l1_event_id IS NULL AND deleted_at IS NULL AND delete_requested_at IS NULL""",
+                        (entry, event_id),
+                    ):
+                        raise unavailable()
+                seal_id = uuid4().hex
+                await db.execute(
+                    """INSERT INTO timeline_seals(seal_id,owner_id,event_id,entry_id,session_id,turn_id)
+                       VALUES(?,?,?,?,?,?)""",
+                    (seal_id, self.owner, event_id, entry, session, turn),
+                )
+                handles.append(seal_id)
         invalidate_context_caches(self.path)
-        return seal_id
+        return handles
 
     async def page(self, before: str | None) -> dict[str, Any]:
         """A shelf lists dates and source types. A separate explicit action reveals text."""

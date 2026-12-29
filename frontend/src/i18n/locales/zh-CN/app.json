@@ -529,6 +529,11 @@
   },
   "timeline": {
     "seal": {
+      "groupAction": "封存所选",
+      "groupTitle": "要收起选中的 {{total}} 条原件吗？",
+      "groupDescription": "时间线、相关推荐和记忆检索会跳过这些原件及引用它们的经历。可在「已封存」中逐项恢复。只要有一条已不可读，就不会封存这批记录。",
+      "groupLimit": "一次最多封存 {{limit}} 条原件",
+      "groupDone": "已封存 {{total}} 项",
       "action": "封存这条记录",
       "shelf": "已封存",
       "title": "要把这条记录收起来吗？",

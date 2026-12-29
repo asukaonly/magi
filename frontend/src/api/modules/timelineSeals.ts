@@ -18,6 +18,25 @@ export async function sealOriginal(eventId: string) {
   return key.parse(unwrapGatewayPayload(result));
 }
 
+export const maxSealSelection = 50;
+const selectionReceipt = z.object({
+  selected: z.number().int().min(2).max(maxSealSelection),
+  sealed: z.number().int().min(1).max(maxSealSelection),
+}).strict();
+
+export async function sealSelection(ids: string[]) {
+  if (ids.length < 2 || ids.length > maxSealSelection || new Set(ids).size !== ids.length ||
+    ids.some(id => !id.trim())) {
+    throw new Error('Invalid original selection');
+  }
+  const result = await api.post('/timeline/seals', {event_ids: ids});
+  const receipt = selectionReceipt.parse(unwrapGatewayPayload(result));
+  if (receipt.selected !== ids.length || receipt.sealed > ids.length) {
+    throw new Error('Unexpected seal receipt');
+  }
+  return receipt.sealed;
+}
+
 export async function sealedPage(before: string | null, signal: AbortSignal) {
   const result = await api.post('/timeline/seals/list', {before}, {signal});
   const page = shelf.parse(unwrapGatewayPayload(result));

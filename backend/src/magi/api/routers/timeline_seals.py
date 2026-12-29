@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ...memory.seal_store import SealStore
 from .memory.operation_boundary import memory_operation_boundary
@@ -31,6 +31,24 @@ class SealRequest(Command):
     event_id: str = Field(min_length=1, max_length=512)
 
 
+class SealSelection(Command):
+    event_ids: list[Annotated[str, Field(min_length=1, max_length=512)]] = Field(
+        min_length=2, max_length=50
+    )
+
+    @field_validator("event_ids")
+    @classmethod
+    def distinct(cls, ids: list[str]) -> list[str]:
+        if len(set(ids)) != len(ids):
+            raise ValueError("Select distinct originals")
+        return ids
+
+
+class SelectionReceipt(Command):
+    selected: int = Field(ge=2, le=50)
+    sealed: int = Field(ge=1, le=50)
+
+
 class SealPageRequest(Command):
     before: Handle | None = None
 
@@ -54,8 +72,11 @@ class Shelf(BaseModel):
     next_cursor: Handle | None
 
 
-@timeline_seal_router.post("/seals", response_model=SealKey)
-async def seal(body: SealRequest, store: Store) -> dict[str, str]:
+@timeline_seal_router.post("/seals", response_model=SealKey | SelectionReceipt)
+async def seal(body: SealRequest | SealSelection, store: Store) -> dict[str, Any]:
+    if isinstance(body, SealSelection):
+        handles = await _result(store.seal_selection(body.event_ids))
+        return {"selected": len(body.event_ids), "sealed": len(handles)}
     return {"seal_id": await _result(store.seal(body.event_id))}
 
 

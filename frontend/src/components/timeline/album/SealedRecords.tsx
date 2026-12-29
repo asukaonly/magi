@@ -1,9 +1,10 @@
 import { Archive } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 import {
-  openSealed, releaseSealed, sealOriginal, sealedPage,
+  maxSealSelection, openSealed, releaseSealed, sealOriginal, sealSelection, sealedPage,
   type OpenedItem, type SealedItem, type SealedPage,
 } from '@/api/modules/timelineSeals';
 import { Button } from '@/components/ui/button';
@@ -21,40 +22,68 @@ function changed() {
   dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'memory' });
 }
 
-export function SealDialog({ eventId, source, onCancel, onSealed }: Target & {onCancel: () => void; onSealed: () => void}) {
+type Selection = {ids: string[]};
+type ConfirmProps = (Target | Selection) & {onCancel: () => void; onSealed: () => void};
+
+export function SealDialog(props: ConfirmProps) {
+  const { onSealed, onCancel } = props;
+  const batch = 'ids' in props;
+  const calendar = useLocation().pathname.replace(/\/$/, '') === '/timeline';
   const { t } = useTranslation('app');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const begin = useRequestOwner(eventId);
+  const begin = useRequestOwner(JSON.stringify(batch ? props.ids : props.eventId));
   const submit = asEventHandler(async () => {
     if (busy) return;
     const current = begin('seal');
     setBusy(true);
     try {
-      await sealOriginal(eventId);
+      const total = batch ? await sealSelection(props.ids) : 1;
+      if (!batch) await sealOriginal(props.eventId);
       if (!current()) return;
       onSealed();
       changed();
-      toast.success(t('timeline.seal.done'));
+      toast.success(batch ? t('timeline.seal.groupDone', {total}) : t('timeline.seal.done'));
     } catch {
       if (current()) { setError(true); setBusy(false); }
     }
   });
   return <Dialog open onOpenChange={open => { if (!open && !busy) onCancel(); }}>
-    <DialogContent surface="timeline-reading-surface" className="max-w-md">
+    <DialogContent surface="timeline-reading-surface" className="max-h-[90vh] max-w-lg overflow-y-auto" dismissLocked={busy}>
       <DialogHeader>
-        <DialogTitle>{t('timeline.seal.title')}</DialogTitle>
-        <DialogDescription>{t('timeline.seal.description')}</DialogDescription>
+        <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+          <DialogTitle>{batch ? t('timeline.seal.groupTitle', {total: props.ids.length}) : t('timeline.seal.title')}</DialogTitle>
+          <TimelinePrivacyButton calendar={calendar}/>
+        </div>
+        <DialogDescription>{t(batch ? 'timeline.seal.groupDescription' : 'timeline.seal.description')}</DialogDescription>
       </DialogHeader>
-      {source === 'chat' && <p className="text-sm">{t('timeline.seal.turn')}</p>}
-      <p className="text-sm text-muted-foreground">{t('timeline.seal.remains')}</p>
-      {error && <p role="alert">{t('timeline.seal.error')}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="space-y-2 px-6 text-sm leading-6">
+        {(batch || props.source === 'chat') && <p>{t('timeline.seal.turn')}</p>}
+        <p className="text-muted-foreground">{t('timeline.seal.remains')}</p>
+        {error && <p role="alert">{t('timeline.seal.error')}</p>}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2 px-6 pb-5 pt-6">
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t('timeline.seal.cancel')}</Button>
-        <Button type="button" disabled={busy} onClick={submit}>{t('timeline.seal.action')}</Button>
+        <Button type="button" disabled={busy} onClick={submit}>
+          {t(batch ? 'timeline.seal.groupAction' : 'timeline.seal.action')}
+        </Button>
       </div>
     </DialogContent>
   </Dialog>;
+}
+
+export function SealSelected({ids, disabled, onSealed}: Selection & {disabled: boolean; onSealed: () => void}) {
+  const {t} = useTranslation('app');
+  const [open, setOpen] = useState(false);
+  if (ids.length > maxSealSelection) {
+    return <span className="text-xs text-muted-foreground">{t('timeline.seal.groupLimit', {limit: maxSealSelection})}</span>;
+  }
+  return <>
+    <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => setOpen(true)}>
+      <Archive aria-hidden className="size-4"/>{t('timeline.seal.groupAction')}
+    </Button>
+    {open && <SealDialog ids={ids} onCancel={() => setOpen(false)} onSealed={onSealed}/>}
+  </>;
 }
 
 export function SealAction({eventId, source, onSealed}: Target & {onSealed: () => void}) {
@@ -129,14 +158,14 @@ function Shelf({ close }: { close: () => void }) {
     }
   };
   return <DialogContent surface="timeline-reading-surface" className="flex max-h-[85vh] max-w-xl flex-col">
-    <DialogHeader className="pr-8">
+    <DialogHeader className="pr-12">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DialogTitle>{t('timeline.seal.shelf')}</DialogTitle>
         <TimelinePrivacyButton calendar/>
       </div>
       <DialogDescription>{t('timeline.seal.hint')}</DialogDescription>
     </DialogHeader>
-    <div className="min-h-0 overflow-auto text-sm" aria-busy={busy}>
+    <div className="min-h-0 overflow-auto px-6 pb-5 text-sm" aria-busy={busy}>
       {failed && <p role="alert">{t('timeline.seal.error')}</p>}
       {busy && <p role="status">{t('timeline.loading')}</p>}
       {page && !page.items.length && <p>{t('timeline.seal.empty')}</p>}
