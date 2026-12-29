@@ -12,6 +12,7 @@ import { SidebarToggle, titleBarSelectionClass } from './TitleBarElements';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
+import { TimelinePrivacyButton } from '@/components/timeline/TimelinePrivacy';
 import { OverlaySurfaceProvider } from '@/components/ui/overlay-surface';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -68,19 +69,21 @@ function TimelineHourControls() {
 function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
   const { t } = useTranslation('app');
   const panel = useChatShellStore((s) => s.timelinePanel);
+  const masked = useChatShellStore(s => s.timelineDatesOnly);
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-xs">
       <div className="min-w-0 flex-1 overflow-x-auto">
-        {calendar && panel.scale === 'hour' && <TimelineHourControls />}
+        {calendar && !masked && panel.scale === 'hour' && <TimelineHourControls />}
       </div>
       {/* Center on the window above the compact layout, independent of platform controls. */}
       <div className="shrink-0 min-[960px]:absolute min-[960px]:left-1/2 min-[960px]:-translate-x-1/2">
-        <ModuleNavigation section="timeline" />
+        {!masked && <ModuleNavigation section="timeline" />}
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-        {calendar && <>
-          <div className="ml-auto flex shrink-0 gap-0.5">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto">
+        <TimelinePrivacyButton calendar={calendar}/>
+        {calendar && !masked && <>
+          <div className="flex shrink-0 gap-0.5">
             {SCALE_OPTIONS.map((s) => (
               <button
                 key={s}

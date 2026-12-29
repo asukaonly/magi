@@ -1,4 +1,5 @@
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
+import { TimelinePrivacyOutlet } from '@/components/timeline/TimelinePrivacy';
 import { useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
 /**
  * Router configuration.
@@ -348,6 +349,7 @@ const router = createBrowserRouter([
       },
       {
         path: 'timeline',
+        element: <TimelinePrivacyOutlet/>,
         children: [
           {index: true, element: <React.Suspense fallback={<LoadingFallback />}><TimelinePage /></React.Suspense>},
           {path: 'experiences', element: <React.Suspense fallback={<LoadingFallback />}><ExperiencesPage /></React.Suspense>},

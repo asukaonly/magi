@@ -57,6 +57,7 @@ export interface DesktopShellState {
   portraitRailOpen: boolean;
   viewportIsNarrow: boolean;
   timelinePanel: TimelinePanelState;
+  timelineDatesOnly: boolean;
   setCurrentSessionId: (sessionId: string | null) => void;
   setActivePanel: (panel: ChatPanelType) => void;
   setSettingsNavigationIntent: (intent: SettingsNavigationIntent | null) => void;
@@ -121,6 +122,7 @@ export const useChatShellStore = create<DesktopShellState>((set) => ({
   portraitRailOpen: false,
   viewportIsNarrow: false,
   timelinePanel: DEFAULT_TIMELINE_PANEL,
+  timelineDatesOnly: false,
   setCurrentSessionId: (currentSessionId) => set({ currentSessionId }),
   setActivePanel: (activePanel) => set({ activePanel }),
   setSettingsNavigationIntent: (settingsNavigationIntent) => set({ settingsNavigationIntent }),

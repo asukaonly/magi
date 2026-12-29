@@ -528,6 +528,11 @@
     }
   },
   "timeline": {
+    "privacy": {
+      "hide": "Dates only",
+      "show": "Show records",
+      "hidden": "Timeline records are hidden"
+    },
     "immersive": {
       "themesLabel": "What you cared about",
       "moodCalendarLabel": "This month",
