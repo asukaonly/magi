@@ -9,6 +9,7 @@ import re
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from ...media.source_presentation import source_photo
 from ...memory.evidence.recall import CONVERSATION_SOURCES
 from ...memory.l2.pipeline.history_markdown import (
     HISTORY_DOCUMENT_EVENT_TYPE,
@@ -59,6 +60,7 @@ class Pick:
     day: date
     model_allowed: bool
     experience_id: str | None = None
+    photo_connection: str | None = None
 
 
 def owner_words(event: Event, owner: str) -> bool:
@@ -119,6 +121,10 @@ def candidate(
     if not personal_record(event) or _unsafe(event):
         return None
     source = event["source"]
+    image = source_photo(event)
+    media = (event.get("metadata_json") or event.get("metadata") or {}).get("media_object")
+    if isinstance(media, dict) and media.get("role") == "photo" and not image:
+        return None
     body = event["content"].strip()
     conversation = source in CONVERSATION_SOURCES or source == "history_import"
     note = source in {"manual_entry", "note"}
@@ -143,7 +149,7 @@ def candidate(
     else:
         row = history_event(event)
         text = moment_title(row["title"], source, row["summary"])
-    if not text or redact_cloud_egress_text(text)[1]:
+    if (not text and not image) or redact_cloud_egress_text(text)[1]:
         return None
     lane: Lane = (
         "saved"
@@ -156,7 +162,8 @@ def candidate(
     )
     # Never turn a display-only permission into model consent, including local models.
     permitted = (
-        not is_excluded_from_llm(event)
+        image is None
+        and not is_excluded_from_llm(event)
         and not note_excludes_model
         and not should_exclude_event_from_llm(event, is_local_provider=False)
     )
@@ -169,6 +176,7 @@ def candidate(
         datetime.fromtimestamp(event["timestamp"], zone).date(),
         permitted,
         experience_id,
+        image.connection_id if image else None,
     )
 
 
@@ -204,7 +212,12 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
         sources[best.source] += 1
         if best.experience_id:
             groups[best.experience_id] += 1
-        pending = [row for row in pending if row.text.casefold() != signature]
+        pending = [
+            row
+            for row in pending
+            if row.event_id != best.event_id
+            and (row.photo_connection or best.photo_connection or row.text.casefold() != signature)
+        ]
     return sorted(selected, key=lambda x: (x.timestamp, x.event_id))
 
 

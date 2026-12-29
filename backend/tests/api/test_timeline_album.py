@@ -204,9 +204,35 @@ async def test_changed_scope_fails_before_any_send(album, change):
         if change == "client":
             client.headers["x-magi-client-id"] = "paired"
         if change == "scope":
-            command["photos"] = True
+            command["photos"] = [{"source": "photos", "connection_id": "library"}]
         assert (await client.post("album", json=command)).status_code == 409
         assert not bodies and not out
+
+
+async def test_album_photos_are_account_bound_and_never_sent_to_the_selector(album):
+    from api.test_timeline_experiences import _photo_metadata
+
+    client, memory = album
+    await memory.l1.store(
+        replace(
+            _event("photo", content="a private caption"),
+            source="photos",
+            metadata_json=_photo_metadata("photo"),
+            user_id=CANONICAL_LOCAL_USER,
+        )
+    )
+    account = {"source": "photos", "connection_id": "library"}
+    for photos in ([], [dict(account, connection_id="another")]):
+        result = (await client.post("album", json=dict(MONTH, photos=photos))).json()
+        assert not result["items"] and result["photo_accounts"] == [account]
+    result = await client.post("album", json=dict(MONTH, photos=[account]))
+    image = result.json()["items"][0]["photo"]
+    assert image["asset_ref"].startswith("source-object://photo.")
+    assert "private-object" not in result.text and "private-resource" not in result.text
+    async with summary_transport() as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        preview = await client.post("album", json=dict(MONTH, photos=[account], intent="prepare"))
+        assert preview.json()["offer"] is None and not bodies
 
 
 @pytest.mark.parametrize(

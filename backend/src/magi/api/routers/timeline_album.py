@@ -41,6 +41,13 @@ async def keep_message(request: Request, response: Response, body: ChatKeep) -> 
     }
 
 
+class PhotoAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    source: str = Field(min_length=1, max_length=256)
+    connection_id: str = Field(min_length=1, max_length=512)
+
+
 class AlbumRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -49,7 +56,7 @@ class AlbumRequest(BaseModel):
     intent: Intent = "read"
     include_chat: bool = False
     imports_only: bool = False
-    photos: bool = False
+    photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
     token: str | None = Field(None, min_length=32, max_length=100)
 
     @model_validator(mode="after")
@@ -66,7 +73,12 @@ class AlbumRequest(BaseModel):
 
     def scope(self) -> Scope:
         month = Month.at(date.fromisoformat(self.month + "-01"), ZoneInfo(self.timezone))
-        return Scope(month, self.include_chat, self.imports_only, self.photos)
+        return Scope(
+            month,
+            self.include_chat,
+            self.imports_only,
+            tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
+        )
 
 
 class AlbumPhoto(BaseModel):
@@ -95,6 +107,7 @@ class AlbumOffer(BaseModel):
 
 
 class AlbumView(BaseModel):
+    photo_accounts: list[PhotoAccount]
     start: float
     end: float
     partial: bool

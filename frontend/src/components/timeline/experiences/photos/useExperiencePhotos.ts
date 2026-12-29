@@ -16,7 +16,10 @@ const objectPositions: Record<CoverPosition, string> = {
 
 // These are presentation choices for this device. A saved key is never used as an image URL.
 const settings = z.object({
-  sources: z.array(z.object({ source: z.string(), connection: z.string(), binding: z.string().min(1) })),
+  // Experience-only grants cannot authorize the wider monthly surface.
+  sources: z.array(z.object({
+    source: z.string(), connection: z.string(), binding: z.string().min(1), scope: z.literal('timeline-v1'),
+  })).catch([]),
   picks: z.array(z.object({
     experience: z.string(), slot: z.string(), key: z.string(),
     upload: z.string().nullable(),
@@ -95,7 +98,7 @@ export function useExperiencePhotos(owner?: PhotoOwner, mediaPending = false) {
     if (allowed && (suspended || !binding)) return;
     save(current => {
       const keep = current.sources.filter(s => s.connection !== connection || s.source !== source);
-      if (allowed && binding) keep.push({ source, connection, binding });
+      if (allowed && binding) keep.push({ source, connection, binding, scope: 'timeline-v1' });
       return { ...current, sources: keep };
     });
     retry();

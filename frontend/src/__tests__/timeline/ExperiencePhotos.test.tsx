@@ -8,6 +8,8 @@ import { APP_EVENTS } from '@/constants/events';
 import ExperienceDetailPage from '@/pages/timeline/ExperienceDetailPage';
 import ExperiencesPage from '@/pages/timeline/ExperiencesPage';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
+import { getRuntimeConfig } from '@/runtime/config';
+import { sourceBindingKey } from '@/lib/sourceIdentity';
 import i18n from '@/i18n';
 
 const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), status:vi.fn()}));
@@ -68,6 +70,19 @@ beforeEach(async () => {
   });
 });
 afterEach(() => centerLocalStorage().clear());
+
+it('requires a fresh choice before expanding an experience-only permission', async () => {
+  const key = 'timeline.experiencePhotos.' + encodeURIComponent(getRuntimeConfig().profileId ?? '');
+  centerLocalStorage().setItem(key, JSON.stringify({sources:[{
+    source:photo.source, connection:photo.connection_id, binding:sourceBindingKey(account),
+  }], picks:[]}));
+  await show();
+  await waitFor(() => expect(transport.status).toHaveBeenCalled());
+  expect(issued()).toEqual([]);
+  await toggle();
+  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+photo.asset_ref));
+  expect(centerLocalStorage().getItem(key)).toContain('timeline-v1');
+});
 
 it.each(['sources', 'plugins'])('requires explicit consent, discloses originals and retires the preview on a %s change', async resource => {
   const header = await show();

@@ -274,8 +274,12 @@ experiences and drafts open at `/timeline/experiences/:id` and
   suggestion applies to both the calendar and organization suggestions.
   Undo either decision from the immediate notification or the Suggestion
   feedback filter. Undoing one decision leaves the other in effect.
-- Photo settings lets you show photos from a connected source in all
-  experiences on this device. Each connection starts off. The account name
+- Photo settings lets you show photos from a connected source in monthly
+  readings and all experiences on this device. Each connection starts off.
+  Earlier experience-only grants cannot enable this broader reading.
+  The album returns only eligible source and connection keys before the
+  choice. A matching request can return protected locators. Source photos
+  and their captions never enter the model candidate set. The account name
   comes from the host, with an ID when two labels collide. The choice is
   scoped to this center, profile, source, plugin, connection and revision.
   Rebinding a connection requires a new choice, even if the ID stays the same.

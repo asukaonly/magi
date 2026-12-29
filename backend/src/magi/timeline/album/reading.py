@@ -23,7 +23,7 @@ class Scope:
     month: Month
     include_chat: bool
     imports_only: bool
-    photos: bool
+    photos: tuple[tuple[str, str], ...]
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
@@ -48,13 +48,23 @@ async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
 
 async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> list[dict[str, Any]]:
     images: dict[str, list[dict[str, Any]]] = {}
-    if scope.photos and picks:
-        originals = await history.originals([r.event_id for r in picks], include_archived=True)
-        if len(originals) != len(picks):
+    pictures = [p for p in picks if p.photo_connection]
+    if pictures:
+        originals = await history.originals([r.event_id for r in pictures], include_archived=True)
+        if len(originals) != len(pictures):
             raise HistoryChanged
         images = await member_images(
             history.memory.memory_db_path, {row["event_id"]: row for row in originals}
         )
+        for item in pictures:
+            current = images.get(item.event_id, [])
+            if (
+                len(current) != 1
+                or current[0].get("connection_id") != item.photo_connection
+                or current[0]["source"] != item.source
+                or (item.source, item.photo_connection or "") not in scope.photos
+            ):
+                raise HistoryChanged
     return [
         {
             "event_id": p.event_id,
@@ -63,9 +73,7 @@ async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> l
             "text": p.text,
             "kind": p.lane,
             "experience_id": p.experience_id,
-            "photo": next(
-                (pic for pic in images.get(p.event_id, []) if pic.get("connection_id")), None
-            ),
+            "photo": images[p.event_id][0] if p.photo_connection else None,
         }
         for p in picks
     ]
@@ -93,6 +101,12 @@ async def read_album(
         if revision != await governance_revision(memory):
             raise HistoryChanged
         result: dict[str, Any] = {
+            "photo_accounts": [
+                {"source": source, "connection_id": connection}
+                for source, connection in sorted(
+                    {(p.source, p.photo_connection) for p in pool.items if p.photo_connection}
+                )
+            ],
             "items": [],
             "comparison": None,
             "offer": None,
@@ -101,7 +115,12 @@ async def read_album(
             "end": scope.month.end,
         }
         if intent == "read":
-            result["items"] = await _views(history, ranked(pool.items, limit=LIMIT), scope)
+            visible = [
+                p
+                for p in pool.items
+                if not p.photo_connection or (p.source, p.photo_connection) in scope.photos
+            ]
+            result["items"] = await _views(history, ranked(visible, limit=LIMIT), scope)
             if revision != await governance_revision(memory):
                 raise HistoryChanged
             return result

@@ -21,7 +21,7 @@
   "photos": {
     "settings": "Photo settings",
     "description": "Choose a cover and chapter photos on this device. Your original records stay unchanged.",
-    "scope": "Show authorized photos from this source in all experiences on this device. Turning this off hides them immediately.",
+    "scope": "Monthly views and experiences share this device setting. Turning it off hides photos immediately. The selector never receives photos.",
     "permission": "Show photos from {{source}}",
     "revoke": "Remove permission",
     "changed": "This connection changed. Turn on photo display again to use it.",

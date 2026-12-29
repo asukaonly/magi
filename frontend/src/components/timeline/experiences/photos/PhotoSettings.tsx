@@ -14,7 +14,7 @@ import { coverPositions, photoKey, slotFor, type ExperiencePhotos, type PhotoSlo
 const prefix = 'timeline.readExperience.photos';
 
 export function PhotoPermissions({ photos, candidates }: {
-  photos: ExperiencePhotos; candidates?: ExperienceImage[];
+  photos: ExperiencePhotos; candidates?: Pick<ExperienceImage, 'source' | 'connection_id'>[];
 }) {
   const { t } = useTranslation('app');
   const connections = new Map<string, {source: string; connection: string}>();
