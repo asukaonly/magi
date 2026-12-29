@@ -7,10 +7,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ..schema import (
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -22,7 +21,7 @@ class _EnvironmentQuery(BaseModel):
     section: Literal["client", "service", "location", "all"] = "client"
 
 
-class EnvironmentQueryTool(Tool):
+class EnvironmentQueryTool(CapabilityTool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
             name="environment_query",
@@ -50,8 +49,8 @@ class EnvironmentQueryTool(Tool):
             tags=["environment", "device", "location", "timezone"],
         )
 
-    async def execute(
-        self, parameters: dict[str, Any], context: ToolExecutionContext
+    async def perform(
+        self, parameters: dict[str, Any], context: CapabilityContext
     ) -> ToolResult:
         try:
             request = _EnvironmentQuery.model_validate(parameters)
@@ -61,16 +60,12 @@ class EnvironmentQueryTool(Tool):
                 error="Invalid environment query parameters",
                 error_code="INVALID_PARAMETERS",
             )
-        port = context.capabilities.environment if context.capabilities else None
+        read_client = context.services.read_client
         data: dict[str, Any] = {}
         if request.section in {"client", "all"}:
             data["client"] = (
-                await port.read_client(
-                    user_id=context.env_vars.get("user_id", ""),
-                    session_id=context.env_vars.get("session_id", ""),
-                    turn_id=context.env_vars.get("turn_id", ""),
-                )
-                if port
+                await read_client()
+                if read_client
                 else {"status": "unavailable", "subject": "interaction_client"}
             )
         if request.section in {"service", "all"}:
@@ -85,8 +80,8 @@ class EnvironmentQueryTool(Tool):
             }
         if request.section in {"location", "all"}:
             data["location"] = (
-                await port.read_location()
-                if port
+                await context.services.read_location()
+                if context.services.read_location
                 else {
                     "status": "unavailable",
                     "subject": "service_host",

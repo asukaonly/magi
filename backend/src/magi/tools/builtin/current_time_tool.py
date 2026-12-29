@@ -8,12 +8,10 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ...core.client_environment import validate_timezone_id
-from ...utils.calendar_timezone import local_calendar_timezone_id
-from ..schema import (
+from magi_plugin_sdk.timezones import validate_timezone_id
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import (
     ParameterType,
-    Tool,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -31,7 +29,7 @@ class _TimeQuery(BaseModel):
         return validate_timezone_id(value)
 
 
-class CurrentTimeTool(Tool):
+class CurrentTimeTool(CapabilityTool):
     """Return exact time only when a model explicitly needs it."""
 
     def _init_schema(self) -> None:
@@ -70,10 +68,10 @@ class CurrentTimeTool(Tool):
             metadata={"search_terms": ["当前时间", "系统时钟", "现在几点", "日期", "时区"]},
         )
 
-    async def execute(
+    async def perform(
         self,
         parameters: dict[str, Any],
-        context: ToolExecutionContext,
+        context: CapabilityContext,
     ) -> ToolResult:
         try:
             request = _TimeQuery.model_validate(parameters)
@@ -84,21 +82,17 @@ class CurrentTimeTool(Tool):
                 error_code="INVALID_PARAMETERS",
             )
         now = datetime.now().astimezone()
-        timezone = local_calendar_timezone_id() or str(now.tzinfo or "unknown")
+        timezone = context.service_timezone or str(now.tzinfo or "unknown")
         basis = "service_host"
         client_status = "not_requested"
         if request.timezone is not None:
             timezone, basis = request.timezone, "requested_timezone"
             now = now.astimezone(ZoneInfo(timezone))
         elif request.target != "service":
-            port = context.capabilities.environment if context.capabilities else None
+            read_client = context.services.read_client
             client = (
-                await port.read_client(
-                    user_id=context.env_vars.get("user_id", ""),
-                    session_id=context.env_vars.get("session_id", ""),
-                    turn_id=context.env_vars.get("turn_id", ""),
-                )
-                if port
+                await read_client()
+                if read_client
                 else {"status": "unavailable"}
             )
             client_status = str(client.get("status") or "unknown")

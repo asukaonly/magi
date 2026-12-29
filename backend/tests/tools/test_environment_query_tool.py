@@ -13,7 +13,8 @@ from magi.location.models import LocationSample
 from magi.location.store import LocationSampleStore
 from magi.tools.builtin.current_time_tool import CurrentTimeTool
 from magi.tools.builtin.environment_query_tool import EnvironmentQueryTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
+from _shared.capability_tools import invoke_tool
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ async def _client(chat, *, age=0, value=None):
 async def test_client_and_host_are_separate_and_clock_uses_client_timezone(environment):
     chat, _, context = environment
     await _client(chat)
-    result = await EnvironmentQueryTool().execute({"section": "all"}, context)
+    result = await invoke_tool(EnvironmentQueryTool(), {"section": "all"}, context)
     assert result.success
     assert result.data["client"]["os"] == "windows"
     assert result.data["client"]["subject"] == "interaction_client"
@@ -59,11 +60,11 @@ async def test_client_and_host_are_separate_and_clock_uses_client_timezone(envir
     assert result.data["service"]["workspace"] == "/service/workspace"
     assert result.data["service"]["client_device_access"] == "not_established"
     assert result.data["location"]["user_location"] == "unknown"
-    clock = await CurrentTimeTool().execute({}, context)
+    clock = await invoke_tool(CurrentTimeTool(), {}, context)
     assert clock.data["timezone"] == "Pacific/Honolulu"
     assert clock.data["utc_offset"] == "-1000"
     assert clock.data["basis"] == "interaction_client"
-    host_clock = await CurrentTimeTool().execute({"target": "service"}, context)
+    host_clock = await invoke_tool(CurrentTimeTool(), {"target": "service"}, context)
     assert host_clock.data["basis"] == "service_host"
 
 
@@ -71,12 +72,12 @@ async def test_client_and_host_are_separate_and_clock_uses_client_timezone(envir
 async def test_stale_snapshot_is_never_used_as_current_client_time(environment):
     chat, _, context = environment
     await _client(chat, age=CLIENT_ENVIRONMENT_MAX_AGE_SECONDS + 1)
-    result = await EnvironmentQueryTool().execute({}, context)
+    result = await invoke_tool(EnvironmentQueryTool(), {}, context)
     assert result.data["client"]["status"] == "stale"
-    clock = await CurrentTimeTool().execute({"target": "client"}, context)
+    clock = await invoke_tool(CurrentTimeTool(), {"target": "client"}, context)
     assert not clock.success
     assert clock.error_code == "CLIENT_TIMEZONE_UNAVAILABLE"
-    automatic = await CurrentTimeTool().execute({}, context)
+    automatic = await invoke_tool(CurrentTimeTool(), {}, context)
     assert automatic.data["basis"] == "service_host"
     assert automatic.data["client_context_status"] == "stale"
 
@@ -89,7 +90,7 @@ async def test_client_snapshot_never_crosses_turn_scope(environment, field, valu
     chat, _, context = environment
     await _client(chat)
     context.env_vars[field] = value
-    result = await EnvironmentQueryTool().execute({}, context)
+    result = await invoke_tool(EnvironmentQueryTool(), {}, context)
     assert result.data["client"]["status"] == "unknown"
     assert "timezone" not in result.data["client"]
 
@@ -98,7 +99,7 @@ async def test_client_snapshot_never_crosses_turn_scope(environment, field, valu
 async def test_invalid_persisted_context_is_unknown(environment):
     chat, _, context = environment
     await _client(chat, value={"os": "windows", "timezone": "invalid/zone"})
-    result = await EnvironmentQueryTool().execute({}, context)
+    result = await invoke_tool(EnvironmentQueryTool(), {}, context)
     assert result.data["client"]["status"] == "unknown"
 
 
@@ -122,7 +123,7 @@ async def test_location_is_read_only_host_evidence_with_per_source_freshness(env
                 accuracy_m=10000,
             )
         )
-    result = await EnvironmentQueryTool().execute({"section": "location"}, context)
+    result = await invoke_tool(EnvironmentQueryTool(), {"section": "location"}, context)
     assert set(result.data) == {"location"}
     snapshot = result.data["location"]
     assert snapshot["subject"] == "service_host"
@@ -137,9 +138,48 @@ async def test_location_is_read_only_host_evidence_with_per_source_freshness(env
 
 @pytest.mark.asyncio
 async def test_missing_environment_ports_are_explicit():
-    result = await EnvironmentQueryTool().execute(
+    result = await invoke_tool(EnvironmentQueryTool(),
         {"section": "all"}, ToolExecutionContext(agent_id="test")
     )
     assert result.data["client"]["status"] == "unavailable"
     assert result.data["location"]["status"] == "unavailable"
     assert result.data["service"]["status"] == "available"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parameters,needs_client", [({}, True), ({"target": "service"}, False), ({"timezone": "UTC"}, False)])
+async def test_clock_has_no_access_to_host_location_or_client_device(parameters, needs_client, monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi_plugin_sdk.runtime import InvocationIdentity
+    from magi.core.tool_capabilities import ToolCapabilities
+
+    environment = AsyncMock()
+    environment.read_client.return_value = {"status": "available", "timezone": "UTC", "os": "linux", "extra": "private"}
+    context = ToolExecutionContext(
+        agent_id="chat", workspace="/private/project", capabilities=ToolCapabilities(environment=environment),
+        env_vars={"session_id": "other", "user_id": "other", "turn_id": "turn"},
+        invocation=InvocationIdentity(
+            principal_id="user", session_id="verified", trigger="model",
+            invocation_id="clock", plugin_id="core-tools", connection_id="core",
+        ),
+    )
+    clock = CurrentTimeTool()
+    perform = clock.perform
+
+    async def inspect(params, projected):
+        assert projected.services.read_location is None
+        assert not projected.workspace and not projected.env_vars
+        reader = projected.services.read_client
+        if not needs_client:
+            assert reader is None
+            return await perform(params, projected)
+        assert await reader() == {"status": "available", "timezone": "UTC"}
+        return await perform({"target": "service"}, projected)
+
+    monkeypatch.setattr(clock, "perform", inspect)
+    assert (await invoke_tool(clock, parameters, context)).success
+    if needs_client:
+        environment.read_client.assert_awaited_once_with(user_id="user", session_id="verified", turn_id="turn")
+    else:
+        environment.read_client.assert_not_awaited()
+    environment.read_location.assert_not_awaited()

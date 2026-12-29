@@ -65,6 +65,9 @@ def capability_context(
     from .builtin._shell_jobs import job_owner
     from .builtin.bash_tool import BashTool
     from .builtin.capabilities_tool import CapabilitiesTool
+    from .builtin.current_time_tool import CurrentTimeTool
+    from .builtin.environment_query_tool import EnvironmentQueryTool
+    from .environment_context import environment_context
     from .builtin.find_relevant_tools_tool import FindRelevantToolsTool
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
@@ -74,6 +77,9 @@ def capability_context(
     scope = InvocationScope()
     try:
         services = CapabilityServices()
+        if type(tool) in (CurrentTimeTool, EnvironmentQueryTool):
+            yield environment_context(scope, host, parameters, clock=type(tool) is CurrentTimeTool)
+            return
         if type(tool) in WORKSPACE_TOOLS:
             yield workspace_context(scope, tool, parameters, host)
             return

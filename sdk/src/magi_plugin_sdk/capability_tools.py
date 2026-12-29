@@ -36,6 +36,8 @@ class CapabilityServices:
 
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    read_client: Callable[[], Awaitable[dict[str, Any]]] | None = None
+    read_location: Callable[[], Awaitable[dict[str, Any]]] | None = None
     discover: Callable[[], Awaitable[DiscoveryResult]] | None = None
     listing: CapabilityListing | None = None
     control_job: Callable[[], Awaitable[ToolResult]] | None = None
@@ -50,6 +52,7 @@ class CapabilityContext(ToolExecutionContext):
     shell_approved: bool = False
     shell_proxy: str | None = Field(default=None, exclude=True, repr=False)
     project_approved: bool = False
+    service_timezone: str | None = None
     ripgrep_directory: str | None = None
     services: InstanceOf[CapabilityServices] = Field(
         default_factory=CapabilityServices, exclude=True, repr=False,

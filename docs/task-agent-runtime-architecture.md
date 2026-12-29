@@ -541,6 +541,10 @@ capabilities read it only for the owning user/session/turn and apply a 30-minute
 freshness window. Runtime World State describes the service host; it is not a
 substitute for client context in remote connections. `environment_query` and
 `current_time` expose this distinction as resident read-only fact tools.
+The host binds client observations to the active principal, session and turn.
+The clock receives only timezone and freshness. An explicit timezone or
+service time needs no client read. Only an environment request for location
+or all sections receives the location reader.
 `task_query` provides a bounded read of existing background tasks, with owner and
 optional conversation scope enforced by its host adapter. It is offered automatically
 when the current user and conversation have nonterminal tasks, and remains available

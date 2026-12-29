@@ -3,21 +3,13 @@
 from __future__ import annotations
 
 from typing import Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from magi_plugin_sdk.timezones import validate_timezone_id
+
 CLIENT_ENVIRONMENT_MAX_AGE_SECONDS = 30 * 60
-
-
-def validate_timezone_id(value: str | None) -> str | None:
-    """Validate timezone identity before it enters runtime context."""
-    if value is not None:
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError("timezone must be a valid IANA timezone") from exc
-    return value
 
 
 class ClientEnvironment(BaseModel):

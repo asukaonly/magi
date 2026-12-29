@@ -7,7 +7,8 @@ from datetime import datetime
 import pytest
 
 from magi.tools.builtin.current_time_tool import CurrentTimeTool
-from magi.tools.schema import ToolExecutionContext
+from magi.core.tool_context import ToolExecutionContext
+from _shared.capability_tools import invoke_tool
 
 
 @pytest.mark.asyncio
@@ -17,7 +18,7 @@ from magi.tools.schema import ToolExecutionContext
 )
 async def test_current_time_returns_the_observed_instant_in_the_requested_zone(parameters, basis):
     before = datetime.now().timestamp()
-    result = await CurrentTimeTool().execute(parameters, ToolExecutionContext(agent_id="agent"))
+    result = await invoke_tool(CurrentTimeTool(), parameters, ToolExecutionContext(agent_id="agent"))
     after = datetime.now().timestamp()
     assert result.success
     instant = result.data["unix_time_ms"] / 1000
@@ -37,6 +38,6 @@ async def test_current_time_returns_the_observed_instant_in_the_requested_zone(p
 @pytest.mark.asyncio
 @pytest.mark.parametrize("parameters", [{"timezone": "invalid/zone"}, {"timezone": "/etc/passwd"}, {"target": "user"}, {"os": "macos"}])
 async def test_invalid_time_parameters_are_rejected(parameters):
-    result = await CurrentTimeTool().execute(parameters, ToolExecutionContext(agent_id="agent"))
+    result = await invoke_tool(CurrentTimeTool(), parameters, ToolExecutionContext(agent_id="agent"))
     assert not result.success
     assert result.error_code == "INVALID_PARAMETERS"
