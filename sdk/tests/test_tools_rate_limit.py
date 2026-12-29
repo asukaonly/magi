@@ -31,9 +31,6 @@ class _Tool(MultiProviderTool):
     def _get_provider_config(self, provider_name: str):
         return {}
 
-    def _get_default_provider(self) -> str:
-        return "limited"
-
     async def execute(self, parameters, context):
         return await self.execute_with_provider("limited", parameters)
 

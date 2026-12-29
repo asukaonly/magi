@@ -266,3 +266,20 @@ def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypat
     disabled = client.put(endpoint, json={"revision": enabled.json()["revision"], "updates": {}, "enabled": False})
     assert not disabled.json()["enabled"] and not attempt().success
     execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("name", "updates"), [
+    ("web-fetch", {"default_provider": "curl"}),
+    ("web-fetch", {"providers.http.base_url": "unused"}),
+    ("web-fetch", {"allow_private_network": "true"}),
+    ("web-search", {"providers.duckduckgo.api_key": "unused"}),
+    ("web-search", {"default_provider": "not-installed"}),
+    ("weather", {"providers.qweather.extra.api_key": "unused"}),
+    ("weather", {"providers.openmeteo.api_key": "unused"}),
+])
+def test_unpublished_tool_fields_fail_without_partial_enablement(client, name, updates):
+    route = f"/api/tools/{name}/config"
+    before = client.get(route).json()
+    response = client.put(route, json={"revision": before["revision"], "updates": updates, "enabled": False})
+    assert response.status_code == 422
+    assert client.get(route).json() == before

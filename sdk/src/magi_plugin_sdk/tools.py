@@ -481,10 +481,6 @@ class MultiProviderTool(Tool):
     def _get_provider_config(self, provider_name: str) -> Any:
         """Return provider-specific configuration."""
 
-    @abstractmethod
-    def _get_default_provider(self) -> str:
-        """Return the default provider name."""
-
     def register_provider(self, provider: Any) -> Callable[[], None]:
         """Register a provider implementation and return its exact-owner disposer."""
         self._providers[provider.name] = provider

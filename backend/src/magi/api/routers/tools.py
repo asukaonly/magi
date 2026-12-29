@@ -347,9 +347,15 @@ async def update_tool_config(tool_name: str, request: ToolConfigUpdateRequest):
             ),
         )
 
-    # Build config updates with full path
+    from ...tools.tool_settings import tool_updates
+
+    try:
+        updates = tool_updates(tool, request.updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid or unsupported tool setting") from exc
+
     config_updates = {}
-    for path, value in request.updates.items():
+    for path, value in updates.items():
         full_path = f"tools.{tool_name.replace('-', '_')}.{path}"
         config_updates[full_path] = value
 

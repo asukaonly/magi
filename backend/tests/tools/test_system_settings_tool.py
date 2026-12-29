@@ -67,7 +67,7 @@ async def test_list_contains_app_and_tool_paths():
     assert "app.llm.timeout" in result.data["available_paths"]
     assert [key for key in result.data["app_paths"] if key.startswith("app.tools.")] == ["app.tools.skills"]
     assert "tool.web-search.default_provider" in result.data["available_paths"]
-    assert "tool.web-fetch.default_provider" in result.data["available_paths"]
+    assert not any(path.startswith("tool.web-fetch.") for path in result.data["available_paths"])
     assert "tool.weather.providers.{provider}.api_key" in result.data["available_paths"]
 
 
@@ -261,7 +261,7 @@ async def test_set_app_enum_path_rejects_invalid_value(monkeypatch):
     "tool_name,tool_class,setting_path,value",
     [
         ("web-search", WebSearchTool, "providers.brave.api_key", "test-key"),
-        ("web-fetch", WebFetchTool, "default_provider", "browser"),
+        ("weather", WeatherTool, "default_provider", "qweather"),
     ],
 )
 @pytest.mark.asyncio
@@ -337,14 +337,14 @@ def _gate_for_setting(result, earlier=()):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path,value", [
     ("app.diagnostics.full_content_logging_enabled", "false"),
-    ("tool.web-fetch.default_provider", "browser"),
+    ("tool.weather.default_provider", "qweather"),
     ("tool.web-search.providers.brave.api_key", "secret-setting-readback-canary"),
 ])
 async def test_real_settings_save_readback_satisfies_only_its_own_completion(path, value):
     from magi.agent.execution.contracts import CompletionOutcome
     from magi.agent.execution.evidence import ToolExecutionEvidence
 
-    _ensure_tool_registered("web-fetch", WebFetchTool)
+    _ensure_tool_registered("weather", WeatherTool)
     _ensure_tool_registered("web-search", WebSearchTool)
     tool = SystemSettingsTool()
     result = await tool.execute({"action": "set", "path": path, "value": value}, _context())

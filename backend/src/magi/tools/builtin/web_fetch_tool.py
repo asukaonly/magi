@@ -19,7 +19,6 @@ from ..providers.web_fetch import CurlFetchProvider, HttpFetchProvider, Playwrig
 from ..schema import (
     MultiProviderTool,
     ParameterType,
-    ToolConfigSpec,
     ToolExecutionContext,
     ToolParameter,
     ToolResult,
@@ -30,7 +29,7 @@ from ..utils.network_safety import (
     RFC2544_FAKE_IP_COMPATIBILITY_REQUIRED,
     blocked_url_target_reason,
 )
-from ...config import get_config, save_config
+from ...config import get_config
 
 _FETCH_CACHE_TTL_SECONDS = 900.0
 
@@ -177,12 +176,7 @@ class WebFetchTool(MultiProviderTool):
         self.register_provider(CurlFetchProvider())
 
     def _get_provider_config(self, provider_name: str) -> ProviderConfig:
-        config = get_config()
-        return config.tools.web_fetch.get_provider_config(provider_name)
-
-    def _get_default_provider(self) -> str:
-        config = get_config()
-        return config.tools.web_fetch.default_provider
+        return ProviderConfig()
 
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
@@ -203,85 +197,6 @@ class WebFetchTool(MultiProviderTool):
     async def clear_user_content(self) -> None:
         """Discard cached URLs and fetched page content."""
         self._fetch_cache.clear()
-
-    def list_config_specs(self) -> List[ToolConfigSpec]:
-        return []
-
-    def list_system_config_specs(self) -> List[ToolConfigSpec]:
-        """Describe advanced config entries managed through system-settings."""
-        return [
-            ToolConfigSpec(
-                path="default_provider",
-                type="string",
-                description="Default web-fetch provider for direct mode (http/browser/curl)",
-                required=True,
-                enum=self.get_all_provider_names(),
-            ),
-        ]
-
-    async def get_config_value(self, path: str, context: ToolExecutionContext) -> ToolResult:
-        config = get_config().tools.web_fetch
-        if path == "default_provider":
-            return ToolResult(success=True, data=config.default_provider)
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            provider_name = path.split(".")[1]
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            return ToolResult(success=True, data=config.get_provider_config(provider_name).base_url)
-
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for web-fetch: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
-
-    async def update_config(
-        self, path: str, value: Any, context: ToolExecutionContext
-    ) -> ToolResult:
-        if path == "default_provider":
-            provider_name = str(value).strip()
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            if save_config({"tools.web_fetch.default_provider": provider_name}):
-                return ToolResult(success=True, data={"path": path, "value": provider_name})
-            return ToolResult(
-                success=False,
-                error="Failed to save configuration",
-                error_code=ToolErrorCode.SAVE_FAILED.value,
-            )
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            provider_name = path.split(".")[1]
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            if save_config({f"tools.web_fetch.providers.{provider_name}.base_url": str(value)}):
-                return ToolResult(
-                    success=True, data={"provider": provider_name, "base_url": str(value)}
-                )
-            return ToolResult(
-                success=False,
-                error="Failed to save configuration",
-                error_code=ToolErrorCode.SAVE_FAILED.value,
-            )
-
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for web-fetch: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
 
     async def _handle_fetch(self, parameters: Dict[str, Any], *, interactive: bool) -> ToolResult:
         url = str(parameters.get("url", "")).strip()
