@@ -75,7 +75,8 @@ def capability_context(
     from .builtin.powershell_tool import PowerShellTool
     from .builtin.shell_job_tool import ShellJobTool
     from .builtin.task_query_tool import TaskQueryTool
-    from .query_context import task_service
+    from .builtin.trace_query_tool import TraceQueryTool
+    from .query_context import task_service, trace_service
     from .shell_context import shell_context
     from .workspace_context import WORKSPACE_TOOLS, workspace_context
 
@@ -93,6 +94,8 @@ def capability_context(
             return
         if type(tool) is TaskQueryTool:
             services = task_service(scope, host, parameters)
+        elif type(tool) is TraceQueryTool:
+            services = trace_service(scope, host, parameters)
         elif type(tool) is AskUserQuestionTool:
             services = question_service(scope, host, parameters)
         elif type(tool) is DetachToBackgroundTool:

@@ -2,6 +2,8 @@
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
+
 
 class TestTraceQueryTool:
     """Tests for recent trace inspection."""
@@ -17,7 +19,7 @@ class TestTraceQueryTool:
         env = {"user_id": "local_user", "session_id": "session-1"}
 
         # capabilities entirely absent
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"query": "x"},
             ToolExecutionContext(agent_id="chat", env_vars=env, capabilities=None),
         )
@@ -25,7 +27,7 @@ class TestTraceQueryTool:
         assert result.error_code == "CAPABILITY_UNAVAILABLE"
 
         # bundle present but no trace port wired
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"query": "x"},
             ToolExecutionContext(agent_id="chat", env_vars=env, capabilities=ToolCapabilities()),
         )
@@ -39,16 +41,13 @@ class TestTraceQueryTool:
         from magi.core.tool_capabilities import ToolCapabilities
 
         class _FakeTraceService:
-            def get_turn_activity_map(self, *, user_id: str, session_id: str):
+            async def latest_turn_id(self, *, user_id: str, session_id: str, before_turn_id: str | None):
                 assert user_id == "local_user"
                 assert session_id == "session-1"
-                return {
-                    "turn-older": {"status": "completed"},
-                    "turn-prev": {"status": "completed"},
-                    "turn-current": {"status": "running"},
-                }
+                assert before_turn_id == "turn-current"
+                return "turn-prev"
 
-            def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
+            async def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
                 assert turn_id == "turn-prev"
                 return {
                     "status": "completed",
@@ -89,7 +88,7 @@ class TestTraceQueryTool:
             capabilities=ToolCapabilities(trace=_FakeTraceService()),
         )
 
-        result = await tool.execute({"query": "刚刚用了什么参数和耗时"}, context)
+        result = await invoke_tool(tool, {"query": "刚刚用了什么参数和耗时"}, context)
 
         assert result.success is True
         assert result.data["trace"]["turn_id"] == "turn-prev"
@@ -107,10 +106,11 @@ class TestTraceQueryTool:
         from magi.core.tool_capabilities import ToolCapabilities
 
         class _FakeTraceService:
-            def get_turn_activity_map(self, *, user_id: str, session_id: str):
-                return {"turn-prev": {"status": "completed"}}
+            async def latest_turn_id(self, *, user_id: str, session_id: str, before_turn_id: str | None):
+                assert before_turn_id is None
+                return "turn-prev"
 
-            def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
+            async def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
                 return {
                     "status": "completed",
                     "summary": {"status": "completed", "headline": "Trace"},
@@ -150,13 +150,13 @@ class TestTraceQueryTool:
             capabilities=ToolCapabilities(trace=_FakeTraceService()),
         )
 
-        unfiltered = await tool.execute({"query": "inspect", "scope": "latest_session_turn"}, context)
+        unfiltered = await invoke_tool(tool, {"query": "inspect", "scope": "latest_session_turn"}, context)
         assert unfiltered.success
         assert {row["tool_name"] for row in unfiltered.data["tool_calls"]} == {
             "memory_query",
             "web-search",
         }
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {
                 "query": "memory_query 的参数是什么",
                 "tool_name": "memory_query",
@@ -186,7 +186,7 @@ async def test_trace_query_cannot_select_a_different_caller_or_escape_history_op
 
     tool = TraceQueryTool()
     context = ToolExecutionContext(agent_id="chat", env_vars={"user_id": "owner", "session_id": "s"})
-    result = await tool.execute({"query": "why?", field: "other"}, context)
+    result = await invoke_tool(tool, {"query": "why?", field: "other"}, context)
     assert not result.success and result.error_code == "INVALID_PARAMETERS"
-    result = await tool.execute({"query": "why?"}, context.model_copy(update={"allow_memory_lookup": False}))
+    result = await invoke_tool(tool, {"query": "why?"}, context.model_copy(update={"allow_memory_lookup": False}))
     assert not result.success and result.error_code == "POLICY_BLOCKED"

@@ -32,16 +32,20 @@ def _private_caller(owner: str) -> PrivateToolCaller:
 
 
 class _HostTracePort:
-    def get_trace_snapshot(self, *, user_id, session_id, turn_id):
-        from magi.api.services import get_chat_trace_read_service
-        return get_chat_trace_read_service().get_trace_snapshot(
+    async def get_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str) -> dict[str, Any] | None:
+        from magi.runtime_trace.chat_trace.read_service import get_chat_trace_read_service
+
+        return await get_chat_trace_read_service().aget_execution_detail(
             user_id=user_id, session_id=session_id, turn_id=turn_id
         )
 
-    def get_turn_activity_map(self, *, user_id, session_id):
-        from magi.api.services import get_chat_trace_read_service
-        return get_chat_trace_read_service().get_turn_activity_map(
-            user_id=user_id, session_id=session_id
+    async def latest_turn_id(
+        self, *, user_id: str, session_id: str, before_turn_id: str | None,
+    ) -> str | None:
+        from magi.runtime_trace.chat_trace.read_service import get_chat_trace_read_service
+
+        return await get_chat_trace_read_service().latest_turn_id(
+            user_id=user_id, session_id=session_id, before_turn_id=before_turn_id,
         )
 
 

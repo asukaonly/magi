@@ -28,6 +28,16 @@ class AskOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class TraceDetails:
+    turn_id: str
+    scope: str
+    headline: str
+    status: str
+    duration_seconds: float | None
+    tool_calls: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class DiscoveryResult:
     recommendations: tuple[dict[str, Any], ...]
     exported_names: tuple[str, ...]
@@ -48,6 +58,7 @@ class CapabilityServices:
     detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    read_trace: Callable[[], Awaitable[TraceDetails | None]] | None = None
     query_tasks: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_client: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_location: Callable[[], Awaitable[dict[str, Any]]] | None = None

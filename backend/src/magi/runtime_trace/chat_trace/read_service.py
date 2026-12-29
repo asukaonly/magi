@@ -57,6 +57,33 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         session_id: str,
         turn_id: str,
     ) -> Optional[dict[str, Any]]:
+        turn_id = turn_id.strip()
+        payload = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
+        if payload is not None:
+            context_sent = get_context_sent_store().get(session_id=session_id, turn_id=turn_id)
+            if context_sent is not None:
+                payload["context_sent"] = context_sent
+        return payload
+
+    async def aget_execution_detail(
+        self, *, user_id: str, session_id: str, turn_id: str,
+    ) -> dict[str, Any] | None:
+        """Read one execution tree without loading the private model input."""
+        return await asyncio.to_thread(
+            self._execution_detail, user_id=user_id, session_id=session_id, turn_id=turn_id,
+        )
+
+    async def latest_turn_id(
+        self, *, user_id: str, session_id: str, before_turn_id: str | None,
+    ) -> str | None:
+        """Select one scoped turn by start time without projecting session history."""
+        return await asyncio.to_thread(
+            self._latest_turn_id, user_id=user_id, session_id=session_id, before_turn_id=before_turn_id,
+        )
+
+    def _execution_detail(
+        self, *, user_id: str, session_id: str, turn_id: str,
+    ) -> dict[str, Any] | None:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             return None
@@ -104,14 +131,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
                         llm_nodes=merged_llm,
                         tool_nodes=merged_tools,
                     )
-                payload = projection.to_dict()
-                context_sent = get_context_sent_store().get(
-                    session_id=session_id,
-                    turn_id=normalized_turn_id,
-                )
-                if context_sent is not None:
-                    payload["context_sent"] = context_sent
-                return payload
+                return projection.to_dict()
         if turn is None:
             return None
         spans = self._load_trace_spans(trace_id=str(turn.get("trace_id") or ""))
@@ -131,14 +151,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         )
         if snapshot is None:
             return None
-        payload = snapshot.to_dict()
-        context_sent = get_context_sent_store().get(
-            session_id=session_id,
-            turn_id=normalized_turn_id,
-        )
-        if context_sent is not None:
-            payload["context_sent"] = context_sent
-        return payload
+        return snapshot.to_dict()
 
     def get_trace_summary(
         self,
@@ -147,7 +160,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         session_id: str,
         turn_id: str,
     ) -> Optional[dict[str, Any]]:
-        snapshot = self.get_trace_snapshot(user_id=user_id, session_id=session_id, turn_id=turn_id)
+        snapshot = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
         if not isinstance(snapshot, dict):
             return None
         summary = snapshot.get("summary")
@@ -181,19 +194,6 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
             user_id=user_id,
             session_id=session_id,
             turn_id=turn_id,
-        )
-
-    async def aget_turn_activity_map(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-    ) -> dict[str, dict[str, Any]]:
-        """Build turn activity without blocking the event loop."""
-        return await asyncio.to_thread(
-            self.get_turn_activity_map,
-            user_id=user_id,
-            session_id=session_id,
         )
 
     def get_turn_activity_map(

@@ -996,6 +996,9 @@ current session's task handles. In this mode the task read model emits only
 identifiers, status, attempt and timing facts, and whether user input is needed.
 Both lists and exact-ID lookups omit titles, goals, summaries, errors and
 cancellation text before the capability receives the observation.
+The host reads a trace asynchronously and returns only the requested turn and
+tool projection. A request for the previous turn cannot return the current
+turn. A missing current turn cannot fall through to an unrelated snapshot.
 
 Tool execution results and model observations are separate projections.
 `ToolCallResult` and journal evidence retain structured results for permissions,

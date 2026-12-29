@@ -15,6 +15,34 @@ class _TraceRuntimeRowsHost(Protocol):
 class TraceRuntimeRowsMixin:
     """Load normalized runtime trace rows from SQLite."""
 
+    def _latest_turn_id(
+        self, *, user_id: str, session_id: str, before_turn_id: str | None,
+    ) -> str | None:
+        rows = self._query_trace_rows(
+            """
+            WITH starts AS (
+                SELECT turn_id, started_at_ms AS instant
+                FROM trace_turns WHERE user_id = ? AND session_id = ?
+                UNION ALL
+                SELECT turn_id, created_at_ms AS instant
+                FROM agent_run_manifests AS m
+                WHERE m.user_id = ? AND m.session_id = ?
+                  AND EXISTS (SELECT 1 FROM agent_run_events AS e WHERE e.run_id = m.run_id)
+            ), turns AS (
+                SELECT turn_id, MIN(instant) AS started
+                FROM starts WHERE TRIM(turn_id) <> '' GROUP BY turn_id
+            )
+            SELECT candidate.turn_id
+            FROM turns AS candidate
+            LEFT JOIN turns AS anchor ON anchor.turn_id = ?
+            WHERE anchor.turn_id IS NULL
+               OR (candidate.started, candidate.turn_id) < (anchor.started, anchor.turn_id)
+            ORDER BY candidate.started DESC, candidate.turn_id DESC LIMIT 1
+            """,
+            (user_id, session_id, user_id, session_id, before_turn_id),
+        )
+        return str(rows[0]["turn_id"]) if rows else None
+
     def _load_trace_turn(self, *, user_id: str, session_id: str, turn_id: str) -> Optional[dict[str, Any]]:
         rows = self._query_trace_rows(
             """
