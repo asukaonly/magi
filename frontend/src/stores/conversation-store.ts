@@ -24,17 +24,7 @@ import {
   mergeHistorySnapshot,
   upsertTimelineMessage,
 } from '@/domain/chat/timeline';
-import {
-  applyStreamStatusUpdate,
-  applyStreamTextDelta,
-  applyStreamTextFlush,
-  applyStreamTextReset,
-  type StreamMessageUpdate,
-  type StreamStatusUpdatePayload,
-  type StreamTextDeltaPayload,
-  type StreamTextFlushPayload,
-  type StreamTextResetPayload,
-} from '@/stores/conversation-streaming';
+import { applyChatPreview, type ChatPreview } from '@/domain/chat/preview';
 
 type PendingTurnPayload = {
   sessionId: string;
@@ -68,10 +58,7 @@ type ConversationState = {
   upsertMessage: (sessionId: string, message: ChatTimelineMessage) => boolean;
   appendPendingTurn: (payload: PendingTurnPayload) => void;
   applyTurnUxPlan: (payload: TurnUxPlanPayload) => void;
-  appendStreamTextDelta: (payload: StreamTextDeltaPayload & { sessionId: string }) => void;
-  appendStreamTextFlush: (payload: StreamTextFlushPayload & { sessionId: string }) => void;
-  appendStreamTextReset: (payload: StreamTextResetPayload & { sessionId: string }) => void;
-  appendStreamStatusUpdate: (payload: StreamStatusUpdatePayload & { sessionId: string }) => void;
+  receivePreview: (preview: ChatPreview) => void;
   applyMessageLabel: (sessionId: string, messageId: string, label: ChatTimelineMessageLabel) => void;
   removeMessage: (sessionId: string, messageId: string) => void;
   clearSessionHistory: (sessionId: string) => void;
@@ -119,32 +106,6 @@ const ensureSession = (
       },
     },
     orderedSessionIds: [sessionId, ...orderedSessionIds],
-  };
-};
-
-type ConversationStoreSnapshot = Pick<
-  ConversationState,
-  'sessionsById' | 'orderedSessionIds' | 'messagesBySession'
->;
-
-const applyStreamUpdateToState = (
-  state: ConversationStoreSnapshot,
-  sessionId: string,
-  update: StreamMessageUpdate,
-) => {
-  if (!update.changed) {
-    return state;
-  }
-  const ensured = update.needsSession
-    ? ensureSession(state.sessionsById, state.orderedSessionIds, sessionId)
-    : { sessionsById: state.sessionsById, orderedSessionIds: state.orderedSessionIds };
-  return {
-    sessionsById: ensured.sessionsById,
-    orderedSessionIds: ensured.orderedSessionIds,
-    messagesBySession: {
-      ...state.messagesBySession,
-      [sessionId]: update.messages,
-    },
   };
 };
 
@@ -410,45 +371,15 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       },
     };
   }),
-  appendStreamTextDelta: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamTextDelta(state.messagesBySession[sessionId] || [], payload),
-    );
-  }),
-  appendStreamTextFlush: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamTextFlush(state.messagesBySession[sessionId] || [], payload),
-    );
-  }),
-  appendStreamTextReset: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamTextReset(state.messagesBySession[sessionId] || [], payload),
-    );
-  }),
-  appendStreamStatusUpdate: ({ sessionId, ...payload }) => set((state) => {
-    if (!sessionId) {
-      return state;
-    }
-    return applyStreamUpdateToState(
-      state,
-      sessionId,
-      applyStreamStatusUpdate(state.messagesBySession[sessionId] || [], payload),
-    );
+  receivePreview: (chunk) => set((state) => {
+    const sessionId = chunk.session_id;
+    const previous = state.messagesBySession[sessionId] || [];
+    const messages = applyChatPreview(previous, chunk);
+    if (messages === previous) return state;
+    return {
+      ...ensureSession(state.sessionsById, state.orderedSessionIds, sessionId),
+      messagesBySession: { ...state.messagesBySession, [sessionId]: messages },
+    };
   }),
   applyMessageLabel: (sessionId, messageId, label) => set((state) => {
     if (!sessionId || !messageId) {

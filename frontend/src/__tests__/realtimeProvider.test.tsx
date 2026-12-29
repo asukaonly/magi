@@ -241,7 +241,7 @@ describe('RealtimeProvider', () => {
   });
 
   const preview = {
-    user_id: 'local_user', session_id: 'sid-1', turn_id: 'turn-stream', timestamp: 100, seq: 1, is_final: false,
+    user_id: 'local_user', session_id: 'sid-1', turn_id: 'turn-stream', timestamp: 100, seq: 0, is_final: false,
   };
 
   it('rejects private model events and malformed previews before projection or fanout', () => {
@@ -272,6 +272,28 @@ describe('RealtimeProvider', () => {
     } finally {
       window.removeEventListener(APP_EVENTS.SESSION_SYNC, sync);
     }
+  });
+
+  it.each([
+    { frames: [[0, 'base'], [0, 'base']], expected: 'base' },
+    { frames: [[0, 'base'], [1, ' continued'], [0, 'injected']], expected: 'base continued' },
+    { frames: [[0, 'base'], [2, 'after gap'], [3, 'suffix']], expected: '' },
+    { frames: [[2, 'only suffix']], expected: '' },
+    { frames: [[0, 'base'], [1, 'error'], [2, 'suffix']], expected: '' },
+    { frames: [[0, 'base'], [2, 'suffix'], [3, 'text_reset'], [4, 'fresh'], [2, 'late']], expected: 'fresh' },
+  ] as const)('reconciles preview order before projecting text %#', ({ frames, expected }) => {
+    render(<RealtimeProvider><div /></RealtimeProvider>);
+    act(() => {
+      for (const [seq, text] of frames) {
+        bridgeListener?.({
+          event: 'agent_response_chunk',
+          data: { ...preview, seq, event: text === 'text_reset' || text === 'error'
+            ? { kind: text } : { kind: 'text_delta', text } },
+        });
+      }
+    });
+    const visible = useConversationStore.getState().messagesBySession['sid-1']?.map(item => item.content).join('') ?? '';
+    expect(visible).toBe(expected);
   });
 
   it('delivers exactly the product narration and keeps it separate from reply text', () => {
@@ -307,7 +329,7 @@ describe('RealtimeProvider', () => {
         event: 'agent_response_chunk',
         data: {
           ...preview,
-          seq: 2,
+          seq: 1,
           event: { kind: 'done' },
           is_final: true,
         },

@@ -60,33 +60,7 @@ export const applyRealtimeStoreProjection = (
 
   if (eventName === 'agent_response_chunk') {
     if (!isCurrentPreview(message.data)) return false;
-    const { session_id: sessionId, turn_id: turnId, persona_id: personaId, event } = message.data;
-    const target = { sessionId, turnId, personaId };
-    switch (event.kind) {
-      case 'text_delta':
-        if (!event.text) return false;
-        conversationStore.appendStreamTextDelta({ ...target, textDelta: event.text });
-        break;
-      case 'text_flush':
-      case 'done':
-        conversationStore.appendStreamTextFlush(target);
-        break;
-      case 'text_reset':
-        conversationStore.appendStreamTextReset(target);
-        break;
-      case 'status_update':
-        if (!event.text) return false;
-        conversationStore.appendStreamStatusUpdate({
-          ...target,
-          source: event.step_label === 'tool_call_narration' ? 'assistant_tool_call' : 'assistant',
-          stepLabel: event.step_label,
-          content: event.text,
-        });
-        break;
-      case 'error':
-        // Only the committed turn state can report a terminal failure.
-        break;
-    }
+    conversationStore.receivePreview(message.data);
     return true;
   }
 

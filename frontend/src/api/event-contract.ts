@@ -121,7 +121,9 @@ export function readCurrentResponse(data: unknown) {
 
 export function isCurrentPreview(data: unknown): data is Events['ProductResponsePreview'] {
   return validateProductResponsePreview(data) && currentTurn(data)
-    && data.is_final === (data.event.kind === 'done');
+    && Number.isSafeInteger(data.seq)
+    && data.is_final === (data.event.kind === 'done')
+    && ((data.event.kind !== 'text_delta' && data.event.kind !== 'status_update') || Boolean(data.event.text));
 }
 
 export function isCurrentPresentation(data: unknown): data is Events['ProductTurnPresentation'] {

@@ -56,6 +56,7 @@ export interface ChatTimelineMessage {
   traceAvailable?: boolean;
   runState?: ChatRunState | null;
   streaming?: boolean;
+  preview?: { seq: number; interrupted: boolean };
   runtimeStatuses?: RuntimeStatusTrace[];
   recalledMemories?: RecalledMemory[];
   recalledMemorySummary?: RecalledMemorySummary;

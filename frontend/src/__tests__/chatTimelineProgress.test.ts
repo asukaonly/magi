@@ -5,12 +5,13 @@ import {
 } from '@/domain/chat/state';
 import { mergeHistorySnapshot, upsertTimelineMessage } from '@/domain/chat/timeline';
 import { applyTurnProgress } from '@/domain/chat/turn-progress';
-import { applyStreamTextDelta, applyStreamTextFlush } from '@/stores/conversation-streaming';
+import { applyChatPreview } from '@/domain/chat/preview';
+import { previewChunk } from '@/test/preview';
 import { turnProgress } from '@/test/trace';
 
 const turnId = 'turn';
 const active = () => normalizeHistoryMessages(turnProgress(turnId).messages);
-const draft = () => applyStreamTextDelta(active(), { turnId, textDelta: 'Provisional' }).messages;
+const draft = () => applyChatPreview(active(), previewChunk(turnId, 0, { kind: 'text_delta', text: 'Provisional' }));
 const control = (message: ChatTimelineMessage) => getExecutionActionState(message, {
   executionControlByTurnId: {}, cancellingTurnIds: [], detachingTurnIds: [],
 });
@@ -21,14 +22,14 @@ describe('timeline ownership of drafts and progress', () => {
     kind: 'assistant', timestamp: 20, content: 'Final', streaming: false,
   };
   it.each(['streaming', 'flushed'])('retains %s text across a nonterminal history refresh', state => {
-    const messages = state === 'streaming' ? draft() : applyStreamTextFlush(draft(), { turnId }).messages;
+    const messages = state === 'streaming' ? draft() : applyChatPreview(draft(), previewChunk(turnId, 1, { kind: 'text_flush' }));
     const latest = active();
     const next = mergeHistorySnapshot(messages, latest);
     expect(next).toHaveLength(2);
     const preview = next.find(item => item.role === 'assistant')!;
     expect(preview).toMatchObject({ kind: 'assistant', content: 'Provisional', streaming: state === 'streaming' });
     expect(control(preview)).toMatchObject({ executionState: 'running', showCancelButton: true });
-    expect(applyStreamTextDelta(next, { turnId, textDelta: ' text' }).messages[1].content).toBe('Provisional text');
+    expect(applyChatPreview(next, previewChunk(turnId, state === 'streaming' ? 1 : 2, { kind: 'text_delta', text: ' text' }))[1].content).toBe('Provisional text');
   });
 
   it('keeps the bound run on an interim upsert without a history projection', () => {
@@ -84,7 +85,7 @@ describe('single reaction target', () => {
   it('recognizes the persisted user label after a missed presentation or closing event', () => {
     const fromHistory = mergeHistorySnapshot(draft(), [accepted]);
     expect(fromHistory).toHaveLength(1);
-    expect(applyStreamTextDelta(fromHistory, { turnId, textDelta: 'late' }).changed).toBe(false);
+    expect(applyChatPreview(fromHistory, previewChunk(turnId, 2, { kind: 'text_delta', text: 'late' }))).toBe(fromHistory);
     expect(applyTurnUxPlan(fromHistory, turnId, presentation)).toBe(fromHistory);
   });
 

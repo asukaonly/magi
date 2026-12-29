@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { useChatTraceStore } from '@/stores/chat-trace';
+import { previewChunk } from '@/test/preview';
 import { useConversationStore } from '@/stores/conversation-store';
 
 describe('conversation store', () => {
@@ -77,9 +78,9 @@ describe('conversation store', () => {
       store.applyTurnUxPlan({ sessionId: 's', turnId: 't', uxPlan: mode === 'none' ? { assistantSurfaceMode: mode } : { assistantSurfaceMode: mode, reactionEmoji: '👌' } });
     }
     const before = useConversationStore.getState().messagesBySession.s;
-    store.appendStreamTextReset({ sessionId: 's', turnId: 't' });
-    store.appendStreamTextDelta({ sessionId: 's', turnId: 't', textDelta: 'late' });
-    store.appendStreamStatusUpdate({ sessionId: 's', turnId: 't', content: 'late', source: 'assistant' });
+    store.receivePreview(previewChunk('t', 0, { kind: 'text_reset' }, 's'));
+    store.receivePreview(previewChunk('t', 1, { kind: 'text_delta', text: 'late' }, 's'));
+    store.receivePreview(previewChunk('t', 2, { kind: 'status_update', text: 'late' }, 's'));
     expect(useConversationStore.getState().messagesBySession.s).toBe(before);
   });
 
@@ -88,7 +89,7 @@ describe('conversation store', () => {
     store.upsertMessage('s', {
       id: 's-status', turnId: 't', kind: 'status', role: 'assistant', content: 'Working', timestamp: 1,
     });
-    store.appendStreamTextDelta({ sessionId: 's', turnId: 't', textDelta: 'Answer' });
+    store.receivePreview(previewChunk('t', 0, { kind: 'text_delta', text: 'Answer' }, 's'));
     const messages = useConversationStore.getState().messagesBySession.s;
     expect(messages).toEqual([expect.objectContaining({ content: 'Answer', kind: 'assistant', streaming: true })]);
   });
@@ -525,21 +526,11 @@ describe('conversation store', () => {
   it('stores persona identity on streaming assistant placeholders', () => {
     const store = useConversationStore.getState();
 
-    store.appendStreamTextDelta({
-      sessionId: 'session-a',
-      turnId: 'turn-a',
-      personaId: 'persona-seven',
-      textDelta: 'hel',
+    store.receivePreview({
+      ...previewChunk('turn-a', 0, { kind: 'text_delta', text: 'hel' }), persona_id: 'persona-seven',
     });
-    store.appendStreamTextDelta({
-      sessionId: 'session-a',
-      turnId: 'turn-a',
-      textDelta: 'lo',
-    });
-    store.appendStreamTextFlush({
-      sessionId: 'session-a',
-      turnId: 'turn-a',
-    });
+    store.receivePreview(previewChunk('turn-a', 1, { kind: 'text_delta', text: 'lo' }));
+    store.receivePreview(previewChunk('turn-a', 2, { kind: 'text_flush' }));
 
     const message = useConversationStore.getState().messagesBySession['session-a']?.[0];
 
@@ -553,15 +544,8 @@ describe('conversation store', () => {
   it('trims trailing newlines when a streamed placeholder flushes locally', () => {
     const store = useConversationStore.getState();
 
-    store.appendStreamTextDelta({
-      sessionId: 'session-a',
-      turnId: 'turn-a',
-      textDelta: 'hello\n\n',
-    });
-    store.appendStreamTextFlush({
-      sessionId: 'session-a',
-      turnId: 'turn-a',
-    });
+    store.receivePreview(previewChunk('turn-a', 0, { kind: 'text_delta', text: 'hello\n\n' }));
+    store.receivePreview(previewChunk('turn-a', 1, { kind: 'text_flush' }));
 
     const message = useConversationStore.getState().messagesBySession['session-a']?.[0];
 
@@ -920,9 +904,8 @@ describe('conversation store', () => {
 
   it('keeps progress on the same turn without duplicating repeated status text', () => {
     const store = useConversationStore.getState();
-    const input = { sessionId: 'session-a', turnId: 'turn-tools', source: 'assistant' };
-    for (const content of ['Searching', 'Searching', 'Sources found']) {
-      store.appendStreamStatusUpdate({ ...input, content });
+    for (const [seq, text] of ['Searching', 'Searching', 'Sources found'].entries()) {
+      store.receivePreview(previewChunk('turn-tools', seq, { kind: 'status_update', text }));
     }
     expect(useConversationStore.getState().messagesBySession['session-a']).toMatchObject([{
       turnId: 'turn-tools', role: 'assistant', streaming: true, content: '',
@@ -935,7 +918,7 @@ describe('conversation store', () => {
       event: 'agent_response_chunk',
       data: {
         session_id: 'session-a',
-        turn_id: 'turn-status', user_id: 'local_user', seq: 1, timestamp: 100, is_final: false,
+        turn_id: 'turn-status', user_id: 'local_user', seq: 0, timestamp: 100, is_final: false,
         persona_id: 'persona-seven',
         event: {
           kind: 'status_update',
@@ -966,12 +949,7 @@ describe('conversation store', () => {
   it('does not merge streaming runtime placeholders into plan state messages', () => {
     const store = useConversationStore.getState();
 
-    store.appendStreamStatusUpdate({
-      sessionId: 'session-a',
-      turnId: 'turn-tools',
-      source: 'assistant',
-      content: 'Checking sources',
-    });
+    store.receivePreview(previewChunk('turn-tools', 0, { kind: 'status_update', text: 'Checking sources' }));
 
     store.receiveHistory('session-a', [
       {

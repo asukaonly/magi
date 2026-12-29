@@ -223,8 +223,12 @@ It drops mismatches. A message change names the
 same message as its embedded row and, when present, the same session as
 its summary. A turn event always has a turn ID. `agent_response` carries
 an accepted final message or rhythm segment with its own durable message
-ID. `agent_response_chunk` carries a preview. Only its `done` event ends
-that preview. Stream completion alone never concludes a turn.
+ID. `agent_response_chunk` carries a preview. Its per-turn `seq` starts at
+zero and advances on every event, including status, reset and flush. This is
+independent of SSE envelope order. Clients ignore duplicate or older chunks,
+discard draft text on gaps or errors, and wait for `text_reset` or a committed
+reply before displaying more text. Stream completion alone never concludes a
+turn. A committed surface or terminal state closes the draft.
 `turn_ux_plan` carries a committed silence or reaction with no assistant
 message identity. A reaction decorates the original user turn.
 
