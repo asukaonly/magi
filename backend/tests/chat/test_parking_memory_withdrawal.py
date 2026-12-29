@@ -92,7 +92,6 @@ async def test_forget_parking_spot_retracts_both_originals_after_restart(
             runtime_key=f"chat:{user}",
             user_id=user,
             session_id="third",
-            history_key=f"{user}::third",
             history=[],
             conversation_history=[],
             latest_fact=None,

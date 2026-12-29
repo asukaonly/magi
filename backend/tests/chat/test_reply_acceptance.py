@@ -69,7 +69,7 @@ async def replies(runtime_paths_with_schema):
                 trigger=build_user_message_trigger(source="api", requester="owner", content="hello", turn_id="first"),
             ),
             agent_id="owner", agent_type="chat", runtime_key="chat:owner",
-            user_id="owner", session_id="s", history_key="owner::s", history=[], conversation_history=[],
+            user_id="owner", session_id="s", history=[], conversation_history=[],
             incoming_fact_kind=IncomingFactKind.USER_MESSAGE, latest_user_message="hello",
             latest_payload=UserMessagePayload(user_id="owner", session_id="s", content="hello", turn_id="first"),
         )

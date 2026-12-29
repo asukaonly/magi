@@ -2516,6 +2516,11 @@ explicitly persisted background handoff checkpoint may retain the model-facing
 context required for headless continuation. Chat forgetting removes both through
 their owning session or origin-turn boundaries.
 
+Chat history and the recent-tool view share the same bounded cache lifetime
+and use the pair of user and session identifiers as the key. Neither identifier
+is parsed or concatenated. Only chat owns the key. Runtime contexts carry
+the original identifiers and the selected history.
+
 Visible transcript truth and model-context truth both live in `chat.db`, but in
 separate schemas with separate consumers. Execution plans and intermediate
 runtime state are not duplicated as visible chat messages. Runtime notifications

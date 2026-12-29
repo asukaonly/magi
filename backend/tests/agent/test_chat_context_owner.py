@@ -50,7 +50,6 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             runtime_key="chat:u-chat",
             user_id="u-chat",
             session_id="s-1",
-            history_key="u-chat::s-1",
             history=[{"role": "user", "content": "你好"}],
             conversation_history=[{"role": "user", "content": "你好"}],
             recent_tool_errors=[],
@@ -111,7 +110,6 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             runtime_key="chat:u-chat",
             user_id="u-chat",
             session_id="s-1",
-            history_key="u-chat::s-1",
             history=[{"role": "user", "content": "昨天我看了什么"}],
             conversation_history=[{"role": "user", "content": "昨天我看了什么"}],
             recent_tool_errors=[],
@@ -166,7 +164,6 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             runtime_key="chat:u-chat",
             user_id="u-chat",
             session_id="s-1",
-            history_key="u-chat::s-1",
             history=[{"role": "user", "content": "你还记得昨天吗"}],
             conversation_history=[{"role": "user", "content": "你还记得昨天吗"}],
             recent_tool_errors=[],
@@ -217,7 +214,7 @@ async def test_chat_uses_prior_visible_exchanges_only_for_l0_cooldown(tmp_path):
     )
     context = ChatRuntimeContext(
         agent_id="owner", agent_type="chat", runtime_key="chat:owner", user_id="owner", session_id="s",
-        history_key="owner::s", history=[], conversation_history=[], recent_facts=[], batch_facts=[],
+        history=[], conversation_history=[], recent_facts=[], batch_facts=[],
         latest_fact=None, latest_payload=payload, latest_user_message=payload.content,
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
     )

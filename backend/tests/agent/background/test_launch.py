@@ -81,7 +81,6 @@ def _make_request(
         runtime_key="chat:u1",
         user_id="u1",
         session_id="s1",
-        history_key="u1:s1",
         history=[],
         latest_user_message=user_message,
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,

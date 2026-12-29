@@ -62,7 +62,6 @@ def _build_context(message: str = "do you remember when we talked about X"):
         runtime_key="chat:local_user",
         user_id="local_user",
         session_id="session-1",
-        history_key="local_user::session-1",
         history=[],
         conversation_history=[],
         recent_tool_errors=[],

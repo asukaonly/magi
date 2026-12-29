@@ -92,7 +92,6 @@ class _ChatContextInputs:
     active_persona_id: str | None
     history_context: Any
     history: list[dict[str, Any]]
-    history_key: str
     recent_tool_errors: list[dict[str, Any]]
     recent_tool_state: list[dict[str, Any]]
     reply_context: Any
@@ -172,11 +171,6 @@ class ChatTaskAgent(
     def _bind_runtime_views(self) -> None:
         self._last_batch_facts: list[FactRecord] = []
         self._execution_admission_lock = asyncio.Lock()
-
-        # Per-session recent-tool-call view; the chat agent (prompt assembly)
-        # and postprocess (tool-event sink) both depend on this view
-        # directly rather than going through ChatContextAssembler.
-        self._tool_state_view = self._context_assembler.tool_state_view
 
     def _install_runtime_parts(self, runtime_parts: ChatTaskAgentRuntimeParts) -> None:
         self.prompt_context_assembler = runtime_parts.prompt_context_assembler
@@ -408,9 +402,8 @@ class ChatTaskAgent(
             active_persona_id=active_persona_id,
             history_context=history_context,
             history=history_context.messages,
-            history_key=history_key,
-            recent_tool_errors=[] if recall_feedback else self._tool_state_view.recent_errors(history_key),
-            recent_tool_state=[] if recall_feedback else self._tool_state_view.recent_state(history_key),
+            recent_tool_errors=[] if recall_feedback else self._context_assembler.tool_state_view.recent_errors(history_key),
+            recent_tool_state=[] if recall_feedback else self._context_assembler.tool_state_view.recent_state(history_key),
             reply_context=reply_context,
             recall_feedback=recall_feedback,
             preferences=_resolve_chat_runtime_preferences(),
@@ -436,7 +429,6 @@ class ChatTaskAgent(
             runtime_key=base_context.runtime_key,
             user_id=classified.user_id,
             session_id=context_inputs.session_id,
-            history_key=context_inputs.history_key,
             history=context_inputs.history,
             conversation_history=context_inputs.history,
             sticker_catalog=context_inputs.sticker_catalog,
@@ -691,12 +683,6 @@ class ChatTaskAgent(
         if active_run is None or active_run.root_attempt != owner.attempt:
             return
         await self._postprocess_service.finish_session_run(active_run)
-
-    def get_conversation_history(self, user_id: str, session_id: str) -> list[dict]:
-        return self._context_assembler.get_conversation_history(user_id, session_id)
-
-    def clear_conversation_history(self, user_id: str, session_id: str) -> None:
-        self._context_assembler.clear_conversation_history(user_id, session_id)
 
 
 def _resolve_chat_runtime_preferences() -> _ChatRuntimePreferences:

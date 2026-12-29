@@ -103,7 +103,7 @@ def _owner_turn(
     )
     return ChatRuntimeContext(
         agent_id="owner", agent_type="chat", runtime_key="chat:owner", user_id="owner", session_id="s",
-        history_key="owner::s", history=[], conversation_history=[], recent_facts=[], batch_facts=[],
+        history=[], conversation_history=[], recent_facts=[], batch_facts=[],
         latest_fact=None, latest_payload=payload, latest_user_message=text,
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         active_run=AgentRun("s", "run", trigger=trigger, root_turn_id="t", root_attempt=ChatInputAttempt("t", 0, 1)),

@@ -664,11 +664,11 @@ async def test_private_read_lasts_only_for_the_live_context(private_read_store, 
     attachments = Mock()
     attachments.aget_session_attachment_page = AsyncMock(return_value=ChatAttachmentPage([]))
     assembler = ChatContextAssembler(chat_store=store, chat_read_service_factory=lambda: attachments)
-    recovered = await assembler.get_or_load_history(
+    recovered = await assembler.get_or_load_history_context(
         "user-1", "session-1", run_id="run-1", current_turn_id="turn-1",
     )
-    assert "hidden-" not in str(recovered)
-    assert "12:00" in str(recovered)
+    assert "hidden-" not in str(recovered.messages)
+    assert "12:00" in str(recovered.messages)
     accepted = await _commit_visible_answer(store)
     assert "hidden-" not in str(accepted.to_prompt_messages())
     assert [message["content"] for message in accepted.to_prompt_messages()] == [

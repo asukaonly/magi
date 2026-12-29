@@ -74,7 +74,6 @@ def _make_context(user_message: str, sticker_catalog: list[dict] | None = None) 
         runtime_key="chat:u-cache",
         user_id="u-cache",
         session_id="s-cache",
-        history_key="u-cache::s-cache",
         history=[{"role": "user", "content": user_message}],
         conversation_history=[{"role": "user", "content": user_message}],
         recent_tool_errors=[],

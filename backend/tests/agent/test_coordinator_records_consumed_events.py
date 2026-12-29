@@ -80,7 +80,6 @@ def _build_context(
         runtime_key=f"chat:{user_id}",
         user_id=user_id,
         session_id=session_id,
-        history_key=f"{user_id}::{session_id}",
         history=[],
         conversation_history=[],
         latest_user_message="hi",

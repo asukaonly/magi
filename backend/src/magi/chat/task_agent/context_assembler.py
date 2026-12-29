@@ -15,7 +15,7 @@ from .persona_boundary import (
     PersonaBoundarySummarizer,
     PersonaBoundarySummaryGenerator,
 )
-from .tool_state_view import ChatToolStateView
+from .tool_state_view import ChatToolStateView, HistoryKey
 
 logger = get_logger(__name__)
 
@@ -86,8 +86,8 @@ class ChatContextAssembler:
         persona_boundary_summary_generator: PersonaBoundarySummaryGenerator | None = None,
     ) -> None:
         self._history_cache_max_sessions = history_cache_max_sessions
-        self._conversation_history: dict[str, CachedConversationHistory] = {}
-        self._history_cache_order: list[str] = []
+        self._conversation_history: dict[HistoryKey, CachedConversationHistory] = {}
+        self._history_cache_order: list[HistoryKey] = []
         # Recent tool interaction view used during prompt assembly.
         # Source of truth lives in ``runtime_trace``; this is a per-session
         # in-memory read view. Exposed as ``tool_state_view`` so the
@@ -107,25 +107,6 @@ class ChatContextAssembler:
             llm_adapter=llm_adapter,
             persona_boundary_summary_generator=persona_boundary_summary_generator,
         )
-
-    async def get_or_load_history(
-        self,
-        user_id: str,
-        session_id: str,
-        *,
-        active_persona_id: str | None = None,
-        run_id: str | None = None,
-        current_turn_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        return (
-            await self.get_or_load_history_context(
-                user_id,
-                session_id,
-                active_persona_id=active_persona_id,
-                run_id=run_id,
-                current_turn_id=current_turn_id,
-            )
-        ).messages
 
     async def get_or_load_history_context(
         self,
@@ -215,15 +196,9 @@ class ChatContextAssembler:
             raise ValueError("Session ID is required")
         return normalized_session_id
 
-    def history_key(self, user_id: str, session_id: str) -> str:
-        return f"{user_id}::{session_id}"
-
-    def get_history(self, user_id: str, session_id: str) -> list[dict[str, Any]]:
-        cached = self._conversation_history.setdefault(
-            self.history_key(user_id, session_id),
-            CachedConversationHistory(version=0, messages=[]),
-        )
-        return cached.messages
+    @staticmethod
+    def history_key(user_id: str, session_id: str) -> HistoryKey:
+        return user_id, session_id
 
     @property
     def tool_state_view(self) -> ChatToolStateView:
@@ -232,25 +207,7 @@ class ChatContextAssembler:
         through ChatContextAssembler."""
         return self._tool_state_view
 
-    def get_conversation_history(self, user_id: str, session_id: str) -> list[dict[str, Any]]:
-        active_session = self.require_session_id(user_id, session_id)
-        cached = self._conversation_history.get(self.history_key(user_id, active_session))
-        if cached is None:
-            return []
-        return cached.messages
-
-    def get_cached_history_context(self, user_id: str, session_id: str) -> CachedConversationHistory | None:
-        active_session = self.require_session_id(user_id, session_id)
-        return self._conversation_history.get(self.history_key(user_id, active_session))
-
-    def clear_conversation_history(self, user_id: str, session_id: str) -> None:
-        active_session = self.require_session_id(user_id, session_id)
-        key = self.history_key(user_id, active_session)
-        current_version = self._conversation_history[key].version if key in self._conversation_history else 0
-        self._conversation_history[key] = CachedConversationHistory(version=current_version, messages=[])
-        self._tool_state_view.clear(key)
-
-    def _update_lru_cache(self, history_key: str) -> None:
+    def _update_lru_cache(self, history_key: HistoryKey) -> None:
         if history_key in self._history_cache_order:
             self._history_cache_order.remove(history_key)
         self._history_cache_order.append(history_key)
@@ -355,10 +312,6 @@ class ChatContextAssembler:
 
     @staticmethod
     def _normalize_persona_id(persona_id: str | None) -> str | None:
-        # Still needed by ``get_or_load_history_context`` to keep cache
-        # entries comparable across calls. The ``_message_id`` /
-        # ``_message_persona_id`` helpers moved into
-        # ``persona_boundary.py`` since only the summarizer used them.
         return str(persona_id or "").strip() or None
 
     def _get_chat_read_service(self) -> ChatReadRepository:

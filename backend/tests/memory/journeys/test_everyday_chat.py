@@ -129,7 +129,6 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         runtime_key=f"chat:{USER}",
         session_id=session,
         active_run=AgentRun(session, f"run-{session}"),
-        history_key=f"{USER}::{session}",
         conversation_history=[],
         history=[],
         latest_fact=None,

@@ -200,7 +200,6 @@ class BaseRuntimeContext:
     runtime_key: str
     user_id: str
     session_id: str
-    history_key: str
     history: list[dict[str, Any]]
     latest_user_message: str
     incoming_fact_kind: IncomingFactKind

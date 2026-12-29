@@ -11,6 +11,8 @@ from typing import Any
 
 from magi.memory.use_context import requires_live_memory
 
+HistoryKey = tuple[str, str]
+
 
 # Fields harvested out of ``result_data`` for the LLM to reuse as
 # handles in the next turn (e.g. "I just stored attachment_id=foo,
@@ -34,16 +36,15 @@ _MAX_RECORDS_PER_SESSION = 100
 class ChatToolStateView:
     """Per-session recent-tool-call view used by chat prompt assembly.
 
-    Keyed by ``history_key`` (``user_id::session_id``), matching the
-    convention used elsewhere in the chat task agent.
+    User and session identifiers are independent opaque components.
     """
 
     def __init__(self) -> None:
-        self._records: dict[str, list[dict[str, Any]]] = {}
+        self._records: dict[HistoryKey, list[dict[str, Any]]] = {}
 
     # === writes ===
 
-    def record(self, history_key: str, record: dict[str, Any]) -> None:
+    def record(self, history_key: HistoryKey, record: dict[str, Any]) -> None:
         """Append one tool interaction; trim to the rolling window."""
         records = self._records.setdefault(history_key, [])
         if requires_live_memory():
@@ -52,17 +53,17 @@ class ChatToolStateView:
         if len(records) > _MAX_RECORDS_PER_SESSION:
             self._records[history_key] = records[-_MAX_RECORDS_PER_SESSION:]
 
-    def clear(self, history_key: str) -> None:
+    def clear(self, history_key: HistoryKey) -> None:
         """Drop all records for a session (used on conversation reset)."""
         self._records[history_key] = []
 
-    def evict(self, history_key: str) -> None:
+    def evict(self, history_key: HistoryKey) -> None:
         """Remove a session entirely (used by the LRU eviction path)."""
         self._records.pop(history_key, None)
 
     # === reads (prompt-shaped) ===
 
-    def recent_errors(self, history_key: str, limit: int = 3) -> list[dict[str, Any]]:
+    def recent_errors(self, history_key: HistoryKey, limit: int = 3) -> list[dict[str, Any]]:
         """Most recent error tool calls, newest first, shaped for prompt use."""
         records = self._records.get(history_key, [])
         results: list[dict[str, Any]] = []
@@ -92,7 +93,7 @@ class ChatToolStateView:
                 break
         return results
 
-    def recent_state(self, history_key: str, limit: int = 4) -> list[dict[str, Any]]:
+    def recent_state(self, history_key: HistoryKey, limit: int = 4) -> list[dict[str, Any]]:
         """Most recent tool calls, newest first, shaped for prompt use.
 
         Returns one dict per call summarising tool, status, optional
@@ -109,9 +110,8 @@ class ChatToolStateView:
                 continue
             status = str(item.get("status") or "unknown").strip() or "unknown"
             result_summary = str(item.get("result_summary") or "").strip()
-            result_data = (
-                item.get("result_data") if isinstance(item.get("result_data"), dict) else {}
-            )
+            result = item.get("result_data")
+            result_data = result if isinstance(result, dict) else {}
             state: dict[str, Any] = {
                 "tool_name": tool_name,
                 "status": status,
