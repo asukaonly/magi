@@ -7,6 +7,7 @@ import pytest
 from agent.agent_run_helpers import StubToolNames, run_agent
 from agent.permission_helpers import AllowAllPermissionGateway
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
@@ -83,7 +84,7 @@ async def test_tool_call_draft_stays_with_the_call_without_adding_a_save_request
                  "_emit_tool_result", "_persist_tool_trace"):
         monkeypatch.setattr(orchestrator, name, AsyncMock())
     outcome = await orchestrator.step_executor.execute_step(
-        state=state, user_message="Prepare an agenda", user_id="user", session_id="session",
+        state=state, user_id="user", session_id="session",
         turn_id="turn", execution_preset="chat", execution_agent_id="chat:session", run_id="run",
     )
     assert outcome.status == "continue"
@@ -139,7 +140,7 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
     ]))
     for _ in range(3):
         outcome = await host.step_executor.execute_step(
-            state=state, user_message="Create the missing file", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         )
     assert invoke.await_count == 3
@@ -174,7 +175,7 @@ async def test_unrelated_write_never_reopens_a_failed_write(monkeypatch):
     ]))
     for _ in range(3):
         await host.step_executor.execute_step(
-            state=state, user_message="Save", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         )
     assert invoke.await_count == 2
@@ -229,7 +230,7 @@ async def test_only_retryable_reads_can_repeat_failed_arguments(
     outcomes = []
     for _ in range(2):
         outcomes.append(await host.step_executor.execute_step(
-            state=state, user_message="Fetch a page", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         ))
     assert invoke.await_count == (2 if retry_allowed else 1)
@@ -265,7 +266,7 @@ async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
     }))
     for _ in range(7):
         outcome = await host.step_executor.execute_step(
-            state=state, user_message="Fetch", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         )
     assert invoke.await_count == 7
@@ -500,6 +501,7 @@ def test_checkpoint_resume_refreshes_dynamic_context_layers() -> None:
     assert old_working_context is not None
     assert old_launch_context is not None
     checkpoint = AgentRunCheckpoint(
+        instructions=RunInstructions("inspect the repository"),
         user_id="user-1", session_id=None, turn_id=None,
         requires_authorization=False, allow_memory_lookup=True,
         run_id="run-resumed",
@@ -818,7 +820,6 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Inspect the repository.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-1",
@@ -909,7 +910,6 @@ async def test_step_executor_returns_failure_to_the_model_as_an_observation(
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Search docs.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-1",
@@ -987,7 +987,6 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="我喜欢什么天气？",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-zh",
@@ -1083,7 +1082,6 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="What was the weather there?",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-expand",
@@ -1166,7 +1164,6 @@ async def test_step_executor_collects_attachments_and_conditionally_adds_groundi
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Send the selected photos.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-attach",
@@ -1249,7 +1246,6 @@ async def test_step_executor_collects_assistant_message_payload_from_tool_result
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Send the selected photos.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-payload",
@@ -1334,7 +1330,6 @@ async def test_step_executor_collects_historical_recall_asset_refs_into_message_
 
     outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Send the recalled photo.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-memory-payload",
@@ -1415,7 +1410,6 @@ async def test_step_executor_returns_control_after_one_step_until_called_again(m
 
     first_outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Inspect the repository.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-1",
@@ -1425,7 +1419,6 @@ async def test_step_executor_returns_control_after_one_step_until_called_again(m
     )
     second_outcome = await orchestrator.step_executor.execute_step(
         state=step_state,
-        user_message="Inspect the repository.",
         user_id="u-chat",
         session_id="s-chat",
         turn_id="turn-1",
@@ -1531,7 +1524,7 @@ async def test_provider_failure_suppresses_only_failed_tool_and_allows_fetch(
 
     for _ in range(2):
         outcome = await host.step_executor.execute_step(
-            state=state, user_message="Read the official site", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
         )
         assert outcome.status == "continue"

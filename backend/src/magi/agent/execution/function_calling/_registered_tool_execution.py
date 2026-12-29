@@ -128,7 +128,7 @@ class _RegisteredToolExecutor:
             context_type = ChildLaunchContext
             private = {
                 "parent_dialogue": request.parent_dialogue,
-                "instruction_version": request.instruction_version,
+                "instruction_version": request.instructions.version,
                 "restricted_material": any(
                     item.tool_name in {"memory_query", "read_chat_attachment", "trace_query"}
                     for item in request.evidence
@@ -153,7 +153,7 @@ class _RegisteredToolExecutor:
                 "trace_id": f"trace:{normalized_turn_id}" if normalized_turn_id else "",
                 "trace_parent_span_id": trace_parent_span_id,
                 "trace_tool_call_id": request.tool_call.id,
-                "current_user_text": request.user_message or "",
+                "current_user_text": request.instructions.text,
                 "memory_context_workspace": request.execution_workspace or "",
             },
             execution_preset=request.execution_preset,
@@ -180,7 +180,7 @@ class _RegisteredToolExecutor:
                 effect=resolve_tool_capability_metadata(
                     self._host.tool_registry, request.tool_name, arguments=guarded,
                 ).effect_class,
-                request=request.user_message or "", revision=request.instruction_version,
+                instructions=request.instructions,
                 evidence=request.evidence,
             )
 
@@ -275,7 +275,7 @@ class _RegisteredToolExecutor:
             if isinstance(guarded, ToolCallResult):
                 return ToolResult(success=False, error=guarded.error, error_code=guarded.error_code)
             if not consistent_with_request(
-                request.tool_name, guarded, user_input=request.user_message or "",
+                request.tool_name, guarded, user_input=request.instructions.text,
                 evidence=request.evidence, workspace=request.workspace_root,
             ):
                 return ToolResult(

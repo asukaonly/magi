@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from .instructions import RunInstructions
 from ...utils.message_images import with_image_references
 from .task_budget import task_step_limit
 from .tool_progress import ToolProgress
@@ -28,12 +29,10 @@ class AgentRunCheckpoint:
     iteration: int
     reasoning_policy: ReasoningPolicy
     reasoning_state: ReasoningState
+    instructions: RunInstructions
     step_limit: int = field(default_factory=task_step_limit)
     run_plan_id: str | None = None
     run_plan_version: int = 0
-    instruction_version: int = 0
-    active_instruction_count: int = 1
-    owner_input: str = field(default="", repr=False)
     selected_tool_names: list[str] = field(default_factory=list)
     required_tool_names: set[str] = field(default_factory=set)
     pending_tool_names: set[str] = field(default_factory=set)
@@ -81,9 +80,7 @@ class AgentRunCheckpoint:
             "reasoning_state": self.reasoning_state.to_dict(),
             "run_plan_id": self.run_plan_id,
             "run_plan_version": self.run_plan_version,
-            "instruction_version": self.instruction_version,
-            "active_instruction_count": self.active_instruction_count,
-            "owner_input": self.owner_input,
+            "instructions": self.instructions.to_dict(),
             "selected_tool_names": list(self.selected_tool_names),
             "required_tool_names": sorted(self.required_tool_names),
             "pending_tool_names": sorted(self.pending_tool_names),
@@ -120,9 +117,7 @@ class AgentRunCheckpoint:
                 str(value["run_plan_id"]) if value.get("run_plan_id") is not None else None
             ),
             run_plan_version=int(value.get("run_plan_version") or 0),
-            instruction_version=int(value["instruction_version"]),
-            active_instruction_count=int(value["active_instruction_count"]),
-            owner_input=str(value["owner_input"]),
+            instructions=RunInstructions.from_dict(value["instructions"]),
             selected_tool_names=[str(item) for item in value["selected_tool_names"]],
             required_tool_names={str(item) for item in value["required_tool_names"]},
             pending_tool_names={str(item) for item in value["pending_tool_names"]},

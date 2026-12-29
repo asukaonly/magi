@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from magi.control.cancel import CancelToken
+from ..instructions import RunInstructions
 from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
 from ..tool_invocation_service import ToolInvocationService
@@ -87,13 +88,12 @@ class _RegisteredToolExecutionRequest:
     run_revision: int
     reasoning_policy: ReasoningPolicy | None
     reasoning_state: ReasoningState | None
-    user_message: str | None
+    instructions: RunInstructions
     iteration: int | None
     start_time: float
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
-    instruction_version: int = 0
     evidence: tuple[ToolExecutionEvidence, ...] = ()
     recall_dialogue: tuple[ConversationTurn, ...] = ()
     parent_dialogue: str = ""

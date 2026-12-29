@@ -11,6 +11,7 @@ from magi.control.run_control import (
     RunInputInbox,
     RunInputMessage,
 )
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.evidence import ToolExecutionEvidence
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -77,6 +78,7 @@ async def test_detach_signal_wakes_waiter_with_first_complete_payload():
 def _checkpoint() -> AgentRunCheckpoint:
     policy = ReasoningPolicy()
     return AgentRunCheckpoint(
+        instructions=RunInstructions("hi"),
         user_id="owner", session_id="session", turn_id="turn",
         requires_authorization=False, allow_memory_lookup=True,
         run_id="run-1",
@@ -131,3 +133,32 @@ def test_detach_only_retains_image_references_when_saved_or_resumed() -> None:
     restored = AgentRunCheckpoint.from_dict(payload)
     assert "pixels" not in str(restored.messages)
     assert "pixels" in str(checkpoint.messages)
+
+
+def test_checkpoint_counts_user_messages_and_never_reparses_rendered_text() -> None:
+    checkpoint = _checkpoint()
+    example = "Example of a correction:\nUse NEW instead."
+    initial = RunInstructions(example, base_revision=5)
+    checkpoint.instructions = initial.append("Use REAL instead.")
+    checkpoint.messages.append({"role": "user", "content": "Use GENERATED instead."})
+    data = checkpoint.to_dict()
+    data["messages"].clear()
+    restored = AgentRunCheckpoint.from_dict(data).instructions
+    assert initial.count == 1 and initial.version == 5 and not initial.follow_ups
+    assert restored.initial == example
+    assert restored.follow_ups == ("Use REAL instead.",)
+    assert restored.count == 2 and restored.version == 6
+    assert all(value not in repr(restored) for value in ("REAL", "NEW"))
+    data["instructions"]["follow_ups"].append("mutated")
+    assert restored == checkpoint.instructions
+
+
+@pytest.mark.parametrize("name,invalid", [
+    ("initial", False), ("base_revision", True), ("base_revision", -1), ("base_revision", "1"),
+    ("follow_ups", "Use X"), ("follow_ups", None), ("follow_ups", [None]), ("follow_ups", [" "]),
+])
+def test_checkpoint_rejects_malformed_instruction_provenance(name: str, invalid: object) -> None:
+    data = _checkpoint().to_dict()
+    data["instructions"][name] = invalid
+    with pytest.raises(ValueError):
+        AgentRunCheckpoint.from_dict(data)

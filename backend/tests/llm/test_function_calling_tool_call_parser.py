@@ -10,6 +10,7 @@ from agent.agent_run_helpers import StubToolNames, run_agent
 from _shared.tool_catalog import tool_catalog
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling import (
     llm_logging as function_calling_llm_logging_module,
@@ -1219,7 +1220,7 @@ async def test_worker_origin_cannot_execute_todo_write() -> None:
 
     result = await executor._execute_tool_call(
         tool_call=ToolCall(id="todo_1", name="todo_write", arguments={"items": []}),
-        user_message="update worker todo",
+        instructions=RunInstructions("update worker todo"),
         user_id="u1",
         session_id="s1",
         turn_id="t1",

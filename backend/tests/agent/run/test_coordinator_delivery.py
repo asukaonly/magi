@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.initial_read import InitialRead
 from magi.chat.task_agent.record_answer import render_record_answer
 
@@ -427,6 +428,7 @@ async def test_handoff_binds_the_original_private_sender_even_between_two_approv
         ),
         trigger=trigger,
         checkpoint=AgentRunCheckpoint(
+            instructions=RunInstructions("hello"),
             run_id="run", user_id="local_user", session_id="s", turn_id="t",
             requires_authorization=True, allow_memory_lookup=True,
             messages=[{"role": "user", "content": "hello"}], effective_system_prompt="system",

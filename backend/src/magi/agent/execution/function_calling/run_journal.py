@@ -79,7 +79,7 @@ class FunctionCallingRunJournal:
             **task_budget_snapshot(),
             "branch_id": run_input.run_id,
             "parent_run_id": run_input.parent_run_id,
-            "instruction_version": state.instruction_version,
+            "instruction_version": state.instructions.version,
             "step_limit": run_input.max_iterations,
             "effective_step_limit": state.step_limit,
         }
@@ -199,7 +199,7 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:
             outcome.delivery_status = "pending"
-        elif outcome.status == "completed" and action_coverage(state.owner_input, state.tool_evidence).missing:
+        elif outcome.status == "completed" and action_coverage(state.instructions.text, state.tool_evidence).missing:
             outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
         elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
             outcome.delivery_status = "completed"
@@ -222,7 +222,7 @@ class FunctionCallingRunJournal:
             "branch_summaries": sum(row["call_reason"] == "context_compaction" for row in attempts),
             "branch_tool_batches": sum(event.event_type is AgentRunEventType.TOOL_PROGRESS for event in events),
             "branch_tool_results": sum(event.event_type is AgentRunEventType.TOOL_RESULT for event in events),
-            "instruction_version": state.instruction_version,
+            "instruction_version": state.instructions.version,
             **outcome.receipt(),
         }
         reasoning_state = state.reasoning_state

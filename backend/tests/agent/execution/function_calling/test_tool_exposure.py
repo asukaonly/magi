@@ -15,6 +15,7 @@ from magi.agent.background import (
     BackgroundTaskStatus,
     BackgroundTaskStore,
 )
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
@@ -83,6 +84,7 @@ def _state(host, request, selected=None):
         else list(CapabilityResolver(host.tool_registry).resolve().initial_exposed_tools)
     )
     return FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt=request.system_prompt,
         selected_tool_names=names,
@@ -346,6 +348,7 @@ async def test_checkpoint_preserves_discovery_and_refreshes_contextual_controls(
         host, request, selected=["enter_plan_mode", "exit_plan_mode", "trace_query", "task_query"]
     )
     checkpoint = AgentRunCheckpoint(
+        instructions=RunInstructions(""),
         user_id="alice", session_id="session-a", turn_id=None,
         requires_authorization=False, allow_memory_lookup=True,
         run_id="restored-run",
@@ -450,6 +453,7 @@ async def test_unattended_scope_filters_resumed_and_expanded_names(runtime, pres
     policy = request.reasoning_policy
     restricted = ["bash", "file_write", "shell_job", "skill_test", "mcp__x__list", "system_settings"]
     checkpoint = AgentRunCheckpoint(
+        instructions=RunInstructions(""),
         user_id="alice", session_id="session-a", turn_id=None,
         requires_authorization=False, allow_memory_lookup=False,
         run_id="resumed-child", messages=[], effective_system_prompt=request.system_prompt,

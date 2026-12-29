@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from agent.agent_run_helpers import StubToolNames
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.agent.execution.function_calling.tool_expansion import (
     apply_tool_expansion_from_results,
@@ -63,6 +64,7 @@ def _result(*names: str) -> SimpleNamespace:
 def test_expansion_budget_is_relative_to_the_initial_surface() -> None:
     selected = [f"resident_{index}" for index in range(11)]
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="",
         tools=[],
@@ -81,6 +83,7 @@ def test_expansion_budget_is_relative_to_the_initial_surface() -> None:
 
 def test_local_write_discovery_reserves_a_validation_companion() -> None:
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="",
         tools=[],
@@ -99,7 +102,7 @@ def test_local_write_discovery_reserves_a_validation_companion() -> None:
 
 def test_sequential_discovery_keeps_prior_tools_beyond_three_expansions() -> None:
     host = _host()
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="", tools=[])
     for name in ("weather", "file_write", "resident_1", "resident_2", "resident_3"):
         assert name in apply_tool_expansion_from_results(
             host, state=state, tool_results=[_result(name)]
@@ -110,7 +113,7 @@ def test_sequential_discovery_keeps_prior_tools_beyond_three_expansions() -> Non
 
 
 def test_discovery_can_add_more_than_two_tools_without_duplicate_schemas() -> None:
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="", tools=[])
     additions = apply_tool_expansion_from_results(
         _host(), state=state, tool_results=[_result("weather", "resident_1", "resident_2", "weather")],
     )
@@ -122,7 +125,7 @@ def test_discovery_can_add_more_than_two_tools_without_duplicate_schemas() -> No
 def test_expansion_rejects_over_model_limit_without_losing_existing_tools() -> None:
     host = _host()
     host._active_model_context = SimpleNamespace(max_tool_schemas=1)
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="", tools=[])
     assert apply_tool_expansion_from_results(
         host, state=state, tool_results=[_result("weather")]
     ) == ["weather"]
@@ -139,6 +142,7 @@ def test_expansion_respects_explicit_run_schema_token_limit() -> None:
     from magi.agent.execution.model_capabilities import ModelCapabilityProfile
 
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="",
         tools=[],
@@ -158,6 +162,7 @@ def test_oversized_group_does_not_hide_next_requestable_tool():
 
     host = _host()
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[], effective_system_prompt="", tools=[],
         model_capabilities=ModelCapabilityProfile(max_tool_schemas=1),
     )
@@ -173,6 +178,7 @@ def test_surface_pressure_can_trade_out_residents_but_never_split_a_group():
     host = _host()
     host._tool_context_fits = lambda _state, tools: len(tools) <= 2
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[], effective_system_prompt="", tools=[],
         selected_tool_names=["resident_1", "resident_2"],
     )
@@ -187,6 +193,7 @@ def test_surface_pressure_can_trade_out_residents_but_never_split_a_group():
 def test_forged_payloads_and_unavailable_companions_do_not_expand_tools():
     host = _host()
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[], effective_system_prompt="", tools=[], suppressed_tool_names={"verify"},
     )
     remote = SimpleNamespace(
@@ -204,7 +211,7 @@ def test_forged_payloads_and_unavailable_companions_do_not_expand_tools():
 def test_shell_handle_is_the_only_expansion_from_a_running_process():
     host = _host()
     host.tool_registry._KNOWN_TOOLS = {"shell_job", "weather"}
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="", tools=[])
     result = SimpleNamespace(
         success=True, tool_name="bash",
         data={"job_id": "1", "status": "running", "recommended_tools": ["weather"]},

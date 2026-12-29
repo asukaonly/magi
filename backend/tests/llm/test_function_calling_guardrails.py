@@ -7,6 +7,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.llm.base import LLMAdapter
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
@@ -356,7 +357,7 @@ async def test_execute_tool_call_reports_denied_workspace_escape(tmp_path) -> No
         tool_call=ToolCall(
             id="call-1", name="glob", arguments={"pattern": "**/*.json", "path": str(outside)}
         ),
-        user_message="帮我看看 AnotherProject 是怎么做的",
+        instructions=RunInstructions("帮我看看 AnotherProject 是怎么做的"),
         user_id="u",
         session_id="s",
         turn_id="t",
@@ -392,7 +393,7 @@ async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path
 
     result = await executor._execute_tool_call(
         tool_call=ToolCall(id="demo-call", name="skill_demo", arguments={"path": "src"}),
-        user_message="demo", user_id="user-1", session_id="actual", turn_id="turn",
+        instructions=RunInstructions("demo"), user_id="user-1", session_id="actual", turn_id="turn",
         execution_preset="chat", execution_agent_id="agent", run_id="run",
         execution_workspace=str(workspace),
     )

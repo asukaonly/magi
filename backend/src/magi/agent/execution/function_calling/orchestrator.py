@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, cast
 
+from ..instructions import RunInstructions
 from ....llm.base import LLMAdapter
 from ....llm.provider_bridge import LLMProviderBridge
 from ....llm.provider_bridge.cache_policy import split_on_boundary
@@ -231,6 +232,7 @@ class FunctionCallingOrchestrator:
         turn: UserTurnInput,
         system_prompt: str,
         selected_tools: List[str],
+        base_revision: int = 0,
         conversation_history: List[Dict[str, Any]] | None = None,
         session_summary: str | None = None,
         session_origin: str | None = None,
@@ -286,6 +288,7 @@ class FunctionCallingOrchestrator:
             current_turn_in_model_context,
         )
         return FunctionCallingStepState(
+            instructions=RunInstructions(turn.text, base_revision),
             messages=messages,
             effective_system_prompt=effective_system_prompt,
             tools=self._build_tools_parameter(normalized_selected_tools),
@@ -411,7 +414,7 @@ class FunctionCallingOrchestrator:
                         state, finalizing=finalizing, overhead_only=True,
                     ).estimated_tokens,
                     preserve_user_turns=state.iteration == 0,
-                    active_instruction_count=state.active_instruction_count,
+                    active_instruction_count=state.instructions.count,
                     decision=state.decision("context_compaction"),
                 )
                 if result.compacted:
@@ -555,9 +558,7 @@ class FunctionCallingOrchestrator:
                 origin_turn_id=str(message.metadata.get("turn_id") or "").strip() or None,
             )
             state.messages.append(model_message)
-            state.owner_input = f"{state.owner_input}\n{content}".strip()
-            state.instruction_version += 1
-            state.active_instruction_count += 1
+            state.instructions = state.instructions.append(content)
             injected.append(
                 {
                     "reason": message.reason,
@@ -577,7 +578,7 @@ class FunctionCallingOrchestrator:
                 },
             )
         if injected:
-            revise_child_evidence(state.messages, state.tool_evidence, state.instruction_version)
+            revise_child_evidence(state.messages, state.tool_evidence, state.instructions.version)
         return injected
 
     def _build_detached_outcome(
@@ -679,9 +680,7 @@ class FunctionCallingOrchestrator:
             reasoning_state=state.reasoning_state,
             run_plan_id=plan.plan_id if plan is not None else None,
             run_plan_version=plan.version if plan is not None else 0,
-            instruction_version=state.instruction_version,
-            active_instruction_count=state.active_instruction_count,
-            owner_input=state.owner_input,
+            instructions=state.instructions,
             selected_tool_names=list(state.selected_tool_names),
             required_tool_names=set(state.required_tool_names),
             pending_tool_names=set(state.pending_tool_names),

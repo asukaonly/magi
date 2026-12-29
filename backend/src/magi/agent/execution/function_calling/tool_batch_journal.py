@@ -58,7 +58,7 @@ class FunctionCallingToolBatchJournal:
                 AgentRunEventType.TOOL_PROGRESS,
                 step_index=iteration,
                 payload={
-                    "instruction_version": state.instruction_version,
+                    "instruction_version": state.instructions.version,
                     "observations": progress.observations,
                     "novel": progress.novel,
                     "unchanged": progress.unchanged,
@@ -139,7 +139,7 @@ class FunctionCallingToolBatchJournal:
             result.data = with_instruction_coverage(
                 result.data, state.tool_evidence,
                 launching=(record.tool_call.arguments or {}).get("action", "launch") == "launch",
-                version=state.instruction_version,
+                version=state.instructions.version,
             )
         metadata = result.effect_metadata or resolve_tool_capability_metadata(
             self._driver.tool_registry,
@@ -147,7 +147,7 @@ class FunctionCallingToolBatchJournal:
         )
         evidence = ToolExecutionEvidence(
             tool_name=record.tool_call.name,
-            instruction_version=ctx.instruction_version,
+            instruction_version=ctx.instructions.version,
             action_goal_ids=ctx.action_goal_ids,
             success=(result.effect_state is ToolEffectState.SUCCEEDED) if stopped else result.success,
             effect_state=result.effect_state,
@@ -168,7 +168,7 @@ class FunctionCallingToolBatchJournal:
             receipts = observation.receipts
             if result.delegated_reads:
                 receipts = requested_child_reads(
-                    result.delegated_reads, result.data, state.owner_input, ctx.execution_workspace,
+                    result.delegated_reads, result.data, state.instructions.text, ctx.execution_workspace,
                 )
             evidence = replace(evidence, action_receipts=receipts, released_records=observation.released_records)
         state.tool_evidence.append(evidence)
@@ -266,7 +266,7 @@ class FunctionCallingToolBatchJournal:
             user_id=ctx.user_id,
             session_id=ctx.session_id,
             turn_id=ctx.turn_id,
-            user_message=ctx.user_message,
+            user_message=ctx.instructions.text,
             execution_preset=ctx.execution_preset,
             iteration=iteration,
             tool_call=record.tool_call,
@@ -304,7 +304,7 @@ class FunctionCallingToolBatchJournal:
                 "status": status,
                 "ownership": payload.get("ownership"),
                 "assigned_instruction_version": payload.get("assigned_instruction_version"),
-                "parent_instruction_version": state.instruction_version,
+                "parent_instruction_version": state.instructions.version,
                 "evidence_id": f"child:{child_run_id}" if payload.get("evidence") else None,
             }
             if action == "launch":

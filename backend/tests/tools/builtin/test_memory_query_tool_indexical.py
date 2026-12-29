@@ -6,6 +6,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock
 
 from _shared.capability_tools import invoke_tool
+from magi.agent.execution.instructions import RunInstructions
 from magi.core.tool_capabilities import ToolCapabilities
 from magi.utils.model_context_messages import (
     build_launch_context_message,
@@ -77,6 +78,7 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
     arguments = {"query": "当时我说了什么", "query_mode": "exact_fact"}
     original = deepcopy(recent)
     result = await runtime._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="recall-call", name="memory_query", arguments=arguments),
         user_id="u1",
         session_id="s1",

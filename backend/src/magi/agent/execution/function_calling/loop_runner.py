@@ -120,7 +120,7 @@ class FunctionCallingLoopRunner:
         if any(item.failed_after_commit for item in state.tool_evidence):
             return ExecutionOutcome(
                 status="blocked", delivery_status="none", failure_reason="failed_after_commit",
-                content=committed_failure_message(state.owner_input, state.tool_evidence), iterations=state.iteration,
+                content=committed_failure_message(state.instructions.text, state.tool_evidence), iterations=state.iteration,
             )
         if run_input.initial_read is not None:
             boundary = await self._poll_control_boundary(state, control, run_input)
@@ -143,7 +143,7 @@ class FunctionCallingLoopRunner:
             if boundary_outcome is not None:
                 return boundary_outcome
             progress = state.tool_progress
-            if progress.revision == state.instruction_version:
+            if progress.revision == state.instructions.version:
                 if progress.response == "finalize":
                     return await self._finalize(state, run_input, control, "no_tool_progress")
                 if progress.response in ("redirect", "poll"):
@@ -242,7 +242,7 @@ class FunctionCallingLoopRunner:
         if outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
             state.stop_reason = "task_budget_exhausted"
             return exhausted_task_outcome(
-                user_input=state.owner_input, evidence=state.tool_evidence, iteration=state.iteration,
+                user_input=state.instructions.text, evidence=state.tool_evidence, iteration=state.iteration,
                 failures=state.tool_failures,
             )
         return await self._gate_fallback_outcome(state, run_input, outcome)
@@ -252,6 +252,7 @@ class FunctionCallingLoopRunner:
         state = cast(
             FunctionCallingStepState,
             self._host.build_step_state(
+                base_revision=run_input.run_revision,
                 turn=(
                     run_input.turn
                     if checkpoint is None
@@ -286,7 +287,6 @@ class FunctionCallingLoopRunner:
             ),
         )
         state.review_feedback = run_input.execution_preset == "chat" and requires_feedback_review(run_input.reply_context)
-        state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
         state.step_limit = task_step_limit(run_input.max_iterations)
         state.owner_id = run_input.user_id
@@ -295,7 +295,6 @@ class FunctionCallingLoopRunner:
         state.session_id = run_input.session_id
         state.requires_authorization = run_input.before_dispatch is not None
         state.allow_memory_lookup = run_input.allow_memory_lookup
-        state.instruction_version = checkpoint.instruction_version if checkpoint else run_input.run_revision
         state.required_tool_names = {
             name for key in ("required_tools", "pinned_tools")
             for name in run_input.capability_resolution.get(key, ())
@@ -307,7 +306,7 @@ class FunctionCallingLoopRunner:
         state.reasoning_policy = run_input.reasoning_policy
         if checkpoint is not None:
             state.effective_system_prompt = checkpoint.effective_system_prompt
-            state.active_instruction_count = checkpoint.active_instruction_count
+            state.instructions = checkpoint.instructions
             state.iteration = checkpoint.iteration
             state.repair_iterations = checkpoint.repair_iterations
             state.tool_evidence = list(checkpoint.tool_evidence)
@@ -375,7 +374,7 @@ class FunctionCallingLoopRunner:
             await state.journal.append(
                 AgentRunEventType.CONTROL_RECEIVED,
                 step_index=state.iteration,
-                payload={"input_count": len(injected_inputs), "instruction_version": state.instruction_version},
+                payload={"input_count": len(injected_inputs), "instruction_version": state.instructions.version},
             )
         if injected_inputs and run_input.execution_preset == "chat":
             declined = any(item["withdraws_record_access"] for item in injected_inputs)
@@ -409,7 +408,6 @@ class FunctionCallingLoopRunner:
             FunctionCallingStepOutcome,
             await self._host.step_executor.execute_step(
                 state=state,
-                user_message=state.owner_input,
                 requested_thinking_depth=requested_thinking_depth,
                 thinking_depth=thinking_depth,
                 user_id=run_input.user_id,
@@ -511,7 +509,7 @@ class FunctionCallingLoopRunner:
                 evidence=state.tool_evidence,
                 repair_iterations=state.repair_iterations,
                 run_plan=run_plan,
-                user_input=state.owner_input or run_input.turn.text,
+                user_input=state.instructions.text,
                 final_response=step_outcome.content,
                 allow_repair=allow_repair,
             )
@@ -625,7 +623,7 @@ class FunctionCallingLoopRunner:
             status="failed" if exhausted and not allow_repair else "blocked",
             content=blocked_outcome_message(
                 decision, step_outcome.content,
-                user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
+                user_input=state.instructions.text, evidence=state.tool_evidence,
             ),
             failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),

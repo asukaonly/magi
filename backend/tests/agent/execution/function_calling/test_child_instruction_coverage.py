@@ -116,7 +116,7 @@ async def test_parallel_receipts_survive_resume_and_do_not_borrow_a_later_assign
         return ToolExecutionEvidence(
             "agent", True, "stateful", "reconcilable",
             result=with_instruction_coverage(
-                data, state.tool_evidence, launching=True, version=state.instruction_version,
+                data, state.tool_evidence, launching=True, version=state.instructions.version,
             ),
         )
 
@@ -128,12 +128,12 @@ async def test_parallel_receipts_survive_resume_and_do_not_borrow_a_later_assign
     snapshot = host._build_checkpoint(state, reason="suspend", note="")
     checkpoint = AgentRunCheckpoint.from_dict(json.loads(json.dumps(snapshot.to_dict())))
     resumed = runner._build_initial_state(replace(request, run_revision=12, checkpoint=checkpoint))
-    assert resumed.instruction_version == 6
+    assert resumed.instructions.version == 6
     assert str(resumed.messages).count(SECOND) == 1
     assert str(resumed.messages).count("unapplied") == 1
     results = with_instruction_coverage(
         {"children": [child(k) for k in ("new", "two", "one", "untracked")]},
-        resumed.tool_evidence, launching=False, version=resumed.instruction_version,
+        resumed.tool_evidence, launching=False, version=resumed.instructions.version,
     )
     compact = compact_agent_tool_data(results, max_items=4)["children"]
     assert [row["assigned_instruction_version"] for row in compact] == [6, 5, 5, None]

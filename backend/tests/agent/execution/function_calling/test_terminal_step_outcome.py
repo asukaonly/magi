@@ -2,6 +2,7 @@
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.responses import terminal_step_outcome
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 
@@ -9,6 +10,7 @@ from magi.agent.execution.function_calling.step_models import FunctionCallingSte
 @pytest.mark.parametrize("status", ["completed", "cancelled", "blocked", "failed"])
 def test_projection_selects_assets_and_text_only_for_the_final_state(status):
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[], tools=[], effective_system_prompt="",
         tool_failures=[{"code": "retry"}], chat_attachments=[{"asset": "file"}],
         message_payload={"pending": True}, latest_context_usage={"tokens": 19},

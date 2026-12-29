@@ -950,8 +950,13 @@ and immediately before dispatch after permission waits, the host checks for
 newer inputs without consuming them. A stale decision owns no new effect. The
 next boundary injects each correction once. A late input during no-tools
 finalization stays with the session handoff. Explicit user constraints and the
-memory-lookup grant travel in private checkpoints. Runtime repair instructions
-remain in working context but cannot become user-authored proof. An opt-out is
+memory-lookup grant travel in private checkpoints. One immutable
+`RunInstructions` snapshot contains the initial text, base revision and each
+individual owner follow-up. Its count drives compaction and its revision
+travels with the provider decision, action requirements and tool evidence.
+Model-facing text may join entries for display. Neither a line break nor a
+change of execution revision can create an additional owner input. Runtime
+repair instructions remain in working context but cannot become user-authored proof. An opt-out is
 inherited by following children. The current instruction revision determines
 claim checks and streaming holds even when the initial turn needed neither.
 After any stateful or uncertain tool attempt, final tokens wait for completion

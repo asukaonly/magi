@@ -13,6 +13,7 @@ from _shared.command_chat import open_command_store
 from magi.chat.command_transcript import CommandTranscript
 from magi.core.command_models import CommandConflict, CommandInProgress
 from magi.agent.background import BackgroundTaskStore
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.commands.resolver import UserInvocableResolver
 from magi.commands.runner import CommandRunner
@@ -91,6 +92,7 @@ async def test_final_arguments_permissions_effects_and_spans_match(surface, monk
         permission_gateway=surface.gateway,
     )
     other = await model._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="model-call", name="record", arguments={"value": "submitted"}),
         user_id="owner", session_id="session", turn_id="model-turn", execution_preset="chat",
         execution_agent_id="owner", execution_workspace=surface.command["workspace"], run_id="run",

@@ -40,8 +40,5 @@ def requires_record_check(text: str, *, has_read: bool, consequential: bool) -> 
 
 def supplies_replacement(text: str, value: str) -> bool:
     """A later literal replacement can supply its own authority for this value."""
-    _, sep, latest = text.rpartition("\n")
-    if not sep:
-        return False
-    match = _EXPLICIT_VALUE.match(latest.strip())
-    return bool(match and (match[1] or match[2]).strip() == value and not _VERIFY.search(latest))
+    match = _EXPLICIT_VALUE.fullmatch(text.strip())
+    return bool(match and (match[1] or match[2]).strip() == value and not _VERIFY.search(text))

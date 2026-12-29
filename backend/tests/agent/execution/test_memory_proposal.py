@@ -10,6 +10,7 @@ from magi_plugin_sdk.delivery import DeliveryReceipt
 
 from agent.agent_run_helpers import run_agent
 from magi.agent.background import BackgroundTaskStore
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.evidence import ToolExecutionEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.initial_read import InitialRead
@@ -20,6 +21,7 @@ from magi.control.common import InteractionBroker
 from magi.control.permission.classifier import RiskClassifier
 from magi.control.permission.gateway import PermissionGateway, UserPromptResponse
 from magi.control.permission.rules import PermissionRuleStore
+from magi.control.run_control import RunInputMessage, null_run_control
 from magi.control.settings import ControlSettings, PermissionMode
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.memory.evidence.released import record_key
@@ -44,10 +46,10 @@ def read(*rows, revision=0):
     )
 
 
-def propose(records, value, *, question=QUESTION, revision=0, tool="make_mockup", **extra):
+def propose(records, value, *, question=QUESTION, revision=0, follow_ups=(), tool="make_mockup", **extra):
     return verify_proposal(
-        tool, {"label": value, **extra}, effect=ToolEffectClass.READ_ONLY, request=question,
-        revision=revision, evidence=tuple(records),
+        tool, {"label": value, **extra}, effect=ToolEffectClass.READ_ONLY,
+        instructions=RunInstructions(question, revision, follow_ups), evidence=tuple(records),
     )
 
 
@@ -98,7 +100,9 @@ def test_one_detail_never_donates_evidence_to_another_field_revision_or_record()
     row["updated_at"] = 79
     with pytest.raises(UnverifiedInput):
         propose([a], "Z-19")
-    assert propose([a], "NEW", question=QUESTION + "\nUse NEW instead.", revision=1) is None
+    with pytest.raises(UnverifiedInput):
+        propose([a], "NEW", question=QUESTION + "\nUse NEW instead.", revision=1)
+    assert propose([a], "NEW", follow_ups=("Use NEW instead.",)) is None
     assert propose([a], "sample", question="Make a preview.") is None
 
 
@@ -125,7 +129,7 @@ def test_same_question_switching_only_the_source_changes_the_accepted_value():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", [
     "exact", "wrong", "guess", "corrected", "conflict", "same_batch", "denied", "during_approval", "during_validation",
-    "validation_mutation", "approval_mutation",
+    "validation_mutation", "approval_mutation", "example", "follow_up", "quoted_follow_up",
 ])
 async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_paths_with_schema):
     registry = ToolRegistry()
@@ -195,6 +199,19 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
     host = FunctionCallingOrchestrator(registry, active_model_provider=lambda: model, permission_gateway=gateway)
     body = {"channel_id": "work", "recipient": "Kai", "delivery_id": "once", "text": "Z-19" if case != "wrong" else "X-9"}
 
+    control = null_run_control()
+    replacement = "Use X-9 instead."
+    question = QUESTION
+    if case in {"example", "follow_up", "quoted_follow_up"}:
+        body["text"] = "X-9"
+        example = f"Example of a future correction:\n{replacement}"
+        if case == "example":
+            question += "\n" + example
+        else:
+            await control.input_queue.push(RunInputMessage(
+                content=replacement if case == "follow_up" else example, metadata={"turn_id": "supplement"},
+            ))
+
     async def reply(**kwargs):
         invocations.append(1)
         if len(invocations) > 1:
@@ -212,12 +229,15 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
 
     host._call_llm_with_tools = reply
     result = await run_agent(
-        host, turn=UserTurnInput(text=QUESTION, user_id="u", session_id="s"), user_id="u", session_id="s",
+        host, control=control, run_revision=5, turn=UserTurnInput(text=question, user_id="u", session_id="s"), user_id="u", session_id="s",
         turn_id="sample", system_prompt="Check the records", selected_tools=["memory_query", "send_message"],
         initial_read=None if case == "same_batch" else InitialRead(QUESTION), before_dispatch=recheck, max_iterations=4,
     )
-    assert sent == ([body] if case == "exact" else [])
-    if case in {"wrong", "guess", "corrected", "conflict", "same_batch"}:
+    assert sent == ([body] if case in {"exact", "follow_up"} else [])
+    if case == "follow_up":
+        assert len(prompts) == 1 and prompts[0].arguments == body
+        return
+    if case in {"wrong", "guess", "corrected", "conflict", "same_batch", "example", "quoted_follow_up"}:
         assert not prompts and len(invocations) == 1
         assert result.status == "blocked" and result.delivery_status == "none"
         assert result.failure_reason == "lookup_unverified_input"

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.action_proposal import consistent_with_request
 from magi.agent.execution.evidence import ToolExecutionEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
@@ -83,7 +84,7 @@ async def test_modified_receiver_never_reaches_a_user_confirmation_or_a_tool(mon
     result = await host._execute_tool_call(
         tool_call=ToolCall(id="call", name="send_message", arguments=dict(_SEND)),
         user_id="owner", session_id="s", turn_id="u", run_id="r", execution_preset="chat",
-        execution_agent_id="chat:owner", execution_workspace=None, user_message="发给小王“甲”。",
+        execution_agent_id="chat:owner", execution_workspace=None, instructions=RunInstructions("发给小王“甲”。"),
     )
     assert result.error_code == "ACTION_REQUEST_MISMATCH" and result.effect_state is None
     approval.assert_not_awaited()

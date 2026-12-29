@@ -30,6 +30,7 @@ from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 from magi.control.cancel import CancelToken, EventCancelToken, null_cancel_token
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import ExecutionOutcome
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -101,6 +102,7 @@ def _make_request(
 def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> AgentRunCheckpoint:
     policy = ReasoningPolicy()
     return AgentRunCheckpoint(
+        instructions=RunInstructions("detached chat task"),
         user_id="u1", session_id="s1", turn_id=turn_id,
         requires_authorization=False, allow_memory_lookup=True,
         run_id=run_id,
@@ -550,6 +552,7 @@ async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -
     ]
     policy = ReasoningPolicy()
     checkpoint = AgentRunCheckpoint(
+        instructions=RunInstructions("please analyse the repo"),
         user_id="u1", session_id="s1", turn_id="turn-1",
         requires_authorization=False, allow_memory_lookup=True,
         run_id="run-1",

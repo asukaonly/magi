@@ -7,6 +7,7 @@ import pytest
 
 from agent.agent_run_helpers import StubToolNames
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.llm.model_context import ModelContextProfile
@@ -57,6 +58,7 @@ def _orchestrator(
 async def test_prepare_context_fails_when_fixed_prompt_still_exceeds_capacity() -> None:
     orchestrator = _orchestrator({}, context_window=1_000, max_output_tokens=100)
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "keep this current request"}],
         effective_system_prompt="s" * 5_000,
         tools=[],
@@ -75,6 +77,7 @@ async def test_prepare_context_never_truncates_oversized_current_request() -> No
     orchestrator = _orchestrator({}, context_window=1_000, max_output_tokens=100)
     current_request = "critical request " + "x" * 5_000
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": current_request}],
         effective_system_prompt="system",
         tools=[],
@@ -92,6 +95,7 @@ async def test_prepare_context_counts_inline_image_as_media_not_encoded_text() -
     orchestrator = _orchestrator({}, context_window=128_000, max_output_tokens=8_192)
     image_data = "A" * 600_000
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[
             {
                 "role": "user",
@@ -131,6 +135,7 @@ async def test_prepare_context_compacts_tool_payload_without_breaking_protocol()
         ],
     }
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[
             {"role": "user", "content": current_request},
             tool_call,
@@ -176,6 +181,7 @@ async def test_prepare_context_drops_lower_priority_optional_tools_until_fit() -
     )
     selected = ["primary", "secondary", "find-relevant-tools"]
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "use the primary capability"}],
         required_tool_names={"primary"},
         effective_system_prompt="system",
@@ -207,6 +213,7 @@ async def test_prepare_context_keeps_tool_set_above_trigger_when_capacity_allows
     )
     selected = ["primary", "secondary", "find-relevant-tools"]
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "keep the cached tool set"}],
         effective_system_prompt="system " * 1_500,
         tools=orchestrator._build_tools_parameter(selected),
@@ -235,6 +242,7 @@ async def test_prepare_context_never_drops_required_capability_tool() -> None:
     )
     selected = ["primary", "find-relevant-tools"]
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "use the primary capability"}],
         required_tool_names={"primary"},
         effective_system_prompt="system",
@@ -255,7 +263,7 @@ async def test_finalization_measures_its_instruction_without_displacing_working_
 
     host = _orchestrator({}, context_window=4_000, max_output_tokens=400)
     messages = [{"role": "user", "content": "Finish"}, build_working_context_message("Active constraints")]
-    state = FunctionCallingStepState(messages=messages.copy(), effective_system_prompt="system", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=messages.copy(), effective_system_prompt="system", tools=[])
     overhead = {"system_prompt": "system", "tools": []}
     raw = host._measure_context_usage(state)
     final = host._measure_context_usage(state, finalizing=True)
@@ -276,6 +284,7 @@ async def test_final_response_budget_ignores_tools_not_sent_to_provider() -> Non
         max_output_tokens=400,
     )
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "write the final answer"}],
         effective_system_prompt="system",
         tools=orchestrator._build_tools_parameter(["large-tool"]),
@@ -452,6 +461,7 @@ async def test_context_pressure_never_exchanges_pins_for_unrelated_residents(req
     descriptions = {name: "short" if name in pins else "x" * 12000 for name in names}
     orchestrator = _orchestrator(descriptions, context_window=2_000, max_output_tokens=256)
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "keep the selected object"}],
         effective_system_prompt="system",
         tools=orchestrator._build_tools_parameter(names),
@@ -476,6 +486,7 @@ async def test_compaction_accounts_for_fixed_prompt_before_choosing_raw_history(
         )
     ]
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[root, *history],
         effective_system_prompt="x" * 27_000,
         tools=[],

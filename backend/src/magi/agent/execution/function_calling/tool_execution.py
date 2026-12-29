@@ -11,6 +11,7 @@ import math
 import time
 from typing import Any, cast
 
+from ..instructions import RunInstructions
 from ..evidence import ToolExecutionEvidence
 from ..plan_evidence import PlanEvidence
 from magi.control.cancel import CancelToken, null_cancel_token
@@ -125,7 +126,7 @@ def _prepare_registered_tool_execution_request(
     run_revision: int,
     reasoning_policy: Any = None,
     reasoning_state: Any = None,
-    user_message: str | None,
+    instructions: RunInstructions,
     iteration: int | None,
     cancel_token: CancelToken | None,
     recent_messages: list[dict[str, Any]] | None,
@@ -133,7 +134,6 @@ def _prepare_registered_tool_execution_request(
     discovery_exclusions: frozenset[str] = frozenset(),
     plan_evidence: PlanEvidence | None = None,
     evidence: tuple[ToolExecutionEvidence, ...] = (),
-    instruction_version: int = 0,
     allow_memory_lookup: bool = False,
 ) -> _RegisteredToolExecutionRequest:
     start_time = time.time()
@@ -144,7 +144,6 @@ def _prepare_registered_tool_execution_request(
         discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
         evidence=evidence,
-        instruction_version=instruction_version,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         recall_dialogue=_recall_dialogue(recent_messages) if tool_name == "memory_query" else (),
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
@@ -161,7 +160,7 @@ def _prepare_registered_tool_execution_request(
         run_revision=run_revision,
         reasoning_policy=reasoning_policy,
         reasoning_state=reasoning_state,
-        user_message=user_message,
+        instructions=instructions,
         iteration=iteration,
         start_time=start_time,
         token=token,
@@ -183,10 +182,10 @@ class FunctionCallingToolExecutionMixin:
         execution_agent_id: str,
         execution_workspace: str | None,
         run_id: str,
+        instructions: RunInstructions,
         run_revision: int = 0,
         reasoning_policy: Any = None,
         reasoning_state: Any = None,
-        user_message: str | None = None,
         iteration: int | None = None,
         cancel_token: CancelToken | None = None,
         recent_messages: list[dict[str, Any]] | None = None,
@@ -194,7 +193,6 @@ class FunctionCallingToolExecutionMixin:
         discovery_exclusions: frozenset[str] = frozenset(),
         plan_evidence: PlanEvidence | None = None,
         evidence: tuple[ToolExecutionEvidence, ...] = (),
-        instruction_version: int = 0,
         allow_memory_lookup: bool = False,
     ) -> ToolCallResult:
         """Execute a single tool call."""
@@ -212,13 +210,12 @@ class FunctionCallingToolExecutionMixin:
             run_revision=run_revision,
             reasoning_policy=reasoning_policy,
             reasoning_state=reasoning_state,
-            user_message=user_message,
+            instructions=instructions,
             iteration=iteration,
             cancel_token=cancel_token,
             recent_messages=recent_messages,
             plan_evidence=plan_evidence,
             evidence=evidence,
-            instruction_version=instruction_version,
             discovery_exclusions=discovery_exclusions,
             allow_memory_lookup=allow_memory_lookup,
             skill_preapproval_rules=skill_preapproval_rules,

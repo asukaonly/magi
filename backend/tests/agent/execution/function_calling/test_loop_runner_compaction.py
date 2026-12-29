@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.function_calling.step_models import (
@@ -31,6 +32,7 @@ async def test_required_capability_fails_before_model_call_when_tools_are_unsupp
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("inspect the attachment"),
                 messages=[{"role": "user", "content": "inspect the attachment"}],
                 effective_system_prompt="system",
                 tools=[],
@@ -67,6 +69,7 @@ async def test_oversized_tool_schemas_fail_before_model_call() -> None:
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("use the tool"),
                 messages=[{"role": "user", "content": "use the tool"}],
                 effective_system_prompt="system",
                 tools=[
@@ -112,6 +115,7 @@ async def test_compacts_before_first_model_request() -> None:
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("hello"),
                 messages=[{"role": "user", "content": "hello"}],
                 effective_system_prompt="system",
                 tools=[{"type": "function", "function": {"name": "demo"}}],
@@ -160,6 +164,7 @@ async def test_context_failure_stops_before_model_request() -> None:
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("hello"),
                 messages=[{"role": "user", "content": "hello"}],
                 effective_system_prompt="system",
                 tools=[],
@@ -211,6 +216,7 @@ async def test_cancelled_terminal_does_not_recommit_sealed_model_context(
 
     runner = FunctionCallingLoopRunner(_Host())
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "long task"}],
         effective_system_prompt="system",
         tools=[],
@@ -248,6 +254,7 @@ async def test_closed_model_context_becomes_cancelled_when_cancel_owner_won(
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("long task"),
                 messages=[{"role": "user", "content": "long task"}],
                 effective_system_prompt="system",
                 tools=[],
@@ -282,6 +289,7 @@ async def test_closed_model_context_still_fails_without_cancellation() -> None:
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("long task"),
                 messages=[{"role": "user", "content": "long task"}],
                 effective_system_prompt="system",
                 tools=[],
@@ -316,6 +324,7 @@ async def test_plan_reader_failure_blocks_completion() -> None:
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
+                instructions=RunInstructions("finish the task"),
                 messages=[{"role": "user", "content": "finish the task"}],
                 effective_system_prompt="system",
                 tools=[],

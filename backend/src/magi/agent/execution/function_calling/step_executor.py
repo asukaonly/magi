@@ -34,7 +34,6 @@ class FunctionCallingStepExecutor:
         self,
         *,
         state: FunctionCallingStepState,
-        user_message: str,
         requested_thinking_depth: ThinkingDepth | None = None,
         thinking_depth: ThinkingDepth = ThinkingDepth.NONE,
         user_id: str,
@@ -54,8 +53,7 @@ class FunctionCallingStepExecutor:
         token = cancel_token if cancel_token is not None else null_cancel_token()
         ctx = StepExecutionContext(
             observed_evidence=tuple(state.tool_evidence),
-            user_message=user_message,
-            instruction_version=state.instruction_version,
+            instructions=state.instructions,
             user_id=user_id,
             session_id=session_id,
             run_id=run_id,

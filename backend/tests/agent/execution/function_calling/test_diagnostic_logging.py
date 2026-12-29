@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling._registered_tool_execution import (
     _RegisteredToolExecutor,
 )
@@ -70,6 +71,7 @@ async def test_agent_run_breadcrumbs_omit_prompt_and_message_content(caplog) -> 
     secret_prompt = "private system regression prompt"
     policy = ReasoningPolicy()
     state = FunctionCallingStepState(
+        instructions=RunInstructions(secret_message),
         messages=[{"role": "user", "content": secret_message}],
         effective_system_prompt=secret_prompt,
         tools=[],

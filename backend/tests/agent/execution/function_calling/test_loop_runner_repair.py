@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.runtime_trace.run_events import AgentRunEventType
 from magi.agent.execution.evidence import ToolExecutionEvidence
@@ -45,6 +46,7 @@ def _verify_evidence(status: str) -> ToolExecutionEvidence:
 async def test_failed_validation_uses_auto_escalation_step() -> None:
     policy = ReasoningPolicy()
     state = FunctionCallingStepState(
+        instructions=RunInstructions("finish the change"),
         messages=[],
         effective_system_prompt="system",
         tools=[],
@@ -93,6 +95,7 @@ async def test_validation_timeout_alone_requires_repair_without_escalation(
 ) -> None:
     policy = ReasoningPolicy()
     state = FunctionCallingStepState(
+        instructions=RunInstructions("finish the change"),
         messages=[],
         effective_system_prompt="system",
         tools=[],
@@ -143,6 +146,7 @@ async def test_validation_timeout_alone_requires_repair_without_escalation(
 @pytest.mark.asyncio
 async def test_repair_exhaustion_is_recorded_before_blocking() -> None:
     state = FunctionCallingStepState(
+        instructions=RunInstructions("finish the change"),
         messages=[],
         effective_system_prompt="system",
         tools=[],
@@ -199,6 +203,7 @@ async def test_budget_finalization_reports_the_validation_gap_without_the_reject
     from magi.agent.execution.function_calling.types import ExecutionOutcome
 
     state = FunctionCallingStepState(
+        instructions=RunInstructions("finish the change"),
         messages=[], effective_system_prompt="system", tools=[],
         tool_evidence=[ToolExecutionEvidence(
             tool_name="file_write", success=True, effect_class="local_write", replay_policy="reconcilable"
@@ -236,7 +241,7 @@ async def test_text_only_plan_can_complete_through_loop_without_tool_evidence() 
         run_plan_reader=SimpleNamespace(current=lambda: plan),
     )
     result = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
-        state=FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[]),
+        state=FunctionCallingStepState(instructions=RunInstructions("Explain these supplied facts."), messages=[], effective_system_prompt="system", tools=[]),
         step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content="The explanation."),
         run_input=run_input,
     )
@@ -251,7 +256,7 @@ async def test_text_only_plan_can_complete_through_loop_without_tool_evidence() 
 )
 def test_evidence_controls_streaming_even_when_action_was_not_predicted(effect, code, held):
     state = FunctionCallingStepState(
-        owner_input="How is it going?", messages=[], effective_system_prompt="", tools=[],
+        instructions=RunInstructions("How is it going?"), messages=[], effective_system_prompt="", tools=[],
     )
     assert not state.hold_answer
     state.tool_evidence.append(ToolExecutionEvidence("probe", not code, effect, "opaque", error_code=code))
@@ -264,6 +269,7 @@ async def test_pending_job_cannot_publish_a_false_final_or_start_unfunded_repair
     from magi.agent.execution.function_calling.types import ExecutionOutcome
 
     state = FunctionCallingStepState(
+        instructions=RunInstructions("运行检查"),
         messages=[], effective_system_prompt="system", tools=[],
         tool_evidence=[ToolExecutionEvidence(
             tool_name="bash", success=True, effect_class="unknown", replay_policy="unknown",
@@ -299,7 +305,7 @@ async def test_pending_job_cannot_publish_a_false_final_or_start_unfunded_repair
 
 
 def test_memory_answers_wait_for_the_final_release_check():
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="", tools=[])
     state.tool_evidence.append(ToolExecutionEvidence("read_file", True, "read_only", "safe"))
     assert not state.hold_answer
     state.tool_evidence.append(ToolExecutionEvidence("memory_query", True, "read_only", "safe"))
@@ -323,6 +329,7 @@ async def test_ungrounded_required_todo_reports_repair_exhaustion_once(cap: int)
         completion_policy=CompletionPolicy(max_repair_iterations=cap),
     )
     state = FunctionCallingStepState(
+        instructions=RunInstructions("Check the file."),
         messages=[], effective_system_prompt="system", tools=[], repair_iterations=cap,
     )
     state.journal = AgentRunJournal(run_id="r1", turn_id="t1", session_id="s1", user_id="u1")

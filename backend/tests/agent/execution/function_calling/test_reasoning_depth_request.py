@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.runtime_trace.run_events import AgentRunEventType
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.agent.execution.function_calling.step_tool_batch import (
     FunctionCallingToolBatchExecutor,
@@ -57,6 +58,7 @@ async def test_reasoning_depth_tool_returns_a_request_without_self_approval() ->
 async def test_runtime_approves_model_request_within_policy_and_records_event() -> None:
     policy = ReasoningPolicy.from_preference(ReasoningPreference.AUTO)
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="system",
         tools=[],
@@ -93,6 +95,7 @@ async def test_runtime_approves_model_request_within_policy_and_records_event() 
 async def test_auto_reaches_max_after_two_approved_requests() -> None:
     policy = ReasoningPolicy.from_preference(ReasoningPreference.AUTO)
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="system",
         tools=[],
@@ -118,6 +121,7 @@ async def test_auto_reaches_max_after_two_approved_requests() -> None:
 async def test_runtime_denies_model_request_at_user_mode_limit() -> None:
     policy = ReasoningPolicy.from_preference(ReasoningPreference.FAST)
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="system",
         tools=[],

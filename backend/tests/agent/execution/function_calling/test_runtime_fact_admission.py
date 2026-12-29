@@ -10,6 +10,7 @@ from magi.config.models import ThinkingDepth
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
 from magi.control.run_control import null_run_control
 from magi.utils.model_context_messages import is_working_context_message
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.model_capability_flow import (
     FunctionCallingModelCapabilityFlow,
 )
@@ -46,6 +47,7 @@ def _request(*, supports_tool_calls: bool) -> AgentRunRequest:
 
 def test_runtime_fact_is_admitted_for_tool_capable_headless_run() -> None:
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "report the current time"}],
         effective_system_prompt="stable",
         tools=[],
@@ -60,6 +62,7 @@ def test_runtime_fact_is_admitted_for_tool_capable_headless_run() -> None:
 
 def test_runtime_fact_is_not_admitted_when_model_cannot_call_tools() -> None:
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[{"role": "user", "content": "report the current time"}],
         effective_system_prompt="stable",
         tools=[],
@@ -92,6 +95,7 @@ async def test_attachment_grounding_keeps_instruction_out_of_stable_system_promp
             _ = (args, kwargs)
 
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[
             {
                 "role": "user",

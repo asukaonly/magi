@@ -18,6 +18,7 @@ from magi.control.permission.gateway import (
 from magi.control.permission.rules import PermissionRuleStore
 from magi.control.settings import ControlSettings, PermissionMode
 from magi.control.session_store import ControlSessionStore
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import (
     FunctionCallingOrchestrator,
     ToolCall,
@@ -116,6 +117,7 @@ async def test_plan_mode_uses_registered_invocation_effects(tool_class, argument
     await store.enter_plan_mode("s")
     gateway = await _make_gateway(mode=PermissionMode.OFF, plan_mode_guard=store.plan_allows)
     result = await _orchestrator(registry=registry, gateway=gateway)._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name=tool.schema.name, arguments=arguments),
         user_id="u", session_id="s", turn_id="t", execution_preset="chat",
         execution_agent_id="a", execution_workspace=None, run_id="run-1",
@@ -144,6 +146,7 @@ async def test_plan_mode_authorizes_effect_after_hook_changes(monkeypatch, final
     ))
 
     result = await _orchestrator(registry=registry, gateway=gateway)._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name=tool.schema.name, arguments={"action": "list"}),
         user_id="u", session_id="s", turn_id="t", execution_preset="chat",
         execution_agent_id="a", execution_workspace=None, run_id="run-1",
@@ -175,6 +178,7 @@ async def test_hook_parameters_are_authorized_before_execution(
         outcome=outcome, modified_arguments=changed, additional_context="Hook context",
     )))
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments={"command": "ls"}),
         user_id="u", session_id="s", turn_id="t", execution_preset="chat",
         execution_agent_id="a", execution_workspace=None, run_id="run-1",
@@ -194,6 +198,7 @@ async def test_hook_cannot_bypass_workspace_guardrails(monkeypatch, tmp_path) ->
         return_value=HookDecision.modify(arguments={"path": str(tmp_path.parent), "pattern": "*"}),
     ))
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="glob", arguments={"path": str(tmp_path), "pattern": "*"}),
         user_id="u", session_id="s", turn_id="t", execution_preset="chat",
         execution_agent_id="a", execution_workspace=str(tmp_path), run_id="run-1",
@@ -223,6 +228,7 @@ async def test_orchestrator_executes_only_authorized_tool_calls(
     orch = _orchestrator(registry=registry, gateway=gateway)
     arguments = {"command": command}
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments=arguments),
         user_id="u",
         session_id=session,
@@ -247,6 +253,7 @@ async def test_gateway_blocks_kill_listed_and_returns_tool_error() -> None:
     orch = _orchestrator(registry=registry, gateway=gateway)
 
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments={"command": "rm -rf /"}),
         user_id="u",
         session_id=None,
@@ -269,6 +276,7 @@ async def test_orchestrator_without_gateway_denies_tool_execution() -> None:
     orch = _orchestrator(registry=registry, gateway=None)
 
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments={"command": "rm -rf /"}),
         user_id="u",
         session_id=None,
@@ -299,6 +307,7 @@ async def test_gateway_provider_failure_denies_tool_execution() -> None:
     )
 
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments={"command": "ls"}),
         user_id="u",
         session_id="s",
@@ -326,6 +335,7 @@ async def test_gateway_provider_blocks_when_constructor_gateway_absent() -> None
     )
 
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="bash", arguments={"command": "rm -rf /"}),
         user_id="u",
         session_id=None,
@@ -350,6 +360,7 @@ async def test_skill_preapproval_skips_prompt_but_not_kill_list(ledger) -> None:
 
     rules = tuple(parse_allowed_tools(["bash"]))
     safe = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(
             id="safe",
             name="bash",
@@ -365,6 +376,7 @@ async def test_skill_preapproval_skips_prompt_but_not_kill_list(ledger) -> None:
         run_id="run-1",
     )
     blocked = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(
             id="blocked",
             name="bash",
@@ -395,6 +407,7 @@ async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments(ledg
     rules = tuple(parse_allowed_tools(["bash(git diff *)"]))
 
     allowed = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="allowed", name="bash", arguments={"command": "git diff --stat"}),
         user_id="u",
         session_id="s",
@@ -406,6 +419,7 @@ async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments(ledg
         skill_preapproval_rules=rules,
     )
     denied = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="denied", name="bash", arguments={"command": "npm install x"}),
         user_id="u",
         session_id="s",
@@ -467,6 +481,7 @@ async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
     orch = _orchestrator(registry=registry, gateway=gateway)
 
     result = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c1", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="parent-session",
@@ -484,6 +499,7 @@ async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
     assert captured == []
 
     other = await orch._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c2", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="other-session",
@@ -522,6 +538,7 @@ async def test_destructive_command_reaches_job_only_with_user_approval(ledger, m
     )
     args = {"command": "rm -rf ./build"}
     result = await host._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="shell", name="bash", arguments=args),
         user_id="user", session_id="session", turn_id="turn",
         execution_preset="chat", execution_agent_id="chat",
@@ -540,6 +557,7 @@ async def test_unattended_invocation_cannot_gain_permissions_from_chat(name):
     gateway = await _make_gateway(mode=PermissionMode.OFF)
     host = _orchestrator(registry=registry, gateway=gateway)
     result = await host._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="c", name=name, arguments={}),
         user_id="u", session_id="s", turn_id="t", execution_preset="background",
         execution_agent_id="background:job", execution_workspace=None, run_id="r",
@@ -577,6 +595,7 @@ async def test_mcp_approves_a_specific_registration_and_argument_set():
     host = _orchestrator(registry=registry, gateway=gateway)
     for i in range(2):
         result = await host._execute_tool_call(
+            instructions=RunInstructions(""),
             tool_call=ToolCall(id=f"c{i}", name=name, arguments={"q": "test"}),
             user_id="u", session_id="s", turn_id="t", execution_preset="chat",
             execution_agent_id="chat", execution_workspace=None, run_id="r",
@@ -623,6 +642,7 @@ async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
     host = _orchestrator(registry=registry, gateway=gateway)
     for i in range(3):
         result = await host._execute_tool_call(
+            instructions=RunInstructions(""),
             tool_call=ToolCall(id=f"call-{i}", name="send_message", arguments={**final, "recipient": "old"}),
             user_id="u", session_id="s", turn_id="t", execution_preset="chat",
             execution_agent_id="chat", execution_workspace=None, run_id="r",
@@ -662,7 +682,7 @@ async def test_equivalent_write_does_not_prompt_twice_after_denial(tmp_path, mon
     ]))
     for _ in range(3):
         await host.step_executor.execute_step(
-            state=state, user_message="Save a draft", user_id="user", session_id="session",
+            state=state, user_id="user", session_id="session",
             run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
             execution_workspace=str(tmp_path),
         )

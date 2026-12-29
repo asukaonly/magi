@@ -9,6 +9,7 @@ import pytest
 
 from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
 from magi.agent.background.executor import BackgroundTaskRunResult
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.task_budget import task_execution_budget_scope
@@ -131,9 +132,9 @@ async def test_approval_includes_full_material_and_bounds_the_durable_child(runt
         async with task_execution_budget_scope():
             result = await host._execute_tool_call(
                 tool_call=ToolCall(id="launch", name="agent", arguments=args), user_id="owner", session_id="s",
-                run_id="parent", run_revision=2, instruction_version=3, turn_id="t", execution_preset="chat",
+                run_id="parent", run_revision=2, turn_id="t", execution_preset="chat",
                 execution_agent_id="chat:owner", execution_workspace=str(runtime_paths_with_schema.base_dir),
-                allow_memory_lookup=False, user_message="Review A only.",
+                allow_memory_lookup=False, instructions=RunInstructions("Review A only.", base_revision=3),
             )
         request, = asked
         assert request.allow_once_only

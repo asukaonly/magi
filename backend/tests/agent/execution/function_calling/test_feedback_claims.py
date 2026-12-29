@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.feedback_claims import requires_feedback_review, without_feedback_promises
 from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
@@ -32,7 +33,7 @@ async def test_review_feedback_before_publishing(scope: str) -> None:
             )
 
     runner = Runner(SimpleNamespace(
-        build_step_state=lambda **_: FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[]),
+        build_step_state=lambda **_: FunctionCallingStepState(instructions=RunInstructions("先听我讲。"), messages=[], effective_system_prompt="", tools=[]),
     ))
     request = AgentRunRequest(
         turn=UserTurnInput(text="先听我讲。"), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,

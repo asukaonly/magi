@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.control.cancel import EventCancelToken
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.step_models import (
     FunctionCallingStepState,
     StepExecutionContext,
@@ -18,6 +19,7 @@ from magi.agent.execution.function_calling.types import ToolCallResult
 
 def _state() -> FunctionCallingStepState:
     return FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[],
         effective_system_prompt="system",
         selected_tool_names=["long_tool", "fast_tool"],
@@ -27,7 +29,7 @@ def _state() -> FunctionCallingStepState:
 
 def _context() -> StepExecutionContext:
     return StepExecutionContext(
-        user_message="run tool",
+        instructions=RunInstructions("run tool"),
         user_id="user-1",
         session_id="session-1",
         run_id="run-1",

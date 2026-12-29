@@ -137,7 +137,7 @@ async def _attempt(
                 cancel_token=control.abort_token,
                 invocation=host._execute_tool_call(
                     tool_call=call,
-                    user_message=request.turn.text,
+                    instructions=state.instructions,
                     user_id=request.user_id,
                     session_id=request.session_id,
                     run_id=request.run_id,
@@ -192,7 +192,7 @@ class ReadObservation:
         if problem or not _recall(self.result):
             state.tool_evidence.append(self.evidence)
             return blocked_lookup(state.iteration, problem or "failed")
-        if read.respond and state.instruction_version == request.run_revision:
+        if read.respond and state.instructions.version == request.run_revision:
             state.tool_evidence.append(self.evidence)
             answer = read.respond(read.query, _recall(self.result))
             if answer.citations is not None:
@@ -219,7 +219,7 @@ async def execute_initial_read(
             or not request.user_id or request.user_id != request.turn.user_id
             or not request.session_id or request.session_id != request.turn.session_id):
         return None
-    direct = read.respond is not None and state.instruction_version == request.run_revision
+    direct = read.respond is not None and state.instructions.version == request.run_revision
     if not read.query:
         if direct and read.respond:
             state.iteration += 1
@@ -262,7 +262,7 @@ async def execute_initial_read(
         result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
     evidence = ToolExecutionEvidence(
         tool_name=call.name, tool_call_id=call.id, success=result.success,
-        instruction_version=state.instruction_version,
+        instruction_version=state.instructions.version,
         effect_class=metadata.effect_class.value, replay_policy=metadata.replay_policy.value,
         error_code=result.error_code, result=result.data,
     )

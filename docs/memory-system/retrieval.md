@@ -245,7 +245,10 @@ continuation. If factual review ran, its delivered details must agree.
 Unreviewed originals can establish a direct, literal assignment. Ranking or
 a reviewer label alone cannot establish one. Unresolved phrasing, multiple
 inputs and transformations require clarification. Explicit new owner input
-can provide its own value. Retained evidence never waives live authorization.
+can provide its own value only when the latest complete follow-up is an
+explicit replacement matching the proposed value. Never infer a replacement
+from a final line in a multi-line prompt, model output or repair message.
+Retained evidence never waives live authorization.
 
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 

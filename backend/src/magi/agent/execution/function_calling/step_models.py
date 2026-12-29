@@ -7,6 +7,7 @@ from typing import Any
 
 from magi.control.actions.assertions import requires_claim_review
 from magi.control.actions.requirements import requested_actions
+from ..instructions import RunInstructions
 from ..tool_metadata import ToolEffectClass
 from ..task_budget import task_step_limit
 from ..tool_progress import ToolProgress
@@ -27,6 +28,7 @@ class FunctionCallingStepState:
     messages: list[dict[str, Any]]
     effective_system_prompt: str
     tools: list[dict[str, Any]]
+    instructions: RunInstructions
     selected_tool_names: list[str] = field(default_factory=list)
     required_tool_names: set[str] = field(default_factory=set)
     pending_tool_names: set[str] = field(default_factory=set)
@@ -38,9 +40,6 @@ class FunctionCallingStepState:
     session_id: str | None = None
     requires_authorization: bool = False
     allow_memory_lookup: bool = True
-    instruction_version: int = 0
-    active_instruction_count: int = 1
-    owner_input: str = field(default="", repr=False)
     stop_reason: str | None = None
     tool_failures: list[dict[str, Any]] = field(default_factory=list)
     chat_attachments: list[dict[str, Any]] = field(default_factory=list)
@@ -68,14 +67,14 @@ class FunctionCallingStepState:
     @property
     def hold_answer(self) -> bool:
         """Hold private results for authorization and stateful results for claim review."""
-        return self.review_feedback or requires_claim_review(self.owner_input) or any(
+        return self.review_feedback or requires_claim_review(self.instructions.text) or any(
             item.tool_name == "memory_query" or item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
             for item in self.tool_evidence
         )
 
     def decision(self, reason: str) -> ModelDecision:
         """Capture the active instruction revision before any provider attempt."""
-        return ModelDecision(self.journal, self.iteration, self.instruction_version, reason)
+        return ModelDecision(self.journal, self.iteration, self.instructions.version, reason)
 
 
 @dataclass(slots=True)
@@ -93,7 +92,7 @@ class FunctionCallingStepOutcome:
 class StepExecutionContext:
     """Stable context for one function-calling loop step."""
 
-    user_message: str
+    instructions: RunInstructions
     user_id: str
     session_id: str | None
     run_id: str
@@ -103,9 +102,8 @@ class StepExecutionContext:
     execution_agent_id: str
     execution_workspace: str | None
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
-    instruction_version: int = 0
     observed_evidence: tuple[ToolExecutionEvidence, ...] = ()
     action_goal_ids: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:
-        self.action_goal_ids = tuple(g.fingerprint() for g in requested_actions(self.user_message))
+        self.action_goal_ids = tuple(g.fingerprint() for g in requested_actions(self.instructions.text))

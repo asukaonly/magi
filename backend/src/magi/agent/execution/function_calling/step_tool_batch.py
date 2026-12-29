@@ -62,7 +62,7 @@ class FunctionCallingToolBatchExecutor:
 
         progress = state.tool_progress.observe(
             ((record.fingerprint, record.result) for record in records),
-            revision=state.instruction_version,
+            revision=state.instructions.version,
         )
         await self._journal.record_progress(state, iteration=iteration, progress=progress)
         tool_results = [record.result for record in records]
@@ -308,7 +308,7 @@ class FunctionCallingToolBatchExecutor:
             cancel_token=cancel_token,
             invocation=self._driver._execute_tool_call(
                 tool_call=tool_call,
-                user_message=ctx.user_message,
+                instructions=ctx.instructions,
                 user_id=ctx.user_id,
                 session_id=ctx.session_id,
                 run_id=ctx.run_id,
@@ -325,9 +325,8 @@ class FunctionCallingToolBatchExecutor:
                 allow_memory_lookup=state.allow_memory_lookup,
                 discovery_exclusions=frozenset(state.selected_tool_names) | state.suppressed_tool_names,
                 evidence=ctx.observed_evidence,
-                instruction_version=ctx.instruction_version,
                 plan_evidence=(
-                    PlanEvidence.for_dispatch(ctx.observed_evidence, ctx.user_message or "")
+                    PlanEvidence.for_dispatch(ctx.observed_evidence, ctx.instructions.text)
                     if tool_call.name == "todo_write" else None
                 ),
                 skill_preapproval_rules=ctx.skill_preapproval_rules,
@@ -417,7 +416,7 @@ class FunctionCallingToolBatchExecutor:
         if evidence.failed_after_commit:
             return FunctionCallingStepOutcome(
                 status="blocked", failure_reason="failed_after_commit", iteration=iteration,
-                content=committed_failure_message(state.owner_input, [evidence]),
+                content=committed_failure_message(state.instructions.text, [evidence]),
             )
         if result.error_code == "UNVERIFIED_INPUT":
             return blocked_lookup(iteration, "unverified_input")

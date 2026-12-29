@@ -245,7 +245,7 @@ async def test_decline_and_steering_are_checkpointed_separately_from_repair_mess
         session_id="s", turn_id="t1", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, checkpoint=restored,
     ))
     assert not resumed.allow_memory_lookup and "memory_query" in resumed.suppressed_tool_names
-    assert resumed.instruction_version == 1 and resumed.owner_input == "读取 A.txt\n改为 B.txt。先别查我的记录。"
+    assert resumed.instructions.version == 1 and resumed.instructions.text == "读取 A.txt\n改为 B.txt。先别查我的记录。"
 
 
 @pytest.mark.asyncio

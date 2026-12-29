@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.commands.registry import CommandRegistry
@@ -33,6 +34,7 @@ async def _call(registry, runner, gateway, name="report"):
         tool_registry=registry, skill_runner=runner, permission_gateway=gateway,
     )
     return await host._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id="model", name=f"skill_{name}", arguments={"arg": "ok"}),
         user_id="owner", session_id="session", turn_id="turn", execution_preset="chat",
         execution_agent_id="chat", execution_workspace=None, run_id="root",

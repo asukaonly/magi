@@ -9,6 +9,7 @@ import pytest
 from agent.agent_run_helpers import run_agent
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.background import BackgroundTaskStore
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -105,6 +106,7 @@ def test_checkpoint_preserves_recoverable_and_permanent_blocks_independently():
         "done": reject("file_write", ToolEffectState.SUCCEEDED),
     }
     snapshot = AgentRunCheckpoint(
+        instructions=RunInstructions(""),
         run_id="r", user_id="u", session_id="s", turn_id="t", messages=[], effective_system_prompt="system",
         iteration=1, reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
         requires_authorization=False, allow_memory_lookup=False, blocked_attempts=blocks,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+from magi.agent.execution.instructions import RunInstructions
 from magi.config.models import BackgroundTasksSettings
 import pytest
 
@@ -65,6 +66,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         for index in range(4):
             policy = ReasoningPolicy()
             checkpoint = AgentRunCheckpoint(
+                instructions=RunInstructions(f"goal-{index}"),
                 user_id="owner", session_id="session", turn_id=f"turn-{index}",
                 requires_authorization=False, allow_memory_lookup=True,
                 run_id=f"run-{index}",

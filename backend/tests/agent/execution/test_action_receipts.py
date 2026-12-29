@@ -8,6 +8,7 @@ import os
 
 import pytest
 
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.action_binding import bind_actions
 from magi.control.actions.assertions import requires_claim_review
 from magi.control.actions.requirements import requested_actions
@@ -94,7 +95,7 @@ def test_preserve_nonclaims(ask, answer):
 async def test_failure_never_appends_the_unverified_proposal_as_partial_work():
     request = AgentRunRequest(turn=UserTurnInput(text=ASK), selected_tools=[], user_id="owner",
                               system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(ASK), messages=[], effective_system_prompt="system", tools=[])
     outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
         state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=CLAIM),
         run_input=request,
@@ -157,7 +158,7 @@ async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal,
     assert requires_claim_review(question)
     request = AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
                               system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[], tool_evidence=evidence)
+    state = FunctionCallingStepState(instructions=RunInstructions(question), messages=[], effective_system_prompt="system", tools=[], tool_evidence=evidence)
     outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
         state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=proposal),
         run_input=request,
@@ -720,7 +721,7 @@ async def test_unproved_extra_claim_cannot_reach_the_terminal_answer(question, r
                           system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
     state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[],
                                      tool_evidence=[_read("/work/A.txt")] if "A.txt" in question else [],
-                                     owner_input=question, iteration=1)
+                                     instructions=RunInstructions(question), iteration=1)
     assert state.hold_answer
     outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
         state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
@@ -859,7 +860,7 @@ async def test_unsupported_answer_does_not_erase_verified_actions(query, reply, 
     request = AgentRunRequest(turn=UserTurnInput(text=query), selected_tools=[], user_id="owner",
                               system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
     state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[],
-                                     tool_evidence=[proof], owner_input=query, iteration=1)
+                                     tool_evidence=[proof], instructions=RunInstructions(query), iteration=1)
     outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
         state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
         run_input=request,

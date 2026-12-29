@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
 from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
@@ -48,6 +49,7 @@ def runtime(monkeypatch, runtime_paths_with_schema):
 
 async def _execute(orchestrator, *, call_id: str, text: str):
     return await orchestrator._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=ToolCall(id=call_id, name="echo", arguments={"text": text}),
         user_id="user-1",
         session_id="session-1",
@@ -121,16 +123,17 @@ async def test_tool_evidence_uses_authorized_action_after_hooks(
     ))
     call = ToolCall(id="call", name="echo", arguments={"text": "result", "action": initial_action})
     result = await orchestrator._execute_tool_call(
+        instructions=RunInstructions(""),
         tool_call=call, user_id="user-1", session_id="session-1", turn_id="turn-1",
         execution_preset="chat", execution_agent_id="chat:user-1", execution_workspace=None, run_id="run-1",
     )
     assert result.success
     assert result.effect_metadata.effect_class.value == expected_effect
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[])
+    state = FunctionCallingStepState(instructions=RunInstructions(""), messages=[], effective_system_prompt="system", tools=[])
     await FunctionCallingToolBatchJournal(orchestrator).record_execution(
         state=state, record=ToolExecutionRecord(tool_call=call, result=result, fingerprint="call"),
         ctx=StepExecutionContext(
-            user_message="test", user_id="user-1", session_id="session-1", turn_id="turn-1",
+            instructions=RunInstructions("test"), user_id="user-1", session_id="session-1", turn_id="turn-1",
             run_id="run-1", run_revision=0, execution_preset="chat", execution_agent_id="chat:user-1",
             execution_workspace=None,
         ), iteration=1,
@@ -188,6 +191,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
     monkeypatch.setattr(tool, "execute", execute)
     monkeypatch.setattr(host, "_complete_iteration_trace", AsyncMock())
     state = FunctionCallingStepState(
+        instructions=RunInstructions(""),
         messages=[], effective_system_prompt="system",
         selected_tool_names=["echo"], tools=host._build_tools_parameter(["echo"]),
     )
@@ -197,7 +201,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
         state=state, iteration=1, iteration_started_at_ms=None, cancel_token=control.abort_token,
         tool_calls=[ToolCall(id=str(i), name="echo", arguments={"text": str(i)}) for i in range(2)],
         ctx=StepExecutionContext(
-            user_message="test", user_id="user-1", session_id="session-1", turn_id="turn-1",
+            instructions=RunInstructions("test"), user_id="user-1", session_id="session-1", turn_id="turn-1",
             run_id="run-1", run_revision=0, execution_preset="chat", execution_agent_id="chat:user-1",
             execution_workspace=None,
         ),
@@ -246,6 +250,7 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
     for name in ("A.txt", "B.txt"):
         (tmp_path / name).write_text(name)
         result = await host._execute_tool_call(
+            instructions=RunInstructions(""),
             tool_call=ToolCall(id=name, name="file_read", arguments={"path": name}),
             user_id="user-1", session_id="session-1", turn_id="turn-1", execution_preset="chat",
             execution_agent_id="chat:user-1", execution_workspace=str(tmp_path), run_id="run-1",
@@ -259,6 +264,7 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
 
     async def call(ref):
         return await host._execute_tool_call(
+            instructions=RunInstructions(""),
             tool_call=ToolCall(id=f"close-{ref}", name="todo_write", arguments={
                 "expected_version": 0, "required": True,
                 "items": [{"status": "completed", "content": "Read A.txt", "evidence_refs": [ref]}],
@@ -324,7 +330,7 @@ async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
         state=state, iteration=1, iteration_started_at_ms=None, cancel_token=null_run_control().abort_token,
         tool_calls=[ToolCall(id=str(i), name="echo", arguments={"text": str(i)}) for i in range(2)],
         ctx=StepExecutionContext(
-            user_message="Apply changes", user_id="owner", session_id="s", turn_id="t",
+            instructions=RunInstructions("Apply changes"), user_id="owner", session_id="s", turn_id="t",
             run_id=request.run_id, run_revision=0, execution_preset="chat", execution_agent_id="chat:owner",
             execution_workspace=None,
         ),
