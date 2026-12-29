@@ -1,5 +1,7 @@
 """Read-model revision and keyset index schema for isolated chat fixtures."""
 
+from magi_chat_storage.turn_activity import ACTIVE_TURN_PREDICATE
+
 READ_REVISION_STATEMENTS = [
     """CREATE TABLE IF NOT EXISTS chat_read_revisions (
         user_id TEXT NOT NULL,
@@ -20,9 +22,9 @@ READ_REVISION_STATEMENTS = [
     """CREATE INDEX IF NOT EXISTS idx_chat_messages_turn_page
        ON chat_messages(user_id, session_id, turn_id, created_at_ms DESC, sequence_no DESC, message_id DESC)
        WHERE is_visible = 1""",
-    """CREATE INDEX IF NOT EXISTS idx_chat_turns_active_page
+    f"""CREATE INDEX IF NOT EXISTS idx_chat_turns_active_page
        ON chat_turns(user_id, session_id)
-       WHERE status NOT IN ('completed', 'failed', 'cancelled', 'discarded', 'superseded')""",
+       WHERE {ACTIVE_TURN_PREDICATE}""",
 ]
 
 

@@ -585,3 +585,23 @@ def test_citations_recheck_memory_even_if_chat_revision_matches(reader, client, 
     assert refreshed["messages"][0]["content"] == "Original reply"
     assert "Secret title" not in json.dumps(refreshed)
     assert "recalled_memory_summary" not in json.dumps(refreshed)
+
+
+@pytest.mark.parametrize("status", [
+    "queued", "running", "cancelling", "detaching",
+    "completed", "failed", "blocked", "partial", "uncertain", "cancelled", "interrupted", "merged",
+    "discarded", "superseded",
+])
+@pytest.mark.asyncio
+async def test_history_and_scoped_turn_agree_on_when_a_revision_is_stable(reader, status):
+    _insert_chat_turn(
+        reader.repository.database.path, turn_id="turn", session_id="chat",
+        user_id="user", status=status, created_at_ms=1,
+    )
+    seed_messages(reader, 1, turn_id="turn")
+    turn = await reader.aget_turn_snapshot("user", "chat", "turn")
+    assert turn.state == status
+    assert turn.terminal == (status not in {"queued", "running", "cancelling", "detaching"})
+    page = await reader.aget_history_page("user", "chat")
+    same = await reader.aget_history_page("user", "chat", known_revision=page["revision"])
+    assert same["not_modified"] is turn.terminal

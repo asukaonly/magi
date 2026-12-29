@@ -3,12 +3,10 @@
 from typing import Any
 
 from magi_plugin_sdk.storage_models.chat_client import TurnSnapshot
-from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 from magi_plugin_sdk.storage_models.identities import identity_key
 from magi_plugin_sdk.storage_models.chat_rhythm import MAX_RHYTHM_SEGMENT_COUNT, complete_rhythm_payloads
 from magi_chat_storage.relational_read.pagination import read_revision
-
-TERMINAL_STATES = TERMINAL_CHAT_STATUSES | {"discarded", "superseded"}
+from magi_chat_storage.turn_activity import CLOSED_TURN_STATES
 
 
 def turn_snapshot(host: Any, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:
@@ -43,7 +41,7 @@ def turn_snapshot(host: Any, user_id: str, session_id: str, turn_id: str) -> Tur
             (user_id, session_id, turn_id),
         ).fetchone()
         state = str(turn["status"]) if turn is not None else "queued"
-        terminal = state in TERMINAL_STATES
+        terminal = state in CLOSED_TURN_STATES
         segments = conn.execute(
             """SELECT payload_json,created_at_ms FROM chat_messages
                WHERE user_id=? AND session_id=? AND turn_id=? AND role='assistant'

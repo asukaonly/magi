@@ -67,3 +67,38 @@ def test_v18_preserves_rows_and_adds_revision_triggers(tmp_path: Path) -> None:
         conn.execute(
             "INSERT INTO chat_sessions(session_id,user_id,title,created_at_ms,updated_at_ms) VALUES ('new','user','New',1,1)"
         )
+
+
+def test_v25_rebuilds_the_active_turn_index_without_touching_history(tmp_path: Path) -> None:
+    from magi_chat_storage.turn_activity import ACTIVE_TURN_PREDICATE
+
+    path = tmp_path / "history.db"
+    target = next(value for value in MIGRATION_TARGETS if value.name == "chat")
+    config = _build_config(target, path)
+    command.upgrade(config, "v24_task_continuation")
+    with sqlite3.connect(path) as db:
+        db.execute("""
+            INSERT INTO chat_sessions(session_id,user_id,title,created_at_ms,updated_at_ms)
+            VALUES ('chat','user','Original',1,1)
+        """)
+        db.executemany("""
+            INSERT INTO chat_turns(turn_id,session_id,user_id,status,response_mode,created_at_ms,updated_at_ms)
+            VALUES (?,'chat','user',?,'final_only',1,2)
+        """, [(value, value) for value in ("running", "partial", "uncertain", "merged", "interrupted", "blocked")])
+        before = db.execute("SELECT * FROM chat_turns ORDER BY turn_id").fetchall()
+        revision = db.execute("SELECT * FROM chat_read_revisions ORDER BY scope").fetchall()
+    statement = "SELECT 1 FROM chat_turns WHERE user_id = ? AND session_id = ? AND " + ACTIVE_TURN_PREDICATE + " LIMIT 1"
+    command.upgrade(config, "v25_active_turn_index")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT * FROM chat_turns ORDER BY turn_id").fetchall() == before
+        assert db.execute("SELECT * FROM chat_read_revisions ORDER BY scope").fetchall() == revision
+        plans = db.execute("EXPLAIN QUERY PLAN " + statement, ("user", "chat")).fetchall()
+        assert any("idx_chat_turns_active_page" in str(row) for row in plans)
+        assert db.execute(statement, ("user", "chat")).fetchone() == (1,)
+        db.execute("UPDATE chat_turns SET status = 'partial' WHERE status = 'running'")
+        assert db.execute(statement, ("user", "chat")).fetchone() is None
+    command.downgrade(config, "v24_task_continuation")
+    with sqlite3.connect(path) as db:
+        sql, = db.execute("SELECT sql FROM sqlite_master WHERE name = 'idx_chat_turns_active_page'").fetchone()
+        assert "partial" not in sql
+        assert db.execute("SELECT count(*) FROM chat_turns").fetchone() == (len(before),)

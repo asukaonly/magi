@@ -1040,7 +1040,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | Environment | Revision | Boundary introduced |
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
-| `chat` | `v24_task_continuation` | one atomic continuation claim on the original shared budget, transferred with the chat |
+| `chat` | `v25_active_turn_index` | index only turns that prevent reuse of a stable history page |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
 | `background_tasks` | `v6` | fence pre-upgrade work without a verifiable live grant. Preserve history and budgets, discard and scrub unbound completion snapshots, cancel protected pending rows on recovery and require a new request instead of retry |
 | `background_tasks` | `v7` | fence checkpoints lacking a matching chat budget, scrub unbound private replay and delivery data, keep history and counters |
@@ -1085,6 +1085,12 @@ the accepted chat turn or the independent background task, including after
 restart. Chat origin, parent run and trace identifiers do not grant a new
 budget. An inherited allowance must exist in the selected store. A missing
 background parent cannot turn a queued child into a new standalone root.
+
+SQLite chat revision `v25_active_turn_index` rebuilds the active-turn partial
+index without rewriting chat records. Exact turn reads and conditional history
+pages use the same set of closed states. In particular, partial, uncertain,
+blocked, interrupted and merged outcomes all permit a cache hit once the
+revision is stable. MySQL uses the shared predicate on its session index.
 
 SQLite chat revision `v24_task_continuation` and MySQL chat revision
 `mysql_chat_v3` (storage-mysql 1.4.0) add a single-use continuation claim to

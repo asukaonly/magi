@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from magi_chat_storage.statements import statement
+from magi_chat_storage.turn_activity import ACTIVE_TURN_PREDICATE
 
 from magi_chat_storage.relational import ChatReadConnection
 
@@ -143,8 +144,10 @@ def _history_page_snapshot(
             "next_before": None,
         }
         active = conn.execute(
-            """SELECT 1 FROM chat_turns WHERE user_id = ? AND session_id = ?
-               AND status NOT IN ('completed', 'failed', 'cancelled', 'discarded', 'superseded') LIMIT 1""",
+            statement(
+                "SELECT 1 FROM chat_turns WHERE user_id = ? AND session_id = ? AND {active} LIMIT 1",
+                active=ACTIVE_TURN_PREDICATE,
+            ),
             (user_id, session_id),
         ).fetchone()
         if before is None and known_revision == revision and active is None:

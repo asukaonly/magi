@@ -584,3 +584,26 @@ async def test_completed_transcripts_require_the_exact_owner_and_active_turn(mys
 async def test_completed_continuation_requires_the_matching_receipt(mysql_chat):
     store, _, _ = mysql_chat
     await verify_completed_continuation(store)
+
+
+@pytest.mark.parametrize("status", ["blocked", "partial", "uncertain"])
+async def test_closed_turn_does_not_force_reloading_a_stable_history(mysql_chat, mysql_chat_reader, status):
+    store, _, _ = mysql_chat
+    await create_turn(store)
+    reader = mysql_chat_reader
+    page = await reader.aget_history_page("u1", "s1")
+    assert not (await reader.aget_history_page("u1", "s1", known_revision=page["revision"]))["not_modified"]
+    message = ChatMessageRecord(
+        message_id="answer", session_id="s1", turn_id="t1", user_id="u1", role="assistant",
+        message_kind="assistant_final", content_text="Outcome", payload_json="{}", created_at_ms=200, sequence_no=2,
+        is_final=True, is_visible=True, replaces_message_id=None, replaced_by_message_id=None,
+    )
+    await commit_first_delivery(
+        store, post_turn_source="conversation", turn_id="t1", messages=[message], terminal_status=status,
+        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run", ux_plan={},
+        response_mode="final_only", started_at_ms=101, completed_at_ms=200,
+    )
+    snapshot = await reader.aget_turn_snapshot("u1", "s1", "t1")
+    assert snapshot.terminal and snapshot.state == status
+    page = await reader.aget_history_page("u1", "s1")
+    assert (await reader.aget_history_page("u1", "s1", known_revision=page["revision"]))["not_modified"]
