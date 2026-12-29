@@ -12,7 +12,7 @@ from uuid import uuid4
 from magi_plugin_sdk.deadline import current_deadline
 from magi.core.model_priority import effective_model_priority
 
-from magi.llm.work_attribution import ModelWork, model_work_scope
+from magi.runtime_trace.work_attribution import ModelWork, model_work_scope
 
 from ..budget_root import TaskBudgetRoot
 

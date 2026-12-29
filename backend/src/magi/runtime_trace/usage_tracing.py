@@ -6,6 +6,9 @@ import time
 import uuid
 from typing import Any
 
+from magi.utils.diagnostic_logging import usage_only_request_kind
+from .work_attribution import AuxiliaryDispatch
+
 
 async def publish_llm_usage_span(
     *,
@@ -13,7 +16,7 @@ async def publish_llm_usage_span(
     model: str,
     request_kind: str,
     success: bool,
-    started_at: float,
+    dispatch: AuxiliaryDispatch,
     prompt_tokens: int = 0,
     completion_tokens: int = 0,
     total_tokens: int = 0,
@@ -31,7 +34,7 @@ async def publish_llm_usage_span(
 
     context = enrich_event_context_with_turn_trace(event_context)
     ended_at = time.time()
-    started_at_ms = int(started_at * 1000)
+    started_at_ms = int(dispatch.started_at * 1000)
     ended_at_ms = int(ended_at * 1000)
     normalized_model = str(model or "unknown")
     normalized_provider = str(provider or "unknown")
@@ -44,6 +47,11 @@ async def publish_llm_usage_span(
         else str(context.get("parent_span_id") or "").strip() or None
     )
 
+    attributes = dispatch.attributes
+    if usage_only_request_kind():
+        context, attributes = {}, {}
+        trace_id, parent_span_id = uuid.uuid4().hex, None
+        error = "Model request failed" if error else None
     error_obj = ToolError(type="LLMError", message=str(error)[:1000]) if error else None
 
     await publish_trace_span(
@@ -58,6 +66,7 @@ async def publish_llm_usage_span(
         error=error_obj,
         turn_id=context.get("turn_id"),
         attributes={
+            **attributes,
             "request_id": str(context.get("request_id") or uuid.uuid4().hex[:8]),
             "provider": normalized_provider,
             "model": normalized_model,

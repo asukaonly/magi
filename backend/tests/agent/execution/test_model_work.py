@@ -108,7 +108,7 @@ async def test_real_query_expansion_and_retries_have_one_billable_identity_per_d
 
 @pytest.mark.asyncio
 async def test_background_actor_does_not_inherit_a_finished_admission():
-    from magi.llm.work_attribution import mark_dispatch
+    from magi.runtime_trace.work_attribution import mark_dispatch
 
     ready = asyncio.Event()
 
@@ -128,3 +128,68 @@ async def test_background_actor_does_not_inherit_a_finished_admission():
         assert fields["branch_id"] == "parent"
     ready.set()
     assert set(await task) == {"dispatch_id"}
+
+
+@pytest.mark.asyncio
+async def test_embedding_only_attributes_actual_admitted_requests(ledger, monkeypatch):
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+
+    path, bus, subscriber = ledger
+    adapter = SimpleNamespace(
+        provider_name="test", model_name="encoder", embedding_dimension=2,
+        base_url="https://encoder.invalid", supports_embeddings=True,
+        get_embedding_with_usage=AsyncMock(side_effect=[([0., 1.], 7), asyncio.CancelledError()]),
+        get_embeddings_with_usage=AsyncMock(return_value=([[1., 0.]], 3)),
+    )
+    config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=SimpleNamespace(mode="remote"))))
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
+    service = MemoryEmbeddingService(SimpleNamespace(get=lambda _: adapter))
+    async with task_execution_budget_scope(branch_id="search") as budget:
+        assert await service.embed_text("omitted", authorize=lambda policy: False) is None
+        assert await service.embed_texts([" "]) == [None]
+        with monkeypatch.context() as scoped:
+            scoped.setattr(service, "_run_with_embedding_concurrency_limit", AsyncMock(side_effect=TimeoutError))
+            with pytest.raises(TimeoutError):
+                await service.embed_text("expired in queue")
+        assert not bus.publish.await_count
+        assert await service.embed_text("question")
+        assert (await service.embed_texts(["document"]))[0]
+        with pytest.raises(asyncio.CancelledError):
+            await service.embed_text("interrupted")
+        assert budget.llm_calls == 0
+    await subscriber.drain()
+    report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
+    assert len(report["groups"]) == 1 and report["groups"][0]["branch_id"] == "search"
+    assert report["dispatches"] == report["auxiliary"] == bus.publish.await_count == 3
+    assert report["unmetered"] == 1 and report["known_tokens"] == 10
+
+
+@pytest.mark.asyncio
+async def test_media_dispatch_is_bound_before_publication_and_private_calls_stay_detached(ledger):
+    from magi.runtime_trace.usage_tracing import publish_llm_usage_span
+    from magi.runtime_trace.work_attribution import AuxiliaryDispatch
+    from magi.utils.diagnostic_logging import usage_only_diagnostics
+
+    path, bus, subscriber = ledger
+    async with task_execution_budget_scope(branch_id="draw") as budget:
+        first = AuxiliaryDispatch()
+        second = AuxiliaryDispatch(attempt=2)
+        with usage_only_diagnostics("private"):
+            await publish_llm_usage_span(
+                dispatch=AuxiliaryDispatch(), provider="test", request_kind="tts", model="voice", success=False,
+                event_context={"session_id": "PRIVATE", "turn_id": "PRIVATE"}, error="PRIVATE",
+            )
+    assert "PRIVATE" not in str(bus.publish.await_args.args[0])
+    async with task_execution_budget_scope(branch_id="different"):
+        for dispatch in (first, second, second):
+            await publish_llm_usage_span(
+                dispatch=dispatch, provider="test", request_kind="image_generation", model="image",
+                success=dispatch is second, usage_available=dispatch is second,
+                image_count=int(dispatch is second), prompt_tokens=10 if dispatch is second else 0,
+            )
+    await subscriber.drain()
+    report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
+    assert report["dispatches"] == report["auxiliary"] == 2
+    assert report["observed_decisions"] == 0 and report["retries"] == 1
+    assert report["unmetered"] == 1 and report["known_tokens"] == 10
+    assert {row["branch_id"] for row in report["groups"]} == {"draw"}

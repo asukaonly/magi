@@ -121,6 +121,8 @@ async def test_chat_capability_forwards_reads_and_guards_attachment_mutations(
 async def test_image_capability_forwards_adapter_selection_and_awaits_usage(
     capabilities, monkeypatch
 ):
+    from magi.runtime_trace.work_attribution import AuxiliaryDispatch
+
     adapter = object()
     factory = Mock(return_value=adapter)
     publisher = AsyncMock()
@@ -143,7 +145,7 @@ async def test_image_capability_forwards_adapter_selection_and_awaits_usage(
         "model": "image-model",
         "request_kind": "image_generation",
         "success": False,
-        "started_at": 100.0,
+        "dispatch": AuxiliaryDispatch(),
         "image_count": 0,
         "error": "provider failed",
         "event_context": {"turn_id": "turn-1", "session_id": "session-1"},

@@ -6,7 +6,6 @@ import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
 import logging
-import time
 from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.capability_tools import CapabilityServices, GeneratedImages
@@ -22,6 +21,7 @@ from magi.config.models import LLMProviderSettings, LLMScenario
 from magi.core.tool_capabilities import ImageGenPort
 from magi.core.tool_context import ToolExecutionContext
 from magi.llm.image_generation.base import ImageGenerationAdapter
+from magi.runtime_trace.work_attribution import AuxiliaryDispatch
 from magi.utils.workspace_access import workspace_error
 
 from .attachment_read import AttachmentReader
@@ -63,7 +63,7 @@ async def _attempt(
     adapter: ImageGenerationAdapter, request: ImageGenerationRequest, port: ImageGenPort,
     host: ToolExecutionContext, attempt: int,
 ) -> ImageGenerationResponse:
-    start = time.time()
+    dispatch = AuxiliaryDispatch(attempt)
     result = None
     error = None
     try:
@@ -80,16 +80,16 @@ async def _attempt(
             await port.publish_usage_span(
                 provider=billing.pop("provider", None) or adapter.provider_id,
                 model=result.model if result else request.model,
-                request_kind="image_generation", success=bool(count), started_at=start,
+                request_kind="image_generation", success=bool(count), dispatch=dispatch,
                 image_count=count, usage_available=bool(usage or count),
                 prompt_tokens=(usage or {}).get("input_tokens", 0),
                 completion_tokens=(usage or {}).get("output_tokens", 0),
-                billing={**billing, "requested_at": start, "media_usage": usage,
+                billing={**billing, "requested_at": dispatch.started_at, "media_usage": usage,
                          "image_size": request.size, "input_image_count": len(request.reference_images or [])},
                 error=error,
                 event_context={
                     "agent_id": "image_generation_tool", "session_id": host.caller_session_id or None,
-                    "turn_id": host.env_vars.get("turn_id"), "attempt": attempt,
+                    "turn_id": host.env_vars.get("turn_id"),
                 },
             )
         except Exception:

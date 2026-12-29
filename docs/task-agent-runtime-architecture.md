@@ -2107,7 +2107,9 @@ A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The
 attempt is a host invocation, not proof of network delivery or billing.
-Only the provider bridge emits model spans. Postprocessing publishes
+The provider bridge emits language-model spans. Remote embeddings, speech
+synthesis and image generation publish usage at their adapter boundary.
+Postprocessing publishes
 delivery facts and workers publish child lifecycles and context snapshots.
 Neither reconstructs usage from assistant text or loop results. Closing a
 stream after its terminal event cannot create a second, failed span.
@@ -2117,6 +2119,9 @@ kind, root key, branch, purpose, decision and attempt when present. A
 decision can have multiple dispatches. Retrieval and other auxiliary
 calls inherit the scope without using a main decision, and retain their
 own deadline and any unattended budget. Queue expiry has no dispatch.
+An embedding batch is counted once per admitted provider request after
+source filtering. Media calls capture ownership when dispatched, including
+a separate attempt for a retry. An interrupted request has no inferred tokens.
 Interrupted dispatches may have unknown usage. The usage store reports
 observed decisions, dispatches, retries, auxiliary calls, known tokens and
 unmetered calls by task. Costs stay grouped by currency. This projection

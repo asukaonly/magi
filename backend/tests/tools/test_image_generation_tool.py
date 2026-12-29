@@ -300,6 +300,9 @@ async def test_image_generation_tool_maps_rate_limit(
     assert result.error_code == ToolErrorCode.RATE_LIMITED.value
     assert result.metadata["status_code"] == 429
     assert len(fake_adapter.requests) == len(fake_image_gen.usage_spans) == 2
+    dispatches = [span["dispatch"] for span in fake_image_gen.usage_spans]
+    assert [item.attempt for item in dispatches] == [1, 2]
+    assert len({item.attributes["dispatch_id"] for item in dispatches}) == 2
     assert fake_adapter.closed is True
 
 

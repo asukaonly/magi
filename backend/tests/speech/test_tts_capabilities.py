@@ -232,6 +232,7 @@ async def test_remote_speech_publishes_provider_billing_counters(tmp_path, monke
     event = publish.await_args.kwargs
     assert event['provider'] == 'dashscope'
     assert event['request_kind'] == 'tts'
+    assert event['dispatch'].attributes['dispatch_id']
     assert event['usage_available'] is True
     assert event['billing']['endpoint_host'] == 'workspace.cn-beijing.maas.aliyuncs.com'
     if model.endswith('flash'):

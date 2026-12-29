@@ -53,7 +53,8 @@ def embedding(monkeypatch):
             embedding=SimpleNamespace(mode="remote"),
         ))),
     )
-    monkeypatch.setattr(service, "_publish_embedding_usage", AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.publish_llm_usage_span", publish)
     return service, adapter
 
 

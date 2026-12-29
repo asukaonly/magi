@@ -62,7 +62,8 @@ def setup(tmp_path: Path, monkeypatch):
     service = MemoryEmbeddingService(SimpleNamespace(get=lambda _: adapter))
     config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=SimpleNamespace(mode="remote"))))
     monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
-    monkeypatch.setattr(service, "_publish_embedding_usage", AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.publish_llm_usage_span", publish)
     service.source_reader = adapter.read
     return str(tmp_path / "memory.db"), adapter, service
 

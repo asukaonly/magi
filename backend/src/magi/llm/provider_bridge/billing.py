@@ -3,7 +3,7 @@
 import time
 from typing import Any
 
-from ..work_attribution import mark_dispatch
+from magi.runtime_trace.work_attribution import mark_dispatch
 
 
 def begin_dispatch(context: dict[str, Any] | None, kwargs: dict[str, Any] | None = None) -> None:

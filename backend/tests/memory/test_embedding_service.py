@@ -306,7 +306,8 @@ async def test_remote_embeddings_stop_after_queue_or_authorization(
         get_embeddings_with_usage=AsyncMock(return_value=([[1.0]], 7)),
     )
     service = MemoryEmbeddingService(_EmbeddingScenarioPool(adapter))
-    monkeypatch.setattr(service, "_publish_embedding_usage", AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.publish_llm_usage_span", publish)
 
     async def switch_while_queued(*, adapter, operation):
         settings.mode = mode
@@ -331,4 +332,4 @@ async def test_remote_embeddings_stop_after_queue_or_authorization(
     assert service.recipient(remote_storage=False).adapter is None
     adapter.get_embedding_with_usage.assert_not_awaited()
     adapter.get_embeddings_with_usage.assert_not_awaited()
-    service._publish_embedding_usage.assert_not_awaited()
+    publish.assert_not_awaited()

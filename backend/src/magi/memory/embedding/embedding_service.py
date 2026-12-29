@@ -6,7 +6,6 @@ from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 
 import asyncio
 import logging
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, TypeVar
 
@@ -14,6 +13,7 @@ from ...config import get_config
 from ...config.embedding_coordination import get_embedding_execution_generation
 from ...config.models import EmbeddingMode
 from ...llm import LLMScenario, ScenarioLLMPool, get_llm_concurrency_limiter
+from ...runtime_trace.work_attribution import AuxiliaryDispatch
 from ...runtime_trace.usage_tracing import publish_llm_usage_span
 from ..model_egress import MemoryModelEgress
 from .egress import ChunkFilter, EmbeddingRecipient, SourceReader
@@ -318,25 +318,14 @@ class MemoryEmbeddingService:
                 return None
             if policy.prepare_text(normalized_text) != normalized_text:
                 return None
-            vector, tokens = await adapter.get_embedding_with_usage(normalized_text)
-            return vector, tokens
+            return await self._meter_embedding(
+                adapter, lambda: adapter.get_embedding_with_usage(normalized_text), bool,
+            )
 
-        started_at = time.time()
-        try:
-            response = await self._run_with_embedding_concurrency_limit(
-                adapter=adapter, operation=send,
-            )
-            if response is None:
-                return None
-            vector, prompt_tokens = response
-        except Exception as exc:
-            await self._publish_embedding_usage(
-                adapter, started_at=started_at, success=False, error=type(exc).__name__, prompt_tokens=0
-            )
-            raise
-        await self._publish_embedding_usage(
-            adapter, started_at=started_at, success=bool(vector), prompt_tokens=prompt_tokens
-        )
+        response = await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
+        if response is None:
+            return None
+        vector, _ = response
         if not vector:
             return None
 
@@ -380,30 +369,16 @@ class MemoryEmbeddingService:
                 ]
                 if not positions:
                     return [], 0
-                vectors, tokens = await adapter.get_embeddings_with_usage(
-                    [normalized_texts[i] for i in positions]
+                return await self._meter_embedding(
+                    adapter, lambda: adapter.get_embeddings_with_usage([normalized_texts[i] for i in positions]),
+                    lambda vectors: bool(vectors and any(vectors)),
                 )
-                return vectors, tokens
 
-            started_at = time.time()
             try:
-                sub_vectors, prompt_tokens = await self._run_with_embedding_concurrency_limit(
-                    adapter=adapter, operation=send,
-                )
-                if not positions:
-                    continue
+                sub_vectors, _ = await self._run_with_embedding_concurrency_limit(adapter=adapter, operation=send)
             except Exception as exc:
-                await self._publish_embedding_usage(
-                    adapter, started_at=started_at, success=False, error=type(exc).__name__, prompt_tokens=0
-                )
                 logger.debug("Embedding batch failed (offset=%d, error_type=%s)", start, type(exc).__name__)
                 continue
-            await self._publish_embedding_usage(
-                adapter,
-                started_at=started_at,
-                success=bool(sub_vectors and any(vector for vector in sub_vectors)),
-                prompt_tokens=prompt_tokens,
-            )
             if sub_vectors:
                 for index, vec in zip(positions, sub_vectors, strict=False):
                     all_vectors[index] = vec
@@ -473,28 +448,29 @@ class MemoryEmbeddingService:
         limit = self._resolve_embedding_concurrency_limit(adapter)
         return await limiter.run_with_limit(key, operation, limit=limit)
 
-    async def _publish_embedding_usage(
-        self,
-        adapter: object,
-        *,
-        started_at: float,
-        success: bool,
-        error: str | None = None,
-        prompt_tokens: int = 0,
-    ) -> None:
+    async def _meter_embedding(
+        self, adapter: object, operation: Callable[[], Awaitable[tuple[T, int]]],
+        succeeded: Callable[[T], bool],
+    ) -> tuple[T, int]:
+        """Account only operations that passed the limiter and live source checks."""
+        dispatch = AuxiliaryDispatch()
+        error = None
+        success, prompt_tokens = False, 0
         try:
-            # Embeddings have no completion tokens; total == prompt.
-            await publish_llm_usage_span(
-                provider=str(getattr(adapter, "provider_name", "unknown") or "unknown"),
-                model=str(getattr(adapter, "model_name", "embedding") or "embedding"),
-                request_kind="embedding",
-                success=success,
-                started_at=started_at,
-                error=error,
-                prompt_tokens=prompt_tokens,
-                total_tokens=prompt_tokens,
-                usage_available=(prompt_tokens > 0),
-                event_context=embedding_event_context(),
-            )
-        except Exception:
-            logger.debug("Embedding usage publication failed", exc_info=True)
+            output, prompt_tokens = await operation()
+            success = succeeded(output)
+            return output, prompt_tokens
+        except BaseException as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            try:
+                await publish_llm_usage_span(
+                    provider=str(getattr(adapter, "provider_name", "unknown") or "unknown"),
+                    model=str(getattr(adapter, "model_name", "embedding") or "embedding"),
+                    request_kind="embedding", success=success, dispatch=dispatch,
+                    error=error, prompt_tokens=prompt_tokens, total_tokens=prompt_tokens,
+                    usage_available=prompt_tokens > 0, event_context=embedding_event_context(),
+                )
+            except Exception:
+                logger.debug("Embedding usage publication failed", exc_info=True)

@@ -7,7 +7,6 @@ import threading
 import wave
 import ipaddress
 import logging
-import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 from urllib.parse import urlsplit
@@ -16,6 +15,7 @@ import httpx
 from magi_plugin_sdk.audio import AudioClip
 
 from magi.config.models import AppConfig
+from magi.runtime_trace.work_attribution import AuxiliaryDispatch
 from magi.runtime_trace.usage_tracing import publish_llm_usage_span
 from .catalog import endpoint, provider_models, local_capabilities
 from .models import MELO_ID, MLX_MODELS, VOICE_NAMES, TTSModelStore, local_voices, external_directories
@@ -277,7 +277,8 @@ class TTSEngine:
         return pcm_wav(samples, audio.sample_rate)
 
     async def _remote(self, text: str, options: EngineOptions, cancellation: threading.Event) -> AudioClip:
-        billing = {**options.billing_context, "requested_at": time.time()}
+        dispatch = AuxiliaryDispatch()
+        billing = {**options.billing_context, "requested_at": dispatch.started_at}
         success, error = False, None
         try:
             clip = await self._remote_request(text, options, cancellation, billing)
@@ -290,7 +291,7 @@ class TTSEngine:
             usage = billing.get("media_usage") or {}
             try:
                 await publish_llm_usage_span(provider=billing.pop("provider", options.protocol), model=options.model,
-                    request_kind="tts", success=success, started_at=billing["requested_at"],
+                    request_kind="tts", success=success, dispatch=dispatch,
                     prompt_tokens=usage.get("input_tokens", 0), completion_tokens=usage.get("output_tokens", 0),
                     usage_available=bool(usage) or billing.get("characters") is not None, billing=billing, error=error)
             except Exception:
