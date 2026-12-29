@@ -40,26 +40,31 @@ One practical rule follows from that:
 
 ## Enforcement & debt status
 
-These rules are **CI-enforced**, not conventional. `backend/.importlinter` defines
-two contracts, both passing. Plugin system assembly lives in
-`bootstrap/plugin_system.py`; skill registration belongs to `skills`, and source
-content coordination belongs to `awareness`. The plugin operation registry
-receives an invocation callback from the composition root, backed by the agent
-tool invocation service and its required effect ledger. Registration-only hosts
-without that callback reject execution; they never bypass governance. The
-existing two-entry ignore list must not be expanded.
+CI enforces three import contracts in `backend/.importlinter`.
 
-- **`layers`** — the L1–L15 ordering above. Adopted as a **baseline + ratchet**: a frozen snapshot of pre-existing cross-layer imports that may only *shrink*; any *new* lower→upper import fails CI.
-- **`plugin-isolation`** — `tools/builtin` + `tools/code_agent` (capability-tool code) may import the SDK only, never host layers.
+- `layers` orders the packages below. No product edge is exempt. The
+  dependency container and bootstrap assembly are the structural exceptions.
+  Inject a collaborator or lower a shared value contract when a dependency
+  would point back up the stack.
+- `plugin-isolation` checks direct dependencies of capability tool
+  implementations in `tools/builtin` and `tools/code_agent` on the named
+  host layers. The host skill engine loads and runs skill content. It belongs
+  to the host dependency graph.
+- `chat-write-storage` keeps chat applications, agent execution and product
+  surfaces behind repository contracts. Storage adapters stay outside those
+  callers.
 
-Outcome of the layering cleanup (ADRs 0001–0004):
+`bootstrap/plugin_system.py` assembles the plugin system. Skill registration
+belongs to `skills` and source content coordination belongs to `awareness`.
+The plugin operation registry requires an injected agent invocation callback
+and effect ledger. Registration alone conveys no execution authority.
 
-- **`plugin-isolation` baseline = 0** — capability tools are fully SDK-isolated (Framework A). Runtime-control tools (`agent_tool`, batch tools, plan/todo) live in host layers and are composition-root-registered, never in the plugin surface (ADR-0002).
-- **`layers` baseline: 115 → 2.** Retired: the `agent → chat` task-agent cluster (the chat-driver descent, ADR-0003/0004 P2), `agent → timeline`, `runtime_trace → events` (layer repositioned above events), `awareness → timeline` (timeline owns presentation of retained source events), the `tools ↔ skills` cycle (ordered + `ToolRegistryPort`), `chat.workspace` / `chat_trace` (lowered), the old `chat → channels` delivery-router reach-through (now injected as a channel-owned delivery dispatcher), the API/messages surface-to-chat reach-through, the command transcript-write reach-through, and the wrong-direction tail (permission-shim repoint, plus `core→config` / `memory→api` / `skills→engine` / `plugins→tools/awareness` injected, and the `message_text` util lowered).
-- **Root runtime modules retired.** Runtime entrypoints and process-role constants live under `bootstrap/`; the runtime namespace default lives under `core/`; the canonical local user lives under `identity/`. `backend/tests/architecture/test_root_module_boundaries.py` keeps the `magi/` root free of runtime modules.
-- **Remaining 2 edges are intentionally left** — `api.routers.commands → commands` for the product command endpoint and `api.routers.memory.dependencies → chat` for the memory read-side facade. The high-churn ingress and transcript-write work now enters through chat-owned services: user-message persistence/attachment preparation/queueing live in `chat.ingress`, command/background/bootstrap transcript rows live behind `chat.surface_writes`, external channel session creation lives behind a chat-owned provisioner, and channel inbound attachments are stored by a chat-owned attachment service. Revisit the remaining carry only if a concrete need makes the coupling bite.
-
-When adding code, keep both contracts green. A new lower→upper import is a design smell — inject the dependency from the composition root, lower a shared contract/util, or register via the origin-agnostic registry instead.
+The API consumes a command catalog and a typed command runner from
+`bootstrap/api_dependencies.py`. Each request resolves the current chat
+repository and recovery state. `core/command_models.py` owns the wire responses
+and conflicts shared by these layers. `commands` owns invocation and approval,
+`chat/command_transcript.py` owns durable input and outcome rows, and
+`chat/surface_writes.py` owns background placeholders and opening messages.
 
 ## Current Package Mapping
 
@@ -451,7 +456,7 @@ Primary packages:
 - `chat/`
 - `tasks/`
 - `channels/`
-- `commands/` — slash-command handlers dispatched by the API surface; transcript writes are delegated through the chat-owned surface write service
+- `commands/` — slash-command handlers dispatched by the API surface; the chat-owned command transcript admits requests and commits their outcomes
 - `outreach/` — proactive-messaging orchestration over `agent`/`chat`/`channels`; the top surface orchestrator (sits above the `api` line in the contract ordering)
 - `system_suggestions/` — API-facing suggestion generation (uses `llm`)
 - `notifications/` — API-facing notification helpers

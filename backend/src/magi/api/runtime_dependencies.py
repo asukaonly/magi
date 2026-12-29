@@ -2,13 +2,24 @@
 from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
+
+from magi.core.command_models import CommandDescriptor, CommandRunResult
 from magi.core.container import optional_binding, require_binding
 from magi.user_profile.ports import UserProjectionRepositories
 
 if TYPE_CHECKING:
     from ..chat_preview.relationship import TrialRuntime
     from ..timeline.service import TimelineService
+
+
+class ToolCommandRunner(Protocol):
+    """Only the direct command operation is available on the API surface."""
+
+    async def run_tool_command(
+        self, *, idempotency_key: str, user_id: str, session_id: str, tool_name: str,
+        arguments: dict[str, Any], invocation_text: str, workspace: str | None,
+    ) -> CommandRunResult: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +39,8 @@ class ApiRuntimeDependencies:
     llm_adapter_ready: bool = False
     full_clear_recovery_pending: bool = False
     relationship_trial: Callable[[], TrialRuntime | None] | None = None
+    command_catalog: Callable[[], list[CommandDescriptor]] | None = None
+    command_runner: Callable[[], ToolCommandRunner | None] | None = None
 
 
 def get_api_runtime_dependencies() -> ApiRuntimeDependencies:

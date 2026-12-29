@@ -9,27 +9,13 @@ import time
 from typing import Any
 
 from magi_plugin_sdk.storage_models.identities import identity_key
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
+
+from ..core.command_models import CommandInProgress, CommandRunResult
 
 from .contracts import ChatMessageRecord
 from .errors import ChatMessageConflictError, ChatTurnConflictError
 from .ports import ChatTranscriptRepository
-
-
-class CommandInProgress(RuntimeError):
-    """An accepted command has no durable terminal reply yet."""
-
-
-class CommandRunResult(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    success: bool
-    message_id: str = Field(min_length=1)
-    invocation_message_id: str | None = Field(min_length=1)
-    output: str
-    error: str | None
-    error_code: str | None
-    execution_time_ms: int = Field(ge=0)
 
 
 @dataclass(frozen=True, slots=True)

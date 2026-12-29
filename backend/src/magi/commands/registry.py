@@ -5,31 +5,11 @@ from __future__ import annotations
 from typing import Any, Callable, Literal
 
 from magi_plugin_sdk.tools import ToolParameter
-from pydantic import BaseModel, ConfigDict
 
+from ..core.command_models import CommandDescriptor
 from ..skills.service_access import get_enabled_skill_names
 from ..tools.registry import ToolRegistry
 from .resolver import UserInvocableResolver, get_default_resolver
-
-
-class CommandDescriptor(BaseModel):
-    """One slash command and the runtime owner of its execution."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: str
-    kind: Literal["client", "control", "tool", "skill"]
-    execution_owner: Literal["client", "command_runner", "agent_run", "background_driver"]
-    description: str = ""
-    description_key: str | None = None
-    category: str = ""
-    visibility: str = "composer"
-    dangerous: bool = False
-    parameters: tuple[ToolParameter, ...] = ()
-    context_mode: Literal["inline", "fork"] | None = None
-    reasoning_preference: Literal["auto", "fast", "deep"] | None = None
-    argument_hint: str | None = None
-    tags: tuple[str, ...] = ()
 
 
 _BUILTIN_COMMANDS: tuple[CommandDescriptor, ...] = (
@@ -154,4 +134,4 @@ class CommandRegistry:
         return result
 
 
-__all__ = ["CommandDescriptor", "CommandRegistry"]
+__all__ = ["CommandRegistry"]

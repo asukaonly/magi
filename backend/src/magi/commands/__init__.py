@@ -6,11 +6,10 @@ from .resolver import (
     reset_default_resolver,
 )
 from .runner import CommandRunner
-from .registry import CommandDescriptor, CommandRegistry
+from .registry import CommandRegistry
 
 __all__ = [
     "CommandRunner",
-    "CommandDescriptor",
     "CommandRegistry",
     "UserInvocableResolver",
     "get_default_resolver",

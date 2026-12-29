@@ -37,7 +37,9 @@ from magi.agent.execution.tool_invocation_service import (
 )
 from magi.control.permission import ToolOrigin
 from magi.events.domain_payloads import TaskContext
-from magi.chat.command_transcript import CommandRunResult, CommandSubmission, CommandTranscript
+from magi.chat.command_transcript import CommandSubmission, CommandTranscript
+from magi.chat.errors import ChatMessageConflictError, ChatTurnConflictError
+from magi.core.command_models import CommandConflict, CommandRunResult
 from ..core.tool_context import ToolExecutionContext
 from ..tools.capabilities import build_tool_capabilities
 from ..tools.registry import ToolRegistry
@@ -78,10 +80,13 @@ class CommandRunner:
             tool_name=tool_name, arguments=deepcopy(arguments), invocation_text=invocation_text,
             agent_id=agent_id or user_id, workspace=workspace,
         )
-        recorded = await self._transcript.claim(command, self._preflight(command))
-        if recorded is not None:
-            return recorded
-        return await self._execute_and_record(command)
+        try:
+            recorded = await self._transcript.claim(command, self._preflight(command))
+            if recorded is not None:
+                return recorded
+            return await self._execute_and_record(command)
+        except (ChatMessageConflictError, ChatTurnConflictError) as exc:
+            raise CommandConflict("Command identity or session is no longer available") from exc
 
     def _preflight(self, call: CommandSubmission) -> CommandRunResult | None:
         if not self._resolver.is_user_invocable(self._registry, call.tool_name):

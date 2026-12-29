@@ -51,3 +51,17 @@ async def test_readiness_stays_blocked_during_clear_recovery(monkeypatch):
     assert result["infrastructure_ready"]
     assert not result["llm_ready"]
     assert not result["runtime_ready"]
+
+
+def test_command_runner_requires_live_chat_even_for_an_earlier_api_export():
+    context = RuntimeBootstrapContext()
+    provider = build_api_runtime_dependencies(context).command_runner
+    assert provider is not None
+    assert provider() is None
+    context.chat.store = object()
+    assert provider() is not None
+    context.runtime_commands.full_clear_recovery_pending = True
+    assert provider() is None
+    context.runtime_commands.full_clear_recovery_pending = False
+    context.chat.store = None
+    assert provider() is None

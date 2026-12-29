@@ -62,7 +62,12 @@ def client(monkeypatch):
 
     indexer.get_metadata.side_effect = get_metadata
 
-    monkeypatch.setattr(commands_module, "resolve_skill_indexer", lambda: indexer)
+    from magi.bootstrap.api_dependencies import build_api_runtime_dependencies
+    from magi.bootstrap.context import RuntimeBootstrapContext
+
+    deps = build_api_runtime_dependencies(RuntimeBootstrapContext())
+    monkeypatch.setattr(commands_module, "get_api_runtime_dependencies", lambda: deps)
+    monkeypatch.setattr("magi.skills.provider.resolve_skill_indexer", lambda: indexer)
     monkeypatch.setattr(
         commands_module,
         "get_enabled_skill_names",

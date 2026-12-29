@@ -32,20 +32,14 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 from ...agent.background.contracts import BackgroundTaskSpec
 from ...agent.background.manager import BackgroundTaskAdmissionBlockedError
 from ...agent.background.provider import resolve_background_task_manager
-from ...control.permission.provider import get_permission_gateway
-from ...commands import CommandDescriptor, CommandRegistry, CommandRunner
-from ...chat.command_transcript import CommandInProgress, CommandRunResult, CommandTranscript
-from ...chat.errors import ChatMessageConflictError, ChatTurnConflictError
-from ...chat.provider import get_chat_store, get_chat_message_notifier
+from ...core.command_models import CommandConflict, CommandDescriptor, CommandInProgress, CommandRunResult
 from ...core.logger import get_logger
-from magi.api.runtime_dependencies import require_chat_surface_write_service
+from magi.api.runtime_dependencies import get_api_runtime_dependencies, require_chat_surface_write_service
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
 from ...skills.template import SkillTemplateError
 from ...skills.expander import SkillExpansion, expand_skill
 from ...skills.allowed_tools_rules import parse_allowed_tools, rules_to_strings
-from ...skills.provider import resolve_skill_indexer
 from ...skills.service_access import get_enabled_skill_names
-from ...tools import tool_registry
 
 logger = get_logger(__name__)
 
@@ -70,18 +64,18 @@ class ListCommandsResponse(BaseModel):
 
 @commands_router.get("/", response_model=ListCommandsResponse)
 async def list_user_invocable_commands() -> ListCommandsResponse:
-    registry = CommandRegistry(
-        tool_registry=tool_registry,
-        skill_indexer_provider=resolve_skill_indexer,
-    )
-    return ListCommandsResponse(
-        data=registry.list_descriptors()
-    )
+    catalog = get_api_runtime_dependencies().command_catalog
+    if catalog is None:
+        raise HTTPException(503, detail="Command catalog unavailable.")
+    return ListCommandsResponse(data=catalog())
 
 
 @commands_router.post("/run", response_model=CommandRunResult)
 async def run_command(request: RunCommandRequest) -> CommandRunResult:
-    runner = _build_runner()
+    provider = get_api_runtime_dependencies().command_runner
+    runner = provider() if provider is not None else None
+    if runner is None:
+        raise HTTPException(503, detail="Command runtime unavailable.")
     try:
         return await runner.run_tool_command(
             idempotency_key=request.idempotency_key,
@@ -90,28 +84,12 @@ async def run_command(request: RunCommandRequest) -> CommandRunResult:
             tool_name=request.tool_name,
             arguments=request.arguments,
             invocation_text=request.invocation_text,
-            agent_id=request.user_id,
             workspace=request.workspace_path,
         )
     except CommandInProgress as exc:
         raise HTTPException(409, detail="Command already accepted. Verify the original outcome.") from exc
-    except (ChatMessageConflictError, ChatTurnConflictError) as exc:
+    except CommandConflict as exc:
         raise HTTPException(409, detail="Command identity or session is no longer available.") from exc
-
-
-def _build_runner() -> CommandRunner:
-    return CommandRunner(
-        registry=tool_registry,
-        permission_gateway_provider=_safe_gateway_provider,
-        transcript=CommandTranscript(get_chat_store(), get_chat_message_notifier().broadcast_chat_message_upsert),
-    )
-
-
-def _safe_gateway_provider() -> Any | None:
-    try:
-        return get_permission_gateway()
-    except RuntimeError:
-        return None
 
 
 # ---------------------------------------------------------------------------

@@ -43,7 +43,7 @@ class _EchoTool(Tool):
 
 @pytest.fixture
 async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
-    # Stub tool_registry that the router imports.
+    # Keep production assembly and chat state while replacing the tool adapter.
     echo = _EchoTool()
     registry = MagicMock()
     registry.resolve_tool_name.side_effect = lambda name: name
@@ -61,7 +61,7 @@ async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
     registry.execute = _execute
 
     from magi.api.routers import commands as commands_module
-    monkeypatch.setattr(commands_module, "tool_registry", registry)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
 
     # Force a clean resolver pinned at a tmp whitelist.
     monkeypatch.setattr(resolver_mod, "_default_resolver", UserInvocableResolver(
@@ -71,9 +71,14 @@ async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
     from _shared.command_chat import open_command_store
 
     store = await open_command_store(runtime_paths_with_schema, user_id="local_user", session_id="s1")
-    monkeypatch.setattr(commands_module, "get_chat_store", lambda: store)
+    from magi.bootstrap.api_dependencies import build_api_runtime_dependencies
+    from magi.bootstrap.context import RuntimeBootstrapContext
+
+    context = RuntimeBootstrapContext()
+    context.chat.store = store
+    monkeypatch.setattr(commands_module, "get_api_runtime_dependencies", lambda: build_api_runtime_dependencies(context))
     monkeypatch.setattr(
-        commands_module, "get_chat_message_notifier",
+        "magi.chat.provider.get_chat_message_notifier",
         lambda: SimpleNamespace(broadcast_chat_message_upsert=AsyncMock()),
     )
 
@@ -88,8 +93,7 @@ async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
             )
 
     monkeypatch.setattr(
-        commands_module,
-        "_safe_gateway_provider",
+        "magi.control.permission.provider.get_permission_gateway",
         lambda: _AllowingGateway(),
     )
 

@@ -134,7 +134,7 @@ def build_contract() -> dict:
 
 def build_examples() -> dict:
     from magi.api.routers.commands import CommandRunResult, ListCommandsResponse, RunSkillAsBackgroundResponse
-    from magi.commands import CommandDescriptor
+    from magi.core.command_models import CommandDescriptor
     from magi.api.routers.hooks import HooksListResponse
     from magi.hooks.registry import HookDescription
     from magi_plugin_sdk.hooks import HookEventType

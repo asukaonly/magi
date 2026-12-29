@@ -123,7 +123,8 @@ async def test_only_one_opening_can_commit_to_a_fresh_owned_session(
 @pytest.mark.asyncio
 async def test_command_failure_result_does_not_emit_missing_invocation_id(runtime_paths_with_schema) -> None:
     from _shared.command_chat import open_command_store
-    from magi.chat.command_transcript import CommandRunResult, CommandSubmission, CommandTranscript
+    from magi.chat.command_transcript import CommandSubmission, CommandTranscript
+    from magi.core.command_models import CommandRunResult
 
     store = await open_command_store(runtime_paths_with_schema, user_id="u1", session_id="s1")
     notifier = _FakeNotifier()

@@ -10,8 +10,8 @@ from magi_plugin_sdk.hooks import HookDecision, HookEventType
 from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
 
 from _shared.command_chat import open_command_store
-from magi.chat.command_transcript import CommandInProgress, CommandTranscript
-from magi.chat.errors import ChatMessageConflictError
+from magi.chat.command_transcript import CommandTranscript
+from magi.core.command_models import CommandConflict, CommandInProgress
 from magi.agent.background import BackgroundTaskStore
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.commands.resolver import UserInvocableResolver
@@ -173,7 +173,7 @@ async def test_duplicate_while_waiting_cannot_reprompt_or_replay_changed_argumen
         with pytest.raises(CommandInProgress):
             await surface.runner.run_tool_command(**surface.command)
         changed = {**surface.command, "arguments": {"value": "different"}}
-        with pytest.raises(ChatMessageConflictError):
+        with pytest.raises(CommandConflict):
             await surface.runner.run_tool_command(**changed)
     finally:
         release.set()
@@ -195,12 +195,12 @@ async def test_hidden_during_permission_wait_never_dispatches(surface):
         return surface.gateway.gate.return_value
 
     surface.gateway.gate.side_effect = hide
-    with pytest.raises(ChatMessageConflictError):
+    with pytest.raises(CommandConflict):
         await surface.runner.run_tool_command(**surface.command)
     assert not surface.record.writes
     hidden, = await surface.store.list_messages(session_id="session")
     assert not hidden.is_visible and hidden.message_kind == "command_invocation"
     assert surface.notify.await_count == 1
     assert not await surface.ledger.list_unresolved_tool_effects()
-    with pytest.raises(ChatMessageConflictError):
+    with pytest.raises(CommandConflict):
         await surface.runner.run_tool_command(**surface.command)
