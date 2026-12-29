@@ -14,6 +14,7 @@ from anthropic.types import Message, RawMessageStreamEvent
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from pydantic import TypeAdapter
 
+from _shared.tool_catalog import tool_catalog
 from magi.llm.provider_bridge import LLMProviderBridge
 from magi.llm.provider_bridge import logging as provider_logging
 from magi.llm.provider_bridge.logging import RawProviderResponseLogger
@@ -100,7 +101,7 @@ async def test_native_response_logged_before_parsing_and_trace_preview(
     result = await method(
         system_prompt="system", messages=[{"role": "user", "content": "hello"}],
         event_context={"request_id": "req-raw", "turn_id": "turn-raw"},
-        **({"tools": []} if with_tools else {}),
+        **({"tools": tool_catalog("lookup")} if with_tools else {}),
     )
     payload = _payloads(raw_records)[0]
     assert payload["request_id"] == "req-raw"
@@ -169,7 +170,7 @@ async def test_stream_logs_sdk_chunks_before_reasoning_separation(
 
     async with stream_scope(sink, source="chat"):
         if with_tools:
-            result = await bridge.chat_with_tools_stream(**kwargs, tools=[])
+            result = await bridge.chat_with_tools_stream(**kwargs, tools=tool_catalog("lookup"))
             assert result.provider_response.content == "answer"
         else:
             async for _ in bridge.chat_response_stream(**kwargs):
@@ -241,7 +242,7 @@ async def test_raw_response_available_even_when_parser_fails(raw_records):
     bridge._operations._parse_openai_response = fail_parse
     with pytest.raises(ValueError, match="parse failed"):
         await bridge.chat_with_tools(
-            system_prompt="system", messages=[], tools=[],
+            system_prompt="system", messages=[], tools=tool_catalog("lookup"),
             event_context={"request_id": "req-failure"},
         )
     assert _payloads(raw_records)[0]["raw_response"] == response.model_dump()

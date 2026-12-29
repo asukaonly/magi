@@ -6,6 +6,7 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
+from _shared.tool_catalog import tool_catalog
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningPreference
 from magi.config.models import ThinkingDepth
 from magi.llm.openai import OpenAIAdapter
@@ -61,7 +62,7 @@ async def test_host_read_followup_uses_provider_tool_protocol(preference, stream
     ) as client:
         bridge = _bridge(client, "deepseek", "deepseek-v4-pro")
         call = bridge.chat_with_tools_stream if stream else bridge.chat_with_tools
-        await call("sys", messages, tools=[], thinking_depth=depth)
+        await call("sys", messages, tools=tool_catalog("memory_query"), thinking_depth=depth)
         effective = bridge.resolve_effective_reasoning_depth(depth)
 
     request, = sent

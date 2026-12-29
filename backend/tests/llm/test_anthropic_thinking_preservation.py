@@ -16,6 +16,7 @@ from contextlib import aclosing
 
 import pytest
 
+from _shared.tool_catalog import tool_catalog
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
 
@@ -215,8 +216,8 @@ async def test_tool_completion_preview_waits_for_successful_generation(monkeypat
     bridge = _bridge(_StreamingMessagesClient(canned))
     if reason == "max_tokens":
         with pytest.raises(OutputLimitReached):
-            await bridge.chat_with_tools_stream("system", [], [])
+            await bridge.chat_with_tools_stream("system", [], tool_catalog("bash"))
         assert not any(event.kind == "tool_call_end" for event in emitted)
     else:
-        await bridge.chat_with_tools_stream("system", [], [])
+        await bridge.chat_with_tools_stream("system", [], tool_catalog("bash"))
         assert sum(event.kind == "tool_call_end" for event in emitted) == 1

@@ -33,7 +33,7 @@ from .logging import log_provider_call_failure
 from .options import ProviderBridgeOptionsMixin
 from .requests import ProviderBridgeRequestMixin
 from .responses import ProviderBridgeResponseMixin
-from .tool_protocol import UnexpectedToolCallError, require_tool_channel
+from .tool_protocol import ToolTransportUnavailable, UnexpectedToolCallError, require_tool_channel
 from .streaming import (
     ProviderBridgeChatStreamingMixin,
     ProviderBridgeToolStreamingMixin,
@@ -287,24 +287,13 @@ class LLMProviderBridge:
     ) -> ProviderResponse:
         """Unified tool-calling chat call."""
         depth = _requested_depth(thinking_depth)
-        event_context = self._tool_event_context(
+        event_context = self._prepare_tool_request(
             event_context,
             system_prompt,
             tools,
             messages,
         )
         started_at = time.time()
-        if self._should_fallback_to_chat_response():
-            return await self._chat_response_for_tool_fallback(
-                system_prompt=system_prompt,
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                timeout_seconds=timeout_seconds,
-                event_context=event_context,
-                thinking_depth=depth,
-                priority=priority,
-            )
         try:
             provider_response = await self._run_chat_with_tools(
                 system_prompt=system_prompt,
@@ -327,21 +316,19 @@ class LLMProviderBridge:
             )
             raise
 
-    def _should_fallback_to_chat_response(self) -> bool:
-        if getattr(self.llm, "is_plugin_provider", False) is True:
-            return False
-        return (
-            getattr(self.llm, "_client", None) is None
-            and not self._operations.is_anthropic()
-        )
-
-    def _tool_event_context(
+    def _prepare_tool_request(
         self,
         event_context: Optional[Dict[str, Any]],
         system_prompt: str,
         tools: List[Dict[str, Any]],
         messages: List[Dict[str, Any]],
     ) -> Optional[Dict[str, Any]]:
+        profile = getattr(self.llm, "model_context", None)
+        if (
+            not tools or (profile is not None and profile.supports_tool_calls is False)
+            or (getattr(self.llm, "is_plugin_provider", False) is not True and getattr(self.llm, "_client", None) is None)
+        ):
+            raise ToolTransportUnavailable("Provider cannot accept native tools")
         return self._operations._with_cache_observation(
             attribute_model_work(event_context),
             system_prompt=system_prompt,
@@ -486,29 +473,6 @@ class LLMProviderBridge:
             error=str(exc),
         )
 
-    async def _chat_response_for_tool_fallback(
-        self,
-        *,
-        system_prompt: str,
-        messages: List[Dict[str, Any]],
-        max_tokens: int | None,
-        temperature: float,
-        timeout_seconds: Optional[float],
-        event_context: Optional[Dict[str, Any]],
-        thinking_depth: ThinkingDepth,
-        priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
-    ) -> ProviderResponse:
-        return await self.chat_response(
-            system_prompt=system_prompt,
-            messages=messages,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            timeout_seconds=timeout_seconds,
-            event_context=event_context,
-            thinking_depth=thinking_depth,
-            priority=priority,
-        )
-
     async def _run_chat_with_tools(
         self,
         *,
@@ -559,7 +523,7 @@ class LLMProviderBridge:
         response.
         """
         depth = _requested_depth(thinking_depth)
-        event_context = self._tool_event_context(
+        event_context = self._prepare_tool_request(
             event_context,
             system_prompt,
             tools,

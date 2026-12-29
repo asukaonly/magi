@@ -6,6 +6,7 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
+from _shared.tool_catalog import tool_catalog
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator
 from magi.agent.execution.journal import AgentRunJournal
 from magi.agent.execution.model_attempt import ModelDecision
@@ -145,7 +146,7 @@ async def test_stream_failure_never_returns_partial_tools(terminal):
     async with client_for([list(events(tools=True, terminal=terminal))], []) as client:
         bridge = bridge_for(client)
         with pytest.raises(IncompleteStreamError if terminal is None else RuntimeError):
-            await bridge.chat_with_tools_stream("sys", [{"role": "user", "content": "hello"}], [])
+            await bridge.chat_with_tools_stream("sys", [{"role": "user", "content": "hello"}], tool_catalog("lookup"))
 
 
 @pytest.mark.asyncio
@@ -214,7 +215,7 @@ async def test_output_limit_is_distinct_from_transport_failure(streaming):
         bridge = bridge_for(client)
         with pytest.raises(OutputLimitReached) as caught:
             if streaming:
-                await bridge.chat_with_tools_stream("sys", [], [])
+                await bridge.chat_with_tools_stream("sys", [], tool_catalog("lookup"))
             else:
                 await bridge.chat_response("sys", [])
         assert caught.value.token_count("completion_tokens") == 7
@@ -245,7 +246,7 @@ async def test_chat_usage_options_are_endpoint_scoped(provider, kind, tail):
         elif kind == "direct":
             assert [e async for e in bridge.llm.chat_stream(messages)] == ["ok"]
         else:
-            payload = (await bridge.chat_with_tools_stream("test", messages, [])).provider_response
+            payload = (await bridge.chat_with_tools_stream("test", messages, tool_catalog("lookup"))).provider_response
             assert (payload.usage.total_tokens if payload.usage else None) == (7 if tail else None)
     assert len(requests) == 1
     assert requests[0][1].get("stream_options") == ({"include_usage": True} if provider == "openai" else None)
@@ -270,7 +271,7 @@ async def test_stateless_replay_is_ordered_and_bound_to_the_original_endpoint(st
                    {**second, "output_index": 5, "item_id": "fc_2"}, {"type": "response.completed", "response": payload}]
     async with client_for([payload, response(), response()], requests) as client:
         bridge = bridge_for(client)
-        params = ("sys", [{"role": "user", "content": "hello"}], [])
+        params = ("sys", [{"role": "user", "content": "hello"}], tool_catalog("lookup"))
         if stream:
             result = (await bridge.chat_with_tools_stream(*params)).provider_response
         else:

@@ -323,12 +323,12 @@ async def test_model_switch_takes_effect_next_run_after_capacity_guard(monkeypat
         selected = small
         return failure
 
-    async def chat_with_tools(bridge, **kwargs):
+    async def chat_response(bridge, **kwargs):
         provider_models.append(bridge.llm.model_name)
         return ProviderResponse(content="complete")
 
     monkeypatch.setattr(host, "_prepare_context_for_model", switch_after_guard)
-    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", chat_with_tools)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response", chat_response)
     for prompt in ("x" * 20_000, "short next request"):
         outcome = await host.run(AgentRunRequest(
             turn=UserTurnInput(text=prompt), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
@@ -379,7 +379,7 @@ async def test_concurrent_runs_keep_their_guarded_model_and_compactor(monkeypatc
             host._context_compactor.record_input_tokens(1_000)
         return failure
 
-    async def chat_with_tools(bridge, **kwargs):
+    async def chat_response(bridge, **kwargs):
         provider_models.append(bridge.llm.model_name)
         return ProviderResponse(content="complete")
 
@@ -390,7 +390,7 @@ async def test_concurrent_runs_keep_their_guarded_model_and_compactor(monkeypatc
         )
 
     monkeypatch.setattr(host, "_prepare_context_for_model", guard)
-    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", chat_with_tools)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response", chat_response)
     large_run = asyncio.create_task(host.run(request("x" * 20_000)))
     await asyncio.wait_for(large_guarded.wait(), timeout=5)
     try:

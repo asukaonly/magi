@@ -2283,7 +2283,11 @@ of a private block before its closing tag arrives. An unclosed block is
 discarded at the boundary and does not affect a retry. Suppressed printed memory lookups
 produce a non-executable signal with no arguments. Models without
 native tool capability receive no functions and cannot satisfy tool-required
-requests via examples or a prose fallback.
+requests via examples or a prose fallback. The loop selects the plain response
+protocol for an empty catalog, including streaming. A native request requires
+a nonempty catalog and a capable transport. Missing capability fails before
+provider dispatch. A native action on the plain channel cannot publish a tool
+preview or execute, even if the response contains valid prose as well.
 
 The OpenAI provider requests [streamed usage](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)
 for Chat Completions. Other compatible endpoints can supply usage without

@@ -8,6 +8,10 @@ from typing import Any, Iterator
 from .models import ProviderUsage
 
 
+class ToolTransportUnavailable(ValueError):
+    """A requested native invocation cannot reach a capable transport."""
+
+
 class UnexpectedToolCallError(ValueError):
     """The response signalled an action outside the requested tool protocol."""
 

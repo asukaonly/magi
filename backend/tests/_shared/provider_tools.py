@@ -46,10 +46,14 @@ async def provider_tools(
     definitions = build_tools_parameter(registry, selected)
     async with adapter._client:
         with patch.object(httpx.AsyncHTTPTransport, "handle_async_request", respond):
-            result = await LLMProviderBridge(adapter).chat_with_tools(
+            bridge = LLMProviderBridge(adapter)
+            params = dict(
                 system_prompt="Select a tool if needed.",
-                messages=[{"role": "user", "content": "hello"}],
-                tools=definitions, thinking_depth=ThinkingDepth.NONE,
+                messages=[{"role": "user", "content": "hello"}], thinking_depth=ThinkingDepth.NONE,
             )
+            if definitions:
+                result = await bridge.chat_with_tools(**params, tools=definitions)
+            else:
+                result = await bridge.chat_response(**params)
     assert len(bodies) == 1 and result.content == "done"
     return bodies[0].get("tools") or []

@@ -90,6 +90,9 @@ async def call_provider_with_tools(
     *,
     tools: list[dict[str, Any]],
 ) -> ToolsProviderCallResult:
+    if not tools:
+        plain = await call_provider_without_tools(host, request, json_mode=False)
+        return ToolsProviderCallResult(provider_response=plain.provider_response, streamed=plain.streamed)
     if get_stream_sink() is not None:
         stream_result: ToolStreamResult = await host.provider_bridge.chat_with_tools_stream(
             system_prompt=request.system_prompt,

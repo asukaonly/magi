@@ -9,6 +9,7 @@ import pytest
 from anthropic import APITimeoutError as AnthropicTimeout
 from openai import APITimeoutError as OpenAITimeout
 
+from _shared.tool_catalog import tool_catalog
 from magi.llm import AnthropicAdapter, LLMConcurrencyLimiter, LLMProviderBridge, OpenAIAdapter
 from magi.llm.request_budget import ModelWaitExpired, current_model_budget, interactive_model_budget
 
@@ -212,12 +213,12 @@ async def test_active_deadline_bounds_transport_after_admission_without_extendin
             if kind == "chat":
                 await bridge.chat_response("system", messages, timeout_seconds=timeout)
             elif kind == "tools":
-                await bridge.chat_with_tools("system", messages, [], timeout_seconds=timeout)
+                await bridge.chat_with_tools("system", messages, tool_catalog("lookup"), timeout_seconds=timeout)
             elif kind == "text_stream":
                 async for _ in bridge.chat_response_stream("system", messages, timeout_seconds=timeout):
                     pass
             else:
-                await bridge.chat_with_tools_stream("system", messages, [], timeout_seconds=timeout)
+                await bridge.chat_with_tools_stream("system", messages, tool_catalog("lookup"), timeout_seconds=timeout)
         assert getattr(caught.value, "status_code", None) == 400
 
     async with adapter._client:

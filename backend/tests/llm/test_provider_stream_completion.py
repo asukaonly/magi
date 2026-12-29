@@ -9,6 +9,7 @@ import pytest
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
+from _shared.tool_catalog import tool_catalog
 from magi.config.models import ThinkingDepth
 from magi.llm.anthropic import AnthropicAdapter
 from magi.llm.error_classifier import classify_exception
@@ -62,7 +63,7 @@ async def _invoke(bridge, *, streaming=True, tools=False):
         thinking_depth=ThinkingDepth.NONE,
     )
     if tools:
-        params["tools"] = []
+        params["tools"] = tool_catalog("write")
         if streaming:
             return (await bridge.chat_with_tools_stream(**params)).provider_response
         return await bridge.chat_with_tools(**params)
@@ -210,7 +211,8 @@ async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_answer_only_request_rejects_native_action_and_retains_usage(provider, streaming):
+@pytest.mark.parametrize("empty_catalog", [False, True])
+async def test_answer_only_request_rejects_native_action_and_retains_usage(provider, streaming, empty_catalog):
     if provider == "anthropic":
         block = {"type": "tool_use", "id": "call-1", "name": "save", "input": {"note": "private"}}
         payload = ([
@@ -245,10 +247,25 @@ async def test_answer_only_request_rejects_native_action_and_retains_usage(provi
     async def record(event):
         emitted.append(event)
 
-    async with _client(provider, payload) as client, stream_scope(record):
+    from contextlib import nullcontext
+
+    sink = stream_scope(record) if streaming else nullcontext()
+    async with _client(provider, payload) as client, sink:
         bridge = _bridge(client, provider)
         with pytest.raises(UnexpectedToolCallError) as caught:
-            await _invoke(bridge, streaming=streaming)
+            if empty_catalog:
+                from types import SimpleNamespace
+
+                from magi.agent.execution.function_calling.llm_invocation import (
+                    FunctionCallingLlmRequest, call_provider_with_tools,
+                )
+
+                request = FunctionCallingLlmRequest(
+                    "call", "chat", "system", [], ThinkingDepth.NONE, 12, "s", "t", "run", "chat", 1,
+                )
+                await call_provider_with_tools(SimpleNamespace(provider_bridge=bridge), request, tools=[])
+            else:
+                await _invoke(bridge, streaming=streaming)
     assert "private" not in str(caught.value)
     assert caught.value.usage.completion_tokens == 7
     assert not any(event.kind in {"done", "tool_call_start", "tool_call_end"} for event in emitted)

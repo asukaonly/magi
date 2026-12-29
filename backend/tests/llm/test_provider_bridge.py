@@ -8,6 +8,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
 
+from _shared.tool_catalog import tool_catalog
 from magi.config.models import (
     LLMConcurrencyOverrideSettings,
     LLMProviderSettings,
@@ -313,7 +314,7 @@ async def test_anthropic_path_accepts_compacted_history_boundary():
             {"role": "user", "content": "[context compacted] summary"},
             {"role": "assistant", "content": "continue"},
         ],
-        tools=[],
+        tools=tool_catalog("lookup"),
     )
 
     assert messages_client.kwargs["messages"] == [
@@ -388,7 +389,7 @@ async def test_glm_chat_with_tools_disables_thinking_for_openai_compatible_path(
     await bridge.chat_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        tools=[],
+        tools=tool_catalog("lookup"),
         thinking_depth=ThinkingDepth.NONE,
     )
 
@@ -858,7 +859,7 @@ async def test_dashscope_chat_with_tools_disables_thinking_for_openai_compatible
     await bridge.chat_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "hi"}],
-        tools=[],
+        tools=tool_catalog("lookup"),
         thinking_depth=ThinkingDepth.NONE,
     )
 
@@ -901,7 +902,9 @@ async def test_tool_roundtrip_preserves_provider_reasoning():
     ])
     response = SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="tool_calls")])
     bridge = LLMProviderBridge(DummyLLMAdapter(provider="glm", client=DummyOpenAIClient(response=response)))
-    result = await bridge.chat_with_tools("sys", [{"role": "user", "content": "hi"}], [])
+    result = await bridge.chat_with_tools(
+        "sys", [{"role": "user", "content": "hi"}], [{"type": "function", "function": {"name": "lookup"}}],
+    )
     assert result.assistant_message["reasoning_content"] == "provider reasoning"
     assert result.assistant_message["encrypted_content"] == "opaque"
     from magi.llm.provider_bridge.tool_streaming import _OpenAIToolStreamState

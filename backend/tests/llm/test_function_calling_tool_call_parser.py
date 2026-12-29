@@ -7,6 +7,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 import pytest
 from agent.agent_run_helpers import StubToolNames, run_agent
 
+from _shared.tool_catalog import tool_catalog
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
@@ -1475,7 +1476,7 @@ async def test_tool_call_payload_reaches_execution_but_not_diagnostic_metadata(
     result = await executor._call_llm_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "我喜欢什么天气"}],
-        tools=[],
+        tools=tool_catalog("memory_query"),
         thinking_depth=ThinkingDepth.NONE,
         timeout_seconds=30.0,
     )
@@ -1550,7 +1551,7 @@ async def test_call_llm_with_tools_uses_extended_timeout_when_thinking_enabled()
     result = await executor._call_llm_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "plan"}],
-        tools=[],
+        tools=tool_catalog("memory_query"),
         thinking_depth=ThinkingDepth.HIGH,
     )
 
@@ -1585,7 +1586,7 @@ async def test_call_llm_with_tools_parents_trace_to_iteration(agent_id, preset, 
     await executor._call_llm_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "plan"}],
-        tools=[],
+        tools=tool_catalog("memory_query"),
         turn_id="turn-abc",
         iteration=2,
         execution_agent_id=agent_id,

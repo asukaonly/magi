@@ -11,6 +11,7 @@ import pytest
 from anthropic import BadRequestError as AnthropicBadRequestError
 from openai import BadRequestError
 
+from _shared.tool_catalog import tool_catalog
 from magi.llm.provider_bridge import LLMProviderBridge
 from magi.llm.provider_bridge import logging as provider_logging
 
@@ -69,7 +70,7 @@ async def _invoke(bridge, operation, **context):
     elif operation == "chat":
         await bridge.chat_response(**kwargs)
     else:
-        await getattr(bridge, operation)(**kwargs, tools=[])
+        await getattr(bridge, operation)(**kwargs, tools=tool_catalog("lookup"))
 
 
 @pytest.mark.parametrize("protocol", ["openai", "anthropic"])
@@ -108,15 +109,26 @@ async def test_failed_sdk_call_is_logged_once_with_original_exception(
     assert bridge._operations._emit_usage_event.await_args.kwargs["success"] is False
 
 
-async def test_adapter_tool_delegation_does_not_duplicate_failure(failure_logs):
-    exc = _error()
-    bridge = _bridge(exc)
-    bridge.llm._client = None
-    bridge.llm.chat = AsyncMock(side_effect=exc)
-    with pytest.raises(BadRequestError):
-        await _invoke(bridge, "chat_with_tools")
-    failure_logs.error.assert_called_once()
-    bridge._operations._emit_usage_event.assert_awaited_once()
+@pytest.mark.parametrize("operation", ["chat_with_tools", "chat_with_tools_stream"])
+@pytest.mark.parametrize("capability", ["missing_transport", "disabled", "empty"])
+async def test_unavailable_tool_channel_cannot_drop_tools_or_record_a_dispatch(failure_logs, operation, capability):
+    from magi.agent.execution.failures import execution_failure_code
+    from magi.llm.provider_bridge.tool_protocol import ToolTransportUnavailable
+
+    bridge = _bridge(_error())
+    if capability == "missing_transport":
+        bridge.llm._client = None
+    elif capability == "disabled":
+        bridge.llm.model_context = SimpleNamespace(supports_tool_calls=False)
+    bridge.llm.chat = AsyncMock()
+    with pytest.raises(ToolTransportUnavailable) as caught:
+        await getattr(bridge, operation)(
+            system_prompt="sys", messages=[], tools=[] if capability == "empty" else tool_catalog("read"),
+        )
+    assert execution_failure_code(caught.value) == "tool_calls_unsupported"
+    bridge.llm.chat.assert_not_awaited()
+    failure_logs.error.assert_not_called()
+    bridge._operations._emit_usage_event.assert_not_awaited()
 
 
 @pytest.mark.parametrize("operation", ["chat_stream", "chat_with_tools_stream"])

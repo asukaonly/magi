@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from agent.agent_run_helpers import run_agent
+from _shared.tool_catalog import tool_catalog
 
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator
 from magi.agent.turn_input import UserTurnInput
@@ -52,7 +53,7 @@ async def test_run_reauthorizes_after_queue_and_never_shares_the_check(
         kwargs = dict(system_prompt="system", messages=[{"role": "user", "content": "old quote"}])
         if tools:
             invoke = bridge.chat_with_tools_stream if stream else bridge.chat_with_tools
-            await invoke(tools=[], **kwargs)
+            await invoke(tools=tool_catalog("read"), **kwargs)
         elif stream:
             await anext(bridge.chat_response_stream(**kwargs))
         else:
