@@ -444,6 +444,13 @@ async def test_every_accepted_turn_closes_an_open_trace_exactly_once(traced_repl
     await subscriber.drain()
     accepted = await store.get_turn("first")
     detail = await traces.get_turn("first")
+    from magi.core.client_events import ProductTurnControl
+    hint, = [
+        ProductTurnControl.model_validate_json(row.payload_json)
+        for row in await traces.list_notifications(after_id=0) if row.channel == "execution_control"
+    ]
+    assert (hint.user_id, hint.session_id, hint.turn_id, hint.run_id) == ("owner", "s", "first", "one")
+    assert hint.state == accepted.status and hint.can_cancel is False
     assert await traces.get_span("first:turn") is None
     from pathlib import Path
     reader = ChatTraceReadService(db_path=Path(traces.db_path))
@@ -556,3 +563,53 @@ async def test_changed_run_cannot_publish_a_prepared_reply(replies, monkeypatch,
     assert await store.list_ready_post_turn_outcomes() == []
     emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["partial", "uncertain", "failed", "blocked", "completed"])
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_control_closes_with_the_accepted_outcome_for_every_delivery(traced_reply, state, streamed):
+    from magi.core.client_events import ProductTurnControl
+
+    store, service, context, traces, *_ = traced_reply
+    result = AgentRunExecutionResult(
+        mode=None, response_text="Recorded outcome", turn_id="first", streamed=streamed,
+        execution_outcome=(
+            {"status": "completed", "delivery_status": state}
+            if state in {"partial", "uncertain", "completed"} else {"status": state}
+        ),
+    )
+    await service.handle(context, result)
+    hint, = [
+        ProductTurnControl.model_validate_json(row.payload_json)
+        for row in await traces.list_notifications(after_id=0) if row.channel == "execution_control"
+    ]
+    assert (hint.user_id, hint.session_id, hint.turn_id, hint.run_id) == ("owner", "s", "first", "one")
+    assert hint.state == (await store.get_turn("first")).status == state
+    assert hint.can_cancel is False
+
+
+@pytest.mark.asyncio
+async def test_completion_hint_error_cannot_change_an_accepted_reply(replies, monkeypatch):
+    store, service, context, emitter, send = replies
+    publish = AsyncMock(side_effect=OSError("offline"))
+    monkeypatch.setattr(service._runtime_notifier, "emit_execution_control", publish)
+    result = ExecutionResult(mode=None, response_text="Visible", turn_id="first")
+    assert (await service.handle(context, result)).emitted
+    assert (await store.get_turn("first")).status == "completed"
+    publish.assert_awaited_once()
+    emitter.emit_chat_response_event.assert_awaited_once()
+    send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_accepted_status_is_announced_even_when_channel_delivery_raises(replies, monkeypatch):
+    store, service, context, _, send = replies
+    publish = AsyncMock()
+    monkeypatch.setattr(service._runtime_notifier, "emit_execution_control", publish)
+    send.side_effect = OSError("offline")
+    with pytest.raises(OSError, match="offline"):
+        await service.handle(context, ExecutionResult(mode=None, response_text="Visible", turn_id="first"))
+    assert (await store.get_turn("first")).status == "completed"
+    publish.assert_awaited_once()
+    assert publish.await_args.kwargs["state"] == "completed"

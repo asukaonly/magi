@@ -2072,7 +2072,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert response_span is not None
     assert response_span.node_type == "response_emit"
     assert root_span is None
-    assert [row.channel for row in notifications] == ["trace_update", "agent_response"]
+    assert [row.channel for row in notifications] == ["trace_update", "agent_response", "execution_control"]
     assert sessions.get_active_run("session-1") is None
     payload = json.loads(notifications[1].payload_json)
     assert payload["ux_plan"]["assistant_surface_mode"] == "final_only"

@@ -19,6 +19,7 @@ from magi_chat_storage.outcome_surface import inspect_reply
 from magi_chat_storage.outcome_ownership import command_owner_matches, fetch_outcome_owner
 from magi_chat_storage.relational import AsyncChatConnection
 from magi_chat_storage.statements import statement
+from magi_chat_storage.turns import ChatTurns
 
 
 class DeliveryFailures:
@@ -194,12 +195,15 @@ class DeliveryFailures:
                         """,
                         (str(delivery_row["session_id"]),),
                     )
-                await db.commit()
-                return ChatDeliveryFailureFinalization(
-                    applied=True,
-                    message_id=message_id,
-                    wrote_failure=wrote_failure,
+                closed = await fetch_outcome_owner(db, turn_id=attempt.turn_id)
+                if closed is None or not command_owner_matches(closed, owner):
+                    raise RuntimeError("Terminal command lost its turn")
+                result = ChatDeliveryFailureFinalization(
+                    applied=True, closed_turn=ChatTurns.row_to_turn(closed),
+                    failure_message_id=message_id if wrote_failure else None,
                 )
+                await db.commit()
+                return result
             except BaseException:
                 await db.rollback()
                 raise

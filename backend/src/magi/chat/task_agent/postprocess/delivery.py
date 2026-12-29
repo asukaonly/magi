@@ -28,18 +28,6 @@ class _DeliveryPostprocessHostProtocol(Protocol):
     _delivery: ChatReplyPort | None
     _runtime_notifier: Any
 
-    async def emit_execution_control_notification(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-        run_id: str | None,
-        state: str,
-        can_cancel: bool,
-        label: str | None = None,
-    ) -> None: ...
-
 
 @dataclass(slots=True)
 class PreparedChatReply:
@@ -88,21 +76,18 @@ class ChatPostprocessDeliveryMixin:
         host = cast(_DeliveryPostprocessHostProtocol, self)
         claim = prepared.admission.claim
         if not prepared.has_message:
-            try:
-                await host._runtime_notifier.emit_turn_ux_plan(
-                    user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
-                    ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
+            await host._runtime_notifier.emit_turn_ux_plan(
+                user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
+                ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
+            )
+            if prepared.ux_plan["assistant_surface_mode"] == "reaction_only":
+                await self._deliver_agent_response(
+                    claim=claim,
+                    response_text=resolve_reaction_text(prepared.ux_plan),
+                    attachments=[], message_payload={}, trace_summary=None, trace_available=False,
+                    ux_plan=prepared.ux_plan, message_id=None,
+                    message_kind="assistant_reaction", persona_id=context.active_persona_id,
                 )
-                if prepared.ux_plan["assistant_surface_mode"] == "reaction_only":
-                    await self._deliver_agent_response(
-                        claim=claim,
-                        response_text=resolve_reaction_text(prepared.ux_plan),
-                        attachments=[], message_payload={}, trace_summary=None, trace_available=False,
-                        ux_plan=prepared.ux_plan, message_id=None,
-                        message_kind="assistant_reaction", persona_id=context.active_persona_id,
-                    )
-            finally:
-                await self._emit_response_completion(prepared)
             return ChatParseOutcome(False, False, False, False)
 
         if prepared.response_plan is not None:
@@ -111,7 +96,6 @@ class ChatPostprocessDeliveryMixin:
                 response_plan=prepared.response_plan, messages=prepared.committed_messages,
                 trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
             )
-            await self._emit_response_completion(prepared)
         else:
             message = prepared.committed_messages[0]
             if result.streamed:
@@ -127,24 +111,12 @@ class ChatPostprocessDeliveryMixin:
                 ux_plan=prepared.ux_plan, message_id=message.message_id, message_kind=message.message_kind,
                 persona_id=message.persona_id, exclude_chat_sse=result.streamed,
             )
-            if result.streamed:
-                await self._emit_response_completion(prepared)
         await prepared.event_emitter.emit_chat_response_event(
             user_id=claim.owner.user_id, session_id=claim.owner.session_id, response=prepared.response_text,
             correlation_id=prepared.correlation_id, turn_id=prepared.turn_id,
             trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
         )
         return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
-
-    async def _emit_response_completion(
-        self, prepared: PreparedChatReply,
-    ) -> None:
-        host = cast(_DeliveryPostprocessHostProtocol, self)
-        claim = prepared.admission.claim
-        await host.emit_execution_control_notification(
-            user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
-            run_id=claim.run_id, state=prepared.terminal_status, can_cancel=False,
-        )
 
     async def _deliver_agent_response(
         self,

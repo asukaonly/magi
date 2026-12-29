@@ -80,15 +80,14 @@ class ChatPostprocessTraceNotificationMixin:
         can_cancel: bool,
         label: str | None = None,
     ) -> None:
-        await self._runtime_notifier.emit_execution_control(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            run_id=run_id,
-            state=state,
-            can_cancel=can_cancel,
-            label=label,
-        )
+        try:
+            await self._runtime_notifier.emit_execution_control(
+                user_id=user_id, session_id=session_id, turn_id=turn_id,
+                run_id=run_id, state=state, can_cancel=can_cancel, label=label,
+            )
+        except Exception as exc:
+            # A missed refresh hint cannot undo an accepted state transition.
+            logger.warning("Control notification unavailable", run_id=run_id, error_type=type(exc).__name__)
 
 
 __all__ = ["ChatPostprocessTraceNotificationMixin", "TraceSummaryReader"]

@@ -170,21 +170,22 @@ class ChatPostProcessService(
                 runtime_command_id=owner.attempt.runtime_command_id,
             )
             return False
-        if self._runtime_trace_store is not None:
-            try:
-                turn = await self._chat_store.get_turn(turn_id)
-                if turn is not None and (turn.user_id, turn.session_id) == (user_id, session_id):
-                    await self._trace_closed_turn(turn)
-            except Exception:
-                logger.warning("Failed to record chat failure trace", turn_id=turn_id, exc_info=True)
-        if not result.wrote_failure or not result.message_id:
+        turn = result.closed_turn
+        if turn is None:
+            return True
+        await self._trace_closed_turn(turn)
+        await self.emit_execution_control_notification(
+            user_id=turn.user_id, session_id=turn.session_id, turn_id=turn.turn_id,
+            run_id=turn.run_id, state=turn.status, can_cancel=False,
+        )
+        if not result.failure_message_id:
             return True
 
         try:
             await self._runtime_notifier.emit_chat_message_upsert(
                 user_id=user_id,
                 session_id=session_id,
-                message_id=result.message_id,
+                message_id=result.failure_message_id,
             )
         except Exception:
             logger.warning(
@@ -291,8 +292,15 @@ class ChatPostProcessService(
             prepared.trace_summary = await self._read_trace_summary(
                 user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
             )
-        await self._finalize_session_run(context)
-        return await self._deliver_chat_response_outcome(context, result, prepared)
+        try:
+            await self._finalize_session_run(context)
+            return await self._deliver_chat_response_outcome(context, result, prepared)
+        finally:
+            claim = prepared.admission.claim
+            await self.emit_execution_control_notification(
+                user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
+                run_id=claim.run_id, state=prepared.terminal_status, can_cancel=False,
+            )
 
     async def _prepare_chat_postprocess(
         self, context: ChatRuntimeContext, result: ExecutionResult,

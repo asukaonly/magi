@@ -267,10 +267,17 @@ async def _bind_root(store):
     assert not (await store.finalize_user_turn_delivery_failure(
         owner=owner, user_message="Late", failure_stage="admit_context", error_type="Test", updated_at_ms=240,
     )).applied
-    assert (await store.finalize_user_turn_delivery_failure(
-        owner=next_owner, user_message="Failed", failure_stage="admit_context", error_type="Test", updated_at_ms=250,
-    )).applied
+
+    async def close():
+        return await store.finalize_user_turn_delivery_failure(
+            owner=next_owner, user_message="Failed", failure_stage="admit_context", error_type="Test", updated_at_ms=250,
+        )
+
+    accepted = await close()
     final = await store.get_turn("one")
+    assert accepted.applied and accepted.closed_turn == final and accepted.failure_message_id
+    again = await close()
+    assert again.applied and again.closed_turn is None and again.failure_message_id is None
     assert final.status == "failed" and final.run_id == "new"
     assert not await claim("new", expected=next_owner)
     snapshot = await store.load_model_context(session_id="s1")

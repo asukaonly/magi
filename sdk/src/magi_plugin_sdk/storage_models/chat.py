@@ -262,5 +262,5 @@ class ChatDeliveryFailureFinalization:
     """Result of attempting to close one exact admitted delivery."""
 
     applied: bool
-    message_id: str | None = None
-    wrote_failure: bool = False
+    closed_turn: ChatTurnRecord | None = None
+    failure_message_id: str | None = None

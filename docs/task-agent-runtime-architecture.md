@@ -2175,7 +2175,11 @@ in progress expose no new actions. A run can appear before diagnostics are
 recorded, with no trace summary. Once the executor binds its signals,
 `turn_execution_control` invalidates the current product history. Publishing
 this hint cannot change the command result. Diagnostic trace updates remain
-outside the product stream.
+outside the product stream. Each accepted reply emits one closing hint after
+presentation, including plain, streamed, segmented, reaction-only and
+silent results. Failure settlement returns the exact row closed by its
+transaction. A replay can acknowledge an existing terminal command without
+publishing another outcome. A transport error cannot undo local acceptance.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its

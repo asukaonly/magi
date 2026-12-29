@@ -65,14 +65,10 @@ class ChatPostprocessSessionMixin:
         active = sessions.current_session_controls(context.user_id, context.session_id)
         if active is None or active.claim != run.claim or active.window == "detaching":
             return
-        try:
-            await host.emit_execution_control_notification(
-                user_id=context.user_id, session_id=context.session_id,
-                turn_id=run.root_turn_id, run_id=run.run_id, state="running", can_cancel=True,
-            )
-        except Exception as exc:
-            # Losing a refresh hint must not fail the admitted command.
-            logger.warning("Control notification unavailable", run_id=run.run_id, error_type=type(exc).__name__)
+        await host.emit_execution_control_notification(
+            user_id=context.user_id, session_id=context.session_id,
+            turn_id=run.root_turn_id, run_id=run.run_id, state="running", can_cancel=True,
+        )
 
     async def finish_session_run(self, run: AgentRun) -> bool:
         """Return unconsumed commands to delivery exactly once for this root."""
