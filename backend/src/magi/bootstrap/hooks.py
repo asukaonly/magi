@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .context import RuntimeBootstrapContext
 from .lifecycle import LifecycleModule
+from ..config.loader import get_config_dir
 from ..core.logger import get_logger
 from ..hooks.gateway import HookGateway
 from ..hooks.registry import HookRegistry
@@ -41,7 +42,7 @@ class HooksModule(LifecycleModule):
         if self._context.runtime_commands.full_clear_recovery_pending:
             logger.warning("User hook loading held for full-clear recovery")
             return
-        await load_user_hook_handlers(registry)
+        await load_user_hook_handlers(registry, path=get_config_dir() / "hooks.json")
         logger.info("Hooks runtime initialized handlers=%d", registry.total())
 
     async def shutdown(self) -> None:

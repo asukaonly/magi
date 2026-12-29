@@ -150,7 +150,8 @@ async def test_early_external_hook_and_skill_survive_later_modules_and_owner_unl
     assert app.context.hooks.registry is existing_hooks
     assert app.container.hook_registry() is existing_hooks
     assert app.container.hook_gateway() is app.context.hooks.gateway
-    app.user_hook_loader.assert_awaited_once_with(existing_hooks)
+    from magi.config.loader import get_config_dir
+    app.user_hook_loader.assert_awaited_once_with(existing_hooks, path=get_config_dir() / "hooks.json")
     assert app.context.skills.skill_indexer is indexer
     assert app.context.skills.skill_loader is loader
     assert app.context.skills.skill_runner.loader is loader

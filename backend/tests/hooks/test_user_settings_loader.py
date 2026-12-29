@@ -11,10 +11,8 @@ from magi.hooks.registry import HookRegistry
 
 
 @pytest.fixture
-def settings_path():
-    from magi.config.loader import get_config_dir
-
-    path = get_config_dir() / "hooks.json"
+def settings_path(tmp_path):
+    path = tmp_path / "service" / "hooks.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -33,7 +31,7 @@ async def test_unavailable_settings_leave_registry_unchanged(settings_path, cont
     registry.register(HookEventType.PRE_TOOL_USE, existing)
     if content is not None:
         settings_path.write_text(content)
-    assert await load_user_hook_handlers(registry) == 0
+    assert await load_user_hook_handlers(registry, path=settings_path) == 0
     assert registry.total() == 1
     decision = await HookGateway(registry).dispatch(
         HookContext(event_type=HookEventType.PRE_TOOL_USE)
@@ -69,7 +67,7 @@ async def test_loaded_hooks_preserve_event_matcher_and_command(settings_path, tm
         "TotallyMadeUp": [spec("unknown-event")],
     }))
     registry = HookRegistry()
-    assert await load_user_hook_handlers(registry) == 3
+    assert await load_user_hook_handlers(registry, path=settings_path) == 3
     assert registry.total() == 3
     gateway = HookGateway(registry)
     for event, matcher, expected in [
@@ -95,7 +93,7 @@ async def test_foreign_settings_are_never_loaded(settings_path, tmp_path, monkey
     }))
     assert not settings_path.exists()
     registry = HookRegistry()
-    assert await load_user_hook_handlers(registry) == registry.total() == 0
+    assert await load_user_hook_handlers(registry, path=settings_path) == registry.total() == 0
 
 
 @pytest.mark.asyncio
@@ -107,6 +105,6 @@ async def test_supported_events_only(settings_path, caplog):
     ]
     settings_path.write_text(json.dumps({name: [{"command": "never-log-this"}] for name in names}))
     registry = HookRegistry()
-    assert await load_user_hook_handlers(registry) == registry.total() == 5
+    assert await load_user_hook_handlers(registry, path=settings_path) == registry.total() == 5
     assert "never-log-this" not in caplog.text
     assert caplog.text.count("Unsupported shell hook event") == 5

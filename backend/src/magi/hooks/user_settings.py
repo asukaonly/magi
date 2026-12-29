@@ -11,7 +11,6 @@ from pathlib import Path
 from magi_plugin_sdk.hooks import HookEventType
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..config.loader import get_config_dir
 from .registry import HookRegistry
 from .shell_handler import build_shell_hook_handler
 
@@ -53,9 +52,8 @@ def _iter_hook_specs(path: Path) -> Iterator[tuple[HookEventType, _Command]]:
                 logger.warning("Invalid command configuration for %s at index %d", event.value, index)
 
 
-async def load_user_hook_handlers(registry: HookRegistry) -> int:
+async def load_user_hook_handlers(registry: HookRegistry, *, path: Path) -> int:
     """Install explicit local commands. Invalid entries do not affect other registrations."""
-    path = get_config_dir() / "hooks.json"
     specs = await asyncio.to_thread(lambda: list(_iter_hook_specs(path)))
     for event, spec in specs:
         source = f"hooks.json:{event.value}"
