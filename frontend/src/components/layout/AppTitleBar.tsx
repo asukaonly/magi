@@ -81,34 +81,36 @@ function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
       <div className="shrink-0 min-[960px]:absolute min-[960px]:left-1/2 min-[960px]:-translate-x-1/2">
         {!masked && <ModuleNavigation section="timeline" />}
       </div>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto">
-        <TimelinePrivacyButton calendar={calendar}/>
-        {calendar && !masked && <>
-          <SealedRecords/>
-          <div className="flex shrink-0 gap-0.5">
-            {SCALE_OPTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={s === panel.scale}
-                data-active={s === panel.scale ? 'true' : 'false'}
-                onClick={() => panel.onScaleChange?.(s)}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={t(`timeline.scale.${s}`)}
-                className={cn(
-                  'h-7 min-w-7 rounded-md px-2.5 text-center font-medium',
-                  titleBarSelectionClass(s === panel.scale),
-                )}
-              >
-                {t(`timeline.scaleShort.${s}`, {
-                  defaultValue: t(`timeline.scale.${s}`),
-                })}
-              </button>
-            ))}
-          </div>
-          <button type="button" aria-label={t('timeline.find.title')} onMouseDown={event => event.stopPropagation()}
-            onClick={() => panel.onOpenHistory?.()} className={cn('shrink-0 rounded-md p-2', titleBarSelectionClass(false))}><Search className="h-4 w-4" /></button>
-        </>}
+      <div className="flex min-w-0 items-center gap-2 overflow-x-auto min-[960px]:flex-1">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <TimelinePrivacyButton calendar={calendar}/>
+          {calendar && !masked && <>
+            <SealedRecords/>
+            <div className="flex shrink-0 gap-0.5">
+              {SCALE_OPTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={s === panel.scale}
+                  data-active={s === panel.scale ? 'true' : 'false'}
+                  onClick={() => panel.onScaleChange?.(s)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  aria-label={t(`timeline.scale.${s}`)}
+                  className={cn(
+                    'h-7 min-w-7 rounded-md px-2.5 text-center font-medium',
+                    titleBarSelectionClass(s === panel.scale),
+                  )}
+                >
+                  {t(`timeline.scaleShort.${s}`, {
+                    defaultValue: t(`timeline.scale.${s}`),
+                  })}
+                </button>
+              ))}
+            </div>
+            <button type="button" aria-label={t('timeline.find.title')} onMouseDown={event => event.stopPropagation()}
+              onClick={() => panel.onOpenHistory?.()} className={cn('shrink-0 rounded-md p-2', titleBarSelectionClass(false))}><Search className="h-4 w-4" /></button>
+          </>}
+        </div>
       </div>
     </div>
   );

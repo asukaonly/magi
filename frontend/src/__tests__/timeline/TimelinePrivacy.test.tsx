@@ -5,12 +5,32 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { TimelinePrivacyOutlet, TimelinePrivacyButton } from '@/components/timeline/TimelinePrivacy';
+import { HistoryReader } from '@/components/timeline/HistoryReader';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { useChatShellStore } from '@/stores';
 
 afterEach(() => {
   useChatShellStore.setState({timelineDatesOnly:false});
   useChatShellStore.getState().resetContentState();
+});
+
+it('can cover a search directly from the active modal and unmount its input', async () => {
+  await i18n.changeLanguage('en');
+  const calendar = {
+    start: 1704067200, timezone: 'UTC', scrollTop: 0, scale: 'month' as const, trail: [],
+  };
+  render(<MemoryRouter initialEntries={['/timeline']}>
+    <Routes>
+      <Route path="timeline" element={<TimelinePrivacyOutlet/>}>
+        <Route index element={<HistoryReader onClose={vi.fn()} calendar={calendar}/>}/>
+      </Route>
+    </Routes>
+  </MemoryRouter>);
+  fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'sensitive query'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Dates only'}));
+  expect(screen.getByText('Timeline records are hidden')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', {hidden: true})).not.toBeInTheDocument();
+  expect(screen.queryByDisplayValue('sensitive query')).not.toBeInTheDocument();
 });
 
 it('drops the private tree and portals until explicitly unmasked, even after center reset or navigation', async () => {

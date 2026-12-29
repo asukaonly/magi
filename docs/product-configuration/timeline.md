@@ -39,8 +39,9 @@ Expected product behavior:
 
 ## Timeline Review Surface
 
-**Dates only** in the calendar title bar replaces the reading surface with
-a plain calendar. The mask also covers the experience routes. Choosing a
+**Dates only** in the calendar title bar, the calendar's original reader or
+the sealed records dialog replaces the reading surface with a plain calendar.
+The mask also covers the experience routes. Choosing a
 date keeps it covered until **Show records**. This is a temporary display
 choice for the open app, including across center changes. It makes no
 changes to the source, device grants or memory. Other app sections and

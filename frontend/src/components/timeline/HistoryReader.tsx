@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { HistoryDateRange } from './HistoryDateRange';
 import { ReflectionAction } from './album/Reflections';
 import { SealAction } from './album/SealedRecords';
+import { TimelinePrivacyButton } from './TimelinePrivacy';
 import { searchClues } from './searchClues';
 import { DiscoveryCoverage, DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
 import { useHistoryTarget } from './useHistoryTarget';
@@ -275,7 +276,10 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   return <Dialog open onOpenChange={open => { if (!open) { clearRelated(); onClose(); } }}>
     <DialogContent surface="timeline-reading-surface" className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
-        <DialogTitle>{t(related ? 'timeline.find.related' : nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle>{t(related ? 'timeline.find.related' : nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
+          {calendar && <TimelinePrivacyButton calendar/>}
+        </div>
         <DialogDescription>{t(related ? 'timeline.find.relatedHint' : nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>
       </DialogHeader>
       {!nearby && !initialAnchor && <form className="flex flex-wrap items-center gap-2 px-6 pb-3 text-sm"
