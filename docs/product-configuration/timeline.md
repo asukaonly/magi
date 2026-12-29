@@ -146,6 +146,13 @@ or selection is written into memory. Failure leaves the local reading
 available. In the optional comparison the rule and model selectors see
 exactly the same eligible candidates.
 
+Choose **Keep in Timeline** on one of your own messages to include it
+in its original month. The same menu removes the mark. The request names
+the session and message. Only an unambiguous readable projection can be
+marked. A mark adds no new copy of the conversation and grants no model
+access. Calendar omissions and source restrictions still apply. Forgetting
+the original removes the reference, and a memory clear removes all marks.
+
 ## Experiences and original records
 
 Timeline has two views. Their links stay centered when changing views.

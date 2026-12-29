@@ -44,6 +44,7 @@ _L4_USER_TABLES = (
 )
 
 _SHARED_AUXILIARY_USER_TABLES = (
+    "timeline_keeps",
     "chat_turn_links",
     "post_turn_effect_receipts",
     "l0_outcome_receipts",

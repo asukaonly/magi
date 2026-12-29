@@ -12,14 +12,17 @@ from _shared.memory_model_transport import summary_transport
 from magi.api.routers.memory import dependencies
 from magi.api.routers.timeline import timeline_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.core.sqlite import sqlite_connection_async
 from magi.identity import CANONICAL_LOCAL_USER
 from magi.memory.application_errors import MemoryApplicationError
 from magi.memory.l2.experiences.organization import OrganizationStore
+from magi.memory.shared_clear import clear_shared_structured_memory
 from magi.timeline.album.curator import _resolve
 from memory.test_durable_forgetting import _build_memory, _event
 
 MONTH = {"month": "2024-07", "timezone": "Asia/Shanghai"}
 CHAT = dict(MONTH, include_chat=True)
+MESSAGE = {"session_id": "session-1", "message_id": "message-first"}
 
 
 @pytest_asyncio.fixture
@@ -50,6 +53,72 @@ async def album(tmp_path, monkeypatch):
             yield client, memory
     finally:
         await memory.shutdown()
+
+
+async def test_keep_is_idempotent_content_free_and_separate_from_model_consent(album):
+    client, memory = album
+    assert (await client.post("keeps", json=MESSAGE)).json() == {"kept": False}
+    for keep in (True, True, None):
+        result = await client.post("keeps", json=dict(MESSAGE, keep=keep))
+        assert result.status_code == 200, result.text
+        assert result.json() == {"kept": True}
+    async with sqlite_connection_async(memory.memory_db_path) as db:
+        assert [
+            tuple(row) for row in await db.execute_fetchall("SELECT * FROM timeline_keeps")
+        ] == [(CANONICAL_LOCAL_USER, "first", 1720000000.0)]
+    items = (await client.post("album", json=MONTH)).json()["items"]
+    assert [(p["kind"], p["event_id"]) for p in items] == [("saved", "first")]
+    async with summary_transport() as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        assert (await client.post("album", json=dict(MONTH, intent="prepare"))).json()[
+            "offer"
+        ] is None
+        assert not bodies
+    for _ in range(2):
+        assert (await client.post("keeps", json=dict(MESSAGE, keep=False))).json() == {
+            "kept": False
+        }
+    assert not (await client.post("album", json=MONTH)).json()["items"]
+    assert len((await client.post("album", json=CHAT)).json()["items"]) == 3
+
+
+async def test_keep_requires_exact_owner_projection_and_visible_device(album):
+    client, memory = album
+    await memory.l1.store(
+        replace(
+            _event("ai", message_id="answer", author_type="assistant"), user_id=CANONICAL_LOCAL_USER
+        )
+    )
+    client.headers["x-magi-client-id"] = "paired"
+    for update in (
+        {"message_id": "answer"},
+        {"session_id": "another"},
+        {"message_id": "message-private"},
+    ):
+        result = await client.post("keeps", json={**MESSAGE, **update, "keep": True})
+        assert result.status_code == 404
+    for update in ({"text": "injected"}, {"message_id": " "}, {"keep": 1}, {"user_id": "x"}):
+        assert (await client.post("keeps", json={**MESSAGE, **update})).status_code == 422
+    client.headers.clear()
+    assert (await client.post("keeps", json=MESSAGE)).status_code == 403
+
+
+@pytest.mark.parametrize("withdraw", ["tombstone", "clear"])
+async def test_keep_released_with_original(album, withdraw):
+    client, memory = album
+    assert (await client.post("keeps", json=dict(MESSAGE, keep=True))).status_code == 200
+    if withdraw == "clear":
+        await clear_shared_structured_memory(memory.memory_db_path)
+    else:
+        async with sqlite_connection_async(memory.memory_db_path) as db:
+            await db.execute(
+                "INSERT INTO memory_source_event_tombstones VALUES ('first','forget',1)"
+            )
+            await db.commit()
+        assert (await client.post("keeps", json=MESSAGE)).status_code == 404
+        assert not (await client.post("album", json=MONTH)).json()["items"]
+    async with sqlite_connection_async(memory.memory_db_path) as db:
+        assert not await db.execute_fetchall("SELECT 1 FROM timeline_keeps")
 
 
 async def test_album_scope_and_read_do_not_trigger_a_model(album):

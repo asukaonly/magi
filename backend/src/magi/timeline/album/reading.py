@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from ...memory.history_governance import governance_revision
 from ...memory.l2.experiences.curation import digest
+from ...memory.l2.experiences.keeps import KeepStore
 from ...memory.l2.experiences.reading_images import member_images
 from ...memory.personal_history import HistoryChanged, PersonalHistory
 from .candidates import Month, Pool, build_pool
@@ -26,13 +27,23 @@ class Scope:
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
-    return await build_pool(
+    keep_limit = 600
+    kept = (
+        []
+        if scope.imports_only
+        else await KeepStore(history.memory.memory_db_path, history.user_id).window(
+            scope.month.start, scope.month.end, limit=keep_limit + 1
+        )
+    )
+    pool = await build_pool(
         history,
         scope.month,
+        saved=frozenset(kept[:keep_limit]),
         now=time.time(),
         include_chat=scope.include_chat,
         imports_only=scope.imports_only,
     )
+    return Pool(pool.items, pool.partial or len(kept) > keep_limit, pool.sampled)
 
 
 async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> list[dict[str, Any]]:

@@ -105,6 +105,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v82_task_scope.py",
     "v83_diary_evidence.py",
     "v84_diary_note_guard.py",
+    "v85_timeline_keeps.py",
 )
 
 
