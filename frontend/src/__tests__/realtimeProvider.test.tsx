@@ -172,7 +172,7 @@ describe('RealtimeProvider', () => {
     expect(useChatTraceStore.getState().selection).toBeNull();
   });
 
-  it('projects no-bubble agent responses through the shared store path', async () => {
+  it('projects a silent turn through the shared store path', async () => {
     useConversationStore.getState().upsertMessage('sid-1', {
       id: 'msg-user-only',
       role: 'user',
@@ -191,17 +191,15 @@ describe('RealtimeProvider', () => {
 
     act(() => {
       bridgeListener?.({
-        event: 'agent_response',
+        event: 'turn_ux_plan',
         data: {
-          user_id: 'local_user', timestamp: 1, is_final: true,
+          user_id: 'local_user', timestamp: 1,
           session_id: 'sid-1',
           turn_id: 'turn-no-bubble',
-          content: '',
           ux_plan: {
             assistant_surface_mode: 'none',
             trace_display_mode: 'none',
           },
-          trace_available: true,
         },
       });
     });
@@ -227,7 +225,7 @@ describe('RealtimeProvider', () => {
       bridgeListener?.({
         event: 'turn_ux_plan',
         data: {
-          session_id: 'sid-1', turn_id: 'turn-react',
+          user_id: 'local_user', timestamp: 1, session_id: 'sid-1', turn_id: 'turn-react',
           ux_plan: { assistant_surface_mode: 'reaction_only', reaction_emoji: '👌' },
         },
       });
@@ -241,7 +239,7 @@ describe('RealtimeProvider', () => {
   });
 
   const preview = {
-    user_id: 'u', session_id: 'sid-1', turn_id: 'turn-stream', timestamp: 100, seq: 1, is_final: false,
+    user_id: 'local_user', session_id: 'sid-1', turn_id: 'turn-stream', timestamp: 100, seq: 1, is_final: false,
   };
 
   it('rejects private model events and malformed previews before projection or fanout', () => {

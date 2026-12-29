@@ -1,5 +1,9 @@
 import { isDelegateResult } from '@/api/code-agent-contract';
-import { isCurrentTurnControl, agentResponseSchema, contextUsageSchema, parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent, delegationStateSchema } from '@/api/event-contract';
+import {
+  isCurrentTurnControl, isCurrentHide, isCurrentPresentation, isCurrentPreview,
+  readCurrentUpsert, readCurrentResponse, readCurrentContextUsage,
+  parseBackgroundTask, validateRunEvent, delegationStateSchema,
+} from '@/api/event-contract';
 import { isRecord } from '@/utils/value-guards';
 import {
   normalizeHistoryMessages,
@@ -12,7 +16,6 @@ import { useNotificationStore } from '@/stores/notifications';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useContextUsageStore } from '@/stores/context-usage';
 import { useDelegationsStore } from '@/stores/delegations-store';
-import { validateProductResponsePreview } from '@/api/generated/product-events-validators';
 import {
   canApplyRealtimeChatProjection,
   isRealtimeChatSessionProjectionAllowed,
@@ -25,11 +28,6 @@ export interface RealtimeStoreProjectionMessage {
   event?: string;
 }
 
-const normalizeOptionalString = (value: unknown): string | undefined => {
-  const normalized = typeof value === 'string' ? value.trim() : '';
-  return normalized || undefined;
-};
-
 export const applyRealtimeStoreProjection = (
   message: RealtimeStoreProjectionMessage,
 ): boolean => {
@@ -41,37 +39,30 @@ export const applyRealtimeStoreProjection = (
 
   if (eventName === 'turn_execution_control') return isCurrentTurnControl(message.data);
 
-  if (eventName === 'agent_response' && isRecord(message.data)) {
-    const parsed = agentResponseSchema.safeParse(message.data);
-    if (!parsed.success) return false;
-    const payload = parsed.data;
-    const { session_id: sessionId, turn_id: turnId } = payload;
+  if (eventName === 'agent_response') {
+    const payload = readCurrentResponse(message.data);
+    if (!payload) return false;
     const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
     if (payload.ux_plan?.assistant_surface_mode !== undefined && !uxPlan) return false;
-
-    if (uxPlan?.assistantSurfaceMode === 'none') {
-      conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
-    } else {
-      conversationStore.receiveAgentResponse({
-        sessionId, turnId,
-        content: payload.content,
-        attachments: payload.attachments,
-        timestamp: normalizeChatTimestamp(payload.timestamp),
-        messageId: normalizeOptionalString(payload.message_id),
-        messageKind: payload.message_kind,
-        personaId: normalizeOptionalString(payload.persona_id),
-        traceAvailable: payload.trace_available,
-        uxPlan,
-        payload: payload.message_payload,
-      });
-    }
+    conversationStore.receiveAgentResponse({
+      sessionId: payload.session_id,
+      turnId: payload.turn_id,
+      content: payload.content,
+      attachments: payload.attachments,
+      timestamp: normalizeChatTimestamp(payload.timestamp),
+      messageId: payload.message_id,
+      messageKind: payload.message_kind,
+      personaId: payload.persona_id ?? undefined,
+      traceAvailable: payload.trace_available,
+      uxPlan,
+      payload: payload.message_payload,
+    });
     return true;
   }
 
   if (eventName === 'agent_response_chunk') {
-    if (!validateProductResponsePreview(message.data)) return false;
-    const { session_id: sessionId, turn_id: turnId, persona_id: personaId, event, is_final: final } = message.data;
-    if (!sessionId.trim() || !turnId.trim() || final !== (event.kind === 'done')) return false;
+    if (!isCurrentPreview(message.data)) return false;
+    const { session_id: sessionId, turn_id: turnId, persona_id: personaId, event } = message.data;
     const target = { sessionId, turnId, personaId };
     switch (event.kind) {
       case 'text_delta':
@@ -101,63 +92,42 @@ export const applyRealtimeStoreProjection = (
     return true;
   }
 
-  if (eventName === 'chat_message_upserted' && isRecord(message.data)) {
-    const payload = message.data;
-    const sessionId = normalizeOptionalString(payload.session_id) || '';
-    if (!sessionId) return false;
-    try {
-      const rawMessage = parseChatMessage(payload.message);
-      const session = payload.session_summary == null ? null : parseChatSession(payload.session_summary);
-      if (session && session.session_id !== sessionId) return false;
-      const normalizedMessage = normalizeHistoryMessages([rawMessage])[0];
-      if (!normalizedMessage) return false;
-      conversationStore.upsertMessage(sessionId, normalizedMessage);
-      if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
-      return true;
-    } catch {
-      return false;
-    }
+  if (eventName === 'chat_message_upserted') {
+    const payload = readCurrentUpsert(message.data);
+    if (!payload) return false;
+    const { session_id: sessionId, session_summary: session } = payload;
+    const normalizedMessage = normalizeHistoryMessages([payload.message])[0];
+    if (!normalizedMessage) return false;
+    conversationStore.upsertMessage(sessionId, normalizedMessage);
+    if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
+    return true;
   }
 
-  if (eventName === 'chat_message_hidden' && isRecord(message.data)) {
-    const payload = message.data;
-    const sessionId = normalizeOptionalString(payload.session_id);
-    const messageId = normalizeOptionalString(payload.message_id);
-    if (!sessionId || !messageId) return false;
-    try {
-      const session = payload.session_summary == null ? null : parseChatSession(payload.session_summary);
-      if (session && session.session_id !== sessionId) return false;
-      invalidateChatHistorySession(sessionId);
-      // A replacement may still arrive on this turn. Retire just the hidden message.
-      retireRealtimeChatMessageIds(sessionId, [messageId]);
-      conversationStore.removeMessage(sessionId, messageId);
-      if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
-      return true;
-    } catch {
-      return false;
-    }
+  if (eventName === 'chat_message_hidden') {
+    if (!isCurrentHide(message.data)) return false;
+    const { session_id: sessionId, message_id: messageId, session_summary: session } = message.data;
+    invalidateChatHistorySession(sessionId);
+    // A replacement may still arrive on this turn. Retire just the hidden message.
+    retireRealtimeChatMessageIds(sessionId, [messageId]);
+    conversationStore.removeMessage(sessionId, messageId);
+    if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
+    return true;
   }
 
-  if (eventName === 'turn_ux_plan' && isRecord(message.data)) {
-    const payload = message.data;
-    const sessionId = normalizeOptionalString(payload.session_id) || '';
-    const turnId = normalizeOptionalString(payload.turn_id) || '';
-    const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
-
-    if (!sessionId || !turnId || !uxPlan) {
-      return false;
-    }
-
+  if (eventName === 'turn_ux_plan') {
+    if (!isCurrentPresentation(message.data)) return false;
+    const { session_id: sessionId, turn_id: turnId } = message.data;
+    const uxPlan = normalizeTurnUxPlan(message.data.ux_plan);
+    if (!uxPlan) return false;
     conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
     return true;
   }
 
-  if (eventName === 'context_usage' && isRecord(message.data)) {
-    const parsed = contextUsageSchema.safeParse(message.data);
-    if (!parsed.success) return false;
-    const payload = parsed.data;
+  if (eventName === 'context_usage') {
+    const payload = readCurrentContextUsage(message.data);
+    if (!payload) return false;
     useContextUsageStore.getState().update(payload.session_id, {
-      ...payload, turn_id: payload.turn_id ?? null, updated_at_ms: payload.updated_at_ms ?? undefined,
+      ...payload, updated_at_ms: payload.updated_at_ms ?? undefined,
     });
     return true;
   }

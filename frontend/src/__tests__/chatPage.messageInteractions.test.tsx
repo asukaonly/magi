@@ -1018,6 +1018,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
       realtimeListener?.({
         event: 'chat_message_upserted',
         data: {
+          user_id: 'local_user', message_id: 'msg-user-reply',
           session_id: 'session-1',
           message: {
             ...eventExamples.message,

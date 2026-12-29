@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { DEFAULT_USER_ID } from '@/constants/app';
-import { validateProductTurnControl } from './generated/product-events-validators';
+import {
+  validateProductContextUsage, validateProductMessageHidden, validateProductMessageUpsert,
+  validateProductResponseDisplay, validateProductResponsePreview, validateProductTurnControl,
+  validateProductTurnPresentation,
+} from './generated/product-events-validators';
 import type { components as ProductEvents } from './generated/product-events-types';
 import { executionTraceSummarySchema } from './trace-contract';
 import { ApiContractError } from './config-contract';
@@ -38,13 +42,18 @@ const historyFields = z.object({
   payload: record.nullish(),
 });
 
-export function parseChatMessage(value: unknown): ChatHistoryMessage {
-  if (!validateChatDisplayMessage(value)) throw new ApiContractError('Invalid chat message response');
+function readChatMessageFields(value: unknown): ChatHistoryMessage | null {
   const parsed = historyFields.safeParse(value);
   if (!parsed.success || (parsed.data.trace_summary && parsed.data.trace_summary.turn_id !== parsed.data.turn_id)) {
-    throw new ApiContractError('Invalid chat message fields');
+    return null;
   }
   return parsed.data;
+}
+
+export function parseChatMessage(value: unknown): ChatHistoryMessage {
+  const parsed = validateChatDisplayMessage(value) && readChatMessageFields(value);
+  if (!parsed) throw new ApiContractError('Invalid chat message response');
+  return parsed;
 }
 
 export function parseChatSession(value: unknown): ChatSessionListItem {
@@ -65,32 +74,68 @@ export function parseAttachments(value: unknown): ChatAttachment[] {
 
 export { validateRunEvent };
 export const delegationStateSchema = z.enum(['started', 'running', 'finished', 'failed', 'cancelled', 'discarded', 'applied']);
-export type ExecutionControlPayload = ProductEvents['schemas']['ProductTurnControl'];
+type Events = ProductEvents['schemas'];
+export type ExecutionControlPayload = Events['ProductTurnControl'];
 
-export function isCurrentTurnControl(data: unknown): data is ExecutionControlPayload {
-  return validateProductTurnControl(data) && data.user_id === DEFAULT_USER_ID
-    && Boolean(data.session_id.trim() && data.turn_id.trim() && data.state.trim());
+function currentTurn(data: { user_id: string; session_id: string; turn_id: string }) {
+  return data.user_id === DEFAULT_USER_ID && Boolean(data.session_id.trim() && data.turn_id.trim());
 }
 
-export const agentResponseSchema = z.strictObject({
-  user_id: text, session_id: text, turn_id: text, content: z.string(), is_final: z.boolean(),
-  message_id: nullableText, message_kind: nullableText, persona_id: nullableText, reply_to_message_id: nullableText,
-  timestamp: z.number().finite(), attachments: z.array(attachmentSchema).optional(),
-  trace_available: z.boolean().optional(), ux_plan: record.nullish(), message_payload: record.nullish(),
-});
+function currentChange(data: Events['ProductMessageHidden']) {
+  return data.user_id === DEFAULT_USER_ID
+    && (data.session_summary == null || data.session_summary.session_id === data.session_id);
+}
 
-export const contextUsageSchema = z.object({
-  session_id: text, turn_id: nullableText,
+export function isCurrentTurnControl(data: unknown): data is ExecutionControlPayload {
+  return validateProductTurnControl(data) && currentTurn(data) && Boolean(data.state.trim());
+}
+
+export function readCurrentUpsert(data: unknown) {
+  if (!validateProductMessageUpsert(data) || !currentChange(data) || data.message.message_id !== data.message_id) return null;
+  const message = readChatMessageFields(data.message);
+  return message && { ...data, message };
+}
+
+export function isCurrentHide(data: unknown): data is Events['ProductMessageHidden'] {
+  return validateProductMessageHidden(data) && currentChange(data);
+}
+
+export function readCurrentResponse(data: unknown) {
+  if (!validateProductResponseDisplay(data) || !currentTurn(data)) return null;
+  const mode = data.ux_plan?.assistant_surface_mode;
+  if (mode !== undefined && mode !== 'final_only') return null;
+  const attachments = z.array(attachmentSchema).safeParse(data.attachments ?? []);
+  return attachments.success ? { ...data, attachments: attachments.data } : null;
+}
+
+export function isCurrentPreview(data: unknown): data is Events['ProductResponsePreview'] {
+  return validateProductResponsePreview(data) && currentTurn(data)
+    && data.is_final === (data.event.kind === 'done');
+}
+
+export function isCurrentPresentation(data: unknown): data is Events['ProductTurnPresentation'] {
+  return validateProductTurnPresentation(data) && currentTurn(data)
+    && (data.ux_plan.assistant_surface_mode === 'none' || data.ux_plan.assistant_surface_mode === 'reaction_only');
+}
+
+const contextUsageSchema = z.object({
+  session_id: text, turn_id: text,
   used_tokens: z.number().finite().nonnegative(), window_size: z.number().finite().nonnegative(),
-  input_capacity: z.number().finite().nonnegative().optional(), threshold: z.number().finite().nonnegative(),
+  input_capacity: z.number().int().nonnegative(), threshold: z.number().finite().nonnegative(),
   measurement: z.enum(['actual', 'estimated']), model_provider: nullableText, model_id: nullableText,
   updated_at_ms: z.number().finite().nullish(), timestamp: z.number().finite().optional(),
 });
 
+export function readCurrentContextUsage(data: unknown) {
+  if (!validateProductContextUsage(data) || !currentTurn(data)) return null;
+  const parsed = contextUsageSchema.safeParse(data);
+  return parsed.success ? parsed.data : null;
+}
+
 const sessionSchema = z.unknown().transform(parseChatSession);
 const historyMessageSchema = z.unknown().transform(parseChatMessage);
 const historyContextUsageSchema = contextUsageSchema.extend({
-  turn_id: text, input_capacity: z.number().int().nonnegative(), updated_at_ms: z.number().finite(),
+  updated_at_ms: z.number().finite(),
 });
 const pageFields = {
   revision: text,

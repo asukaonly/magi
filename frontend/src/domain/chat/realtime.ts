@@ -1,5 +1,5 @@
 import { isRecord } from '@/utils/value-guards';
-import { type ExecutionControlPayload, isCurrentTurnControl } from '@/api/event-contract';
+import { type ExecutionControlPayload, isCurrentTurnControl, readCurrentUpsert, readCurrentResponse } from '@/api/event-contract';
 import {
   readRhythmSegmentMeta,
 } from '@/domain/chat/rhythm';
@@ -189,32 +189,29 @@ export const projectChatRealtimeEffectPlan = (
     };
   }
 
-  if (eventName === 'chat_message_upserted' && payload) {
-    const message = isRecord(payload.message) ? payload.message : {};
-    const messageKind = readText(message.message_kind);
-    const role = readText(message.role);
+  if (eventName === 'chat_message_upserted') {
+    const upsert = readCurrentUpsert(payload);
+    if (!upsert) return EMPTY_PLAN;
+    const { message } = upsert;
     return {
       ...EMPTY_PLAN,
       clearPendingResponseTurn: (
-        role === 'assistant' && messageKind === 'assistant_final'
-          ? matchesPendingTurn({ session_id: payload.session_id, turn_id: message.turn_id }, pendingTurnState) || undefined
+        message.role === 'assistant' && message.message_kind === 'assistant_final'
+          ? matchesPendingTurn({ session_id: upsert.session_id, turn_id: message.turn_id }, pendingTurnState) || undefined
           : undefined
       ),
     };
   }
 
-  if (eventName !== 'agent_response' || !payload) {
-    return EMPTY_PLAN;
-  }
-
-  const messageKind = readText(payload.message_kind);
-  const matchesPending = matchesPendingTurn(payload, pendingTurnState);
+  if (eventName !== 'agent_response') return EMPTY_PLAN;
+  const response = readCurrentResponse(payload);
+  if (!response) return EMPTY_PLAN;
+  const matchesPending = matchesPendingTurn(response, pendingTurnState);
   return {
-    refreshTrace: readPayloadTurnIdentity(payload) ?? undefined,
-    syncSession: messageKind !== 'assistant_rhythm_segment',
+    refreshTrace: readPayloadTurnIdentity(response) ?? undefined,
+    syncSession: response.message_kind !== 'assistant_rhythm_segment',
     clearPendingResponseTurn: (
-      matchesPending
-      && isTerminalAgentResponse(payload, responseTracker)
+      matchesPending && isTerminalAgentResponse(response, responseTracker)
         ? matchesPending
         : undefined
     ),

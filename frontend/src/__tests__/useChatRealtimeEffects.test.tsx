@@ -98,6 +98,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
@@ -116,6 +117,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
@@ -150,6 +152,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', message_id: 'msg-turn-final', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-final',
@@ -179,6 +182,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', message_id: 'msg-turn-1', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-2',
         turn_id: 'turn-1',
@@ -214,6 +218,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', message_id: 'msg-turn-1', message_kind: 'assistant_final', timestamp: 1, content: 'Reply',
         session_id: 'session-1',
         turn_id: 'turn-1',
         is_final: false,
@@ -238,9 +243,11 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'chat_message_upserted',
       data: {
+        user_id: 'local_user', message_id: 'failure',
         session_id: 'session-1',
         message: {
-          role: 'assistant',
+          message_id: 'failure', content: 'Delivery failed', timestamp: 1, attachments: [],
+          role: 'assistant', kind: 'assistant',
           turn_id: 'turn-failed',
           message_kind: 'assistant_final',
         },
@@ -465,6 +472,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const finalSegmentFirst = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
@@ -479,6 +487,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const firstSegment = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
@@ -493,6 +502,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const duplicateFinalSegment = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
@@ -532,6 +542,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const result = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, content: 'Reply',
         is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-invalid-rhythm',

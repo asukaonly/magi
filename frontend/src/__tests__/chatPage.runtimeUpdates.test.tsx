@@ -489,6 +489,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          message_id: 'msg-turn-hidden', message_kind: 'assistant_final',
           user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '整理好了',
@@ -522,6 +523,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          message_id: 'msg-turn-direct-visible', message_kind: 'assistant_final',
           user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '你好，我在。',
@@ -551,6 +553,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          message_id: 'msg-turn-prominent', message_kind: 'assistant_final',
           user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '需要你看下执行细节',
@@ -581,6 +584,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'chat_message_upserted',
         data: {
+          user_id: 'local_user', message_id: 'msg-interim-1',
           session_id: 'session-1',
           message: {
             ...eventExamples.message,
@@ -611,6 +615,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          message_id: 'msg-turn-2', message_kind: 'assistant_final',
           user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '已经查好了',
@@ -647,6 +652,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'turn_ux_plan',
         data: {
+          user_id: 'local_user', timestamp: 1,
           session_id: 'session-1',
           turn_id: 'turn-3',
           ux_plan: {
@@ -658,30 +664,10 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getAllByText('👌').length).toBeGreaterThan(0);
-    });
-
-    act(() => {
-      realtimeListener?.({
-        event: 'agent_response',
-        data: {
-          user_id: 'local_user', is_final: true,
-          session_id: 'session-1',
-          content: '👌',
-          timestamp: Date.now(),
-          message_id: 'msg-reaction-only',
-          message_kind: 'assistant_reaction',
-          turn_id: 'turn-3',
-          ux_plan: {
-            assistant_surface_mode: 'reaction_only',
-            reaction_emoji: '👌',
-          },
-        },
-      });
-    });
-
-    await waitFor(() => {
-      expect(screen.queryByText('msg-reaction-only')).not.toBeInTheDocument();
+      expect(screen.getAllByText('👌')).toHaveLength(1);
+      const turn = useConversationStore.getState().messagesBySession['session-1']
+        ?.filter(message => message.turnId === 'turn-3');
+      expect(turn).toEqual([expect.objectContaining({ role: 'user', reaction: '👌' })]);
     });
   });
 
@@ -779,14 +765,10 @@ defineChatPageSuite('ChatPage runtime updates', () => {
 
     act(() => {
       realtimeListener?.({
-        event: 'turn_ux_plan',
+        event: 'turn_execution_control',
         data: {
-          session_id: 'session-1',
-          turn_id: 'turn-4',
-          ux_plan: {
-            assistant_surface_mode: 'final_only',
-            trace_display_mode: 'collapsible',
-          },
+          user_id: 'local_user', session_id: 'session-1', turn_id: 'turn-4', timestamp: 1,
+          state: 'running', can_cancel: true, run_id: 'live',
         },
       });
     });
@@ -794,7 +776,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     await waitFor(() => {
       const messages = useConversationStore.getState().messagesBySession['session-1']
         ?.filter(message => message.turnId === 'turn-4');
-      expect(messages).toEqual([expect.objectContaining({ role: 'user', traceDisplayMode: 'collapsible' })]);
+      expect(messages).toEqual([expect.objectContaining({ role: 'user', content: '帮我查一下' })]);
     });
   });
 
@@ -1045,6 +1027,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'chat_message_upserted',
         data: {
+          user_id: 'local_user', message_id: 'msg-interim-actions',
           session_id: 'session-1',
           message: {
             ...eventExamples.message,
@@ -1087,6 +1070,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'chat_message_upserted',
         data: {
+          user_id: 'local_user', message_id: 'msg-interim-todo',
           session_id: 'session-1',
           message: {
             ...eventExamples.message,
@@ -1111,6 +1095,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'chat_message_upserted',
         data: {
+          user_id: 'local_user', message_id: 'plan:turn-interim-todo',
           session_id: 'session-1',
           message: {
             ...eventExamples.message,
@@ -1270,6 +1255,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          message_id: 'msg-turn-warning', message_kind: 'assistant_final',
           user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content,

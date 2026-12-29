@@ -228,6 +228,12 @@ that preview. Stream completion alone never concludes a turn.
 `turn_ux_plan` carries a committed silence or reaction with no assistant
 message identity. A reaction decorates the original user turn.
 
+The desktop client validates chat events against their generated product
+schemas and the active account before changing the transcript, retiring a
+message, or settling a pending request. Message and session identities must
+also agree inside the event. An invalid update can trigger a history refresh
+but cannot complete a pending turn.
+
 The drawer owns one read for the selected session and turn. A matching
 diagnostic update or final response, a sequence gap, or a reconnect can wake
 the reader. Overlapping wakeups queue one refresh. Closing the view, changing

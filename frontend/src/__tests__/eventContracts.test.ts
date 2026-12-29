@@ -12,6 +12,8 @@ import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { backgroundTasksApi } from '@/api/modules/backgroundTasks';
 import { projectChatRealtimeEffectPlan, createChatRealtimeResponseTracker } from '@/domain/chat/realtime';
 
+const current = <T extends { user_id: string }>(event: T) => ({ ...event, user_id: 'local_user' });
+
 const { get } = vi.hoisted(() => ({ get: vi.fn<(path: string) => Promise<unknown>>() }));
 vi.mock('@/api/client', () => ({ api: { get }, unwrapGatewayPayload: (value: unknown) => value }));
 
@@ -34,16 +36,16 @@ describe('production chat and task serialization contracts', () => {
     })).toThrow();
     expect(validateRunEvent(examples.runEvent)).toBe(true);
     expect(validateProductTurnControl(examples.control)).toBe(true);
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: current(examples.upsert) })).toBe(true);
     expect(useConversationStore.getState().messagesBySession['fixture-session'][0].content).toBe('Hello');
-    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(true);
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: examples.hidden })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: current(examples.response) })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: current(examples.hidden) })).toBe(true);
     expect(useConversationStore.getState().messagesBySession['fixture-session']).toEqual([]);
-    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(false);
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: current(examples.response) })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: current(examples.upsert) })).toBe(false);
     expect(useConversationStore.getState().messagesBySession['fixture-session']).toEqual([]);
-    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: { ...examples.response, message_id: 'replacement' } })).toBe(true);
-    expect(applyRealtimeStoreProjection({ event: 'agent_response_chunk', data: examples.chunk })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: { ...current(examples.response), message_id: 'replacement' } })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response_chunk', data: current(examples.chunk) })).toBe(true);
   });
 
   it.each([
@@ -53,7 +55,7 @@ describe('production chat and task serialization contracts', () => {
     { ...examples.message, run_state: { state: 'running', can_cancel: 'false' } },
   ])('rejects malformed message fields without partially changing the stores', message => {
     expect(() => parseChatMessage(message)).toThrow();
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: { ...examples.upsert, message } })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: { ...current(examples.upsert), message } })).toBe(false);
     expect(useConversationStore.getState().messagesBySession).toEqual({});
   });
 
@@ -99,8 +101,8 @@ describe('production chat and task serialization contracts', () => {
 
   it('rejects mismatched session summaries before writing a message or deleting it', () => {
     const summary = { ...examples.session, session_id: 'other-session' };
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: { ...examples.upsert, session_summary: summary } })).toBe(false);
-    expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: { ...examples.hidden, session_summary: summary } })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: { ...current(examples.upsert), session_summary: summary } })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: { ...current(examples.hidden), session_summary: summary } })).toBe(false);
     expect(useConversationStore.getState().messagesBySession).toEqual({});
   });
 
@@ -164,5 +166,39 @@ describe('execution summary identity', () => {
       { ...trace_summary, turn_id: 'other' }, { ...trace_summary, trace_available: 'false' },
       { ...trace_summary, active_steps: -1 }, { turn_id, status: 'completed' },
     ]) expect(() => parseChatMessage({ ...message, trace_summary: faulty })).toThrow();
+  });
+});
+
+
+describe('product event ownership', () => {
+  const pending = { allowInterjection: false, turnsBySession: { 'fixture-session': 'fixture-turn' } };
+
+  it.each([
+    ['agent_response', examples.response], ['agent_response_chunk', examples.chunk],
+    ['chat_message_hidden', examples.hidden], ['chat_message_upserted', examples.upsert],
+    ['turn_ux_plan', examples.presentation], ['turn_execution_control', examples.control],
+    ['context_usage', examples.usage],
+  ] as const)('applies %s only for the signed-in user', (event, data) => {
+    expect(applyRealtimeStoreProjection({ event, data })).toBe(false);
+    expect(projectChatRealtimeEffectPlan({ event, data }, pending)).toEqual({ syncSession: false });
+    expect(applyRealtimeStoreProjection({ event, data: current(data) })).toBe(true);
+  });
+
+  it.each([
+    ['chat_message_upserted', { ...current(examples.upsert), message_id: 'different' }],
+    ['chat_message_upserted', { ...current(examples.upsert), session_summary: { ...examples.session, session_id: 'different' } }],
+    ['chat_message_hidden', { ...current(examples.hidden), message_id: ' ' }],
+    ['agent_response', { ...current(examples.response), message_kind: 'assistant_reaction' }],
+    ['agent_response', { ...current(examples.response), is_final: false }],
+    ['agent_response', { ...current(examples.response), message_id: ' ' }],
+    ['agent_response', { ...current(examples.response), attachments: [{ kind: 'file' }] }],
+    ['agent_response', { ...current(examples.response), ux_plan: examples.presentation.ux_plan }],
+    ['agent_response_chunk', { ...current(examples.chunk), is_final: true }],
+    ['turn_ux_plan', { ...current(examples.presentation), ux_plan: { assistant_surface_mode: 'final_only' } }],
+    ['turn_ux_plan', { ...current(examples.presentation), ux_plan: { assistant_surface_mode: 'reaction_only' } }],
+  ] as const)('rejects conflicting %s metadata before projection and settlement', (event, data) => {
+    expect(applyRealtimeStoreProjection({ event, data })).toBe(false);
+    expect(projectChatRealtimeEffectPlan({ event, data }, pending)).toEqual({ syncSession: false });
+    expect(useConversationStore.getState().messagesBySession).toEqual({});
   });
 });

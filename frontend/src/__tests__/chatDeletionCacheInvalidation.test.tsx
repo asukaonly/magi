@@ -127,6 +127,7 @@ describe('message deletion snapshot ownership', () => {
     useConversationStore.getState().upsertMessage(sessionId, normalizeHistoryMessages(history().messages)[0]);
 
     expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: {
+      user_id: 'local_user',
       session_id: sessionId, message_id: messageId,
     } })).toBe(true);
 
@@ -141,6 +142,7 @@ describe('message deletion snapshot ownership', () => {
     const historyGuard = captureChatHistoryGuard(sessionId);
 
     expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: {
+      user_id: 'local_user',
       session_id: sessionId, message_id: messageId,
       session_summary: { ...fixtures.session, session_id: 'another-session' },
     } })).toBe(false);

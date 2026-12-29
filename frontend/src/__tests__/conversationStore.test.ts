@@ -426,7 +426,7 @@ describe('conversation store', () => {
 
   it('rejects agent responses without a turn identity instead of inserting a ghost bubble', () => {
     const projected = applyRealtimeStoreProjection({ event: 'agent_response', data: {
-      user_id: 'local_user',
+      user_id: 'local_user', message_id: 'msg-channel', message_kind: 'assistant_final',
       session_id: 'session-channel', content: 'channel reply', is_final: true, timestamp: 1000,
     } });
     expect(projected).toBe(false);
@@ -962,7 +962,7 @@ describe('conversation store', () => {
       event: 'agent_response_chunk',
       data: {
         session_id: 'session-a',
-        turn_id: 'turn-status', user_id: 'u', seq: 1, timestamp: 100, is_final: false,
+        turn_id: 'turn-status', user_id: 'local_user', seq: 1, timestamp: 100, is_final: false,
         persona_id: 'persona-seven',
         event: {
           kind: 'status_update',

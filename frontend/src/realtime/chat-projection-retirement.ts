@@ -1,3 +1,4 @@
+import { isRecord } from '@/utils/value-guards';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 import { readCodeAgentDelegations } from '@/domain/chat/delegations';
 
@@ -211,44 +212,28 @@ export const canApplyRealtimeChatProjection = (
   if (!isRealtimeChatContentEvent(eventName)) {
     return true;
   }
-  if (!data || typeof data !== 'object') {
-    return false;
-  }
-
-  const payload = data as Record<string, unknown>;
-  const nestedMessage = (
-    payload.message && typeof payload.message === 'object'
-      ? payload.message as Record<string, unknown>
-      : {}
-  );
-  const nestedPayload = (
-    nestedMessage.payload && typeof nestedMessage.payload === 'object'
-      ? nestedMessage.payload as Record<string, unknown>
-      : {}
-  );
-  const sessionId = normalizeSessionIdentity(
-    payload.session_id || nestedMessage.session_id,
-  );
+  if (!isRecord(data)) return false;
+  const nestedMessage = isRecord(data.message) ? data.message : {};
+  const nestedPayload = isRecord(nestedMessage.payload) ? nestedMessage.payload : {};
+  const sessionId = normalizeSessionIdentity(data.session_id);
   if (!isRealtimeChatSessionProjectionAllowed(sessionId)) {
     return false;
   }
 
-  const messageId = normalizeMessageIdentity(
-    payload.message_id || nestedMessage.message_id || nestedMessage.id,
-  );
+  const messageId = normalizeMessageIdentity(data.message_id);
   if (messageId && retiredMessageIdsBySession.get(sessionId)?.has(messageId)) {
     return false;
   }
 
   const turnId = normalizeIdentity(
-    payload.turn_id || nestedMessage.turn_id,
+    eventName === 'chat_message_upserted' ? nestedMessage.turn_id : data.turn_id,
   );
   if (turnId && retiredTurnIdsBySession.get(sessionId)?.has(turnId)) {
     return false;
   }
   const delegationIds = [
-    normalizeIdentity(payload.delegation_id),
-    ...readCodeAgentDelegations(payload).map(({ delegationId }) => delegationId),
+    normalizeIdentity(data.delegation_id),
+    ...readCodeAgentDelegations(data).map(({ delegationId }) => delegationId),
     ...readCodeAgentDelegations(nestedPayload).map(({ delegationId }) => delegationId),
   ].filter(Boolean);
   if (delegationIds.some((delegationId) => (
