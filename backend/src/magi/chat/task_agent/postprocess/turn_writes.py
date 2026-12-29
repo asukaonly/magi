@@ -1,7 +1,7 @@
 """Chat turn state persistence for post-processing."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
@@ -73,35 +73,21 @@ class ChatTurnStateWriter:
         anchor_turn_id: str,
         reason: str,
         updated_at_ms: int,
-    ) -> None:
+    ) -> ChatTurnRecord | None:
         if self._chat_store is None:
-            return
-        existing_turn = await self._chat_store.get_turn(turn_id)
-        if existing_turn is None:
-            return
+            return None
+        existing: ChatTurnRecord | None = await self._chat_store.get_turn(turn_id)
+        if existing is None:
+            return None
         status = supersession_terminal_status(reason)
-        await self._chat_store.upsert_turn(
-            ChatTurnRecord(
-                turn_id=existing_turn.turn_id,
-                session_id=existing_turn.session_id,
-                user_id=existing_turn.user_id,
-                trace_id=existing_turn.trace_id or build_trace_id(turn_id),
-                status=status,
-                response_mode=existing_turn.response_mode,
-                execution_mode=existing_turn.execution_mode,
-                ux_plan_json=existing_turn.ux_plan_json,
-                created_at_ms=existing_turn.created_at_ms,
-                updated_at_ms=updated_at_ms,
-                completed_at_ms=updated_at_ms,
-                error_text=existing_turn.error_text,
-                run_id=existing_turn.run_id,
-                run_revision=existing_turn.run_revision,
-                run_disposition=existing_turn.run_disposition,
-                response_anchor_turn_id=anchor_turn_id,
-                superseded_by_turn_id=anchor_turn_id,
-                supersession_reason=status,
-            )
+        turn = replace(
+            existing, trace_id=existing.trace_id or build_trace_id(turn_id), status=status,
+            updated_at_ms=updated_at_ms, completed_at_ms=updated_at_ms,
+            response_anchor_turn_id=anchor_turn_id, superseded_by_turn_id=anchor_turn_id,
+            supersession_reason=status,
         )
+        await self._chat_store.upsert_turn(turn)
+        return turn
 
 
 __all__ = ["AdmittedReply", "ChatTurnStateWriter"]

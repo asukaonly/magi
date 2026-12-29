@@ -161,36 +161,24 @@ async def test_turn_dispatch_preserves_complete_owner_and_status_record(fake_bus
     sub = RuntimeTraceSubscriber(event_bus=fake_bus, trace_store=fake_store)
     await sub.start()
     payload = _make_payload(
-        node_type="turn_record",
-        trace_id="trace-owner",
-        turn_id="fallback-turn",
+        node_type="turn", status="completed",
+        trace_id="trace:turn-owner", span_id="turn-owner:turn", turn_id="turn-owner",
+        started_at_ms=1000, ended_at_ms=2400, duration_ms=1400, result_preview="answer",
         attributes={
-            "turn_id": "turn-owner",
-            "session_id": "session-owner",
-            "user_id": "user-owner",
-            "status": "completed",
-            "mode": "chat",
-            "started_at_ms": 1000,
-            "ended_at_ms": 2400,
-            "duration_ms": 1400,
-            "user_message_preview": "question",
-            "response_preview": "answer",
-            "run_id": "run-1",
-            "run_revision": 2,
-            "created_at_ms": 900,
-            "updated_at_ms": 2500,
+            "session_id": "session-owner", "user_id": "user-owner", "mode": "agent_run",
+            "user_message_preview": "question", "run_id": "run-1", "run_revision": 2,
         },
     )
     await fake_bus.subscribe.await_args.args[1](Event(type=EventTypes.SPAN_COMPLETED, data=payload))
     await sub.stop()
     fake_store.upsert_turn.assert_awaited_once_with(
         TraceTurnRecord(
-            trace_id="trace-owner",
+            trace_id="trace:turn-owner",
             turn_id="turn-owner",
             session_id="session-owner",
             user_id="user-owner",
             status="completed",
-            mode="chat",
+            mode="agent_run",
             started_at_ms=1000,
             ended_at_ms=2400,
             duration_ms=1400,
@@ -198,8 +186,8 @@ async def test_turn_dispatch_preserves_complete_owner_and_status_record(fake_bus
             response_preview="answer",
             run_id="run-1",
             run_revision=2,
-            created_at_ms=900,
-            updated_at_ms=2500,
+            created_at_ms=1000,
+            updated_at_ms=2400,
         )
     )
     fake_store.upsert_span.assert_not_awaited()

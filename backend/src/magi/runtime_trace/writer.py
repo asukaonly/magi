@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
+
 from magi.events.domain_payloads import SpanCompleted
+from .ids import build_root_span_id, build_trace_id
 
 from .contracts import (
     TraceLlmCallRecord,
@@ -28,13 +31,14 @@ class RuntimeTraceWriter:
         self._dispatch: dict[str, Callable[[SpanCompleted], Awaitable[None]]] = {
             "tool_invocation": self._record_tool_call_from_span,
             "llm_call": self._record_llm_call_from_span,
-            "turn_record": self._record_turn_from_span,
         }
 
     async def project_span_completed(self, payload: SpanCompleted) -> None:
         """Project a SpanCompleted event into canonical runtime trace rows."""
-        if payload.node_type != "turn_record":
-            await self.record_span(self._span_record_from_payload(payload))
+        if payload.node_type == "turn":
+            await self._record_turn_from_span(payload)
+            return
+        await self.record_span(self._span_record_from_payload(payload))
         handler = self._dispatch.get(payload.node_type)
         if handler is not None:
             await handler(payload)
@@ -171,32 +175,35 @@ class RuntimeTraceWriter:
         )
 
     async def _record_turn_from_span(self, payload: SpanCompleted) -> None:
-        attrs = payload.attributes or {}
-        await self.record_turn(
-            TraceTurnRecord(
-                trace_id=payload.trace_id,
-                turn_id=str(attrs.get("turn_id") or payload.turn_id or payload.name),
-                session_id=str(attrs.get("session_id") or ""),
-                user_id=str(attrs.get("user_id") or ""),
-                status=str(attrs.get("status") or payload.status),
-                mode=str(attrs.get("mode") or ""),
-                started_at_ms=self._int_attr(attrs, "started_at_ms", default=payload.started_at_ms),
-                ended_at_ms=attrs.get("ended_at_ms", payload.ended_at_ms),
-                duration_ms=attrs.get("duration_ms", payload.duration_ms),
-                user_message_preview=attrs.get("user_message_preview"),
-                response_preview=attrs.get("response_preview") or payload.result_preview,
-                error_summary=attrs.get("error_summary")
-                or (payload.error.message if payload.error else None),
-                run_id=attrs.get("run_id"),
-                run_revision=self._int_attr(attrs, "run_revision"),
-                continued_from_turn_id=attrs.get("continued_from_turn_id"),
-                continued_from_trace_id=attrs.get("continued_from_trace_id"),
-                superseded_by_turn_id=attrs.get("superseded_by_turn_id"),
-                supersession_reason=attrs.get("supersession_reason"),
-                created_at_ms=self._int_attr(attrs, "created_at_ms", default=payload.started_at_ms),
-                updated_at_ms=self._int_attr(attrs, "updated_at_ms", default=payload.ended_at_ms),
-            )
-        )
+        attrs = payload.attributes
+        turn_id = payload.turn_id
+        user_id, session_id, mode = attrs.get("user_id"), attrs.get("session_id"), attrs.get("mode")
+        terminal = payload.status in TERMINAL_CHAT_STATUSES
+        if (
+            not turn_id or payload.trace_id != build_trace_id(turn_id)
+            or payload.span_id != build_root_span_id(turn_id) or payload.parent_span_id is not None
+            or not isinstance(user_id, str) or not user_id
+            or not isinstance(session_id, str) or not session_id
+            or not isinstance(mode, str) or not mode
+            or not (terminal or payload.status == "running")
+        ):
+            raise ValueError("Invalid turn trace identity or status")
+        await self.record_turn(TraceTurnRecord(
+            trace_id=payload.trace_id, turn_id=turn_id, user_id=user_id, session_id=session_id,
+            status=payload.status, mode=mode,
+            started_at_ms=payload.started_at_ms,
+            ended_at_ms=payload.ended_at_ms if terminal else None,
+            duration_ms=payload.duration_ms if terminal else None,
+            user_message_preview=attrs.get("user_message_preview"),
+            response_preview=payload.result_preview if terminal else None,
+            error_summary=attrs.get("error_summary"),
+            run_id=attrs.get("run_id"), run_revision=self._int_attr(attrs, "run_revision"),
+            continued_from_turn_id=attrs.get("continued_from_turn_id"),
+            continued_from_trace_id=attrs.get("continued_from_trace_id"),
+            superseded_by_turn_id=attrs.get("superseded_by_turn_id"),
+            supersession_reason=attrs.get("supersession_reason"),
+            created_at_ms=payload.started_at_ms, updated_at_ms=payload.ended_at_ms,
+        ))
 
 
 __all__ = ["RuntimeTraceWriter"]

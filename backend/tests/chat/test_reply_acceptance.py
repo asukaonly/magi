@@ -384,3 +384,111 @@ async def test_admitted_reply_forwards_only_surface_inputs_to_the_rhythm_planner
     messages = await store.list_messages_for_turn(turn_id="first")
     assert [row.content_text for row in messages if row.role == "assistant"] == ["alpha", "beta"]
     assert [call.kwargs["content"].text for call in send.await_args_list] == ["alpha", "beta"]
+
+
+@pytest.fixture
+async def traced_reply(replies, runtime_paths_with_schema):
+    from magi.runtime_trace.store import RuntimeTraceStore
+    from magi.runtime_trace.subscribers.runtime_trace_subscriber import RuntimeTraceSubscriber
+
+    store, _, context, emitter, send = replies
+    traces = RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path))
+    await traces.initialize()
+    bus = SimpleNamespace(publish=AsyncMock())
+    subscriber = RuntimeTraceSubscriber(event_bus=bus, trace_store=traces)
+    bus.publish.side_effect = subscriber._on_span_completed
+    service = ChatPostProcessService(
+        agent_id="chat:owner", context_assembler=SimpleNamespace(tool_state_view=None),
+        chat_store=store, get_event_emitter=lambda: emitter, deliver_final_response=send,
+        runtime_trace_store=traces, event_bus=bus,
+        chat_read_service_factory=lambda: SimpleNamespace(aget_display_message=AsyncMock(return_value=None)),
+    )
+    try:
+        yield store, service, context, traces, subscriber, bus
+    finally:
+        await subscriber.drain()
+        await traces.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["reply", "[[SILENT]]", "[[REACT:👌]]", None])
+async def test_every_accepted_turn_closes_an_open_trace_exactly_once(traced_reply, text):
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
+    from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
+
+    store, service, context, traces, subscriber, bus = traced_reply
+    await service.record_capability_resolution(
+        context, TurnAdmissionDecision(run_kind="chat", execution_mode=None), CapabilitySelection(),
+    )
+    await subscriber.drain()
+    started = await traces.get_turn("first")
+    assert started.status == "running"
+    if text is None:
+        assert await service.handle_pipeline_failure(
+            source_fact=context.latest_fact, error=RuntimeError("sensitive provider request"), stage="execute",
+        )
+    else:
+        await service.handle(context, ExecutionResult(mode=None, response_text=text, turn_id="first"))
+    await subscriber.drain()
+    accepted = await store.get_turn("first")
+    detail = await traces.get_turn("first")
+    assert await traces.get_span("first:turn") is None
+    from pathlib import Path
+    reader = ChatTraceReadService()
+    reader._runtime_trace_db_path = Path(traces.db_path)
+    snapshot = await reader.aget_trace_snapshot(user_id="owner", session_id="s", turn_id="first")
+    assert snapshot is not None
+    root = snapshot.root
+    assert root.id == "first:turn"
+    assert [child.kind for child in root.children].count("response") == int(text == "reply")
+    emitted = await traces.get_span("first:response_emit")
+    assert detail.status == root.status == accepted.status == ("failed" if text is None else "completed")
+    assert detail.ended_at_ms == accepted.completed_at_ms
+    assert root.ended_at == accepted.completed_at_ms / 1000
+    assert (emitted is not None) is (text == "reply")
+    assert detail.response_preview == ("reply" if text == "reply" else None)
+    assert "sensitive provider request" not in str(detail)
+    assert "[[" not in str(detail)
+    changes = [c.args[0].data for c in bus.publish.await_args_list]
+    assert [span.status for span in changes if span.node_type == "turn"] == [
+        "running", accepted.status,
+    ]
+    assert started.ended_at_ms is None and started.duration_ms is None
+
+
+@pytest.mark.asyncio
+async def test_delayed_start_and_foreign_turn_cannot_reopen_a_closed_trace(traced_reply):
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
+    from magi.runtime_trace.writer import RuntimeTraceWriter
+
+    _, service, context, traces, subscriber, bus = traced_reply
+    await service.record_capability_resolution(
+        context, TurnAdmissionDecision(run_kind="chat", execution_mode=None), CapabilitySelection(),
+    )
+    await service.handle(context, ExecutionResult(mode=None, response_text="recorded", turn_id="first"))
+    await subscriber.drain()
+    closed = await traces.get_turn("first")
+    assert closed.status == "completed"
+    opening = next(c.args[0] for c in bus.publish.await_args_list if c.args[0].data.status == "running")
+    await subscriber._on_span_completed(opening)
+    await subscriber.drain()
+    assert await traces.get_turn("first") == closed
+    writer = RuntimeTraceWriter(traces)
+    for other in ({"session_id": "foreign"}, {"user_id": "foreign"}, {"turn_id": "other"}):
+        await writer.record_turn(replace(closed, **other, response_preview="not mine"))
+    assert await traces.get_turn("first") == closed
+    with pytest.raises(ValueError, match="turn trace"):
+        await writer.project_span_completed(replace(opening.data, trace_id="different-trace"))
+    assert await traces.get_turn("first") == closed
+
+
+@pytest.mark.asyncio
+async def test_direct_domain_receipt_records_one_closed_trace_without_synthetic_start(traced_reply):
+    _, service, context, traces, subscriber, bus = traced_reply
+    await service.handle(context, ExecutionResult(mode=ExecutionMode.REMEMBER, response_text="recorded", turn_id="first"))
+    await subscriber.drain()
+    observed = [c.args[0].data for c in bus.publish.await_args_list]
+    assert [row.status for row in observed if row.node_type == "turn"] == ["completed"]
+    assert (await traces.get_turn("first")).mode == ExecutionMode.REMEMBER.value

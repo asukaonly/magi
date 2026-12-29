@@ -25,6 +25,8 @@ class _SessionPostprocessHostProtocol(Protocol):
     _background_tasks: set[asyncio.Task[Any]]
     _pending_input_release_retry_keys: set[tuple[str, str, int]]
 
+    async def emit_turn_trace(self, **kwargs: Any) -> None: ...
+
     async def mark_user_turn_delivery_terminal_if_persisted(
         self,
         *,
@@ -181,30 +183,28 @@ class ChatPostprocessSessionMixin:
                 current_turn is not None
                 and str(current_turn.status or "").strip().lower() == "cancelled"
             )
-        emit_cancelled_turn_trace = getattr(self, "emit_cancelled_turn_trace", None)
-        if callable(emit_cancelled_turn_trace):
-            await emit_cancelled_turn_trace(
-                user_id=existing_turn.user_id,
-                session_id=existing_turn.session_id,
-                turn_id=existing_turn.turn_id,
-                started_at_ms=existing_turn.created_at_ms,
-                cancelled_at_ms=completed_at_ms,
-                user_message=(
-                    str(
-                        active_run.root_user_message
-                        or context.latest_user_message
-                        or ""
-                    )
-                    if active_run is not None
-                    else str(context.latest_user_message or "")
-                ),
-                mode=str(existing_turn.execution_mode or "agent_run"),
-                run_id=existing_turn.run_id or context.session_run_id,
-                run_revision=existing_turn.run_revision
-                or int(context.session_run_revision or 0),
-                error_summary=existing_turn.error_text
-                or (active_run.cancel_reason if active_run is not None else None),
-            )
+        await host.emit_turn_trace(
+            user_id=existing_turn.user_id,
+            session_id=existing_turn.session_id,
+            turn_id=existing_turn.turn_id,
+            started_at_ms=existing_turn.created_at_ms,
+            status="cancelled", ended_at_ms=completed_at_ms,
+            user_message=(
+                str(
+                    active_run.root_user_message
+                    or context.latest_user_message
+                    or ""
+                )
+                if active_run is not None
+                else str(context.latest_user_message or "")
+            ),
+            mode=str(existing_turn.execution_mode or "agent_run"),
+            run_id=existing_turn.run_id or context.session_run_id,
+            run_revision=existing_turn.run_revision
+            or int(context.session_run_revision or 0),
+            error_summary=existing_turn.error_text
+            or (active_run.cancel_reason if active_run is not None else None),
+        )
         return True
 
     async def _release_pending_user_inputs(

@@ -250,28 +250,6 @@ async def _create_admitted_user_turn(
     )
 
 
-class _FakeAdmissionDecision:
-    def __init__(self) -> None:
-        self.run_kind = "chat"
-        self.execution_mode = None
-        self.tools: list[str] = []
-        self.reasoning = "direct response"
-        self.orchestration_plan = None
-        self.ux_plan = type(
-            "_UxPlan",
-            (),
-            {
-                "to_dict": staticmethod(
-                    lambda: {
-                        "assistant_surface_mode": "final_only",
-                        "trace_display_mode": "none",
-                        "allow_trace_collapse": False,
-                    }
-                )
-            },
-        )()
-
-
 class _FakeL1Store:
     def __init__(self, events: list[dict[str, object]]) -> None:
         self._events = events
@@ -1922,8 +1900,8 @@ async def test_persist_turn_supersessions_closes_old_trace_and_links_new_trace(
             turn_id="turn-2",
         ),
     )
-    decision = _FakeAdmissionDecision()
-    decision.execution_mode = None
+    from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
+    decision = TurnAdmissionDecision(run_kind="chat", execution_mode=None)
 
     await service.record_capability_resolution(
         first_context,
@@ -2173,8 +2151,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert event_emitter.runtime_events == []
     assert response_span is not None
     assert response_span.node_type == "response_emit"
-    assert root_span is not None
-    assert root_span.status == "completed"
+    assert root_span is None
     assert [row.channel for row in notifications] == ["trace_update", "agent_response"]
     assert completed_runs == [("session-1", "run-1", 0)]
     payload = json.loads(notifications[1].payload_json)
@@ -2757,22 +2734,6 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-react-final", message_text="嗯",
     )
-    reaction_decision = _FakeAdmissionDecision()
-    reaction_decision.execution_mode = None
-    reaction_decision.ux_plan = type(
-        "_UxPlan",
-        (),
-        {
-            "to_dict": staticmethod(
-                lambda: {
-                    "assistant_surface_mode": "reaction_only",
-                    "trace_display_mode": "none",
-                    "allow_trace_collapse": False,
-                    "reaction_emoji": "👌",
-                }
-            )
-        },
-    )()
     result = ExecutionResult(
         mode=None,
         response_text="收到啦",
@@ -2957,22 +2918,6 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-react-empty", message_text="嗯",
     )
-    reaction_decision = _FakeAdmissionDecision()
-    reaction_decision.execution_mode = None
-    reaction_decision.ux_plan = type(
-        "_UxPlan",
-        (),
-        {
-            "to_dict": staticmethod(
-                lambda: {
-                    "assistant_surface_mode": "final_only",
-                    "trace_display_mode": "none",
-                    "allow_trace_collapse": False,
-                    "reaction_emoji": "👌",
-                }
-            )
-        },
-    )()
     result = ExecutionResult(
         mode=None,
         response_text="[[REACT:👩🏽‍💻]]",
@@ -3641,12 +3586,12 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
             reason="user_cancel",
             updated_at_ms=1710000000500,
         )
-        await service.emit_cancelled_turn_trace(
+        await service.emit_turn_trace(
             user_id=context.user_id,
             session_id=context.session_id,
             turn_id=turn_id,
             started_at_ms=1710000000000,
-            cancelled_at_ms=1710000000500,
+            status="cancelled", ended_at_ms=1710000000500,
             user_message=context.latest_user_message,
             mode="agent_run",
             run_id=context.session_run_id,
@@ -3677,8 +3622,7 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
     assert trace_turn is not None
     assert trace_turn.status == "cancelled"
     assert trace_turn.response_preview is None
-    assert root_span is not None
-    assert root_span.status == "cancelled"
+    assert root_span is None
     assert response_span is None
     assert rhythm_span is None
 

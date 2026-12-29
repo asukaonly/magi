@@ -103,6 +103,10 @@ _UPSERT_TURN_SQL = """
         superseded_by_turn_id = COALESCE(excluded.superseded_by_turn_id, trace_turns.superseded_by_turn_id),
         supersession_reason = COALESCE(excluded.supersession_reason, trace_turns.supersession_reason),
         updated_at_ms = excluded.updated_at_ms
+    WHERE trace_turns.turn_id = excluded.turn_id
+      AND trace_turns.session_id = excluded.session_id
+      AND trace_turns.user_id = excluded.user_id
+      AND (trace_turns.status = 'running' OR excluded.status <> 'running')
 """
 
 

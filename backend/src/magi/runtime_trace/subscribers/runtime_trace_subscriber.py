@@ -1,8 +1,7 @@
 """Subscribes to SpanCompleted and projects into runtime_trace tables.
 
-Executable spans are written to trace_spans. Control records such as
-turn_record update their owning table only, so UI trace trees stay focused on
-execution structure instead of persistence bookkeeping.
+Turn observations own the root in trace_turns. Only operations below the
+root have separate trace_spans rows.
 """
 
 from __future__ import annotations
@@ -26,10 +25,7 @@ logger = logging.getLogger(__name__)
 class RuntimeTraceSubscriber:
     """Subscribe to SpanCompleted events; project into runtime_trace tables.
 
-    trace_spans is written for executable events. Sub-tables (trace_tools,
-    trace_llm_calls, trace_turns) are written only
-    when node_type matches the dispatch table. Handler errors are caught and
-    logged so a single bad event cannot kill the subscription.
+    Handler failures are isolated so subsequent observations can be stored.
     """
 
     def __init__(

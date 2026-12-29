@@ -7,9 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from magi.chat import ChatTurnRecord
-from magi.chat.task_agent.postprocess.trace_runtime import (
-    ChatPostprocessRuntimeTraceMixin,
-)
 from magi.chat.task_agent.postprocess.turn_writes import ChatTurnStateWriter
 
 
@@ -57,11 +54,18 @@ async def test_supersession_writes_same_terminal_status_to_chat_and_trace(reason
     assert store.saved.status == expected
     assert store.saved.supersession_reason == expected
 
-    trace_mixin = ChatPostprocessRuntimeTraceMixin()
-    context = trace_mixin._trace_supersession_context(
-        existing_turn=SimpleNamespace(started_at_ms=100),
-        anchor_turn_id="turn-2",
-        reason=reason,
-        updated_at_ms=200,
+    from magi.chat.task_agent.postprocess_service import ChatPostProcessService
+    from unittest.mock import AsyncMock
+
+    bus = SimpleNamespace(publish=AsyncMock())
+    service = ChatPostProcessService(
+        agent_id="chat:user-1", context_assembler=SimpleNamespace(tool_state_view=None),
+        chat_store=store, runtime_trace_store=SimpleNamespace(), event_bus=bus, get_event_emitter=lambda: None,
     )
-    assert context.status == expected
+    await service._trace_closed_turn(store.saved)
+    bus.publish.assert_awaited_once()
+    span = bus.publish.await_args.args[0].data
+    assert span.node_type == "turn"
+    assert span.status == expected
+    assert span.attributes["superseded_by_turn_id"] == "turn-2"
+    assert span.attributes["supersession_reason"] == expected

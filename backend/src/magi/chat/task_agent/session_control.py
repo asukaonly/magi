@@ -843,16 +843,16 @@ class ChatSessionControlMixin:
                 )
                 and str(current_turn.status or "").strip().lower() == "cancelled"
             )
-        await self._postprocess_service.emit_cancelled_turn_trace(
+        await self._postprocess_service.emit_turn_trace(
             user_id=existing_turn.user_id,
             session_id=existing_turn.session_id,
             turn_id=existing_turn.turn_id,
             started_at_ms=existing_turn.created_at_ms,
-            cancelled_at_ms=completed_at_ms,
+            status="cancelled", ended_at_ms=completed_at_ms,
             user_message=str(
                 active_run.root_user_message if active_run is not None else ""
             ),
-            mode=str(existing_turn.execution_mode or "function_calling"),
+            mode=existing_turn.execution_mode or "agent_run",
             run_id=(
                 existing_turn.run_id
                 or (active_run.run_id if active_run is not None else None)

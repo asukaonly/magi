@@ -25,7 +25,7 @@ def build_runtime_trace_root(
     turn_span_id = build_root_span_id(turn_id)
     for span in spans:
         span_id = str(span.get("span_id") or "").strip()
-        if not span_id:
+        if not span_id or span_id == turn_span_id:
             continue
         node_by_span_id[span_id] = build_trace_row_node(
             span=span,
@@ -47,19 +47,17 @@ def build_runtime_trace_root(
         )
         parent.children.extend(ordered_children)
 
-    turn_node = node_by_span_id.get(turn_span_id)
     top_level_span_ids = set(children_by_parent.get(None, []))
-    if turn_node is None:
-        top_level_span_ids.update(children_by_parent.get(turn_span_id, []))
+    top_level_span_ids.update(children_by_parent.get(turn_span_id, []))
     top_level_nodes = [
         node_by_span_id[span_id]
         for span_id in top_level_span_ids
-        if span_id in node_by_span_id and span_id != turn_span_id
+        if span_id in node_by_span_id
     ]
     top_level_nodes.sort(key=lambda item: (float(item.started_at or 0.0), item.id))
 
     root = ExecutionTraceNode(
-        id=f"{turn_id}:root",
+        id=turn_span_id,
         kind="root",
         label="Tool chain",
         status=str(turn.get("status") or "running"),
@@ -73,8 +71,6 @@ def build_runtime_trace_root(
             "normalized_trace": True,
         },
     )
-    if turn_node is not None:
-        root.children.extend(turn_node.children)
     root.children.extend(top_level_nodes)
     deduplicate_response_emit(root)
     redact_cancelled_response_drafts(root)

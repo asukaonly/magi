@@ -2269,6 +2269,15 @@ capability expansion, plan version notification, child lifecycle, validation,
 completion decision, repair start/exhaustion, reasoning-depth change,
 suspension, blocked, completion, failure, and cancellation.
 
+One `turn` observation supplies the lifecycle root in `trace_turns`. The root
+has a stable span ID for children but no duplicate row in `trace_spans`.
+Admission may open a record without an end time. An accepted reply, failure,
+cancellation or supersession closes it. Silent and reaction-only replies close
+the record without storing their control tokens or emitting a response span.
+A terminal observation can stand alone for a deterministic domain response.
+A late opening event cannot reverse terminal state. The chat store owns the
+outcome regardless of observer availability.
+
 `ChatTraceReadService` prefers canonical run events when they exist and falls
 back to normalized trace rows only for non-unified producers. For unified runs,
 canonical events own lifecycle structure and status while normalized model/tool

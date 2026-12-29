@@ -36,7 +36,6 @@ from .context_assembler import ChatContextAssembler
 from .postprocess.outcome_writer import ChatOutcomeWriter
 from .postprocess.notifications import ChatRuntimeNotifier
 from .postprocess.delivery import ChatPostprocessDeliveryMixin, PreparedChatReply
-from .postprocess.capability_projection import ChatPostprocessCapabilityMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace_runtime import ChatPostprocessRuntimeTraceMixin
@@ -68,7 +67,6 @@ class ChatPostProcessService(
     ChatPostprocessTraceNotificationMixin,
     ChatPostprocessSessionMixin,
     ChatPostprocessToolEventMixin,
-    ChatPostprocessCapabilityMixin,
 ):
     """Applies side effects for chat execution results."""
 
@@ -183,6 +181,13 @@ class ChatPostProcessService(
                 runtime_command_id=int(source_fact.runtime_command_id),
             )
             return False
+        if self._runtime_trace_store is not None:
+            try:
+                turn = await self._chat_store.get_turn(turn_id)
+                if turn is not None and (turn.user_id, turn.session_id) == (user_id, session_id):
+                    await self._trace_closed_turn(turn)
+            except Exception:
+                logger.warning("Failed to record chat failure trace", turn_id=turn_id, exc_info=True)
         if not result.wrote_failure or not result.message_id:
             return True
 
@@ -255,7 +260,6 @@ class ChatPostProcessService(
             runtime_trace_store=runtime_trace_store,
             chat_read_service_factory=self._chat_read_service_factory,
         )
-        self._started_turn_traces: set[str] = set()
 
     def _wire_session_runtime(
         self,
@@ -286,18 +290,14 @@ class ChatPostProcessService(
     ) -> None:
         """Persist merged/interrupted turn states before new execution continues."""
         for superseded_turn in superseded_turns:
-            await self._chat_outcome_writer.turns.persist_turn_supersession(
+            closed = await self._chat_outcome_writer.turns.persist_turn_supersession(
                 turn_id=superseded_turn.turn_id,
                 anchor_turn_id=superseded_turn.anchor_turn_id,
                 reason=superseded_turn.reason,
                 updated_at_ms=updated_at_ms,
             )
-            await self._persist_trace_supersession(
-                turn_id=superseded_turn.turn_id,
-                anchor_turn_id=superseded_turn.anchor_turn_id,
-                reason=superseded_turn.reason,
-                updated_at_ms=updated_at_ms,
-            )
+            if closed is not None:
+                await self._trace_closed_turn(closed)
             await self.mark_user_turn_delivery_terminal_if_persisted(
                 turn_id=superseded_turn.turn_id,
                 source_fact=None,
@@ -320,8 +320,7 @@ class ChatPostProcessService(
         ):
             return ChatParseOutcome(False, False, False, False)
         try:
-            if prepared.has_message:
-                await self._emit_committed_chat_response_observability(context, result, prepared)
+            await self._emit_committed_chat_response_observability(context, result, prepared)
         except Exception:
             logger.warning(
                 "Failed to publish committed chat response trace",
@@ -429,8 +428,8 @@ class ChatPostProcessService(
         prepared: PreparedChatReply,
     ) -> None:
         """Publish response traces only after the durable outcome wins."""
-
-        if isinstance(result.context_usage, dict):
+        await self._trace_accepted_reply(context, prepared)
+        if prepared.has_message and isinstance(result.context_usage, dict):
             await self._emit_context_usage_notification(
                 user_id=context.user_id,
                 session_id=context.session_id,
@@ -440,33 +439,6 @@ class ChatPostProcessService(
                     "updated_at_ms": prepared.now_ms,
                 },
             )
-        if (
-            prepared.response_plan is not None
-            and prepared.terminal_status == "completed"
-        ):
-            await self._emit_response_rhythm_trace(
-                user_id=context.user_id,
-                session_id=context.session_id,
-                turn_id=prepared.turn_id,
-                response_text=prepared.response_text,
-                response_plan=prepared.response_plan,
-                started_at_ms=prepared.rhythm_started_at_ms,
-                ended_at_ms=prepared.rhythm_ended_at_ms,
-                mode=prepared.execution_mode,
-                user_message=context.latest_user_message,
-            )
-        await self._emit_response_trace(
-            user_id=context.user_id,
-            session_id=context.session_id,
-            turn_id=prepared.turn_id,
-            response_text=prepared.response_text,
-            started_at_ms=prepared.started_at_ms,
-            ended_at_ms=prepared.now_ms,
-            mode=prepared.execution_mode,
-            user_message=context.latest_user_message,
-            terminal_status=prepared.terminal_status,
-            terminal_error=prepared.terminal_error,
-        )
 
     async def _resolve_delivery_plan(self, context: ChatRuntimeContext) -> DeliveryPlan | None:
         if context.owner_recall_delivery_plan is not None:
