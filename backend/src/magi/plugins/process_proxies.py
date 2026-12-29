@@ -190,16 +190,14 @@ def tool_proxy_type(owner: Any, descriptor: dict[str, Any]) -> type[Tool]:
             self.schema = descriptor["schema"].model_copy(deep=True)
 
         def _identity(self, context: ToolExecutionContext) -> InvocationIdentity:
-            if context.invocation is not None:
-                return context.invocation
-            return InvocationIdentity(
-                invocation_id=uuid.uuid4().hex,
-                plugin_id=owner.plugin_id,
-                connection_id=owner.connection.connection_id,
-                principal_id=context.agent_id,
-                task_id=context.task_id,
-                trigger="model",
-            )
+            identity = context.invocation
+            if (
+                identity is None
+                or identity.plugin_id != owner.plugin_id
+                or identity.connection_id != owner.connection.connection_id
+            ):
+                raise PermissionError("Plugin tool invocation requires the original host identity")
+            return identity
 
         async def execute(
             self, parameters: dict[str, Any], context: ToolExecutionContext
@@ -215,17 +213,6 @@ def tool_proxy_type(owner: Any, descriptor: dict[str, Any]) -> type[Tool]:
 
         async def validate_parameters(self, parameters: dict[str, Any]) -> Any:
             return await owner.invoke(descriptor["target"], "validate_parameters", parameters)
-
-        async def before_execution(
-            self, parameters: dict[str, Any], context: ToolExecutionContext
-        ) -> Any:
-            return await owner.invoke(
-                descriptor["target"],
-                "before_execution",
-                parameters,
-                context,
-                identity=self._identity(context),
-            )
 
         async def after_execution(
             self, result: ToolResult, context: ToolExecutionContext

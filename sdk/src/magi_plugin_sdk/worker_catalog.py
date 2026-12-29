@@ -40,7 +40,6 @@ TOOL_METHODS = frozenset(
     {
         "execute",
         "validate_parameters",
-        "before_execution",
         "after_execution",
         "clear_user_content",
     }

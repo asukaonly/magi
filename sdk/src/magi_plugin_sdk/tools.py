@@ -354,14 +354,6 @@ class Tool(ABC):
 
         return True, None
 
-    async def before_execution(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> tuple[bool, Optional[str]]:
-        """Optional pre-execution hook."""
-        return True, None
-
     async def after_execution(
         self,
         result: ToolResult,

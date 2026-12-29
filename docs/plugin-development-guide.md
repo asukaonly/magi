@@ -445,6 +445,11 @@ forced-process-kill and power-loss recovery are not journaled yet.
 ## Tool Plugins
 
 Tool plugins return normal Magi tool classes from `get_tools()`.
+Declare inputs on the schema and use `validate_parameters` for pure checks.
+Pre-tool hooks belong to the host hook registry. The worker exposes validation,
+execution, result processing and user-content clear. The proxy requires the
+host-issued identity of its own plugin and connection for execution and result
+processing. A runtime agent name never establishes a caller's identity.
 
 SDK 0.2.1 adds optional `ToolResult.model_text` (and `OperationResult.model_text`)
 for a model-facing plain text or Markdown observation. Keep `data` / `value`

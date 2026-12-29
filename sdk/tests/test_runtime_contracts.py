@@ -172,3 +172,9 @@ def test_native_collector_manifest_round_trips_worker_transport():
             protocol="source.change.v1", schema_id="apple_health.record", schema_version=1, platforms=["ios"])])
     assert pack({"manifest": manifest})
     assert decode(encode(manifest)) == manifest
+
+
+def test_tool_worker_exports_only_runtime_methods():
+    from magi_plugin_sdk.worker_catalog import TOOL_METHODS
+
+    assert TOOL_METHODS == {"validate_parameters", "execute", "after_execution", "clear_user_content"}

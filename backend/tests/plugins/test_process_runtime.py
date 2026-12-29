@@ -15,7 +15,7 @@ import pytest
 
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.contracts import PluginManifest
-from magi_plugin_sdk.runtime import CapabilityGrant, PluginConnection, SourceChangeBatch
+from magi_plugin_sdk.runtime import CapabilityGrant, InvocationIdentity, PluginConnection, SourceChangeBatch
 from magi_plugin_sdk.sources import SourceSyncContext
 from magi_plugin_sdk.tools import ToolExecutionContext
 from magi_plugin_sdk.transport import ProtocolError, decode, encode, pack, read_frame
@@ -28,6 +28,16 @@ from magi.plugins.process_runtime import (
     PluginProcessTimeout,
     PluginPermissionError,
 )
+
+def process_tool_context(connection, *, principal, task_id=None, progress=None):
+    return ToolExecutionContext(
+        agent_id="worker-agent", task_id=task_id, progress=progress,
+        invocation=InvocationIdentity(
+            invocation_id="worker-test", connection_id=connection.connection_id, plugin_id=connection.plugin_id,
+            task_id=task_id, principal_id=principal, trigger="model",
+        ),
+    )
+
 
 PLUGIN = """
 import asyncio, os, sys, time
@@ -195,7 +205,13 @@ class EchoTool(EchoTool):
 ''')
     instance = ProcessPluginProxy(*plugin_setup)
     try:
-        result = await instance.get_tools()[0]().execute({}, ToolExecutionContext(agent_id="test"))
+        tool = instance.get_tools()[0]()
+        with pytest.raises(PermissionError, match="original host identity"):
+            await tool.execute({}, ToolExecutionContext(agent_id="test"))
+        wrong = _connection.model_copy(update={"connection_id": "other"})
+        with pytest.raises(PermissionError, match="original host identity"):
+            await tool.execute({}, process_tool_context(wrong, principal="test"))
+        result = await tool.execute({}, process_tool_context(_connection, principal="test"))
         assert Path(result.data["home"]) == Path.home()
         assert Path(result.data["profile"]) == Path.home()
     finally:
@@ -452,17 +468,18 @@ async def test_broker_preserves_host_identity_and_enforces_scope(plugin_setup):
     proxy = ProcessPluginProxy(manifest, connection, context, broker=broker)
     try:
         tool = proxy.get_tools()[0]()
-        result = await tool.execute({}, ToolExecutionContext(agent_id="real-agent", task_id="task"))
-        assert result.data["principal"] == "real-agent"
+        result = await tool.execute({}, process_tool_context(connection, principal="owner", task_id="task"))
+        assert result.data["principal"] == "owner"
+        assert result.data["payload"]["agent"] == "worker-agent"
         assert result.model_text == "Echo received."
         assert seen[0].connection_id == connection.connection_id
         with pytest.raises(PluginProcessError, match="RemoteHostError"):
             await tool.execute(
-                {"resource": "forbidden"}, ToolExecutionContext(agent_id="real-agent")
+                {"resource": "forbidden"}, process_tool_context(connection, principal="owner")
             )
         broker.revoke("grant")
         with pytest.raises(PluginProcessError):
-            await tool.execute({}, ToolExecutionContext(agent_id="real-agent"))
+            await tool.execute({}, process_tool_context(connection, principal="owner"))
     finally:
         await proxy.shutdown()
 
@@ -925,7 +942,7 @@ async def test_tool_progress_callback_stays_bound_to_host_invocation(plugin_setu
     try:
         tool = proxy.get_tools()[0]()
         result = await tool.execute(
-            {}, ToolExecutionContext(agent_id="principal", progress=publish)
+            {}, process_tool_context(connection, principal="principal", progress=publish)
         )
         assert result.success and progress == [{"step": "working"}]
     finally:

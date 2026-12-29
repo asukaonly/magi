@@ -8,11 +8,10 @@ from pathlib import Path
 import pytest
 
 from magi_plugin_sdk.runtime import CapabilityGrant
-from magi_plugin_sdk.tools import ToolExecutionContext
 from magi.plugins.process_broker import CapabilityBroker
 from magi.plugins.process_runtime import ProcessPluginProxy, PluginProcessError, ProcessLimits
 from magi.plugins.process_runtime import PluginProcessTimeout
-from test_process_runtime import PLUGIN, plugin_setup as plugin_setup
+from test_process_runtime import PLUGIN, plugin_setup as plugin_setup, process_tool_context
 
 
 @pytest.mark.asyncio
@@ -38,7 +37,7 @@ async def test_host_side_effect_is_cancelled_and_cleanup_is_drained(plugin_setup
 
     broker.register("test.echo", echo)
     proxy = ProcessPluginProxy(*plugin_setup, broker=broker, limits=ProcessLimits(drain_timeout=0.5))
-    task = asyncio.create_task(proxy.get_tools()[0]().execute({}, ToolExecutionContext(agent_id="caller")))
+    task = asyncio.create_task(proxy.get_tools()[0]().execute({}, process_tool_context(connection, principal="caller")))
     await asyncio.wait_for(entered.wait(), 2)
     try:
         if stop == "cancel":
