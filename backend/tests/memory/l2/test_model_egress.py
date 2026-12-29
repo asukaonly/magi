@@ -10,7 +10,7 @@ from _shared.memory_model_transport import summary_transport
 from magi.config.memory_models import PrivacyFilterSettings
 from magi.llm import LLMScenario
 from magi.memory import model_egress
-from magi.memory.l2 import self_report_review
+from magi.config import get_config
 from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.model_egress import bind_recipient
 from magi.memory.l2.models import (
@@ -113,7 +113,7 @@ async def test_mixed_entity_resolution_omits_only_private_mentions():
 
 
 async def test_strict_cloud_reviewer_cannot_receive_local_only_draft(monkeypatch):
-    monkeypatch.setattr(self_report_review, "_resolve_self_report_review_scenario", lambda: (LLMScenario.CORE, False))
+    monkeypatch.setattr(get_config().agent.memory.l2, "strict_core_self_report_review", True)
     claim = {
         "subject_ref": "user:self", "subject_type": "user", "predicate": "LIKES",
         "object_ref": "lighthouse reading club", "object_type": "topic", "fact_kind": "stable_preference",
