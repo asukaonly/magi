@@ -7,8 +7,10 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
-from magi.control.actions.verification import requires_record_check, supplies_replacement
-from magi.core.tool_scope import is_external_send
+from magi.control.actions.verification import (
+    is_write_prerequisite, requires_record_check, supplies_delivery, supplies_replacement,
+)
+from magi.core.tool_scope import EXTERNAL_SEND_NAMES, is_external_send
 from magi.memory.fact_application import ReleasedPage, VerifiedLiteral, verify_literal
 
 from .instructions import RunInstructions
@@ -45,8 +47,12 @@ def _proposed_input(name: str, arguments: Mapping[str, Any]) -> tuple[str, str] 
         keys = ("new_string",)
     else:
         keys = tuple(arguments)
-    candidates = [(key, arguments[key]) for key in keys if isinstance(arguments.get(key), str)]
-    return candidates[0] if len(candidates) == 1 else None
+    present = [key for key in keys if key in arguments]
+    if len(present) != 1:
+        return None
+    key = present[0]
+    value = arguments[key]
+    return (key, value) if isinstance(value, str) else None
 
 
 def verify_proposal(
@@ -54,15 +60,30 @@ def verify_proposal(
     instructions: RunInstructions, evidence: Sequence[ToolExecutionEvidence],
 ) -> InputBasis | None:
     """Read-only information gathering remains available to resolve missing details."""
-    if name in {"memory_query", "read_chat_attachment", "ask_user_question", "todo_write", "capabilities"}:
+    if name in {
+        "memory_query", "read_chat_attachment", "ask_user_question", "todo_write",
+        "get-capabilities", "find-relevant-tools",
+    }:
+        return None
+    if name == "file_read" and is_write_prerequisite(instructions.text, arguments.get("path")):
         return None
     reads = [item for item in evidence if item.tool_name == "memory_query"]
-    consequential = is_external_send(name) or effect in {
+    proposed = _proposed_input(name, arguments)
+    send = is_external_send(name)
+    consequential = send or effect in {
         ToolEffectClass.EXTERNAL_WRITE, ToolEffectClass.DESTRUCTIVE, ToolEffectClass.UNKNOWN,
     }
-    if not requires_record_check(instructions.text, has_read=bool(reads), consequential=consequential):
+    if (
+        name in EXTERNAL_SEND_NAMES and proposed and proposed[0] == "text"
+        and arguments.keys() <= {"channel_id", "delivery_id", "recipient", "text"}
+        and supplies_delivery(instructions.current, arguments.get("recipient"), proposed[1])
+    ):
+        consequential = False
+    if not requires_record_check(
+        instructions.text, has_read=bool(reads), consequential=consequential,
+        file_mutation=name in {"file_write", "file_edit"},
+    ):
         return None
-    proposed = _proposed_input(name, arguments)
     if proposed is not None and instructions.follow_ups and supplies_replacement(instructions.current, proposed[1]):
         return None
     pages = [

@@ -22,6 +22,10 @@ _ZH_REFUSAL = re.compile(
 )
 _CONDITIONAL = re.compile(r"(?:无法|不能|未能|没能|不)(?:确定|确认|核实|查明)(?:则|就|时)\s*$")
 
+OWNER_RECORDS_EN = (
+    r"my\s+(?:(?:past|old|personal|previous|saved)\s+)?"
+    r"(?:memor(?:y|ies)|records?|notes?|journal|diary|history)\b"
+)
 _EN_RECORD = (
     r"(?:(?:any|my|our|the|your|old|past|personal|private|saved|stored|browsing|chat)\s+){0,5}"
     r"(?:memory_query|memor(?:y|ies)|records?|history|notes?|calendar|photos?|diary|data|tools?|"

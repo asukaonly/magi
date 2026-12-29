@@ -120,6 +120,13 @@ class ActionGoal:
         data = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(data.encode()).hexdigest()
 
+    def specifies_content(self, body: str | None) -> bool:
+        """True only for exact content quoted by the owner."""
+        return bool(
+            self.content_digest and isinstance(body, str)
+            and hashlib.sha256(body.encode()).hexdigest() == self.content_digest
+        )
+
     def matches_label(self, value: str) -> bool:
         if not self.subject:
             return True

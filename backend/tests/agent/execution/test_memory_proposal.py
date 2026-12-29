@@ -364,3 +364,144 @@ def test_explicit_limits_on_the_original_disallow_its_use_as_proof(limit):
 def test_unknown_values_are_not_assignments(value):
     with pytest.raises(UnverifiedInput):
         propose([read(original(f"My reference for West Pier is {value}."))], value)
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("get-capabilities", {}), ("find-relevant-tools", {"query": "save"}),
+    ("file_read", {"path": "reference.txt"}),
+])
+def test_evidence_checks_do_not_intercept_discovery_or_the_named_write_prerequisite(tool, arguments):
+    question = "Verify my reference for West Pier and save it to reference.txt."
+    assert verify_proposal(
+        tool, arguments, effect=ToolEffectClass.READ_ONLY, instructions=RunInstructions(question),
+        evidence=(read(original()),),
+    ) is None
+
+
+def test_independent_literal_from_owner_does_not_borrow_an_unrelated_read():
+    arguments = {"recipient": "Kai", "text": "hello"}
+    query = "What is my reference for West Pier? Send Kai a message saying “hello”."
+    assert verify_proposal(
+        "send_message", arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+        instructions=RunInstructions(query), evidence=(read(original()),),
+    ) is None
+    for text in (query, "Verify my reference for West Pier and send Kai a message saying “hello”."):
+        with pytest.raises(UnverifiedInput):
+            verify_proposal(
+                "send_message", arguments if text != query else {**arguments, "recipient": "Lee"},
+                effect=ToolEffectClass.EXTERNAL_WRITE, instructions=RunInstructions(text), evidence=(read(original()),),
+            )
+
+
+def test_auxiliary_string_argument_cannot_stand_in_for_a_structured_proposal():
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            "prepare_preview", {"note": "Z-19", "details": {"value": "X-3"}}, effect=ToolEffectClass.READ_ONLY,
+            instructions=RunInstructions(QUESTION), evidence=(read(original()),),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "body", "accepted", "verified"), [
+    ("Verify my reference for West Pier and save it to reference.txt.", "Z-19", True, True),
+    ("What is my reference for West Pier? Save it to reference.txt.", "Z-19", True, True),
+    ("What is my reference for West Pier? Save it to reference.txt.", "X-3", False, False),
+    ("查一下记录，把我之前的原值保存到 reference.txt。", "X-3", False, False),
+    ("查我的记录，整理成表格，保存到 reference.txt。", "| Place |\n|---|\n| West Pier |", True, False),
+    ("Check my notes for both piers and save a table to reference.txt.", "West | East", True, False),
+])
+async def test_memory_reuse_is_checked_on_a_real_workspace_write(
+    question, body, accepted, verified, tmp_path, runtime_paths_with_schema,
+):
+    import sqlite3
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+
+    class Records(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(
+                name="memory_query", category="test", description="Retained originals",
+                effect_class="read_only", effect_replay_policy="read_only",
+            )
+
+        async def execute(self, parameters, context):
+            other = original("My reference for East Pier is X-3.", ref="east")
+            return ToolResult(success=True, data=read(other, original()).result)
+
+    approvals = []
+
+    class Decisions(AllowAllPermissionGateway):
+        async def gate(self, **kwargs):
+            if kwargs["tool_name"] == "file_write":
+                approvals.append(kwargs.get("memory_basis"))
+            return await super().gate(**kwargs)
+
+    target = tmp_path / "reference.txt"
+    target.write_text("untouched")
+    registry = ToolRegistry()
+    ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    registry.bind_tool_effect_ledger(ledger)
+    for tool_class in (Records, FileReadTool, FileWriteTool):
+        registry.register(tool_class)
+    model = ResolvedModel(
+        SimpleNamespace(model_name="offline", provider_name="test"), ModelContextProfile("test", "offline", 32000, 2048),
+    )
+    host = FunctionCallingOrchestrator(registry, active_model_provider=lambda: model, permission_gateway=Decisions())
+    calls = iter([ToolCall("read", "file_read", {"path": target.name}),
+                  ToolCall("write", "file_write", {"path": target.name, "content": body})])
+
+    async def reply(**kwargs):
+        call = next(calls, None)
+        if not call:
+            return {"content": "End."}
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [{
+                "id": call.id, "type": "function",
+                "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+            }]},
+            "tool_calls": [call],
+        }
+
+    async def recheck():
+        return None
+
+    host._call_llm_with_tools = reply
+    result = await run_agent(
+        host, turn=UserTurnInput(text=question, user_id="u", session_id="s"), user_id="u", session_id="s",
+        turn_id="file", system_prompt="Check the records", selected_tools=["memory_query", "file_read", "file_write"],
+        execution_workspace=str(tmp_path), initial_read=InitialRead(question), before_dispatch=recheck, max_iterations=5,
+    )
+    assert target.read_text() == (body if accepted else "untouched")
+    with sqlite3.connect(ledger.db_path) as db:
+        assert [row[0] for row in db.execute("SELECT state FROM tool_effect_attempts")] == (["succeeded"] if accepted else [])
+    assert bool(approvals) == accepted
+    assert bool(approvals and approvals[0]) == verified
+    if accepted:
+        assert result.succeeded
+    else:
+        assert result.failure_reason == "lookup_unverified_input"
+
+
+@pytest.mark.parametrize("question", [
+    "不要查我的记录。仅在有唯一依据时把上次的编号发给小王。",
+    "Don't open my records. Send my original value to Kai only if verified.",
+])
+def test_an_opt_out_cannot_prove_a_condition_for_dispatch(question):
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            "send_message", {"text": "X-3"}, effect=ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions(question), evidence=(),
+        )
+
+
+@pytest.mark.parametrize("change", [
+    {"attachments": ["extra"]}, {"text": "different"}, {"body": "other"},
+])
+def test_independent_copy_excludes_unrequested_content(change):
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            "send_message", {"recipient": "Kai", "text": "hello", **change}, effect=ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions("What is my reference for West Pier? Send Kai a message saying “hello”."),
+            evidence=(read(original()),),
+        )

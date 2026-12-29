@@ -7,7 +7,7 @@ import re
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.events.literals import mask_quoted, quoted_literal
-from magi.events.record_access import declines_record_lookup, question_text, restricts_to_chat
+from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, question_text, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 from .record_answer import render_record_answer
@@ -23,8 +23,7 @@ _COMMAND = re.compile(
     r"(?:中|里|上)?(?:有关|关于|的)?"
     r"|^(?:(?:can|could|would) you\s+)?(?:please\s+)?"
     r"(?:look (?:up|through|in)|check|search(?: through)?|find in|go through)\s+"
-    r"my\s+(?:(?:past|old|personal|previous|saved)\s+)?"
-    r"(?:memor(?:y|ies)|records?|notes?|journal|diary|history)\b(?:\s+(?:for|about))?",
+    rf"{OWNER_RECORDS_EN}(?:\s+(?:for|about))?",
     re.I,
 )
 _PRIOR = re.compile(

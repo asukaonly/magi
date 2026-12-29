@@ -2105,8 +2105,15 @@ read timeout](memory-system/retrieval.md#incomplete-searches) within the
 original time bound. The loop never replays the whole lookup.
 
 An explicit condition to verify a stored value applies even to a preview.
-High-consequence calls drawing from memory also require a
-[verified input](memory-system/retrieval.md#verified-action-inputs).
+High-consequence calls drawing from memory and verbatim file writes
+likewise require a [verified input](memory-system/retrieval.md#verified-action-inputs).
+Separate the value-bearing argument from control parameters. A note
+alongside structured content does not prove any nested field. Tool discovery
+and a prerequisite read of the named destination do not propose values.
+Formatting a local report does not require a literal match unless the
+request conditions the operation on verification. An unrelated lookup
+cannot supply or change a fully user-specified recipient and quoted message.
+The normal approval and receipt checks still apply to that delivery.
 The execution owner checks the final arguments after hook edits, before
 approval, then binds the exact payload and instruction revision through
 registry validation. The source owner rechecks correction and withdrawal

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -73,9 +72,7 @@ def _consistent(
 ) -> bool:
     if not _same_target(goal, change, workspace):
         return False
-    if goal.content_digest and (
-        not isinstance(change.content, str) or hashlib.sha256(change.content.encode()).hexdigest() != goal.content_digest
-    ):
+    if goal.content_digest and not goal.specifies_content(change.content):
         return False
     if goal.operation and goal.operation != change.operation:
         return False
