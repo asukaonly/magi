@@ -33,6 +33,7 @@ class _EchoTool(Tool):
     def _init_schema(self):
         self.schema = ToolSchema(
             name="echo",
+            effect_class="read_only", effect_replay_policy="read_only",
             description="echo",
             category="test",
             parameters=[
@@ -67,6 +68,7 @@ class _DangerousTool(Tool):
 def _build_registry(tools: list[Tool]) -> MagicMock:
     by_name = {t.get_schema().name: t for t in tools}
     registry = MagicMock()
+    registry.resolve_tool_name.side_effect = lambda name: name
     registry.get_tool.side_effect = lambda name: by_name.get(name)
     registry.list_tools.return_value = list(by_name.keys())
     registry.get_tool_info.side_effect = lambda name: (
@@ -320,13 +322,20 @@ async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
             tool_effect_class="unknown",
             tool_risk_level=None,
             tool_risk_authoritative=False,
+            skill_preapproved=False,
+            memory_basis=None,
         )
     ]
 
 
 @pytest.mark.asyncio
-async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver):
+async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver, runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
+
     registry = _build_registry([_DangerousTool()])
+    registry.resolve_tool_effect_ledger.return_value = (
+        BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)), True,
+    )
 
     runner = CommandRunner(
         registry=registry,
@@ -345,7 +354,8 @@ async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver
 
 
 @pytest.mark.asyncio
-async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypatch):
+async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypatch, runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
     from magi.config import get_config
     from magi.tools.registry import ToolRegistry
     from magi.tools.builtin.bash_tool import BashTool
@@ -353,6 +363,7 @@ async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypa
     path = tmp_path / "explicit.toml"
     path.write_text('allow = ["bash"]')
     registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     registry.register(BashTool)
     call = AsyncMock(return_value=ToolResult(success=True, data={"output": "ok"}))
     monkeypatch.setattr(registry.get_tool("bash"), "execute", call)

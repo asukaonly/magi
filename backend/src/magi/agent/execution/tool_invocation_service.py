@@ -1,12 +1,4 @@
-"""Single entry point for executing tools and publishing SpanCompleted events.
-
-All business code paths that previously called tool_registry.execute() directly
-should now call ToolInvocationService.invoke() instead. tool_registry.execute()
-remains the underlying mechanism but is treated as an internal API.
-
-Phase 3 (B): publishes SpanCompleted(node_type='tool_invocation', ...) via
-start_async_span.  TOOL_INVOCATION_COMPLETED is no longer produced here.
-"""
+"""Execute registered tools under hooks, final authorization, an effect ledger and one span."""
 
 from __future__ import annotations
 
@@ -136,13 +128,6 @@ class ToolInvocationService:
         canonical_name = resolver(call.name) if callable(resolver) else call.name
         if isinstance(canonical_name, str) and canonical_name != call.name:
             call = replace(call, name=canonical_name)
-        # NOTE: per the Claude Code Skills spec, ``allowed-tools`` is a
-        # *pre-approval* list, not a hard deny list. The pre-approval
-        # short-circuit lives in
-        # ``magi.agent.execution.function_calling.permission`` so tools
-        # outside the list still flow through the normal permission
-        # gateway (kill list, cached rules, user prompts, …) without
-        # being summarily blocked here.
         getter = getattr(self._tool_registry, "get_tool", None)
         tool = getter(call.name) if callable(getter) else None
         from magi.plugins.operations import _BoundOperationTool
@@ -454,16 +439,12 @@ async def _apply_pre_tool_hook(
     return _PreToolHookResult(denied_result=None, modified_call=None)
 
 
-def _hook_denied_result(call: ToolCall, decision: Any) -> Any:
-    from magi.agent.execution.function_calling.types import ToolCallResult
-
-    return ToolCallResult(
-        tool_call_id="",
-        tool_name=call.name,
+def _hook_denied_result(call: ToolCall, decision: Any) -> ToolResult:
+    return ToolResult(
         success=False,
         error=decision.reason or "Tool call denied by hook",
         error_code="HOOK_DENIED",
-        execution_time=0.0,
+        metadata={"tool_name": call.name, "effect_state": "none"},
     )
 
 
@@ -476,6 +457,7 @@ def _initial_span_attributes(
         "tool_name": call.name,
         "tool_call_id": runtime.tool_call_id,
         "tool_category": ctx.tool_category,
+        "trigger": ctx.trigger,
         "args_summary": _summarize(dict(call.args)),
         "arguments_json": _safe_json_dumps(dict(call.args)),
         "started_at": runtime.started_at,

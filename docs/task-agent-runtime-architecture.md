@@ -563,8 +563,13 @@ Slash recognition is owned before the model-facing run:
   button; when interjection keeps the composer enabled, `/cancel` is offered
   only while an exact active foreground turn is known and dispatches against
   that turn identity;
-- user-invocable tool commands execute through `CommandRunner`, including the
-  same permission boundary used by model-driven calls;
+- `CommandRunner` resolves only user-invocable names, captures the submitted
+  transcript and hands the registered call to `ToolInvocationService`. The
+  user and model paths share pre/post hooks, final argument authorization,
+  exact-target confirmation, effect admission and the `tool_invocation` span.
+  Direct commands carry the `user` trigger and require no model generation.
+  A command rechecks availability before dispatch, records the effective
+  arguments with the result and leaves unknown effects for reconciliation.
 - inline skills are expanded by the backend and become typed, trusted context in
   `UserMessagePayload.skill_invocation`; each `allowed-tools` rule is parsed into
   a base tool name for capability pinning plus an argument-aware, run-scoped

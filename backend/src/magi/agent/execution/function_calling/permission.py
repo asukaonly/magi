@@ -10,25 +10,19 @@ from typing import Any, Dict, Optional, Protocol, cast
 
 from magi.control.permission import PermissionOutcome, ToolOrigin
 from magi.core.tool_context import ToolExecutionContext
-from magi.core.tool_scope import binds_approval_to_tool
 from magi.skills.allowed_tools_rules import ToolRule, any_rule_matches
 
 from ....tools.schema import ToolErrorCode
-from ..tool_metadata import resolve_tool_capability_metadata
+from ..invocation_permission import PermissionToolRegistry, authorize_tool
 from .types import ToolCall, ToolCallResult
 
 logger = logging.getLogger(__name__)
 
 
-class _ToolRegistryProtocol(Protocol):
-    def get_tool(self, tool_name: str) -> object | None: ...
-    def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
-
-
 class _PermissionHostProtocol(Protocol):
     permission_gateway: Any
     _permission_gateway_provider: Callable[[], Any] | None
-    tool_registry: _ToolRegistryProtocol
+    tool_registry: PermissionToolRegistry
 
 
 @dataclass(slots=True)
@@ -87,7 +81,7 @@ class FunctionCallingPermissionMixin:
             execution_preset=execution_preset,
             start_time=start_time,
         )
-        target = host.tool_registry.get_tool(tool_name) if binds_approval_to_tool(tool_name) else None
+        target = None
         if tool_name == "agent" and execution_context is not None:
             from pydantic import ValidationError
 
@@ -111,12 +105,11 @@ class FunctionCallingPermissionMixin:
                         except (PermissionError, RuntimeError):
                             return _permission_error_result(request, PermissionError("The handoff source is unavailable"))
                     target, arguments = tool.coordinator, transfer.arguments
-        tool_info = host.tool_registry.get_tool_info(tool_name) or {}
-        tool_metadata = tool_info.get("metadata") or {}
 
         try:
-            gate = self._resolve_permission_gateway()
-            decision = await gate.gate(
+            decision = await authorize_tool(
+                self._resolve_permission_gateway(),
+                host.tool_registry,
                 tool_name=tool_name,
                 arguments=arguments,
                 agent_id=agent_id,
@@ -124,14 +117,8 @@ class FunctionCallingPermissionMixin:
                 session_id=session_id,
                 turn_id=turn_id,
                 workspace=workspace,
-                tool_is_dangerous=bool(tool_info.get("dangerous", False)),
-                tool_effect_class=resolve_tool_capability_metadata(
-                    host.tool_registry, tool_name, arguments=arguments
-                ).effect_class.value,
-                tool_risk_level=tool_metadata.get("permission_risk"),
-                tool_risk_authoritative=bool(
-                    tool_metadata.get("permission_risk_authoritative", False)
-                ),
+                context=execution_context,
+                target=target,
                 skill_preapproved=any_rule_matches(skill_preapproval_rules, tool_name, arguments),
                 memory_basis=memory_basis,
             )
@@ -140,8 +127,6 @@ class FunctionCallingPermissionMixin:
             return _permission_error_result(request, exc)
 
         if decision.allowed:
-            if execution_context is not None and decision.source == "user":
-                execution_context.confirm_invocation(tool_name, arguments, target=target)
             return None
         return _blocked_tool_result(request, decision)
 

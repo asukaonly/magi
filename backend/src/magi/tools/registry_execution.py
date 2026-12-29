@@ -159,10 +159,9 @@ class ToolRegistryExecutionMixin:
         Returns:
             Execution result.
 
-        .. deprecated::
-            Direct callers in business code MUST go through ToolInvocationService.invoke().
-            Calling tool_registry.execute() directly bypasses ToolInvocationCompleted
-            publication and breaks L4 / runtime_trace pipelines.
+        Only ToolInvocationService should dispatch a registered business call.
+        The service owns hooks, authorization, effect admission and the single
+        tool_invocation span. The registry validates and executes the target.
         """
         lineage_id, lineage_token = await self._enter_user_content_invocation()
         try:

@@ -26,6 +26,7 @@ class _EchoTool(Tool):
     def _init_schema(self):
         self.schema = ToolSchema(
             name="echo",
+            effect_class="read_only", effect_replay_policy="read_only",
             description="Echo input",
             category="test",
             parameters=[
@@ -45,6 +46,7 @@ def client(monkeypatch, tmp_path):
     # Stub tool_registry that the router imports.
     echo = _EchoTool()
     registry = MagicMock()
+    registry.resolve_tool_name.side_effect = lambda name: name
     registry.get_tool.side_effect = lambda name: echo if name == "echo" else None
     registry.list_tools.return_value = ["echo"]
     registry.get_tool_info.side_effect = lambda name: (

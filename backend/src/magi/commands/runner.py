@@ -1,6 +1,6 @@
 """Run user-invocable commands and persist them in the chat timeline.
 
-Each invocation produces two transcript messages:
+An accepted invocation produces two transcript messages.
 
 1. A ``user`` message with ``message_kind="command_invocation"`` carrying the
    original ``/cmd k=v`` text in ``content_text`` and the parsed call shape
@@ -9,8 +9,8 @@ Each invocation produces two transcript messages:
    ``content_text`` and metadata in ``payload_json["command_result"]``
    (success, error_code, execution_time, invoked_command).
 
-Permission gating reuses ``PermissionGateway`` — same path the LLM-driven
-calls use. ``dangerous=true`` tools still go through ``brokered_prompter``.
+The shared invocation service admits effects and runs the permission check
+on the final arguments. Commands carry no implicit approval.
 """
 
 from __future__ import annotations
@@ -19,24 +19,26 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from dataclasses import dataclass, replace
+from typing import Any, Awaitable, Callable, Protocol
 
 from magi_plugin_sdk.tools import (
     ToolErrorCode,
     ToolResult,
 )
 
-from ..control.permission.contracts import (
-    PermissionDecision,
-    PermissionOutcome,
-    PermissionRequest,
-    ToolOrigin,
+from magi.agent.execution.invocation_permission import authorize_tool
+from magi.agent.execution.tool_effects import ToolEffectReceipt, ToolEffectState
+from magi.agent.execution.tool_invocation_service import (
+    InvocationContext,
+    ToolCall,
+    ToolEffectLedgerError,
+    ToolInvocationService,
 )
-from ..agent.execution.tool_metadata import resolve_tool_capability_metadata
+from magi.control.permission import ToolOrigin
+from magi.events.domain_payloads import TaskContext
 from magi.chat.provider import require_chat_surface_write_service
 from ..core.tool_context import ToolExecutionContext
-from magi.core.tool_scope import binds_approval_to_tool
 from ..tools.capabilities import build_tool_capabilities
 from ..tools.registry import ToolRegistry
 from .resolver import UserInvocableResolver, get_default_resolver
@@ -108,6 +110,7 @@ class CommandRunner:
         transcript_writer: CommandTranscriptWriter | None = None,
     ) -> None:
         self._registry = registry
+        self._service = ToolInvocationService(registry, require_effect_ledger=True)
         self._resolver = resolver or get_default_resolver()
         self._permission_gateway_provider = permission_gateway_provider
         self._transcript_writer = transcript_writer
@@ -154,23 +157,7 @@ class CommandRunner:
             invocation_message_id=invocation_message_id,
         )
 
-        target = self._registry.get_tool(tool_name) if binds_approval_to_tool(tool_name) else None
-        gateway_decision = await self._gate(
-            tool_name=tool_name,
-            arguments=arguments,
-            agent_id=call.agent_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            workspace=workspace,
-        )
-        blocked_result = await self._blocked_permission_result(call, gateway_decision)
-        if blocked_result is not None:
-            return blocked_result
-
-        ctx = self._execution_context(call)
-        if gateway_decision.source == "user":
-            ctx.confirm_invocation(call.tool_name, call.arguments, target=target)
-        return await self._execute_and_record(call, ctx)
+        return await self._execute_and_record(call)
 
     async def _preflight_tool_command(
         self,
@@ -203,69 +190,111 @@ class CommandRunner:
             )
         return None
 
-    async def _blocked_permission_result(
-        self,
-        call: _CommandCall,
-        gateway_decision: Any,
-    ) -> CommandRunResult | None:
-        if gateway_decision.allowed:
-            return None
-        return await self._append_call_result(
-            call,
-            output_text=gateway_decision.reason or "Permission denied.",
-            success=False,
-            error=gateway_decision.reason,
-            error_code=ToolErrorCode.PERMISSION_DENIED.value,
-            execution_time_ms=0,
-        )
-
     def _execution_context(
         self,
         call: _CommandCall,
+        before_dispatch: Callable[[], Awaitable[None]],
     ) -> ToolExecutionContext:
         return ToolExecutionContext(
             agent_id=call.agent_id,
-            task_id=call.turn_id,
+            execution_preset="chat",
+            before_dispatch=before_dispatch,
             workspace=call.workspace or "",
             env_vars={
                 "role": "user", "user_id": call.user_id,
                 "session_id": call.session_id, "turn_id": call.turn_id,
+                "trace_tool_call_id": call.invocation_message_id,
             },
             permissions=["authenticated", "dangerous_tools"],
             enabled_features=[],
             capabilities=build_tool_capabilities(),
         )
 
-    async def _execute_and_record(
-        self,
-        call: _CommandCall,
-        ctx: ToolExecutionContext,
-    ) -> CommandRunResult:
-        started = time.monotonic()
+    async def _authorize(
+        self, call: _CommandCall, context: ToolExecutionContext,
+    ) -> ToolResult | None:
         try:
-            result: ToolResult = await self._registry.execute(
-                call.tool_name,
-                call.arguments,
-                ctx,
+            gateway = self._permission_gateway_provider() if self._permission_gateway_provider else None
+            if gateway is None:
+                return _denied("Permission gateway unavailable.")
+            decision = await authorize_tool(
+                gateway, self._registry,
+                tool_name=call.tool_name,
+                arguments=call.arguments,
+                agent_id=call.agent_id,
+                origin=ToolOrigin.CHAT,
+                session_id=call.session_id,
+                turn_id=call.turn_id,
+                workspace=call.workspace,
+                context=context,
             )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Command execution raised: %s", call.tool_name)
-            return await self._append_call_result(
-                call,
-                output_text=str(exc),
+        except Exception as exc:
+            logger.warning("Command permission check failed error_type=%s", type(exc).__name__)
+            return _denied("Permission check failed.")
+        return None if decision.allowed else _denied(decision.reason or "Permission denied.")
+
+    async def _execute_and_record(self, call: _CommandCall) -> CommandRunResult:
+        started = time.monotonic()
+        target = self._registry.get_tool(call.tool_name)
+        receipt = ToolEffectReceipt()
+        effective = call
+
+        def still_available() -> bool:
+            return (
+                target is not None
+                and self._registry.get_tool(call.tool_name) is target
+                and self._resolver.is_user_invocable(self._registry, call.tool_name)
+                and self._registry.get_tool_info(call.tool_name) is not None
+            )
+
+        async def recheck() -> None:
+            if not still_available():
+                raise PermissionError("The command is no longer available")
+
+        async def authorize(request: ToolCall) -> ToolResult | None:
+            nonlocal effective
+            if not still_available():
+                return _denied("The command is no longer available.")
+            effective = replace(call, tool_name=request.name, arguments=dict(request.args))
+            return await self._authorize(effective, context)
+
+        context = self._execution_context(call, recheck)
+        try:
+            result = await self._service.invoke(
+                ToolCall(name=call.tool_name, args=call.arguments),
+                InvocationContext(
+                    tool_category="external_tool",
+                    task_context=TaskContext(
+                        session_id=call.session_id, turn_id=call.turn_id,
+                        user_id=call.user_id, task_id=None,
+                    ),
+                    execution_context=context,
+                    authorize_call=authorize,
+                    effect_receipt=receipt,
+                    trigger="user",
+                ),
+            )
+        except Exception as exc:
+            logger.error("Command failed tool=%s error_type=%s", call.tool_name, type(exc).__name__)
+            result = ToolResult(
                 success=False,
-                error=str(exc),
+                error="Command could not be completed.",
                 error_code=ToolErrorCode.EXECUTION_ERROR.value,
-                execution_time_ms=int((time.monotonic() - started) * 1000),
             )
-        execution_time_ms = int((time.monotonic() - started) * 1000)
+            if isinstance(exc, ToolEffectLedgerError):
+                receipt.state = ToolEffectState.UNCERTAIN
+        if receipt.state is ToolEffectState.UNCERTAIN or result.error_code == "TOOL_EFFECT_UNCERTAIN":
+            result = ToolResult(
+                success=False, error="Command outcome is unknown. Check the target before trying again.",
+                error_code="TOOL_EFFECT_UNCERTAIN",
+            )
         return await self._append_call_result(
-            call,
+            effective,
             output_text=_extract_text(result),
             success=result.success,
             error=result.error,
             error_code=result.error_code,
-            execution_time_ms=execution_time_ms,
+            execution_time_ms=int((time.monotonic() - started) * 1000),
         )
 
     async def _append_call_result(
@@ -291,49 +320,6 @@ class CommandRunner:
             error_code=error_code,
             execution_time_ms=execution_time_ms,
         )
-
-    async def _gate(
-        self,
-        *,
-        tool_name: str,
-        arguments: dict[str, Any],
-        agent_id: str,
-        session_id: str,
-        turn_id: str,
-        workspace: str | None,
-    ):
-        if self._permission_gateway_provider is None:
-            return _gateway_unavailable_decision("permission gateway is not configured")
-        try:
-            gateway = self._permission_gateway_provider()
-        except Exception as exc:
-            logger.exception("Command permission gateway provider failed")
-            return _gateway_unavailable_decision(f"permission gateway provider failed: {exc}")
-        if gateway is None:
-            return _gateway_unavailable_decision("permission gateway provider returned no gateway")
-        info = self._registry.get_tool_info(tool_name) or {}
-        metadata = info.get("metadata") or {}
-        try:
-            return await gateway.gate(
-                tool_name=tool_name,
-                arguments=arguments,
-                agent_id=agent_id,
-                origin=ToolOrigin.CHAT,
-                session_id=session_id,
-                turn_id=turn_id,
-                workspace=workspace,
-                tool_is_dangerous=bool(info.get("dangerous", False)),
-                tool_effect_class=resolve_tool_capability_metadata(
-                    self._registry, tool_name, arguments=arguments
-                ).effect_class.value,
-                tool_risk_level=metadata.get("permission_risk"),
-                tool_risk_authoritative=bool(
-                    metadata.get("permission_risk_authoritative", False)
-                ),
-            )
-        except Exception as exc:
-            logger.exception("Command permission gateway failed")
-            return _gateway_unavailable_decision(f"permission gateway failed: {exc}")
 
     async def _append_invocation_message(
         self,
@@ -459,10 +445,5 @@ def _extract_text(result: ToolResult) -> str:
     return ""
 
 
-def _gateway_unavailable_decision(reason: str) -> PermissionDecision:
-    return PermissionDecision(
-        request_id=PermissionRequest.new_id(),
-        outcome=PermissionOutcome.DENIED,
-        source="gateway_unavailable",
-        reason=reason,
-    )
+def _denied(reason: str) -> ToolResult:
+    return ToolResult(success=False, error=reason, error_code=ToolErrorCode.PERMISSION_DENIED.value)
