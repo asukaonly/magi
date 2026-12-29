@@ -22,7 +22,8 @@ from magi_plugin_sdk.runtime import CapabilityReadiness, OperationSpec, PluginCo
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicContext
 from magi_plugin_sdk.transport import ProtocolError, pack, read_frame
 from magi.bootstrap.tool_capabilities import _HostMemoryQueryPort
-from magi.core.tool_capabilities import AskOutcome, ToolCapabilities
+from magi.core.tool_capabilities import ToolCapabilities
+from magi_plugin_sdk.capability_tools import AskOutcome
 from magi.core.tool_context import ToolExecutionContext
 from magi.memory.hybrid_retrieval.models import RetrievalPayload
 from magi.plugins.host_services import dispatch_host_service, permitted_host_methods, public_context
@@ -273,7 +274,7 @@ async def test_ask_uses_original_identity_and_returns_typed_outcome(resolution):
         )
     )
     ctx = context(
-        capabilities=ToolCapabilities(interaction=SimpleNamespace(ask=ask)),
+        capabilities=ToolCapabilities(interaction=ask),
         cancellation=asyncio.Event(),
     )
     result = await dispatch_host_service(
@@ -282,31 +283,31 @@ async def test_ask_uses_original_identity_and_returns_typed_outcome(resolution):
         {"question": "Continue?", "options": ["Yes", "No"], "timeout_seconds": 10.0},
     )
     assert AskUserResult.model_validate(result).resolution == resolution
-    kwargs = ask.await_args.kwargs
-    assert (kwargs["user_id"], kwargs["session_id"], kwargs["turn_id"]) == (
+    request = ask.await_args.args[0]
+    assert (request.user_id, request.session_id, request.turn_id) == (
         "local_user",
         "session",
         "turn",
     )
-    assert kwargs["cancellation"] is ctx.cancellation and kwargs["background"] is False
+    assert request.cancellation is ctx.cancellation and request.background is False
 
 
 @pytest.mark.asyncio
 async def test_background_ask_default_deny_and_explicit_permission(monkeypatch):
-    monkeypatch.setattr("magi.plugins.host_services.get_user_preference", lambda *_: False)
+    monkeypatch.setattr("magi.control.tool_interaction.get_user_preference", lambda *_: False)
     ask = AsyncMock(return_value=AskOutcome(True, "Yes", "user", False))
     background_port = object()
     ctx = context(
         agent_id="background:task",
         capabilities=ToolCapabilities(
-            interaction=SimpleNamespace(ask=ask), background=background_port
+            interaction=ask, background=background_port
         ),
     )
     assert "interaction.ask" not in permitted_host_methods(ctx)
     ctx.enabled_features.append("allow_ask_in_background")
     await dispatch_host_service(ctx, "interaction.ask", {"question": "Continue?"})
-    assert ask.await_args.kwargs["background_task_id"] == "task"
-    assert ask.await_args.kwargs["background_port"] is background_port
+    assert ask.await_args.args[0].background_task_id == "task"
+    assert ask.await_args.args[0].background_port is background_port
 
 
 @pytest.mark.asyncio
@@ -314,7 +315,7 @@ async def test_cancelled_invocation_never_opens_ask():
     ask, token = AsyncMock(), asyncio.Event()
     token.set()
     ctx = context(
-        capabilities=ToolCapabilities(interaction=SimpleNamespace(ask=ask)), cancellation=token
+        capabilities=ToolCapabilities(interaction=ask), cancellation=token
     )
     with pytest.raises(CapabilityDenied, match="cancelled"):
         await dispatch_host_service(ctx, "interaction.ask", {"question": "Continue?"})

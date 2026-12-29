@@ -81,10 +81,12 @@ async def test_background_port_forwards_task_reason_and_outcome(capabilities, mo
 async def test_interaction_port_preserves_full_request_and_outcome(
     capabilities, monkeypatch, answered, answer, resolution, timed_out
 ):
-    from magi.control.ask_service import ControlAskService, ControlAskRequest, ControlAskOutcome
+    from magi.control.ask_service import ControlAskService
+    from magi.core.tool_capabilities import ControlAskRequest
+    from magi_plugin_sdk.capability_tools import AskOutcome
 
     ask = AsyncMock(
-        return_value=ControlAskOutcome(
+        return_value=AskOutcome(
             answered=answered, answer=answer, resolution=resolution, timed_out=timed_out
         )
     )
@@ -102,7 +104,7 @@ async def test_interaction_port_preserves_full_request_and_outcome(
         "background_port": capabilities.background,
         "cancellation": object(),
     }
-    result = await capabilities.interaction.ask(**request)
+    result = await capabilities.interaction(ControlAskRequest(**request))
     ask.assert_awaited_once_with(ControlAskRequest(**request))
     assert (result.answered, result.answer, result.resolution, result.timed_out) == (
         answered,

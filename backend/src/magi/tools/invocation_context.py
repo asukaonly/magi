@@ -61,6 +61,9 @@ def capability_context(
     host: ToolExecutionContext,
 ) -> Iterator[CapabilityContext]:
     """Select grants by concrete implementation, never by a caller-supplied name."""
+    from .builtin.ask_user_question_tool import AskUserQuestionTool
+    from .builtin.detach_to_background_tool import DetachToBackgroundTool
+    from .interaction_context import detach_service, question_service
     from .builtin._platform import native_shell_tool_name
     from .builtin._shell_jobs import job_owner
     from .builtin.bash_tool import BashTool
@@ -86,7 +89,11 @@ def capability_context(
         if type(tool) is BashTool or type(tool) is PowerShellTool:
             yield shell_context(tool, parameters, host)
             return
-        if type(tool) is FindRelevantToolsTool:
+        if type(tool) is AskUserQuestionTool:
+            services = question_service(scope, host, parameters)
+        elif type(tool) is DetachToBackgroundTool:
+            services = detach_service(scope, host, parameters)
+        elif type(tool) is FindRelevantToolsTool:
             query = parameters["query"].strip()
             limit = max(1, int(parameters.get("limit") or 2))
             services = CapabilityServices(

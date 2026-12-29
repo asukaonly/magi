@@ -24,7 +24,7 @@ from magi_plugin_sdk.host_services import MAX_HOST_SERVICE_BYTES, validate_host_
 from magi_plugin_sdk.runtime import InvocationIdentity, OperationSpec, PluginConnection
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
-from ..config import get_user_preference
+from ..control.tool_interaction import ask, ask_allowed
 from ..identity import CANONICAL_LOCAL_USER
 from .process_broker import CapabilityDenied
 from ..core.tool_context import ToolExecutionContext
@@ -75,23 +75,6 @@ def _has_authority(context: PublicToolExecutionContext) -> bool:
     )
 
 
-def _background(context: ToolExecutionContext) -> bool:
-    return context.agent_id.startswith("background:") or context.env_vars.get(
-        "intent", ""
-    ).startswith("background")
-
-
-def _ask_allowed(context: ToolExecutionContext) -> bool:
-    if context.invocation.trigger not in {"user", "model"}:
-        return False
-    if not _background(context):
-        return True
-    return (
-        "allow_ask_in_background" in context.enabled_features
-        or get_user_preference("allow_ask_in_background", False) is True
-    )
-
-
 def permitted_host_methods(context: PublicToolExecutionContext) -> tuple[HostMethod, ...]:
     """Return a discovery hint from injected ports and current, explicit grants."""
     if not _has_authority(context):
@@ -103,7 +86,7 @@ def permitted_host_methods(context: PublicToolExecutionContext) -> tuple[HostMet
         if method == "memory.search" and context.capabilities.memory_query is None:
             continue
         if method == "interaction.ask" and (
-            context.capabilities.interaction is None or not _ask_allowed(context)
+            context.capabilities.interaction is None or not ask_allowed(context)
         ):
             continue
         if context.host_service_authorize(method) is True:
@@ -225,33 +208,14 @@ async def _memory_search(
 
 
 async def _ask_user(context: ToolExecutionContext, request: AskUserRequest) -> AskUserResult:
-    background = _background(context)
-    task_id = (
-        context.agent_id.removeprefix("background:")
-        if context.agent_id.startswith("background:")
-        else None
-    )
-    outcome = await context.capabilities.interaction.ask(
-        session_id=context.invocation.session_id,
-        user_id=context.invocation.principal_id,
-        turn_id=context.env_vars["turn_id"],
+    outcome = await ask(
+        context,
         question=request.question,
         options=list(request.options),
         allow_free_text=request.allow_free_text,
         timeout_seconds=request.timeout_seconds,
-        background=background,
-        background_task_id=task_id if background else None,
-        background_port=context.capabilities.background if background else None,
-        cancellation=context.cancellation,
     )
-    return AskUserResult.model_validate(
-        {
-            "answered": outcome.answered,
-            "answer": outcome.answer,
-            "resolution": outcome.resolution,
-            "timed_out": outcome.timed_out,
-        }
-    )
+    return AskUserResult.model_validate(outcome, from_attributes=True)
 
 
 __all__ = [

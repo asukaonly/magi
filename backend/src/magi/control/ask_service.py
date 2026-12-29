@@ -10,6 +10,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
+from magi_plugin_sdk.capability_tools import AskOutcome
+from magi.core.tool_capabilities import ControlAskRequest
 from .common import InteractionClosedError
 from .common import events as control_events
 from . import provider as control_provider
@@ -19,33 +21,6 @@ from magi_plugin_sdk.deadline import remaining_seconds
 from ..core.logger import get_logger
 
 logger = get_logger(__name__)
-
-
-@dataclass(frozen=True)
-class ControlAskRequest:
-    """Input for one user-facing ask interaction."""
-
-    session_id: str
-    user_id: str | None
-    turn_id: str | None
-    question: str
-    options: list[str]
-    allow_free_text: bool
-    timeout_seconds: float | None
-    background: bool = False
-    background_task_id: str | None = None
-    background_port: Any = None
-    cancellation: Any = None
-
-
-@dataclass(frozen=True)
-class ControlAskOutcome:
-    """Result of an ask interaction."""
-
-    answered: bool
-    answer: str | None
-    resolution: str
-    timed_out: bool
 
 
 @dataclass(slots=True)
@@ -74,8 +49,8 @@ class _AskWaitResult:
     cancelled: bool = False
 
 
-def _cancelled_outcome() -> ControlAskOutcome:
-    return ControlAskOutcome(
+def _cancelled_outcome() -> AskOutcome:
+    return AskOutcome(
         answered=False,
         answer=None,
         resolution="cancelled",
@@ -83,8 +58,8 @@ def _cancelled_outcome() -> ControlAskOutcome:
     )
 
 
-def _timeout_outcome() -> ControlAskOutcome:
-    return ControlAskOutcome(
+def _timeout_outcome() -> AskOutcome:
+    return AskOutcome(
         answered=False,
         answer=None,
         resolution="timeout",
@@ -107,7 +82,7 @@ class ControlAskService:
             interaction_broker=control_provider.resolve_control_interaction_broker(),
         )
 
-    async def ask(self, request: ControlAskRequest) -> ControlAskOutcome:
+    async def ask(self, request: ControlAskRequest) -> AskOutcome:
         if (
             not request.allow_free_text
             and not any(str(item or "").strip() for item in request.options)
@@ -130,7 +105,7 @@ class ControlAskService:
                 await self._publish_background_resumed(request=request, request_id=state.request_id)
         return outcome
 
-    async def _ask_until_deadline(self, request: ControlAskRequest, state: _AskState) -> ControlAskOutcome:
+    async def _ask_until_deadline(self, request: ControlAskRequest, state: _AskState) -> AskOutcome:
         wait_tasks = self._start_wait_tasks(request, state)
 
         try:
@@ -155,7 +130,7 @@ class ControlAskService:
 
     async def _open_and_wait(
         self, request: ControlAskRequest, state: _AskState, wait_tasks: _AskWaitTasks,
-    ) -> ControlAskOutcome:
+    ) -> AskOutcome:
         if await self._cancelled_before_open(request, wait_tasks):
             return _cancelled_outcome()
 
@@ -323,7 +298,7 @@ class ControlAskService:
         ask: Any,
         state: _AskState,
         answer: Any,
-    ) -> ControlAskOutcome:
+    ) -> AskOutcome:
         answer_text = str(answer).strip() if answer is not None else ""
         async with self._store.user_content_operation(
             expected_generation=ask.clear_generation
@@ -349,7 +324,7 @@ class ControlAskService:
             request_id=ask.request_id,
             length=len(answer_text),
         )
-        return ControlAskOutcome(
+        return AskOutcome(
             answered=True,
             answer=answer_text,
             resolution="user",
@@ -544,4 +519,4 @@ class ControlAskService:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-__all__ = ["ControlAskOutcome", "ControlAskRequest", "ControlAskService"]
+__all__ = ["ControlAskService"]

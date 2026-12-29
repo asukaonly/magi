@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from magi.control.ask_service import ControlAskRequest, ControlAskService
+from magi.control.ask_service import ControlAskService
+from magi.core.tool_capabilities import ControlAskRequest
 from magi.control.common import InteractionBroker, InteractionClosedError
 from magi.control.permission.brokered_prompter import (
     BrokeredPermissionPrompter,

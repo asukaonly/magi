@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from magi_plugin_sdk.capability_tools import AskOutcome
 from typing import Any, Optional, Protocol, runtime_checkable
 
 
@@ -171,23 +172,21 @@ class ImageGenPort(Protocol):
     async def publish_usage_span(self, **kwargs: Any) -> None: ...
 
 
-@dataclass(slots=True)
-class AskOutcome:
-    """Result of an ``InteractionPort.ask`` call.
+@dataclass(frozen=True)
+class ControlAskRequest:
+    """Input for one user-facing ask interaction."""
 
-    A single value object the tool maps straight onto its ``ToolResult``:
-
-    * ``answered`` — True only when the user supplied an answer.
-    * ``answer`` — the user's reply text (None unless ``answered``).
-    * ``resolution`` — ``"user"`` | ``"cancelled"`` | ``"timeout"``.
-    * ``timed_out`` — True iff ``resolution == "timeout"`` (carried explicitly
-      so callers don't have to string-match).
-    """
-
-    answered: bool
-    answer: Optional[str]
-    resolution: str
-    timed_out: bool
+    session_id: str
+    user_id: str | None
+    turn_id: str | None
+    question: str
+    options: list[str]
+    allow_free_text: bool
+    timeout_seconds: float | None
+    background: bool = False
+    background_task_id: str | None = None
+    background_port: BackgroundPort | None = None
+    cancellation: Any = None
 
 
 @runtime_checkable
@@ -209,39 +208,6 @@ class DetachPort(Protocol):
     def request(self, *, reason: str, requested_by: str = "llm", note: str = "") -> None:
         """Record a detach request; no-op if no signal is available."""
         ...
-
-
-@runtime_checkable
-class InteractionPort(Protocol):
-    """Port for the ask-user capability.
-
-    The host adapter owns the entire control-protocol orchestration — opening
-    the ask in the session store, emitting transcript + UI events, suspending
-    the waiter on the interaction broker, and resolving on answer / cancel /
-    timeout — and returns an :class:`AskOutcome`. Bundled tools call this
-    instead of importing any host control internals.
-
-    Background suspend/resume of the *calling* task is driven by the optional
-    :class:`BackgroundPort` handed in via ``background_port`` (the host
-    interleaves the suspend/resume transitions into the ask flow at the exact
-    points the protocol requires); pass ``None`` for a foreground call.
-    """
-
-    async def ask(
-        self,
-        *,
-        session_id: str,
-        user_id: Optional[str],
-        turn_id: Optional[str],
-        question: str,
-        options: list[str],
-        allow_free_text: bool,
-        timeout_seconds: Optional[float],
-        background: bool = False,
-        background_task_id: Optional[str] = None,
-        background_port: Optional["BackgroundPort"] = None,
-        cancellation: Any = None,
-    ) -> "AskOutcome": ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,7 +237,7 @@ class ToolCapabilities:
     private_caller: Callable[[str], PrivateToolCaller] | None = None
     personal_retrieval: Optional[PersonalRetrievalPort] = None
     image_gen: Optional[ImageGenPort] = None
-    interaction: Optional[InteractionPort] = None
+    interaction: Callable[[ControlAskRequest], Awaitable[AskOutcome]] | None = None
     detach: Optional[DetachPort] = None
     task_query: Optional[TaskQueryPort] = None
     environment: Optional[EnvironmentPort] = None
@@ -287,8 +253,7 @@ __all__ = [
     "PersonalRetrievalPort",
     "ChatPort",
     "ImageGenPort",
-    "InteractionPort",
-    "AskOutcome",
+    "ControlAskRequest",
     "DetachPort",
     "TaskQueryPort",
     "EnvironmentPort",

@@ -18,7 +18,8 @@ from magi.core.container import get_container
 from magi.events.events import EventTypes
 from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
 from magi.control.tools import EnterPlanModeTool, TodoWriteTool
-from magi.bootstrap.tool_capabilities import _HostInteractionPort
+from _shared.capability_tools import invoke_tool
+from magi.bootstrap.tool_capabilities import ask_user
 from magi.tools.schema import ToolExecutionContext
 from magi.core.tool_capabilities import ToolCapabilities
 
@@ -56,9 +57,7 @@ def _ctx(session_id: str = "sid", intent: str = "chat") -> ToolExecutionContext:
         env_vars={"session_id": session_id, "run_id": "run-1", "intent": intent},
         permissions=[],
         enabled_features=[],
-        # ask_user_question routes through the SDK InteractionPort; the host
-        # adapter resolves the overridden control bindings installed below.
-        capabilities=ToolCapabilities(interaction=_HostInteractionPort()),
+        capabilities=ToolCapabilities(interaction=ask_user),
     )
 
 
@@ -150,7 +149,7 @@ async def test_ask_user_question_times_out() -> None:
         control_interaction_broker=broker,
     ):
         tool = AskUserQuestionTool()
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"question": "Proceed?", "timeout_seconds": 1},
             _ctx("sid-D"),
         )
@@ -175,7 +174,7 @@ async def test_ask_user_question_refuses_background_by_default() -> None:
             permissions=[],
             enabled_features=[],
         )
-        result = await tool.execute({"question": "Proceed?"}, ctx)
+        result = await invoke_tool(tool, {"question": "Proceed?"}, ctx)
         assert not result.success
         assert "background" in (result.error or "").lower()
 
@@ -217,7 +216,7 @@ async def test_ask_user_question_suspends_and_resumes_background_task() -> None:
             permissions=[],
             enabled_features=["allow_ask_in_background"],
             capabilities=ToolCapabilities(
-                background=manager, interaction=_HostInteractionPort()
+                background=manager, interaction=ask_user
             ),
         )
 
@@ -234,7 +233,7 @@ async def test_ask_user_question_suspends_and_resumes_background_task() -> None:
                 await asyncio.sleep(0.01)
 
         answerer = asyncio.create_task(answer_later())
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"question": "Continue?", "timeout_seconds": 5}, ctx
         )
         await answerer
@@ -276,10 +275,10 @@ async def test_ask_user_question_resumes_background_on_timeout() -> None:
             permissions=[],
             enabled_features=["allow_ask_in_background"],
             capabilities=ToolCapabilities(
-                background=manager, interaction=_HostInteractionPort()
+                background=manager, interaction=ask_user
             ),
         )
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"question": "Continue?", "timeout_seconds": 1}, ctx
         )
         assert not result.success
@@ -376,7 +375,7 @@ async def test_ask_user_question_publishes_ask_events() -> None:
                 await asyncio.sleep(0.01)
 
         answerer = asyncio.create_task(answer_later())
-        result = await tool.execute(
+        result = await invoke_tool(tool,
             {"question": "Proceed?", "options": ["yes", "no"], "timeout_seconds": 5},
             _ctx("sid-C"),
         )

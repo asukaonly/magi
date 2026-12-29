@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi.core.tool_capabilities import AskOutcome, PrivateToolCaller, ToolCapabilities
+from magi_plugin_sdk.capability_tools import AskOutcome
+
+from magi.core.tool_capabilities import ControlAskRequest, PrivateToolCaller, ToolCapabilities
 
 _capabilities: ToolCapabilities | None = None
 
@@ -373,47 +375,11 @@ class _HostDetachPort:
             s.request(DetachRequested(reason=reason, requested_by=requested_by, note=note))
 
 
-class _HostInteractionPort:
-    """Adapter implementing the SDK ask-user capability over the control plane."""
+async def ask_user(request: ControlAskRequest) -> AskOutcome:
+    """Resolve live control bindings only when the invocation opens an ask."""
+    from magi.control.ask_service import ControlAskService
 
-    async def ask(
-        self,
-        *,
-        session_id: str,
-        user_id: str | None,
-        turn_id: str | None,
-        question: str,
-        options: list[str],
-        allow_free_text: bool,
-        timeout_seconds: float | None,
-        background: bool = False,
-        background_task_id: str | None = None,
-        background_port: Any = None,
-        cancellation: Any = None,
-    ) -> AskOutcome:
-        from magi.control.ask_service import ControlAskRequest, ControlAskService
-
-        outcome = await ControlAskService.from_runtime().ask(
-            ControlAskRequest(
-                session_id=session_id,
-                user_id=user_id,
-                turn_id=turn_id,
-                question=question,
-                options=options,
-                allow_free_text=allow_free_text,
-                timeout_seconds=timeout_seconds,
-                background=background,
-                background_task_id=background_task_id,
-                background_port=background_port,
-                cancellation=cancellation,
-            )
-        )
-        return AskOutcome(
-            answered=outcome.answered,
-            answer=outcome.answer,
-            resolution=outcome.resolution,
-            timed_out=outcome.timed_out,
-        )
+    return await ControlAskService.from_runtime().ask(request)
 
 
 def build_tool_capabilities() -> ToolCapabilities:
@@ -430,7 +396,7 @@ def build_tool_capabilities() -> ToolCapabilities:
             personal_retrieval=_HostPersonalRetrievalPort(),
             chat=_HostChatPort(),
             image_gen=_HostImageGenPort(),
-            interaction=_HostInteractionPort(),
+            interaction=ask_user,
             detach=_HostDetachPort(),
             task_query=_HostTaskQueryPort(),
             environment=_HostEnvironmentPort(),

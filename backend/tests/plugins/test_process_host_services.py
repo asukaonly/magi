@@ -4,14 +4,14 @@ import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from magi_plugin_sdk.contracts import PluginCapability
 
-from magi.core.tool_capabilities import AskOutcome, ToolCapabilities
+from magi.core.tool_capabilities import ToolCapabilities
+from magi_plugin_sdk.capability_tools import AskOutcome
 from magi.agent.execution.plugin_operation_invoker import build_plugin_operation_invoker
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.plugins.operations import PluginOperationRegistry
@@ -103,7 +103,7 @@ class EchoTool(Tool):
     cleaning, cleaned = asyncio.Event(), asyncio.Event()
     marker = tmp_path / "interaction-cleaned"
 
-    async def ask(**kwargs):
+    async def ask(request):
         try:
             await asyncio.Event().wait()
         finally:
@@ -112,7 +112,7 @@ class EchoTool(Tool):
             marker.write_text("cleaned")
             cleaned.set()
 
-    ctx.capabilities = ToolCapabilities(interaction=SimpleNamespace(ask=ask))
+    ctx.capabilities = ToolCapabilities(interaction=ask)
     proxy = ProcessPluginProxy(manifest, ctx.connection, plugin_context)
     tools = ToolRegistry()
     registry = PluginOperationRegistry(tools, invoke_tool=build_plugin_operation_invoker(tools), get_connection=lambda _: ctx.connection, authorize=authority)
@@ -146,19 +146,19 @@ class EchoTool(Tool):
         return ToolResult(success=True, data=reply.model_dump(mode="json"))
 ''')
 
-    async def answer(**kwargs):
+    async def answer(request):
         await asyncio.sleep(0.15)
         return AskOutcome(answered=True, answer="Only Fridays.", resolution="user", timed_out=False)
 
     ask = AsyncMock(side_effect=answer)
-    ctx.capabilities = ToolCapabilities(interaction=SimpleNamespace(ask=ask))
+    ctx.capabilities = ToolCapabilities(interaction=ask)
     proxy = ProcessPluginProxy(manifest, ctx.connection, plugin_context,
                                limits=ProcessLimits(callback_timeout=0.05))
     try:
         result = await proxy.get_tools()[0]().execute({}, ctx)
         assert result.success and result.data["answer"] == "Only Fridays."
-        assert ask.await_args.kwargs["user_id"] == "local_user"
-        assert ask.await_args.kwargs["session_id"] == "session"
-        assert ask.await_args.kwargs["turn_id"] == "turn"
+        assert ask.await_args.args[0].user_id == "local_user"
+        assert ask.await_args.args[0].session_id == "session"
+        assert ask.await_args.args[0].turn_id == "turn"
     finally:
         await proxy.shutdown()

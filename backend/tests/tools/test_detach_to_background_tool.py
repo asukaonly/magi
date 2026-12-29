@@ -7,6 +7,7 @@ from typing import Optional
 import pytest
 from agent.agent_run_helpers import run_agent
 
+from _shared.capability_tools import invoke_tool
 from magi.agent.execution.function_calling import (
     FunctionCallingOrchestrator,
     ToolCall,
@@ -85,7 +86,7 @@ def _run_control_with_detach(detach_signal: DetachSignal):
     "capabilities", [None, ToolCapabilities(), ToolCapabilities(detach=_UnavailableDetachPort())]
 )
 async def test_unavailable_detach_capability_never_requests_a_signal(capabilities):
-    result = await DetachToBackgroundTool().execute(
+    result = await invoke_tool(DetachToBackgroundTool(),
         {"reason": "long_running"},
         ToolExecutionContext(agent_id="test-agent", capabilities=capabilities),
     )
@@ -103,7 +104,7 @@ async def test_detach_tool_flips_the_port() -> None:
     tool = DetachToBackgroundTool()
     port = _FakeDetachPort()
 
-    result = await tool.execute(
+    result = await invoke_tool(tool,
         {"reason": "deep_research", "note": "scanning 400 commits"},
         _ctx_with(port),
     )
@@ -118,7 +119,7 @@ async def test_detach_tool_flips_the_port() -> None:
     assert port.recorded_by == "llm"
     assert port.recorded_note == "scanning 400 commits"
 
-    repeated = await tool.execute(
+    repeated = await invoke_tool(tool,
         {"reason": "second", "note": "must not overwrite"}, _ctx_with(port)
     )
     assert repeated.success and repeated.data["already_requested"] is True

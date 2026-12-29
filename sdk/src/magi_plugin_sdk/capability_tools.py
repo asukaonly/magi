@@ -18,6 +18,16 @@ from .tools import Tool, ToolErrorCode, ToolExecutionContext, ToolResult
 
 
 @dataclass(frozen=True, slots=True)
+class AskOutcome:
+    """A completed interaction. No broker or runtime-control handles escape."""
+
+    answered: bool
+    answer: str | None
+    resolution: str
+    timed_out: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DiscoveryResult:
     recommendations: tuple[dict[str, Any], ...]
     exported_names: tuple[str, ...]
@@ -34,6 +44,8 @@ class CapabilityListing:
 class CapabilityServices:
     """Only the selected operation is bound for this invocation."""
 
+    ask: Callable[[], Awaitable[AskOutcome]] | None = None
+    detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
     read_client: Callable[[], Awaitable[dict[str, Any]]] | None = None

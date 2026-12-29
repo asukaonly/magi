@@ -1,26 +1,4 @@
-"""Golden parity test for ``ask_user_question`` — Phase 4 Task 1.
-
-Pins the *observable behavior* of the ask flow across the migration from
-direct ``magi.control.*`` calls to the SDK ``InteractionPort``
-capability (``ctx.capabilities.interaction.ask(...)``).
-
-For each of the three resolution paths (answered / cancelled / timeout)
-this records, against fakes/spies:
-
-  * the resulting :class:`ToolResult` (success, data, error, error_code), and
-  * the *exact ordered sequence* of control calls and events:
-      - ``open_ask(resolution=…)`` via the real ``ControlSessionStore``
-      - ``publish_control_ask_requested`` / ``publish_control_ask_answered``
-        (the Phase-1 transcript events, with the ``background`` flag and the
-        ask ``status``/``resolution`` at emit time)
-      - ``publish_control_event`` channels (the UI notifications)
-      - ``close_ask`` resolutions
-      - background manager ``suspend``/``resume`` transitions
-
-The same test body runs against the live tool; after the migration the tool
-routes through the host ``InteractionPort`` adapter, which MUST reproduce the
-identical sequence. The golden lives in the assertions below.
-"""
+"""Check the exact order of question lifecycle events across host services."""
 
 from __future__ import annotations
 
@@ -29,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.control.common import InteractionTimeoutError
 from magi.control.session_store import ControlSessionStore
 from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
@@ -221,11 +200,11 @@ def _install_spies(
 
 
 def _make_ctx(trace: _Trace, *, background: bool) -> ToolExecutionContext:
-    """Build a context wired with the host InteractionPort + a spy background
+    """Build a context wired with the live interaction handler and a spy background
     manager, exactly as the production composition root would (minus the
     network/runtime singletons, which the spies stand in for)."""
 
-    caps_kwargs: dict[str, Any] = {"interaction": bootstrap_caps._HostInteractionPort()}
+    caps_kwargs: dict[str, Any] = {"interaction": bootstrap_caps.ask_user}
     if background:
         caps_kwargs["background"] = _RecordingManager(trace)
 
@@ -258,7 +237,7 @@ async def test_parity_answered_foreground(monkeypatch: pytest.MonkeyPatch) -> No
     store = ControlSessionStore()
     _install_spies(monkeypatch, trace, store, _ImmediateAnswerBroker("the answer"))
 
-    result = await AskUserQuestionTool().execute(
+    result = await invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "options": ["yes", "no"], "timeout_seconds": 30},
         _make_ctx(trace, background=False),
     )
@@ -299,7 +278,7 @@ async def test_parity_timeout_foreground(monkeypatch: pytest.MonkeyPatch) -> Non
     store = ControlSessionStore()
     _install_spies(monkeypatch, trace, store, _TimeoutBroker())
 
-    result = await AskUserQuestionTool().execute(
+    result = await invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "timeout_seconds": 5},
         _make_ctx(trace, background=False),
     )
@@ -344,7 +323,7 @@ async def test_parity_cancelled_foreground(monkeypatch: pytest.MonkeyPatch) -> N
             await asyncio.sleep(0.005)
 
     asyncio.create_task(cancel_soon())
-    result = await AskUserQuestionTool().execute(
+    result = await invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "timeout_seconds": 30},
         ctx,
     )
@@ -375,7 +354,7 @@ async def test_parity_answered_background(monkeypatch: pytest.MonkeyPatch) -> No
     store = ControlSessionStore()
     _install_spies(monkeypatch, trace, store, _ImmediateAnswerBroker("bg-answer"))
 
-    result = await AskUserQuestionTool().execute(
+    result = await invoke_tool(AskUserQuestionTool(),
         {"question": "Continue?", "timeout_seconds": 30},
         _make_ctx(trace, background=True),
     )
@@ -415,7 +394,7 @@ async def test_parity_timeout_background(monkeypatch: pytest.MonkeyPatch) -> Non
     store = ControlSessionStore()
     _install_spies(monkeypatch, trace, store, _TimeoutBroker())
 
-    result = await AskUserQuestionTool().execute(
+    result = await invoke_tool(AskUserQuestionTool(),
         {"question": "Continue?", "timeout_seconds": 1},
         _make_ctx(trace, background=True),
     )
@@ -476,7 +455,7 @@ async def test_abort_during_ask_setup_never_leaks_a_waiter_or_open_question(monk
 
     monkeypatch.setattr(store, "open_ask", open_ask)
     monkeypatch.setattr(control_events, "publish_control_ask_requested", publish)
-    task = asyncio.create_task(AskUserQuestionTool().execute(
+    task = asyncio.create_task(invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "timeout_seconds": 1200}, _make_ctx(trace, background=False),
     ))
     await asyncio.wait_for(opening.wait(), 2)
@@ -493,7 +472,8 @@ async def test_abort_during_ask_setup_never_leaks_a_waiter_or_open_question(monk
 
 @pytest.mark.asyncio
 async def test_question_deadline_expires_while_publishing(monkeypatch):
-    from magi.control.ask_service import ControlAskRequest, ControlAskService
+    from magi.control.ask_service import ControlAskService
+    from magi.core.tool_capabilities import ControlAskRequest
 
     trace = _Trace()
     store = ControlSessionStore()

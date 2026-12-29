@@ -39,19 +39,17 @@ The `ToolRegistry` is **origin-agnostic** — it holds `Tool` instances; the LLM
 
 ### 3. Control-plane capability classification
 
-Capabilities the host chooses to share with plugins are exposed as **SDK ports on `ToolExecutionContext`** (the Phase-2 pattern), NOT by letting plugins import `magi.control`:
+The host issues grants for specific operations. Plugin code has no import rights to the control plane.
 
-| Capability | Class | Mechanism | Plugin-usable |
-|---|---|---|---|
-| ask-user / interaction | capability | SDK `InteractionPort` (host-mediated: timeouts, user may ignore) | **yes** |
-| detach-to-background | capability (request semantics) | SDK port | **yes** |
-| risk classification (`RiskLevel`/`command_risk`) | pure logic | already promoted to SDK | **yes** |
-| plan-mode | runtime control | host control tool (`magi.control.tools`) | no |
-| todo | runtime control | host control tool | no |
-| permission gateway/rules (write) | host-internal | host-only; never exposed | no |
-| permission (read) | — | NOT a port; the host pushes the relevant authorized scope onto `ToolExecutionContext.permissions` | n/a |
+| Operation | Host owner | Available interface |
+|---|---|---|
+| Ask the user | Control service | A bound `ask` call for the bundled tool. External workers use the explicitly granted `interaction.ask` method. Both bind the original principal, session, deadline and background policy. |
+| Continue in the background | Current run | A bound `detach` call on eligible runs only. No external worker grant. |
+| Classify a command | SDK | Pure risk classification functions |
+| Plan, update todos or spawn a child | Runtime control | Closed host tools |
+| Decide or change permissions | Permission gateway | Host only |
 
-**Permission read is not exposed as a port:** what a plugin legitimately needs to know ("what am I allowed to do") is delivered by the host *onto the context* (`permissions` already exists), rather than the plugin reading the permission gateway. The gateway stays host-exclusive (read and write).
+The SDK context carries only approved facts and operations for the selected tool. It cannot read or mutate the permission gateway.
 
 ### Invocation boundaries
 
