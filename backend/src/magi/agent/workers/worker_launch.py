@@ -190,7 +190,7 @@ class WorkerLaunchMixin:
             allow_memory_lookup=spec.allow_memory_lookup,
             execution_preset=f"child_{spec.preset.value}",
             reasoning_policy=spec.reasoning_policy.to_dict(),
-            parent_run_id=spec.parent_run_id,
+            parent_run_id=spec.parent_run_id, parent_run_revision=spec.run_revision,
             final_response_json_mode=True,
             workspace_path=spec.execution_workspace,
             max_iterations=spec.max_iterations,

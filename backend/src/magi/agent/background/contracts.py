@@ -9,6 +9,7 @@ from __future__ import annotations
 from magi_plugin_sdk.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
 from magi.agent.budget_root import TaskBudgetRoot
+from magi.agent.child_owner import ChildOwner
 from magi.agent.execution.evidence import EffectCounts
 from magi.agent.execution.task_budget import TaskCallUsage
 from magi.core.model_priority import LLMRequestPriority
@@ -96,6 +97,7 @@ class BackgroundTaskSpec:
     execution_preset: str = "background"
     reasoning_policy: dict[str, Any] = field(default_factory=dict)
     parent_run_id: str | None = None
+    parent_run_revision: int | None = None
     serial_task_ids: tuple[str, ...] = ()
     final_response_json_mode: bool = False
     context_sources: tuple[dict[str, Any], ...] = ()
@@ -154,6 +156,19 @@ class BackgroundTaskSpec:
             raise ValueError("Background checkpoint must match the spec run_id")
 
     @property
+    def child_owner(self) -> ChildOwner | None:
+        if (
+            self.trigger.trigger_type != "child_run" or not self.execution_preset.startswith("child_")
+            or self.trigger.requester != self.user_id or not self.parent_run_id
+            or self.trigger.correlation != [self.parent_run_id] or self.parent_run_revision is None
+        ):
+            return None
+        try:
+            return ChildOwner(self.user_id, self.session_id, self.parent_run_id, self.parent_run_revision)
+        except ValueError:
+            return None
+
+    @property
     def origin_matches(self) -> bool:
         """Check stored provenance independently of the live dispatch grant."""
         kind = self.trigger.trigger_type
@@ -165,10 +180,7 @@ class BackgroundTaskSpec:
                 and self.trigger.priority != "foreground"
             )
         if kind == "child_run" or self.execution_preset.startswith("child_"):
-            return bool(
-                kind == "child_run" and self.execution_preset.startswith("child_")
-                and self.parent_run_id and self.trigger.correlation == [self.parent_run_id]
-            )
+            return self.child_owner is not None
         if self.execution_preset == "skill" or kind == "user_command":
             return kind == "user_command" and self.execution_preset == "skill"
         return self.execution_preset == "background"
@@ -227,6 +239,7 @@ class BackgroundTaskSpec:
             "execution_preset": self.execution_preset,
             "reasoning_policy": deepcopy(self.reasoning_policy),
             "parent_run_id": self.parent_run_id,
+            "parent_run_revision": self.parent_run_revision,
             "serial_task_ids": list(self.serial_task_ids),
             "final_response_json_mode": self.final_response_json_mode,
             "context_sources": [deepcopy(item) for item in self.context_sources],
@@ -275,6 +288,7 @@ class BackgroundTaskSpec:
             ),
             execution_preset=str(data.get("execution_preset") or "background"),
             reasoning_policy=dict(data.get("reasoning_policy") or {}),
+            parent_run_revision=data.get("parent_run_revision"),
             parent_run_id=(
                 str(data["parent_run_id"]) if data.get("parent_run_id") is not None else None
             ),

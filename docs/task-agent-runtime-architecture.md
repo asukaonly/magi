@@ -2052,6 +2052,11 @@ query tool. All group responses use `children` and keep accessible results even
 when another handle is missing, failed or cancelled. Waiting for input returns
 control immediately. Only pending, running or cancelling children need a wait.
 A durable cancellation request takes precedence over a late terminal result.
+A background child carries the authenticated user, session, parent run and
+revision. A missing revision cannot prove the original child grant. Revoking
+that parent closes the pending group and records cancellation for its active
+attempts in a single transaction, before signalling workers. A revoked child
+cannot be restarted through the generic retry action.
 
 Presets are capability policies, not semantic task classes:
 

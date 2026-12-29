@@ -20,6 +20,7 @@ import structlog
 from magi.control.cancel import CancelToken
 from magi.core.async_cleanup import finish_cleanup
 from magi.config.models import BackgroundTasksSettings
+from ..child_owner import ChildOwner
 from ..execution.task_budget import worker_launch_reservation
 from .admission import ConversationScope
 from .attempt import ActiveAttempt
@@ -53,6 +54,8 @@ BackgroundTaskAttemptListener = Callable[[BackgroundTask], Awaitable[None]]
 
 
 logger = structlog.get_logger(__name__)
+_PARENT_REVOKED = "parent_revoked"
+_CANCELLATION_DRAIN_SECONDS = 30.0
 
 
 class BackgroundTaskAdmissionBlockedError(RuntimeError):
@@ -314,7 +317,7 @@ class BackgroundTaskManager:
         task_ids: set[str] | None = None,
         pending_message_ids: set[str] | None = None,
         reason: str = "conversation_deleted",
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = _CANCELLATION_DRAIN_SECONDS,
     ) -> AsyncIterator[None]:
         """Seal one scope against enqueue, then drain all existing work."""
 
@@ -381,16 +384,38 @@ class BackgroundTaskManager:
             )
             if task is None:
                 return False
-            entry = self._running.get(task_id)
-            if entry is not None:
-                entry.cancel(reason)
-            if task.status is BackgroundTaskStatus.CANCELLED:
-                self._dispatch_checks.pop(task_id, None)
-                # A registered attempt owns its own terminal notification, including
-                # the race before its first transition to running.
-                if entry is None:
-                    self._schedule_terminal_notification(task)
+            self._signal_cancellation(task, reason)
             return True
+
+    def _signal_cancellation(self, task: BackgroundTask, reason: str) -> None:
+        entry = self._running.get(task.task_id)
+        if entry is not None:
+            entry.cancel(reason)
+        if task.status is BackgroundTaskStatus.CANCELLED:
+            self._dispatch_checks.pop(task.task_id, None)
+            # A registered attempt owns its terminal notification even before startup.
+            if entry is None:
+                self._schedule_terminal_notification(task)
+
+    async def revoke_children(self, owner: ChildOwner) -> list[str]:
+        """Serialize parent withdrawal with admission and drain only its live children."""
+        self._require_started()
+        reason = _PARENT_REVOKED
+        async with self._admission_lock, self._lock:
+            tasks = await self._store.cancel_children(
+                owner, reason=reason, updated_at=self._clock() if self._clock is not None else time.time(),
+            )
+            runners = []
+            for task in tasks:
+                self._signal_cancellation(task, reason)
+                entry = self._running.get(task.task_id)
+                if entry is not None:
+                    runners.append(entry.runner)
+        if runners:
+            _, pending = await asyncio.wait(runners, timeout=_CANCELLATION_DRAIN_SECONDS)
+            if pending:
+                raise RuntimeError("Background child cancellation did not settle")
+        return [task.task_id for task in tasks]
 
     async def get_task(self, task_id: str) -> BackgroundTask | None:
         """Read one durable task for child status and await projections."""
@@ -429,7 +454,7 @@ class BackgroundTaskManager:
         task_ids: set[str] | None = None,
         pending_message_ids: set[str] | None = None,
         reason: str = "conversation_deleted",
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = _CANCELLATION_DRAIN_SECONDS,
     ) -> int:
         """Cancel matching work and wait through terminal listeners."""
 
@@ -643,7 +668,7 @@ class BackgroundTaskManager:
         return (
             self.accepting_work
             and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
-            and task.spec.agent_run_checkpoint is None
+            and task.spec.agent_run_checkpoint is None and task.cancel_reason != _PARENT_REVOKED
             and task.spec.origin_matches and not task.spec.requires_authorization
             and not self._authority.is_managed(task.spec)
             and not task.needs_reconciliation

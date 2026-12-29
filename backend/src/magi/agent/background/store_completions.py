@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
+from ..child_owner import ChildOwner
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus
 
 
@@ -27,73 +28,68 @@ class BackgroundTaskCompletionStoreMixin:
     db_path: str
 
     async def persist_cancellation_request(
-        self,
-        *,
-        task_id: str,
-        reason: str,
-        updated_at: float,
+        self, *, task_id: str, reason: str, updated_at: float,
     ) -> BackgroundTask | None:
         """Move an active attempt to cancelling before its token is signalled."""
+        tasks = await self._cancel_active(task_id, reason=reason, updated_at=updated_at)
+        return tasks[0] if tasks else None
 
+    async def cancel_children(
+        self, owner: ChildOwner, *, reason: str, updated_at: float,
+    ) -> list[BackgroundTask]:
+        """Close all matching pending children before a serial sibling can start."""
+        return await self._cancel_active(owner, reason=reason, updated_at=updated_at)
+
+    async def _cancel_active(
+        self, target: str | ChildOwner, *, reason: str, updated_at: float,
+    ) -> list[BackgroundTask]:
         await self.initialize()
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute(
-                "SELECT * FROM background_tasks WHERE task_id = ?",
-                (str(task_id),),
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                await db.commit()
-                return None
-            task = self._row_to_task(row)
-            if task.status is BackgroundTaskStatus.CANCELLING:
-                await db.commit()
-                return task
-            if task.status is BackgroundTaskStatus.PENDING:
-                previous = task.status
-                task.status = BackgroundTaskStatus.CANCELLED
-                task.cancel_reason = str(reason)
-                task.finished_at = float(updated_at)
-                task.updated_at = float(updated_at)
-                await self._update_task_row(db, task)
-                await self._insert_event_row(
-                    db,
-                    BackgroundTaskEvent.transition(
-                        task_id=task.task_id,
-                        attempt_index=task.attempt_index,
-                        from_status=previous,
-                        to_status=BackgroundTaskStatus.CANCELLED,
-                        message=str(reason),
-                    ),
+            if isinstance(target, ChildOwner):
+                cursor = await db.execute(
+                    """
+                    SELECT * FROM background_tasks
+                    WHERE user_id = ? AND session_id = ?
+                      AND status IN ('pending', 'running', 'cancelling', 'suspended_waiting_user')
+                      AND json_extract(spec_json, '$.parent_run_id') = ?
+                    """,
+                    (target.user_id, target.session_id, target.run_id),
                 )
-                await self._insert_completion_intent_row(db, task)
-                await db.commit()
-                return task
-            if task.status not in {
-                BackgroundTaskStatus.RUNNING,
-                BackgroundTaskStatus.SUSPENDED_WAITING_USER,
-            }:
-                await db.commit()
-                return None
-            previous = task.status
-            task.status = BackgroundTaskStatus.CANCELLING
-            task.cancel_reason = str(reason)
-            task.updated_at = float(updated_at)
-            await self._update_task_row(db, task)
-            await self._insert_event_row(
-                db,
-                BackgroundTaskEvent.transition(
-                    task_id=task.task_id,
-                    attempt_index=task.attempt_index,
-                    from_status=previous,
-                    to_status=BackgroundTaskStatus.CANCELLING,
-                    message=str(reason),
-                ),
-            )
+            else:
+                cursor = await db.execute("SELECT * FROM background_tasks WHERE task_id = ?", (target,))
+            cancelled: list[BackgroundTask] = []
+            for row in await cursor.fetchall():
+                task = self._row_to_task(row)
+                if isinstance(target, ChildOwner) and task.spec.child_owner != target:
+                    continue
+                if task.status.is_terminal:
+                    continue
+                cancelled.append(task)
+                if task.status is BackgroundTaskStatus.CANCELLING:
+                    if isinstance(target, ChildOwner) and task.cancel_reason != reason:
+                        task.cancel_reason = reason
+                        task.updated_at = updated_at
+                        await self._update_task_row(db, task)
+                    continue
+                previous = task.status
+                if previous is BackgroundTaskStatus.PENDING:
+                    task.status = BackgroundTaskStatus.CANCELLED
+                    task.finished_at = updated_at
+                else:
+                    task.status = BackgroundTaskStatus.CANCELLING
+                task.cancel_reason = reason
+                task.updated_at = updated_at
+                await self._update_task_row(db, task)
+                await self._insert_event_row(db, BackgroundTaskEvent.transition(
+                    task_id=task.task_id, attempt_index=task.attempt_index,
+                    from_status=previous, to_status=task.status, message=reason,
+                ))
+                if task.status is BackgroundTaskStatus.CANCELLED:
+                    await self._insert_completion_intent_row(db, task)
             await db.commit()
-            return task
+            return cancelled
 
     async def persist_attempt_transition(
         self,

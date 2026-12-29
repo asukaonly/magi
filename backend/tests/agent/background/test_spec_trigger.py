@@ -62,6 +62,7 @@ def test_priority_uses_verified_trigger_and_never_budget(kind, priority, preset,
     spec = _spec(
         kind, priority=priority, execution_preset=preset,
         parent_run_id="p" if kind == "child_run" else None,
+        parent_run_revision=1 if kind == "child_run" else None,
         allow_memory_lookup=False,
     )
     restored = BackgroundTaskSpec.from_dict(spec.to_dict())
@@ -93,3 +94,15 @@ async def test_origin_mismatch_is_never_dispatchable(kind, opts):
     assert spec.model_priority is LLMRequestPriority.LOW
     with pytest.raises(PermissionError, match="origin"):
         await spec.verify_access()
+
+
+@pytest.mark.parametrize("revision", [None, "0", False, -1])
+def test_unverifiable_child_revision_cannot_authorize_a_run(revision):
+    spec = _spec("child_run", execution_preset="child_review", parent_run_id="parent", parent_run_revision=0)
+    assert spec.origin_matches
+    data = spec.to_dict()
+    if revision is None:
+        data.pop("parent_run_revision")
+    else:
+        data["parent_run_revision"] = revision
+    assert not BackgroundTaskSpec.from_dict(data).origin_matches

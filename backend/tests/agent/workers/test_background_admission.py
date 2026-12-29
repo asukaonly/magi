@@ -250,3 +250,111 @@ async def test_lost_group_commit_ack_never_refunds_admitted_children(runtime_pat
             assert await store.count_tasks() == 2
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("matched", [True, False])
+async def test_parent_withdrawal_reaches_only_its_durable_children(runtime_paths_with_schema, matched):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    started = asyncio.Event()
+    release = asyncio.Event()
+    dispatched = []
+
+    async def run(task, token):
+        dispatched.append(task.task_id)
+        started.set()
+        waiters = (asyncio.create_task(release.wait()), asyncio.create_task(token.wait()))
+        try:
+            await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+        return BackgroundTaskRunResult(summary="Done")
+
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
+    await manager.start()
+    tool = AgentTool()
+    tool.configure(llm_adapter=None, background_task_manager=manager)
+
+    async def launch(parent="parent", *, revision=4):
+        result = await tool.execute(
+            {
+                "action": "launch", "run_in_background": True, "parallel": False,
+                "workers": [{"description": f"check {key}", "prompt": key, "preset": "review"} for key in ("A", "B")],
+            },
+            ChildLaunchContext(
+                agent_id="chat:test", workspace=".", env_vars={
+                    "user_id": "test", "session_id": "demo", "run_id": parent, "turn_id": "root",
+                    "run_revision": str(revision),
+                },
+            ),
+        )
+        assert result.success, result.error
+        return result.data["worker_ids"]
+
+    try:
+        async with task_execution_budget_scope():
+            children = await launch()
+            await asyncio.wait_for(started.wait(), 3)
+            other = [*await launch("other"), *await launch(revision=5)]
+        from magi.agent.child_owner import ChildOwner
+
+        cancelled = await manager.revoke_children(ChildOwner("test", "demo", "parent", 4 if matched else 99))
+        if matched:
+            assert set(cancelled) == set(children)
+            for task_id in children:
+                current = await manager.get_task(task_id)
+                assert current.status is BackgroundTaskStatus.CANCELLED
+                assert current.cancel_reason == "parent_revoked"
+                assert not manager.can_retry(current)
+                assert await manager.retry(task_id) is None
+            assert children[1] not in dispatched
+        else:
+            assert cancelled == []
+            assert (await manager.get_task(children[0])).status is BackgroundTaskStatus.RUNNING
+        for task_id in other:
+            assert (await manager.get_task(task_id)).status in {BackgroundTaskStatus.PENDING, BackgroundTaskStatus.RUNNING}
+    finally:
+        release.set()
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_revoke_group_is_atomic_and_excludes_other_owners(runtime_paths_with_schema, monkeypatch):
+    from magi.agent.background.contracts import BackgroundTask
+    from magi.agent.child_owner import ChildOwner
+
+    path = str(runtime_paths_with_schema.background_tasks_db_path)
+    store = BackgroundTaskStore(db_path=path)
+
+    def child(*, user="u", session="s", revision=0):
+        return BackgroundTask.new(BackgroundTaskSpec(
+            user_id=user, session_id=session, origin_turn_id="t", title="Child", goal="Check",
+            execution_preset="child_review", parent_run_id="parent", parent_run_revision=revision,
+            trigger=RunTrigger(trigger_type="child_run", requester=user, source_channel="agent", priority="foreground", correlation=["parent"]),
+        ))
+
+    tasks = [child(), child(), child(user="visitor"), child(session="new"), child(revision=2)]
+    await store.create_pending_group(tasks, cancel_token=None, on_committing=None)
+    insert = store._insert_event_row
+    touched = []
+
+    async def reject_second(db, event):
+        touched.append(event.task_id)
+        if len(touched) == 2:
+            raise OSError("Event failed")
+        await insert(db, event)
+
+    owner = ChildOwner("u", "s", "parent", 0)
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_insert_event_row", reject_second)
+        with pytest.raises(OSError, match="Event failed"):
+            await store.cancel_children(owner, reason="parent_revoked", updated_at=1000.0)
+    reopened = BackgroundTaskStore(db_path=path)
+    assert set(await reopened.list_pending_ids()) == {task.task_id for task in tasks}
+    assert await reopened.count_pending_completion_intents() == 0
+    cancelled = await reopened.cancel_children(owner, reason="parent_revoked", updated_at=1001.0)
+    assert {task.task_id for task in cancelled} == {task.task_id for task in tasks[:2]}
+    assert set(await reopened.list_pending_ids()) == {task.task_id for task in tasks[2:]}
+    assert not await reopened.cancel_children(owner, reason="parent_revoked", updated_at=1002.0)
