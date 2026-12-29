@@ -649,20 +649,24 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     expect(view.container.querySelector('[data-trace-variant="prominent"]')).not.toBeInTheDocument();
   });
 
-  it('renders an interim assistant message when turn ux plan requests interim-then-final', async () => {
+  it('renders a received interim message and folds it under the final reply', async () => {
     render(<ChatPage />);
 
     act(() => {
       realtimeListener?.({
-        event: 'turn_ux_plan',
+        event: 'chat_message_upserted',
         data: {
           session_id: 'session-1',
-          turn_id: 'turn-2',
-          message_id: 'msg-interim-1',
-          message_kind: 'assistant_interim',
-          ux_plan: {
-            assistant_surface_mode: 'interim_then_final',
-            interim_text: '稍等我查一下',
+          message: {
+            ...eventExamples.message,
+            turn_id: 'turn-2',
+            message_id: 'msg-interim-1',
+            message_kind: 'assistant_interim',
+            kind: 'assistant',
+            role: 'assistant',
+            content: '稍等我查一下',
+            timestamp: Date.now(),
+            trace_display_mode: 'collapsible',
           },
         },
       });
@@ -687,7 +691,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           timestamp: Date.now(),
           turn_id: 'turn-2',
           ux_plan: {
-            assistant_surface_mode: 'interim_then_final',
+            assistant_surface_mode: 'final_only',
           },
         },
       });
@@ -710,7 +714,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
         input: '嗯',
         turnId: 'turn-3',
         timestamp: Date.now(),
-        pendingLabel: 'thinking',
       });
     });
 
@@ -835,7 +838,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     ).toBe(false);
   });
 
-  it('renders an interim assistant bubble when ux plan requests visible thinking feedback', async () => {
+  it('waits for runtime feedback instead of synthesizing an assistant turn', async () => {
     render(<ChatPage />);
 
     act(() => {
@@ -844,7 +847,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
         input: '帮我查一下',
         turnId: 'turn-4',
         timestamp: Date.now(),
-        pendingLabel: 'thinking',
       });
     });
 
@@ -856,14 +858,16 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           turn_id: 'turn-4',
           ux_plan: {
             assistant_surface_mode: 'final_only',
-            thinking_indicator: 'visible',
+            trace_display_mode: 'collapsible',
           },
         },
       });
     });
 
     await waitFor(() => {
-      expect(screen.getByText('chat.trace.pending')).toBeInTheDocument();
+      const messages = useConversationStore.getState().messagesBySession['session-1']
+        ?.filter(message => message.turnId === 'turn-4');
+      expect(messages).toEqual([expect.objectContaining({ role: 'user', traceDisplayMode: 'collapsible' })]);
     });
   });
 
@@ -1041,7 +1045,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
         input: '先帮我看登录流程',
         turnId: 'turn-interrupted',
         timestamp: Date.now(),
-        pendingLabel: 'thinking',
       });
     });
 
@@ -1190,17 +1193,19 @@ defineChatPageSuite('ChatPage runtime updates', () => {
 
     act(() => {
       realtimeListener?.({
-        event: 'turn_ux_plan',
+        event: 'chat_message_upserted',
         data: {
           session_id: 'session-1',
-          turn_id: 'turn-interim-actions',
-          message_id: 'msg-interim-actions',
-          message_kind: 'assistant_interim',
-          ux_plan: {
-            assistant_surface_mode: 'interim_then_final',
-            interim_text: '让我仔细想想再回复你。',
-            trace_display_mode: 'prominent',
-            allow_trace_collapse: true,
+          message: {
+            ...eventExamples.message,
+            turn_id: 'turn-interim-actions',
+            message_id: 'msg-interim-actions',
+            message_kind: 'assistant_interim',
+            kind: 'assistant',
+            role: 'assistant',
+            content: '让我仔细想想再回复你。',
+            timestamp: Date.now(),
+            trace_display_mode: 'collapsible',
           },
         },
       });
@@ -1247,17 +1252,19 @@ defineChatPageSuite('ChatPage runtime updates', () => {
 
     act(() => {
       realtimeListener?.({
-        event: 'turn_ux_plan',
+        event: 'chat_message_upserted',
         data: {
           session_id: 'session-1',
-          turn_id: 'turn-interim-todo',
-          message_id: 'msg-interim-todo',
-          message_kind: 'assistant_interim',
-          ux_plan: {
-            assistant_surface_mode: 'interim_then_final',
-            interim_text: '让我仔细想想再回复你。',
-            trace_display_mode: 'prominent',
-            allow_trace_collapse: true,
+          message: {
+            ...eventExamples.message,
+            turn_id: 'turn-interim-todo',
+            message_id: 'msg-interim-todo',
+            message_kind: 'assistant_interim',
+            kind: 'assistant',
+            role: 'assistant',
+            content: '让我仔细想想再回复你。',
+            timestamp: Date.now(),
+            trace_display_mode: 'collapsible',
           },
         },
       });

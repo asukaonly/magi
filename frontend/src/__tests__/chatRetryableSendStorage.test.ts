@@ -72,7 +72,6 @@ const buildOperation = (
       input: `message-${index}`,
       turnId,
       timestamp: createdAtMs,
-      pendingLabel: 'Pending',
       attachments: [attachment],
       replyTo: null,
     },
@@ -164,7 +163,7 @@ describe('chat retryable send storage', () => {
     const message = 'Please keep this short.';
     const draftSignature = replyFeedbackSignature(message, 'bubble-2', 'turn');
     const entry = buildFeedbackOperation({
-      sessionId: 'session', draftIdentity: 'draft', draftSignature, pendingLabel: 'pending', message,
+      sessionId: 'session', draftIdentity: 'draft', draftSignature, message,
       draft: {
         kind: 'reply_feedback', targetMessageId: 'bubble-2',
         targetMessageExcerpt: 'Original answer', scope: 'turn', customText: message,

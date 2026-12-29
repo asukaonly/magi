@@ -292,13 +292,12 @@ export function useChatInlineSkillSend({
         input,
         turnId: normalizedTurnId,
         timestamp,
-        pendingLabel: translate('chat.trace.pending'),
       });
     }
     if (!allowInterjection) {
       trackPendingResponseTurn(normalizedSessionId, normalizedTurnId);
     }
-  }, [allowInterjection, appendPendingTurn, trackPendingResponseTurn, translate]);
+  }, [allowInterjection, appendPendingTurn, trackPendingResponseTurn]);
 
   const stageOperation = useCallback((operation: RetryableInlineSkillOperation) => {
     stagePendingTurn({

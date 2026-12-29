@@ -784,7 +784,7 @@ async def test_pipeline_failure_preserves_already_persisted_final_response(
     )
     turn = await store.get_turn(turn_id)
     assert turn is not None
-    turn.response_mode = "interim_then_final"
+    turn.response_mode = "final_only"
     await store.upsert_turn(turn)
     await store.append_message(
         ChatMessageRecord(
@@ -837,7 +837,7 @@ async def test_pipeline_failure_preserves_already_persisted_final_response(
     assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL
     assert completed_turn is not None
     assert completed_turn.status == "completed"
-    assert completed_turn.response_mode == "interim_then_final"
+    assert completed_turn.response_mode == "final_only"
     assert [message.message_id for message in visible_finals] == ["msg-existing-final"]
     assert visible_finals[0].content_text == "The answer was already saved."
     assert "delivery_failure" not in json.loads(visible_finals[0].payload_json)

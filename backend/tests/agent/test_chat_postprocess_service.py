@@ -264,7 +264,6 @@ class _FakeAdmissionDecision:
                 "to_dict": staticmethod(
                     lambda: {
                         "assistant_surface_mode": "final_only",
-                        "thinking_indicator": "hidden",
                         "trace_display_mode": "none",
                         "allow_trace_collapse": False,
                     }
@@ -2092,7 +2091,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         turn_id="turn-1",
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
         },
@@ -2251,7 +2249,6 @@ async def test_handle_commits_final_chat_message_before_notification(
         turn_id="turn-final",
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
         },
@@ -2688,7 +2685,6 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         turn_id="turn-cancelled",
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
         },
@@ -2777,7 +2773,6 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
             "to_dict": staticmethod(
                 lambda: {
                     "assistant_surface_mode": "reaction_only",
-                    "thinking_indicator": "hidden",
                     "trace_display_mode": "none",
                     "allow_trace_collapse": False,
                     "reaction_emoji": "👌",
@@ -2792,7 +2787,6 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
         turn_id="turn-react-final",
         ux_plan={
             "assistant_surface_mode": "reaction_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
             "reaction_emoji": "👌",
@@ -2891,7 +2885,6 @@ async def test_handle_completes_none_surface_turn_without_final_message(
         turn_id="turn-none",
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
         },
@@ -2980,7 +2973,6 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
             "to_dict": staticmethod(
                 lambda: {
                     "assistant_surface_mode": "final_only",
-                    "thinking_indicator": "hidden",
                     "trace_display_mode": "none",
                     "allow_trace_collapse": False,
                     "reaction_emoji": "👌",
@@ -2995,7 +2987,6 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
         turn_id="turn-react-empty",
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
             "reaction_emoji": "👌",
@@ -3230,7 +3221,6 @@ def _plain_non_streamed_context_and_result(*, turn_id: str = "turn-1"):
         turn_id=turn_id,
         ux_plan={
             "assistant_surface_mode": "final_only",
-            "thinking_indicator": "hidden",
             "trace_display_mode": "none",
             "allow_trace_collapse": False,
         },

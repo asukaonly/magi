@@ -104,8 +104,6 @@ class RealtimeDispatcher {
 export const RealtimeProvider = ({ children }: PropsWithChildren) => {
   const { t } = useTranslation('app');
   const [accessDenied, setAccessDenied] = useState(false);
-  const translationRef = useRef(t);
-  useEffect(() => { translationRef.current = t; }, [t]);
   const dispatcherRef = useRef<RealtimeDispatcher>();
 
   if (!dispatcherRef.current) {
@@ -134,10 +132,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
       const eventName = String(
         normalizedMessage.event || normalizedMessage.type || '',
       ).trim();
-      const projectionAccepted = applyRealtimeStoreProjection(
-        normalizedMessage,
-        { pendingLabel: translationRef.current('chat.trace.pending') },
-      );
+      const projectionAccepted = applyRealtimeStoreProjection(normalizedMessage);
       if (isRealtimeChatContentEvent(eventName) && !projectionAccepted) {
         const now = Date.now();
         if (now - lastRejectedProjectionSyncAt >= 1_000) {

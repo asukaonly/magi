@@ -62,7 +62,7 @@ describe('chat trace state helpers', () => {
   });
 
   it('creates a compact pending turn with only the user message by default', () => {
-    const messages = createPendingTurn('Analyze this repo', 'turn_1', 1000, 'Thinking');
+    const messages = createPendingTurn('Analyze this repo', 'turn_1', 1000);
 
     expect(messages).toHaveLength(1);
     expect(messages[0].kind).toBe('user');
@@ -968,7 +968,7 @@ describe('chat trace state helpers', () => {
   });
 
   it('adds a runtime status card when trace activity begins', () => {
-    const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000, 'Thinking');
+    const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000);
     const summary = normalizeTraceSummary({
       turn_id: 'turn_1',
       mode: 'orchestration',
@@ -992,7 +992,7 @@ describe('chat trace state helpers', () => {
 
   it('removes transient trace status when the final assistant answer arrives', () => {
     const withTraceStatus = upsertTraceSummary(
-      createPendingTurn('杭州天气怎么样', 'turn_weather', 1000, 'Thinking'),
+      createPendingTurn('杭州天气怎么样', 'turn_weather', 1000),
       'turn_weather',
       normalizeTraceSummary({
         turn_id: 'turn_weather',
@@ -1040,7 +1040,7 @@ describe('chat trace state helpers', () => {
 
   it('does not add a trace status card when ux plan hides trace display', () => {
     const initial = applyTurnUxPlan(
-      createPendingTurn('Analyze this repo', 'turn_hidden', 1000, 'Thinking'),
+      createPendingTurn('Analyze this repo', 'turn_hidden', 1000),
       'turn_hidden',
       {
         assistantSurfaceMode: 'final_only',
@@ -1068,7 +1068,7 @@ describe('chat trace state helpers', () => {
   it('hides trace entry helper output when trace display mode is none', () => {
     const hiddenMessage = applyAgentResponse(
       applyTurnUxPlan(
-        createPendingTurn('Analyze this repo', 'turn-hidden', 1000, 'Thinking'),
+        createPendingTurn('Analyze this repo', 'turn-hidden', 1000),
         'turn-hidden',
         {
           assistantSurfaceMode: 'final_only',
@@ -1104,7 +1104,7 @@ describe('chat trace state helpers', () => {
   it('keeps trace entry helper enabled for prominent trace display', () => {
     const prominentMessage = applyAgentResponse(
       applyTurnUxPlan(
-        createPendingTurn('Analyze this repo', 'turn-prominent', 1000, 'Thinking'),
+        createPendingTurn('Analyze this repo', 'turn-prominent', 1000),
         'turn-prominent',
         {
           assistantSurfaceMode: 'final_only',
@@ -1143,7 +1143,7 @@ describe('chat trace state helpers', () => {
   it('keeps trace entry helper enabled for collapsible direct replies', () => {
     const directReply = applyAgentResponse(
       applyTurnUxPlan(
-        createPendingTurn('你好', 'turn-direct', 1000, 'Thinking'),
+        createPendingTurn('你好', 'turn-direct', 1000),
         'turn-direct',
         {
           assistantSurfaceMode: 'final_only',
@@ -1221,21 +1221,18 @@ describe('chat trace state helpers', () => {
     expect(snapshot?.summary.supersededByTurnId).toBe('turn-3');
   });
 
-  it('adds an interim assistant message for interim-then-final turns', () => {
-    const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000, 'Thinking');
+  it('updates the turn presentation without manufacturing an answer', () => {
+    const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000);
     const next = applyTurnUxPlan(initial, 'turn_1', {
-      assistantSurfaceMode: 'interim_then_final',
-      interimText: '稍等我查一下',
+      assistantSurfaceMode: 'final_only',
+      traceDisplayMode: 'collapsible',
     });
 
-    expect(next).toHaveLength(2);
-    expect(next[1].kind).toBe('assistant');
-    expect(next[1].content).toBe('稍等我查一下');
-    expect(next[1].turnId).toBe('turn_1');
+    expect(next).toEqual([{ ...initial[0], traceDisplayMode: 'collapsible' }]);
   });
 
   it('adds a lightweight reaction to the user message for reaction-only turns', () => {
-    const initial = createPendingTurn('嗯', 'turn_2', 1000, 'Thinking');
+    const initial = createPendingTurn('嗯', 'turn_2', 1000);
     const next = applyTurnUxPlan(initial, 'turn_2', {
       assistantSurfaceMode: 'reaction_only',
       reactionEmoji: '👩🏽‍💻',
@@ -1247,7 +1244,7 @@ describe('chat trace state helpers', () => {
   });
 
   it('applies persisted assistant reaction payloads without creating an assistant bubble', () => {
-    const initial = createPendingTurn('嗯', 'turn_2', 1000, 'Thinking');
+    const initial = createPendingTurn('嗯', 'turn_2', 1000);
     const next = applyAgentResponse(initial, {
       content: '👌',
       timestamp: 2000,
@@ -1261,53 +1258,27 @@ describe('chat trace state helpers', () => {
     expect(next[0].reaction).toBe('👌');
   });
 
-  it('adds an interim assistant bubble when thinking indicator asks for visible feedback', () => {
-    const initial = createPendingTurn('查一下最近状态', 'turn_3', 1000, 'Thinking');
-    const next = applyTurnUxPlan(
-      initial,
-      'turn_3',
-      {
-        assistantSurfaceMode: 'final_only',
-        thinkingIndicator: 'visible',
-      },
-      {
-        pendingLabel: '正在思考',
-      }
-    );
-
-    expect(next).toHaveLength(2);
-    expect(next[1].kind).toBe('assistant');
-    expect(next[1].messageKind).toBe('assistant_interim');
-    expect(next[1].content).toBe('正在思考');
-  });
-
-  it('inserts a late interim bubble after its own user turn', () => {
+  it('anchors late progress to its actual user turn', () => {
     const initial = [
-      ...createPendingTurn('第一次架构扫描', 'turn_first', 1000, 'Thinking'),
-      ...createPendingTurn('第二次架构扫描', 'turn_second', 2000, 'Thinking'),
+      ...createPendingTurn('第一次架构扫描', 'turn_first', 1000),
+      ...createPendingTurn('第二次架构扫描', 'turn_second', 2000),
     ];
+    const next = upsertTraceSummary(initial, 'turn_first', normalizeTraceSummary({
+      turn_id: 'turn_first', mode: 'agent_run', status: 'running',
+      headline: '查看项目', active_steps: 1, trace_available: true,
+    }));
 
-    const next = applyTurnUxPlan(initial, 'turn_first', {
-      assistantSurfaceMode: 'interim_then_final',
-      interimText: '我看一下。',
-    });
-
-    expect(next.map((message) => [message.turnId, message.role, message.content])).toEqual([
+    expect(next.map(message => [message.turnId, message.kind, message.content])).toEqual([
       ['turn_first', 'user', '第一次架构扫描'],
-      ['turn_first', 'assistant', '我看一下。'],
+      ['turn_first', 'status', '查看项目'],
       ['turn_second', 'user', '第二次架构扫描'],
     ]);
   });
 
-  it('keeps the interim assistant card and appends the final assistant answer', () => {
-    const initial = applyTurnUxPlan(
-      createPendingTurn('Analyze this repo', 'turn_1', 1000, 'Thinking'),
-      'turn_1',
-      {
-        assistantSurfaceMode: 'interim_then_final',
-        interimText: '稍等我查一下',
-      }
-    );
+  it('keeps a real interim card when the final assistant answer arrives', () => {
+    const initial = applyAgentResponse(createPendingTurn('Analyze this repo', 'turn_1', 1000), {
+      turnId: 'turn_1', content: '稍等我查一下', messageId: 'interim', messageKind: 'assistant_interim',
+    });
     const next = applyAgentResponse(initial, {
       content: 'Here is the final answer.',
       timestamp: 2000,
@@ -1336,7 +1307,7 @@ describe('chat trace state helpers', () => {
 
   it('preserves durable plan state cards when the final assistant answer arrives', () => {
     const initial = [
-      ...createPendingTurn('Analyze this repo', 'turn_todo', 1000, 'Thinking'),
+      ...createPendingTurn('Analyze this repo', 'turn_todo', 1000),
       {
         id: 'plan:turn_todo',
         role: 'assistant' as const,
@@ -1373,7 +1344,7 @@ describe('chat trace state helpers', () => {
   });
 
   it('reuses the pending turn id when the final response arrives without turn metadata', () => {
-    const initial = createPendingTurn('Analyze this repo', 'turn_9', 1000, 'Thinking');
+    const initial = createPendingTurn('Analyze this repo', 'turn_9', 1000);
     const next = applyAgentResponse(initial, {
       content: 'Final answer from the backend.',
       timestamp: 2000,
@@ -1539,7 +1510,7 @@ describe('chat trace state helpers', () => {
   });
 
   it('attaches a terminal trace summary back onto the user turn when no assistant row exists', () => {
-    const initial = createPendingTurn('Analyze this repo', 'turn_user_only', 1000, 'Thinking');
+    const initial = createPendingTurn('Analyze this repo', 'turn_user_only', 1000);
     const next = upsertTraceSummary(
       initial,
       'turn_user_only',

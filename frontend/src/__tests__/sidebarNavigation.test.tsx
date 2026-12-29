@@ -117,7 +117,6 @@ describe('sidebar navigation', () => {
       input: `message:${turnId}`,
       turnId,
       timestamp: Date.now(),
-      pendingLabel: 'Pending',
     },
   });
 

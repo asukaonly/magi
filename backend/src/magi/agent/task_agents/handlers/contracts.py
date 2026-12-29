@@ -38,14 +38,6 @@ class AssistantSurfaceMode(str, Enum):
     FINAL_ONLY = "final_only"
 
 
-class ThinkingIndicatorMode(str, Enum):
-    """How prominently chat should show an in-progress indicator."""
-
-    HIDDEN = "hidden"
-    SUBTLE = "subtle"
-    VISIBLE = "visible"
-
-
 class TraceDisplayMode(str, Enum):
     """How tool-chain and execution trace should appear in chat."""
 
@@ -59,7 +51,6 @@ class TurnUXPlan:
     """Presentation-facing policy for one admitted turn."""
 
     assistant_surface_mode: AssistantSurfaceMode = AssistantSurfaceMode.FINAL_ONLY
-    thinking_indicator: ThinkingIndicatorMode = ThinkingIndicatorMode.HIDDEN
     trace_display_mode: TraceDisplayMode = TraceDisplayMode.NONE
     allow_trace_collapse: bool = False
     reaction_emoji: str | None = None
@@ -68,7 +59,6 @@ class TurnUXPlan:
         """Serialize the UX plan for notifications and transport payloads."""
         payload: dict[str, Any] = {
             "assistant_surface_mode": self.assistant_surface_mode.value,
-            "thinking_indicator": self.thinking_indicator.value,
             "trace_display_mode": self.trace_display_mode.value,
             "allow_trace_collapse": self.allow_trace_collapse,
         }

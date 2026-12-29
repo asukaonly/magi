@@ -186,7 +186,7 @@ describe('conversation store', () => {
       turnId: 'turn-a',
       uxPlan: {
         assistantSurfaceMode: 'final_only',
-        interimText: 'working',
+        traceDisplayMode: 'collapsible',
       },
     });
 
@@ -728,14 +728,12 @@ describe('conversation store', () => {
       input: '第一次架构扫描',
       turnId: 'turn-first',
       timestamp: 1000,
-      pendingLabel: 'Thinking...',
     });
     store.appendPendingTurn({
       sessionId: 'session-a',
       input: '第二次架构扫描',
       turnId: 'turn-second',
       timestamp: 2000,
-      pendingLabel: 'Thinking...',
     });
     store.upsertMessage('session-a', {
       id: 'msg-first-interim',
@@ -854,7 +852,6 @@ describe('conversation store', () => {
       input: 'Follow-up question',
       turnId: 'turn-reply',
       timestamp: 1000,
-      pendingLabel: 'Thinking...',
       replyTo: {
         messageId: 'msg-root',
         role: 'assistant',

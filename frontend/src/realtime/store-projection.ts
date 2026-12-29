@@ -29,10 +29,6 @@ export interface RealtimeStoreProjectionMessage {
   streamEvent?: RealtimeStreamEvent | null;
 }
 
-export interface RealtimeStoreProjectionOptions {
-  pendingLabel?: string;
-}
-
 const normalizeOptionalString = (value: unknown): string | undefined => {
   const normalized = typeof value === 'string' ? value.trim() : '';
   return normalized || undefined;
@@ -40,7 +36,6 @@ const normalizeOptionalString = (value: unknown): string | undefined => {
 
 export const applyRealtimeStoreProjection = (
   message: RealtimeStoreProjectionMessage,
-  options: RealtimeStoreProjectionOptions = {},
 ): boolean => {
   const eventName = String(message.event || message.type || '').trim();
   const conversationStore = useConversationStore.getState();
@@ -73,14 +68,7 @@ export const applyRealtimeStoreProjection = (
     if (uxPlan?.assistantSurfaceMode === 'none') {
       let projected = false;
       if (sessionId && turnId) {
-        conversationStore.applyTurnUxPlan({
-          sessionId,
-          turnId,
-          uxPlan,
-          messageId: payload.message_id ? String(payload.message_id) : undefined,
-          messageKind: payload.message_kind ? String(payload.message_kind) : null,
-          timestamp,
-        });
+        conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
         projected = true;
       }
       return projectTraceSummary() || projected;
@@ -255,15 +243,7 @@ export const applyRealtimeStoreProjection = (
       return false;
     }
 
-    conversationStore.applyTurnUxPlan({
-      sessionId,
-      turnId,
-      uxPlan,
-      pendingLabel: options.pendingLabel || 'chat.trace.pending',
-      messageId: payload.message_id ? String(payload.message_id) : undefined,
-      messageKind: payload.message_kind ? String(payload.message_kind) : null,
-      timestamp: normalizeChatTimestamp(payload.timestamp),
-    });
+    conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
     return true;
   }
 

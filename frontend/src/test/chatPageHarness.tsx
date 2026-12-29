@@ -348,7 +348,6 @@ export const seedRetryableOperations = ({
       input: 'Old composer send',
       turnId: composerTurnId,
       timestamp: Date.now(),
-      pendingLabel: 'Pending',
     },
   };
   const inlineOperation: RetryableInlineSkillOperation = {

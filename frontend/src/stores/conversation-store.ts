@@ -61,7 +61,6 @@ type PendingTurnPayload = {
   input: string;
   turnId: string;
   timestamp: number;
-  pendingLabel: string;
   attachments?: ChatAttachment[];
   replyTo?: ChatTimelineReplyPreview | null;
   payload?: Record<string, unknown> | null;
@@ -71,10 +70,6 @@ type TurnUxPlanPayload = {
   sessionId: string;
   turnId: string;
   uxPlan: NormalizedTurnUxPlan | null;
-  pendingLabel?: string;
-  messageId?: string;
-  messageKind?: string | null;
-  timestamp?: number;
 };
 
 type ConversationState = {
@@ -354,7 +349,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
       },
     };
   }),
-  appendPendingTurn: ({ sessionId, input, turnId, timestamp, pendingLabel, attachments, replyTo, payload }) => set((state) => {
+  appendPendingTurn: ({ sessionId, input, turnId, timestamp, attachments, replyTo, payload }) => set((state) => {
     const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);
     const previousMessages = state.messagesBySession[sessionId] || [];
     const previewText = input.trim() || (attachments || []).map((attachment) => attachment.original_name).join(', ').trim();
@@ -364,7 +359,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
         input,
         turnId,
         timestamp,
-        pendingLabel,
         attachments || [],
         replyTo || null,
         payload || null,
@@ -402,7 +396,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
       },
     };
   }),
-  applyTurnUxPlan: ({ sessionId, turnId, uxPlan, pendingLabel, messageId, messageKind, timestamp }) => set((state) => {
+  applyTurnUxPlan: ({ sessionId, turnId, uxPlan }) => set((state) => {
     if (!sessionId || !turnId || !uxPlan) {
       return state;
     }
@@ -417,7 +411,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
           state.messagesBySession[sessionId] || [],
           turnId,
           uxPlan,
-          { pendingLabel, messageId, messageKind, timestamp }
         ),
       },
       unreadBySession: {

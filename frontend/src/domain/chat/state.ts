@@ -1,3 +1,4 @@
+import { isRecord } from '@/utils/value-guards';
 import type {
   ChatAttachment,
   ChatRunState,
@@ -201,20 +202,11 @@ export interface ChatTimelineMessageLabel {
 }
 
 export interface NormalizedTurnUxPlan {
-  assistantSurfaceMode: string;
-  thinkingIndicator?: string | null;
+  assistantSurfaceMode: 'none' | 'reaction_only' | 'final_only';
   traceDisplayMode?: string | null;
   allowTraceCollapse?: boolean;
-  interimText?: string | null;
   reactionEmoji?: string | null;
 }
-
-type ApplyTurnUxPlanOptions = {
-  pendingLabel?: string;
-  messageId?: string;
-  messageKind?: string | null;
-  timestamp?: number;
-};
 
 const applyUxMetadata = (
   message: ChatTimelineMessage,
@@ -228,32 +220,31 @@ const applyUxMetadata = (
 });
 
 export const normalizeTurnUxPlan = (raw: unknown): NormalizedTurnUxPlan | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const plan = raw as Record<string, unknown>;
-  const assistantSurfaceMode = String(plan.assistant_surface_mode || '').trim();
-  if (!assistantSurfaceMode) return null;
-
-  const interimTextRaw = plan.interim_text;
-  const thinkingIndicatorRaw = plan.thinking_indicator;
-  const traceDisplayModeRaw = plan.trace_display_mode;
-  const reactionEmojiRaw = plan.reaction_emoji;
-  const allowTraceCollapseRaw = plan.allow_trace_collapse;
-
-  return {
-    assistantSurfaceMode,
-    thinkingIndicator: thinkingIndicatorRaw == null ? null : String(thinkingIndicatorRaw),
-    traceDisplayMode: traceDisplayModeRaw == null ? null : String(traceDisplayModeRaw),
-    allowTraceCollapse: Boolean(allowTraceCollapseRaw),
-    interimText: interimTextRaw == null ? null : String(interimTextRaw),
-    reactionEmoji: reactionEmojiRaw == null ? null : String(reactionEmojiRaw),
-  };
+  if (!isRecord(raw)) return null;
+  const {
+    assistant_surface_mode: assistantSurfaceMode,
+    trace_display_mode: traceDisplayMode,
+    allow_trace_collapse: allowTraceCollapse,
+    reaction_emoji: reactionEmoji,
+  } = raw;
+  if (
+    assistantSurfaceMode !== 'none'
+    && assistantSurfaceMode !== 'reaction_only'
+    && assistantSurfaceMode !== 'final_only'
+  ) return null;
+  if (traceDisplayMode != null && typeof traceDisplayMode !== 'string') return null;
+  if (allowTraceCollapse !== undefined && typeof allowTraceCollapse !== 'boolean') return null;
+  if (assistantSurfaceMode === 'reaction_only') {
+    if (typeof reactionEmoji !== 'string' || !reactionEmoji.trim()) return null;
+    return { assistantSurfaceMode, traceDisplayMode, allowTraceCollapse, reactionEmoji: reactionEmoji.trim() };
+  }
+  return { assistantSurfaceMode, traceDisplayMode, allowTraceCollapse };
 };
 
 export const createPendingTurn = (
   input: string,
   turnId: string,
   timestamp: number,
-  _pendingLabel: string,
   attachments: ChatAttachment[] = [],
   replyTo: ChatTimelineReplyPreview | null = null,
   payload: Record<string, unknown> | null = null,
@@ -299,87 +290,41 @@ const insertAfterTurnAnchor = (
   return nextMessages;
 };
 
+const isTransientStatusMessage = (message: ChatTimelineMessage): boolean => (
+  message.kind === 'status' && !message.messageId && !message.messageKind?.trim()
+);
+
+const isTurnPlaceholder = (message: ChatTimelineMessage): boolean => (
+  isTransientStatusMessage(message)
+  || (message.kind === 'assistant' && !message.messageId
+    && (message.streaming || message.id === `stream_${message.turnId}`))
+);
+
 export const applyTurnUxPlan = (
   messages: ChatTimelineMessage[],
   turnId: string,
   plan: NormalizedTurnUxPlan | null,
-  options: ApplyTurnUxPlanOptions = {},
 ): ChatTimelineMessage[] => {
-  const resolvedTurnId = String(turnId || '').trim();
-  if (!resolvedTurnId || !plan) return messages;
-
-  const buildSyntheticInterimMessage = (content: string): ChatTimelineMessage => ({
-    id: String(options.messageId || `${resolvedTurnId}-assistant`),
-    role: 'assistant',
-    kind: 'assistant',
-    content,
-    timestamp: normalizeChatTimestamp(options.timestamp),
-    messageId: options.messageId,
-    messageKind: options.messageKind || 'assistant_interim',
-    turnId: resolvedTurnId,
-    traceAvailable: false,
-  });
-
-  if (plan.assistantSurfaceMode === 'reaction_only') {
-    const reaction = plan.reactionEmoji?.trim();
-    if (!reaction) return messages;
-    const nextMessages = messages
-      .filter((message) => !(message.turnId === resolvedTurnId && message.role === 'assistant'))
-      .map((message) => (
-        message.turnId === resolvedTurnId && message.role === 'user'
-          ? applyUxMetadata({ ...message, reaction }, plan)
-          : message
-      ));
-    return nextMessages;
+  const target = turnId.trim();
+  if (!target || !plan) return messages;
+  if (plan.assistantSurfaceMode === 'final_only') {
+    return messages.map(message => message.turnId === target ? applyUxMetadata(message, plan) : message);
   }
 
-  if (plan.assistantSurfaceMode === 'interim_then_final') {
-    const interimText = String(plan.interimText || '').trim();
-    if (!interimText) return messages;
+  const reaction = plan.assistantSurfaceMode === 'reaction_only' ? plan.reactionEmoji?.trim() : undefined;
+  if (plan.assistantSurfaceMode === 'reaction_only' && !reaction) return messages;
+  if (messages.some(message => message.turnId === target
+    && (message.messageKind === 'assistant_final' || message.messageKind === 'assistant_rhythm_segment'))) {
+    return messages;
+  }
 
-    const interimMessage = buildSyntheticInterimMessage(interimText);
-
-    let replaced = false;
-    const nextMessages = messages.map((message) => {
-      if (message.turnId !== resolvedTurnId) return message;
-      if (message.messageKind === 'assistant_interim' || message.kind === 'status') {
-        replaced = true;
-        return applyUxMetadata({
-          ...message,
-          ...interimMessage,
-          traceSummary: message.traceSummary ?? null,
-          traceAvailable: Boolean(message.traceAvailable),
-        }, plan);
-      }
-      return message;
+  return messages
+    .filter(message => message.turnId !== target || !isTurnPlaceholder(message))
+    .map(message => {
+      if (message.turnId !== target || message.role !== 'user') return message;
+      const anchor = reaction ? { ...message, reaction } : message;
+      return applyUxMetadata(anchor, { ...plan, traceDisplayMode: 'none' });
     });
-
-    if (replaced) return nextMessages;
-    return insertAfterTurnAnchor(messages, applyUxMetadata(interimMessage, plan), resolvedTurnId);
-  }
-
-  if (plan.thinkingIndicator && plan.thinkingIndicator !== 'hidden') {
-    const hasTurnFeedback = messages.some(
-      (message) =>
-        message.turnId === resolvedTurnId &&
-        (message.kind === 'assistant' || message.kind === 'status')
-    );
-    if (hasTurnFeedback) {
-      return messages;
-    }
-    return insertAfterTurnAnchor(
-      messages,
-      applyUxMetadata(
-        buildSyntheticInterimMessage(String(options.pendingLabel || 'Thinking...')),
-        plan,
-      ),
-      resolvedTurnId,
-    );
-  }
-
-  return messages.map((message) => (
-    message.turnId === resolvedTurnId ? applyUxMetadata(message, plan) : message
-  ));
 };
 
 export const upsertTraceSummary = (
@@ -437,7 +382,7 @@ export const upsertTraceSummary = (
       id: `${turnId}-assistant`,
       role: 'assistant',
       kind: 'status',
-      content: nextSummary?.headline || 'Thinking...',
+      content: nextSummary?.headline || '',
       timestamp: Date.now(),
       messageKind: null,
       turnId,
@@ -466,10 +411,6 @@ export const applyAgentResponse = (
     payload?: Record<string, unknown> | null;
   },
 ): ChatTimelineMessage[] => {
-  const isTransientStatusMessage = (message: ChatTimelineMessage): boolean => (
-    message.kind === 'status' && !String(message.messageKind || '').trim()
-  );
-
   const turnId = String(payload.turnId || '').trim();
   const timestamp = normalizeChatTimestamp(payload.timestamp);
   const traceSummary = payload.traceSummary || null;
@@ -486,25 +427,14 @@ export const applyAgentResponse = (
     return existing?.personaId ?? null;
   };
 
-  if (messageKind === 'assistant_reaction' && turnId) {
-    return messages
-      .filter((message) => !(message.turnId === turnId && message.kind === 'assistant'))
-      .map((message) => {
-        if (message.turnId !== turnId || message.role !== 'user') {
-          return message;
-        }
-        return applyUxMetadata(
-          {
-            ...message,
-            reaction: payload.content,
-            traceSummary,
-            traceAvailable,
-          },
-          uxPlan ?? {
-            assistantSurfaceMode: 'reaction_only',
-          }
-        );
-      });
+  if (messageKind === 'assistant_reaction') {
+    const next = applyTurnUxPlan(messages, turnId, {
+      ...uxPlan, assistantSurfaceMode: 'reaction_only', reactionEmoji: payload.content,
+    });
+    if (next === messages || !traceSummary) return next;
+    return next.map(message => message.turnId === turnId && message.role === 'user'
+      ? { ...message, traceSummary, traceAvailable }
+      : message);
   }
 
   const buildAssistantMessage = (resolvedTurnId?: string, existing?: ChatTimelineMessage): ChatTimelineMessage => ({

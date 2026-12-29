@@ -24,11 +24,10 @@ type FeedbackOperationInput = Pick<RetryableChatSendOperation, 'sessionId' | 'dr
   draft: ChatFeedbackDraft;
   message: string;
   workspace?: string | null;
-  pendingLabel: string;
 };
 
 export function buildFeedbackOperation({
-  draft, sessionId, draftIdentity, draftSignature, message, workspace, pendingLabel,
+  draft, sessionId, draftIdentity, draftSignature, message, workspace,
 }: FeedbackOperationInput): RetryableChatSendOperation {
   const turnId = createClientTurnId();
   const payload = draft.kind === 'reply_feedback'
@@ -53,7 +52,7 @@ export function buildFeedbackOperation({
     },
     confirmation: { kind: 'turn', sessionId, turnId },
     pendingTurn: {
-      sessionId, input: message, turnId, timestamp: Date.now(), pendingLabel,
+      sessionId, input: message, turnId, timestamp: Date.now(),
       replyTo: draft.kind === 'reply_feedback'
         ? { messageId: draft.targetMessageId, role: 'assistant', contentExcerpt: draft.targetMessageExcerpt }
         : toRecallFeedbackReplyPreview(draft),

@@ -176,7 +176,12 @@ permissions, ordinary chat controls and output parsing are unchanged.
 Postprocessing resolves the selected user fact, owner, session and stored turn
 before creating a sticker or building a response. An execution result cannot
 redirect a reply to another turn. Fact-only handlers create no reply. All
-presentations share one acceptance path. Only a successful result may use
+presentations share one acceptance path. The client accepts only
+`final_only`, `none` and `reaction_only` as surface modes. A UX plan can
+decorate a turn but cannot generate assistant text. Streaming, received
+interim messages and execution traces own progress. A non-message outcome
+retires only that turn's transient placeholder. Plan cards, accepted replies
+and other turns survive late events. Only a successful result may use
 `none` or `reaction_only`. Partial, uncertain, blocked and failed outcomes
 retain their visible receipt. Final and segmented delivery use the accepted
 message rows. Completing a silent turn still closes its delivery and run.

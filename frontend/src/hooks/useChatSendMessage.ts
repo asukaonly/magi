@@ -626,7 +626,6 @@ export function useChatSendMessage({
           input: externalAdmission.input,
           turnId: externalAdmission.turnId,
           timestamp: externalAdmission.timestamp,
-          pendingLabel: translate('chat.trace.pending'),
         });
       }
       if (!allowInterjection) {
@@ -757,7 +756,7 @@ export function useChatSendMessage({
       try {
         await submitOperation(buildFeedbackOperation({
           draft: feedbackDraft, sessionId: originSessionId, message: trimmedMessage,
-          workspace: currentWorkspacePath, pendingLabel: translate('chat.trace.pending'),
+          workspace: currentWorkspacePath,
           draftIdentity: composerDraftIdentity, draftSignature: composerDraftSignature,
         }), false, sessionStartGuard);
       } finally {
@@ -836,7 +835,6 @@ export function useChatSendMessage({
           input: messageContent,
           turnId,
           timestamp: Date.now(),
-          pendingLabel: translate('chat.trace.pending'),
           attachments: uploadedAttachments,
           replyTo: replyTarget,
           payload: parsedReasoningMessage.explicit || firstContextQuestion ? {

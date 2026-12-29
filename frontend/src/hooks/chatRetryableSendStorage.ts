@@ -35,7 +35,6 @@ export type RetryablePendingTurn = {
   input: string;
   turnId: string;
   timestamp: number;
-  pendingLabel: string;
   attachments?: ChatAttachment[];
   replyTo?: ChatTimelineReplyPreview | null;
   payload?: Record<string, unknown> | null;
@@ -284,7 +283,6 @@ const pendingTurnSchema = z.object({
   input: z.string(),
   turnId: requiredId,
   timestamp: finiteNumber,
-  pendingLabel: z.string(),
   attachments: z.array(attachmentSchema).max(64).optional(),
   replyTo: replyPreviewSchema.nullable().optional(),
   payload: pendingPayloadSchema.nullable().optional(),

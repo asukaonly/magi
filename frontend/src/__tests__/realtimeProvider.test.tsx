@@ -216,36 +216,25 @@ describe('RealtimeProvider', () => {
     });
   });
 
-  it('projects turn ux plan updates through the shared store path', async () => {
-    render(
-      <RealtimeProvider>
-        <div />
-      </RealtimeProvider>,
-    );
-
+  it('projects a reaction on its user input through the shared store path', async () => {
+    render(<RealtimeProvider><div /></RealtimeProvider>);
     act(() => {
+      useConversationStore.getState().appendPendingTurn({
+        sessionId: 'sid-1', turnId: 'turn-react', timestamp: Date.now(), input: 'Thanks!',
+      });
       bridgeListener?.({
         event: 'turn_ux_plan',
         data: {
-          session_id: 'sid-1',
-          turn_id: 'turn-interim',
-          message_id: 'msg-interim',
-          message_kind: 'assistant_interim',
-          ux_plan: {
-            assistant_surface_mode: 'interim_then_final',
-            interim_text: 'Looking into it',
-          },
+          session_id: 'sid-1', turn_id: 'turn-react',
+          ux_plan: { assistant_surface_mode: 'reaction_only', reaction_emoji: '👌' },
         },
       });
     });
 
     await waitFor(() => {
-      const projectedMessage = useConversationStore.getState().messagesBySession['sid-1']
-        ?.find((message) => message.turnId === 'turn-interim' && message.messageKind === 'assistant_interim');
-      expect(projectedMessage).toMatchObject({
-        id: 'msg-interim',
-        content: 'Looking into it',
-      });
+      const messages = useConversationStore.getState().messagesBySession['sid-1']
+        ?.filter(message => message.turnId === 'turn-react');
+      expect(messages).toEqual([expect.objectContaining({ role: 'user', reaction: '👌' })]);
     });
   });
 

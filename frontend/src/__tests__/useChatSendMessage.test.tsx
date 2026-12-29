@@ -113,7 +113,6 @@ const oldNormalOperation = (): RetryableChatSendOperation => ({
     input: 'Message sent before refresh',
     turnId: OLD_TURN_ID,
     timestamp: Date.now(),
-    pendingLabel: 'pending',
     attachments: [],
     replyTo: null,
   },

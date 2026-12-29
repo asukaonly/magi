@@ -86,7 +86,6 @@ const buildComposerOperation = (
     input: `message:${turnId}`,
     turnId,
     timestamp: Date.now(),
-    pendingLabel: 'Pending',
   },
 });
 

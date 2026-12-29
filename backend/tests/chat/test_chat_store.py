@@ -1461,7 +1461,7 @@ async def test_chat_store_marks_interim_messages_replaced_by_final(runtime_paths
                 user_id="user-1",
                 trace_id=None,
                 status="running",
-                response_mode="interim_then_final",
+                response_mode="final_only",
                 execution_mode="orchestration",
                 ux_plan_json="{}",
                 created_at_ms=100,
