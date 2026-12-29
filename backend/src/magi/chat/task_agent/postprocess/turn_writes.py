@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
 
 from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
@@ -11,6 +10,7 @@ from magi.agent.task_agents.common import ExecutionResult, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.contracts import CHAT_DELIVERY_STATE_ADMITTED, ChatTurnRecord
 from magi.chat.ports import ChatRepository
+from magi.runtime_trace.ids import build_trace_id
 from magi.events.events import EventTypes
 
 from ..session_run_decisions import supersession_terminal_status
@@ -28,14 +28,8 @@ class AdmittedReply:
 class ChatTurnStateWriter:
     """Persist durable per-turn state without writing transcript messages."""
 
-    def __init__(
-        self,
-        *,
-        chat_store: ChatRepository | None,
-        trace_id_factory: Callable[[str], str],
-    ) -> None:
+    def __init__(self, *, chat_store: ChatRepository | None) -> None:
         self._chat_store = chat_store
-        self._trace_id_factory = trace_id_factory
 
     async def load_reply_turn(
         self, context: ChatRuntimeContext, source: FactRecord, result: ExecutionResult,
@@ -91,7 +85,7 @@ class ChatTurnStateWriter:
                 turn_id=existing_turn.turn_id,
                 session_id=existing_turn.session_id,
                 user_id=existing_turn.user_id,
-                trace_id=existing_turn.trace_id or self._trace_id_factory(turn_id),
+                trace_id=existing_turn.trace_id or build_trace_id(turn_id),
                 status=status,
                 response_mode=existing_turn.response_mode,
                 execution_mode=existing_turn.execution_mode,

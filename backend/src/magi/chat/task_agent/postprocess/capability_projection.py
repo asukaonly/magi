@@ -9,6 +9,7 @@ from typing import Any, Protocol, cast
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.trace import now_wall_ms
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.runtime_trace.ids import build_root_span_id, build_trace_id, turn_span_id
 from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
 
 
@@ -20,12 +21,6 @@ class _CapabilityTraceScope:
 
 class _CapabilityProjectionHost(Protocol):
     _runtime_trace_store: Any
-
-    def _build_trace_id(self, turn_id: str) -> str: ...
-
-    def _build_span_id(self, turn_id: str, kind: str) -> str: ...
-
-    def _build_root_span_id(self, turn_id: str) -> str: ...
 
     async def _ensure_turn_trace_started(self, **kwargs: Any) -> None: ...
 
@@ -66,9 +61,9 @@ class ChatPostprocessCapabilityMixin:
             event_bus=bus,
             node_type="capability_resolution",
             name="Capability resolution",
-            span_id=host._build_span_id(scope.turn_id, "capability_resolution"),
+            span_id=turn_span_id(scope.turn_id, "capability_resolution"),
             trace_id=scope.trace_id,
-            parent_span_id=host._build_root_span_id(scope.turn_id),
+            parent_span_id=build_root_span_id(scope.turn_id),
             status="completed",
             started_at_ms=now_ms,
             ended_at_ms=now_ms,
@@ -99,7 +94,7 @@ def _resolve_scope(
         return None
     return _CapabilityTraceScope(
         turn_id=turn_id,
-        trace_id=host._build_trace_id(turn_id),
+        trace_id=build_trace_id(turn_id),
     )
 
 

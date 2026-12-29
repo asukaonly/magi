@@ -45,7 +45,6 @@ async def test_supersession_writes_same_terminal_status_to_chat_and_trace(reason
     store = _Store()
     writer = ChatTurnStateWriter(
         chat_store=store,  # type: ignore[arg-type]
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await writer.persist_turn_supersession(
         turn_id="turn-1",

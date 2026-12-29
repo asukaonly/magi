@@ -1,19 +1,11 @@
-"""Runtime trace persistence helpers for chat post-processing.
-
-Phase 5 migration: this module no longer writes to ``runtime_trace_store``
-directly. It publishes ``SpanCompleted`` events via ``publish_trace_span`` and
-``RuntimeTraceSubscriber`` projects them into the trace tables.
-
-The store reference is kept for read-side access (``get_turn`` / ``get_span``)
-where supersession needs to inspect existing rows.
-"""
+"""Publish chat observations and read existing traces for supersession."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from magi.runtime_trace.ids import build_root_span_id, build_trace_id, turn_span_id
 from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
 from ..session_run_decisions import supersession_terminal_status
 
@@ -114,9 +106,6 @@ class ChatPostprocessRuntimeTraceMixin:
     _runtime_trace_store: Any
     _event_bus: Any
     _started_turn_traces: set[str]
-    _build_trace_id: Callable[[str], str]
-    _build_root_span_id: Callable[[str], str]
-    _build_span_id: Callable[[str, str], str]
 
     def _resolve_trace_event_bus(self) -> Any | None:
         bus = getattr(self, "_event_bus", None)
@@ -142,7 +131,7 @@ class ChatPostprocessRuntimeTraceMixin:
         if self._runtime_trace_store is None or not normalized_turn_id:
             return
         bus = self._resolve_trace_event_bus()
-        trace_id = self._build_trace_id(normalized_turn_id)
+        trace_id = build_trace_id(normalized_turn_id)
         await self._ensure_turn_trace_started(
             trace_id=trace_id,
             turn_id=normalized_turn_id,
@@ -175,9 +164,9 @@ class ChatPostprocessRuntimeTraceMixin:
             event_bus=trace_context.event_bus,
             node_type="response_emit",
             name="Response emission",
-            span_id=self._build_span_id(trace_context.turn_id, "response_emit"),
+            span_id=turn_span_id(trace_context.turn_id, "response_emit"),
             trace_id=trace_context.trace_id,
-            parent_span_id=self._build_root_span_id(trace_context.turn_id),
+            parent_span_id=build_root_span_id(trace_context.turn_id),
             status="completed",
             started_at_ms=trace_context.ended_at_ms,
             ended_at_ms=trace_context.ended_at_ms,
@@ -193,7 +182,7 @@ class ChatPostprocessRuntimeTraceMixin:
             event_bus=trace_context.event_bus,
             node_type="turn",
             name="Chat turn",
-            span_id=self._build_root_span_id(trace_context.turn_id),
+            span_id=build_root_span_id(trace_context.turn_id),
             trace_id=trace_context.trace_id,
             parent_span_id=None,
             status=trace_context.terminal_status,
@@ -254,7 +243,7 @@ class ChatPostprocessRuntimeTraceMixin:
         if self._runtime_trace_store is None or not normalized_turn_id or not segments:
             return
         bus = self._resolve_trace_event_bus()
-        trace_id = self._build_trace_id(normalized_turn_id)
+        trace_id = build_trace_id(normalized_turn_id)
         await self._ensure_turn_trace_started(
             trace_id=trace_id,
             turn_id=normalized_turn_id,
@@ -276,9 +265,9 @@ class ChatPostprocessRuntimeTraceMixin:
             event_bus=bus,
             node_type="rhythm_processing",
             name="Response rhythm processing",
-            span_id=self._build_span_id(normalized_turn_id, "rhythm_processing"),
+            span_id=turn_span_id(normalized_turn_id, "rhythm_processing"),
             trace_id=trace_id,
-            parent_span_id=self._build_root_span_id(normalized_turn_id),
+            parent_span_id=build_root_span_id(normalized_turn_id),
             status="completed",
             started_at_ms=started_at_ms,
             ended_at_ms=ended_at_ms,
@@ -339,7 +328,7 @@ class ChatPostprocessRuntimeTraceMixin:
             event_bus=bus,
             node_type="turn",
             name="Chat turn",
-            span_id=self._build_root_span_id(turn_id),
+            span_id=build_root_span_id(turn_id),
             trace_id=trace_id,
             parent_span_id=None,
             status="running",
@@ -367,7 +356,7 @@ class ChatPostprocessRuntimeTraceMixin:
         if self._runtime_trace_store is None or not normalized_turn_id:
             return
         bus = self._resolve_trace_event_bus()
-        trace_id = self._build_trace_id(normalized_turn_id)
+        trace_id = build_trace_id(normalized_turn_id)
         await self._ensure_turn_trace_started(
             trace_id=trace_id,
             turn_id=normalized_turn_id,
@@ -383,7 +372,7 @@ class ChatPostprocessRuntimeTraceMixin:
             event_bus=bus,
             node_type="turn",
             name="Chat turn",
-            span_id=self._build_root_span_id(normalized_turn_id),
+            span_id=build_root_span_id(normalized_turn_id),
             trace_id=trace_id,
             parent_span_id=None,
             status="cancelled",
@@ -433,7 +422,7 @@ class ChatPostprocessRuntimeTraceMixin:
         if previous_turn is None:
             return (None, None)
         trace_id = (
-            str(previous_turn.trace_id or self._build_trace_id(previous_turn.turn_id)).strip()
+            str(previous_turn.trace_id or build_trace_id(previous_turn.turn_id)).strip()
             or None
         )
         return (previous_turn.turn_id, trace_id)
@@ -524,7 +513,7 @@ class ChatPostprocessRuntimeTraceMixin:
         *,
         turn_id: str,
     ) -> None:
-        root_span = await self._runtime_trace_store.get_span(self._build_root_span_id(turn_id))
+        root_span = await self._runtime_trace_store.get_span(build_root_span_id(turn_id))
         if root_span is None:
             return
         span_started = int(root_span.started_at_ms or context.started_at_ms)

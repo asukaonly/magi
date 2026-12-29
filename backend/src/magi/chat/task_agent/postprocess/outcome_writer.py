@@ -1,13 +1,14 @@
 """Commit the visible transcript and all of its durable delivery intents."""
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
 
 from magi.memory.post_turn_contracts import PostTurnSource
 
 from magi.agent.task_agents.common import AssistantResponsePlan
 from magi.chat.contracts import ChatMessageRecord
 from magi.chat.ports import ChatRepository
+from magi.runtime_trace.ids import build_trace_id
 from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode
 from magi.delivery.routing import DeliveryPlan
 
@@ -18,17 +19,9 @@ from .turn_writes import AdmittedReply, ChatTurnStateWriter
 class ChatOutcomeWriter:
     """Build one surface and return only messages accepted by the store."""
 
-    def __init__(
-        self,
-        *,
-        chat_store: ChatRepository | None,
-        trace_id_factory: Callable[[str], str],
-    ) -> None:
+    def __init__(self, *, chat_store: ChatRepository | None) -> None:
         self._chat_store = chat_store
-        self._trace_id_factory = trace_id_factory
-        self.turns = ChatTurnStateWriter(
-            chat_store=chat_store, trace_id_factory=trace_id_factory,
-        )
+        self.turns = ChatTurnStateWriter(chat_store=chat_store)
         self._messages = ChatAssistantMessageWriter(chat_store=chat_store)
 
     async def commit(
@@ -81,7 +74,7 @@ class ChatOutcomeWriter:
                 message.message_id: (attachments or None) if index == len(messages) - 1 else None
                 for index, message in enumerate(messages)
             },
-            trace_id=self._trace_id_factory(turn.turn_id), execution_mode=execution_mode,
+            trace_id=build_trace_id(turn.turn_id), execution_mode=execution_mode,
             ux_plan=ux_plan, response_mode=mode.value,
             started_at_ms=started_at_ms, completed_at_ms=completed_at_ms, context_usage=context_usage,
             run_id=run_id, run_revision=run_revision, run_disposition=run_disposition,

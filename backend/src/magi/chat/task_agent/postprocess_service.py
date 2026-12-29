@@ -39,9 +39,8 @@ from .postprocess.delivery import ChatPostprocessDeliveryMixin, PreparedChatRepl
 from .postprocess.capability_projection import ChatPostprocessCapabilityMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
-from .postprocess.trace import ChatPostprocessTraceMixin
-from .postprocess.trace_notifications import TraceSummaryReader
-from .postprocess.utils import resolve_started_at_ms
+from .postprocess.trace_runtime import ChatPostprocessRuntimeTraceMixin
+from .postprocess.trace_notifications import ChatPostprocessTraceNotificationMixin, TraceSummaryReader
 from .postprocess.message_payloads import resolve_reaction_text
 from .postprocess.terminal import failure_notice, response_state, terminal_reply
 from .session_run_decisions import TurnSupersession
@@ -65,7 +64,8 @@ def _default_chat_read_service_factory() -> Any:
 
 class ChatPostProcessService(
     ChatPostprocessDeliveryMixin,
-    ChatPostprocessTraceMixin,
+    ChatPostprocessRuntimeTraceMixin,
+    ChatPostprocessTraceNotificationMixin,
     ChatPostprocessSessionMixin,
     ChatPostprocessToolEventMixin,
     ChatPostprocessCapabilityMixin,
@@ -250,10 +250,7 @@ class ChatPostProcessService(
         )
         self._runtime_trace_store = runtime_trace_store
         self._event_bus = event_bus
-        self._chat_outcome_writer = ChatOutcomeWriter(
-            chat_store=chat_store,
-            trace_id_factory=self._build_trace_id,
-        )
+        self._chat_outcome_writer = ChatOutcomeWriter(chat_store=chat_store)
         self._runtime_notifier = ChatRuntimeNotifier(
             runtime_trace_store=runtime_trace_store,
             chat_read_service_factory=self._chat_read_service_factory,
@@ -378,7 +375,9 @@ class ChatPostProcessService(
         return PreparedChatReply(
             event_emitter=emitter, ux_plan=plan, admission=admission,
             response_text=response_text, correlation_id=result.correlation_id or source.correlation_id,
-            started_at_ms=resolve_started_at_ms(source), response_plan=response_plan,
+            started_at_ms=max(0, int(source.timestamp * 1000)) if source.timestamp else now_wall_ms(),
+            execution_mode=result.mode.value if result.mode is not None else "agent_run",
+            response_plan=response_plan,
             rhythm_started_at_ms=rhythm_started_at_ms, rhythm_ended_at_ms=now_wall_ms(),
             terminal_status=reply.status, terminal_error=reply.error,
         )
@@ -453,7 +452,7 @@ class ChatPostProcessService(
                 response_plan=prepared.response_plan,
                 started_at_ms=prepared.rhythm_started_at_ms,
                 ended_at_ms=prepared.rhythm_ended_at_ms,
-                mode=self._normalize_mode(result.mode),
+                mode=prepared.execution_mode,
                 user_message=context.latest_user_message,
             )
         await self._emit_response_trace(
@@ -463,7 +462,7 @@ class ChatPostProcessService(
             response_text=prepared.response_text,
             started_at_ms=prepared.started_at_ms,
             ended_at_ms=prepared.now_ms,
-            mode=self._normalize_mode(result.mode),
+            mode=prepared.execution_mode,
             user_message=context.latest_user_message,
             terminal_status=prepared.terminal_status,
             terminal_error=prepared.terminal_error,
@@ -493,7 +492,7 @@ class ChatPostProcessService(
                 started_at_ms=prepared.started_at_ms,
                 completed_at_ms=prepared.now_ms,
                 context_usage=result.context_usage,
-                execution_mode=self._normalize_mode(result.mode),
+                execution_mode=prepared.execution_mode,
                 ux_plan=prepared.ux_plan,
                 run_id=context.session_run_id,
                 run_revision=context.session_run_revision,

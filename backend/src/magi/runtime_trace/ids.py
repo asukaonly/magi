@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 
@@ -18,6 +18,13 @@ def build_trace_id(turn_id: object) -> str:
 def build_root_span_id(turn_id: object) -> str:
     normalized_turn_id = normalize_turn_id(turn_id)
     return f"{normalized_turn_id}:turn" if normalized_turn_id else ""
+
+
+def turn_span_id(
+    turn_id: str, kind: Literal["response_emit", "rhythm_processing", "capability_resolution"],
+) -> str:
+    """Name a single turn-level observation."""
+    return f"{turn_id}:{kind}"
 
 
 def model_span_id(context: dict[str, Any] | None) -> str | None:
@@ -62,6 +69,7 @@ __all__ = [
     "normalize_turn_id",
     "build_trace_id",
     "build_root_span_id",
+    "turn_span_id",
     "model_span_id",
     "iteration_span_id",
     "tool_span_id",

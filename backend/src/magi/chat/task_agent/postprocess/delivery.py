@@ -46,6 +46,7 @@ class PreparedChatReply:
     response_text: str
     correlation_id: str | None
     admission: AdmittedReply
+    execution_mode: str
     started_at_ms: int
     response_plan: AssistantResponsePlan | None
     rhythm_started_at_ms: int

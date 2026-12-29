@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..ids import build_root_span_id
 from .models import ExecutionTraceNode
 from .builders.rows import build_trace_row_node
 from .utils import ms_to_seconds
@@ -21,7 +22,7 @@ def build_runtime_trace_root(
     tool_by_span = {str(item.get("span_id") or ""): item for item in tool_calls}
     node_by_span_id: dict[str, ExecutionTraceNode] = {}
     children_by_parent: dict[str | None, list[str]] = {}
-    turn_span_id = f"{turn_id}:turn"
+    turn_span_id = build_root_span_id(turn_id)
     for span in spans:
         span_id = str(span.get("span_id") or "").strip()
         if not span_id:

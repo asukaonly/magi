@@ -1115,7 +1115,6 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
 async def test_accepted_final_replaces_visible_interim_only_once(chat_store: ChatStore) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-1", message_text="hello",
@@ -1156,7 +1155,6 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
 ) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-write-order", message_text="hello",
@@ -1199,7 +1197,6 @@ async def test_outcome_writer_persists_assistant_message_payload(
 ) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-asset-refs", message_text="show me the candidate assets",
@@ -1250,7 +1247,6 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
 ) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-rhythm", message_text="explain rhythm",
@@ -1369,7 +1365,6 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
 ) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-partial-rhythm", message_text="explain rhythm",
@@ -1470,7 +1465,6 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
 ) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     turn_id = "turn-excessive-rhythm"
     await _create_admitted_user_turn(
@@ -1509,7 +1503,6 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
 async def test_outcome_writer_uses_cumulative_segment_timestamps(chat_store: ChatStore) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
-        trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-rhythm-time", message_text="explain rhythm",

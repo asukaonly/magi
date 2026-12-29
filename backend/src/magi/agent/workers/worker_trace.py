@@ -12,6 +12,7 @@ from ...core.logger import get_logger
 from ...events.domain_payloads import ToolError
 from ...events.events import Event, EventLevel
 from ...runtime_trace import RuntimeNotificationRecord
+from ...runtime_trace.ids import build_root_span_id, build_trace_id
 from ...runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
 from .worker_state import WorkerRunState
 
@@ -161,8 +162,8 @@ class WorkerTraceMixin:
             node_type="worker_dispatch",
             name="Worker dispatch",
             span_id=dispatch_span_id,
-            trace_id=self._build_trace_id(trace_turn_id),
-            parent_span_id=self._build_root_span_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
+            parent_span_id=build_root_span_id(trace_turn_id),
             status="completed",
             started_at_ms=run_state.started_at_ms,
             ended_at_ms=run_state.started_at_ms,
@@ -186,7 +187,7 @@ class WorkerTraceMixin:
             node_type="worker_attempt",
             name=f"Attempt {attempt_index}",
             span_id=self._build_worker_attempt_span_id(trace_turn_id, trace_key, attempt_index),
-            trace_id=self._build_trace_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
             parent_span_id=self._build_worker_dispatch_span_id(trace_turn_id, trace_key),
             status="running",
             started_at_ms=run_state.started_at_ms,
@@ -210,7 +211,7 @@ class WorkerTraceMixin:
             node_type="worker",
             name=f"{run_state.preset.value} child",
             span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),
-            trace_id=self._build_trace_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
             parent_span_id=self._build_worker_attempt_span_id(
                 trace_turn_id, trace_key, attempt_index
             ),
@@ -257,7 +258,7 @@ class WorkerTraceMixin:
             node_type="worker_attempt",
             name=f"Attempt {attempt_index}",
             span_id=self._build_worker_attempt_span_id(trace_turn_id, trace_key, attempt_index),
-            trace_id=self._build_trace_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
             parent_span_id=self._build_worker_dispatch_span_id(trace_turn_id, trace_key),
             status=status,
             started_at_ms=timing.started_at_ms,
@@ -291,7 +292,7 @@ class WorkerTraceMixin:
             node_type="worker",
             name=f"{run_state.preset.value} child",
             span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),
-            trace_id=self._build_trace_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
             parent_span_id=self._build_worker_attempt_span_id(
                 trace_turn_id, trace_key, attempt_index
             ),
@@ -338,7 +339,7 @@ class WorkerTraceMixin:
             node_type="tool_invocation",
             name=f"{tool_name} tool call",
             span_id=tool_span_id,
-            trace_id=self._build_trace_id(trace_turn_id),
+            trace_id=build_trace_id(trace_turn_id),
             parent_span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),
             status="completed" if success else "failed",
             started_at_ms=timing["started_at_ms"],
@@ -359,14 +360,6 @@ class WorkerTraceMixin:
     def _resolve_trace_turn_id(self, run_state: WorkerRunState) -> str | None:
         normalized_turn_id = str(run_state.turn_id or "").strip()
         return normalized_turn_id or None
-
-    @staticmethod
-    def _build_trace_id(turn_id: str) -> str:
-        return f"trace:{turn_id}"
-
-    @staticmethod
-    def _build_root_span_id(turn_id: str) -> str:
-        return f"{turn_id}:turn"
 
     @staticmethod
     def _build_worker_dispatch_span_id(turn_id: str, trace_key: str) -> str:
