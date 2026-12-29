@@ -1,3 +1,4 @@
+import { type TurnRead, useChatTurnProgress } from './useChatTurnProgress';
 import type { ExecutionControlPayload } from '@/api/event-contract';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +54,7 @@ export function useChatExecutionControls({
   currentSessionId,
 }: UseChatExecutionControlsOptions) {
   const { t } = useTranslation('app');
+  const refreshProgress = useChatTurnProgress(currentSessionId);
   const { ids: cancellingTurnIds, begin: beginCancelling, release: releaseCancelling } = usePendingTurns(currentSessionId);
   const { ids: detachingTurnIds, begin: beginDetaching, release: releaseDetaching } = usePendingTurns(currentSessionId);
   const [executionControlBySession, setExecutionControlBySession] = useState<
@@ -86,7 +88,7 @@ export function useChatExecutionControls({
       [normalizedSessionId]: {
         ...(current[normalizedSessionId] || {}),
         [normalizedTurnId]: {
-          state: normalizedState,
+          state: normalizedState, canCancel: false, runId: null,
           label: null,
         },
       },
@@ -145,9 +147,10 @@ export function useChatExecutionControls({
     if (releaseDetaching(identity)) toast.error(t('chat.trace.detachFailed'));
   }, [beginDetaching, currentSessionId, releaseDetaching, t]);
 
-  const handleTurnExecutionControlEvent = useCallback((payload: ExecutionControlPayload) => {
+  const handleTurnExecutionControlEvent = useCallback((payload: ExecutionControlPayload, mode: TurnRead) => {
     const { session_id: sessionId, turn_id: turnId } = payload;
     const state = payload.state.trim().toLowerCase();
+    refreshProgress(payload, mode);
     const identity = { sessionId, turnId };
 
     setExecutionControlBySession((current) => ({
@@ -156,6 +159,8 @@ export function useChatExecutionControls({
         ...(current[sessionId] || {}),
         [turnId]: {
           state,
+          canCancel: payload.can_cancel,
+          runId: payload.run_id ?? null,
           label: payload.label?.trim() || null,
         },
       },
@@ -170,7 +175,7 @@ export function useChatExecutionControls({
       releaseCancelling(identity);
       releaseDetaching(identity);
     }
-  }, [beginCancelling, beginDetaching, releaseCancelling, releaseDetaching]);
+  }, [beginCancelling, beginDetaching, refreshProgress, releaseCancelling, releaseDetaching]);
 
   return {
     cancellingTurnIds,

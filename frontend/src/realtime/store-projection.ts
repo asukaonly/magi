@@ -1,16 +1,14 @@
 import { isDelegateResult } from '@/api/code-agent-contract';
-import { agentResponseSchema, contextUsageSchema, parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent, delegationStateSchema } from '@/api/event-contract';
+import { isCurrentTurnControl, agentResponseSchema, contextUsageSchema, parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent, delegationStateSchema } from '@/api/event-contract';
 import { isRecord } from '@/utils/value-guards';
 import {
   normalizeHistoryMessages,
-  normalizeTraceSummary,
   normalizeTurnUxPlan,
 } from '@/domain/chat/state';
 import { normalizeChatTimestamp } from '@/domain/chat/timestamps';
 import { invalidateChatHistorySession } from '@/hooks/chatRetryInvalidation';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { useNotificationStore } from '@/stores/notifications';
-import { useChatTraceStore } from '@/stores/chat-trace';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useContextUsageStore } from '@/stores/context-usage';
 import { useDelegationsStore } from '@/stores/delegations-store';
@@ -41,13 +39,13 @@ export const applyRealtimeStoreProjection = (
     return false;
   }
 
+  if (eventName === 'turn_execution_control') return isCurrentTurnControl(message.data);
+
   if (eventName === 'agent_response' && isRecord(message.data)) {
     const parsed = agentResponseSchema.safeParse(message.data);
     if (!parsed.success) return false;
     const payload = parsed.data;
     const { session_id: sessionId, turn_id: turnId } = payload;
-    const summary = normalizeTraceSummary(payload.trace_summary);
-    if (summary && summary.turnId !== turnId) return false;
     const uxPlan = normalizeTurnUxPlan(payload.ux_plan);
     if (payload.ux_plan?.assistant_surface_mode !== undefined && !uxPlan) return false;
 
@@ -62,15 +60,10 @@ export const applyRealtimeStoreProjection = (
         messageId: normalizeOptionalString(payload.message_id),
         messageKind: payload.message_kind,
         personaId: normalizeOptionalString(payload.persona_id),
-        traceSummary: summary,
-        traceAvailable: payload.trace_available ?? summary?.traceAvailable,
+        traceAvailable: payload.trace_available,
         uxPlan,
         payload: payload.message_payload,
       });
-    }
-    if (summary) {
-      useChatTraceStore.getState().upsertSummary(summary);
-      conversationStore.upsertTraceSummary(sessionId, turnId, summary);
     }
     return true;
   }
@@ -157,19 +150,6 @@ export const applyRealtimeStoreProjection = (
 
     conversationStore.applyTurnUxPlan({ sessionId, turnId, uxPlan });
     return true;
-  }
-
-  if (eventName === 'execution_trace_update' && isRecord(message.data)) {
-    const payload = message.data;
-    const sessionId = normalizeOptionalString(payload.session_id) || '';
-    const turnId = normalizeOptionalString(payload.turn_id) || '';
-    const summary = normalizeTraceSummary(payload.trace_summary);
-    if (sessionId && turnId && summary) {
-      useChatTraceStore.getState().upsertSummary(summary);
-      conversationStore.upsertTraceSummary(sessionId, turnId, summary);
-      return true;
-    }
-    return Boolean(sessionId && turnId);
   }
 
   if (eventName === 'context_usage' && isRecord(message.data)) {

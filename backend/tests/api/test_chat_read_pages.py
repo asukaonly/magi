@@ -639,3 +639,21 @@ def test_control_projection_reads_the_bound_agent_without_starting_one(reader, c
     assert controls() is True
     agents.clear()
     assert controls() is False
+
+    _insert_chat_message(
+        reader.repository.database.path,
+        message_id="interim", session_id="chat", turn_id="turn", user_id="user",
+        role="assistant", message_kind="assistant_interim", content_text="Checking", created_at_ms=2,
+    )
+    agents[(TaskAgentType.CHAT, "chat")] = SimpleNamespace(
+        current_session_controls=lambda _user, _session: ActiveTurnControls(claim, "cancel_only")
+    )
+    page = client.get(
+        "/api/messages/history", params={"session_id": "chat", "user_id": "user", "turn_id": "turn", "limit": 1},
+    )
+    assert page.status_code == 200
+    anchor, latest = page.json()["messages"]
+    assert (anchor["message_kind"], latest["message_kind"]) == ("user_text", "assistant_interim")
+    assert anchor["run_state"] == latest["run_state"]
+    assert anchor["run_state"]["can_cancel"] is True
+    assert anchor["run_state"]["can_detach"] is False

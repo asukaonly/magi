@@ -2177,6 +2177,13 @@ recorded, with no trace summary. Once the executor binds its signals,
 this hint cannot change the command result. Diagnostic trace updates remain
 outside the product stream. The public response serializer emits a trace
 availability flag. Only scoped history and detail reads return the summary.
+Desktop keeps that summary on its owning session message. Hints coalesce
+into a read of the current turn's input anchor and latest row. Only
+execution metadata can change during that refresh. A terminal hint for
+a pending reply instead checks its durable delivery snapshot before
+reconciling history. A session change, deletion, superseding revision
+or final reply invalidates stale running updates. Interrupted turns use
+one status card even when they produced no assistant text.
 Each accepted reply emits one closing hint after
 presentation, including plain, streamed, segmented, reaction-only and
 silent results. Failure settlement returns the exact row closed by its

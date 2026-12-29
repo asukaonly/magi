@@ -18,7 +18,6 @@ type TraceRead = {
 };
 
 export function useChatTraceDrawer({ currentSessionId }: UseChatTraceDrawerOptions) {
-  const summaries = useChatTraceStore((state) => state.summaries);
   const selection = useChatTraceStore((state) => state.selection);
   const openDrawer = useChatTraceStore((state) => state.openDrawer);
   const closeDrawer = useChatTraceStore((state) => state.closeDrawer);
@@ -105,7 +104,6 @@ export function useChatTraceDrawer({ currentSessionId }: UseChatTraceDrawerOptio
     loadingTrace: !!owner && !current,
     traceFailed: current?.failed ?? false,
     traceSnapshot: current?.snapshot ?? null,
-    summaries,
     drawerOpen: !!owner,
     openTraceDrawer,
     closeTraceDrawer,

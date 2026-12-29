@@ -7,7 +7,7 @@ const CHAT_CONTENT_EVENTS = new Set([
   'chat_message_hidden',
   'chat_message_upserted',
   'turn_ux_plan',
-  'execution_trace_update',
+  'turn_execution_control',
   'context_usage',
   'code_agent_delegation_event',
   'code_agent_delegation_state',

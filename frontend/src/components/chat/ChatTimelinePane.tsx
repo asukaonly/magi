@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { projectChatTimelineRow, type TurnExecutionControlState } from '@/domain/chat/presentation';
 import { isPendingRunState, isUnsuccessfulAssistantOutcome } from '@/domain/chat/run-state';
-import type { ChatTimelineMessage, ChatTimelineReplyPreview, NormalizedExecutionTraceSummary } from '@/domain/chat/state';
+import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { MessageContextMenuState } from '@/hooks/useChatMessageOverlays';
 import type { RecallFeedbackDraftInput } from '@/domain/chat/recall-feedback';
 import { ChatMessageContextMenuOverlay } from './ChatMessageContextMenuOverlay';
@@ -63,7 +63,6 @@ type ChatTimelinePaneProps = {
   assistantPersonas: Record<string, TimelineAssistantPersona>;
   currentSessionId: string | null;
   shouldReduceMotion: boolean;
-  summaries: Record<string, NormalizedExecutionTraceSummary>;
   executionControlByTurnId: Record<string, TurnExecutionControlState>;
   cancellingTurnIds: string[];
   detachingTurnIds: string[];
@@ -104,7 +103,6 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   assistantPersonas,
   currentSessionId,
   shouldReduceMotion,
-  summaries,
   executionControlByTurnId,
   cancellingTurnIds,
   detachingTurnIds,
@@ -190,7 +188,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
       const turn = String(message.turnId || '').trim();
       const interim = message.role === 'assistant' && message.messageKind !== 'assistant_interim'
         ? interimByTurnId.get(turn) : undefined;
-      const inputs = [summaries[turn], executionControlByTurnId[turn], cancellingTurnIds.includes(turn),
+      const inputs = [executionControlByTurnId[turn], cancellingTurnIds.includes(turn),
         detachingTurnIds.includes(turn), finalizedTurnIds.has(turn), ...(interim ?? [])];
       const previous = projectionCache.get(message);
       if (previous && previous.inputs.length === inputs.length && inputs.every((input, i) => input === previous.inputs[i])) {
@@ -201,7 +199,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
         ...(message.runtimeStatuses ?? []),
       ] } : message;
       const row = projectChatTimelineRow(withInterim, {
-        summaries, executionControlByTurnId, cancellingTurnIds, detachingTurnIds, finalizedTurnIds,
+        executionControlByTurnId, cancellingTurnIds, detachingTurnIds, finalizedTurnIds,
       });
       projectionCache.set(message, { inputs, projected: row });
       return row;
@@ -249,7 +247,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
     });
 
     return [...regular, ...tailPlaceholders];
-  }, [cancellingTurnIds, detachingTurnIds, executionControlByTurnId, finalizedTurnIds, messages, summaries, projectionCache]);
+  }, [cancellingTurnIds, detachingTurnIds, executionControlByTurnId, finalizedTurnIds, messages, projectionCache]);
   /**
    * Show the typing-indicator bubble only when a turn is genuinely in flight
    * AND no assistant row has materialised yet for that turn. The bubble

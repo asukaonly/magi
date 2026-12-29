@@ -15,7 +15,6 @@ export interface ProjectedTranscriptBelowBubblePresentation {
   showReactionBadge: boolean;
   label: ChatTimelineMessage['label'] | null;
   showMessageLabel: boolean;
-  showUserTraceStatus: boolean;
 }
 
 export interface ProjectedTranscriptActionPresentation {
@@ -41,6 +40,8 @@ export interface ProjectedTranscriptPresentation {
 }
 
 export interface TurnExecutionControlState {
+  runId: string | null;
+  canCancel: boolean;
   state: string;
   label: string | null;
 }

@@ -1,3 +1,4 @@
+import { chatTrace } from '@/test/trace';
 import nativeNotification from '../../../contracts/api/frontend-native-notification.json';
 import { validateProductEvent, validateProductTurnControl } from '@/api/generated/product-events-validators';
 import { messagesApi } from '@/api/modules/messages';
@@ -149,5 +150,19 @@ describe('execution control audience', () => {
     ]) {
       expect(effect(bad)).toEqual({ syncSession: false });
     }
+  });
+});
+
+
+describe('execution summary identity', () => {
+  it('parses a complete summary only on the matching history turn', () => {
+    const turn_id = 'accepted-turn';
+    const trace_summary = chatTrace(turn_id).trace.summary;
+    const message = { ...examples.message, turn_id, trace_summary };
+    expect(parseChatMessage(message).trace_summary).toEqual(trace_summary);
+    for (const faulty of [
+      { ...trace_summary, turn_id: 'other' }, { ...trace_summary, trace_available: 'false' },
+      { ...trace_summary, active_steps: -1 }, { turn_id, status: 'completed' },
+    ]) expect(() => parseChatMessage({ ...message, trace_summary: faulty })).toThrow();
   });
 });

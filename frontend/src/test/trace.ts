@@ -1,3 +1,6 @@
+import type { ExecutionTraceSummary } from '@/api/trace-contract';
+import type { ConversationHistory } from '@/api/modules/messages';
+
 export function chatTrace(turnId = 'view', sessionId = 'session', userId = 'local_user') {
   const scope = { turn_id: turnId, session_id: sessionId, user_id: userId };
   const lineage = {
@@ -42,5 +45,45 @@ export function chatTrace(turnId = 'view', sessionId = 'session', userId = 'loca
         },
       ],
     },
+  };
+}
+
+
+export function turnProgress(
+  turnId: string,
+  options: {
+    sessionId?: string;
+    state?: string;
+    headline?: string;
+    canDetach?: boolean;
+    summary?: Partial<ExecutionTraceSummary> | null;
+    version?: number;
+    runId?: string;
+  } = {},
+): ConversationHistory {
+  const state = options.state ?? 'running';
+  const run_state = {
+    state, run_id: options.runId ?? 'run-1', run_revision: 0, run_disposition: 'root',
+    can_cancel: state === 'running', can_detach: options.canDetach ?? state === 'running',
+    error_text: null, completed_at_ms: state === 'running' ? null : 20,
+  };
+  const summary = options.summary === null ? null : {
+    ...chatTrace(turnId).trace.summary, status: state, headline: options.headline ?? state, ...options.summary,
+  };
+  const identity = { turn_id: turnId, run_state, timestamp: 10, attachments: [] };
+  return {
+    user_id: 'local_user', session_id: options.sessionId ?? 'session-1',
+    history_version: options.version ?? 10, revision: 'test:10', count: 2,
+    not_modified: false, has_more: false, next_before: null, context_usage: null,
+    messages: [
+      {
+        ...identity, role: 'user', kind: 'user', message_kind: 'user_text',
+        message_id: 'input-' + turnId, content: 'Server input',
+      },
+      {
+        ...identity, role: 'assistant', kind: 'status', message_kind: null, message_id: null,
+        content: summary?.headline ?? 'Thinking', trace_summary: summary, trace_available: summary?.trace_available ?? false,
+      },
+    ],
   };
 }

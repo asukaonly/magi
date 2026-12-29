@@ -23,6 +23,7 @@ import { useChatMessageMutations } from '@/hooks/useChatMessageMutations';
 import { useChatRealtimeEffects } from '@/hooks/useChatRealtimeEffects';
 import { useChatSessionLifecycle } from '@/hooks/useChatSessionLifecycle';
 import { useChatTraceDrawer } from '@/hooks/useChatTraceDrawer';
+import { getExecutionActionState } from '@/domain/chat/presentation';
 import { useChatExecutionControls } from '@/hooks/useChatExecutionControls';
 import { useChatInlineSkillSend } from '@/hooks/useChatInlineSkillSend';
 import { useChatDestructiveCleanupEvents } from '@/hooks/useChatDestructiveCleanupEvents';
@@ -136,7 +137,6 @@ export const ChatPage: React.FC = () => {
 
   const {
     loadingTrace,
-    summaries,
     traceSnapshot,
     traceFailed,
     drawerOpen,
@@ -179,17 +179,16 @@ export const ChatPage: React.FC = () => {
     translate: t,
   });
   const activeCancelableTurnId = React.useMemo(() => {
+    const seen = new Set<string>();
     for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const turnId = String(messages[index]?.turnId || '').trim();
-      if (
-        turnId
-        && executionControlByTurnId[turnId]?.state === 'running'
-      ) {
-        return turnId;
-      }
+      const message = messages[index];
+      if (!message.turnId || seen.has(message.turnId)) continue;
+      seen.add(message.turnId);
+      const action = getExecutionActionState(message, { executionControlByTurnId, cancellingTurnIds, detachingTurnIds });
+      if (action.showCancelButton && !action.isCancelling) return message.turnId;
     }
     return null;
-  }, [executionControlByTurnId, messages]);
+  }, [cancellingTurnIds, detachingTurnIds, executionControlByTurnId, messages]);
 
   const { activePendingAsk, handleAskAnswerSent } = useChatPendingAsk(currentSessionId, messages);
   const {
@@ -508,7 +507,6 @@ export const ChatPage: React.FC = () => {
         assistantPersonas={assistantPersonas}
         currentSessionId={currentSessionId}
         shouldReduceMotion={reduceTimelineMotion}
-        summaries={summaries}
         executionControlByTurnId={executionControlByTurnId}
         cancellingTurnIds={cancellingTurnIds}
         detachingTurnIds={detachingTurnIds}

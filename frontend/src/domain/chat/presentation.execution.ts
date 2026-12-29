@@ -9,7 +9,6 @@ import type {
 } from './presentation.types';
 import {
   isPendingRunState,
-  isTerminalRunState,
   normalizeRunState,
   normalizeTerminalRunState,
 } from './run-state';
@@ -21,7 +20,6 @@ type ExecutionActionProjectionInput = {
 };
 
 export type ChatTimelineExecutionProjectionInput = ExecutionActionProjectionInput & {
-  summaries: Record<string, { traceAvailable?: boolean }>;
   finalizedTurnIds?: ReadonlySet<string>;
 };
 
@@ -99,53 +97,52 @@ export const getExecutionActionState = (
   }: ExecutionActionProjectionInput,
 ): ProjectedExecutionActionState => {
   const turnId = String(message.turnId || '').trim();
-  const executionControl = turnId ? executionControlByTurnId[turnId] : undefined;
+  const hint = turnId ? executionControlByTurnId[turnId] : undefined;
+  const run = message.runState;
+  const executionControl = hint?.runId && run?.run_id && hint.runId !== run.run_id ? undefined : hint;
   const hasFinishedReply = message.role === 'assistant' && message.kind === 'assistant'
     && !message.streaming && message.messageKind !== 'assistant_interim';
-  const traceStatus = normalizeRunState(message.traceSummary?.status) || (hasFinishedReply ? 'completed' : 'running');
-  const backendRunState = normalizeRunState(message.runState?.state);
+  const traceStatus = normalizeRunState(message.traceSummary?.status);
+  const backendRunState = normalizeRunState(run?.state);
   const executionControlState = normalizeRunState(executionControl?.state);
-  const terminalBackendRunState = normalizeTerminalRunState(backendRunState) || '';
+  const terminalState = normalizeTerminalRunState(backendRunState)
+    ?? normalizeTerminalRunState(executionControlState)
+    ?? (hasFinishedReply ? normalizeTerminalRunState(traceStatus) ?? 'completed' : null);
   const optimisticState = turnId && detachingTurnIds.includes(turnId)
     ? 'detaching'
     : turnId && cancellingTurnIds.includes(turnId)
       ? 'cancelling'
       : '';
-  const executionState = terminalBackendRunState
+  const executionState = terminalState
     || optimisticState
-    || executionControlState
+    || (executionControlState !== 'running' ? executionControlState : '')
     || backendRunState
-    || traceStatus;
-  const isTerminal = isTerminalRunState(executionState);
+    || traceStatus
+    || 'running';
   const isCancelling = executionState === 'cancelling';
   const isDetaching = executionState === 'detaching';
-  const canCancel = typeof message.runState?.can_cancel === 'boolean'
-    ? message.runState.can_cancel
-    : executionState === 'running' || executionState === 'cancelling';
-  const canDetach = typeof message.runState?.can_detach === 'boolean'
-    ? message.runState.can_detach
-    : executionState === 'running';
-
+  const bound = Boolean(turnId && run?.run_id?.trim() && run.run_disposition === 'root'
+    && run.run_revision !== undefined && run.run_revision >= 0 && backendRunState === 'running');
+  const enabled = bound && executionState === 'running' && executionControl?.canCancel !== false;
   return {
     turnId,
     executionControl,
     executionState,
     isCancelling,
     isDetaching,
-    showCancelButton: Boolean(turnId) && !isTerminal && canCancel,
-    showDetachButton: Boolean(turnId) && !isTerminal && canDetach,
+    showCancelButton: (enabled || (bound && isCancelling)) && run?.can_cancel === true,
+    showDetachButton: enabled && run?.can_detach === true,
   };
 };
 
 export const projectTraceEntryPresentation = (
   message: Pick<ChatTimelineMessage, 'turnId' | 'traceDisplayMode' | 'traceAvailable' | 'traceSummary'>,
-  summary?: { traceAvailable?: boolean } | null,
 ): ProjectedTraceEntryPresentation => {
   const turnId = String(message.turnId || '').trim();
 
   return {
     turnId: turnId || null,
-    canOpen: shouldShowTraceEntry(message, summary),
+    canOpen: shouldShowTraceEntry(message),
     variant: 'default',
   };
 };
@@ -153,12 +150,11 @@ export const projectTraceEntryPresentation = (
 export const projectExecutionProgressPresentation = (
   message: ChatTimelineMessage,
   options: ExecutionActionProjectionInput & {
-    summary?: { traceAvailable?: boolean } | null;
     variant?: 'card' | 'bubble';
   },
 ): ProjectedExecutionProgressPresentation => {
   const executionActionState = getExecutionActionState(message, options);
-  const traceEntry = projectTraceEntryPresentation(message, options.summary);
+  const traceEntry = projectTraceEntryPresentation(message);
   const variant = options.variant || 'card';
   const turnId = executionActionState.turnId || null;
   const traceSummary = message.traceSummary;

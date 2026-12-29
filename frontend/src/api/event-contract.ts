@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { DEFAULT_USER_ID } from '@/constants/app';
+import { validateProductTurnControl } from './generated/product-events-validators';
 import type { components as ProductEvents } from './generated/product-events-types';
+import { executionTraceSummarySchema } from './trace-contract';
 import { ApiContractError } from './config-contract';
 import type { ChatHistoryMessage, ChatSessionListItem, ChatAttachment, ConversationHistory, SessionListResponse } from './modules/messages';
 import type { BackgroundTaskDTO } from './modules/backgroundTasks';
@@ -23,7 +26,7 @@ const historyFields = z.object({
   role: z.enum(['user', 'assistant']), content: z.string(), timestamp: z.number().finite(),
   turn_id: nullableText, kind: z.enum(['user', 'assistant', 'status']).nullish(),
   trace_display_mode: nullableText, allow_trace_collapse: z.boolean().optional(),
-  trace_summary: record.nullish(), trace_available: z.boolean().optional(),
+  trace_summary: executionTraceSummarySchema.nullish(), trace_available: z.boolean().optional(),
   attachments: z.array(attachmentSchema),
   run_state: z.object({
     state: text, run_id: nullableText, run_revision: z.number().int().optional(),
@@ -38,7 +41,9 @@ const historyFields = z.object({
 export function parseChatMessage(value: unknown): ChatHistoryMessage {
   if (!validateChatDisplayMessage(value)) throw new ApiContractError('Invalid chat message response');
   const parsed = historyFields.safeParse(value);
-  if (!parsed.success) throw new ApiContractError('Invalid chat message fields');
+  if (!parsed.success || (parsed.data.trace_summary && parsed.data.trace_summary.turn_id !== parsed.data.turn_id)) {
+    throw new ApiContractError('Invalid chat message fields');
+  }
   return parsed.data;
 }
 
@@ -62,13 +67,17 @@ export { validateRunEvent };
 export const delegationStateSchema = z.enum(['started', 'running', 'finished', 'failed', 'cancelled', 'discarded', 'applied']);
 export type ExecutionControlPayload = ProductEvents['schemas']['ProductTurnControl'];
 
-export const agentResponseSchema = z.object({
-  session_id: text, turn_id: text, content: z.string(), is_final: z.boolean().optional(),
-  message_id: nullableText, message_kind: nullableText, persona_id: nullableText,
-  timestamp: z.number().finite().optional(), attachments: z.array(attachmentSchema).optional(),
-  trace_summary: record.nullish(), trace_available: z.boolean().optional(),
-  ux_plan: record.nullish(), message_payload: record.nullish(),
-}).passthrough();
+export function isCurrentTurnControl(data: unknown): data is ExecutionControlPayload {
+  return validateProductTurnControl(data) && data.user_id === DEFAULT_USER_ID
+    && Boolean(data.session_id.trim() && data.turn_id.trim() && data.state.trim());
+}
+
+export const agentResponseSchema = z.strictObject({
+  user_id: text, session_id: text, turn_id: text, content: z.string(), is_final: z.boolean(),
+  message_id: nullableText, message_kind: nullableText, persona_id: nullableText, reply_to_message_id: nullableText,
+  timestamp: z.number().finite(), attachments: z.array(attachmentSchema).optional(),
+  trace_available: z.boolean().optional(), ux_plan: record.nullish(), message_payload: record.nullish(),
+});
 
 export const contextUsageSchema = z.object({
   session_id: text, turn_id: nullableText,

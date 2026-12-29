@@ -58,6 +58,22 @@ function RealtimeProbe({ onMessage }: { onMessage: (message: RealtimeMessage) =>
 }
 
 describe('RealtimeProvider', () => {
+  it('dispatches scoped controls through the product stream without diagnostics', () => {
+    const onMessage = vi.fn();
+    render(<RealtimeProvider><RealtimeProbe onMessage={onMessage} /></RealtimeProvider>);
+    const data = {
+      user_id: 'local_user', session_id: 'sid-1', turn_id: 'turn', run_id: 'run',
+      state: 'running', label: null, can_cancel: true, timestamp: 1,
+    };
+    const event = 'turn_execution_control';
+    act(() => {
+      bridgeListener?.({ event, data: { ...data, user_id: 'other' } });
+      bridgeListener?.({ event, data: { ...data, state: '' } });
+      bridgeListener?.({ event, data: { ...data, extra: true } });
+      bridgeListener?.({ event, data });
+    });
+    expect(onMessage).toHaveBeenCalledExactlyOnceWith({ event, data });
+  });
   it('retires old citations on a memory change while keeping independent chat text', () => {
     render(<RealtimeProvider><div /></RealtimeProvider>);
     useConversationStore.getState().receiveAgentResponse({
@@ -124,7 +140,7 @@ describe('RealtimeProvider', () => {
     expect(screen.getByText('Current page')).toBeInTheDocument();
   });
 
-  it('projects execution trace updates into both the conversation and trace stores', async () => {
+  it('ignores a private trace update on the product stream', async () => {
     render(
       <RealtimeProvider>
         <div />
@@ -152,12 +168,8 @@ describe('RealtimeProvider', () => {
       });
     });
 
-    await waitFor(() => {
-      const projectedMessage = useConversationStore.getState().messagesBySession['sid-1']
-        ?.find((message) => message.turnId === 'turn-trace');
-      expect(projectedMessage?.traceSummary?.headline).toBe('Tracing execution');
-      expect(useChatTraceStore.getState().summaries['turn-trace']?.headline).toBe('Tracing execution');
-    });
+    expect(useConversationStore.getState().messagesBySession['sid-1']).toBeUndefined();
+    expect(useChatTraceStore.getState().selection).toBeNull();
   });
 
   it('projects no-bubble agent responses through the shared store path', async () => {
@@ -181,6 +193,7 @@ describe('RealtimeProvider', () => {
       bridgeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', timestamp: 1, is_final: true,
           session_id: 'sid-1',
           turn_id: 'turn-no-bubble',
           content: '',
@@ -189,17 +202,6 @@ describe('RealtimeProvider', () => {
             trace_display_mode: 'none',
           },
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-no-bubble',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: 'Execution finished',
-            active_steps: 0,
-            completed_steps: 2,
-            failed_steps: 0,
-            duration_seconds: 0.8,
-            trace_available: true,
-          },
         },
       });
     });
@@ -212,7 +214,7 @@ describe('RealtimeProvider', () => {
         role: 'user',
         traceDisplayMode: 'none',
       });
-      expect(useChatTraceStore.getState().summaries['turn-no-bubble']?.headline).toBe('Execution finished');
+      expect(turnMessages[0].traceSummary).toBeFalsy();
     });
   });
 

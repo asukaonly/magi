@@ -134,7 +134,7 @@ export const normalizeHistoryMessages = (messages: ChatHistoryMessage[]): ChatTi
   messages.forEach((message, index) => {
     const rawMessageKind = String(message.message_kind || '').trim();
     const kind = (message.kind || message.role) as ChatMessageKind;
-    const traceSummary = normalizeTraceSummary(message.trace_summary);
+    const traceSummary = message.trace_summary ? normalizeTraceSummary(message.trace_summary) : null;
     const normalizedMessage: ChatTimelineMessage = {
       id: String(message.message_id || `${message.turn_id || 'history'}-${index}-${kind}`),
       role: message.role === 'user' ? 'user' : 'assistant',

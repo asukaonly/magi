@@ -103,7 +103,7 @@ describe('useChatExecutionControls', () => {
         session_id: 'session-1',
         turn_id: 'turn-1',
         state: 'cancelled',
-      });
+      }, 'reconcile');
     });
 
     expect(result.current.cancellingTurnIds).toEqual([]);

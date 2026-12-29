@@ -1,4 +1,4 @@
-import { insertTimelineMessageForTurn, isReply, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
+import { isReply, isTurnPlaceholder, upsertTimelineMessage } from './timeline';
 import { isRecord } from '@/utils/value-guards';
 import type {
   ChatAttachment,
@@ -276,73 +276,6 @@ export const applyTurnUxPlan = (
     });
 };
 
-export const upsertTraceSummary = (
-  messages: ChatTimelineMessage[],
-  turnId: string,
-  summary: NormalizedExecutionTraceSummary | null,
-): ChatTimelineMessage[] => {
-  if (!turnId) return messages;
-  const nextSummary = summary || undefined;
-  const anchorMessage = messages.find((message) => message.turnId === turnId);
-  const traceDisplayMode = anchorMessage?.traceDisplayMode || null;
-  let updated = false;
-  const nextMessages = messages.map((message) => {
-    if (message.turnId !== turnId) return message;
-    if (message.kind === 'assistant') {
-      updated = true;
-      return {
-        ...message,
-        traceSummary: nextSummary || null,
-        traceAvailable: Boolean(nextSummary?.traceAvailable),
-      };
-    }
-    if (message.kind === 'status' && !String(message.messageKind || '').trim()) {
-      updated = true;
-      return {
-        ...message,
-        content: nextSummary?.headline || message.content,
-        traceSummary: nextSummary || null,
-        traceAvailable: Boolean(nextSummary?.traceAvailable),
-      };
-    }
-    return message;
-  });
-
-  if (updated) return nextMessages;
-  if (traceDisplayMode === 'none') return messages;
-  if (
-    nextSummary &&
-    ['interrupted', 'merged'].includes(String(nextSummary.status || '').trim())
-  ) {
-    return messages.map((message) => (
-      message.turnId === turnId && message.role === 'user'
-        ? {
-          ...message,
-          traceSummary: nextSummary,
-          traceAvailable: Boolean(nextSummary.traceAvailable),
-        }
-        : message
-    ));
-  }
-
-  return insertTimelineMessageForTurn(
-    messages,
-    {
-      id: `${turnId}-assistant`,
-      role: 'assistant',
-      kind: 'status',
-      content: nextSummary?.headline || '',
-      timestamp: Date.now(),
-      messageKind: null,
-      turnId,
-      traceDisplayMode,
-      allowTraceCollapse: Boolean(anchorMessage?.allowTraceCollapse),
-      traceSummary: nextSummary || null,
-      traceAvailable: Boolean(nextSummary?.traceAvailable),
-    },
-  );
-};
-
 export const applyAgentResponse = (
   messages: ChatTimelineMessage[],
   payload: {
@@ -353,26 +286,19 @@ export const applyAgentResponse = (
     messageKind?: string | null;
     personaId?: string | null;
     turnId: string;
-    traceSummary?: NormalizedExecutionTraceSummary | null;
     traceAvailable?: boolean;
     uxPlan?: NormalizedTurnUxPlan | null;
     payload?: Record<string, unknown> | null;
   },
 ): ChatTimelineMessage[] => {
   const turnId = payload.turnId.trim();
-  if (!turnId || (payload.traceSummary && payload.traceSummary.turnId !== turnId)) return messages;
+  if (!turnId) return messages;
   const messageKind = payload.messageKind?.trim() || 'assistant_final';
   const uxPlan = payload.uxPlan;
-  const traceSummary = payload.traceSummary;
-  const traceAvailable = payload.traceAvailable ?? traceSummary?.traceAvailable;
   if (messageKind === 'assistant_reaction') {
-    const next = applyTurnUxPlan(messages, turnId, {
+    return applyTurnUxPlan(messages, turnId, {
       ...uxPlan, assistantSurfaceMode: 'reaction_only', reactionEmoji: payload.content,
     });
-    if (next === messages || !traceSummary) return next;
-    return next.map(message => message.turnId === turnId && message.role === 'user'
-      ? { ...message, traceSummary, traceAvailable }
-      : message);
   }
 
   const messageId = payload.messageId?.trim();
@@ -391,8 +317,7 @@ export const applyAgentResponse = (
     streaming: false,
     traceDisplayMode: uxPlan?.traceDisplayMode,
     allowTraceCollapse: uxPlan?.allowTraceCollapse,
-    traceSummary,
-    traceAvailable,
+    traceAvailable: payload.traceAvailable,
     recalledMemories: normalizeRecalledMemories(payload.payload?.recalled_memories),
     recalledMemorySummary: normalizeRecalledMemorySummary(payload.payload?.recalled_memory_summary),
     payload: payload.payload ?? null,

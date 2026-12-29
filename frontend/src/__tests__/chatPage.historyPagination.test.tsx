@@ -78,6 +78,7 @@ defineChatPageSuite('ChatPage history pagination', () => {
 
     act(() => {
       realtimeListener?.({ event: 'agent_response', data: {
+        user_id: 'local_user', is_final: true,
         session_id: SESSION_ID, message_id: 'confirmed-live-reply',
         turn_id: 'live-turn', message_kind: 'assistant_final',
         content: 'Confirmed realtime reply', timestamp: 200_000,

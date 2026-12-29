@@ -1,3 +1,4 @@
+import { turnProgress } from './trace';
 import { resetChatReadMemory } from '@/runtime/chat-read-cache';
 import { clearAllChatDrafts } from '@/runtime/chat-draft-storage';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
@@ -29,6 +30,7 @@ vi.mock('@/api/modules/memory/chatChanges', () => ({
 }));
 vi.mock('@/components/chat/SuggestedChatDraft', () => ({ SuggestedChatDraft: () => null }));
 vi.mock('@/components/chat/QuietThoughtSuggestion', () => ({ QuietThoughtSuggestion: () => null }));
+import { isRealtimeChatContentEvent } from '@/realtime/chat-projection-retirement';
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import {
   saveRetryableChatSends,
@@ -38,6 +40,24 @@ import {
 } from '@/hooks/chatRetryableSendStorage';
 
 export let realtimeListener: ((message: Record<string, unknown>) => void) | null = null;
+
+export function announceTurn(turnId: string, options: NonNullable<Parameters<typeof turnProgress>[1]> = {}) {
+  const state = options.state ?? 'running';
+  const sessionId = options.sessionId ?? 'session-1';
+  const page = turnProgress(turnId, options);
+  const chat = useConversationStore.getState();
+  if (!chat.messagesBySession[sessionId]?.some(message => message.turnId === turnId)) {
+    chat.appendPendingTurn({ sessionId, turnId, input: 'Review', timestamp: 10 });
+  }
+  vi.mocked(messagesApi.getHistory).mockResolvedValueOnce(page);
+  realtimeListener?.({
+    event: 'turn_execution_control',
+    data: {
+      user_id: 'local_user', session_id: sessionId, turn_id: turnId, state,
+      run_id: options.runId ?? 'run-1', can_cancel: state === 'running', timestamp: 1,
+    },
+  });
+}
 
 const defaultHistorySnapshots = new Map<string, any[]>();
 export const consoleErrorSpy = vi
@@ -93,8 +113,8 @@ vi.mock('@/realtime/provider', async () => {
     useRealtime: () => ({
       subscribe: (listener: (message: Record<string, unknown>) => void) => {
         realtimeListener = (message: Record<string, unknown>) => {
-          applyRealtimeStoreProjection(message);
-          listener(message);
+          const accepted = applyRealtimeStoreProjection(message);
+          if (accepted || !isRealtimeChatContentEvent(message.event || message.type)) listener(message);
         };
         return () => {
           realtimeListener = null;
@@ -510,7 +530,7 @@ export function defineChatPageSuite(
               kind: message.kind,
               trace_display_mode: message.traceDisplayMode ?? null,
               allow_trace_collapse: message.allowTraceCollapse,
-              trace_summary: message.traceSummary ?? null,
+              trace_summary: null,
               trace_available: message.traceAvailable,
               run_state: message.runState ?? null,
               attachments: message.attachments,

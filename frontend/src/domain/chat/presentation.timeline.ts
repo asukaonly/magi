@@ -8,15 +8,6 @@ import {
 } from './presentation.execution';
 import { readRhythmSegmentMeta } from './rhythm';
 
-const shouldShowUserTraceStatus = (message: ChatTimelineMessage): boolean => {
-  if (message.role !== 'user' || !message.traceSummary) {
-    return false;
-  }
-
-  const traceStatus = String(message.traceSummary.status || '').trim();
-  return traceStatus === 'interrupted' || traceStatus === 'merged';
-};
-
 export const buildReplyPreviewFromMessage = (
   message: ChatTimelineMessage,
 ): ChatTimelineReplyPreview | null => {
@@ -76,7 +67,6 @@ export const projectChatTimelineMessage = (
   const showReplyStrip = Boolean(message.replyTo);
   const showAttachments = Array.isArray(message.attachments) && message.attachments.length > 0;
   const showMessageLabel = Boolean(message.label);
-  const showUserTraceStatus = shouldShowUserTraceStatus(message);
   const traceEntry = projectTraceEntryPresentation(message);
 
   return {
@@ -98,7 +88,6 @@ export const projectChatTimelineMessage = (
         showReactionBadge,
         label: message.label ?? null,
         showMessageLabel,
-        showUserTraceStatus,
       },
       actions: {
         replyPreview,
@@ -116,7 +105,6 @@ export const projectChatTimelineRow = (
 ): ProjectedChatTimelineMessage => {
   const projected = projectChatTimelineMessage(message);
   const turnId = String(message.turnId || '').trim();
-  const summary = turnId ? execution.summaries[turnId] : undefined;
 
   if (projected.surface === 'runtime_status') {
     return {
@@ -125,7 +113,6 @@ export const projectChatTimelineRow = (
         executionControlByTurnId: execution.executionControlByTurnId,
         cancellingTurnIds: execution.cancellingTurnIds,
         detachingTurnIds: execution.detachingTurnIds,
-        summary,
         variant: 'card',
       }),
     };
@@ -142,12 +129,11 @@ export const projectChatTimelineRow = (
       ...projected,
       transcript: {
         ...projected.transcript,
-        traceEntry: projectTraceEntryPresentation(message, summary),
+        traceEntry: projectTraceEntryPresentation(message),
         executionProgress: projectExecutionProgressPresentation(message, {
           executionControlByTurnId: execution.executionControlByTurnId,
           cancellingTurnIds: execution.cancellingTurnIds,
           detachingTurnIds: execution.detachingTurnIds,
-          summary,
           variant: 'bubble',
         }),
       },
@@ -159,10 +145,9 @@ export const projectChatTimelineRow = (
       ...projected,
       transcript: {
         ...projected.transcript,
-        traceEntry: projectTraceEntryPresentation(message, summary),
+        traceEntry: projectTraceEntryPresentation(message),
         executionProgress: message.role === 'assistant' ? projectExecutionProgressPresentation(message, {
           ...execution,
-          summary,
           variant: 'bubble',
         }) : null,
       },

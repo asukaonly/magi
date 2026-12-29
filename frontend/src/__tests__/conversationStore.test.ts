@@ -36,12 +36,13 @@ describe('conversation store', () => {
     const accepted = applyRealtimeStoreProjection({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', timestamp: 1, is_final: true,
         session_id: 's', turn_id: 't', message_id: 'm', message_kind: 'assistant_final', content: 'done',
         trace_summary: { turn_id: 'another', status: 'completed', headline: 'unrelated' },
       },
     });
     expect(accepted).toBe(false);
-    expect(useChatTraceStore.getState().summaries.another).toBeUndefined();
+    expect(useChatTraceStore.getState().selection).toBeNull();
     expect(useConversationStore.getState().messagesBySession.s).toBeUndefined();
   });
 
@@ -368,6 +369,7 @@ describe('conversation store', () => {
     applyRealtimeStoreProjection({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', is_final: true,
         session_id: 'session-a',
         content: 'hello from seven',
         timestamp: Date.now() / 1000,
@@ -391,6 +393,7 @@ describe('conversation store', () => {
     applyRealtimeStoreProjection({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', is_final: true,
         session_id: 'session-a',
         content: '图片已生成',
         timestamp: Date.now() / 1000,
@@ -423,6 +426,7 @@ describe('conversation store', () => {
 
   it('rejects agent responses without a turn identity instead of inserting a ghost bubble', () => {
     const projected = applyRealtimeStoreProjection({ event: 'agent_response', data: {
+      user_id: 'local_user',
       session_id: 'session-channel', content: 'channel reply', is_final: true, timestamp: 1000,
     } });
     expect(projected).toBe(false);
@@ -435,6 +439,7 @@ describe('conversation store', () => {
     applyRealtimeStoreProjection({
       event: 'agent_response',
       data: {
+        user_id: 'local_user', is_final: true,
         session_id: 'session-a',
         content: 'rich reply',
         timestamp: Date.now() / 1000,
@@ -453,7 +458,7 @@ describe('conversation store', () => {
     }));
   });
 
-  it('accepts trace update invalidations without summaries', () => {
+  it('ignores private trace invalidations in the product conversation', () => {
     const projected = applyRealtimeStoreProjection({
       event: 'execution_trace_update',
       data: {
@@ -463,8 +468,8 @@ describe('conversation store', () => {
       },
     });
 
-    expect(projected).toBe(true);
-    expect(useChatTraceStore.getState().summaries).toEqual({});
+    expect(projected).toBe(false);
+    expect(useChatTraceStore.getState().selection).toBeNull();
     expect(useConversationStore.getState().messagesBySession).toEqual({});
   });
 

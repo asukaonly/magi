@@ -60,7 +60,6 @@ const baseTranscript = {
     reactionText: '',
     label: null,
     showMessageLabel: false,
-    showUserTraceStatus: false,
   },
 };
 

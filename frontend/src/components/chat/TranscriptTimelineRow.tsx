@@ -20,12 +20,10 @@ import type {
   TimelineRowSharedProps,
   TranscriptTimelineInteractions,
 } from './TimelineRowShared';
-import { TraceEntryButton } from './TraceEntryButton';
 import { TranscriptBubbleTop } from './TranscriptBubbleTop';
 import { TimelineExecutionPanel } from './TimelineExecutionPanel';
 import { TranscriptHeaderActions } from './TranscriptHeaderActions';
 import { TranscriptTimelineMessage } from './TranscriptTimelineMessage';
-import { UserTurnTraceStatus } from './UserTurnTraceStatus';
 
 const resolveTranscriptContent = (
   message: ProjectedChatTimelineMessage['message'],
@@ -378,18 +376,6 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
                 label={transcript.belowBubble.label}
                 showLabel={transcript.belowBubble.showMessageLabel}
               />
-              {transcript.belowBubble.showUserTraceStatus ? (
-                <UserTurnTraceStatus
-                  message={message}
-                  traceEntry={(
-                    <TraceEntryButton
-                      traceEntry={transcript.traceEntry}
-                      label={traceEntryLabel}
-                      onOpenTraceDrawer={execution.onOpenTraceDrawer}
-                    />
-                  )}
-                />
-              ) : null}
             </>
           )}
           onOpenContextMenu={message.messageKind === 'ask_request' ? undefined : (anchor) => {

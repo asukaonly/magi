@@ -1,6 +1,7 @@
 import eventExamples from '../../../contracts/api/frontend-events-examples.json';
 import {
   defineChatPageSuite,
+  announceTurn,
   realtimeListener,
   toastWarningMock,
 } from '@/test/chatPageHarness';
@@ -19,7 +20,6 @@ import {
   updateSessionSettings,
 } from '@/api/modules/control';
 import { personasApi } from '@/api/modules/personas';
-import { normalizeTraceSummary } from '@/domain/chat/state';
 
 defineChatPageSuite('ChatPage control cards', () => {
   it('shows partial work using the shared localized task status and warning tone', () => {
@@ -49,16 +49,16 @@ defineChatPageSuite('ChatPage control cards', () => {
       id: 'pending-error', role: 'assistant', kind: 'status', turnId: 'turn-error',
       content: 'Preparing', timestamp: 1, runState: { state: 'running' },
     });
-    const summary = normalizeTraceSummary({ turn_id: 'turn-error', status: state, trace_available: false });
     const content = state === 'failed' ? 'Execution failed: EXECUTION_ERROR' : 'Checked the first item. Verify the second.';
     store.upsertMessage('session-1', {
       id: 'final-error', messageId: 'final-error', role: 'assistant', kind: 'assistant',
       messageKind: 'assistant_final', turnId: 'turn-error', content,
-      timestamp: 2, traceSummary: source === 'realtime' ? summary : null,
+      timestamp: 2,
       runState: source === 'history' ? { state, can_cancel: false, can_detach: false } : null,
     });
     render(<ChatPage />);
-    expect(await screen.findByText('chat.trace.execution.' + state + 'Title')).toBeInTheDocument();
+    if (source === 'realtime') act(() => announceTurn('turn-error', { state }));
+    await waitFor(() => expect(screen.getByText('chat.trace.execution.' + state + 'Title')).toBeVisible());
     if (state !== 'failed') await waitFor(() => expect(screen.getByText(content)).toBeVisible());
     expect(screen.getAllByTestId('chat-trace-status-card-turn-error')).toHaveLength(1);
     expect(screen.queryByText('Execution failed: EXECUTION_ERROR')).not.toBeInTheDocument();
@@ -493,24 +493,7 @@ defineChatPageSuite('ChatPage control cards', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-tail-placeholder',
-          trace_summary: {
-            turn_id: 'turn-tail-placeholder',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 1,
-            completed_steps: 0,
-            failed_steps: 0,
-            duration_seconds: 0.8,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-tail-placeholder', { state: 'running', headline: '正在分析项目' });
     });
 
     act(() => {
@@ -593,38 +576,8 @@ defineChatPageSuite('ChatPage control cards', () => {
       timestamp: 2000,
       turnId: 'turn-later',
     });
-    store.upsertTraceSummary(
-      'session-1',
-      'turn-cancelled',
-      normalizeTraceSummary({
-        turn_id: 'turn-cancelled',
-        mode: 'agent_run',
-        status: 'cancelled',
-        headline: '已取消执行',
-        active_steps: 0,
-        completed_steps: 3,
-        failed_steps: 0,
-        duration_seconds: 2.4,
-        trace_available: true,
-      }),
-    );
-
     render(<ChatPage />);
-
-    act(() => {
-      realtimeListener?.({
-        event: 'turn_execution_control',
-        data: {
-          user_id: 'local_user', timestamp: 1,
-          session_id: 'session-1',
-          turn_id: 'turn-cancelled',
-          state: 'cancelled',
-          can_cancel: false,
-          label: 'Run cancelled',
-        },
-      });
-    });
-
+    act(() => announceTurn('turn-cancelled', { state: 'cancelled', headline: '已取消执行' }));
     await waitFor(() => {
       expect(screen.getAllByTestId('chat-execution-panel-turn-cancelled')).toHaveLength(1);
     });

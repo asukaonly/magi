@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { applyTurnProgress } from '@/domain/chat/turn-progress';
 import type { ChatAttachment, ChatSessionListItem } from '@/api';
 import {
   applyAgentResponse,
@@ -7,9 +8,7 @@ import {
   type ChatTimelineMessageLabel,
   type ChatTimelineMessage,
   type ChatTimelineReplyPreview,
-  type NormalizedExecutionTraceSummary,
   type NormalizedTurnUxPlan,
-  upsertTraceSummary as applyTraceSummaryUpdate,
 } from '@/domain/chat/state';
 import { isTranscriptMessage } from '@/domain/chat/presentation';
 import {
@@ -46,7 +45,6 @@ type AgentResponsePayload = {
   messageKind?: string | null;
   personaId?: string | null;
   turnId: string;
-  traceSummary?: NormalizedExecutionTraceSummary | null;
   traceAvailable?: boolean;
   uxPlan?: NormalizedTurnUxPlan | null;
   payload?: Record<string, unknown> | null;
@@ -79,6 +77,7 @@ type ConversationState = {
   hydrateSessions: (sessions: ChatSessionListItem[], currentSessionId?: string | null) => void;
   upsertSession: (session: ChatSessionListItem) => void;
   removeSessionFromList: (sessionId: string) => void;
+  receiveTurnProgress: (sessionId: string, turnId: string, messages: ChatTimelineMessage[], historyVersion?: number) => void;
   receiveHistory: (sessionId: string, messages: ChatTimelineMessage[], historyVersion?: number | null) => void;
   upsertMessage: (sessionId: string, message: ChatTimelineMessage) => void;
   appendPendingTurn: (payload: PendingTurnPayload) => void;
@@ -91,7 +90,6 @@ type ConversationState = {
   applyMessageLabel: (sessionId: string, messageId: string, label: ChatTimelineMessageLabel) => void;
   removeMessage: (sessionId: string, messageId: string) => void;
   clearSessionHistory: (sessionId: string) => void;
-  upsertTraceSummary: (sessionId: string, turnId: string, summary: NormalizedExecutionTraceSummary | null) => void;
   reset: () => void;
 };
 
@@ -271,6 +269,18 @@ export const useConversationStore = create<ConversationState>((set) => ({
       unreadBySession: nextUnreadBySession,
     };
   }),
+  receiveTurnProgress: (sessionId, turnId, messages, historyVersion) => set((state) => {
+    const current = state.messagesBySession[sessionId];
+    if (!current || sessionId !== state.currentSessionId) return state;
+    const known = Math.max(
+      state.historyVersionBySession[sessionId] ?? 0,
+      state.sessionsById[sessionId]?.history_version ?? 0,
+    );
+    if (historyVersion === undefined || historyVersion < known) return state;
+    const next = applyTurnProgress(current, turnId, messages);
+    if (current === next) return state;
+    return { messagesBySession: { ...state.messagesBySession, [sessionId]: next } };
+  }),
   receiveHistory: (sessionId, messages, historyVersion) => set((state) => {
     const incomingVersion = Number(historyVersion);
     const knownVersion = state.historyVersionBySession[sessionId];
@@ -414,7 +424,7 @@ export const useConversationStore = create<ConversationState>((set) => ({
       },
     };
   }),
-  receiveAgentResponse: ({ sessionId, content, attachments, timestamp, messageId, messageKind, personaId, turnId, traceSummary, traceAvailable, uxPlan, payload }) => set((state) => {
+  receiveAgentResponse: ({ sessionId, content, attachments, timestamp, messageId, messageKind, personaId, turnId, traceAvailable, uxPlan, payload }) => set((state) => {
     const ensured = ensureSession(state.sessionsById, state.orderedSessionIds, sessionId);
     const previousMessages = state.messagesBySession[sessionId] || [];
     const nextMessages = applyAgentResponse(previousMessages, {
@@ -425,7 +435,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
       messageKind,
       personaId,
       turnId,
-      traceSummary,
       traceAvailable,
       uxPlan,
       payload,
@@ -615,12 +624,6 @@ export const useConversationStore = create<ConversationState>((set) => ({
       currentSessionId: state.currentSessionId === sessionId ? null : state.currentSessionId,
     };
   }),
-  upsertTraceSummary: (sessionId, turnId, summary) => set((state) => ({
-    messagesBySession: {
-      ...state.messagesBySession,
-      [sessionId]: applyTraceSummaryUpdate(state.messagesBySession[sessionId] || [], turnId, summary),
-    },
-  })),
   reset: () => set({
     currentSessionId: null,
     orderedSessionIds: [],

@@ -1,4 +1,5 @@
-import { chatTrace } from '@/test/trace';
+import { chatTrace, turnProgress } from '@/test/trace';
+import { applyTurnProgress } from '@/domain/chat/turn-progress';
 import { describe, expect, it } from 'vitest';
 import {
   buildReplyPreviewFromMessage,
@@ -19,7 +20,6 @@ import {
   normalizeTraceSnapshot,
   normalizeTraceSummary,
   shouldShowTraceEntry,
-  upsertTraceSummary,
 } from '@/domain/chat/state';
 
 describe('chat trace state helpers', () => {
@@ -227,7 +227,7 @@ describe('chat trace state helpers', () => {
       content: 'Running tools',
       timestamp: 1001,
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-runtime',
+        ...chatTrace('turn-runtime').trace.summary,
         mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
@@ -303,7 +303,7 @@ describe('chat trace state helpers', () => {
       expect(secondRhythmSegment.transcript.showHeaderTraceEntry).toBe(false);
     }
 
-    const interruptedUser = projectChatTimelineMessage({
+    const userWithReaction = projectChatTimelineMessage({
       id: 'msg-user',
       role: 'user',
       kind: 'user',
@@ -330,28 +330,16 @@ describe('chat trace state helpers', () => {
         source: 'manual',
         createdAtMs: 1003,
       },
-      traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-user',
-        mode: 'agent_run',
-        status: 'interrupted',
-        headline: 'Interrupted by newer turn',
-        active_steps: 0,
-        completed_steps: 1,
-        failed_steps: 0,
-        duration_seconds: 0.8,
-        trace_available: true,
-      }),
     });
 
-    expect(interruptedUser.surface).toBe('transcript');
-    if (interruptedUser.surface === 'transcript') {
-      expect(interruptedUser.transcript.belowBubble.showReactionBadge).toBe(true);
-      expect(interruptedUser.transcript.bubbleTop.showReplyStrip).toBe(true);
-      expect(interruptedUser.transcript.bubbleTop.showAttachments).toBe(true);
-      expect(interruptedUser.transcript.belowBubble.showMessageLabel).toBe(true);
-      expect(interruptedUser.transcript.belowBubble.showUserTraceStatus).toBe(true);
-      expect(interruptedUser.transcript.actions.replyPreview).toBeNull();
-      expect(interruptedUser.transcript.actions.canQuickLabel).toBe(false);
+    expect(userWithReaction.surface).toBe('transcript');
+    if (userWithReaction.surface === 'transcript') {
+      expect(userWithReaction.transcript.belowBubble.showReactionBadge).toBe(true);
+      expect(userWithReaction.transcript.bubbleTop.showReplyStrip).toBe(true);
+      expect(userWithReaction.transcript.bubbleTop.showAttachments).toBe(true);
+      expect(userWithReaction.transcript.belowBubble.showMessageLabel).toBe(true);
+      expect(userWithReaction.transcript.actions.replyPreview).toBeNull();
+      expect(userWithReaction.transcript.actions.canQuickLabel).toBe(false);
     }
   });
 
@@ -401,12 +389,8 @@ describe('chat trace state helpers', () => {
       turnId: 'turn-background',
       messageKind: 'assistant_final',
       traceAvailable: false,
+      traceSummary: normalizeTraceSummary(chatTrace('turn-background').trace.summary),
     }, {
-      summaries: {
-        'turn-background': {
-          traceAvailable: true,
-        },
-      },
       executionControlByTurnId: {},
       cancellingTurnIds: [],
       detachingTurnIds: [],
@@ -430,7 +414,7 @@ describe('chat trace state helpers', () => {
       turnId: 'turn-1',
       messageKind: 'assistant_interim',
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-1',
+        ...chatTrace('turn-1').trace.summary,
         mode: 'plan',
         status: 'completed',
         headline: 'Planned',
@@ -442,7 +426,6 @@ describe('chat trace state helpers', () => {
       }),
     };
     const baseProjection = projectChatTimelineRow(interimMessage, {
-      summaries: {},
       executionControlByTurnId: {},
       cancellingTurnIds: [],
       detachingTurnIds: [],
@@ -453,7 +436,6 @@ describe('chat trace state helpers', () => {
     }
 
     const finalizedProjection = projectChatTimelineRow(interimMessage, {
-      summaries: {},
       executionControlByTurnId: {},
       cancellingTurnIds: [],
       detachingTurnIds: [],
@@ -503,8 +485,10 @@ describe('chat trace state helpers', () => {
       content: 'Running tools',
       timestamp: 1000,
       turnId: 'turn-running',
+      messageKind: 'assistant_interim',
+      runState: { state: 'running', run_disposition: 'root', run_id: 'run-1', run_revision: 1, can_cancel: true, can_detach: true },
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-running',
+        ...chatTrace('turn-running').trace.summary,
         mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
@@ -531,7 +515,7 @@ describe('chat trace state helpers', () => {
 
     expect(getExecutionActionState(runningMessage, {
       executionControlByTurnId: {
-        'turn-running': {
+        'turn-running': { runId: 'run-1', canCancel: false,
           state: 'cancelling',
           label: 'Cancelling run',
         },
@@ -597,7 +581,7 @@ describe('chat trace state helpers', () => {
 
     expect(getExecutionActionState(cancelledMessage, {
       executionControlByTurnId: {
-        'turn-cancelled': {
+        'turn-cancelled': { runId: 'run-1', canCancel: false,
           state: 'running',
           label: 'Running tool chain',
         },
@@ -634,7 +618,7 @@ describe('chat trace state helpers', () => {
         timestamp: 1000,
         turnId: `turn-${state}`,
         traceSummary: normalizeTraceSummary({
-          turn_id: `turn-${state}`,
+          ...chatTrace(`turn-${state}`).trace.summary,
           mode: 'agent_run',
           status: 'running',
           headline: 'Processing files',
@@ -655,7 +639,7 @@ describe('chat trace state helpers', () => {
 
       expect(projectExecutionProgressPresentation(message, {
         executionControlByTurnId: {
-          [`turn-${state}`]: {
+          [`turn-${state}`]: { runId: 'run-1', canCancel: false,
             state: 'running',
             label: 'Processing files',
           },
@@ -691,10 +675,12 @@ describe('chat trace state helpers', () => {
       content: 'Running tools',
       timestamp: 1000,
       turnId: 'turn-running-panel',
+      messageKind: 'assistant_interim',
+      runState: { state: 'running', run_disposition: 'root', run_id: 'run-1', run_revision: 1, can_cancel: true, can_detach: true },
       traceDisplayMode: 'prominent',
       traceAvailable: true,
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-running-panel',
+        ...chatTrace('turn-running-panel').trace.summary,
         mode: 'agent_run',
         status: 'running',
         headline: 'Running tools',
@@ -726,14 +712,13 @@ describe('chat trace state helpers', () => {
 
     expect(projectExecutionProgressPresentation(runningMessage, {
       executionControlByTurnId: {
-        'turn-running-panel': {
+        'turn-running-panel': { runId: 'run-1', canCancel: false,
           state: 'cancelling',
           label: 'Cancelling run',
         },
       },
       cancellingTurnIds: ['turn-running-panel'],
       detachingTurnIds: [],
-      summary: { traceAvailable: true },
       variant: 'bubble',
     })).toMatchObject({
       turnId: 'turn-running-panel',
@@ -786,9 +771,9 @@ describe('chat trace state helpers', () => {
       kind: 'assistant',
       content: 'Organizing files',
       timestamp: 1000,
-      turnId: 'turn-semantic-plan-progress',
+      turnId: 'turn-semantic-plan-progress', messageKind: 'assistant_interim',
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-semantic-plan-progress',
+        ...chatTrace('turn-semantic-plan-progress').trace.summary,
         mode: 'agent_run',
         status: 'running',
         headline: 'Organizing files',
@@ -830,7 +815,7 @@ describe('chat trace state helpers', () => {
       messageKind: 'assistant_interim',
       traceDisplayMode: 'prominent',
       traceSummary: normalizeTraceSummary({
-        turn_id: 'turn-interim-running',
+        ...chatTrace('turn-interim-running').trace.summary,
         mode: 'agent_run',
         status: 'running',
         headline: '正在分析项目',
@@ -847,7 +832,6 @@ describe('chat trace state helpers', () => {
       executionControlByTurnId: {},
       cancellingTurnIds: [],
       detachingTurnIds: [],
-      summary: { traceAvailable: true },
       variant: 'bubble',
     })).toMatchObject({
       executionState: 'running',
@@ -966,19 +950,8 @@ describe('chat trace state helpers', () => {
 
   it('adds a runtime status card when trace activity begins', () => {
     const initial = createPendingTurn('Analyze this repo', 'turn_1', 1000);
-    const summary = normalizeTraceSummary({
-      turn_id: 'turn_1',
-      mode: 'agent_run',
-      status: 'running',
-      headline: '正在执行工具链',
-      active_steps: 2,
-      completed_steps: 1,
-      failed_steps: 0,
-      duration_seconds: 1.8,
-      trace_available: true,
-    });
-
-    const next = upsertTraceSummary(initial, 'turn_1', summary);
+    const page = turnProgress('turn_1', { headline: '正在执行工具链' });
+    const next = applyTurnProgress(initial, 'turn_1', normalizeHistoryMessages(page.messages));
 
     expect(next).toHaveLength(2);
     expect(next[1].kind).toBe('status');
@@ -988,20 +961,9 @@ describe('chat trace state helpers', () => {
   });
 
   it('removes transient trace status when the final assistant answer arrives', () => {
-    const withTraceStatus = upsertTraceSummary(
+    const withTraceStatus = applyTurnProgress(
       createPendingTurn('杭州天气怎么样', 'turn_weather', 1000),
-      'turn_weather',
-      normalizeTraceSummary({
-        turn_id: 'turn_weather',
-        mode: 'agent_run',
-        status: 'running',
-        headline: 'Running tool chain',
-        active_steps: 1,
-        completed_steps: 0,
-        failed_steps: 0,
-        duration_seconds: 0.4,
-        trace_available: true,
-      })
+      'turn_weather', normalizeHistoryMessages(turnProgress('turn_weather').messages),
     );
 
     const next = applyAgentResponse(withTraceStatus, {
@@ -1010,17 +972,6 @@ describe('chat trace state helpers', () => {
       messageId: 'msg-weather-final',
       messageKind: 'assistant_final',
       turnId: 'turn_weather',
-      traceSummary: normalizeTraceSummary({
-        turn_id: 'turn_weather',
-        mode: 'agent_run',
-        status: 'completed',
-        headline: 'Tool chain completed',
-        active_steps: 0,
-        completed_steps: 2,
-        failed_steps: 0,
-        duration_seconds: 1.2,
-        trace_available: true,
-      }),
       traceAvailable: true,
     });
 
@@ -1044,19 +995,7 @@ describe('chat trace state helpers', () => {
         traceDisplayMode: 'none',
       }
     );
-    const summary = normalizeTraceSummary({
-      turn_id: 'turn_hidden',
-      mode: 'agent_run',
-      status: 'running',
-      headline: '正在执行工具链',
-      active_steps: 1,
-      completed_steps: 0,
-      failed_steps: 0,
-      duration_seconds: 0.4,
-      trace_available: true,
-    });
-
-    const next = upsertTraceSummary(initial, 'turn_hidden', summary);
+    const next = applyTurnProgress(initial, 'turn_hidden', normalizeHistoryMessages(turnProgress('turn_hidden').messages));
 
     expect(next).toHaveLength(1);
     expect(next[0].kind).toBe('user');
@@ -1080,17 +1019,6 @@ describe('chat trace state helpers', () => {
           assistantSurfaceMode: 'final_only',
           traceDisplayMode: 'none',
         },
-        traceSummary: normalizeTraceSummary({
-          turn_id: 'turn-hidden',
-          mode: 'agent_run',
-          status: 'completed',
-          headline: '工具链已完成',
-          active_steps: 0,
-          completed_steps: 2,
-          failed_steps: 0,
-          duration_seconds: 1.2,
-          trace_available: true,
-        }),
         traceAvailable: true,
       }
     )[0];
@@ -1118,17 +1046,6 @@ describe('chat trace state helpers', () => {
           traceDisplayMode: 'prominent',
           allowTraceCollapse: true,
         },
-        traceSummary: normalizeTraceSummary({
-          turn_id: 'turn-prominent',
-          mode: 'agent_run',
-          status: 'completed',
-          headline: '工具链已完成',
-          active_steps: 0,
-          completed_steps: 2,
-          failed_steps: 0,
-          duration_seconds: 1.2,
-          trace_available: true,
-        }),
         traceAvailable: true,
       }
     ).find((message) => message.kind === 'assistant')!;
@@ -1155,17 +1072,6 @@ describe('chat trace state helpers', () => {
           assistantSurfaceMode: 'final_only',
           traceDisplayMode: 'collapsible',
         },
-        traceSummary: normalizeTraceSummary({
-          turn_id: 'turn-direct',
-          mode: 'agent_run',
-          status: 'completed',
-          headline: '直答已完成',
-          active_steps: 0,
-          completed_steps: 1,
-          failed_steps: 0,
-          duration_seconds: 0.8,
-          trace_available: true,
-        }),
         traceAvailable: true,
       }
     ).find((message) => message.kind === 'assistant')!;
@@ -1243,10 +1149,8 @@ describe('chat trace state helpers', () => {
       ...createPendingTurn('第一次架构扫描', 'turn_first', 1000),
       ...createPendingTurn('第二次架构扫描', 'turn_second', 2000),
     ];
-    const next = upsertTraceSummary(initial, 'turn_first', normalizeTraceSummary({
-      turn_id: 'turn_first', mode: 'agent_run', status: 'running',
-      headline: '查看项目', active_steps: 1, trace_available: true,
-    }));
+    const page = turnProgress('turn_first', { headline: '查看项目' });
+    const next = applyTurnProgress(initial, 'turn_first', normalizeHistoryMessages(page.messages));
 
     expect(next.map(message => [message.turnId, message.kind, message.content])).toEqual([
       ['turn_first', 'user', '第一次架构扫描'],
@@ -1263,17 +1167,6 @@ describe('chat trace state helpers', () => {
       content: 'Here is the final answer.',
       timestamp: 2000,
       turnId: 'turn_1',
-      traceSummary: normalizeTraceSummary({
-        turn_id: 'turn_1',
-        mode: 'agent_run',
-        status: 'completed',
-        headline: '工具链已完成',
-        active_steps: 0,
-        completed_steps: 3,
-        failed_steps: 0,
-        duration_seconds: 3.2,
-        trace_available: true,
-      }),
       traceAvailable: true,
     });
 
@@ -1341,7 +1234,7 @@ describe('chat trace state helpers', () => {
         kind: 'status',
         trace_available: true,
         trace_summary: {
-          turn_id: 'turn_2',
+          ...chatTrace('turn_2').trace.summary,
           mode: 'agent_run',
           status: 'running',
           headline: '正在执行工具链',
@@ -1484,27 +1377,13 @@ describe('chat trace state helpers', () => {
     });
   });
 
-  it('attaches a terminal trace summary back onto the user turn when no assistant row exists', () => {
+  it('restores the committed interruption card beneath its own user input', () => {
     const initial = createPendingTurn('Analyze this repo', 'turn_user_only', 1000);
-    const next = upsertTraceSummary(
-      initial,
-      'turn_user_only',
-      normalizeTraceSummary({
-        turn_id: 'turn_user_only',
-        mode: 'agent_run',
-        status: 'interrupted',
-        headline: 'Interrupted by a newer turn',
-        active_steps: 0,
-        completed_steps: 1,
-        failed_steps: 0,
-        duration_seconds: 0.8,
-        trace_available: true,
-      })
-    );
-
-    const userMessage = next.find((message) => message.role === 'user');
-    expect(userMessage?.traceSummary?.status).toBe('interrupted');
-    expect(userMessage?.traceAvailable).toBe(true);
+    const page = turnProgress('turn_user_only', { state: 'interrupted', headline: 'Interrupted by a newer turn' });
+    const next = applyTurnProgress(initial, 'turn_user_only', normalizeHistoryMessages(page.messages));
+    expect(next[0].content).toBe('Analyze this repo');
+    expect(next[1].traceSummary?.status).toBe('interrupted');
+    expect(next[1].traceAvailable).toBe(true);
   });
 
   it('normalizes second-based history timestamps into millisecond timestamps', () => {
@@ -1631,5 +1510,40 @@ describe('chat trace state helpers', () => {
       source: 'manual',
       createdAtMs: 1100,
     });
+  });
+});
+
+
+describe('server-owned actions', () => {
+  const turnId = 'turn-live';
+  const active = {
+    state: 'running', run_id: 'live', run_revision: 1, run_disposition: 'root',
+    can_cancel: true, can_detach: true,
+  };
+  const status: ChatTimelineMessage = {
+    id: 'working', turnId, timestamp: 10, role: 'assistant', kind: 'status', content: 'Working',
+    traceSummary: normalizeTraceSummary({ ...chatTrace(turnId).trace.summary, status: 'running' }),
+  };
+  const actions = (message: ChatTimelineMessage, executionControlByTurnId = {}) => {
+    const view = getExecutionActionState(message, {
+      executionControlByTurnId, cancellingTurnIds: [], detachingTurnIds: [],
+    });
+    return [view.showCancelButton, view.showDetachButton];
+  };
+
+  it('never infers cancellation or handoff from a trace or an unbound row', () => {
+    expect(actions(status)).toEqual([false, false]);
+    for (const incomplete of [
+      { state: 'running' }, { ...active, run_id: '' }, { ...active, run_disposition: 'input' },
+    ]) expect(actions({ ...status, runState: incomplete })).toEqual([false, false]);
+    expect(actions({ ...status, runState: { ...active, can_detach: false } })).toEqual([true, false]);
+  });
+
+  it('retires stale controls for terminal replies and respects explicit revocation', () => {
+    const live = { ...status, runState: active };
+    const hint = { ...active, runId: 'live', label: null, canCancel: false };
+    expect(actions(live, { [turnId]: hint })).toEqual([false, false]);
+    expect(actions({ ...live, kind: 'assistant', messageKind: 'assistant_final' })).toEqual([false, false]);
+    expect(actions({ ...live, runState: { ...active, state: 'partial' } })).toEqual([false, false]);
   });
 });

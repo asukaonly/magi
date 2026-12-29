@@ -1,7 +1,5 @@
 import { isRecord } from '@/utils/value-guards';
-import type { ExecutionControlPayload } from '@/api/event-contract';
-import { validateProductTurnControl } from '@/api/generated/product-events-validators';
-import { DEFAULT_USER_ID } from '@/constants';
+import { type ExecutionControlPayload, isCurrentTurnControl } from '@/api/event-contract';
 import {
   readRhythmSegmentMeta,
 } from '@/domain/chat/rhythm';
@@ -205,8 +203,7 @@ export const projectChatRealtimeEffectPlan = (
   if (!isRecord(payload)) return EMPTY_PLAN;
 
   if (eventName === 'turn_execution_control') {
-    if (!validateProductTurnControl(payload) || payload.user_id !== DEFAULT_USER_ID
-      || !payload.session_id.trim() || !payload.turn_id.trim() || !payload.state.trim()) return EMPTY_PLAN;
+    if (!isCurrentTurnControl(payload)) return EMPTY_PLAN;
     const state = payload.state.toLowerCase();
     const matchesPending = matchesPendingTurn(payload, pendingTurnState);
     const terminal = isTerminalRunState(state);

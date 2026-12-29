@@ -2,6 +2,7 @@ import { chatTrace } from '@/test/trace';
 import eventExamples from '../../../contracts/api/frontend-events-examples.json';
 import {
   defineChatPageSuite,
+  announceTurn,
   realtimeListener,
   consoleErrorSpy,
   buildConfigWithVision,
@@ -33,6 +34,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           message_id: 'msg-final-1',
           message_kind: 'assistant_final',
@@ -40,17 +42,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           timestamp: Date.now(),
           turn_id: 'turn-1',
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-1',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: '工具链已完成',
-            active_steps: 0,
-            completed_steps: 2,
-            failed_steps: 0,
-            duration_seconds: 1.2,
-            trace_available: true,
-          },
         },
       });
     });
@@ -78,6 +69,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           message_id: 'msg-final-trace-open',
           message_kind: 'assistant_final',
@@ -85,17 +77,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           timestamp: Date.now(),
           turn_id: 'turn-trace-open',
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-trace-open',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-          },
         },
       });
     });
@@ -121,6 +102,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           message_id: 'msg-final-trace-open',
           message_kind: 'assistant_final',
@@ -169,6 +151,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           turn_id: pendingTurnId,
           message_id: 'msg-agent-response-stop-reset',
@@ -422,6 +405,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           turn_id: pendingTurnId,
           message_id: 'msg-background-session-final',
@@ -445,6 +429,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           message_id: 'msg-final-ms',
           message_kind: 'assistant_final',
@@ -471,6 +456,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           message_id: 'msg-final-image-live',
           message_kind: 'assistant_final',
@@ -503,6 +489,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '整理好了',
           timestamp: Date.now(),
@@ -512,17 +499,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
             trace_display_mode: 'none',
           },
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-hidden',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: '工具链已完成',
-            active_steps: 0,
-            completed_steps: 2,
-            failed_steps: 0,
-            duration_seconds: 1.2,
-            trace_available: true,
-          },
         },
       });
     });
@@ -546,6 +522,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '你好，我在。',
           timestamp: Date.now(),
@@ -555,17 +532,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
             trace_display_mode: 'collapsible',
           },
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-direct-visible',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: '直答已完成',
-            active_steps: 0,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 0.8,
-            trace_available: true,
-          },
         },
       });
     });
@@ -585,6 +551,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '需要你看下执行细节',
           timestamp: Date.now(),
@@ -595,17 +562,6 @@ defineChatPageSuite('ChatPage runtime updates', () => {
             allow_trace_collapse: true,
           },
           trace_available: true,
-          trace_summary: {
-            turn_id: 'turn-prominent',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: '任务链路已生成',
-            active_steps: 0,
-            completed_steps: 3,
-            failed_steps: 0,
-            duration_seconds: 2.1,
-            trace_available: true,
-          },
         },
       });
     });
@@ -655,6 +611,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '已经查好了',
           timestamp: Date.now(),
@@ -708,6 +665,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content: '👌',
           timestamp: Date.now(),
@@ -777,7 +735,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
           kind: 'assistant',
           trace_available: true,
           trace_summary: {
-            turn_id: 'turn-hidden-history',
+            ...chatTrace('turn-hidden-history').trace.summary,
             mode: 'agent_run',
             status: 'completed',
             headline: '工具链已完成',
@@ -972,30 +930,13 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-2',
-          trace_summary: {
-            turn_id: 'turn-2',
-            mode: 'agent_run',
-            status: 'completed',
-            headline: '工具链已完成',
-            active_steps: 0,
-            completed_steps: 2,
-            failed_steps: 0,
-            duration_seconds: 1.2,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-2', { state: 'completed', headline: '工具链已完成' });
     });
 
-    expect(messagesApi.getHistory).toHaveBeenCalledWith('local_user', 'session-1', expect.any(Object));
+    expect(messagesApi.getHistory).toHaveBeenCalledWith('local_user', 'session-1', { turn_id: 'turn-2', limit: 1 });
   });
 
-  it('shows a trace status row on the user turn when a turn is interrupted without assistant output', async () => {
+  it('shows one localized status when a turn is interrupted without assistant output', async () => {
     render(<ChatPage />);
 
     act(() => {
@@ -1008,28 +949,12 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     });
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-interrupted',
-          trace_summary: {
-            turn_id: 'turn-interrupted',
-            mode: 'agent_run',
-            status: 'interrupted',
-            headline: 'Interrupted by a newer turn',
-            active_steps: 0,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 0.8,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-interrupted', { state: 'interrupted', headline: 'Interrupted by a newer turn' });
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Interrupted by a newer turn')).toBeInTheDocument();
+      expect(screen.getAllByTestId('chat-trace-status-card-turn-interrupted')).toHaveLength(1);
+      expect(screen.getByText('chat.trace.execution.interruptedTitle')).toBeInTheDocument();
     });
 
     expect(screen.getAllByRole('button', { name: 'chat.trace.view' }).length).toBeGreaterThan(0);
@@ -1050,24 +975,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-running',
-          trace_summary: {
-            turn_id: 'turn-running',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-running', { state: 'running', headline: '正在分析项目' });
     });
 
     await waitFor(() => {
@@ -1101,24 +1009,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-running',
-          trace_summary: {
-            turn_id: 'turn-running',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-running', { state: 'running', headline: '正在分析项目' });
     });
 
     await waitFor(() => {
@@ -1171,24 +1062,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     });
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-interim-actions',
-          trace_summary: {
-            turn_id: 'turn-interim-actions',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-interim-actions', { state: 'running', headline: '正在分析项目' });
     });
 
     await waitFor(() => {
@@ -1230,24 +1104,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     });
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-interim-todo',
-          trace_summary: {
-            turn_id: 'turn-interim-todo',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 1,
-            completed_steps: 0,
-            failed_steps: 0,
-            duration_seconds: 0.8,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-interim-todo', { state: 'running', headline: '正在分析项目' });
     });
 
     act(() => {
@@ -1286,24 +1143,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-running',
-          trace_summary: {
-            turn_id: 'turn-running',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-          },
-        },
-      });
+      announceTurn('turn-running', { state: 'running', headline: '正在分析项目' });
     });
 
     await waitFor(() => {
@@ -1360,44 +1200,31 @@ defineChatPageSuite('ChatPage runtime updates', () => {
     render(<ChatPage />);
 
     act(() => {
-      realtimeListener?.({
-        event: 'execution_trace_update',
-        data: {
-          session_id: 'session-1',
-          turn_id: 'turn-plan-preview',
-          trace_summary: {
-            turn_id: 'turn-plan-preview',
-            mode: 'agent_run',
-            status: 'running',
-            headline: '正在分析项目',
-            active_steps: 2,
-            completed_steps: 1,
-            failed_steps: 0,
-            duration_seconds: 1.4,
-            trace_available: true,
-            plan_summary: {
-              planner: 'task_agent',
-              parallel_mode: 'parallel',
-              total_steps: 4,
-              remaining_steps: 1,
-              steps: [
-                {
-                  subtask_id: 'subtask_1',
-                  label: '梳理现有文档和范围',
-                  status: 'completed',
-                },
-                {
-                  subtask_id: 'subtask_2',
-                  label: '盘点代码结构与运行方式',
-                  status: 'running',
-                },
-                {
-                  subtask_id: 'subtask_3',
-                  label: '整理 MVP 验收清单',
-                  status: 'pending',
-                },
-              ],
-            },
+      announceTurn('turn-plan-preview', {
+        headline: '正在分析项目', summary: {
+          active_steps: 2,
+          plan_summary: {
+            planner: 'task_agent',
+            parallel_mode: 'parallel',
+            total_steps: 4,
+            remaining_steps: 1,
+            steps: [
+              {
+                subtask_id: 'subtask_1',
+                label: '梳理现有文档和范围',
+                status: 'completed',
+              },
+              {
+                subtask_id: 'subtask_2',
+                label: '盘点代码结构与运行方式',
+                status: 'running',
+              },
+              {
+                subtask_id: 'subtask_3',
+                label: '整理 MVP 验收清单',
+                status: 'pending',
+              },
+            ],
           },
         },
       });
@@ -1443,6 +1270,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
       realtimeListener?.({
         event: 'agent_response',
         data: {
+          user_id: 'local_user', is_final: true,
           session_id: 'session-1',
           content,
           timestamp: Date.now(),

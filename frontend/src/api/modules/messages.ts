@@ -1,4 +1,4 @@
-import { parseTraceResponse, type TraceResponse } from '../trace-contract';
+import { parseTraceResponse, type ExecutionTraceSummary, type TraceResponse } from '../trace-contract';
 import { type LifecycleWire, parseConfirmed } from '../lifecycle-contract';
 import { type ClientWire, parseTurnSnapshot, parseSendConfirmation } from '../client-contract';
 import { validateClearHistoryResponse, validateDeleteMessageResponse, validateDeleteSessionResponse } from '../generated/lifecycle-validators';
@@ -115,7 +115,7 @@ export interface ChatHistoryMessage {
   kind?: 'user' | 'assistant' | 'status' | null;
   trace_display_mode?: string | null;
   allow_trace_collapse?: boolean;
-  trace_summary?: Record<string, unknown> | null;
+  trace_summary?: ExecutionTraceSummary | null;
   trace_available?: boolean;
   run_state?: ChatRunState | null;
   attachments?: ChatAttachment[];

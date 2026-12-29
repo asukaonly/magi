@@ -75,6 +75,7 @@ defineChatPageSuite('ChatPage history scroll ownership', () => {
     scrollHeight = 1_600;
     act(() => {
       realtimeListener?.({ event: 'agent_response', data: {
+        user_id: 'local_user', is_final: true,
         session_id: 'session-1', message_id: 'reply-after-send', turn_id: 'reply-turn',
         message_kind: 'assistant_final', content: 'The latest result', timestamp: 200_000,
       } });
@@ -125,6 +126,7 @@ defineChatPageSuite('ChatPage history scroll ownership', () => {
     moveContent(150, 1_200);
     act(() => {
       realtimeListener?.({ event: 'agent_response', data: {
+        user_id: 'local_user', is_final: true,
         session_id: 'session-1', message_id: 'new-live-reply', turn_id: 'live-turn',
         message_kind: 'assistant_final', content: 'New reply below the viewport', timestamp: 200_000,
       } });

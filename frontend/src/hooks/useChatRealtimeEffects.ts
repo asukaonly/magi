@@ -1,3 +1,4 @@
+import type { TurnRead } from './useChatTurnProgress';
 import { useCallback, useEffect, useRef } from 'react';
 import type { ExecutionControlPayload } from '@/api/event-contract';
 import { APP_EVENTS } from '@/constants/events';
@@ -20,7 +21,7 @@ type UseChatRealtimeEffectsOptions = {
   allowInterjection: boolean;
   pendingResponseTurnsBySession: PendingResponseTurnsBySession;
   refreshVisibleTrace: (target: PendingResponseTurnIdentity) => void;
-  handleTurnExecutionControlEvent: (payload: ExecutionControlPayload) => void;
+  handleTurnExecutionControlEvent: (payload: ExecutionControlPayload, mode: TurnRead) => void;
   reconcilePendingResponseTurn: (
     sessionId: string,
     turnId: string,
@@ -115,7 +116,9 @@ export function useChatRealtimeEffects({
     }
 
     if (plan.turnExecutionControlPayload !== undefined) {
-      handleTurnExecutionControlEvent(plan.turnExecutionControlPayload);
+      handleTurnExecutionControlEvent(
+        plan.turnExecutionControlPayload, plan.reconcilePendingResponseTurn ? 'reconcile' : 'progress',
+      );
     }
 
     if (plan.reconcilePendingResponseTurn) {

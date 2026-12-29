@@ -58,7 +58,7 @@ const plan = z.strictObject({
   planner: z.string().nullable(), parallel_mode: id, total_steps: count, remaining_steps: count,
   steps: z.array(z.strictObject({ subtask_id: id.nullable(), label: z.string(), status: id })),
 });
-const summary = z.strictObject({
+export const executionTraceSummarySchema = z.strictObject({
   ...lineage, turn_id: id, mode: id, status: id, headline: z.string(),
   active_steps: count, completed_steps: count, failed_steps: count,
   duration_seconds: amount, trace_available: z.boolean(), plan_summary: plan.nullable(),
@@ -81,14 +81,14 @@ const contextSent = z.strictObject({
   system_prompt_sections: z.array(section), working_context_sections: z.array(section),
 });
 const snapshot = z.strictObject({
-  ...identity, ...timing, ...lineage, status: id, mode: id, summary, root: node,
+  ...identity, ...timing, ...lineage, status: id, mode: id, summary: executionTraceSummarySchema, root: node,
   context_sent: contextSent.optional(),
 });
 const envelope = z.strictObject({
   ...identity, success: z.boolean(), trace: snapshot.nullable(), task_usage: taskUsage.nullable(),
 });
 
-export type ExecutionTraceSummary = z.infer<typeof summary>;
+export type ExecutionTraceSummary = z.infer<typeof executionTraceSummarySchema>;
 export type ExecutionTraceContextSection = z.infer<typeof section>;
 export type ExecutionTraceContextSent = z.infer<typeof contextSent>;
 export type ExecutionTraceSnapshot = z.infer<typeof snapshot>;
