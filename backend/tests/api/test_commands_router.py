@@ -1,7 +1,7 @@
 """Tests for the /api/commands router."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -20,6 +20,7 @@ from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.commands.resolver import UserInvocableResolver
 from magi.commands import resolver as resolver_mod
 from magi.control.permission.contracts import PermissionDecision, PermissionOutcome
+from magi.tools.registry import ToolRegistry
 
 
 class _EchoTool(Tool):
@@ -43,22 +44,8 @@ class _EchoTool(Tool):
 
 @pytest.fixture
 async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
-    # Keep production assembly and chat state while replacing the tool adapter.
-    echo = _EchoTool()
-    registry = MagicMock()
-    registry.resolve_tool_name.side_effect = lambda name: name
-    registry.get_tool.side_effect = lambda name: echo if name == "echo" else None
-    registry.list_tools.return_value = ["echo"]
-    registry.get_tool_info.side_effect = lambda name: (
-        echo.get_info() if name == "echo" else None
-    )
-
-    async def _execute(name, args, ctx):
-        if name == "echo":
-            return await echo.execute(args, ctx)
-        raise KeyError(name)
-
-    registry.execute = _execute
+    registry = ToolRegistry()
+    registry.register(_EchoTool)
 
     from magi.api.routers import commands as commands_module
     monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
@@ -152,7 +139,7 @@ async def test_run_command_returns_result_and_persists(client):
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["success"] is True
+    assert response.json()["success"] is True, response.text
     assert response.json()["output"] == "hello"
     invocation, result = await store.list_messages(session_id="s1")
     assert (invocation.role, invocation.message_kind, invocation.content_text) == (
@@ -208,6 +195,7 @@ async def test_command_resubmission_preserves_terminal_identity_and_owner(client
     payload["idempotency_key"] = "turn_123-abc"
     response = c.post(path, json=payload)
     assert response.status_code == 200
+    assert response.json()["success"] is True, response.text
     await store.shutdown()
     await store.initialize()
     assert c.post(path, json=payload).json() == response.json()
