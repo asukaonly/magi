@@ -640,6 +640,7 @@
       "skip": "跳过并揭晓",
       "reveal": "第一版由{{first}}，第二版由{{second}}。",
       "privateAnswers": "回答只在这次试读中显示，不上传。",
+      "initialResponse": "第一印象 · {{response}}",
       "few": "这几天留下的片段",
       "activity": "这个月的活动片段",
       "moments": "这个月留下的片段",

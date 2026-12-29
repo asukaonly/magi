@@ -6,17 +6,22 @@ import type { AlbumItem } from '@/api/modules/timelineAlbum';
 
 export type Selector = 'rules' | 'modelPick';
 export type TrialOrder = {first:Selector; repeated:boolean};
-export type TrialLog = Map<string, Selector | 'seen'>;
+export type TrialLog = Map<string, TrialOrder | 'seen'>;
 
 /** Keep only order and prior exposure in this open calendar. No excerpts or answers leave it. */
 export function startTrial(log: TrialLog, month: string): TrialOrder {
   const previous = log.get(month);
-  const assigned = Array.from(log.values()).filter(value => value !== 'seen');
-  const last = assigned[assigned.length-1];
-  const first = previous && previous !== 'seen' ? previous :
-    last ? (last === 'rules' ? 'modelPick' : 'rules') : Math.random() < 0.5 ? 'rules' : 'modelPick';
-  log.set(month, first);
-  return {first, repeated:!!previous};
+  if (previous && previous !== 'seen') return {...previous, repeated:true};
+  let last: Selector | undefined;
+  for (const order of log.values()) {
+    if (order !== 'seen' && !order.repeated) last = order.first;
+  }
+  const order: TrialOrder = {
+    first: last ? (last === 'rules' ? 'modelPick' : 'rules') : Math.random() < 0.5 ? 'rules' : 'modelPick',
+    repeated: previous === 'seen',
+  };
+  log.set(month, order);
+  return order;
 }
 
 export function BlindReading({order, rules, model, children}: {
@@ -47,7 +52,7 @@ export function BlindReading({order, rules, model, children}: {
     {rows.length ? children(rows, revealed && (currentModel || identical)) :
       <p className="py-6 text-sm text-muted-foreground">{t('timeline.album.noPick')}</p>}
     <div className="space-y-3 border-t border-border/60 pt-5 text-[13px]">
-      {!other && !identical && !revealed && <>
+      {!order.repeated && !compared && !identical && <>
         <p>{t('timeline.album.response')}</p>
         <div className="flex flex-wrap gap-2">{['recognized','remembered','neutral','uneasy'].map(key =>
           rate(key,feeling, value => setFeeling(value===feeling ? '' : value)))}</div>
@@ -64,6 +69,9 @@ export function BlindReading({order, rules, model, children}: {
           second:t(firstModel ? 'timeline.album.rules' : 'timeline.album.modelPick')})}
         {preference && preference !== 'skip' && ' · '+t('timeline.album.'+preference)}
       </p>}
+      {revealed && feeling && <p>{t('timeline.album.initialResponse', {
+        response: t('timeline.album.' + feeling),
+      })}</p>}
       <p className="text-xs text-muted-foreground">{t('timeline.album.privateAnswers')}</p>
     </div>
   </section>;

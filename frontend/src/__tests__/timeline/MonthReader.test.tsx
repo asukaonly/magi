@@ -147,9 +147,14 @@ it('keeps a new comparison blind until preference and does not display two versi
   await userEvent.click(button('See the other selection'));
   expect(screen.queryByText(note.text)).toBeNull();
   expect(screen.getByText(words.text)).toBeVisible();
+  await userEvent.click(button('Back to the first selection'));
+  expect(screen.queryByRole('button', {name:'Recalled more details'})).toBeNull();
+  expect(screen.queryByText(/First impression/)).toBeNull();
   await userEvent.click(button('About the same'));
   expect(screen.getByText(/First, Rule selection/)).toBeVisible();
-  expect(props.trials.get(scope.month)).toBe('rules');
+  expect(screen.getByText('First impression · Recalled more details')).toBeVisible();
+  expect(props.trials.get(scope.month)).toEqual({first:'rules', repeated:false});
+  expect(transport.post.mock.calls.every(([,body]) => !JSON.stringify(body).includes('remembered'))).toBe(true);
   expect(transport.post.mock.calls.filter(([,b])=>b.token)).toHaveLength(1);
 });
 
@@ -189,8 +194,23 @@ it('never broadens a first reading to other chat sources or invokes a model',asy
 it('alternates initial reading and marks an already seen month',()=>{
   const log:TrialLog = new Map();
   const first = startTrial(log,'2024-01');
+  log.set('2023-12', 'seen');
+  const revisit = startTrial(log,'2023-12');
+  expect(revisit.repeated).toBe(true);
+  expect(startTrial(log,'2023-12')).toEqual(revisit);
   expect(startTrial(log,'2024-02').first).not.toBe(first.first);
   expect(startTrial(log,'2024-01')).toEqual({...first,repeated:true});
+});
+
+it('allows preferences but does not collect another first impression after a local reading', async () => {
+  setup();
+  await choose();
+  await userEvent.click(screen.getByLabelText('Compare two selections without labels'));
+  await userEvent.click(button('Send once and select'));
+  expect(await screen.findByText(/Revisit/)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Recalled more details'})).toBeNull();
+  await userEvent.click(button('See the other selection'));
+  expect(button('About the same')).toBeVisible();
 });
 
 it('distinguishes model failure, an empty model choice and a local reading', async()=>{

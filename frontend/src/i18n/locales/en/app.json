@@ -640,6 +640,7 @@
       "skip": "Skip and reveal",
       "reveal": "First, {{first}}. Second, {{second}}.",
       "privateAnswers": "Responses stay in this reading and are never uploaded.",
+      "initialResponse": "First impression · {{response}}",
       "few": "A few moments",
       "activity": "Selected activities",
       "moments": "Moments from this month",

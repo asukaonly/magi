@@ -163,7 +163,10 @@ Selecting an excerpt opens the original and its context. The week rows and
 month-scoped search stay accessible when no excerpt qualifies. A previous
 month's chat scope does not carry over. A separate blind trial can start
 with a new month without rendering the local selection first. The open
-calendar tracks prior exposure and alternates the initial order. Only
+calendar alternates the initial order for unseen months only. A rereading
+can compare preferences but cannot record another first impression.
+Switching to the second selection closes the first question. A submitted
+impression is visible again after revealing the selectors. Only
 after comparison can the reader reveal the selectors and optionally see
 the date range of an explicitly saved experience. Ratings are transient.
 
