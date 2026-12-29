@@ -94,12 +94,12 @@ class ToolParameter(BaseModel):
     type: ParameterType = Field(..., description="Parameter type")
     description: str = Field(..., description="Parameter description")
     required: bool = Field(default=False, description="Whether required")
-    default: Any = Field(None, description="Default value")
-    enum: Optional[List[Any]] = Field(None, description="Enum values")
-    min_value: Optional[float] = Field(None, description="Minimum value (numeric)")
-    max_value: Optional[float] = Field(None, description="Maximum value (numeric)")
+    default: Any = Field(default=None, description="Default value")
+    enum: Optional[List[Any]] = Field(default=None, description="Enum values")
+    min_value: Optional[float] = Field(default=None, description="Minimum value (numeric)")
+    max_value: Optional[float] = Field(default=None, description="Maximum value (numeric)")
     array_item_type: Optional[ParameterType] = Field(
-        None,
+        default=None,
         description="Array item type when parameter type is array",
     )
 
