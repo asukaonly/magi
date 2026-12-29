@@ -1,3 +1,4 @@
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import { api, unwrapGatewayPayload } from '../client';
 
 /** Valence labels matching MoodCalendar's color palette. */
@@ -147,6 +148,11 @@ const requireEntry = <T extends ManualEntry>(entry: T, entryId: string, expected
   return entry;
 };
 
+function invalidateAfterWithdrawal(): void {
+  // A note can be durably withdrawn before the client receives a cleanup error.
+  dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'memory' });
+}
+
 export const manualEntriesApi = {
   async get(entryId: string): Promise<ManualEntry> {
     const response = await api.get<ManualEntry>(`/memory/manual-entries/${encodeURIComponent(entryId)}`);
@@ -182,7 +188,7 @@ export const manualEntriesApi = {
     const response = await api.patch<ManualEntry>(
       `/memory/manual-entries/${encodeURIComponent(entryId)}`,
       patch,
-    );
+    ).finally(patch.exclude_from_llm ? invalidateAfterWithdrawal : undefined);
     const entry = requireEntry(unwrapGatewayPayload(response), entryId, patch.exclude_from_llm);
     if (patch.clear_body_doc && entry.body_doc !== null) {
       throw new Error('Manual entry update did not clear formatted content');
@@ -194,7 +200,7 @@ export const manualEntriesApi = {
   },
 
   async remove(entryId: string): Promise<void> {
-    await api.delete(`/memory/manual-entries/${encodeURIComponent(entryId)}`);
+    await api.delete(`/memory/manual-entries/${encodeURIComponent(entryId)}`).finally(invalidateAfterWithdrawal);
   },
 
   /**

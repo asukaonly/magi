@@ -1,13 +1,17 @@
 import { MemoryRouter } from 'react-router';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { api } from '@/api/client';
 const m = vi.hoisted(() => ({ getViewport: vi.fn(), setPanel: vi.fn(), setActivePanel: vi.fn(), entries: vi.fn(), mood: vi.fn(), standout: vi.fn(), cover: vi.fn(), card: vi.fn(), t: (key: string) => key }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: m.t, i18n: { language: 'en' } }) }));
 vi.mock('@/hooks/useAppNavigate', () => ({ useAppNavigate: () => vi.fn() }));
 vi.mock('@/stores', () => ({ useChatShellStore: (selector: (state: unknown) => unknown) => selector({ setActivePanel: m.setActivePanel, setTimelinePanel: m.setPanel }) }));
 vi.mock('@/api/modules/timeline', () => ({ timelineApi: { getViewport: m.getViewport, getMoodCalendar: m.mood, getStandout: m.standout, setCoverPreference: m.cover } }));
 vi.mock('@/api/modules/memory', () => ({ memoryApi: {} }));
-vi.mock('@/api/modules/manualEntries', () => ({ manualEntriesApi: { list: m.entries } }));
+vi.mock('@/api/modules/manualEntries', async () => {
+  const { manualEntriesApi } = await vi.importActual<typeof import('@/api/modules/manualEntries')>('@/api/modules/manualEntries');
+  return { manualEntriesApi: { list: m.entries, remove: manualEntriesApi.remove } };
+});
 vi.mock('@/components/timeline/immersive/PeriodCard', () => ({ PeriodCard: (props: { viewport: { marker: string }; dateLabel: string }) => { m.card(props); return <div data-testid="viewport" data-date={props.dateLabel}>{props.viewport.marker}</div>; } }));
 vi.mock('@/components/timeline/immersive/HourDetail', () => ({ HourDetail: () => null }));
 vi.mock('@/components/timeline/manual-entries/QuickEntrySheet', () => ({ QuickEntrySheet: () => null }));
@@ -21,6 +25,29 @@ it('loads the initial viewport once', async () => {
   render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await waitFor(() => expect(m.getViewport).toHaveBeenCalledTimes(1));
   expect(await screen.findByTestId('viewport')).toHaveTextContent('Initial');
+});
+
+it.each(['confirmed', 'interrupted'])('drops the displayed diary before slow reads after note deletion (%s)', async outcome => {
+  m.getViewport.mockResolvedValueOnce({ marker: 'Old diary from my note' });
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
+  await screen.findByText('Old diary from my note');
+  m.entries.mockImplementation(() => new Promise(() => {}));
+  let refresh!: (response: unknown) => void;
+  m.getViewport.mockImplementation(() => new Promise(resolve => { refresh = resolve; }));
+  const remove = vi.spyOn(api, 'delete');
+  if (outcome === 'confirmed') remove.mockResolvedValueOnce({ success: true, message: '', data: null });
+  else remove.mockRejectedValueOnce(new Error('Cleanup interrupted'));
+  try {
+    await act(async () => { card().onDeleteManualEntry('me-note'); });
+    expect(remove).toHaveBeenCalledWith('/memory/manual-entries/me-note');
+    expect(screen.queryByText('Old diary from my note')).toBeNull();
+    await waitFor(() => expect(m.getViewport).toHaveBeenCalledTimes(2));
+    await act(async () => refresh({ marker: 'Fresh day without the note' }));
+    expect(screen.getByTestId('viewport')).toHaveTextContent('Fresh day without the note');
+    expect(card().notesReady).toBe(false);
+  } finally {
+    remove.mockRestore();
+  }
 });
 
 it('retains the current period when an older response finishes last', async () => {

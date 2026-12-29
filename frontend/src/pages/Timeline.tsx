@@ -516,8 +516,6 @@ export const TimelinePage: React.FC = () => {
     try {
       await manualEntriesApi.remove(entryId);
       toast.success(t('timeline.manualEntry.deletedToast', { defaultValue: '已删除' }));
-      await loadManualEntries();
-      await loadViewport();
     } catch (err) {
       toast.error(
         t('timeline.manualEntry.errors.deleteFailed', {
@@ -526,7 +524,7 @@ export const TimelinePage: React.FC = () => {
         }),
       );
     }
-  }, [loadManualEntries, loadViewport, t]);
+  }, [t]);
 
   return (
     <SourceIconProvider><main className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[hsl(var(--chat-surface))]">

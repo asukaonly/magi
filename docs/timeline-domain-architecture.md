@@ -544,6 +544,10 @@ replacement or requesting deletion makes the previous diary stale and
 clears its generated slices in the same transaction. An interrupted cleanup
 cannot leave that diary visible. Recovery can still use the old event links.
 
+When deletion or an explicit model exclusion settles, the client invalidates
+memory reads even if cleanup returned an error. The timeline drops the old
+day immediately. Its normal refresh loads the new day and notes independently.
+
 ## Module Responsibilities
 
 ### `service.py` — TimelineService
