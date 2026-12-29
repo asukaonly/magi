@@ -32,6 +32,10 @@ from ..config.models import LLMScenario
 
 if TYPE_CHECKING:
     from .runtime import TaskAgent
+    from .runtime_tools import AgentTool
+    from .background.full_clear import BackgroundTaskFullClearOwner
+    from .background.retention import BackgroundTaskRetentionScheduleContrib
+    from ..control.session_store import ControlSessionStore
 
 logger = get_logger(__name__)
 
@@ -53,6 +57,8 @@ class _AgentRuntimeDependencies:
     plugin_manager: Any
     source_registry: Any
     skill_runner: Any
+    agent_tool: AgentTool | None
+    run_plan_store: ControlSessionStore
 
 
 class AgentRuntimeModule(LifecycleModule):
@@ -85,8 +91,8 @@ class AgentRuntimeModule(LifecycleModule):
             ),
         )
         self._context = context
-        self._background_wiring = None
-        self._full_clear_background_owner = None
+        self._background_wiring: BackgroundTaskWiring | None = None
+        self._full_clear_background_owner: BackgroundTaskFullClearOwner | None = None
         self._create_chat_agent_factory = create_chat_agent_factory
         self._chat_read_service_factory = chat_read_service_factory
         self._verify_exchange = verify_exchange
@@ -138,7 +144,7 @@ class AgentRuntimeModule(LifecycleModule):
             post_turn_understanding_service=post_turn_understanding_service,
         )
         self._publish_agent_runtime(task_agent_manager, agent_runtime)
-        self._configure_agent_tool(deps, task_agent_manager)
+        self._configure_agent_tool(deps, task_agent_manager, background_wiring)
         await self._start_runtime_services(agent_runtime, background_wiring)
 
     async def _prepare_full_clear_dependencies(self) -> None:
@@ -173,7 +179,7 @@ class AgentRuntimeModule(LifecycleModule):
             skill_runner=deps.skill_runner,
             runtime_trace_store=deps.runtime_trace_store,
             chat_task_budget_store=deps.chat_store,
-            run_plan_store=resolve_control_session_store(),
+            run_plan_store=deps.run_plan_store,
             read_schedule=require_initialized(self._context.scheduler.scheduler_service, "scheduler").get_schedule,
             settings=bg_settings,
             permission_gateway_provider=get_permission_gateway,
@@ -270,7 +276,8 @@ class AgentRuntimeModule(LifecycleModule):
             delivery_dispatcher_resolver=self._resolve_delivery_dispatcher,
             conversation_log_resolver=self._resolve_conversation_log,
             message_bus=deps.message_bus,
-            run_plan_store=resolve_control_session_store(),
+            run_plan_store=deps.run_plan_store,
+            child_runs=deps.agent_tool.coordinator if deps.agent_tool is not None else None,
         )
 
     def _build_default_agent_factory(
@@ -314,9 +321,10 @@ class AgentRuntimeModule(LifecycleModule):
         self,
         deps: _AgentRuntimeDependencies,
         task_agent_manager: TaskAgentManager,
+        background_wiring: BackgroundTaskWiring,
     ) -> None:
-        agent_tool = tool_registry.get_tool("agent")
-        if agent_tool and hasattr(agent_tool, "configure"):
+        agent_tool = deps.agent_tool
+        if agent_tool is not None:
             agent_tool.configure(
                 llm_adapter=deps.llm_adapter,
                 tool_registry_instance=tool_registry,
@@ -326,7 +334,7 @@ class AgentRuntimeModule(LifecycleModule):
                 scenario_llm_pool=deps.llm_pool,
                 active_model_provider=lambda: deps.llm_pool.resolve(LLMScenario.CORE),
                 permission_gateway_provider=get_permission_gateway,
-                background_task_manager=self._background_wiring.manager,
+                background_task_manager=background_wiring.manager,
             )
 
     async def _start_runtime_services(
@@ -421,7 +429,14 @@ class AgentRuntimeModule(LifecycleModule):
 def _load_agent_runtime_dependencies(
     context: RuntimeBootstrapContext,
 ) -> _AgentRuntimeDependencies:
+    from .runtime_tools import AgentTool
+
+    agent_tool = tool_registry.get_tool("agent")
+    if agent_tool is not None and not isinstance(agent_tool, AgentTool):
+        raise RuntimeError("The agent control must be owned by the runtime")
     return _AgentRuntimeDependencies(
+        agent_tool=agent_tool,
+        run_plan_store=resolve_control_session_store(),
         config=require_initialized(context.core.config, "runtime config"),
         llm_adapter=require_initialized(context.llm.llm_adapter, "llm adapter"),
         llm_pool=require_initialized(context.llm.scenario_llm_pool, "llm pool"),
@@ -468,7 +483,7 @@ class AgentScheduleRegistrationModule(LifecycleModule):
         )
         self._context = context
         self._contrib: UserAgentTaskScheduleContributor | None = None
-        self._background_retention_contrib = None
+        self._background_retention_contrib: BackgroundTaskRetentionScheduleContrib | None = None
 
     async def init(self) -> None:
         if self._context.runtime_commands.full_clear_recovery_pending:

@@ -69,12 +69,14 @@ async def _add_tombstone(tool: AgentTool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_registry_returns_cancelled_result_for_late_worker_start(monkeypatch) -> None:
-    from magi.chat.task_agent.session_control import _cancel_child_runs
+async def test_registry_returns_cancelled_result_for_late_worker_start() -> None:
+    from magi.chat.task_agent.run_cleanup import SessionRunCleanup
+    from magi.agent.task_agents.handlers.run_contracts import AgentRun
+    from magi.control.session_store import ControlSessionStore
 
     registry, tool = _configured_registry()
-    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
-    await _cancel_child_runs(session_id="test-session", run_id="cancelled-run", run_revision=7, strict=True)
+    cleanup = SessionRunCleanup(ControlSessionStore(), tool.coordinator)
+    await cleanup.cancel(AgentRun(session_id="test-session", run_id="cancelled-run", revision=7), strict=True)
 
     async with task_execution_budget_scope(max_worker_launches=1) as budget:
         result = await dispatch_registered(registry,

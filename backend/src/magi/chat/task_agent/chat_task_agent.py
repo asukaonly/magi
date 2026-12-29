@@ -50,6 +50,8 @@ from magi.agent.response_rhythm import is_conversation_rhythm_enabled
 from magi.i18n import language_context
 from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
+from .run_cleanup import ChildRunCancellation, SessionRunCleanup
+from magi.control.session_store import ControlSessionStore
 from .run_ownership import current_owner
 from .memory_access import run_memory_scope
 from .delivery_dispatch import ChatDeliveryDispatchPort
@@ -134,12 +136,12 @@ class ChatTaskAgent(
         delivery_dispatcher_resolver: Callable[[], ChatDeliveryDispatchPort | None] | None = None,
         conversation_log_resolver: Callable[[], Any] | None = None,
         message_bus: Any | None = None,
-        run_plan_store: Any | None = None,
+        run_plan_store: ControlSessionStore | None = None,
+        child_runs: ChildRunCancellation | None = None,
     ) -> None:
         if run_plan_store is None:
-            from magi.control.session_store import ControlSessionStore
-
             run_plan_store = ControlSessionStore()
+        self._run_cleanup = SessionRunCleanup(run_plan_store, child_runs)
         settings = runtime_settings or RuntimeSettings()
         super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id, runtime_settings=settings)
         self._chat_store = chat_store

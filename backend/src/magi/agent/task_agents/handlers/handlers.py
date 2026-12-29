@@ -21,7 +21,7 @@ from magi.control.run_control import DetachSignal, RunControl, pre_poll_run_cont
 from magi.i18n import catalog_reply_locale, get_current_language, t
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
-from ....agent.execution.run_plan_port import BoundRunPlanReader
+from ....agent.execution.run_plan_port import BoundRunPlanReader, RunPlanSource
 from ....agent.execution.model_context_port import ModelContextPort
 from ....context.contracts import ChatAssociationRequest, PromptPackage
 from ....context.retrieval import recent_attention_exchanges
@@ -243,7 +243,7 @@ class ChatHandlerDependencies:
     context_service: ContextAssemblyService
     prompt_service: PromptServiceProtocol
     function_calling_orchestrator: FunctionCallingOrchestrator
-    run_plan_store: Any
+    run_plan_store: RunPlanSource
     # Resolves managed attachment payloads for a turn. Chat wires a
     # chat-backed resolver; defaults to a null resolver so tests / non-chat
     # callers can build dependencies without a chat read service.

@@ -230,8 +230,8 @@ class ControlSessionStore:
                 )
                 return entry.plan
 
-    def plan_state(self, session_id: str) -> PlanModeState:
-        if self._clear_request_count > 0:
+    def plan_state(self, session_id: str | None) -> PlanModeState:
+        if self._clear_request_count > 0 or session_id is None:
             return PlanModeState()
         entry = self._entries.get(session_id)
         return entry.plan if entry else PlanModeState()

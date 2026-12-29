@@ -29,6 +29,7 @@ from .session_run_coordinator import SessionRunCoordinator, replacement_reason
 if TYPE_CHECKING:
     from magi.chat import ChatRepository
     from .postprocess_service import ChatPostProcessService
+    from .run_cleanup import SessionRunCleanup
 
 logger = get_logger(__name__)
 
@@ -37,6 +38,7 @@ class ChatSessionControlMixin:
     """Ingress input, cancel, deletion, and detach helpers."""
 
     _session_run_coordinator: SessionRunCoordinator
+    _run_cleanup: SessionRunCleanup
     _postprocess_service: ChatPostProcessService
     _chat_store: ChatRepository | None
     _execution_admission_lock: asyncio.Lock
@@ -342,16 +344,7 @@ class ChatSessionControlMixin:
             raise RuntimeError(
                 "Unsafe chat run is outside the prepared replay scope"
             )
-        await _cancel_child_runs(
-            session_id=normalized_session_id,
-            run_id=active_run.run_id,
-            run_revision=active_run.revision,
-            strict=True,
-        )
-        await _cancel_owned_run_plan(
-            session_id=normalized_session_id,
-            run_id=active_run.run_id,
-        )
+        await self._run_cleanup.cancel(active_run, strict=True)
         # The durable replay already owns the affected inputs.
         completed, _ = self._session_run_coordinator.complete_run_with_pending_inputs(active_run)
         if not completed:
@@ -390,10 +383,7 @@ class ChatSessionControlMixin:
             anchor_turn_id=active.root_turn_id, requested_by="user", reason=closed.error_text or "user_cancel",
             replacement=attempt if reason else None,
         )
-        await _cancel_child_runs(
-            session_id=session_id, run_id=active.run_id, run_revision=active.revision, strict=bool(reason),
-        )
-        await _cancel_owned_run_plan(session_id=session_id, run_id=active.run_id, strict=bool(reason))
+        await self._run_cleanup.cancel(active, strict=bool(reason))
         return reason is None or cancelling is not None
 
     async def _release_pending_inputs(
@@ -531,15 +521,8 @@ class ChatSessionControlMixin:
 
         if active_run is None:
             raise RuntimeError("Active chat run disappeared during cancellation")
-        cancelled_child_ids = await _cancel_child_runs(
-            session_id=normalized_session_id,
-            run_id=active_run.run_id,
-            run_revision=active_run.revision,
-            strict=reason in {"memory_clear", "privacy_delete", "privacy_context_changed"},
-        )
-        await _cancel_owned_run_plan(
-            session_id=normalized_session_id,
-            run_id=active_run.run_id,
+        cancelled_child_ids = await self._run_cleanup.cancel(
+            active_run, strict=reason in {"memory_clear", "privacy_delete", "privacy_context_changed"},
         )
         await self._postprocess_service.finish_session_run(active_run)
         await self._postprocess_service.emit_execution_control_notification(
@@ -599,69 +582,3 @@ class ChatSessionControlMixin:
             "detach_requested_by": requested_by,
             "detach_anchor_turn_id": active_run.root_turn_id,
         }
-
-
-async def _cancel_child_runs(
-    *,
-    session_id: str,
-    run_id: str,
-    run_revision: int,
-    strict: bool,
-) -> list[str]:
-    """Cancel child runs still owned by a foreground parent run."""
-
-    try:
-        from magi.tools.registry import tool_registry
-
-        agent_tool = tool_registry.get_tool("agent")
-        coordinator = getattr(agent_tool, "coordinator", None)
-        cancel_children = getattr(coordinator, "cancel_run_workers", None)
-        if not callable(cancel_children):
-            return []
-        return await cancel_children(
-            session_id=session_id,
-            run_id=run_id,
-            run_revision=run_revision,
-            reason="session_run_cancelled",
-            include_transferred=strict,
-        )
-    except Exception as exc:
-        logger.warning(
-            "Failed to cancel child runs",
-            session_id=session_id,
-            run_id=run_id,
-            run_revision=run_revision,
-            error=str(exc),
-        )
-        if strict:
-            raise RuntimeError(
-                "Failed to cancel child runs before destructive clear"
-            ) from exc
-        return []
-
-
-async def _cancel_owned_run_plan(
-    *,
-    session_id: str,
-    run_id: str,
-    strict: bool = False,
-) -> None:
-    """Cancel the current run's plan."""
-    try:
-        from magi.control.provider import resolve_control_session_store
-
-        store = resolve_control_session_store()
-        current = store.current_run_plan(session_id, run_id=run_id)
-        if current is None or current.status.value in {"completed", "cancelled"}:
-            return
-        await store.mutate_run_plan(
-            session_id,
-            run_id=run_id,
-            plan_id=current.plan_id,
-            expected_version=current.version,
-            status="cancelled",
-        )
-    except Exception as exc:
-        logger.debug("run_plan.cancel_failed", exc_info=True)
-        if strict:
-            raise RuntimeError("Failed to cancel run plan") from exc

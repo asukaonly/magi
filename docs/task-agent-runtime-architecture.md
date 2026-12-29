@@ -1889,6 +1889,13 @@ Detach preserves the foreground `run_id`; the checkpoint records its current
 plan ID and version, and resume fails if that plan cannot be resolved. The plan
 store may retain independent plans for multiple runs in the same session.
 
+The runtime binds the same plan store for chat and background runs and
+captures the registered child coordinator once. An active session does not
+rediscover its cancellation targets through a provider or tool lookup.
+The control store cancels the current version under the same lock as edits.
+A preceding edit cannot make cancellation stale. Other runs and completed
+plans are unchanged.
+
 A successful `todo_write` atomically replaces the versioned `run_plans` row.
 `PLAN_UPDATED` carries only the plan ID and version as an observability signal;
 it is not a duplicate snapshot. `ChatTraceReadService` reads the plan row and

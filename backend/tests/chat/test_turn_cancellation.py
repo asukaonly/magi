@@ -17,7 +17,7 @@ from agent.test_chat_postprocess_service import (
     chat_store as chat_store,
 )
 from magi.control.run_control import CancellationRaised
-from magi.chat.task_agent import session_control
+from magi.control.session_store import ControlSessionStore
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("bound_chat_reader")]
@@ -25,9 +25,13 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("bound_chat_reader")]
 
 @pytest.fixture
 async def running(chat_store, monkeypatch):
-    monkeypatch.setattr(session_control, "_cancel_child_runs", AsyncMock(return_value=[]))
-    monkeypatch.setattr(session_control, "_cancel_owned_run_plan", AsyncMock())
-    agent = ChatTaskAgent(agent_id="session-1", llm_adapter=SimpleNamespace(), chat_store=chat_store)
+    children = SimpleNamespace(cancel_run_workers=AsyncMock(return_value=[]))
+    plans = ControlSessionStore()
+    monkeypatch.setattr(plans, "cancel_run_plan", AsyncMock())
+    agent = ChatTaskAgent(
+        agent_id="session-1", llm_adapter=SimpleNamespace(), chat_store=chat_store,
+        child_runs=children, run_plan_store=plans,
+    )
     post = agent._postprocess_service
     monkeypatch.setattr(post, "emit_turn_trace", AsyncMock())
     monkeypatch.setattr(post, "emit_execution_control_notification", AsyncMock())
@@ -65,8 +69,8 @@ async def _redrive(chat_store, turn_id):
 def _assert_unchanged(agent):
     run = agent._session_run_coordinator.get_active_run("session-1")
     assert (run.status, run.pending_turns) == ("running", [])
-    session_control._cancel_child_runs.assert_not_awaited()
-    session_control._cancel_owned_run_plan.assert_not_awaited()
+    agent._run_cleanup.children.cancel_run_workers.assert_not_awaited()
+    agent._run_cleanup.plans.cancel_run_plan.assert_not_awaited()
 
 
 @pytest.mark.parametrize("entry", ["control", "result"])
@@ -154,8 +158,8 @@ async def test_committed_cancellation_persists_identity_and_survives_trace_failu
     live = agent._session_run_coordinator.get_active_run("session-1")
     assert live.status == "cancelling"
     assert [item.turn_id for item in live.pending_turns] == ["next"]
-    session_control._cancel_child_runs.assert_awaited_once()
-    session_control._cancel_owned_run_plan.assert_awaited_once()
+    agent._run_cleanup.children.cancel_run_workers.assert_awaited_once()
+    agent._run_cleanup.plans.cancel_run_plan.assert_awaited_once()
 
 
 async def test_delayed_cancel_ack_does_not_signal_a_new_session_run(running, chat_store):
@@ -173,8 +177,8 @@ async def test_delayed_cancel_ack_does_not_signal_a_new_session_run(running, cha
     active = coordinator.get_active_run("session-1")
     assert result["run_id"] == old.session_run_id
     assert active.root_turn_id == "new" and active.status == "running"
-    assert session_control._cancel_child_runs.await_args.kwargs["run_id"] == old.session_run_id
-    assert session_control._cancel_owned_run_plan.await_args.kwargs["run_id"] == old.session_run_id
+    assert agent._run_cleanup.children.cancel_run_workers.await_args.kwargs["run_id"] == old.session_run_id
+    assert agent._run_cleanup.plans.cancel_run_plan.await_args.kwargs["run_id"] == old.session_run_id
 
 
 @pytest.mark.parametrize("text", ["stop", "This belongs to the other session."])

@@ -33,14 +33,15 @@ from magi.memory.use_context import bind_use
 @pytest.mark.parametrize("question", [QUESTION, "我之前看的冬季轮渡改线后，从哪坐船？"])
 @pytest.mark.parametrize("moment", ["before", "during", "before_commit"])
 async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answer(
-    question, moment, monkeypatch, runtime_trace_store, chat_store, trace_event_bus, chat_runtime,
+    question, moment, runtime_trace_store, chat_store, trace_event_bus, chat_runtime,
 ):
     owner, session = "local_user", "session-1"
     restriction = "先不要查我的记录，请只回复收到。"
     host, retrieve = chat_runtime
-    plans = SimpleNamespace(current_run_plan=lambda *args, **kwargs: None)
-    monkeypatch.setattr("magi.control.provider.resolve_control_session_store", lambda: plans)
-    agent = ChatTaskAgent(agent_id=owner, llm_adapter=host.llm, chat_store=chat_store)
+    from magi.control.session_store import ControlSessionStore
+
+    plans = ControlSessionStore()
+    agent = ChatTaskAgent(agent_id=owner, llm_adapter=host.llm, chat_store=chat_store, run_plan_store=plans)
     sessions = agent._session_run_coordinator
     context, _ = _plain_non_streamed_context_and_result(turn_id="turn")
     context.latest_payload = UserMessagePayload(user_id=owner, session_id=session, turn_id="turn", content=question)

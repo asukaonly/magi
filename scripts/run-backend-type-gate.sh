@@ -296,6 +296,9 @@ BOUNDARY_TARGETS=(
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
   magi/chat/task_agent/fact_classifier.py magi/chat/task_agent/run_ownership.py
+  magi/chat/task_agent/run_cleanup.py magi/chat/task_agent/session_control.py
+  magi/agent/execution/run_plan_port.py magi/control/session_store.py
+  magi/agent/lifecycle.py
   magi/chat/task_agent/coordinator.py magi/channels/chat_delivery_dispatcher.py
   magi/chat/task_agent/postprocess_service.py magi/chat/task_agent/postprocess
   magi/chat/task_agent/context_assembler.py magi/chat/task_agent/persona_boundary.py

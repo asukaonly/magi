@@ -11,6 +11,8 @@ from magi.memory.hybrid_retrieval import HybridRetrievalService
 from magi.runtime_trace import RuntimeTraceStore
 from magi.user_profile.ports import UserProjectionRepositories
 
+from magi.control.session_store import ControlSessionStore
+from .run_cleanup import ChildRunCancellation
 from .chat_task_agent import ChatTaskAgent
 
 
@@ -33,7 +35,8 @@ def create_chat_agent_factory(
     delivery_dispatcher_resolver: Callable[[], Any] | None = None,
     conversation_log_resolver: Callable[[], Any] | None = None,
     message_bus: Any | None = None,
-    run_plan_store: Any,
+    run_plan_store: ControlSessionStore,
+    child_runs: ChildRunCancellation | None,
 ) -> Callable[[str], ChatTaskAgent]:
     """Return a factory callable that creates ChatTaskAgent instances."""
 
@@ -59,7 +62,7 @@ def create_chat_agent_factory(
             delivery_dispatcher_resolver=delivery_dispatcher_resolver,
             conversation_log_resolver=conversation_log_resolver,
             message_bus=message_bus,
-            run_plan_store=run_plan_store,
+            run_plan_store=run_plan_store, child_runs=child_runs,
         )
 
     return _create

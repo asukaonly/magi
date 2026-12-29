@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
+    from magi.control.session_store import ControlSessionStore
     from magi.llm.base import LLMAdapter
     from magi.llm.scenario_pool import ScenarioLLMPool
     from magi.memory import UnifiedMemoryStore
@@ -34,6 +35,7 @@ def default_chat_read_service_factory() -> ChatReadRepository:
 @dataclass(slots=True)
 class ChatTaskAgentRuntimeConfig:
     agent_id: str
+    run_plan_store: ControlSessionStore
     llm_adapter: LLMAdapter | None = None
     llm_pool: ScenarioLLMPool | None = None
     memory: Any | None = None
@@ -51,7 +53,6 @@ class ChatTaskAgentRuntimeConfig:
     delivery_dispatcher_resolver: Callable[[], ChatDeliveryDispatchPort | None] | None = None
     conversation_log_resolver: Callable[[], Any] | None = None
     message_bus: Any | None = None
-    run_plan_store: Any | None = None
 
 
 @dataclass(slots=True)

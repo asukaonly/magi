@@ -16,7 +16,6 @@ from magi.control.run_control import CancellationRaised, DetachSignal, RetractRa
 from magi.agent.runtime.types import TaskAgentType
 from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.chat.task_agent import chat_task_agent as chat_task_agent_module
-from magi.chat.task_agent import session_control as session_control_module
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.agent.execution.failures import execution_failure_code
 from magi.chat.task_agent.postprocess.terminal import failure_notice, terminal_reply
@@ -782,12 +781,16 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
 
 
 @pytest.mark.asyncio
-async def test_add_fact_replace_cancels_owned_children_and_plan_without_injection(
-    control_store,
-    monkeypatch,
-) -> None:
+async def test_add_fact_replace_cancels_owned_children_and_plan(control_store) -> None:
+    from magi.control.session_store import ControlSessionStore
+    from unittest.mock import AsyncMock
+
     await _admit_inputs(control_store, "turn-1", "turn-2")
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
+    children = SimpleNamespace(cancel_run_workers=AsyncMock(return_value=["child-1"]))
+    plans = ControlSessionStore()
+    agent = ChatTaskAgent(
+        agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store, run_plan_store=plans, child_runs=children,
+    )
     root = agent._session_run_coordinator.handle_user_turn(
         UserMessagePayload(
             user_id="u-chat",
@@ -800,17 +803,10 @@ async def test_add_fact_replace_cancels_owned_children_and_plan_without_injectio
         source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
     assert root is not None
-    cleanup_calls: list[tuple[str, bool]] = []
-
-    async def _cancel_children(**kwargs):  # type: ignore[no-untyped-def]
-        cleanup_calls.append(("children", bool(kwargs["strict"])))
-        return ["child-1"]
-
-    async def _cancel_plan(**kwargs):  # type: ignore[no-untyped-def]
-        cleanup_calls.append(("plan", bool(kwargs["strict"])))
-
-    monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_children)
-    monkeypatch.setattr(session_control_module, "_cancel_owned_run_plan", _cancel_plan)
+    await plans.mutate_run_plan(
+        "s-chat", run_id=root.run_id, plan_id=None, expected_version=0,
+        item_mutations=[{"content": "Finish", "status": "in_progress"}],
+    )
     replacement_fact = _admitted_follow_up("Work on checkout instead.", turn_id="turn-2")
     replacement_fact.payload["run_disposition"] = "replace"
 
@@ -825,7 +821,10 @@ async def test_add_fact_replace_cancels_owned_children_and_plan_without_injectio
     assert [(item.turn_id, item.disposition) for item in active_run.pending_turns] == [
         ("turn-2", "replace")
     ]
-    assert cleanup_calls == [("children", True), ("plan", True)]
+    children.cancel_run_workers.assert_awaited_once_with(
+        session_id="s-chat", run_id=root.run_id, run_revision=0, reason="session_run_cancelled", include_transferred=True,
+    )
+    assert plans.current_run_plan("s-chat", run_id=root.run_id).status.value == "cancelled"
     assert agent._fact_queue.empty()
 
 
@@ -1060,7 +1059,9 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
         "cancel_turn",
         _persist_cancel,
     )
-    monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_run)
+    monkeypatch.setattr(agent, "_run_cleanup", replace(
+        agent._run_cleanup, children=SimpleNamespace(cancel_run_workers=_cancel_run),
+    ))
     monkeypatch.setattr(
         agent._postprocess_service,
         "release_pending_inputs_after_run_completion",
@@ -1138,7 +1139,9 @@ async def test_session_cancel_is_durable_before_worker_shutdown(
     async def _emit_control(**_kwargs):  # type: ignore[no-untyped-def]
         return None
 
-    monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_run)
+    monkeypatch.setattr(agent, "_run_cleanup", replace(
+        agent._run_cleanup, children=SimpleNamespace(cancel_run_workers=_cancel_run),
+    ))
     monkeypatch.setattr(
         agent._postprocess_service,
         "release_pending_inputs_after_run_completion",
@@ -1598,9 +1601,6 @@ async def test_admitted_root_is_cancelled_before_tools_or_model(
             agent.cancellation_committed.set()
         return changed
 
-    async def _cancel_workers(**_kwargs):  # type: ignore[no-untyped-def]
-        return []
-
     async def _checkpoint_and_release(**_kwargs):  # type: ignore[no-untyped-def]
         return True
 
@@ -1624,7 +1624,6 @@ async def test_admitted_root_is_cancelled_before_tools_or_model(
         return object()
 
     monkeypatch.setattr(agent._postprocess_service, "cancel_turn", _mark_and_signal)
-    monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_workers)
     monkeypatch.setattr(
         agent._postprocess_service,
         "release_pending_inputs_after_run_completion",
@@ -1822,7 +1821,6 @@ async def test_message_delete_plan_replays_pre_run_active_batch(
 @pytest.mark.asyncio
 async def test_context_replay_abandons_run_without_cancelling_turn(
     runtime_paths_with_schema,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await chat_store.initialize()
@@ -1830,10 +1828,15 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
         chat_store, session_id="s-chat", user_id="u-chat", turn_id="turn-replay", command_id=1
     )
     before = await chat_store.get_turn("turn-replay")
+    from unittest.mock import AsyncMock
+
     before_delivery = await chat_store.get_user_turn_delivery(turn_id="turn-replay")
     assert before is not None and before.status != "cancelled"
     assert before_delivery is not None and before_delivery.delivery_state == "admitted"
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=chat_store)
+    children = SimpleNamespace(cancel_run_workers=AsyncMock(return_value=[]))
+    agent = ChatTaskAgent(
+        agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=chat_store, child_runs=children,
+    )
     run_store = agent._session_run_coordinator._run_store
     run = run_store.create_active_run(
         "s-chat",
@@ -1842,28 +1845,16 @@ async def test_context_replay_abandons_run_without_cancelling_turn(
         run_id="run-replay",
     )
     run_store.register_active_run_control(run, null_run_control())
-    cancellations: list[dict[str, object]] = []
-
-    async def cancel_run(**scope):  # type: ignore[no-untyped-def]
-        cancellations.append(scope)
-        return []
-
-    monkeypatch.setattr(session_control_module, "_cancel_child_runs", cancel_run)
-
     assert await agent.abandon_session_run_for_context_replay(
         session_id="s-chat",
         replay_turn_ids=("turn-replay",),
     )
     assert run_store.get_active_run("s-chat") is None
     assert run_store.get_active_run_control(run) is None
-    assert cancellations == [
-        {
-            "session_id": "s-chat",
-            "run_id": "run-replay",
-            "run_revision": 0,
-            "strict": True,
-        }
-    ]
+    children.cancel_run_workers.assert_awaited_once_with(
+        session_id="s-chat", run_id="run-replay", run_revision=0,
+        reason="session_run_cancelled", include_transferred=True,
+    )
 
     reopened = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await reopened.initialize()

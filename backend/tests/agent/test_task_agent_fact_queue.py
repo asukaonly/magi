@@ -46,6 +46,7 @@ def test_fact_queue_exposes_ordered_peek_snapshot_and_filtering() -> None:
 def _factories():
     from magi.agent.task_agents.factory import create_default_agent_factory
     from magi.chat.task_agent.factory import create_chat_agent_factory
+    from magi.control.session_store import ControlSessionStore
     from magi.config.models import AppConfig
 
     config = AppConfig.model_validate({"agent": {"runtime": {
@@ -54,7 +55,7 @@ def _factories():
     chat = create_chat_agent_factory(
         llm_adapter=None, llm_pool=None, memory=None, unified_memory=None, post_turn_understanding_service=None,
         hybrid_retrieval_service=None, skill_runner=None, runtime_trace_store=None,
-        chat_store=None, chat_read_service_factory=lambda: None, config=config, run_plan_store=None,
+        chat_store=None, chat_read_service_factory=lambda: None, config=config, run_plan_store=ControlSessionStore(), child_runs=None,
     )
     other = create_default_agent_factory(
         config=config, unified_memory=None, plugin_manager=None, source_registry=None,

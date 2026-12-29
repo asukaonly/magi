@@ -14,19 +14,20 @@ class RunPlanReader(Protocol):
     def current(self) -> RunPlan | None: ...
 
 
+class RunPlanSource(Protocol):
+    def current_run_plan(self, session_id: str, *, run_id: str) -> RunPlan | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class BoundRunPlanReader:
     """Bind a control-session store to one session and run identity."""
 
-    store: object
+    store: RunPlanSource
     session_id: str
     run_id: str
 
     def current(self) -> RunPlan | None:
-        read = getattr(self.store, "current_run_plan", None)
-        if not callable(read):
-            raise RuntimeError("Run plan store does not provide current_run_plan")
-        return read(self.session_id, run_id=self.run_id)
+        return self.store.current_run_plan(self.session_id, run_id=self.run_id)
 
 
 class NullRunPlanReader:
@@ -36,4 +37,4 @@ class NullRunPlanReader:
         return None
 
 
-__all__ = ["BoundRunPlanReader", "NullRunPlanReader", "RunPlanReader"]
+__all__ = ["BoundRunPlanReader", "NullRunPlanReader", "RunPlanReader", "RunPlanSource"]

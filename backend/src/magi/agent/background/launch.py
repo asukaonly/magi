@@ -24,7 +24,7 @@ from ..execution.checkpoint import AgentRunCheckpoint
 from ..execution.function_calling.run_input import AgentRunRequest
 from ..execution.reasoning import ReasoningPolicy
 from ...skills.allowed_tools_rules import parse_allowed_tools, rules_to_strings
-from ..execution.run_plan_port import BoundRunPlanReader
+from ..execution.run_plan_port import BoundRunPlanReader, RunPlanSource
 from ..execution.task_budget import (
     UNATTENDED_TASK_MAX_LLM_CALLS,
     TaskExecutionBudgetStore,
@@ -156,7 +156,7 @@ def build_background_run_fn(
     chat_task_budget_store: ChatBudgetRepository | None = None,
     background_task_budget_store: TaskExecutionBudgetStore | None = None,
     batch_budget_provider: Callable[[BackgroundTask], TaskExecutionBudgetStore] | None = None,
-    run_plan_store: Any,
+    run_plan_store: RunPlanSource,
     execution_agent_id_prefix: str = "background",
 ) -> BackgroundTaskRunFn:
     """Return a :class:`BackgroundTaskRunFn` bound to ``orchestrator``.
