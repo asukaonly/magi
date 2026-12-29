@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol, cast
 
 from magi_plugin_sdk.delivery import DeliveryContent
 
-from magi.agent.task_agents.common import ExecutionResult
-from magi.agent.task_agents.handlers.contracts import ChatParseOutcome, ChatRuntimeContext
+from magi.agent.task_agents.common import AssistantResponsePlan, ExecutionResult
+from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome, ChatRuntimeContext
 from magi.delivery.contracts import DeliveryFanoutResult
-from magi.chat import ChatMessageRecord
+from magi.chat.contracts import ChatMessageRecord
+from magi.delivery.routing import DeliveryPlan
 from magi.core.logger import get_logger
 
-from .final_response_plan import build_final_response_delivery_plan
+from .message_payloads import resolve_reaction_text
+from .turn_writes import AdmittedReply
 
 logger = get_logger(__name__)
 
@@ -22,13 +25,6 @@ logger = get_logger(__name__)
 class _DeliveryPostprocessHostProtocol(Protocol):
     _deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None
     _runtime_notifier: Any
-
-    def _resolve_reaction_notification_text(
-        self,
-        ux_plan: dict[str, Any] | None,
-        *,
-        fallback: str,
-    ) -> str: ...
 
     async def emit_execution_control_notification(
         self,
@@ -43,20 +39,34 @@ class _DeliveryPostprocessHostProtocol(Protocol):
     ) -> None: ...
 
 
-class _PreparedDeliveryStateProtocol(Protocol):
+@dataclass(slots=True)
+class PreparedChatReply:
     event_emitter: Any
     ux_plan: dict[str, Any]
     response_text: str
     correlation_id: str | None
-    turn_id: str | None
-    response_plan: Any | None
-    now_ms: int
-    history_stored: bool
-    memory_updated: bool
-    trace_summary: dict[str, Any] | None
-    trace_available: bool
-    committed_messages: list[ChatMessageRecord]
+    admission: AdmittedReply
+    started_at_ms: int
+    response_plan: AssistantResponsePlan | None
+    rhythm_started_at_ms: int
+    rhythm_ended_at_ms: int
     terminal_status: str
+    terminal_error: str | None
+    now_ms: int = 0
+    history_stored: bool = False
+    memory_updated: bool = False
+    trace_summary: dict[str, Any] | None = None
+    trace_available: bool = False
+    committed_messages: list[ChatMessageRecord] = field(default_factory=list)
+    delivery_plan: DeliveryPlan | None = None
+
+    @property
+    def turn_id(self) -> str:
+        return self.admission.turn.turn_id
+
+    @property
+    def has_message(self) -> bool:
+        return AssistantSurfaceMode(self.ux_plan["assistant_surface_mode"]) is AssistantSurfaceMode.FINAL_ONLY
 
 
 class ChatPostprocessDeliveryMixin:
@@ -66,161 +76,67 @@ class ChatPostprocessDeliveryMixin:
         self,
         context: ChatRuntimeContext,
         result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
+        prepared: PreparedChatReply,
     ) -> ChatParseOutcome:
-        if prepared.response_plan is not None:
-            return await self._deliver_segmented_chat_response(context, result, prepared)
-        return await self._deliver_final_chat_response(context, result, prepared)
-
-    async def _deliver_segmented_chat_response(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-    ) -> ChatParseOutcome:
-        await self._deliver_segmented_notifications(context, result, prepared)
-        await self._emit_response_completion(context, result, prepared)
-        return await self._emit_chat_response_event(context, result, prepared)
-
-    async def _deliver_segmented_notifications(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-    ) -> None:
-        await self._emit_segmented_agent_response_notifications(
-            context=context,
-            result=result,
-            turn_id=prepared.turn_id,
-            response_plan=prepared.response_plan,
-            messages=prepared.committed_messages,
-            trace_summary=prepared.trace_summary,
-            trace_available=prepared.trace_available,
-        )
-
-    async def _deliver_final_chat_response(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-    ) -> ChatParseOutcome:
+        """Deliver the accepted rows or the accepted non-message presentation."""
         host = cast(_DeliveryPostprocessHostProtocol, self)
-        delivery_plan = build_final_response_delivery_plan(
-            response_text=prepared.response_text,
-            ux_plan=prepared.ux_plan,
-            notification_message=prepared.committed_messages[-1] if prepared.committed_messages else None,
-            fallback_persona_id=context.active_persona_id,
-            resolve_reaction_text=host._resolve_reaction_notification_text,
-        )
-        if getattr(result, "streamed", False) and delivery_plan.final_message is not None:
-            await host._runtime_notifier.emit_chat_message_upsert(
-                user_id=context.user_id,
-                session_id=context.session_id,
-                message_id=delivery_plan.final_message.message_id,
-            )
+        if not prepared.has_message:
+            try:
+                await host._runtime_notifier.emit_turn_ux_plan(
+                    user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
+                    ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
+                )
+                if prepared.ux_plan["assistant_surface_mode"] == "reaction_only":
+                    await self._deliver_agent_response(
+                        context=context, turn_id=prepared.turn_id,
+                        response_text=resolve_reaction_text(prepared.ux_plan),
+                        attachments=[], message_payload={}, trace_summary=None, trace_available=False,
+                        ux_plan=prepared.ux_plan, message_id=None,
+                        message_kind="assistant_reaction", persona_id=context.active_persona_id,
+                    )
+            finally:
+                await self._emit_response_completion(context, prepared)
+            return ChatParseOutcome(False, False, False, False)
 
-        if not getattr(result, "streamed", False):
-            await self._deliver_non_streamed_final_response(
-                context=context,
-                result=result,
-                prepared=prepared,
-                delivery_plan=delivery_plan,
+        if prepared.response_plan is not None:
+            await self._emit_segmented_agent_response_notifications(
+                context=context, result=result, turn_id=prepared.turn_id,
+                response_plan=prepared.response_plan, messages=prepared.committed_messages,
+                trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
             )
+            await self._emit_response_completion(context, prepared)
         else:
-            await self._deliver_streamed_external_response(
-                context=context,
-                result=result,
-                prepared=prepared,
-                delivery_plan=delivery_plan,
+            message = prepared.committed_messages[0]
+            if result.streamed:
+                await host._runtime_notifier.emit_chat_message_upsert(
+                    user_id=context.user_id, session_id=context.session_id, message_id=message.message_id,
+                )
+            # Streaming clients already saw the chunks. Other destinations still
+            # receive the final accepted reply after the local commit.
+            await self._deliver_agent_response(
+                context=context, turn_id=prepared.turn_id, response_text=message.content_text or "",
+                attachments=result.attachments, message_payload=result.message_payload,
+                trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
+                ux_plan=prepared.ux_plan, message_id=message.message_id, message_kind=message.message_kind,
+                persona_id=message.persona_id, exclude_chat_sse=result.streamed,
             )
-            await self._emit_response_completion(context, result, prepared)
-
-        return await self._emit_chat_response_event(context, result, prepared)
-
-    async def _deliver_non_streamed_final_response(
-        self,
-        *,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-        delivery_plan: Any,
-    ) -> None:
-        await self._deliver_agent_response(
-            context=context,
-            turn_id=prepared.turn_id,
-            response_text=delivery_plan.response_text,
-            attachments=list(getattr(result, "attachments", []) or []),
-            message_payload=dict(getattr(result, "message_payload", {}) or {}),
-            trace_summary=prepared.trace_summary,
-            trace_available=prepared.trace_available,
-            ux_plan=result.ux_plan,
-            message_id=delivery_plan.message_id,
-            message_kind=delivery_plan.message_kind,
-            persona_id=delivery_plan.persona_id,
+            if result.streamed:
+                await self._emit_response_completion(context, prepared)
+        await prepared.event_emitter.emit_chat_response_event(
+            user_id=context.user_id, session_id=context.session_id, response=prepared.response_text,
+            correlation_id=prepared.correlation_id, turn_id=prepared.turn_id,
+            trace_summary=prepared.trace_summary, trace_available=prepared.trace_available,
         )
+        return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
 
     async def _emit_response_completion(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
+        self, context: ChatRuntimeContext, prepared: PreparedChatReply,
     ) -> None:
         host = cast(_DeliveryPostprocessHostProtocol, self)
         await host.emit_execution_control_notification(
-            user_id=context.user_id,
-            session_id=context.session_id,
-            turn_id=prepared.turn_id,
-            run_id=context.session_run_id,
-            state=prepared.terminal_status,
-            can_cancel=False,
+            user_id=context.user_id, session_id=context.session_id, turn_id=prepared.turn_id,
+            run_id=context.session_run_id, state=prepared.terminal_status, can_cancel=False,
         )
-
-    async def _deliver_streamed_external_response(
-        self,
-        *,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-        delivery_plan: Any,
-    ) -> None:
-        """Deliver the assembled response only to non-SSE channels.
-
-        The desktop SSE surface already consumed the stream chunks. External
-        channels that do not support streaming still need one final response,
-        and it must be sent only after the local chat outcome is durable.
-        """
-
-        await self._deliver_agent_response(
-            context=context,
-            turn_id=prepared.turn_id,
-            response_text=delivery_plan.response_text,
-            attachments=list(getattr(result, "attachments", []) or []),
-            message_payload=dict(getattr(result, "message_payload", {}) or {}),
-            trace_summary=prepared.trace_summary,
-            trace_available=prepared.trace_available,
-            ux_plan=result.ux_plan,
-            message_id=delivery_plan.message_id,
-            message_kind=delivery_plan.message_kind,
-            persona_id=delivery_plan.persona_id,
-            exclude_chat_sse=True,
-        )
-
-    async def _emit_chat_response_event(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedDeliveryStateProtocol,
-    ) -> ChatParseOutcome:
-        await prepared.event_emitter.emit_chat_response_event(
-            user_id=context.user_id,
-            session_id=context.session_id,
-            response=prepared.response_text,
-            correlation_id=prepared.correlation_id,
-            turn_id=prepared.turn_id,
-            trace_summary=prepared.trace_summary,
-            trace_available=prepared.trace_available,
-        )
-        return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
 
     async def _deliver_agent_response(
         self,
@@ -269,12 +185,12 @@ class ChatPostprocessDeliveryMixin:
         context: ChatRuntimeContext,
         result: ExecutionResult,
         turn_id: str | None,
-        response_plan: Any,
-        messages: Any,
+        response_plan: AssistantResponsePlan,
+        messages: list[ChatMessageRecord],
         trace_summary: dict[str, Any] | None,
         trace_available: bool,
     ) -> None:
-        attachments = list(getattr(result, "attachments", []) or [])
+        attachments = result.attachments
         total = len(messages)
         excluded_channel_types: set[str] = set()
         for index, message in enumerate(messages):
@@ -338,4 +254,4 @@ class ChatPostprocessDeliveryMixin:
         return parsed if isinstance(parsed, dict) else {}
 
 
-__all__ = ["ChatPostprocessDeliveryMixin"]
+__all__ = ["ChatPostprocessDeliveryMixin", "PreparedChatReply"]

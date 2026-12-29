@@ -41,4 +41,4 @@ class FactOnlyHandler:
     mode = ExecutionMode.FACT_ONLY
 
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
-        return ExecutionResult(mode=request.mode, skip_emit=True)
+        return ExecutionResult(mode=request.mode)

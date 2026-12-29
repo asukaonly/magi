@@ -5,7 +5,8 @@ import uuid
 from typing import Any
 
 from magi.agent.task_agents.common import AssistantResponsePlan
-from magi.chat import ChatMessageRecord, ChatRepository, ChatTurnRecord
+from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
+from magi.chat.ports import ChatRepository
 from magi.chat.rhythm_completion import MAX_RHYTHM_SEGMENT_COUNT
 
 from .message_payloads import (
@@ -25,23 +26,21 @@ class ChatAssistantMessageWriter:
         self,
         *,
         turn: ChatTurnRecord,
-        turn_id: str,
         response_text: str,
         attachments: list[dict[str, Any]] | None,
         message_payload: dict[str, Any] | None,
         completed_at_ms: int,
-        reply_to_message_id: str | None,
         persona_id: str | None,
     ) -> ChatMessageRecord:
         """Build a final record without crossing the persistence boundary."""
 
         resolved_persona_id = await self.resolve_turn_persona_id(
-            turn_id=turn_id,
+            turn_id=turn.turn_id,
             fallback_persona_id=persona_id,
         )
         interim_message = (
             await self._chat_store.get_latest_message_for_turn(
-                turn_id,
+                turn.turn_id,
                 message_kind="assistant_interim",
             )
             if self._chat_store is not None
@@ -50,7 +49,7 @@ class ChatAssistantMessageWriter:
         return ChatMessageRecord(
             message_id=f"msg_{uuid.uuid4().hex[:16]}",
             session_id=turn.session_id,
-            turn_id=turn_id,
+            turn_id=turn.turn_id,
             user_id=turn.user_id,
             role="assistant",
             message_kind="assistant_final",
@@ -63,19 +62,16 @@ class ChatAssistantMessageWriter:
             replaces_message_id=interim_message.message_id if interim_message is not None else None,
             replaced_by_message_id=None,
             persona_id=resolved_persona_id,
-            reply_to_message_id=str(reply_to_message_id or "").strip() or None,
         )
 
     async def build_rhythm_segments(
         self,
         *,
         turn: ChatTurnRecord,
-        turn_id: str,
         response_plan: AssistantResponsePlan,
         attachments: list[dict[str, Any]] | None,
         message_payload: dict[str, Any] | None,
         completed_at_ms: int,
-        reply_to_message_id: str | None,
         persona_id: str | None,
     ) -> list[ChatMessageRecord]:
         """Build rhythm records without crossing the persistence boundary."""
@@ -92,7 +88,7 @@ class ChatAssistantMessageWriter:
             raise ValueError("Conversation rhythm segment indexes are invalid")
 
         resolved_persona_id = await self.resolve_turn_persona_id(
-            turn_id=turn_id,
+            turn_id=turn.turn_id,
             fallback_persona_id=persona_id,
         )
         records: list[ChatMessageRecord] = []
@@ -112,15 +108,10 @@ class ChatAssistantMessageWriter:
                 total_segments=total,
                 attachments=segment_attachments,
             )
-            segment_reply_to_message_id = (
-                str(reply_to_message_id or "").strip() or None
-                if index == 0
-                else None
-            )
             record = ChatMessageRecord(
                 message_id=f"msg_{uuid.uuid4().hex[:16]}",
                 session_id=turn.session_id,
-                turn_id=turn_id,
+                turn_id=turn.turn_id,
                 user_id=turn.user_id,
                 role="assistant",
                 message_kind="assistant_rhythm_segment",
@@ -133,7 +124,6 @@ class ChatAssistantMessageWriter:
                 replaces_message_id=None,
                 replaced_by_message_id=None,
                 persona_id=resolved_persona_id,
-                reply_to_message_id=segment_reply_to_message_id,
             )
             records.append(record)
         return records
@@ -142,7 +132,6 @@ class ChatAssistantMessageWriter:
         self,
         *,
         turn: ChatTurnRecord,
-        turn_id: str,
         ux_plan: dict[str, Any],
         updated_at_ms: int,
     ) -> None:
@@ -150,7 +139,7 @@ class ChatAssistantMessageWriter:
         if not reaction_text or self._chat_store is None:
             return
         target_message = await self._chat_store.get_latest_message_for_turn(
-            turn_id,
+            turn.turn_id,
             message_kind="user_text",
         )
         if target_message is None:

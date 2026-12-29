@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
-from magi.agent.runtime.contracts import FactRecord
+from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.trace import now_wall_ms
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
@@ -20,12 +20,6 @@ class _CapabilityTraceScope:
 
 class _CapabilityProjectionHost(Protocol):
     _runtime_trace_store: Any
-
-    def _resolve_turn_id(
-        self,
-        context: ChatRuntimeContext,
-        payload: dict[str, Any],
-    ) -> str | None: ...
 
     def _build_trace_id(self, turn_id: str) -> str: ...
 
@@ -97,13 +91,10 @@ def _resolve_scope(
     host: _CapabilityProjectionHost,
     context: ChatRuntimeContext,
 ) -> _CapabilityTraceScope | None:
-    latest_fact = context.latest_fact
-    if host._runtime_trace_store is None or not isinstance(latest_fact, FactRecord):
+    payload = context.latest_payload
+    if host._runtime_trace_store is None or not isinstance(payload, UserMessagePayload):
         return None
-    turn_id = host._resolve_turn_id(
-        context,
-        latest_fact.payload if isinstance(latest_fact.payload, dict) else {},
-    )
+    turn_id = payload.turn_id
     if not turn_id:
         return None
     return _CapabilityTraceScope(

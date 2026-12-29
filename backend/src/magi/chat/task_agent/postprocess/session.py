@@ -30,8 +30,6 @@ class _SessionPostprocessHostProtocol(Protocol):
         *,
         turn_id: str | None,
         source_fact: Any,
-        required_message_kind: str | None = None,
-        expected_message_count: int = 0,
     ) -> bool: ...
 
     async def emit_execution_control_notification(

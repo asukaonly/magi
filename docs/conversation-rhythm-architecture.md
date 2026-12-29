@@ -173,8 +173,13 @@ a memory tool available or offering incidental context does not change the
 reply protocol. This prompt preference adds no model call. Tool schemas,
 permissions, ordinary chat controls and output parsing are unchanged.
 
-Postprocessing consumes the control before transcript or assistant-memory writes,
-commits `none` or `reaction_only`, and completes the delivery and session run.
+Postprocessing resolves the selected user fact, owner, session and stored turn
+before creating a sticker or building a response. An execution result cannot
+redirect a reply to another turn. Fact-only handlers create no reply. All
+presentations share one acceptance path. Only a successful result may use
+`none` or `reaction_only`. Partial, uncertain, blocked and failed outcomes
+retain their visible receipt. Final and segmented delivery use the accepted
+message rows. Completing a silent turn still closes its delivery and run.
 Reactions persist on the user's message and are published through the normal
 channel delivery path. The UX payload carries `reaction_emoji` directly; there
 is no fixed emotion-to-emoji mapping. Silent turns create no assistant message.

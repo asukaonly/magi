@@ -585,6 +585,8 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     agent._coordinator = _FakeCoordinator()
 
     first_fact = _user_fact("你是谁", turn_id="turn-1")
+    first_fact.delivery_attempt_no = 0
+    first_fact.runtime_command_id = 101
     first_context = await agent.build_context(await agent.merge_facts([first_fact]))
     assert first_context.session_run_id is not None
 
@@ -600,6 +602,8 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
         assert result.response_text == ""
     else:
         assert (await chat_store.get_turn("turn-1")).status == "failed"
+        delivery = await chat_store.get_user_turn_delivery(turn_id="turn-1")
+        assert delivery.delivery_state == "terminal"
         assert await chat_store.list_ready_post_turn_outcomes() == []
 
     # The failed turn is fully finalized, so there is no active run left.

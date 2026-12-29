@@ -253,10 +253,8 @@ class ExecutionResult:
 
     mode: ExecutionMode | None
     response_text: str = ""
-    response_plan: Optional[AssistantResponsePlan] = None
     attachments: list[dict[str, Any]] = field(default_factory=list)
     message_payload: dict[str, Any] = field(default_factory=dict)
-    skip_emit: bool = False
     root_user_message: str = ""
     correlation_id: Optional[str] = None
     turn_id: Optional[str] = None

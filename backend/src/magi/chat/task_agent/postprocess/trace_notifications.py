@@ -4,35 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from .message_payloads import resolve_reaction_text
-
 
 class ChatPostprocessTraceNotificationMixin:
     """Emit runtime notifications for chat outcomes and trace updates."""
 
     _runtime_notifier: Any
     _trace_read_service: Any
-
-    async def _emit_turn_ux_plan_notification(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        ux_plan: dict[str, Any] | None,
-        message_id: str | None,
-        message_kind: str | None,
-        timestamp_ms: int | None,
-    ) -> None:
-        await self._runtime_notifier.emit_turn_ux_plan(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            ux_plan=ux_plan,
-            message_id=message_id,
-            message_kind=message_kind,
-            timestamp_ms=timestamp_ms,
-        )
 
     async def _emit_trace_update_notification(
         self,
@@ -93,15 +70,6 @@ class ChatPostprocessTraceNotificationMixin:
             can_cancel=can_cancel,
             label=label,
         )
-
-    @staticmethod
-    def _resolve_reaction_notification_text(
-        ux_plan: dict[str, Any] | None,
-        *,
-        fallback: str,
-    ) -> str:
-        reaction_text = resolve_reaction_text(ux_plan)
-        return reaction_text or fallback
 
 
 __all__ = ["ChatPostprocessTraceNotificationMixin"]

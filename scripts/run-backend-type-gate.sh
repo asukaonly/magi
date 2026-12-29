@@ -47,6 +47,7 @@ TYPE_GATE_DIRS=(
   magi/control/actions
   magi/agent/execution/function_calling
   magi/chat/task_agent/postprocess
+  magi/chat/contracts.py
   magi/agent/workers
   magi/llm/provider_bridge
   magi/llm/parsers
@@ -292,6 +293,7 @@ BOUNDARY_TARGETS=(
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
   magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
   magi/chat/task_agent/coordinator.py magi/channels/chat_delivery_dispatcher.py
+  magi/chat/task_agent/postprocess_service.py magi/chat/task_agent/postprocess
   magi/chat/task_agent/context_assembler.py magi/chat/task_agent/persona_boundary.py
   magi/chat/task_agent/runtime_handler_builder.py magi/chat/task_agent/record_lookup.py
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py

@@ -25,6 +25,7 @@ from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.task_agent.postprocess.outcome_writer import ChatOutcomeWriter
+from magi.chat.task_agent.postprocess.turn_writes import AdmittedReply
 from magi.chat.task_agent.postprocess.notifications import ChatRuntimeNotifier
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
@@ -207,13 +208,15 @@ async def _create_admitted_user_turn(
     *,
     turn_id: str,
     message_text: str = "hello",
+    session_id: str = "session-1",
+    persona_id: str | None = None,
     command_id: int = 101,
     run_disposition: str | None = None,
 ) -> None:
     """Create one durable user turn whose current attempt is admitted."""
 
     await chat_store.create_user_turn_once(
-        session_id="session-1",
+        session_id=session_id, persona_id=persona_id,
         user_id="local_user",
         turn_id=turn_id,
         message_text=message_text,
@@ -222,7 +225,7 @@ async def _create_admitted_user_turn(
         runtime_envelope={
             "source": "api",
             "user_id": "local_user",
-            "session_id": "session-1",
+            "session_id": session_id,
             "turn_id": turn_id,
             "message": message_text,
             "attachments": [],
@@ -1115,12 +1118,8 @@ async def test_accepted_final_replaces_visible_interim_only_once(chat_store: Cha
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-1",
-        message_text="hello",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-1", message_text="hello",
     )
 
     await chat_store.append_message(ChatMessageRecord(
@@ -1130,8 +1129,8 @@ async def test_accepted_final_replaces_visible_interim_only_once(chat_store: Cha
         created_at_ms=1710000000100, sequence_no=2, replaces_message_id=None, replaced_by_message_id=None,
     ))
     await writer.commit(
-        delivery_identity=None, post_turn_source="conversation",
-        turn_id="turn-1",
+        post_turn_source="conversation",
+        admission=AdmittedReply(await chat_store.get_turn("turn-1"), 0, 101),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_text="final answer",
@@ -1160,12 +1159,8 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-write-order",
-        message_text="hello",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-write-order", message_text="hello",
     )
 
     async def _fail_final_write(**_kwargs) -> None:
@@ -1173,13 +1168,13 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
 
     monkeypatch.setattr(
         chat_store,
-        "commit_unmanaged_assistant_outcome",
+        "commit_user_turn_assistant_outcome",
         _fail_final_write,
     )
     with pytest.raises(RuntimeError, match="simulated message write failure"):
         await writer.commit(
-            delivery_identity=None, post_turn_source="conversation",
-            turn_id="turn-write-order",
+            post_turn_source="conversation",
+            admission=AdmittedReply(await chat_store.get_turn("turn-write-order"), 0, 101),
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_text="final answer",
@@ -1207,12 +1202,8 @@ async def test_outcome_writer_persists_assistant_message_payload(
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-asset-refs",
-        message_text="show me the candidate assets",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-asset-refs", message_text="show me the candidate assets",
     )
     attachment = await _managed_test_attachment(
         runtime_paths_with_schema,
@@ -1225,8 +1216,8 @@ async def test_outcome_writer_persists_assistant_message_payload(
 
     before_version = await chat_store.get_history_version("session-1")
     await writer.commit(
-        delivery_identity=None, post_turn_source="conversation",
-        turn_id="turn-asset-refs",
+        post_turn_source="conversation",
+        admission=AdmittedReply(await chat_store.get_turn("turn-asset-refs"), 0, 101),
         execution_mode="function_calling",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_text="Here are the candidate assets.",
@@ -1262,12 +1253,8 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-rhythm",
-        message_text="explain rhythm",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-rhythm", message_text="explain rhythm",
     )
     attachment = await _managed_test_attachment(
         runtime_paths_with_schema,
@@ -1280,8 +1267,8 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
     )
 
     records = await writer.commit(
-        delivery_identity=None, post_turn_source="conversation", response_text="",
-        turn_id="turn-rhythm",
+        post_turn_source="conversation", response_text="",
+        admission=AdmittedReply(await chat_store.get_turn("turn-rhythm"), 0, 101),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(
@@ -1385,12 +1372,8 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-partial-rhythm",
-        message_text="explain rhythm",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-partial-rhythm", message_text="explain rhythm",
     )
     await chat_store.append_message(
         ChatMessageRecord(
@@ -1437,8 +1420,8 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
     )
 
     records = await writer.commit(
-        delivery_identity=None, post_turn_source="conversation", response_text="",
-        turn_id="turn-partial-rhythm",
+        post_turn_source="conversation", response_text="",
+        admission=AdmittedReply(await chat_store.get_turn("turn-partial-rhythm"), 0, 101),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=plan,
@@ -1491,12 +1474,8 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
     turn_id = "turn-excessive-rhythm"
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id=turn_id,
-        message_text="explain rhythm",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id=turn_id, message_text="explain rhythm",
     )
     plan = AssistantResponsePlan(
         mode="multi_message",
@@ -1514,8 +1493,8 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
 
     with pytest.raises(ValueError, match=error_text):
         await writer.commit(
-            delivery_identity=None, post_turn_source="conversation", response_text="",
-            turn_id=turn_id,
+            post_turn_source="conversation", response_text="",
+            admission=AdmittedReply(await chat_store.get_turn(turn_id), 0, 101),
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
             response_plan=plan,
@@ -1533,17 +1512,13 @@ async def test_outcome_writer_uses_cumulative_segment_timestamps(chat_store: Cha
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-rhythm-time",
-        message_text="explain rhythm",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-rhythm-time", message_text="explain rhythm",
     )
 
     await writer.commit(
-        delivery_identity=None, post_turn_source="conversation", response_text="",
-        turn_id="turn-rhythm-time",
+        post_turn_source="conversation", response_text="",
+        admission=AdmittedReply(await chat_store.get_turn("turn-rhythm-time"), 0, 101),
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
         response_plan=AssistantResponsePlan(
@@ -1999,6 +1974,7 @@ async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, m
         get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2071,6 +2047,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2228,6 +2205,7 @@ async def test_handle_commits_final_chat_message_before_notification(
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2263,13 +2241,8 @@ async def test_handle_commits_final_chat_message_before_notification(
             turn_id="turn-final",
         ),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-final",
-        message_text="hello",
-        created_at_ms=1710000000000,
-        persona_id="persona-seven",
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-final", message_text="hello", persona_id="persona-seven",
     )
     result = ExecutionResult(
         mode=None,
@@ -2351,8 +2324,6 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
         turn_id="turn-failed",
     )
     assert isinstance(context.latest_fact, FactRecord)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(
         chat_store,
         turn_id="turn-failed",
@@ -2376,7 +2347,6 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
         result.response_text = "已核实第一项"
         if reason == "task_budget_exhausted":
             result.response_text = "本次模型调用额度已用完。已核实第一项"
-        result.skip_emit = True
     from magi.i18n import language_context
 
     with language_context("zh-CN"):
@@ -2435,17 +2405,17 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         def __getattr__(self, name: str) -> Any:
             return getattr(self._delegate, name)
 
-        async def commit_unmanaged_assistant_outcome(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def commit_user_turn_assistant_outcome(self, **kwargs):  # type: ignore[no-untyped-def]
             message_kinds = tuple(message.message_kind for message in kwargs["messages"])
             self.commit_attempts.append(message_kinds)
             if message_kinds and all(kind == "assistant_rhythm_segment" for kind in message_kinds):
                 if lost_ack:
-                    await self._delegate.commit_unmanaged_assistant_outcome(**kwargs)
+                    await self._delegate.commit_user_turn_assistant_outcome(**kwargs)
                     raise RuntimeError("lost acknowledgement")
                 raise RuntimeError("atomic segment commit failed")
             if self.fail_fallback:
                 raise RuntimeError("final fallback commit failed")
-            return await self._delegate.commit_unmanaged_assistant_outcome(**kwargs)
+            return await self._delegate.commit_user_turn_assistant_outcome(**kwargs)
 
     class _StaticRhythmPlanner:
         async def plan(self, **_kwargs):  # type: ignore[no-untyped-def]
@@ -2480,6 +2450,7 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2515,12 +2486,8 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
             turn_id="turn-fallback",
         ),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-fallback",
-        message_text="hello",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-fallback", message_text="hello",
     )
     result = ExecutionResult(
         mode=None,
@@ -2578,9 +2545,8 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
 async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatStore) -> None:
     event_emitter = _FakeEventEmitter()
     context_assembler = _FakeContextAssembler()
-    await chat_store.create_user_turn(
-        session_id="session-sentinel", user_id="local_user", turn_id="turn-sentinel",
-        message_text="tell me something", created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-sentinel", message_text="tell me something", session_id="session-sentinel",
     )
     service = ChatPostProcessService(
         chat_store=chat_store,
@@ -2589,6 +2555,7 @@ async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatSt
         get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2641,19 +2608,18 @@ async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatSt
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("response_text", "skip_emit", "stop_status"),
+    ("response_text", "stop_status"),
     [
-        ("this should be suppressed", False, None),
-        ("", True, None),
-        ("late response", False, "cancelled"),
-        ("retracted response", False, "retracted"),
+        ("this should be suppressed", None),
+        ("", None),
+        ("late response", "cancelled"),
+        ("retracted response", "retracted"),
     ],
 )
 async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
     response_text: str,
-    skip_emit: bool,
     stop_status: str | None,
 ) -> None:
     event_emitter = _FakeEventEmitter()
@@ -2670,6 +2636,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         resolve_session_run_status=lambda session_id, run_id, revision: "running" if stop_status else "cancelling",
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2707,12 +2674,8 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
             turn_id="turn-cancelled",
         ),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-cancelled",
-        message_text="hello",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-cancelled", message_text="hello",
     )
     from unittest.mock import AsyncMock
 
@@ -2721,7 +2684,6 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         execution_outcome={"status": stop_status or "completed", "delivery_status": "completed"},
         mode=None,
         response_text=response_text,
-        skip_emit=skip_emit,
         correlation_id="corr-cancelled",
         turn_id="turn-cancelled",
         ux_plan={
@@ -2767,6 +2729,7 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -2802,12 +2765,8 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
             turn_id="turn-react-final",
         ),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-react-final",
-        message_text="嗯",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-react-final", message_text="嗯",
     )
     reaction_decision = _FakeAdmissionDecision()
     reaction_decision.execution_mode = None
@@ -2973,6 +2932,7 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
         chat_store=chat_store,
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -3008,12 +2968,8 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
             turn_id="turn-react-empty",
         ),
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-react-empty",
-        message_text="嗯",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-react-empty", message_text="嗯",
     )
     reaction_decision = _FakeAdmissionDecision()
     reaction_decision.execution_mode = None
@@ -3084,6 +3040,7 @@ async def test_handle_does_not_record_task_reflection_for_plain_chat_reply(chat_
         unified_memory=unified_memory,
     )
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -3156,8 +3113,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
         content=b"photo",
     )
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     context.session_run_id = None
     context.latest_user_message = "Tell me a joke."
     result.response_text = "Why did the chicken cross the road?"
@@ -3230,6 +3185,7 @@ async def test_missing_release_callback_reports_failure_for_pending_input():
 
 def _plain_non_streamed_context_and_result(*, turn_id: str = "turn-1"):
     latest_fact = FactRecord(
+        delivery_attempt_no=0, runtime_command_id=101,
         agent_id="chat:local_user",
         event_type=EventTypes.USER_MESSAGE,
         payload={
@@ -3313,8 +3269,6 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
     turn_id = "turn-completion-failure"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     assert isinstance(context.latest_fact, FactRecord)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
 
     with pytest.raises(OSError, match="session completion unavailable"):
@@ -3372,8 +3326,6 @@ async def test_final_surface_marks_exact_delivery_attempt_terminal(
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-terminal-exact")
     assert isinstance(context.latest_fact, FactRecord)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(
         chat_store,
         turn_id="turn-terminal-exact",
@@ -3384,16 +3336,13 @@ async def test_final_surface_marks_exact_delivery_attempt_terminal(
     delivery = await chat_store.get_user_turn_delivery(turn_id="turn-terminal-exact")
     assert delivery is not None
     assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL
-    assert await service.mark_user_turn_delivery_terminal_if_persisted(
-        turn_id="turn-terminal-exact",
-        source_fact=context.latest_fact,
-        required_message_kind="assistant_final",
-        expected_message_count=1,
-    )
+    assert delivery.delivery_attempt_no == 0 and delivery.current_command_id == 101
+    message = await chat_store.get_latest_message_for_turn("turn-terminal-exact", message_kind="assistant_final")
+    assert message is not None and message.content_text == "final answer"
 
 
 @pytest.mark.asyncio
-async def test_final_surface_without_command_identity_recovers_current_attempt(
+async def test_final_surface_without_command_identity_cannot_claim_current_attempt(
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
@@ -3408,11 +3357,12 @@ async def test_final_surface_without_command_identity_recovers_current_attempt(
         turn_id="turn-terminal-recovered",
     )
 
-    await service.handle(context, result)
+    context.latest_fact.delivery_attempt_no = context.latest_fact.runtime_command_id = None
+    assert not (await service.handle(context, result)).emitted
 
     delivery = await chat_store.get_user_turn_delivery(turn_id="turn-terminal-recovered")
     assert delivery is not None
-    assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL
+    assert delivery.delivery_state == CHAT_DELIVERY_STATE_ADMITTED
 
 
 @pytest.mark.asyncio
@@ -3437,8 +3387,6 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
     turn_id = "turn-terminal-old-attempt"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     assert isinstance(context.latest_fact, FactRecord)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
     prepared = await chat_store.prepare_user_turn_delivery_attempt(
         turn_id=turn_id,
@@ -3481,11 +3429,11 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("segmented", [False, True])
-@pytest.mark.parametrize("source_has_delivery_identity", [False, True])
+@pytest.mark.parametrize("result_has_turn_id", [False, True])
 async def test_durable_cancel_wins_after_postprocess_preflight(
     chat_store: ChatStore,
     segmented: bool,
-    source_has_delivery_identity: bool,
+    result_has_turn_id: bool,
 ) -> None:
     class _StaticRhythmPlanner:
         async def plan(self, **_kwargs):  # type: ignore[no-untyped-def]
@@ -3514,9 +3462,8 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     assert isinstance(context.latest_fact, FactRecord)
-    if source_has_delivery_identity:
-        context.latest_fact.delivery_attempt_no = 0
-        context.latest_fact.runtime_command_id = 101
+    if not result_has_turn_id:
+        result.turn_id = None
     event_emitter = _FakeEventEmitter()
     assembler = _FakeContextAssembler()
     seam_calls: list[str] = []
@@ -3575,8 +3522,6 @@ async def test_durable_outcome_wins_before_late_cancel(
     await _create_admitted_user_turn(chat_store, turn_id=turn_id)
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     assert isinstance(context.latest_fact, FactRecord)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     seam_calls: list[str] = []
 
     async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
@@ -3652,7 +3597,6 @@ async def test_durable_cancel_blocks_no_message_completion(
     )
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     result.response_text = ""
-    result.skip_emit = True
     result.ux_plan = {"assistant_surface_mode": response_mode}
     completed_runs: list[tuple[str, str, int]] = []
     service = ChatPostProcessService(
@@ -4036,8 +3980,6 @@ async def test_first_context_story_persists_final_chat_without_relationship_upda
     turn_id = "turn-first-context"
     await _create_admitted_user_turn(chat_store, turn_id=turn_id, message_text="还行")
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     context.latest_user_message = "还行"
     context.latest_payload = UserMessagePayload(
         user_id="local_user",
@@ -4089,8 +4031,6 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
         chat_store=chat_store,
     )
     context, result = _plain_non_streamed_context_and_result()
-    context.latest_fact.delivery_attempt_no = 0
-    context.latest_fact.runtime_command_id = 101
     await _create_admitted_user_turn(chat_store, turn_id=result.turn_id)
 
     await service.handle(context, result)
@@ -4223,12 +4163,8 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
         chat_read_service_factory=lambda: _FakeReadService(),
         deliver_final_response=_fake_seam,
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-streamed",
-        message_text="Tell me a joke.",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-streamed", message_text="Tell me a joke.",
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-streamed")
     result.response_text = "Why did the chicken cross the road?"
@@ -4412,12 +4348,8 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         response_rhythm_planner=_StaticRhythmPlanner(),
         deliver_final_response=_partially_failing_seam,
     )
-    await chat_store.create_user_turn(
-        session_id="session-1",
-        user_id="local_user",
-        turn_id="turn-partial-channel",
-        message_text="explain rhythm",
-        created_at_ms=1710000000000,
+    await _create_admitted_user_turn(
+        chat_store, turn_id="turn-partial-channel", message_text="explain rhythm",
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-partial-channel")
     result.response_text = "first part second part"

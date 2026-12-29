@@ -2845,9 +2845,12 @@ Explicit deletion and full clear establish barriers before active work,
 recovery workers, plugin ingress, projections, and memory writes may continue.
 L0 does not persist active runs or pending run input. Accepting a visible assistant
 outcome also records an eligible chat-owned post-turn intent in the same
-transaction. Managed and unmanaged acceptance share the surface builder and
-retain separate ownership checks. Notification uses the exact committed
-records. Missing storage stops delivery. A failed segmented commit may select
+transaction. A runtime reply must carry its original delivery attempt and
+command ID. It never takes ownership of the latest command by looking up a
+turn ID. Before presentation it checks the selected fact, session, owner and
+admission. The chat transaction checks the same attempt again. Independently
+authored surfaces such as a bootstrap opening use the unmanaged storage
+operation. Notification uses the exact committed records. Missing storage stops delivery. A failed segmented commit may select
 a single reply only while the same turn is open. A lost acknowledgement must
 never hide committed segments or publish them again.
 
