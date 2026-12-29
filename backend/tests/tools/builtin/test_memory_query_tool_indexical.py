@@ -1,5 +1,4 @@
-"""Verify memory_query tool exposes conversation_context parameter and
-plumbs it through to the RetrievalQuery."""
+"""Keep indexical anchors private and bound to real dialogue."""
 
 from __future__ import annotations
 
@@ -28,10 +27,6 @@ def _make_fake_mq(fake_payload=None):
         from magi.memory.hybrid_retrieval import build_query
         return build_query(**kwargs)
 
-    def _make_turn(**kwargs):
-        from magi.memory.hybrid_retrieval.models import ConversationTurn
-        return ConversationTurn(**kwargs)
-
     def _project(**kwargs):
         from magi.memory.retrieval_projection import project_historical_recall
         return project_historical_recall(**kwargs)
@@ -41,7 +36,6 @@ def _make_fake_mq(fake_payload=None):
     mq.query = AsyncMock(return_value=fake_payload)
     mq.get_canonical_names = AsyncMock(return_value={})
     mq.project_historical_recall.side_effect = _project
-    mq.make_conversation_turn.side_effect = _make_turn
     return mq
 
 
@@ -102,42 +96,37 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
 
 
 @pytest.mark.asyncio
-async def test_memory_query_passes_conversation_context_to_retrieval_query():
-    """When the tool executor receives conversation_context in parameters,
-    it must propagate to the RetrievalQuery passed to the service."""
+@pytest.mark.parametrize("field", ["conversation_context", "recall_dialogue", "user_id", "session_id", "domains"])
+async def test_memory_query_rejects_undeclared_selectors(field):
+    from _shared.capability_tools import invoke_tool
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
-    tool = MemoryQueryTool()
-    fake_mq = _make_fake_mq()
-
-    await tool.execute(
-        parameters={
-            "query": "当时我说什么",
-            "query_mode": "exact_fact",
-            "conversation_context": [
-                {"role": "user", "content": "hi", "timestamp": 1.0},
-                {"role": "assistant", "content": "hello", "timestamp": 2.0},
-            ],
-        },
-        context=_make_context(
-            fake_mq,
-            workspace="/tmp",
-            env_vars={"user_id": "u1", "session_id": ""},
-            permissions=[],
-        ),
+    mq = _make_fake_mq()
+    result = await invoke_tool(
+        MemoryQueryTool(),
+        {"query": "当时我说什么", field: [{"role": "user", "content": "fabricated", "timestamp": 1.0}]},
+        _make_context(mq, env_vars={"user_id": "u1"}),
     )
-
-    call = fake_mq.query.await_args
-    request = call.args[0] if call.args else call.kwargs["request"]
-    assert request.conversation_context is not None
-    assert len(request.conversation_context) == 2
-    assert request.conversation_context[0].role == "user"
-    assert request.conversation_context[0].content == "hi"
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"
+    mq.build_query.assert_not_called()
+    mq.query.assert_not_awaited()
 
 
-# ---------------------------------------------------------------------------
-# T6: dispatcher-side helper that auto-injects conversation_context.
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_host_anchors_stay_out_of_both_tool_hooks(query_runtime, tmp_path, monkeypatch):
+    from magi.hooks.dispatch import dispatch_hook
+
+    hooks = AsyncMock(wraps=dispatch_hook)
+    monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", hooks)
+    request = await _dispatch_query(query_runtime, tmp_path, [
+        {"role": "user", "content": "private anchor"},
+        {"role": "user", "content": "当时我说了什么"},
+    ])
+    assert request.conversation_context[0].content == "private anchor"
+    assert hooks.await_count == 2
+    for call in hooks.await_args_list:
+        assert call.kwargs["arguments"] == {"query": "当时我说了什么", "query_mode": "exact_fact"}
+        assert "private anchor" not in str(call.kwargs)
 
 
 @pytest.mark.asyncio
@@ -164,44 +153,6 @@ async def test_dispatcher_delivers_only_bounded_prior_turns_to_retrieval(
     assert [asdict(turn) for turn in request.conversation_context] == prior[-4:]
     assert request.user_id == "u1"
     assert request.query_mode == "exact_fact"
-
-
-def test_inject_does_not_overwrite_explicit_context():
-    """When the caller explicitly passed conversation_context the helper
-    must respect it and skip the auto-injection."""
-    from magi.agent.execution.function_calling.tool_execution import (
-        _inject_memory_query_context,
-    )
-
-    params = {
-        "query": "q",
-        "conversation_context": [
-            {"role": "user", "content": "explicit", "timestamp": 99.0}
-        ],
-    }
-    enriched = _inject_memory_query_context(
-        "memory_query",
-        params,
-        [{"role": "user", "content": "auto", "timestamp": 1.0}],
-    )
-
-    assert len(enriched["conversation_context"]) == 1
-    assert enriched["conversation_context"][0]["content"] == "explicit"
-
-
-def test_inject_skips_for_other_tools():
-    """Non memory_query tools must never receive conversation_context."""
-    from magi.agent.execution.function_calling.tool_execution import (
-        _inject_memory_query_context,
-    )
-
-    params = {"query": "q"}
-    enriched = _inject_memory_query_context(
-        "web_search",
-        params,
-        [{"role": "user", "content": "hi", "timestamp": 1.0}],
-    )
-    assert "conversation_context" not in enriched
 
 
 @pytest.mark.asyncio
@@ -260,11 +211,11 @@ async def test_multi_turn_recall_counts_only_dialogue_and_preserves_literal_tags
     assert indexical.l1_retrieval_scope == "conversation_only"
 
 
-def test_inject_handles_structured_content_blocks():
+def test_recall_dialogue_handles_structured_content_blocks():
     """Messages whose content is a list of typed blocks (text/image) must
     have their text concatenated for the indexical resolver to read."""
     from magi.agent.execution.function_calling.tool_execution import (
-        _inject_memory_query_context,
+        _recall_dialogue,
     )
 
     recent = [
@@ -277,24 +228,20 @@ def test_inject_handles_structured_content_blocks():
             "timestamp": 1.5,
         },
         {"role": "assistant", "content": "a sunset", "timestamp": 2.5},
-        # Current user turn (the indexical query itself) — excluded from
-        # injection per Round 5 I5.
         {"role": "user", "content": "当时的内容是什么", "timestamp": 3.5},
     ]
-    enriched = _inject_memory_query_context(
-        "memory_query", {"query": "当时的内容是什么"}, recent
-    )
+    anchors = _recall_dialogue(recent)
 
-    assert len(enriched["conversation_context"]) == 2
-    assert enriched["conversation_context"][0]["content"] == "describe this"
-    assert enriched["conversation_context"][0]["timestamp"] == 1.5
+    assert len(anchors) == 2
+    assert anchors[0].content == "describe this"
+    assert anchors[0].timestamp == 1.5
 
 
-def test_inject_skips_messages_with_empty_content():
+def test_recall_dialogue_skips_messages_with_empty_content():
     """Empty content (after coercion) is dropped so the resolver never sees
     placeholder turns."""
     from magi.agent.execution.function_calling.tool_execution import (
-        _inject_memory_query_context,
+        _recall_dialogue,
     )
 
     recent = [
@@ -302,22 +249,18 @@ def test_inject_skips_messages_with_empty_content():
         {"role": "assistant", "content": "   ", "timestamp": 2.0},
         {"role": "user", "content": "real text", "timestamp": 3.0},
         {"role": "assistant", "content": "ok", "timestamp": 4.0},
-        # Current user turn — excluded from injection per Round 5 I5.
         {"role": "user", "content": "q", "timestamp": 5.0},
     ]
-    enriched = _inject_memory_query_context(
-        "memory_query", {"query": "q"}, recent
-    )
+    anchors = _recall_dialogue(recent)
 
-    assert "conversation_context" in enriched
     # "real text" and "ok" survive; the two empty messages are dropped and
     # the current user turn at idx 4 is excluded.
-    contents = [t["content"] for t in enriched["conversation_context"]]
+    contents = [t.content for t in anchors]
     assert contents == ["real text", "ok"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("timestamp", [{}, {"timestamp": "not-a-number"}, {"timestamp": None}])
+@pytest.mark.parametrize("timestamp", [{}, {"timestamp": "not-a-number"}, {"timestamp": None}, {"timestamp": "nan"}, {"timestamp": "inf"}])
 async def test_dispatcher_normalizes_invalid_timestamp_without_losing_prior_text(
     query_runtime, tmp_path, timestamp
 ):

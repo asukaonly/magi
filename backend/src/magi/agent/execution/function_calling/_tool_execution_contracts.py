@@ -11,6 +11,7 @@ from magi.control.cancel import CancelToken
 from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
+from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
 from magi.utils.workspace_access import WorkspaceViolation
@@ -93,6 +94,7 @@ class _RegisteredToolExecutionRequest:
     skill_preapproval_rules: tuple[ToolRule, ...]
     instruction_version: int = 0
     evidence: tuple[ToolExecutionEvidence, ...] = ()
+    recall_dialogue: tuple[ConversationTurn, ...] = ()
     parent_dialogue: str = ""
     allow_memory_lookup: bool = False
     discovery_exclusions: frozenset[str] = frozenset()

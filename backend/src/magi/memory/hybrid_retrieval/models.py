@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
+from magi.core.recall_dialogue import ConversationTurn
 from magi.llm.model_context import ModelContextProfile
 
 from ..context_scope.models import ContextResolutionSignals
@@ -14,15 +15,6 @@ from .recall_shape import RecallShape
 # ---------------------------------------------------------------------------
 # RetrievalQuery / RetrievalPayload  (existing contracts, extended)
 # ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ConversationTurn:
-    """A single turn from the chat history, used to anchor indexical references."""
-
-    role: Literal["user", "assistant"]
-    content: str
-    timestamp: float  # unix seconds
 
 
 @dataclass

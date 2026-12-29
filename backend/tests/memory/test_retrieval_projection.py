@@ -519,7 +519,7 @@ def test_project_historical_recall_infers_answer_kind_from_findings_before_query
 
 def test_coerce_request_propagates_all_fields_from_dict() -> None:
     """The dict request path must preserve every retrieval control."""
-    from magi.memory.hybrid_retrieval.models import ConversationTurn
+    from magi.core.recall_dialogue import ConversationTurn
     from magi.memory.context_scope.models import ContextResolutionSignals
     from magi.memory.retrieval_projection import _coerce_request
 

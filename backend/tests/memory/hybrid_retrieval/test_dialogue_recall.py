@@ -4,7 +4,8 @@ import pytest
 from magi.events.events import Event, EventTypes
 from magi.memory.evidence.recall import is_conversation_only, requests_conversation, select_evidence
 from magi.memory.event_contracts import normalize_runtime_event
-from magi.memory.hybrid_retrieval.models import ConversationTurn, RetrievalConfig, RetrievalQuery
+from magi.core.recall_dialogue import ConversationTurn
+from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 

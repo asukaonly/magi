@@ -90,7 +90,7 @@ async def test_literal_target_survives_real_memory_query_tool_contract(tmp_path)
     from magi.core.tool_capabilities import ToolCapabilities
     from _shared.personal_retrieval import personal_port
     from magi.memory.hybrid_retrieval import build_query
-    from magi.memory.hybrid_retrieval.models import ConversationTurn, RetrievalConfig
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
     from magi.tools.schema import ToolExecutionContext
@@ -106,7 +106,6 @@ async def test_literal_target_survives_real_memory_query_tool_contract(tmp_path)
             @staticmethod
             def build_query(**kwargs):
                 return build_query(**kwargs)
-            make_conversation_turn = staticmethod(ConversationTurn)
             project_historical_recall = staticmethod(project_historical_recall)
             query = staticmethod(service.query)
             @staticmethod

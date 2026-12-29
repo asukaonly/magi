@@ -157,20 +157,6 @@ def _limit_parameter() -> ToolParameter:
     )
 
 
-def _conversation_context_parameter() -> ToolParameter:
-    return ToolParameter(
-        name="conversation_context",
-        type=ParameterType.ARRAY,
-        array_item_type=ParameterType.OBJECT,
-        description=(
-            "Optional. Recent conversation turns (each {role, content, timestamp}) "
-            "providing context for indexical references like '当时'/'我说'/'just now'. "
-            "Auto-injected by the runtime — callers should not need to populate this manually."
-        ),
-        required=False,
-    )
-
-
 def _memory_query_parameters(
     plugin_projection_service: Optional[Any],
 ) -> list[ToolParameter]:
@@ -195,7 +181,6 @@ def _memory_query_parameters(
             description="Read a retained event and its neighboring conversation using a returned memory_ref. Never invent a reference. Source objects still use source_scope.object_id."),
         ToolParameter(name="read_offset", type=ParameterType.INTEGER, required=False, default=0, min_value=0,
             description="Continue a long original record using its read.next_offset, with the same read_event_id."),
-        _conversation_context_parameter(),
     ]
 
 
@@ -270,6 +255,12 @@ class MemoryQueryTool(Tool):
         self._maybe_refresh_schema()
         return super().get_info()
 
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
+        """Only declared selectors can influence retrieval."""
+        if parameters.keys() - {item.name for item in self.get_schema().parameters}:
+            return False, "Unrecognized memory selector. The host supplies owner, scope and dialogue."
+        return await super().validate_parameters(parameters)
+
     async def execute(
         self,
         parameters: Dict[str, Any],
@@ -324,7 +315,7 @@ class MemoryQueryTool(Tool):
             time_range=parameters.get("time_range", {}),
             query_mode=parameters.get("query_mode"),
             source_filters=[],
-            domain_filters=parameters.get("domains", []) or [],
+            domain_filters=[],
             summary_categories=parameters.get("summary_categories", []) or [],
             context_signals={
                 "workspace_path": context.env_vars.get("memory_context_workspace") or None,
@@ -337,32 +328,8 @@ class MemoryQueryTool(Tool):
             read_event_id=parameters.get("read_event_id"),
             read_offset=parameters.get("read_offset", 0),
             exclude_user_text=current_user_text,
-            conversation_context=self._build_conversation_context(mq, parameters),
+            conversation_context=list(context.recall_dialogue) or None,
         )
-
-    @staticmethod
-    def _build_conversation_context(mq: Any, parameters: Dict[str, Any]) -> Any | None:
-        raw_context = parameters.get("conversation_context") or []
-        if not raw_context:
-            return None
-
-        turns = []
-        for item in raw_context:
-            if not isinstance(item, dict):
-                continue
-            if not {"role", "content", "timestamp"} <= item.keys():
-                continue
-            try:
-                turns.append(
-                    mq.make_conversation_turn(
-                        role=item["role"],
-                        content=item["content"],
-                        timestamp=float(item["timestamp"]),
-                    )
-                )
-            except (TypeError, ValueError):
-                continue
-        return turns or None
 
     def is_ready(self) -> bool:
         """Check if tool is ready to use.

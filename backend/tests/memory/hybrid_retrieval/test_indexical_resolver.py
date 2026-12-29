@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from magi.memory.hybrid_retrieval.indexical_resolver import resolve
-from magi.memory.hybrid_retrieval.models import ConversationTurn
+from magi.core.recall_dialogue import ConversationTurn
 
 
 @pytest.mark.parametrize(

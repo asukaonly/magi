@@ -114,7 +114,7 @@ async def test_invalid_request_cannot_reach_a_child(extra):
     assert not tool.coordinator._runs and not tool.coordinator._pending_runs
 
 def test_delegation_recall_and_attention_only_inherit_dialogue():
-    from magi.agent.execution.function_calling.tool_execution import _inject_memory_query_context
+    from magi.agent.execution.function_calling.tool_execution import _recall_dialogue
     from magi.context.retrieval import recent_attention_exchanges
     from magi.utils.model_context_messages import (
         ModelContextItemKind, build_runtime_message, set_runtime_message_provenance,
@@ -138,7 +138,7 @@ def test_delegation_recall_and_attention_only_inherit_dialogue():
     inherited = _parent_dialogue(messages)
     assert pasted in inherited and "Current request" in inherited
     assert [entry["content"] for entry in json.loads(inherited)] == [pasted, "Acknowledged.", "Current request"]
-    turns = _inject_memory_query_context("memory_query", {}, messages)["conversation_context"]
-    assert [t["content"] for t in turns] == [pasted, "Acknowledged."]
+    turns = _recall_dialogue(messages)
+    assert [t.content for t in turns] == [pasted, "Acknowledged."]
     attention, = recent_attention_exchanges(prior, current_turn_id="next", persona_id="same")
     assert attention.user_text == pasted and attention.reply_text == "Acknowledged."

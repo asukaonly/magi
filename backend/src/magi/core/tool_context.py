@@ -9,6 +9,7 @@ from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
+from .recall_dialogue import ConversationTurn
 from .tool_capabilities import PrivateToolCaller, ToolCapabilities
 from .tool_scope import run_allows_tool
 
@@ -23,6 +24,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
     before_dispatch: Callable[[], Awaitable[None]] | None = Field(default=None, exclude=True, repr=False, frozen=True)
     execution_preset: str = Field(default="chat", exclude=True, frozen=True)
+    recall_dialogue: tuple[ConversationTurn, ...] = Field(default=(), exclude=True, repr=False, frozen=True)
     allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
     discovery_exclusions: frozenset[str] = Field(default=frozenset(), exclude=True, repr=False, frozen=True)
     may_request_tool: Callable[[str], bool] | None = Field(default=None, exclude=True, repr=False, frozen=True)

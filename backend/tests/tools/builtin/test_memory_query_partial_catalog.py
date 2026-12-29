@@ -39,10 +39,6 @@ def _make_fake_mq_with_db(fake_payload, db_path: str):
         from magi.memory.hybrid_retrieval import build_query
         return build_query(**kwargs)
 
-    def _make_turn(**kwargs):
-        from magi.memory.hybrid_retrieval.models import ConversationTurn
-        return ConversationTurn(**kwargs)
-
     def _project(**kwargs):
         from magi.memory.retrieval_projection import project_historical_recall
         return project_historical_recall(**kwargs)
@@ -56,7 +52,6 @@ def _make_fake_mq_with_db(fake_payload, db_path: str):
     mq.query = AsyncMock(return_value=fake_payload)
     mq.get_canonical_names = AsyncMock(side_effect=_get_canonical_names)
     mq.project_historical_recall.side_effect = _project
-    mq.make_conversation_turn.side_effect = _make_turn
     return mq
 
 

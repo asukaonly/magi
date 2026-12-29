@@ -3184,6 +3184,10 @@ It excludes the current question, runtime-owned context layers, system messages,
 tool calls and tool results before applying that limit. Runtime ownership uses
 typed metadata so that quoted tags in user text remain valid dialogue. These
 turns guide retrieval routing. Answer evidence comes from governed records.
+Only the private host context carries these anchors. The tool schema rejects
+undeclared selectors including caller-supplied conversation turns and identities.
+Hooks, permissions and traces receive the requested arguments without an
+injected copy of the prior conversation.
 
 
 Operations can declare `max_request_age_seconds` independently of their execution

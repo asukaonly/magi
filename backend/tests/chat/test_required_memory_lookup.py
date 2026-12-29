@@ -93,7 +93,7 @@ def recall(statement="冬季最后一班船从青鹭码头出发。", **updates)
 @pytest.fixture
 def chat_runtime(monkeypatch):
     caps = ToolCapabilities(
-        memory_query=SimpleNamespace(build_query=SimpleNamespace, make_conversation_turn=SimpleNamespace),
+        memory_query=SimpleNamespace(build_query=SimpleNamespace),
         personal_retrieval=SimpleNamespace(retrieve=AsyncMock(return_value=recall())),
     )
     registry = ToolRegistry()

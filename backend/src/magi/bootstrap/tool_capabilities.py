@@ -242,10 +242,6 @@ class _HostMemoryQueryPort:
             canonical_names=canonical_names,
         )
 
-    def make_conversation_turn(self, **kwargs):
-        from magi.memory.hybrid_retrieval.models import ConversationTurn
-        return ConversationTurn(**kwargs)
-
     async def get_tool_advisory(self, *, tool_names: list[str]) -> list[dict[str, Any]]:
         """Read advisory data while keeping memory persistence host-owned."""
         try:

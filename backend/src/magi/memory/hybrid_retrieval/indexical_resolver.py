@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from ..evidence.recall import requests_conversation
-from .models import ConversationTurn
+from magi.core.recall_dialogue import ConversationTurn
 
 
 @dataclass(frozen=True)

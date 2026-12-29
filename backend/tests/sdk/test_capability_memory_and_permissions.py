@@ -9,7 +9,8 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
     from types import SimpleNamespace
     from unittest.mock import Mock, AsyncMock
     from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
-    from magi.memory.hybrid_retrieval.models import RetrievalQuery, ConversationTurn
+    from magi.core.recall_dialogue import ConversationTurn
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
 
     payload = {"l1_events": [{"event_id": "event-1", "content": "evidence"}]}
     service = SimpleNamespace(query=AsyncMock(return_value=payload))
@@ -20,8 +21,7 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
     reset_tool_capabilities()
     try:
         port = build_tool_capabilities().memory_query
-        turn = port.make_conversation_turn(role="user", content="previous message", timestamp=100.0)
-        assert turn == ConversationTurn(role="user", content="previous message", timestamp=100.0)
+        turn = ConversationTurn(role="user", content="previous message", timestamp=100.0)
         request = port.build_query(
             query="follow-up",
             user_id="user-1",

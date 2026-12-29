@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 import pytest
 from magi.memory.hybrid_retrieval.l1_handler import L1Handler
-from magi.memory.hybrid_retrieval.models import ConversationTurn, RetrievalConfig, RetrievalQuery
+from magi.core.recall_dialogue import ConversationTurn
+from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 
 

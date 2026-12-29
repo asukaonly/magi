@@ -1311,7 +1311,7 @@ async def test_memory_callers_resolve_trusted_workspace_through_real_hybrid_reca
     from magi.context.retrieval import ContextRetrievalService
     from magi.core.workspace import WorkspacePaths, WorkspaceStateStore
     from magi.memory.hybrid_retrieval import build_query
-    from magi.memory.hybrid_retrieval.models import ConversationTurn, RetrievalConfig
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
     from magi.memory.context_scope import context_id_for_workspace
     from magi.memory.retrieval_projection import project_historical_recall
@@ -1365,10 +1365,6 @@ async def test_memory_callers_resolve_trusted_workspace_through_real_hybrid_reca
         @staticmethod
         def build_query(**kwargs):  # type: ignore[no-untyped-def]
             return build_query(**kwargs)
-
-        @staticmethod
-        def make_conversation_turn(**kwargs):  # type: ignore[no-untyped-def]
-            return ConversationTurn(**kwargs)
 
         @staticmethod
         def project_historical_recall(**kwargs):  # type: ignore[no-untyped-def]

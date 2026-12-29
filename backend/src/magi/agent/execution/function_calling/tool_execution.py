@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_scope import run_allows_tool
 
 import json
 import logging
+import math
 import time
 from typing import Any, cast
 
@@ -55,54 +57,31 @@ def _coerce_message_text(content: Any) -> str:
     return str(content or "").strip()
 
 
-def _inject_memory_query_context(
-    tool_name: str,
-    parameters: dict[str, Any],
-    recent_messages: list[dict[str, Any]] | None,
-) -> dict[str, Any]:
-    """Anchor indexical recall in prior dialogue without mutating the tool call."""
-    if tool_name != "memory_query":
-        return parameters
-    if parameters.get("conversation_context"):
-        return parameters
-    if not recent_messages:
-        return parameters
-
-    # Runtime layers use the user role and can also follow the current
-    # question during a retry. Ignore them before locating the cutoff.
+def _recall_dialogue(recent_messages: list[dict[str, Any]] | None) -> tuple[ConversationTurn, ...]:
+    """Resolve prior references from host dialogue only, outside model arguments."""
     found_current_turn = False
-    enriched_turns: list[dict[str, Any]] = []
-    for msg in reversed(recent_messages):
-        if not isinstance(msg, dict) or not is_dialogue_message(msg):
+    turns: list[ConversationTurn] = []
+    for message in reversed(recent_messages or []):
+        if not isinstance(message, dict) or not is_dialogue_message(message):
             continue
-        role = str(msg.get("role") or "").strip()
+        # Runtime layers and tool output can follow the current question on a retry.
+        role = message["role"]
         if not found_current_turn:
             found_current_turn = role == "user"
             continue
-        text = _coerce_message_text(msg.get("content"))
+        text = _coerce_message_text(message.get("content"))
         if not text:
             continue
-        timestamp_raw = msg.get("timestamp", 0.0)
         try:
-            timestamp_value = float(timestamp_raw)
-        except (TypeError, ValueError):
-            timestamp_value = 0.0
-        enriched_turns.append(
-            {
-                "role": role,
-                "content": text,
-                "timestamp": timestamp_value,
-            }
-        )
-        if len(enriched_turns) == _MEMORY_QUERY_CONTEXT_TURNS:
+            timestamp = float(message.get("timestamp", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            timestamp = 0.0
+        turns.append(ConversationTurn(
+            role=role, content=text, timestamp=timestamp if math.isfinite(timestamp) else 0.0,
+        ))
+        if len(turns) == _MEMORY_QUERY_CONTEXT_TURNS:
             break
-
-    if not enriched_turns:
-        return parameters
-
-    enriched = dict(parameters)
-    enriched["conversation_context"] = enriched_turns[::-1]
-    return enriched
+    return tuple(reversed(turns))
 
 
 def _parent_dialogue(messages: list[dict[str, Any]] | None) -> str:
@@ -165,13 +144,13 @@ def _prepare_registered_tool_execution_request(
     if isinstance(canonical, str):
         tool_name = canonical
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
-    arguments = _inject_memory_query_context(tool_name, arguments, recent_messages)
     return _RegisteredToolExecutionRequest(
         discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
         evidence=evidence,
         instruction_version=instruction_version,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
+        recall_dialogue=_recall_dialogue(recent_messages) if tool_name == "memory_query" else (),
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
         tool_name=tool_name,

@@ -20,7 +20,6 @@ def _make_fake_mq(fake_service=None):
     mq.query = AsyncMock(side_effect=_query)
     mq.get_canonical_names = AsyncMock(return_value={})
     mq.project_historical_recall.side_effect = _real_project
-    mq.make_conversation_turn.side_effect = _real_make_turn
     # Expose service for assertions
     mq._fake_service = fake_service
     return mq
@@ -36,12 +35,6 @@ def _real_project(**kwargs):
     from magi.memory.retrieval_projection import project_historical_recall
 
     return project_historical_recall(**kwargs)
-
-
-def _real_make_turn(**kwargs):
-    from magi.memory.hybrid_retrieval.models import ConversationTurn
-
-    return ConversationTurn(**kwargs)
 
 
 def _make_context(fake_mq=None, **kwargs):
@@ -97,9 +90,8 @@ class TestMemoryQueryTool:
             "archive_cursor": "string",
             "read_event_id": "string",
             "read_offset": "integer",
-            "conversation_context": "array",
         }
-        assert props["conversation_context"]["items"] == {"type": "object"}
+        assert "conversation_context" not in props
         assert props["summary_categories"]["items"] == {"type": "string"}
         assert set(props["query_mode"]["enum"]) == {
             "exact_fact",
