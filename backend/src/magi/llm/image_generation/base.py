@@ -17,6 +17,7 @@ class ImageGenerationAdapter(ABC):
 
     provider_id: str
     capability: ImageGenerationCapability
+    billing_context: dict[str, object] | None = None
 
     @abstractmethod
     async def generate(self, req: ImageGenerationRequest) -> ImageGenerationResponse:

@@ -322,8 +322,9 @@ BOUNDARY_TARGETS=(
   # llm
   magi/llm/base.py magi/llm/plugin_adapter.py
   magi/llm/background_budget.py magi/llm/cache_observability.py magi/llm/interrupts.py
-  magi/llm/draft.py magi/llm/error_classifier.py magi/llm/image_generation/providers
-  magi/llm/image_generation/types.py magi/llm/model_context.py magi/llm/output_limit.py
+  magi/llm/draft.py magi/llm/error_classifier.py magi/llm/image_generation
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/image_generation"
+  magi/llm/model_context.py magi/llm/output_limit.py
   magi/llm/stream_errors.py
   # location
   magi/location/sources
