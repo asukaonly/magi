@@ -5,8 +5,10 @@ import { buildReplyPreviewFromMessage } from '@/domain/chat/presentation';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
 import { replyFeedbackTarget } from '@/domain/chat/reply-feedback';
 import type { MessageContextMenuState } from '@/hooks/useChatMessageOverlays';
+import { KeepMessageItem } from './KeepMessageItem';
 
 type ChatMessageContextMenuOverlayProps = {
+  sessionId: string | null;
   messageContextMenu: MessageContextMenuState | null;
   onSetReplyTarget: (reply: ChatTimelineReplyPreview | null) => void;
   onStartReplyFeedback?: (target: ChatTimelineReplyPreview) => void;
@@ -16,6 +18,7 @@ type ChatMessageContextMenuOverlayProps = {
 };
 
 export const ChatMessageContextMenuOverlay = ({
+  sessionId,
   messageContextMenu,
   onSetReplyTarget,
   onStartReplyFeedback,
@@ -40,6 +43,9 @@ export const ChatMessageContextMenuOverlay = ({
         const replyPreview = buildReplyPreviewFromMessage(message);
         if (replyPreview) onSetReplyTarget(replyPreview);
       }}>{t('chat.context.reply')}</DropdownMenuItem>
+      {sessionId && message.messageId && message.role === 'user' && message.kind === 'user' && !message.streaming &&
+        <KeepMessageItem key={JSON.stringify([sessionId, message.messageId])} sessionId={sessionId}
+          messageId={message.messageId} close={onCloseMessageContextMenu} />}
       {target && onStartReplyFeedback ? (
         <DropdownMenuItem onSelect={() => onStartReplyFeedback(target)}>
           {t('chat.replyFeedback.action')}

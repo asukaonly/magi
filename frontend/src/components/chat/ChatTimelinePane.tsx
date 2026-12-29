@@ -301,6 +301,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
       className="min-h-0 flex-1 overflow-y-auto px-4 py-6 scrollbar-thin scrollbar-thumb-[hsl(var(--border)/0.58)] scrollbar-track-transparent"
     >
       <ChatMessageContextMenuOverlay
+        sessionId={historyReadState?.stale ? null : currentSessionId}
         messageContextMenu={messageContextMenu}
         onSetReplyTarget={onSetReplyTarget}
         onStartReplyFeedback={historyReadState?.stale ? undefined : onStartReplyFeedback}
