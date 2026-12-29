@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from magi.events.literals import QUOTED, mask_quoted
@@ -26,7 +27,7 @@ _DONE = re.compile(
 
 
 def _confirmation(subject: str, verb: str, english: str) -> re.Pattern[str]:
-    helper = r"(?:帮你|替你|给你|为你)?(?:把[^，。\n]{1,32}?)?"
+    helper = r"(?:帮你|替你|给你|为你)?(?:(?:把|将)[^，。\n]{1,32}?)?"
     return re.compile(
         _ZH + rf"(?:{subject})?(?:已(?:经)?{helper}(?:{subject})?{verb}(?!置|送|取|失败|中|不|错)"
         + rf"|(?:刚刚?)?{helper}(?:{subject})?(?:已(?:经)?)?{verb}(?:好|完|成功|过|了|啦))"
@@ -170,7 +171,7 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
         return True
     if kind == "send" and _DISPATCHED.search(outside):
         return True
-    if kind not in requested and not _SUBJECT[kind].search(outside):
+    if kind != "file" and kind not in requested and not _SUBJECT[kind].search(outside):
         return False
     if kind in {"task", "reminder"}:
         other: Action = "task" if kind == "reminder" else "reminder"
@@ -179,7 +180,7 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
     return bool(_CONFIRMATIONS[kind].search(outside))
 
 
-def _claim(kind: Action, clause: str, target: str) -> ActionGoal:
+def _claim(kind: Action, clause: str, target: str, targets: tuple[str, ...]) -> ActionGoal:
     if kind == "reminder":
         if detail := _reminder_detail(clause, QUOTED.sub("", clause)):
             return detail
@@ -187,7 +188,7 @@ def _claim(kind: Action, clause: str, target: str) -> ActionGoal:
         if not re.search(r"的(?:提醒|闹钟|日程)|提醒[你我]|remind (?:you|me) to", clause, re.I):
             return ActionGoal(kind, target, calendar=Calendar.parse(clause))
         clause = re.sub(r"^(?:好[的嘞]?[，,]?|我)?(?:会|这就)?", "", clause)
-    return ActionGoal.parse(kind, clause, target)
+    return ActionGoal.parse(kind, clause, target, targets=targets)
 
 
 _DETAIL_LABEL = re.compile(
@@ -229,6 +230,34 @@ def _count(text: str) -> int:
     return max(1, int(raw) if raw.isdecimal() else "零一二三四五六七八九十".index(raw))
 
 
+# A completed file operation can govern a coordinated predicate. Keep the
+# original span of each reported operation, including quoted operands.
+_FILE_LINK = re.compile(
+    r"(?:(?:并且?|然后|后)\s*|\b(?:and(?: then)?|then|after)\s+)"
+    r"(?:(?P<read>读取|打开|查看|(?:opened|read|reading|opening)\b)"
+    r"|(?P<write>保存|写入|另存|编辑|修改|追加|(?:saved|wrote|edited|saving|writing|editing)\b))"
+    r"(?![./\\]|失败|中|不|错)", re.I,
+)
+
+
+def _assertion_parts(reply: str, masked: str) -> Iterator[tuple[str, Action | None]]:
+    """Independent assertions start fresh. Only an affirmative head can supply shared tense."""
+    start = 0
+    for separator in [*_CLAUSES.finditer(masked), None]:
+        end = separator.start() if separator else len(reply)
+        origin, start = start, separator.end() if separator else end
+        outside = masked[origin:end]
+        head = _CONFIRMATIONS["file"].match(outside) or _CONFIRMATIONS["save"].match(outside)
+        part = origin
+        inherited: Action | None = None
+        if head and not _NEGATIVE.search(outside):
+            for link in _FILE_LINK.finditer(outside, head.end()):
+                yield reply[part:origin + link.start()].strip(), inherited
+                inherited = "file" if link["read"] else "save"
+                part = origin + link.start("read" if link["read"] else "write")
+        yield reply[part:end].strip(), inherited
+
+
 def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> AssertionReview:
     """Separate limitations from affirmative claims before checking any receipt."""
     if not reply or (_draft(text) and not goals and not _MESSAGE_DRAFT.search(text)):
@@ -240,19 +269,15 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     single_reminder = sum(g.kind == "reminder" for g in goals) == 1
     success = bool(_DONE.search(masked) or _RETRY.search(masked))
     limitation = False
-    start = 0
-    for separator in [*_CLAUSES.finditer(masked), None]:
-        end = separator.start() if separator else len(reply)
-        clause = reply[start:end].strip()
-        outside = masked[start:end].strip()
-        start = separator.end() if separator else end
+    for clause, inherited in _assertion_parts(reply, masked):
+        outside = mask_quoted(clause, fill=" ").strip()
         if not outside:
             continue
         limited = bool(_NEGATIVE.search(outside))
         limitation |= limited
         if "file" in requested and _DATA_ANSWER.search(outside) and not limited:
             success = True
-        positives = [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
+        positives = [inherited] if inherited else [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
         if single_reminder and not limited and not positives:
             if detail := _reminder_detail(clause, outside):
                 details.append(detail)
@@ -262,7 +287,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
                 continue
             success = True
             for target in targets or ("",):
-                goal = _claim(kind, clause, target)
+                goal = _claim(kind, clause, target, targets)
                 count = _count(outside) if kind == "send" and len(targets) < 2 else 1
                 claims.extend([goal] * min(count, len(goals) + 1))
     # A named object or calendar assertion in an otherwise short reply is
@@ -273,7 +298,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
             targets = explicit_targets(kind, reply)
             if targets or kind == "reminder":
                 for target in targets or ("",):
-                    claims.append(_claim(kind, reply, target))
+                    claims.append(_claim(kind, reply, target, targets))
     # A promise followed by its confirmation reports one requested state.
     # Independent delivery counts still need separate evidence.
     if single_reminder:

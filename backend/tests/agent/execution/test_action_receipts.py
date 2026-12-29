@@ -997,3 +997,50 @@ def test_file_names_are_neither_commands_nor_write_contents(text, expected):
     goals = requested_actions(text)
     assert [(g.kind, g.target) for g in goals] == expected
     assert not any(g.content_digest for g in goals)
+
+
+def _saved(filename):
+    path = f"/work/{filename}"
+    return _receipt(
+        "file_write", args={"path": filename, "content": "ALPHA"}, effect="local_write",
+        path=path, mode="overwrite", readback_verified=True,
+        validation_targets=[{"path": os.path.realpath(path), "content_sha256": hashlib.sha256(b"ALPHA").hexdigest()}],
+    )
+
+
+@pytest.mark.parametrize("reply", [
+    "I read A.txt and saved it to B.txt.",
+    'I opened "A.txt" and saved it to "B.txt".',
+    "已读取 A.txt 并保存到 B.txt。",
+    "已读取“A.txt”并保存到“B.txt”。",
+    "我已读取 A.txt，并已将内容保存到 B.txt。",
+    "Saved B.txt after reading A.txt.",
+])
+def test_combined_confirmation_checks_each_reported_file_independently(reply):
+    question = "Read A.txt and save it to B.txt."
+    proof = [_read("/work/A.txt"), _saved("B.txt")]
+    assert not receipt_gap(question, reply, proof)
+    for name in ("A.txt", "B.txt"):
+        assert receipt_gap(question, reply.replace(name, "imaginary.txt"), proof) == "partial"
+
+
+@pytest.mark.parametrize(("question", "reply"), [
+    ("Save to B.txt.", "I read B.txt and saved it to B.txt."),
+    ("Save to B.txt.", "已读取 B.txt 并保存到 B.txt。"),
+    ("Save to B.txt.", "Saved B.txt after reading B.txt."),
+    ("Save to B.txt.", "我已查看 B.txt。已保存到 B.txt。"),
+    ("Read B.txt.", "I read B.txt and saved it to B.txt."),
+    ("Read B.txt.", "已读取 B.txt 并保存到 B.txt。"),
+    ("Read B.txt.", "已读取 B.txt 并发给小王了。"),
+])
+def test_matching_name_cannot_hide_an_unproved_second_action(question, reply):
+    proof = _read("/work/B.txt") if question.startswith("Read") else _saved("B.txt")
+    assert receipt_gap(question, reply, [proof]) == "partial"
+
+
+@pytest.mark.parametrize("reply", [
+    "I checked my notes and saved a table to B.txt.",
+    "已查看我的记录并保存到 B.txt。",
+])
+def test_checking_a_record_does_not_claim_a_read_of_the_destination(reply):
+    assert not receipt_gap("Read my notes and save a table to B.txt.", reply, [_saved("B.txt")])

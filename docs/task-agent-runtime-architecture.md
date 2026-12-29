@@ -1470,7 +1470,10 @@ a recipient from a pronoun. These checks do not decide access or choose tools.
 
 The input and plan vocabulary lives in `control/actions/`. It produces typed
 constraints for both the original request and independent assertions in the
-proposed reply. Check each against the same private receipts. An affirmative
+proposed reply. Check each against the same private receipts. For a combined
+read and save confirmation, bind each named operand to the action that
+reports it. A matching path cannot substitute a write receipt for a read
+or prove a separate operation. An affirmative
 external-action claim needs proof even on a read-only request, after a
 negative instruction or beside a limitation. Check a single reminder's
 displayed date, time and subject together, including labeled lines after
