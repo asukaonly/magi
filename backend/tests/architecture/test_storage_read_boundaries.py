@@ -264,9 +264,18 @@ def test_chat_cleanup_does_not_open_or_query_trace_storage():
 
 def test_chat_write_contract_does_not_expose_sqlite_or_paths():
     root = Path(__file__).parents[2] / "src" / "magi" / "chat"
-    text = _references(root / "ports.py")
-    for forbidden in ("sqlite", "db_path", "Connection", "Row", ".storage"):
-        _assert_absent(text, forbidden, forbidden)
+    from magi.chat import ports
+    from magi_plugin_sdk.storage_ports import chat
+
+    assert ports.ChatRepository is chat.ChatRepository
+    assert ports.ChatTranscriptRepository is chat.ChatTranscriptRepository
+    for path in (root / "ports.py", Path(chat.__file__)):
+        text = _references(path)
+        for forbidden in ("sqlite", "db_path", "Connection", "Row", "magi_chat_storage", "SELECT ", "UPDATE "):
+            _assert_absent(text, forbidden, path)
+        for reference in text:
+            if ".storage" in reference:
+                assert reference.startswith(("magi_plugin_sdk.storage_models.", "magi_plugin_sdk.storage_ports.")), reference
     assert not (root / "store.py").exists()
     _assert_absent(_references(root / "task_agent" / "context_assembler.py"), "_chat_db_path")
     _assert_absent(_references(root / "workspace_identity.py"), "SELECT ")

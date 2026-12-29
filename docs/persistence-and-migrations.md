@@ -1834,7 +1834,11 @@ instances that silently lose those owners.
 
 Chat application writers depend on `chat/ports.py`: transcript, acceptance,
 outcome, model context, outbound delivery, memory handoff, and execution budget
-contracts. `ChatRepository` composes those capabilities without exposing a path,
+contracts. The chat domain imports its writer ports from the same
+`magi_plugin_sdk.storage_ports.chat` declarations used by storage dispatch.
+Only the SDK declares their method signatures. The architecture test checks
+both the application imports and those declarations for physical storage
+access. `ChatRepository` composes those capabilities without exposing a path,
 connection, or database row. `bootstrap/chat_storage.py` selects the storage adapters for
 the shared `magi_chat_storage.relational_store` repository.
 Atomic write workflows live in that package's capability modules. SQLite and
