@@ -390,7 +390,7 @@ async def run_owner_handler(runtime, question):
     admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve()
     implicit = AsyncMock()
     handler = AgentRunHandler(SimpleNamespace(
-        background_launch_service=None, session_run_coordinator=None, model_context_port_factory=None,
+        notify_control_ready=AsyncMock(), background_launch_service=None, session_run_coordinator=None, model_context_port_factory=None,
         run_plan_store=SimpleNamespace(current_run_plan=lambda session, run_id: None),
         function_calling_orchestrator=host, prompt_service=ChatPromptService(),
         context_service=ContextAssemblyService(

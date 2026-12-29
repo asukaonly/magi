@@ -62,6 +62,7 @@ def _build_handler_dependencies(
         prompt_service=context_parts.prompt_service,
         function_calling_orchestrator=execution_parts.function_calling_orchestrator,
         run_plan_store=config.run_plan_store,
+        notify_control_ready=execution_parts.postprocess_service.notify_control_ready,
         attachment_resolver=context_parts.attachment_resolver,
         background_launch_service=config.background_launch_service,
         model_context_port_factory=(

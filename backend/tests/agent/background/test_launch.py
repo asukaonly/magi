@@ -237,7 +237,7 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
             priority="foreground", correlation=["turn-7"],
         )
     trigger = request.context.active_run.trigger
-    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service, notify_control_ready=AsyncMock()))
     outcome = ExecutionOutcome(status="detached", content="", snapshot=_make_checkpoint(turn_id="turn-7"))
     monkeypatch.setattr(handler, "_execute_orchestrator_run", AsyncMock(return_value=outcome))
     with language_context(language):
@@ -265,7 +265,7 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
 async def test_failed_handoff_never_exposes_the_checkpoint_or_reports_success(manager, monkeypatch):
     service = BackgroundLaunchService(manager)
     request = _make_request()
-    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service, notify_control_ready=AsyncMock()))
 
     async def redirected(*args, **kwargs):
         request.context.active_run.trigger.payload["delivery_targets"] = [{"session_id": "other"}]

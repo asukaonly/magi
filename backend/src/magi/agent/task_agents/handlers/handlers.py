@@ -7,7 +7,7 @@ import json
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, is_dataclass
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from ....utils.message_images import with_image_references
 from ....utils.model_context_messages import runtime_message_provenance
@@ -36,7 +36,7 @@ from ..common import (
     UserMessagePayload,
     AgentRunExecutionResult,
 )
-from .contracts import ChatExecutionRequest, PreparedAgentRunRequest
+from .contracts import ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest
 from ..common.service_protocols import (
     PromptServiceProtocol,
 )
@@ -240,6 +240,7 @@ class ChatHandlerDependencies:
     prompt_service: PromptServiceProtocol
     function_calling_orchestrator: FunctionCallingOrchestrator
     run_plan_store: RunPlanSource
+    notify_control_ready: Callable[[ChatRuntimeContext], Awaitable[None]]
     # Resolves managed attachment payloads for a turn. Chat wires a
     # chat-backed resolver; defaults to a null resolver so tests / non-chat
     # callers can build dependencies without a chat read service.
@@ -461,6 +462,7 @@ class AgentRunHandler:
         trigger = deepcopy(active.trigger) if launch is not None and active is not None else None
         control.detach_signal = DetachSignal() if trigger is not None else None
         try:
+            await self._deps.notify_control_ready(request.context)
             async with stream_scope(None) if guarded else nullcontext():
                 outcome = await self._execute_orchestrator_run(
                     request, execution_workspace=execution_workspace, turn_id=turn_id, control=control,

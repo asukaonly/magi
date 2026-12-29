@@ -84,7 +84,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     retrieve.side_effect = lookup
     host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
     handler = AgentRunHandler(SimpleNamespace(
-        model_context_port_factory=None, run_plan_store=plans, background_launch_service=None,
+        model_context_port_factory=None, run_plan_store=plans, notify_control_ready=AsyncMock(), background_launch_service=None,
         session_run_coordinator=sessions, function_calling_orchestrator=host,
     ))
     request = PreparedAgentRunRequest(
@@ -150,7 +150,7 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
     handler = AgentRunHandler(SimpleNamespace(
         model_context_port_factory=None, run_plan_store=SimpleNamespace(current_run_plan=lambda *args, **kwargs: None),
-        background_launch_service=None, session_run_coordinator=sessions, function_calling_orchestrator=host,
+        notify_control_ready=AsyncMock(), background_launch_service=None, session_run_coordinator=sessions, function_calling_orchestrator=host,
     ))
     request = PreparedAgentRunRequest(
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
@@ -166,3 +166,60 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     assert (await chat_store.get_user_turn_delivery(turn_id="second")).delivery_state == "admitted"
     completed, remaining = sessions.complete_run_with_pending_inputs(active)
     assert completed and [turn.turn_id for turn in remaining] == ["second"]
+
+
+@pytest.mark.usefixtures("bound_chat_reader")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("launch,condition", [
+    (True, "active"), (False, "active"), (True, "retired"), (True, "failed_notification"),
+])
+async def test_control_availability_is_announced_at_the_handler_boundary(
+    chat_store, runtime_trace_store, monkeypatch, launch, condition,
+):
+    import json
+    from magi.agent.execution.function_calling import ExecutionOutcome
+    from magi.core.client_events import ProductTurnControl
+
+    agent = ChatTaskAgent(
+        agent_id="session-1", llm_adapter=SimpleNamespace(), chat_store=chat_store,
+        runtime_trace_store=runtime_trace_store, background_launch_service=SimpleNamespace() if launch else None,
+    )
+    context, _ = _plain_non_streamed_context_and_result()
+    await _create_admitted_user_turn(chat_store, turn_id="turn-1")
+    sessions = agent._session_run_coordinator
+    run = context.active_run = sessions.handle_user_turn(context.latest_payload, source_fact=context.latest_fact)
+    assert await chat_store.claim_admitted_run(claim=run.claim, updated_at_ms=1710000000003)
+    control = context.control = null_run_control()
+    sessions.register_active_run_control(run, control)
+    if condition == "retired":
+        sessions.complete_run_with_pending_inputs(run)
+    if condition == "failed_notification":
+        monkeypatch.setattr(runtime_trace_store, "append_notification", AsyncMock(side_effect=OSError("offline")))
+
+    async def execute(*args, **kwargs):
+        notices = [item for item in await runtime_trace_store.list_notifications(after_id=0)
+                   if item.channel == "execution_control"]
+        if condition == "active":
+            assert len(notices) == 1
+            hint = ProductTurnControl.model_validate(json.loads(notices[0].payload_json))
+            assert (hint.user_id, hint.session_id, hint.turn_id, hint.run_id) == (
+                context.user_id, context.session_id, run.root_turn_id, run.run_id,
+            )
+            assert (hint.state, hint.can_cancel) == ("running", True)
+            current = agent.current_session_controls(context.user_id, context.session_id)
+            assert current.window == ("detach_ready" if launch else "cancel_only")
+        else:
+            assert not notices
+        return ExecutionOutcome(status="completed", content="Accepted")
+
+    callback = AsyncMock(side_effect=execute)
+    monkeypatch.setattr(agent._coordinator._agent_run_handler, "_execute_orchestrator_run", callback)
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
+        capabilities=SimpleNamespace(), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+    )
+    await agent._coordinator.execute_request(request)
+    callback.assert_awaited_once()
+    assert control.detach_signal is None
+    if condition == "failed_notification":
+        runtime_trace_store.append_notification.assert_awaited_once()

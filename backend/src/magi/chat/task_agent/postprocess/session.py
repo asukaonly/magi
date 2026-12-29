@@ -9,6 +9,7 @@ from typing import Any, Protocol, cast
 from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInputAttempt, ChatInputControl
 from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
+from magi.chat.execution_controls import LiveChatControls
 from magi.agent.trace import now_wall_ms
 from magi.core.logger import get_logger
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
@@ -22,7 +23,7 @@ _PENDING_INPUT_RELEASE_RETRY_INITIAL_SECONDS = 0.1
 _PENDING_INPUT_RELEASE_RETRY_MAX_SECONDS = 5.0
 
 
-class SessionFinalization(LiveSessionReader, Protocol):
+class SessionFinalization(LiveSessionReader, LiveChatControls, Protocol):
     def complete_run_with_pending_inputs(self, run: AgentRun) -> tuple[bool, list[PendingTurn]]: ...
 
 
@@ -54,6 +55,24 @@ class _SessionPostprocessHostProtocol(Protocol):
 
 class ChatPostprocessSessionMixin:
     """Finalize chat session runs and pending input release."""
+
+    async def notify_control_ready(self, context: ChatRuntimeContext) -> None:
+        """Invalidate the product view only after the executor has bound its signals."""
+        host = cast(_SessionPostprocessHostProtocol, self)
+        sessions = host._session_runs
+        if sessions is None or (run := current_owner(sessions, context)) is None:
+            return
+        active = sessions.current_session_controls(context.user_id, context.session_id)
+        if active is None or active.claim != run.claim or active.window == "detaching":
+            return
+        try:
+            await host.emit_execution_control_notification(
+                user_id=context.user_id, session_id=context.session_id,
+                turn_id=run.root_turn_id, run_id=run.run_id, state="running", can_cancel=True,
+            )
+        except Exception as exc:
+            # Losing a refresh hint must not fail the admitted command.
+            logger.warning("Control notification unavailable", run_id=run.run_id, error_type=type(exc).__name__)
 
     async def finish_session_run(self, run: AgentRun) -> bool:
         """Return unconsumed commands to delivery exactly once for this root."""
