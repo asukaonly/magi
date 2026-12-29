@@ -13,23 +13,8 @@ MAX_RHYTHM_SEGMENT_COUNT = 64
 _T = TypeVar("_T")
 
 
-def _strict_int(value: object) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        normalized = value.strip()
-        if not normalized:
-            return None
-        try:
-            parsed = int(normalized)
-        except ValueError:
-            return None
-        if normalized not in {str(parsed), f"+{parsed}"}:
-            return None
-        return parsed
-    return None
+def _coordinate(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _complete_rhythm_items(
@@ -37,25 +22,20 @@ def _complete_rhythm_items(
     *,
     expected_count: int | None,
 ) -> dict[int, _T] | None:
-    normalized_expected_count: int | None = None
-    if expected_count is not None:
-        normalized_expected_count = _strict_int(expected_count)
-        if normalized_expected_count is None:
-            return None
-        if not 1 <= normalized_expected_count <= MAX_RHYTHM_SEGMENT_COUNT:
-            return None
+    if expected_count is not None and (
+        _coordinate(expected_count) is None or not 1 <= expected_count <= MAX_RHYTHM_SEGMENT_COUNT
+    ):
+        return None
 
     by_index: dict[int, _T] = {}
     declared_count: int | None = None
-    item_count = 0
     for item, payload_json in items:
-        item_count += 1
         try:
             payload = json.loads(payload_json or "{}")
             rhythm = payload["rhythm"]
-            segment_count = _strict_int(rhythm["segment_count"])
-            segment_index = _strict_int(rhythm["segment_index"])
-        except (KeyError, TypeError, json.JSONDecodeError):
+            segment_count = _coordinate(rhythm["segment_count"])
+            segment_index = _coordinate(rhythm["segment_index"])
+        except (KeyError, TypeError, ValueError):
             return None
         if segment_count is None or segment_index is None:
             return None
@@ -73,16 +53,9 @@ def _complete_rhythm_items(
             return None
         by_index[segment_index] = item
 
-    if declared_count is None:
+    if declared_count is None or len(by_index) != declared_count:
         return None
-    if (
-        normalized_expected_count is not None
-        and declared_count != normalized_expected_count
-    ):
-        return None
-    if item_count != declared_count:
-        return None
-    if set(by_index) != set(range(declared_count)):
+    if expected_count is not None and declared_count != expected_count:
         return None
     return by_index
 
@@ -122,8 +95,12 @@ def complete_visible_rhythm_segments(
         and message.message_kind == "assistant_rhythm_segment"
         and message.is_visible
         and message.is_final
+        and message.replaced_by_message_id is None
     ]
-    if not segments:
+    if not segments or len({(message.user_id, message.session_id) for message in segments}) != 1:
+        return None
+    identities = {message.message_id.strip() for message in segments}
+    if "" in identities or len(identities) != len(segments):
         return None
 
     by_index = _complete_rhythm_items(

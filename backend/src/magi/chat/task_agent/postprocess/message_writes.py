@@ -7,7 +7,7 @@ from typing import Any
 from magi.agent.task_agents.common import AssistantResponsePlan
 from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
-from magi.chat.rhythm_completion import MAX_RHYTHM_SEGMENT_COUNT
+from magi_plugin_sdk.storage_models.chat_rhythm import MAX_RHYTHM_SEGMENT_COUNT
 
 from .message_payloads import (
     build_message_payload_json,

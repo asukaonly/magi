@@ -98,9 +98,10 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
-        message_kind: 'assistant_rhythm_segment',
+        message_kind: 'assistant_rhythm_segment', message_id: 'one',
         message_payload: {
           rhythm: {
             segment_index: 0,
@@ -115,9 +116,10 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
-        message_kind: 'assistant_rhythm_segment',
+        message_kind: 'assistant_rhythm_segment', message_id: 'two',
         message_payload: {
           rhythm: {
             segment_index: 1,
@@ -148,6 +150,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-final',
         message_kind: 'assistant_final',
@@ -176,6 +179,7 @@ describe('useChatRealtimeEffects', () => {
     listener?.({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-2',
         turn_id: 'turn-1',
         message_kind: 'assistant_final',
@@ -433,11 +437,35 @@ describe('useChatRealtimeEffects', () => {
 });
 
 describe('projectChatRealtimeEffectPlan', () => {
+  it.each([
+    { message_payload: { rhythm: { segmentIndex: 0, segmentCount: 1 } } },
+    { message_payload: { rhythm: { segment_index: '0', segment_count: '1' } } },
+    { payload: { rhythm: { segment_index: 0, segment_count: 1 } } },
+    { rhythm: { segment_index: 0, segment_count: 1 } },
+    { message_id: '', message_payload: { rhythm: { segment_index: 0, segment_count: 1 } } },
+  ])('rejects an unowned or non-protocol segment %j', input => {
+    const tracker = createChatRealtimeResponseTracker();
+    expect(tracker.observeRhythm({
+      session_id: 'chat', turn_id: 'turn', message_id: 'message', ...input,
+    })).toBe(false);
+  });
+
+  it('never counts one delivery twice towards a completed rhythm', () => {
+    const tracker = createChatRealtimeResponseTracker();
+    for (const segment_index of [0, 0, 1]) {
+      expect(tracker.observeRhythm({
+        session_id: 'chat', turn_id: 'turn', message_id: 'message',
+        message_payload: { rhythm: { segment_index, segment_count: 2 } },
+      })).toBe(false);
+    }
+  });
+
   it('requires the full rhythm set outside the React hook', () => {
     const tracker = createChatRealtimeResponseTracker();
     const finalSegmentFirst = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
         message_id: 'message-rhythm-2',
@@ -451,6 +479,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const firstSegment = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
         message_id: 'message-rhythm-1',
@@ -464,6 +493,7 @@ describe('projectChatRealtimeEffectPlan', () => {
     const duplicateFinalSegment = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-rhythm',
         message_id: 'message-rhythm-2',
@@ -502,9 +532,10 @@ describe('projectChatRealtimeEffectPlan', () => {
     const result = projectChatRealtimeEffectPlan({
       event: 'agent_response',
       data: {
+        is_final: true,
         session_id: 'session-1',
         turn_id: 'turn-invalid-rhythm',
-        message_kind: 'assistant_rhythm_segment',
+        message_kind: 'assistant_rhythm_segment', message_id: 'two',
         message_payload: rhythm ? { rhythm } : {},
       },
     }, {

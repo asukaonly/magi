@@ -21,7 +21,7 @@ from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_TERMINAL,
 )
-from magi.chat.rhythm_completion import (
+from magi_plugin_sdk.storage_models.chat_rhythm import (
     MAX_RHYTHM_SEGMENT_COUNT,
     complete_visible_rhythm_segments,
 )

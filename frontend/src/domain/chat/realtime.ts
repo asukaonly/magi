@@ -38,9 +38,8 @@ const readPayloadTurnIdentity = (
   payload: unknown,
 ): PendingResponseTurnIdentity | null => {
   if (!isRecord(payload)) return null;
-  const nested = isRecord(payload.message) ? payload.message : {};
-  const sessionId = readText(payload.session_id ?? payload.sessionId ?? nested.session_id ?? nested.sessionId);
-  const turnId = readText(payload.turn_id ?? payload.turnId ?? nested.turn_id ?? nested.turnId);
+  const sessionId = readText(payload.session_id);
+  const turnId = readText(payload.turn_id);
   return sessionId && turnId ? { sessionId, turnId } : null;
 };
 
@@ -63,13 +62,6 @@ const matchesPendingTurn = (
     return null;
   }
   return identity;
-};
-
-const getRhythmPayload = (payload: unknown): Record<string, unknown> | null => {
-  if (!isRecord(payload)) return null;
-  const messagePayload = isRecord(payload.message_payload) ? payload.message_payload : {};
-  const innerPayload = isRecord(payload.payload) ? payload.payload : {};
-  return [messagePayload.rhythm, innerPayload.rhythm, payload.rhythm].find(isRecord) ?? null;
 };
 
 type TrackedRhythmTurn = {
@@ -108,7 +100,9 @@ export const createChatRealtimeResponseTracker = (): ChatRealtimeResponseTracker
       const oldestKey = turns.keys().next().value;
       if (oldestKey !== undefined) turns.delete(oldestKey);
     }
-    const meta = readRhythmSegmentMeta(getRhythmPayload(payload));
+    const meta = isRecord(payload.message_payload)
+      ? readRhythmSegmentMeta(payload.message_payload.rhythm)
+      : null;
     if (!meta) {
       const existing = turns.get(turnKey);
       if (existing) {
@@ -142,30 +136,15 @@ export const createChatRealtimeResponseTracker = (): ChatRealtimeResponseTracker
       return false;
     }
 
-    const messageId = readText(payload.message_id ?? payload.messageId);
-    const previousMessageId = state.segmentIds.get(meta.segmentIndex);
-    if (
-      previousMessageId !== undefined
-      && previousMessageId
-      && messageId
-      && previousMessageId !== messageId
-    ) {
+    const messageId = readText(payload.message_id);
+    const previous = state.segmentIds.get(meta.segmentIndex);
+    if (!messageId || (previous !== undefined && previous !== messageId)
+        || (previous === undefined && Array.from(state.segmentIds.values()).includes(messageId))) {
       state.invalid = true;
       return false;
     }
-    if (previousMessageId === undefined) {
-      state.segmentIds.set(meta.segmentIndex, messageId);
-    } else if (!previousMessageId && messageId) {
-      state.segmentIds.set(meta.segmentIndex, messageId);
-    }
-    if (state.invalid || state.segmentIds.size !== state.segmentCount) {
-      return false;
-    }
-    for (let index = 0; index < state.segmentCount; index += 1) {
-      if (!state.segmentIds.has(index)) {
-        return false;
-      }
-    }
+    state.segmentIds.set(meta.segmentIndex, messageId);
+    if (state.invalid || state.segmentIds.size !== state.segmentCount) return false;
     state.completed = true;
     return true;
   };
@@ -173,24 +152,16 @@ export const createChatRealtimeResponseTracker = (): ChatRealtimeResponseTracker
   return { observeRhythm, reset };
 };
 
-export const isTerminalAgentResponse = (
-  payload: unknown,
+const isTerminalAgentResponse = (
+  payload: Record<string, unknown>,
   responseTracker?: ChatRealtimeResponseTracker,
 ): boolean => {
-  if (!isRecord(payload)) return false;
-  if (payload.is_final !== undefined && typeof payload.is_final !== 'boolean') return false;
-  if (payload?.is_final === false || payload?.isFinal === false) {
-    return false;
-  }
-  const messageKind = readText(payload.message_kind);
-  if (messageKind !== 'assistant_rhythm_segment') {
-    const identity = readPayloadTurnIdentity(payload);
-    if (identity) {
-      responseTracker?.reset(identity);
-    }
-    return true;
-  }
-  return responseTracker?.observeRhythm(payload) ?? false;
+  if (payload.is_final !== true) return false;
+  if (payload.message_kind === 'assistant_rhythm_segment') return responseTracker?.observeRhythm(payload) ?? false;
+  const identity = readPayloadTurnIdentity(payload);
+  if (!identity) return false;
+  responseTracker?.reset(identity);
+  return true;
 };
 
 export const projectChatRealtimeEffectPlan = (
@@ -220,13 +191,13 @@ export const projectChatRealtimeEffectPlan = (
 
   if (eventName === 'chat_message_upserted' && payload) {
     const message = isRecord(payload.message) ? payload.message : {};
-    const messageKind = readText(message.message_kind ?? message.messageKind);
+    const messageKind = readText(message.message_kind);
     const role = readText(message.role);
     return {
       ...EMPTY_PLAN,
       clearPendingResponseTurn: (
         role === 'assistant' && messageKind === 'assistant_final'
-          ? matchesPendingTurn(payload, pendingTurnState) || undefined
+          ? matchesPendingTurn({ session_id: payload.session_id, turn_id: message.turn_id }, pendingTurnState) || undefined
           : undefined
       ),
     };

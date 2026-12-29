@@ -2226,7 +2226,11 @@ detach controls, stops the activity indicator, and renders its own terminal
 meaning instead of falling back to a running presentation. Suggestions,
 feedback and first-context continuation bind to the same latest answered
 exchange. Its final reply or entire ordered rhythm must belong to the
-latest user turn and be free of pending or failed reply states.
+latest user turn and be free of pending or failed reply states. Each
+visible rhythm uses distinct current message IDs for one user, session
+and turn. Live delivery carries integer `segment_index` and `segment_count`
+inside `message_payload.rhythm`. Stored message payloads use the same
+coordinates. A repeated message cannot fill another position.
 The status card retains the visible receipt for partial work or an
 unconfirmed effect. Both states close the delivery attempt and prevent
 implicit resubmission. They never enqueue assistant memory or post-turn

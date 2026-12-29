@@ -294,7 +294,8 @@ BOUNDARY_TARGETS=(
   magi/chat/errors.py magi/chat/first_context_projection.py magi/chat/memory_projection_clear.py
   magi/chat/message_frontier.py magi/chat/message_notifications.py magi/chat/model_context.py
   magi/chat/ownership_ports.py magi/chat/pdf_attachment_parser.py magi/chat/portrait/contracts.py
-  magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py magi/chat/rhythm_completion.py
+  magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage_models/chat_rhythm.py"
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
   magi/chat/task_agent/fact_classifier.py magi/chat/task_agent/run_ownership.py

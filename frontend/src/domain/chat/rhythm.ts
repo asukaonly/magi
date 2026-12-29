@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/value-guards';
+
 export const MAX_RHYTHM_SEGMENT_COUNT = 64;
 
 export type RhythmSegmentMeta = {
@@ -5,43 +7,14 @@ export type RhythmSegmentMeta = {
   segmentCount: number;
 };
 
-const parseStrictInteger = (value: unknown): number | null => {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? value : null;
-  }
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const normalized = value.trim();
-  if (!normalized) {
-    return null;
-  }
-  const parsed = Number(normalized);
-  if (
-    !Number.isSafeInteger(parsed)
-    || (normalized !== String(parsed) && normalized !== `+${parsed}`)
-  ) {
-    return null;
-  }
-  return parsed;
-};
-
 export const readRhythmSegmentMeta = (
   rhythmPayload: unknown,
 ): RhythmSegmentMeta | null => {
-  if (!rhythmPayload || typeof rhythmPayload !== 'object') {
-    return null;
-  }
-  const rhythm = rhythmPayload as Record<string, unknown>;
-  const segmentIndex = parseStrictInteger(
-    rhythm.segment_index ?? rhythm.segmentIndex,
-  );
-  const segmentCount = parseStrictInteger(
-    rhythm.segment_count ?? rhythm.segmentCount,
-  );
+  if (!isRecord(rhythmPayload)) return null;
+  const { segment_index: segmentIndex, segment_count: segmentCount } = rhythmPayload;
   if (
-    segmentIndex == null
-    || segmentCount == null
+    typeof segmentIndex !== 'number' || !Number.isSafeInteger(segmentIndex)
+    || typeof segmentCount !== 'number' || !Number.isSafeInteger(segmentCount)
     || segmentIndex < 0
     || segmentCount < 1
     || segmentCount > MAX_RHYTHM_SEGMENT_COUNT
