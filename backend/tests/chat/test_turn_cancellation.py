@@ -262,3 +262,36 @@ async def test_obsolete_run_cannot_close_a_redriven_root(running, chat_store, en
     agent._postprocess_service.emit_turn_trace.assert_not_awaited()
     if entry != "result":
         _assert_unchanged(agent)
+
+
+@pytest.mark.parametrize("moment", ["before_reply", "while_planning", "same_id_new_attempt"])
+async def test_replaced_session_owner_rejects_late_reply_before_delivery(
+    running, chat_store, monkeypatch, moment,
+):
+    agent, context = running
+    sessions = agent._session_run_coordinator
+    post = agent._postprocess_service
+    emitter = AsyncMock()
+    monkeypatch.setattr(post, "_get_event_emitter", lambda: emitter)
+    _, result = _plain_non_streamed_context_and_result()
+    before = await chat_store.get_turn("turn-1")
+
+    def rotate():
+        sessions._run_store.create_active_run(
+            "session-1", root_turn_id="turn-1", root_attempt=ChatInputAttempt("turn-1", 1, 202),
+            run_id=context.session_run_id if moment == "same_id_new_attempt" else "other",
+        )
+
+    async def plan(ctx):
+        if moment == "while_planning":
+            rotate()
+        return None
+
+    if moment != "while_planning":
+        rotate()
+    monkeypatch.setattr(post, "_plan_delivery", plan)
+    assert not (await post.handle(context, result)).emitted
+    assert await chat_store.get_turn("turn-1") == before
+    assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == "admitted"
+    assert sessions.get_active_run("session-1").root_attempt == ChatInputAttempt("turn-1", 1, 202)
+    emitter.emit_chat_response_event.assert_not_awaited()

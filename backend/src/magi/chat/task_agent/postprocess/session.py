@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
-from typing import Any, Callable, Protocol, cast
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, Protocol, cast
 
 from magi_plugin_sdk.storage_models.chat_input import ChatCancellation, ChatInputAttempt, ChatInputControl
 from magi.chat.contracts import ChatTurnRecord
@@ -12,6 +12,7 @@ from magi.chat.ports import ChatRepository
 from magi.agent.trace import now_wall_ms
 from magi.core.logger import get_logger
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn
 
 logger = get_logger(__name__)
 
@@ -19,10 +20,20 @@ _PENDING_INPUT_RELEASE_RETRY_INITIAL_SECONDS = 0.1
 _PENDING_INPUT_RELEASE_RETRY_MAX_SECONDS = 5.0
 
 
+class SessionFinalization(Protocol):
+    def get_active_run(self, session_id: str) -> AgentRun | None: ...
+
+    def complete_run_with_pending_inputs(
+        self, *, session_id: str, run_id: str, revision: int,
+    ) -> tuple[bool, list[PendingTurn]]: ...
+
+
+ReleaseInputs = Callable[[str, Sequence[PendingTurn]], Awaitable[None]]
+
+
 class _SessionPostprocessHostProtocol(Protocol):
-    _complete_session_run: Callable[[str, str, int], Any] | None
-    _resolve_session_run_status: Callable[[str, str, int], Any] | None
-    _release_pending_inputs: Callable[[str, list[Any]], Any] | None
+    _session_runs: SessionFinalization | None
+    _release_pending_inputs: ReleaseInputs | None
     _unified_memory: Any
     _chat_store: ChatRepository | None
     _background_tasks: set[asyncio.Task[Any]]
@@ -46,85 +57,56 @@ class _SessionPostprocessHostProtocol(Protocol):
 class ChatPostprocessSessionMixin:
     """Finalize chat session runs and pending input release."""
 
+    def _current_owner(self, context: ChatRuntimeContext) -> AgentRun | None:
+        """Resolve the exact live execution that owns this admitted reply."""
+        host = cast(_SessionPostprocessHostProtocol, self)
+        sessions = host._session_runs
+        if sessions is None or not context.session_run_id:
+            return None
+        run = sessions.get_active_run(context.session_id)
+        if (
+            run is None or run.status == "cancelled"
+            or run.run_id != context.session_run_id or run.revision != context.session_run_revision
+            or run.root_attempt is None
+        ):
+            return None
+        source = context.planner_fact or context.latest_fact
+        if source is None:
+            return None
+        try:
+            return run if source.chat_input_attempt() == run.root_attempt else None
+        except ValueError:
+            return None
+
     async def _finalize_session_run(self, context: ChatRuntimeContext, *, stopped: bool = False) -> None:
         host = cast(_SessionPostprocessHostProtocol, self)
-        if host._complete_session_run is None:
+        sessions = host._session_runs
+        run = self._current_owner(context)
+        if sessions is None or run is None or run.root_attempt is None:
             return
-        run_id = str(context.session_run_id or "").strip()
-        if not run_id:
-            return
-        revision = int(context.session_run_revision or 0)
-        status = await self._session_run_status(context)
-        if host._resolve_session_run_status is not None and status is None:
-            return
-        if stopped:
-            status = "cancelled"
-        cancellation_turn_id: str | None = None
-        if status in {"cancelling", "cancelled"}:
-            active_run = context.active_run
-            source = context.planner_fact or context.latest_fact
-            if active_run is not None:
-                attempt = active_run.root_attempt
-            else:
-                attempt = source.chat_input_attempt() if source is not None else None
-            cancellation_turn_id = attempt.turn_id if attempt is not None else None
-            if not cancellation_turn_id or await self.cancel_turn(
-                turn_id=cancellation_turn_id, session_id=context.session_id, user_id=context.user_id,
-                run_id=run_id, run_revision=revision, expected_attempt=attempt,
-                reason=(active_run.cancel_reason if active_run is not None else None) or "user_cancel",
-            ) is None:
-                status = "completed"
-        try:
-            completion = host._complete_session_run(
-                context.session_id,
-                run_id,
-                revision,
+        cancelled = stopped or run.status == "cancelling"
+        cancellation = None
+        if cancelled:
+            cancellation = await self.cancel_turn(
+                turn_id=run.root_attempt.turn_id, session_id=context.session_id, user_id=context.user_id,
+                run_id=run.run_id, run_revision=run.revision, expected_attempt=run.root_attempt,
+                reason=run.cancel_reason or "user_cancel",
             )
-            if inspect.isawaitable(completion):
-                completion = await completion
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning(
-                "Failed to complete chat session run",
-                session_id=context.session_id,
-                run_id=run_id,
-                revision=revision,
-                error=str(exc),
-            )
-            raise
-        completed, pending_inputs = self._normalize_run_completion(completion)
+        completed, pending_inputs = sessions.complete_run_with_pending_inputs(
+            session_id=context.session_id, run_id=run.run_id, revision=run.revision,
+        )
         if not completed:
             return
-        if status in {"cancelling", "cancelled"}:
-            await host.emit_execution_control_notification(
-                user_id=context.user_id,
-                session_id=context.session_id,
-                turn_id=cancellation_turn_id,
-                run_id=run_id,
-                state="cancelled",
-                can_cancel=False,
-                label="Run cancelled",
-            )
         await self.release_pending_inputs_after_run_completion(
-            session_id=context.session_id,
-            run_id=run_id,
-            revision=revision,
-            pending_inputs=pending_inputs,
+            session_id=context.session_id, run_id=run.run_id, revision=run.revision, pending_inputs=pending_inputs,
         )
-        if status not in {"cancelling", "cancelled"}:
+        if cancellation is not None:
+            await host.emit_execution_control_notification(
+                user_id=context.user_id, session_id=context.session_id, turn_id=cancellation.turn_id,
+                run_id=run.run_id, state="cancelled", can_cancel=False, label="Run cancelled",
+            )
+        elif not cancelled:
             await self._notify_memory_session_end(context.session_id)
-
-    @staticmethod
-    def _normalize_run_completion(
-        completion: Any,
-    ) -> tuple[bool, list[Any]]:
-        """Normalize the completion callback's result."""
-
-        if isinstance(completion, tuple) and len(completion) == 2:
-            completed, pending_inputs = completion
-            return bool(completed), list(pending_inputs or [])
-        return completion is not False, []
 
     async def cancel_turn(
         self,
@@ -160,7 +142,7 @@ class ChatPostprocessSessionMixin:
         self,
         *,
         session_id: str,
-        pending_inputs: list[Any],
+        pending_inputs: Sequence[PendingTurn],
     ) -> bool:
         """Release unconsumed run inputs after durable run completion."""
 
@@ -171,12 +153,10 @@ class ChatPostprocessSessionMixin:
         if host._release_pending_inputs is None or not normalized_session_id:
             return False
         try:
-            result = host._release_pending_inputs(
+            await host._release_pending_inputs(
                 normalized_session_id,
                 pending_inputs,
             )
-            if inspect.isawaitable(result):
-                await result
             return True
         except Exception as exc:
             logger.warning(
@@ -192,7 +172,7 @@ class ChatPostprocessSessionMixin:
         session_id: str,
         run_id: str,
         revision: int,
-        pending_inputs: list[Any],
+        pending_inputs: Sequence[PendingTurn],
     ) -> bool:
         """Release a completed run's unconsumed inputs through the durable ledger."""
 
@@ -237,7 +217,7 @@ class ChatPostprocessSessionMixin:
         session_id: str,
         run_id: str,
         revision: int,
-        pending_inputs: list[Any],
+        pending_inputs: Sequence[PendingTurn],
     ) -> None:
         """Retry one unconsumed input batch without releasing it twice."""
 
@@ -288,36 +268,3 @@ class ChatPostprocessSessionMixin:
                 session_id=session_id,
                 exc_info=True,
             )
-
-    async def _session_run_status(
-        self,
-        context: ChatRuntimeContext,
-    ) -> str | None:
-        host = cast(_SessionPostprocessHostProtocol, self)
-        if host._resolve_session_run_status is None:
-            return None
-        run_id = str(context.session_run_id or "").strip()
-        if not run_id:
-            return None
-        revision = int(context.session_run_revision or 0)
-        try:
-            status = host._resolve_session_run_status(
-                context.session_id,
-                run_id,
-                revision,
-            )
-            if inspect.isawaitable(status):
-                status = await status
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning(
-                "Failed to resolve chat session run status",
-                session_id=context.session_id,
-                run_id=run_id,
-                revision=revision,
-                error=str(exc),
-            )
-            raise
-        normalized = str(status or "").strip()
-        return normalized or None

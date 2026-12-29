@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from magi.chat.task_agent.context_assembler import ChatContextAssembler
     from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
     from magi.chat.task_agent.fact_classifier import ChatFactClassifier
+    from magi.chat.task_agent.postprocess.session import ReleaseInputs
     from magi.chat.task_agent.postprocess_service import ChatPostProcessService
     from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
     from magi.context import (
@@ -58,7 +59,7 @@ class ChatTaskAgentRuntimeConfig:
 @dataclass(slots=True)
 class ChatTaskAgentRuntimeCallbacks:
     get_event_emitter: Callable[[], Any]
-    release_pending_inputs: Callable[..., Any]
+    release_pending_inputs: ReleaseInputs
     deliver_final_response: Callable[..., Any]
     session_workspace_provider: Callable[..., Any]
 

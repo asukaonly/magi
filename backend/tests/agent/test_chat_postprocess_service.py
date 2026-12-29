@@ -203,6 +203,17 @@ class _FakeEventEmitter:
         )
 
 
+def _admitted_sessions(
+    turn_id: str, run_id: str = "run-1", session_id: str = "session-1",
+) -> SessionRunCoordinator:
+    sessions = SessionRunCoordinator()
+    sessions._run_store.create_active_run(
+        session_id=session_id, run_id=run_id, root_turn_id=turn_id, root_user_message="hello",
+        root_attempt=ChatInputAttempt(turn_id, 0, 101),
+    )
+    return sessions
+
+
 async def _create_admitted_user_turn(
     chat_store: ChatStore,
     *,
@@ -1893,7 +1904,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     monkeypatch,
 ) -> None:
     event_emitter = _FakeEventEmitter()
-    completed_runs: list[tuple[str, str, int]] = []
+    sessions = _admitted_sessions("turn-1")
     await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
@@ -1901,9 +1912,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
-        complete_session_run=lambda session_id, run_id, revision: completed_runs.append(
-            (session_id, run_id, revision)
-        ),
+        session_runs=sessions,
         event_bus=trace_event_bus,
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
@@ -2044,7 +2053,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert response_span.node_type == "response_emit"
     assert root_span is None
     assert [row.channel for row in notifications] == ["trace_update", "agent_response"]
-    assert completed_runs == [("session-1", "run-1", 0)]
+    assert sessions.get_active_run("session-1") is None
     payload = json.loads(notifications[1].payload_json)
     assert payload["ux_plan"]["assistant_surface_mode"] == "final_only"
 
@@ -2481,17 +2490,19 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     stop_status: str | None,
 ) -> None:
     event_emitter = _FakeEventEmitter()
-    completed_runs: list[tuple[str, str, int]] = []
+    sessions = _admitted_sessions("turn-cancelled", "run-cancelled")
+    if not stop_status:
+        sessions.request_cancel(
+            session_id="session-1", run_id="run-cancelled", revision=0, anchor_turn_id="turn-cancelled",
+            requested_by="user",
+        )
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        complete_session_run=lambda session_id, run_id, revision: completed_runs.append(
-            (session_id, run_id, revision)
-        ),
-        resolve_session_run_status=lambda session_id, run_id, revision: "running" if stop_status else "cancelling",
+        session_runs=sessions,
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -2568,7 +2579,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     assert event_emitter.chat_response_events == []
     assert [notification.channel for notification in notifications] == ["execution_control"]
     assert json.loads(notifications[0].payload_json)["state"] == "cancelled"
-    assert completed_runs == [("session-1", "run-cancelled", 0)]
+    assert sessions.get_run_status(session_id="session-1", run_id="run-cancelled") == (None if stop_status else "cancelled")
 
 
 @pytest.mark.asyncio
@@ -3076,13 +3087,15 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
         assert (session_id, run_id, revision) == ("session-1", "run-1", 0)
         raise OSError("session completion unavailable")
 
+    sessions = _admitted_sessions("turn-completion-failure")
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
-        complete_session_run=_fail_completion,
-        resolve_session_run_status=lambda _session_id, _run_id, _revision: "running",
+        session_runs=SimpleNamespace(
+            get_active_run=sessions.get_active_run, complete_run_with_pending_inputs=_fail_completion,
+        ),
         deliver_final_response=_fake_seam,
     )
     turn_id = "turn-completion-failure"
@@ -3106,31 +3119,19 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 
 
 @pytest.mark.asyncio
-async def test_async_run_status_resolver_does_not_skip_completion() -> None:
-    completion_calls: list[tuple[str, str, int]] = []
-
-    async def _resolve_status(
-        session_id: str,
-        run_id: str,
-        revision: int,
-    ) -> str:
-        assert (session_id, run_id, revision) == ("session-1", "run-1", 0)
-        return "running"
-
+async def test_finalization_only_releases_its_own_live_revision() -> None:
+    sessions = _admitted_sessions("turn-1")
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: _FakeEventEmitter(),
-        complete_session_run=lambda session_id, run_id, revision: completion_calls.append(
-            (session_id, run_id, revision)
-        ),
-        resolve_session_run_status=_resolve_status,
+        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
+        get_event_emitter=_FakeEventEmitter, session_runs=sessions,
     )
-    context, _result = _plain_non_streamed_context_and_result()
-
+    context, _ = _plain_non_streamed_context_and_result()
+    context.session_run_revision = 1
     await service._finalize_session_run(context)
-
-    assert completion_calls == [("session-1", "run-1", 0)]
+    assert sessions.get_active_run("session-1") is not None
+    context.session_run_revision = 0
+    await service._finalize_session_run(context)
+    assert sessions.get_active_run("session-1") is None
 
 
 @pytest.mark.asyncio
@@ -3420,16 +3421,13 @@ async def test_durable_cancel_blocks_no_message_completion(
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
     result.response_text = ""
     result.ux_plan = {"assistant_surface_mode": response_mode}
-    completed_runs: list[tuple[str, str, int]] = []
+    sessions = _admitted_sessions(turn_id)
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
-        complete_session_run=lambda session_id, run_id, revision: (
-            completed_runs.append((session_id, run_id, revision))
-        ),
-        resolve_session_run_status=lambda _session_id, _run_id, _revision: "running",
+        session_runs=sessions,
     )
 
     outcome = await service.handle(context, result)
@@ -3438,7 +3436,7 @@ async def test_durable_cancel_blocks_no_message_completion(
     assert outcome.emitted is False
     assert turn is not None
     assert turn.status == "cancelled"
-    assert completed_runs == []
+    assert sessions.get_run_status(session_id="session-1", run_id="run-1") == "running"
 
 
 @pytest.mark.asyncio
@@ -3524,13 +3522,7 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
 
 @pytest.mark.asyncio
 async def test_pending_input_is_released_after_old_run_completion() -> None:
-    coordinator = SessionRunCoordinator()
-    coordinator._run_store.create_active_run(
-        session_id="session-1",
-        run_id="run-root",
-        root_turn_id="turn-root",
-        root_user_message="Finish the original task",
-    )
+    coordinator = _admitted_sessions("turn-root", "run-root")
     coordinator._run_store.append_pending_turn("session-1", ChatInputAttempt("turn-pending", 0, 302))
     active_run = coordinator.get_active_run("session-1")
     assert active_run is not None
@@ -3566,23 +3558,16 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        complete_session_run=_complete,
-        resolve_session_run_status=lambda session_id, run_id, revision: coordinator.get_run_status(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
+        session_runs=SimpleNamespace(
+            get_active_run=coordinator.get_active_run, complete_run_with_pending_inputs=_complete,
         ),
         release_pending_inputs=_release,
     )
-    context = SimpleNamespace(
-        session_id="session-1",
-        session_run_id=active_run.run_id,
-        session_run_revision=active_run.revision,
-        active_run=active_run,
-        user_id="local_user",
-        latest_payload=None,
-        latest_fact=None,
-    )
+    context, _ = _plain_non_streamed_context_and_result(turn_id="turn-root")
+    context.session_id = active_run.session_id
+    context.latest_fact.payload["session_id"] = context.latest_payload.session_id = context.session_id
+    context.session_run_id = active_run.run_id
+    context.active_run = active_run
 
     await service._finalize_session_run(context)
 
@@ -3593,10 +3578,10 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("callback_kind", ["sync", "async"])
+@pytest.mark.parametrize("failures", [1, 2])
 async def test_pending_input_retries_failed_release_and_releases_once(
     monkeypatch: pytest.MonkeyPatch,
-    callback_kind,
+    failures: int,
 ) -> None:
     import magi.chat.task_agent.postprocess.session as session_module
 
@@ -3610,13 +3595,7 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         "_PENDING_INPUT_RELEASE_RETRY_MAX_SECONDS",
         0.01,
     )
-    coordinator = SessionRunCoordinator()
-    coordinator._run_store.create_active_run(
-        session_id="session-retry",
-        run_id="run-retry",
-        root_turn_id="turn-root",
-        root_user_message="Finish the original task",
-    )
+    coordinator = _admitted_sessions("turn-root", "run-retry", "session-retry")
     coordinator._run_store.append_pending_turn("session-retry", ChatInputAttempt("turn-pending", 0, 302))
     active_run = coordinator.get_active_run("session-retry")
     assert active_run is not None
@@ -3625,43 +3604,26 @@ async def test_pending_input_retries_failed_release_and_releases_once(
     release_attempts = 0
     released = asyncio.Event()
 
-    def _release(session_id: str, pending_inputs: list[Any]) -> None:
+    async def _release(session_id: str, pending_inputs: list[Any]) -> None:
         nonlocal release_attempts
         assert session_id == "session-retry"
         release_attempts += 1
-        if release_attempts == 1:
+        if release_attempts <= failures:
             raise RuntimeError("temporary ledger release failure")
         release_calls.append([turn.turn_id for turn in pending_inputs])
         released.set()
-
-    async def _async_release(session_id, pending_inputs):
-        return _release(session_id, pending_inputs)
 
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        complete_session_run=lambda session_id, run_id, revision: coordinator.complete_run_with_pending_inputs(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        ),
-        resolve_session_run_status=lambda session_id, run_id, revision: coordinator.get_run_status(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        ),
-        release_pending_inputs=_release if callback_kind == "sync" else _async_release,
+        session_runs=coordinator, release_pending_inputs=_release,
     )
-    context = SimpleNamespace(
-        session_id="session-retry",
-        session_run_id=active_run.run_id,
-        session_run_revision=active_run.revision,
-        active_run=active_run,
-        user_id="local_user",
-        latest_payload=None,
-        latest_fact=None,
-    )
+    context, _ = _plain_non_streamed_context_and_result(turn_id="turn-root")
+    context.session_id = active_run.session_id
+    context.latest_fact.payload["session_id"] = context.latest_payload.session_id = context.session_id
+    context.session_run_id = active_run.run_id
+    context.active_run = active_run
 
     try:
         await service._finalize_session_run(context)
@@ -3671,7 +3633,7 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         await asyncio.wait_for(released.wait(), timeout=1.0)
         await asyncio.sleep(0.02)
 
-        assert release_attempts == 2
+        assert release_attempts == failures + 1
         assert release_calls == [["turn-pending"]]
         assert service._pending_input_release_retry_keys == set()
     finally:

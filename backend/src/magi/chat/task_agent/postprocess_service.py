@@ -36,7 +36,7 @@ from .context_assembler import ChatContextAssembler
 from .postprocess.outcome_writer import ChatOutcomeWriter
 from .postprocess.notifications import ChatRuntimeNotifier
 from .postprocess.delivery import ChatPostprocessDeliveryMixin, PreparedChatReply
-from .postprocess.session import ChatPostprocessSessionMixin
+from .postprocess.session import ChatPostprocessSessionMixin, ReleaseInputs, SessionFinalization
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace_runtime import ChatPostprocessRuntimeTraceMixin
 from .postprocess.trace_notifications import ChatPostprocessTraceNotificationMixin, TraceSummaryReader
@@ -81,9 +81,8 @@ class ChatPostProcessService(
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
         chat_read_service_factory: Callable[[], Any] | None = None,
-        complete_session_run: Callable[[str, str, int], Any] | None = None,
-        resolve_session_run_status: Callable[[str, str, int], Any] | None = None,
-        release_pending_inputs: Callable[[str, list[Any]], Any] | None = None,
+        session_runs: SessionFinalization | None = None,
+        release_pending_inputs: ReleaseInputs | None = None,
         response_rhythm_planner: ResponseRhythmPlanner | None = None,
         event_bus: Any | None = None,
         deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None = None,
@@ -103,12 +102,9 @@ class ChatPostProcessService(
             chat_read_service_factory=chat_read_service_factory,
             event_bus=event_bus,
         )
-        self._wire_session_runtime(
-            complete_session_run=complete_session_run,
-            resolve_session_run_status=resolve_session_run_status,
-            release_pending_inputs=release_pending_inputs,
-            response_rhythm_planner=response_rhythm_planner,
-        )
+        self._session_runs = session_runs
+        self._release_pending_inputs = release_pending_inputs
+        self._response_rhythm_planner = response_rhythm_planner
         self._wire_delivery(deliver_final_response)
         self._plan_delivery = plan_delivery
 
@@ -260,19 +256,6 @@ class ChatPostProcessService(
             chat_read_service_factory=self._chat_read_service_factory,
         )
 
-    def _wire_session_runtime(
-        self,
-        *,
-        complete_session_run: Callable[[str, str, int], Any] | None,
-        resolve_session_run_status: Callable[[str, str, int], Any] | None,
-        release_pending_inputs: Callable[[str, list[Any]], Any] | None,
-        response_rhythm_planner: ResponseRhythmPlanner | None,
-    ) -> None:
-        self._complete_session_run = complete_session_run
-        self._resolve_session_run_status = resolve_session_run_status
-        self._release_pending_inputs = release_pending_inputs
-        self._response_rhythm_planner = response_rhythm_planner
-
     def _wire_delivery(
         self,
         deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None,
@@ -338,7 +321,10 @@ class ChatPostProcessService(
             return ChatParseOutcome(False, False, False, False)
         status = response_state(result)
         stopped = status in {"cancelled", "retracted"}
-        if stopped or await self._session_run_status(context) in {"cancelling", "cancelled"}:
+        owner = self._current_owner(context)
+        if self._session_runs is not None and owner is None:
+            return ChatParseOutcome(False, False, False, False)
+        if stopped or (owner is not None and owner.status == "cancelling"):
             await self._finalize_session_run(context, stopped=stopped)
             return ChatParseOutcome(False, False, False, False)
 
@@ -447,6 +433,10 @@ class ChatPostProcessService(
         source = self._post_turn_source(context)
 
         async def commit() -> list[ChatMessageRecord] | None:
+            if self._session_runs is not None:
+                owner = self._current_owner(context)
+                if owner is None or owner.status != "running" or owner.root_attempt != prepared.admission.attempt:
+                    return None
             return await self._chat_outcome_writer.commit(
                 admission=prepared.admission,
                 post_turn_source=source,

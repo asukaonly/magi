@@ -2957,7 +2957,10 @@ outcome also records an eligible chat-owned post-turn intent in the same
 transaction. A runtime reply must carry its original delivery attempt and
 command ID. It never takes ownership of the latest command by looking up a
 turn ID. Before presentation it checks the selected fact, session, owner and
-admission. The chat transaction checks the same attempt again. Independently
+admission. The chat coordinator owns both the synchronous live-run check
+and the single transfer of unconsumed inputs. Reply planning and acceptance
+must refer to the same live root command. Only the durable release of those
+inputs is asynchronous. The chat transaction checks the attempt again. Independently
 authored surfaces such as a bootstrap opening use the unmanaged storage
 operation. The store rejects that operation for any turn with a delivery
 record, including one still waiting for its first command. A visible final

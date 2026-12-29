@@ -110,16 +110,7 @@ def _build_postprocess_service(
         runtime_trace_store=config.runtime_trace_store,
         chat_store=config.chat_store,
         chat_read_service_factory=context_parts.chat_read_service_factory,
-        complete_session_run=lambda session_id, run_id, revision: session_run_coordinator.complete_run_with_pending_inputs(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        ),
-        resolve_session_run_status=lambda session_id, run_id, revision: session_run_coordinator.get_run_status(
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        ),
+        session_runs=session_run_coordinator,
         release_pending_inputs=callbacks.release_pending_inputs,
         response_rhythm_planner=ResponseRhythmPlanner(),
         event_bus=config.message_bus,
@@ -138,11 +129,12 @@ def _build_function_calling_orchestrator(
     context_parts: ChatContextRuntimeParts,
     postprocess_service: ChatPostProcessService,
 ) -> FunctionCallingOrchestrator:
+    pool = config.llm_pool
     return FunctionCallingOrchestrator(
         llm_adapter=config.llm_adapter,
         active_model_provider=(
-            (lambda: config.llm_pool.resolve(LLMScenario.CORE))
-            if config.llm_pool is not None
+            (lambda: pool.resolve(LLMScenario.CORE))
+            if pool is not None
             else None
         ),
         tool_registry=tool_registry,

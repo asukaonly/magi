@@ -58,14 +58,16 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     sessions.register_active_run_control(session, run.run_id, control)
     context.streaming_chat_enabled = False
     released = []
+
+    async def release(_session, items):
+        released.extend(item.turn_id for item in items)
+
     deliver = AsyncMock(wraps=_chat_sse_seam(runtime_trace_store))
     post = agent._postprocess_service = ChatPostProcessService(
         agent_id="chat:local_user", context_assembler=_FakeContextAssembler(), get_event_emitter=_FakeEventEmitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store, event_bus=trace_event_bus, deliver_final_response=deliver,
-        complete_session_run=lambda s, r, v: sessions.complete_run_with_pending_inputs(session_id=s, run_id=r, revision=v),
-        resolve_session_run_status=lambda s, r, v: sessions.get_run_status(session_id=s, run_id=r, revision=v),
-        release_pending_inputs=lambda s, items: released.extend(item.turn_id for item in items),
+        session_runs=sessions, release_pending_inputs=release,
     )
 
     async def steer():
