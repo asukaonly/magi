@@ -13,7 +13,6 @@ import { ReviewDatePicker } from './ReviewDatePicker';
 interface Props {
   viewport: TimelineViewportResponse;
   calendar?: CalendarReturn;
-  scale: 'week' | 'month';
   dateLabel: string;
   onOpenMoment?: (timestamp: number, eventId: string) => void;
   onOpenExperience?: (experienceId: string, eventId?: string) => void;
@@ -28,7 +27,7 @@ interface Props {
 }
 
 export function PeriodReviewReader({
-  viewport, calendar, scale, dateLabel, onSelectPeriod, onAddNote, onOpenCover, coverUrl,
+  viewport, calendar, dateLabel, onSelectPeriod, onAddNote, onOpenCover, coverUrl,
   standoutItems = [], onSelectStandout, onOpenMoment, onOpenExperience, selectedTopic, onSelectTopic,
 }: Props) {
   const { t, i18n } = useTranslation('app');
@@ -43,14 +42,13 @@ export function PeriodReviewReader({
     period.start <= now && (!selected || selected.period_starts.includes(period.start)));
   const hasRecords = Boolean(viewport.summary.event_count);
   const filtered = Boolean(viewport.viewport.query?.trim());
-  const monthly = scale === 'month';
   const date = (timestamp: number, weekday = false) => new Date(timestamp * 1000).toLocaleDateString(locale, { month: 'numeric', day: 'numeric', ...(weekday ? { weekday: 'short' } : {}) });
   const summary = readableText(viewport.overview.essence_prose || viewport.overview.summary);
   const reading = <>
-    {!selected && !filtered && hasRecords && <PeriodMoments reading={review?.reading} monthly={monthly}
+    {!selected && !filtered && hasRecords && <PeriodMoments reading={review?.reading}
       onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience}/>}
     {topics.length > 0 ? <section className="mb-7" aria-label={t('timeline.period.topics')}>
-      <h2 className="mb-3 text-[13px] font-medium text-muted-foreground">{t(scale === 'week' ? 'timeline.period.weekTopics' : 'timeline.period.topics')}</h2>
+      <h2 className="mb-3 text-[13px] font-medium text-muted-foreground">{t('timeline.period.weekTopics')}</h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         {topics.map(topic => {
           const content = <>
@@ -70,15 +68,15 @@ export function PeriodReviewReader({
         })}
       </div>
     </section> : null}
-    {(hasRecords || selected) && <section aria-label={t(scale === 'month' ? 'timeline.period.weeks' : 'timeline.period.days')}>
+    {(hasRecords || selected) && <section aria-label={t('timeline.period.days')}>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="text-[13px] font-medium text-muted-foreground">{selected ? `${selected.title} · ` : ''}{t(scale === 'month' ? 'timeline.period.weeks' : 'timeline.period.days')}</h2>
+        <h2 className="text-[13px] font-medium text-muted-foreground">{selected ? `${selected.title} · ` : ''}{t('timeline.period.days')}</h2>
         {selected ? <button type="button" onClick={() => onSelectTopic('')} className="text-[12px] text-muted-foreground underline underline-offset-4">{t('timeline.period.showAll')}</button> : null}
       </div>
       <div className="divide-y divide-border/55 border-y border-border/55">
         {periods.map(period => <button key={period.start} id={`review-period-${period.target_start}`} type="button" onClick={() => onSelectPeriod?.(period)}
           className="grid w-full grid-cols-[90px_minmax(0,1fr)_14px] items-center gap-3 rounded-md px-1.5 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[118px_minmax(0,1fr)_72px_14px]">
-          <span className="text-[12px] leading-5 tabular-nums text-muted-foreground">{scale === 'week' ? date(period.start, true) : `${date(period.start)}–${period.end > now ? t('timeline.readPeriod.toToday') : date(period.end - 1)}`}</span>
+          <span className="text-[12px] leading-5 tabular-nums text-muted-foreground">{date(period.start, true)}</span>
           <span className={cn('line-clamp-2 text-[14px] leading-6 wrap-anywhere', !period.event_count && 'text-muted-foreground')}>
             {period.summary || (period.event_count ? t('timeline.period.recordedSources', { sources: period.source_types.slice(0, 3).map(source => labelForSource(source, t)).join('、') }) : t('timeline.period.noRecords'))}
           </span>

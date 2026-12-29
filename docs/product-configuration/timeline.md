@@ -62,10 +62,10 @@ Expected product behavior:
   A failed notes request has a separate retry. Notes added to a past day
   require an explicit time or a switch to now. Both day and hour show the
   attachments and require confirmation before deleting a note.
-- A week can feature one saved experience and a month can feature two.
+- A week can feature one saved experience.
   Pinned experiences with eligible records in the period take priority.
-  Reviews can also show a separate moment and a calendar of elapsed days
-  or weeks. Topics narrow the calendar only where supported by the
+  Weekly reviews can also show a separate moment and a calendar of elapsed
+  days. Topics narrow the calendar only where supported by the
   corresponding summaries. Highlights and a possible comparison of two
   dates appear below the calendar so they do not shift the reading position.
 - day/week/month share a compact date picker, typography, source artwork, and
@@ -83,7 +83,7 @@ Expected product behavior:
   Day-to-experience links carry the verified member to its chapter. Returning
   resolves it against the refreshed authorized rows, with an unavailable
   message if the member is gone.
-- Week/month reviews count readable active and archived originals once,
+- Weekly reviews count readable active and archived originals once,
   using the same date and source rules. A restricted device sees only its
   allowed records. A partial coverage notice means some records could not
   be checked. Summary availability is shown independently.
@@ -152,6 +152,16 @@ including selections that did not feature that input. No generated caption
 or selection is written into memory. Failure leaves the local reading
 available. In the optional comparison the rule and model selectors see
 exactly the same eligible candidates.
+
+The day page opens as before. From today, **Revisit last month** jumps
+directly to the previous month's reading. Selecting a date opens the day.
+Selecting an excerpt opens the original and its context. The week rows and
+month-scoped search stay accessible when no excerpt qualifies. A previous
+month's chat scope does not carry over. A separate blind trial can start
+with a new month without rendering the local selection first. The open
+calendar tracks prior exposure and alternates the initial order. Only
+after comparison can the reader reveal the selectors and optionally see
+the date range of an explicitly saved experience. Ratings are transient.
 
 Choose **Keep in Timeline** on one of your own messages to include it
 in its original month. The same menu removes the mark. The request names

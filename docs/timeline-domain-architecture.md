@@ -709,6 +709,8 @@ GET  /timeline/context/{anchor_id}
 POST /timeline/context
 POST /timeline/find
 GET  /timeline/events/{event_id}/around
+POST /timeline/album
+POST /timeline/keeps
 GET  /timeline/suggestions
 POST /timeline/revisit-feedback
 GET, POST /timeline/organization
@@ -730,7 +732,7 @@ The timeline page renders a scale-specific review surface:
 
 | Scale | Components |
 |-------|-----------|
-| month | ReviewDatePicker + PeriodReviewReader (themes, weeks, highlights) |
+| month | ReviewDatePicker + MonthReader (one selection and direct week/day navigation) |
 | week  | ReviewDatePicker + PeriodReviewReader (themes, seven days, highlights) |
 | day   | ReviewDatePicker + DaySceneReader + EvidenceReader |
 | hour  | HourDetail |
@@ -740,7 +742,8 @@ Key components:
 - `TimelinePage` — request ownership, scale dispatch, and drill-down history
 - `AppTitleBar` — scale and search controls
 - `ReviewDatePicker` — date heading, calendar selection, and previous/next navigation
-- `PeriodReviewReader` and `PeriodMoments` — calendar, comparisons and saved experiences
+- `PeriodReviewReader` and `PeriodMoments` — weekly calendar, comparisons and saved experiences
+- `MonthReader` — a local reading, optional single-use selector and an opt-in two-selection trial
 - `DaySceneReader` — chronological activities with readable labels and source artwork
 - `EvidenceReader` — wide activity/evidence reading surface
 - `HourDetail` — individual evidence with timestamps
@@ -756,7 +759,7 @@ surface.
 
 The permanent calendar sidebar is removed. Date selection lives in the heading;
 month/week/day share a compact reading surface and source artwork. Monthly rows
-show date ranges, weekly rows show weekday/date, and daily activities show times.
+show day numbers by week, weekly rows show weekday/date, and daily activities show times.
 Month → week → day navigation retains breadcrumbs, scroll position, and focus.
 Changing scale keeps the reading moment separate from the period start.
 The shell remembers calendar navigation and collection geometry in memory.
@@ -764,8 +767,11 @@ The collection reloads the saved filter and page depth with new cursors.
 No titles, note bodies or original records are cached for this navigation.
 Return navigation resolves an original or episode by identity against fresh
 authorized data. If the target disappeared, the reader reports it. Manual
-entry bodies are fetched for day and hour views only. Week/month
-highlights are a separate bounded read. Superseded viewport requests
+entry bodies are fetched for day and hour views only. Week
+highlights are a separate bounded read. The desktop month calls the album
+endpoint directly. It does not also request a viewport, generated diary,
+highlights or suggestions. Its date grid is available even on a failed
+read. Superseded viewport requests
 are aborted, and stale responses cannot replace the active period.
 
 ## Dependency Rules

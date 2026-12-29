@@ -20,6 +20,7 @@ const image = z.object({
   ? !photo.connection_id && attachment.safeParse(photo.asset_ref).success
   : !!photo.connection_id && /^source-object:\/\/[A-Za-z0-9_-]{1,128}\.[a-f0-9]{64}$/.test(photo.asset_ref)
     && photo.asset_ref.startsWith('source-object://' + photo.event_id + '.'));
+export { image as experienceImageSchema };
 const experience = z.object({
   cover_candidates: z.array(image).optional(),
   experience_id: id, status: z.enum(['active', 'hidden']), progress: z.enum(['ongoing', 'completed']),

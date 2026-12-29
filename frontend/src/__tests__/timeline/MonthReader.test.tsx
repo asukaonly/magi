@@ -1,0 +1,196 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
+import { APP_EVENTS } from '@/constants/events';
+import { requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
+import { MonthReader } from '@/components/timeline/album/MonthReader';
+import { startTrial, type TrialLog } from '@/components/timeline/album/BlindReading';
+import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
+import { getCurrentPeriodStart } from '@/pages/timeline/calendarWindow';
+
+const transport = vi.hoisted(() => ({get:vi.fn(),post:vi.fn(),status:vi.fn()}));
+vi.mock('@/api/client', async original => ({...await original<typeof import('@/api/client')>(),api:transport}));
+vi.mock('@/api/modules/sources',()=>({sourcesApi:{getStatus:transport.status}}));
+
+const start = new Date(2024,1,1).getTime()/1000;
+const end = new Date(2024,2,1).getTime()/1000;
+const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,imports_only:false,photos:[]};
+const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null};
+const words:AlbumItem = {...note, event_id:'user',text:'The empty chair',kind:'words',source:'chat',timestamp:start+129600};
+const result:AlbumView = {start,end,items:[note],partial:false,offer:null,comparison:null,photo_accounts:[]};
+const offer = {recipient:'Test model', count:2, local:false,token:'g'.repeat(43)};
+const account = {source:'photo_library',connection_id:'camera'};
+const photo = {...account,event_id:'pic',timestamp:start+7200,asset_ref:'source-object://pic.'+'f'.repeat(64)};
+const pic:AlbumItem = {...note,event_id:photo.event_id,source:photo.source,timestamp:photo.timestamp,photo,text:'Spring',kind:'activity'};
+
+function setup(blind=false,importsOnly=false) {
+  const props = {
+    start,end,timezone:scope.timezone,heading:'February 2024',trials:new Map(),blind,importsOnly,
+    onOriginal:vi.fn(),onMoment:vi.fn(),onExperience:vi.fn(),onDay:vi.fn(),onWeek:vi.fn(),
+    onTrial:vi.fn(),onAddNote:vi.fn(),onFind:vi.fn(),onAll:vi.fn(),
+  };
+  const view = render(<MemoryRouter><MonthReader {...props}/></MemoryRouter>);
+  return {props,...view};
+}
+const button = (name:string) => screen.getByRole('button',{name});
+const choose = async () => {
+  await screen.findByText(note.text);
+  await userEvent.click(button('Arrange this month'));
+  await userEvent.click(screen.getByLabelText(/Include my messages/));
+  await userEvent.click(screen.getByLabelText('Use a model for this selection'));
+  expect(await screen.findByText(/External model Test model/)).toHaveTextContent('2 candidates');
+};
+beforeEach(async () => {
+  vi.resetAllMocks();
+  setCenterStorageScope('album-test','epoch-1');
+  await i18n.changeLanguage('en');
+  transport.status.mockResolvedValue({sources:[]});
+  transport.post.mockImplementation(async (_path,body) => {
+    if (body.intent==='prepare') return {...result,items:[],offer};
+    if (body.intent==='compare') return {...result,items:[words],comparison:[note]};
+    if (body.intent==='select') return {...result,items:[words]};
+    return result;
+  });
+});
+afterEach(() => {
+  centerLocalStorage().clear();
+  vi.restoreAllMocks();
+});
+
+it('opens locally, reaches the original, day and week, and indexes each local leap day',async()=>{
+  const {props} = setup();
+  await userEvent.click(await screen.findByText(note.text));
+  expect(props.onOriginal).toHaveBeenCalledWith('original');
+  expect(transport.post).toHaveBeenCalledOnce();
+  expect(transport.post.mock.calls[0].slice(0,2)).toEqual(['/timeline/album',{...scope,intent:'read'}]);
+  expect(transport.get).not.toHaveBeenCalled();
+  await userEvent.click(button('Thursday, February 29, 2024'));
+  expect(props.onDay).toHaveBeenCalledWith(new Date(2024,1,29).getTime()/1000);
+  await userEvent.click(button('Week 1'));
+  expect(props.onWeek).toHaveBeenCalledWith(start);
+  await userEvent.click(button(new Date(note.timestamp * 1000).toLocaleDateString('en',{month:'short',day:'numeric',weekday:'short'})));
+  expect(props.onMoment).toHaveBeenCalledWith(note.timestamp,note.event_id);
+  await userEvent.click(button('Find originals this month'));
+  expect(props.onFind).toHaveBeenCalledOnce();
+});
+
+it('never invokes a model from a preview or cancel, and changing scope discards the preview', async()=>{
+  setup();
+  await choose();
+  expect(transport.post.mock.calls.map(([,b])=>b.intent)).toEqual(['read','prepare']);
+  await userEvent.click(screen.getByLabelText(/Include my messages/));
+  expect(button('Send once and select')).toBeDisabled();
+  await userEvent.click(button('Cancel'));
+  await screen.findByText(note.text);
+  expect(transport.post.mock.calls.every(([,b]) => !b.token)).toBe(true);
+});
+
+it('dispatches exactly once after confirmation and clears a late result on invalidation', async()=>{
+  setup();
+  await choose();
+  let finish!:(data:AlbumView)=>void;
+  transport.post.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}));
+  await userEvent.click(button('Send once and select'));
+  const [,command,options] = transport.post.mock.calls.at(-1)!;
+  expect(command).toEqual({...scope,include_chat:true,intent:'select', token:offer.token});
+  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'memory'}})));
+  await act(async () => finish({...result,items:[words]}));
+  expect(options.signal.aborted).toBe(true);
+  expect(await screen.findByText(note.text)).toBeVisible();
+  expect(screen.queryByText(words.text)).toBeNull();
+  expect(transport.post.mock.calls.filter(([,b])=>b.token)).toHaveLength(1);
+});
+
+it('keeps a new comparison blind until preference and does not display two versions together',async()=>{
+  vi.spyOn(Math,'random').mockReturnValue(0.3);
+  const {props} = setup(true);
+  await screen.findByText(/External model/);
+  expect(transport.post.mock.calls.map(([,b])=>b.intent)).toEqual(['prepare']);
+  await userEvent.click(screen.getByLabelText(/Include my messages/));
+  await waitFor(() => expect(button('Send once and select')).toBeEnabled());
+  await userEvent.click(button('Send once and select'));
+  expect(await screen.findByText(note.text)).toBeVisible();
+  expect(screen.queryByText(words.text)).toBeNull();
+  expect(screen.queryByText(/Rule selection/)).toBeNull();
+  await userEvent.click(button('Recalled more details'));
+  await userEvent.click(button('See the other selection'));
+  expect(screen.queryByText(note.text)).toBeNull();
+  expect(screen.getByText(words.text)).toBeVisible();
+  await userEvent.click(button('About the same'));
+  expect(screen.getByText(/First, Rule selection/)).toBeVisible();
+  expect(props.trials.get(scope.month)).toBe('rules');
+  expect(transport.post.mock.calls.filter(([,b])=>b.token)).toHaveLength(1);
+});
+
+it('alternates initial reading and marks an already seen month',()=>{
+  const log:TrialLog = new Map();
+  const first = startTrial(log,'2024-01');
+  expect(startTrial(log,'2024-02').first).not.toBe(first.first);
+  expect(startTrial(log,'2024-01')).toEqual({...first,repeated:true});
+});
+
+it('distinguishes model failure, an empty model choice and a local reading', async()=>{
+  setup();
+  await choose();
+  transport.post.mockRejectedValueOnce(new Error('model declined'));
+  await userEvent.click(button('Send once and select'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/No model result/);
+  expect(screen.queryByText(note.text)).toBeNull();
+  expect(button('Week 3')).toBeVisible();
+  await userEvent.click(button('Read locally'));
+  await choose();
+  transport.post.mockResolvedValueOnce({...result,items:[]});
+  await userEvent.click(button('Send once and select'));
+  expect(await screen.findByText('No excerpts were selected for this version.')).toBeVisible();
+  expect(screen.queryByText(note.text)).toBeNull();
+});
+
+it('shows the calendar on read failure and when there are no excerpts',async()=>{
+  transport.post.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({...result,items:[],partial:true});
+  setup();
+  const alert = await screen.findByRole('alert');
+  expect(button('Week 1')).toBeVisible();
+  fireEvent.click(alert.querySelector('button')!);
+  expect(await screen.findByText(/No selections in this scope/)).toBeVisible();
+  expect(screen.getByRole('status')).toBeVisible();
+});
+
+it('uses a confirmed photo connection for this device and ignores account changes', async () => {
+  transport.status.mockResolvedValue({sources:[{source_name:account.source,connection_id:account.connection_id,
+    connection_display_name:'Family',plugin_id:'photos',connection_revision:4,enabled:true}]});
+  transport.post.mockImplementation(async (path,body)=>{
+    if(path === '/private-resource-tickets') return {data:{
+      access_url:'/api/timeline/asset/'+encodeURIComponent(body.asset_ref)+'?resource_ticket=issued',
+      expires_at_ms:Date.now()+60000,
+    }};
+    return {...result,photo_accounts:[account],items:body.photos.length ? [pic] : []};
+  });
+  setup();
+  await screen.findByText(/No selections in this scope/);
+  const tickets = () => transport.post.mock.calls.filter(([path])=>path==='/private-resource-tickets');
+  expect(tickets()).toHaveLength(0);
+  await userEvent.click(button('Arrange this month'));
+  await userEvent.click(await screen.findByRole('switch'));
+  await userEvent.click(button('Arrange locally'));
+  await screen.findByText('Spring');
+  await waitFor(()=>expect(tickets()).toHaveLength(1));
+  transport.status.mockResolvedValue({sources:[]});
+  act(()=>window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'sources'}})));
+  expect(screen.queryByText('Spring')).toBeNull();
+  await screen.findByText(/No selections in this scope/);
+  expect(tickets()).toHaveLength(1);
+});
+
+it('rejects wrong owners, windows, extra prose, unauthorized images, and duplicate or unordered clips',async()=>{
+  for (const change of [
+    {end:end-1}, {items:[note,note]}, {items:[words]}, {items:[pic]}, {caption:'invented'},
+    {items:[{...note,timestamp:end}]}, {items:[note,{...note,event_id:'x',timestamp:start}]},
+    {items:[{...pic,photo:{...photo,asset_ref:'https://example.org'}}]}, {comparison:[]},
+  ]) {
+    transport.post.mockResolvedValueOnce({...result,...change});
+    await expect(requestAlbum(scope,{intent:'read'},start,end,new AbortController().signal)).rejects.toThrow();
+  }
+  expect(getCurrentPeriodStart('month',new Date(start*1000))).toBe(start);
+});

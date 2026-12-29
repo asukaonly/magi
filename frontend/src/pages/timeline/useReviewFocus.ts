@@ -10,8 +10,9 @@ export interface ReviewTarget {
   episodeId?: string;
 }
 
-function findTarget(viewport: TimelineViewportResponse, target: ReviewTarget) {
+function findTarget(viewport: TimelineViewportResponse | null, target: ReviewTarget) {
   const {eventId, episodeId, focusId} = target;
+  if (!viewport) return focusId ? document.getElementById(focusId) : null;
   if (eventId) {
     const manual = document.getElementById(`manual-${eventId}`);
     if (manual) return manual;
@@ -27,8 +28,9 @@ function findTarget(viewport: TimelineViewportResponse, target: ReviewTarget) {
 }
 
 /** Resolve the current authorized row after both the viewport and manual notes arrive. */
-export function useReviewFocus({viewport, scrollRef, origin, entriesReady}: {
+export function useReviewFocus({viewport, scrollRef, origin, entriesReady, month}: {
   viewport: TimelineViewportResponse | null;
+  month?: boolean;
   scrollRef: RefObject<HTMLDivElement>;
   origin?: CalendarReturn;
   entriesReady: boolean;
@@ -45,7 +47,7 @@ export function useReviewFocus({viewport, scrollRef, origin, entriesReady}: {
     setPending(target);
   }, []);
   useEffect(() => {
-    if (!viewport || !pending || (pending.eventId && !entriesReady)) return;
+    if ((!viewport && !month) || !pending || (pending.eventId && !entriesReady)) return;
     const panel = scrollRef.current;
     const lifetime = new AbortController();
     let watcher: MutationObserver | undefined;
@@ -88,6 +90,6 @@ export function useReviewFocus({viewport, scrollRef, origin, entriesReady}: {
       cancelAnimationFrame(frame);
       finish();
     };
-  }, [viewport, pending, entriesReady, scrollRef]);
+  }, [viewport, month, pending, entriesReady, scrollRef]);
   return {restore, unavailable};
 }

@@ -5,6 +5,8 @@ import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { SourceIconProvider } from '@/components/timeline/immersive/SourceIconProvider';
+import { MonthReader } from '@/components/timeline/album/MonthReader';
+import type { TrialLog } from '@/components/timeline/album/BlindReading';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useAppNavigate as useNavigate } from '@/hooks/useAppNavigate';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
@@ -53,6 +55,9 @@ export const TimelinePage: React.FC = () => {
   const {calendar: location, fromExperience, hidden} = useTimelineState();
   const [origin] = useState(location);
   const [scale, setScale] = useState<TimelineScale>(origin?.scale ?? 'day');
+  const [trials] = useState<TrialLog>(() => new Map());
+  const [trialStart,setTrialStart] = useState<number>();
+  const [albumRevision,setAlbumRevision] = useState(0);
   const [history, setHistory] = useState<{eventId?: string; initialSearch?: HistorySearch}>();
   const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [viewportStart, setViewportStart] = useState<number>(
@@ -95,6 +100,13 @@ export const TimelinePage: React.FC = () => {
   const loadViewport = useCallback(async (silent = false) => {
     const isCurrent = beginRequest('viewport');
     if (!isCurrent()) return;
+    if (scale === 'month') {
+      setViewportSnapshot(null);
+      setLoading(false);
+      setViewportError(false);
+      if (silent) setAlbumRevision(value => value + 1);
+      return;
+    }
     if (!silent) setLoading(true);
     setViewportError(false);
     viewportRequest.current?.abort();
@@ -144,7 +156,7 @@ export const TimelinePage: React.FC = () => {
   const loadSidebar = useCallback(async () => {
     const isCurrent = beginRequest('sidebar');
     if (!isCurrent()) return;
-    if (scale === 'day' || scale === 'hour') {
+    if (scale !== 'week') {
       setSidebarSnapshot({ scope, mood: NO_MOOD_DAYS, standout: NO_STANDOUT_ITEMS });
       return;
     }
@@ -177,7 +189,7 @@ export const TimelinePage: React.FC = () => {
   }, [loadViewport, scope]);
 
   const { restore, unavailable } = useReviewFocus({
-    viewport, scrollRef, origin, entriesReady: notesReady,
+    viewport, scrollRef, origin, entriesReady: notesReady, month: scale === 'month',
   });
 
   useEffect(() => {
@@ -309,6 +321,7 @@ export const TimelinePage: React.FC = () => {
   }, []);
 
   const jump = useCallback((next: TimelineScale, moment: number, target: ReviewTarget = {}) => {
+    setTrialStart(undefined);
     const start = clampToCurrentPeriod(next, getCurrentPeriodStart(next, new Date(moment * 1000)));
     setAnchor({moment, eventId: target.eventId, episodeId: target.episodeId});
     setScale(next);
@@ -476,6 +489,7 @@ export const TimelinePage: React.FC = () => {
   }, []);
 
   const handleEntrySaved = useCallback((savedEntry?: ManualEntry) => {
+    if (scale === 'month') setAlbumRevision(value => value + 1);
     // Re-fetch entries (primary timeline placement) + viewport (so any
     // L2-derived clusters reflect the new event) + sidebar.
     void loadManualEntries();
@@ -548,13 +562,34 @@ export const TimelinePage: React.FC = () => {
           <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary/75" aria-hidden="true" />
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
+            {scale === 'day' && <button type="button" className="ml-auto hover:underline text-primary"
+              onClick={() => jump('month', shiftPeriodStart('month', getCurrentPeriodStart('month'), -1))}>
+              {t('timeline.album.previous')}
+            </button>}
           </div>
         ) : null}
         {viewport?.coverage === 'partial' && <p role="status"
           className="mx-auto w-full max-w-[1180px] px-5 pt-4 text-sm text-muted-foreground sm:px-8 lg:px-10">
           {t('timeline.find.partial')}
         </p>}
-        {loading && !viewport ? (
+        {scale === 'month' ? (
+          <MonthReader key={JSON.stringify([scope,albumRevision])} start={viewportStart} end={viewportEnd}
+            timezone={timezone} heading={dateLabel} trials={trials} blind={trialStart === viewportStart}
+            importsOnly={false} onAll={() => setAlbumRevision(value => value+1)}
+            onDay={timestamp => drill('day', timestamp, {})}
+            onWeek={timestamp => drill('week', timestamp, {})}
+            onMoment={(timestamp,eventId) => drill('day', timestamp, {eventId})}
+            onOriginal={eventId => setHistory({eventId})} onExperience={handleOpenExperience}
+            onFind={() => setHistory({initialSearch:{query:'',start:viewportStart,end:viewportEnd}})}
+            onAddNote={() => setEntrySheetOpen(true)}
+            onTrial={value => {
+              const next = parsePeriodInputValue('month',value);
+              if (next === null || next > currentPeriodStart || monthKeyForDate(next) !== value) return;
+              setTrail([]);
+              jump('month',next);
+              setTrialStart(next);
+            }}/>
+        ) : loading && !viewport ? (
           <div className="flex h-full w-full items-center justify-center gap-2 text-sm text-muted-foreground">
             <LoadingSpinner className="h-4 w-4" />
             {t("timeline.loading", { defaultValue: "加载中" })}

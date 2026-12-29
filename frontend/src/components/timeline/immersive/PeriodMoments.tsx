@@ -43,9 +43,8 @@ function MomentRow({ item, id, anchor, heading, onOpen }: {
   </button>;
 }
 
-export function PeriodMoments({reading, monthly, onOpenMoment, onOpenExperience}: {
+export function PeriodMoments({reading, onOpenMoment, onOpenExperience}: {
   reading?: Reading;
-  monthly: boolean;
   onOpenMoment?: Open;
   onOpenExperience?: (experienceId: string, eventId?: string) => void;
 }) {
@@ -55,7 +54,7 @@ export function PeriodMoments({reading, monthly, onOpenMoment, onOpenExperience}
   return <>
     {stories.length > 0 && <section className="mb-7">
       <h2 className="mb-1 text-[13px] font-medium text-muted-foreground">
-        {t(monthly ? 'timeline.readPeriod.monthStories' : 'timeline.readPeriod.weekStories')}
+        {t('timeline.readPeriod.weekStories')}
       </h2>
       <div className="divide-y divide-border/60">{stories.map(story =>
         <article key={story.experience_id} className="py-2">
@@ -73,7 +72,7 @@ export function PeriodMoments({reading, monthly, onOpenMoment, onOpenExperience}
     </section>}
     {detail && <section className="mb-7 rounded-lg bg-primary/[0.045] px-2 pb-1 pt-3">
       <h2 className="px-2 text-[13px] font-medium text-primary">
-        {t(monthly ? 'timeline.readPeriod.monthDetails' : 'timeline.readPeriod.weekDetails')}
+        {t('timeline.readPeriod.weekDetails')}
       </h2>
       <MomentRow item={detail} id={`review-detail-${detail.event_id}`} onOpen={onOpenMoment}/>
     </section>}

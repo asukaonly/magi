@@ -14,6 +14,9 @@ vi.mock('@/api/modules/manualEntries', async () => {
 });
 vi.mock('@/components/timeline/immersive/PeriodCard', () => ({ PeriodCard: (props: { viewport: { marker: string }; dateLabel: string }) => { m.card(props); return <div data-testid="viewport" data-date={props.dateLabel}>{props.viewport.marker}</div>; } }));
 vi.mock('@/components/timeline/immersive/HourDetail', () => ({ HourDetail: () => null }));
+vi.mock('@/components/timeline/album/MonthReader', () => ({
+  MonthReader: (props:{start:number}) => { m.card(props); return <div data-testid="month">{props.start}</div>; },
+}));
 vi.mock('@/components/timeline/manual-entries/QuickEntrySheet', () => ({ QuickEntrySheet: () => null }));
 import { TimelinePage } from '@/pages/Timeline';
 
@@ -74,18 +77,22 @@ it('drills from month to week to day and returns to the original month', async (
   render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await screen.findByTestId('viewport');
   act(() => panel().onScaleChange('month'));
-  await waitFor(() => expect(m.getViewport.mock.calls.at(-1)?.[0].scale).toBe('month'));
+  await screen.findByTestId('month');
+  expect(m.getViewport).toHaveBeenCalledTimes(1);
+  expect(m.standout).not.toHaveBeenCalled();
   const monthStart = panel().viewportStart;
   const entriesBefore = m.entries.mock.calls.length;
   const weekStart = monthStart + 7 * 86400;
-  act(() => card().onSelectPeriod({ scale: 'week', target_start: weekStart }));
+  act(() => card().onWeek(weekStart));
   await waitFor(() => expect(m.getViewport.mock.calls.at(-1)?.[0].scale).toBe('week'));
   expect(m.entries).toHaveBeenCalledTimes(entriesBefore);
   act(() => card().onSelectPeriod({ scale: 'day', target_start: weekStart + 86400 }));
   await waitFor(() => expect(m.getViewport.mock.calls.at(-1)?.[0].scale).toBe('day'));
   const breadcrumbs = screen.getByRole('navigation');
   act(() => (breadcrumbs.querySelector('button') as HTMLButtonElement).click());
-  await waitFor(() => expect(m.getViewport.mock.calls.at(-1)?.[0]).toMatchObject({ scale: 'month', start: monthStart }));
+  expect(await screen.findByTestId('month')).toHaveTextContent(String(monthStart));
+  expect(panel().scale).toBe('month');
+  expect(m.getViewport.mock.calls.some(([request]) => request.scale === 'month')).toBe(false);
   expect(m.mood).not.toHaveBeenCalled();
   expect(m.standout.mock.calls.at(-1)?.[0].limit).toBe(3);
 });

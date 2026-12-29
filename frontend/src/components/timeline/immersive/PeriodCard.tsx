@@ -16,7 +16,7 @@ import { DaySceneReader } from "./DaySceneReader";
 import { PeriodReviewReader } from "./PeriodReviewReader";
 
 interface PeriodCardProps {
-  scale: "month" | "week" | "day" | "hour";
+  scale: "week" | "day" | "hour";
   viewport: TimelineViewportResponse;
   dateLabel: string;
   placeLine?: string;
@@ -180,7 +180,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   }
 
   return <div>
-    <PeriodReviewReader onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience} calendar={calendar} scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
+    <PeriodReviewReader onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience} calendar={calendar} viewport={viewport} dateLabel={dateLabel}
       coverUrl={photoUrl} onSelectPeriod={onSelectPeriod} onAddNote={onAddNote} onOpenCover={onChangeCover ? () => setCoverSheetOpen(true) : undefined}
       standoutItems={standoutItems} onSelectStandout={onSelectStandout} selectedTopic={selectedTopic} onSelectTopic={onSelectTopic} />
     {onChangeCover ? <CoverPickerSheet open={coverSheetOpen} cover={coverForPicker} onOpenChange={setCoverSheetOpen}

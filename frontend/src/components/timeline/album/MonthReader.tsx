@@ -1,0 +1,83 @@
+import { Feather, SlidersHorizontal } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { AlbumItem } from '@/api/modules/timelineAlbum';
+import { Button } from '@/components/ui/button';
+import { getCurrentPeriodStart } from '@/pages/timeline/calendarWindow';
+import { ReviewDatePicker } from '../immersive/ReviewDatePicker';
+import { AlbumClips, type ReadingActions } from './AlbumClips';
+import { AlbumOptions } from './AlbumOptions';
+import { BlindReading } from './BlindReading';
+import { MonthCalendar } from './MonthCalendar';
+import { useMonthlyReading, type AlbumSession } from './useMonthlyReading';
+
+interface Props extends AlbumSession, ReadingActions {
+  heading: string;
+  onWeek: (timestamp:number) => void;
+  onDay: (timestamp:number) => void;
+  onAddNote: () => void;
+  onFind: () => void;
+  onTrial: (month:string) => void;
+  onAll: () => void;
+}
+
+export function MonthReader(props: Props) {
+  const {start, end, heading, onAddNote, onDay, onWeek, importsOnly} = props;
+  const {t} = useTranslation('app');
+  const {
+    arranging, arrange, busy, problem, initial, accounts, photos, confirm, local, reading, omitting, less,
+  } = useMonthlyReading(props);
+  const view = reading?.view;
+  const items = view?.items ?? [];
+  const comparing = reading?.kind === 'compare';
+  const selectedDays = new Set((comparing || arranging ? [] : items)
+    .map(item => getCurrentPeriodStart('day',new Date(item.timestamp * 1000))));
+  const show = (rows:AlbumItem[], bridge:boolean) => <AlbumClips {...props}
+    photos={photos} items={rows} less={less} disabled={omitting} allowBridge={bridge}/>;
+  const onlyWork = items.length && items.every(row => /^(git|git_activity|github_activity|browser|.*_history|calendar|apple_calendar)$/.test(row.source));
+  const title = importsOnly ? 'timeline.album.imported' : items.length < 3 ? 'timeline.album.few' :
+    onlyWork ? 'timeline.album.activity' : 'timeline.album.moments';
+
+  return <article className="mx-auto w-full max-w-[840px] px-5 pb-16 pt-7 text-foreground sm:px-10" aria-busy={busy}>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <ReviewDatePicker dateLabel={heading}/>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="ghost" onClick={onAddNote}>
+          <Feather className="size-4"/>{t('timeline.review.addNote')}
+        </Button>
+        {!arranging && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={arrange}>
+          <SlidersHorizontal className="size-4"/>{t('timeline.album.arrange')}
+        </Button>}
+      </div>
+    </header>
+
+    {importsOnly && <p className="mb-4 text-sm text-muted-foreground">
+      {t('timeline.album.importScope')}{' '}
+      <button type="button" onClick={props.onAll} className="text-primary hover:underline">{t('timeline.album.allMonth')}</button>
+    </p>}
+    {arranging ? <AlbumOptions {...props} initial={initial} accounts={accounts} photos={photos} onCancel={local} onConfirm={confirm}/> :
+      busy ? <p role="status" className="py-6 text-sm text-muted-foreground">{t('timeline.loading')}</p> :
+      problem ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6 text-sm">
+        {t(problem === 'model' ? 'timeline.album.modelFailed' : 'timeline.period.loadError')}
+        <Button size="sm" variant="outline" onClick={local}>{t(problem === 'model' ? 'timeline.album.local' : 'timeline.review.retry')}</Button>
+      </div> :
+      view && <>
+        {view.partial && <p className="mb-4 text-[13px] text-muted-foreground" role="status">{t('timeline.find.partial')}</p>}
+        {reading.order && view.comparison ?
+          <BlindReading model={items} rules={view.comparison} order={reading.order}>{show}</BlindReading> :
+          <>
+            <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted-foreground">
+              {!!items.length && <h2>{t(title)}</h2>}
+              {reading.kind === 'select' && <span>{t('timeline.album.modelPick')}</span>}
+              {reading.kind === 'select' && <button type="button" className="underline" onClick={local}>{t('timeline.album.local')}</button>}
+            </div>
+            {items.length ? show(items,false) : <p className="max-w-prose py-5 leading-7 text-muted-foreground">
+              {t(reading.kind === 'read' ? 'timeline.album.empty' : 'timeline.album.noPick')}
+            </p>}
+          </>}
+      </>}
+    {!arranging && !importsOnly && <button type="button" className="mt-3 text-sm text-primary hover:underline" onClick={props.onFind}>
+      {t('timeline.album.find')}
+    </button>}
+    <MonthCalendar start={start} end={end} moments={selectedDays} onWeek={onWeek} onDay={onDay}/>
+  </article>;
+}
