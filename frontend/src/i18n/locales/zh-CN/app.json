@@ -1918,6 +1918,8 @@
       "detectedToolsDesc": "Magi 会展示可用的命令行工具。安装或升级后可以重新探测。",
       "installed": "已安装",
       "notInstalled": "未找到",
+      "probeFailed": "无法检测当前程序，请重新扫描。",
+      "versionUnavailable": "已找到程序，无法读取版本。",
       "binaryPathOverride": "可执行文件路径",
       "binaryPathOverridePlaceholder": "未检测到路径",
       "defaultModel": "默认模型",

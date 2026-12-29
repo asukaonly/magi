@@ -1919,6 +1919,8 @@
       "detectedToolsDesc": "Magi shows the command-line tools it can use. Rescan after installing or updating one.",
       "installed": "Installed",
       "notInstalled": "Not detected",
+      "probeFailed": "Could not detect the current executables. Scan again.",
+      "versionUnavailable": "Executable found. Version unavailable.",
       "binaryPathOverride": "Executable path",
       "binaryPathOverridePlaceholder": "No path detected",
       "defaultModel": "Default model",

@@ -172,4 +172,49 @@ describe('code tool settings drafts', () => {
     await act(async () => { resolve(settings); });
     expect(inputs[1]).toHaveValue('');
   });
+
+  it('ignores a rescan for an old path when a newer path has already been saved', async () => {
+    let finish!: (value: ProbeResponse) => void;
+    vi.spyOn(codeAgentApi, 'rescan').mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<CodeAgentSection />);
+    const field = (await screen.findAllByLabelText('settings.codeAgent.binaryPathOverride'))[1];
+    await user.click(screen.getByRole('button', { name: 'settings.codeAgent.rescan' }));
+    await user.type(field, '/selected/tool');
+    vi.mocked(codeAgentApi.patchSettings).mockResolvedValueOnce({
+      ...settings,
+      settings: { ...settings.settings, codex: { ...settings.settings.codex, binary_path: '/selected/tool' } },
+    });
+    const detection = (version: string): ProbeResponse => ({
+      results: { ...probe.results, codex: { ...probe.results.codex, installed: true, error: null, version } },
+    });
+    vi.mocked(codeAgentApi.probe).mockResolvedValueOnce(detection('current-version'));
+    await user.click(screen.getByRole('button', { name: 'common.save' }));
+    expect(await screen.findByText('current-version')).toBeInTheDocument();
+    await act(async () => { finish(detection('obsolete-version')); });
+    expect(screen.queryByText('obsolete-version')).not.toBeInTheDocument();
+    expect(screen.getByText('current-version')).toBeInTheDocument();
+    expect(field).toHaveValue('/selected/tool');
+  });
+
+  it('retains a committed path if the following availability check fails', async () => {
+    const user = userEvent.setup();
+    render(<CodeAgentSection />);
+    const field = (await screen.findAllByLabelText('settings.codeAgent.binaryPathOverride'))[1];
+    await user.type(field, '/new/tool');
+    vi.mocked(codeAgentApi.patchSettings).mockResolvedValueOnce({
+      ...settings,
+      settings: { ...settings.settings, codex: { ...settings.settings.codex, binary_path: '/new/tool' } },
+    });
+    vi.mocked(codeAgentApi.probe).mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByRole('button', { name: 'common.save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('settings.codeAgent.probeFailed');
+    expect(screen.getByText('settings.codeAgent.saved')).toBeInTheDocument();
+    expect(field).toHaveValue('/new/tool');
+    expect(screen.getByRole('button', { name: 'common.save' })).toBeDisabled();
+    vi.spyOn(codeAgentApi, 'rescan').mockResolvedValueOnce(probe);
+    await user.click(screen.getByRole('button', { name: 'settings.codeAgent.rescan' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(codeAgentApi.patchSettings).toHaveBeenCalledTimes(1);
+  });
 });

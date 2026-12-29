@@ -47,6 +47,7 @@ export function CodeAgentSection(): JSX.Element {
   const [timeoutDraft, setTimeoutDraft] = useState('');
   const [savedSettings, setSavedSettings] = useState<CodeAgentSettings | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [probeFailed, setProbeFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const requestGeneration = useRef(0);
   const savePending = useRef(false);
@@ -83,6 +84,7 @@ export function CodeAgentSection(): JSX.Element {
         savedRevision.current = settingsResp.revision;
         refreshGeneration.current += 1;
         setProbeMap(probe.results);
+        setProbeFailed(false);
         setSettings(settingsResp.settings);
         setSavedSettings(settingsResp.settings);
         setTimeoutDraft(String(settingsResp.settings.constraints.default_timeout_s));
@@ -101,14 +103,15 @@ export function CodeAgentSection(): JSX.Element {
   }, [loadAttempt]);
 
   useCenterRefresh(async () => {
-    if (savePending.current) return;
+    if (savePending.current || rescanPending.current) return;
     const generation = requestGeneration.current;
     const read = ++refreshGeneration.current;
     const baseline = savedRevision.current;
     const [snapshot, probe] = await Promise.all([codeAgentApi.getSettings(null), codeAgentApi.probe(false)]);
     if (generation !== requestGeneration.current || read !== refreshGeneration.current || savePending.current) return;
-    if (!rescanPending.current) setProbeMap(probe.results);
     if (hasDraft.current || savedRevision.current !== baseline) return;
+    setProbeMap(probe.results);
+    setProbeFailed(false);
     savedRevision.current = snapshot.revision;
     setSettings(snapshot.settings);
     setSavedSettings(snapshot.settings);
@@ -116,19 +119,23 @@ export function CodeAgentSection(): JSX.Element {
   }, ["code_agent"], !loading);
 
   const onRescan = async () => {
-    if (rescanPending.current) return;
+    if (rescanPending.current || savePending.current) return;
     rescanPending.current = true;
-    refreshGeneration.current += 1;
+    const read = ++refreshGeneration.current;
     const generation = requestGeneration.current;
     setRescanning(true);
     try {
       const out = await codeAgentApi.rescan();
-      if (generation === requestGeneration.current) setProbeMap(out.results);
-    } catch (err) {
-      if (generation === requestGeneration.current) setError(err instanceof Error ? err.message : String(err));
+      if (generation !== requestGeneration.current || read !== refreshGeneration.current) return;
+      setProbeMap(out.results);
+      setProbeFailed(false);
+    } catch {
+      if (generation === requestGeneration.current && read === refreshGeneration.current) {
+        setProbeMap(null);
+        setProbeFailed(true);
+      }
     } finally {
       rescanPending.current = false;
-      refreshGeneration.current += 1;
       if (generation === requestGeneration.current) setRescanning(false);
     }
   };
@@ -163,6 +170,17 @@ export function CodeAgentSection(): JSX.Element {
       setTimeoutDraft(String(out.settings.constraints.default_timeout_s));
       setError(null);
       setSaved(true);
+      if (out.settings.enabled !== savedSettings?.enabled
+        || CLI_ADAPTERS.some((name) => out.settings[name].binary_path !== savedSettings?.[name].binary_path)) {
+        setProbeMap(null);
+        setProbeFailed(false);
+        try {
+          const current = await codeAgentApi.probe(false);
+          if (generation === requestGeneration.current) setProbeMap(current.results);
+        } catch {
+          if (generation === requestGeneration.current) setProbeFailed(true);
+        }
+      }
     } catch (err) {
       if (generation === requestGeneration.current) {
         const stale = err != null && typeof err === 'object' && 'status' in err && err.status === 409;
@@ -180,7 +198,7 @@ export function CodeAgentSection(): JSX.Element {
       <Loader2 className="h-4 w-4 animate-spin" />{t('settings.codeAgent.loading')}
     </div>;
   }
-  if (!settings || !probeMap) {
+  if (!settings) {
     return <div className="space-y-3 px-6 py-8">
       <p role="alert">{t('settings.codeAgent.loadFailed')}{error ? `: ${error}` : ''}</p>
       <Button onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button>
@@ -251,11 +269,12 @@ export function CodeAgentSection(): JSX.Element {
           </Button>
         </div>
         <div className="overflow-hidden rounded-sm border border-[hsl(var(--settings-subnav-border)/0.68)] bg-[hsl(var(--settings-shell-elevated)/0.2)]">
+          {probeFailed && <p role="alert" className="px-3 py-2 text-xs text-destructive">{t('settings.codeAgent.probeFailed')}</p>}
           {CLI_ADAPTERS.map((name) => (
             <ProbeCard
               key={name}
               name={name}
-              probe={probeMap[name]}
+              probe={settings[name].binary_path === savedSettings?.[name].binary_path ? probeMap?.[name] : undefined}
               settings={settings}
               onPatch={updateDraft}
               t={t}
@@ -399,7 +418,7 @@ export function CodeAgentSection(): JSX.Element {
 
 interface ProbeCardProps {
   name: AdapterName;
-  probe: ProbeResult;
+  probe: ProbeResult | undefined;
   settings: CodeAgentSettings;
   onPatch: (patch: CodeAgentSettingsPatch) => void;
   t: ReturnType<typeof useTranslation>['t'];
@@ -407,7 +426,7 @@ interface ProbeCardProps {
 
 function ProbeCard({ name, probe, settings, onPatch, t }: ProbeCardProps): JSX.Element {
   const adapterSettings = name === 'claude_code' ? settings.claude_code : settings.codex;
-  const installed = probe.installed && !probe.error;
+  const installed = probe?.installed;
   const binaryPathValue = adapterSettings.binary_path;
 
   const updateBinaryPath = (value: string) => {
@@ -428,14 +447,16 @@ function ProbeCard({ name, probe, settings, onPatch, t }: ProbeCardProps): JSX.E
   return (
     <div className="space-y-3 border-b border-[hsl(var(--settings-subnav-border)/0.48)] px-3 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={installed ? 'default' : 'outline'} className="rounded-sm px-2 py-0.5 font-medium">
-          {installed ? t('settings.codeAgent.installed') : t('settings.codeAgent.notInstalled')}
-        </Badge>
+        {probe && (
+          <Badge variant={installed ? 'default' : 'outline'} className="rounded-sm px-2 py-0.5 font-medium">
+            {installed ? t('settings.codeAgent.installed') : t('settings.codeAgent.notInstalled')}
+          </Badge>
+        )}
         <span className="text-sm font-medium text-foreground">{ADAPTER_LABELS[name]}</span>
-        {probe.version ? <span className="text-xs text-muted-foreground">{probe.version}</span> : null}
+        {probe?.version ? <span className="text-xs text-muted-foreground">{probe.version}</span> : null}
       </div>
-      {probe.error && (
-        <div className="text-xs text-destructive">{probe.error}</div>
+      {installed && probe?.error && (
+        <div className="text-xs text-destructive">{t('settings.codeAgent.versionUnavailable')}</div>
       )}
 
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.35fr)_minmax(0,0.9fr)]">
@@ -447,7 +468,7 @@ function ProbeCard({ name, probe, settings, onPatch, t }: ProbeCardProps): JSX.E
             id={`code-agent-${name}-binary`}
             value={binaryPathValue}
             onChange={asEventHandler((e) => updateBinaryPath(e.target.value))}
-            placeholder={probe.binary_path || t('settings.codeAgent.binaryPathOverridePlaceholder')}
+            placeholder={probe?.binary_path || t('settings.codeAgent.binaryPathOverridePlaceholder')}
             className={SETTINGS_MONO_INPUT_CLASS}
           />
         </div>
