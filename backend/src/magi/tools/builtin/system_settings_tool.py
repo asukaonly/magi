@@ -23,7 +23,7 @@ from ..schema import (
     ParameterType,
 )
 from .system_settings_actions import SystemSettingsActionsMixin
-from .system_settings_paths import SystemSettingsPathMixin
+from .system_settings_paths import SettingsPath, SystemSettingsPathMixin
 from .system_settings_utils import (
     READ_ONLY_FIELDS,
     SENSITIVE_PATTERNS,
@@ -63,7 +63,7 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
             description=(
                 "Unified settings tool for application and tool configuration. "
                 "Actions: 'list' (discover paths), 'get' (read value), 'set' (update value). "
-                "Use path prefixes: 'app.' for global config and 'tool.<tool_name>.' for tool-scoped config. "
+                "Paths must start with 'app.' or 'tool.<tool_name>.'. Use list to discover valid paths. "
                 "Sensitive fields (api_key/secret/token/password) are returned as masked values on 'get' "
                 "(with configured status) and can be updated via 'set'."
             ),
@@ -81,7 +81,7 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
                 ToolParameter(
                     name="path",
                     type=ParameterType.STRING,
-                    description="Path to read/update (e.g., 'app.llm.model', 'tool.web-search.providers.brave.api_key')",
+                    description="Path to read/update (e.g., 'app.llm.timeout', 'tool.web-search.providers.brave.api_key')",
                     required=False,
                 ),
                 ToolParameter(
@@ -97,7 +97,7 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
                     "output": "Shows available app.* and tool.* configuration paths",
                 },
                 {
-                    "input": {"action": "set", "path": "app.llm.model", "value": "gpt-4o-mini"},
+                    "input": {"action": "set", "path": "app.llm.timeout", "value": "60"},
                     "output": "Updates global app config and persists to runtime config file",
                 },
                 {
@@ -109,8 +109,8 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
                     "output": "Routes update to web-search tool config logic",
                 },
                 {
-                    "input": {"action": "get", "path": "app.llm.model"},
-                    "output": "Returns the current LLM model name",
+                    "input": {"action": "get", "path": "app.llm.timeout"},
+                    "output": "Returns the configured model timeout",
                 },
             ],
             timeout=10,
@@ -133,23 +133,34 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
     ) -> ToolResult:
         """Execute settings operation."""
         action = parameters.get("action")
-        path = parameters.get("path")
-        value = parameters.get("value")
-
         if action == "list":
             return self._handle_list()
-
+        if action not in ("get", "set"):
+            return ToolResult(
+                success=False, error="Expected list, get or set",
+                error_code=ToolErrorCode.INVALID_ACTION.value,
+            )
+        path = parameters.get("path")
+        if path is None or path == "":
+            return ToolResult(
+                success=False, error=f"Path is required for '{action}' action",
+                error_code=ToolErrorCode.MISSING_PATH.value,
+            )
+        try:
+            address = SettingsPath.parse(path)
+        except ValueError as exc:
+            return ToolResult(
+                success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PATH.value,
+            )
         if action == "get":
-            return await self._handle_get(path, context)
-
-        if action == "set":
-            return await self._handle_set(path, value, context)
-
-        return ToolResult(
-            success=False,
-            error=f"Unknown action: {action}. Valid: list, get, set",
-            error_code=ToolErrorCode.INVALID_ACTION.value,
-        )
+            return await self._handle_get(address, context)
+        value = parameters.get("value")
+        if value is None:
+            return ToolResult(
+                success=False, error="Value is required for 'set' action",
+                error_code=ToolErrorCode.MISSING_VALUE.value,
+            )
+        return await self._handle_set(address, value, context)
 
 
 __all__ = [

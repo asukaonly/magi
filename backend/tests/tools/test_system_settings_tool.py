@@ -20,6 +20,27 @@ def _context() -> ToolExecutionContext:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["get", "set"])
+@pytest.mark.parametrize("path", [
+    "llm.timeout", "agent.memory.l4.enabled", "server.port", "features.skills",
+    "tools.weather", "debug", "log_level", "user.llm.timeout", "app", "tool",
+    "app.", "app..timeout", "tool..timeout", "tool.web-search", "tool.weather.",
+    "app.__dict__", "app.llm. timeout", " app.llm.timeout", "app.llm.timeout ", 1,
+    "app.tools", "app.tools.web_search.default_provider", "app.tools.web_fetch.allow_private_network",
+])
+async def test_explicit_scope_required_before_accessing_configuration(monkeypatch, action, path):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid settings addresses must never access configuration")
+
+    monkeypatch.setattr("magi.tools.builtin.system_settings_tool.get_config", unexpected)
+    monkeypatch.setattr("magi.tools.builtin.system_settings_tool.save_config", unexpected)
+    result = await SystemSettingsTool().execute(
+        {"action": action, "path": path, "value": "60"}, _context(),
+    )
+    assert not result.success and result.error_code == ToolErrorCode.INVALID_PATH.value
+
+
+@pytest.mark.asyncio
 async def test_vector_storage_cannot_be_switched_by_running_agent():
     result = await SystemSettingsTool().execute(
         {"action": "set", "path": "app.agent.memory.vector_storage.backend", "value": "chroma"},
@@ -44,6 +65,7 @@ async def test_list_contains_app_and_tool_paths():
 
     assert result.success is True
     assert "app.llm.timeout" in result.data["available_paths"]
+    assert [key for key in result.data["app_paths"] if key.startswith("app.tools.")] == ["app.tools.skills"]
     assert "tool.web-search.default_provider" in result.data["available_paths"]
     assert "tool.web-fetch.default_provider" in result.data["available_paths"]
     assert "tool.weather.providers.{provider}.api_key" in result.data["available_paths"]

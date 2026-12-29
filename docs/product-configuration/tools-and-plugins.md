@@ -134,6 +134,11 @@ Expected product behavior:
 - tool surfaces should continue to reflect runtime-registered tools rather than hardcoded frontend lists
 - `/api/tools/{tool_name}/config` owns tool enablement, provider selection, credentials, and web-fetch network policy; `/api/config` does not expose or write a second tool configuration model
 - skill selection remains a separate `skills` field in system configuration, persisted only to the runtime `tools.skills` path
+- `system-settings` accepts explicit `app.<field>` and `tool.<name>.<field>`
+  addresses for reads and writes. Bare paths and empty segments are invalid.
+  The only `app.tools` entry is `app.tools.skills`. Tool configuration goes
+  through the registered owner, and settings outside its published surface
+  remain with the product settings flow.
 - general settings and persona research retries use the same tool API for the web-fetch fake-IP setting; saving unrelated settings must preserve every previously saved tool value
 - tool configuration responses omit sensitive values, while system configuration responses mask only their own LLM and proxy credentials
 - settings save baselines come from confirmed server state: plugin updates use the returned package, and tool writes require a successful acknowledgment followed by canonical readback. A partial failure preserves the unsaved drafts without relabeling them as saved; each completed resource retains its confirmed baseline. Duplicate save and plugin actions are guarded while pending.

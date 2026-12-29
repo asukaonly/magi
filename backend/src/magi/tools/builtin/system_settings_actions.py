@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional
 
 from ..schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ...core.logger import get_logger
+from .system_settings_paths import SettingsPath
 from .system_settings_utils import (
     _get_nested_value,
     _is_read_only_field,
@@ -16,14 +16,6 @@ from .system_settings_utils import (
 )
 
 logger = get_logger(__name__, category="TOOLS")
-
-
-@dataclass(frozen=True)
-class _ParsedSettingsPath:
-    normalized_path: str
-    scope: str
-    tool_name: str | None
-    target_path: str
 
 
 def _facade_config_api() -> Any:
@@ -38,7 +30,10 @@ class SystemSettingsActionsMixin:
     def _handle_list(self) -> ToolResult:
         """Handle list action."""
         config_api = _facade_config_api()
-        app_specs = config_api.list_app_config_specs(prefix="app")
+        app_specs = [
+            item for item in config_api.list_app_config_specs(prefix="app")
+            if SettingsPath.belongs_to_app(item.path)
+        ]
         tool_specs = self._collect_tool_specs()
         available_paths = sorted(
             [item.path for item in app_specs] + [item["path"] for item in tool_specs]
@@ -62,45 +57,16 @@ class SystemSettingsActionsMixin:
             },
         )
 
-    async def _handle_get(self, path: Optional[str], context: ToolExecutionContext) -> ToolResult:
-        """Handle get action."""
-        parsed = self._prepare_get_path(path)
-        if isinstance(parsed, ToolResult):
-            return parsed
-
-        if _is_sensitive_field(parsed.normalized_path):
+    async def _handle_get(self, parsed: SettingsPath, context: ToolExecutionContext) -> ToolResult:
+        """Read the permitted value without releasing secret material."""
+        if _is_sensitive_field(parsed.path):
             return self._get_sensitive_value(parsed)
         if parsed.scope == "app":
             return self._get_app_value(parsed)
         return await self._get_tool_value(parsed, context)
 
-    def _prepare_get_path(
-        self,
-        path: Optional[str],
-    ) -> _ParsedSettingsPath | ToolResult:
-        if not path:
-            return ToolResult(
-                success=False,
-                error="Path is required for 'get' action",
-                error_code=ToolErrorCode.MISSING_PATH.value,
-            )
-
-        normalized_path = self._normalize_path(path)
-
-        ok, scope, tool_name, parsed_or_error = self._parse_scope(normalized_path)
-        if not ok:
-            return ToolResult(
-                success=False, error=parsed_or_error, error_code=ToolErrorCode.INVALID_PATH.value
-            )
-        return _ParsedSettingsPath(
-            normalized_path=normalized_path,
-            scope=scope,
-            tool_name=tool_name if scope == "tool" else None,
-            target_path=parsed_or_error,
-        )
-
     @staticmethod
-    def _get_sensitive_value(parsed: _ParsedSettingsPath) -> ToolResult:
+    def _get_sensitive_value(parsed: SettingsPath) -> ToolResult:
         config = _facade_config_api().get_config()
         config_path = parsed.target_path
         if parsed.scope == "tool":
@@ -119,7 +85,7 @@ class SystemSettingsActionsMixin:
         return ToolResult(
             success=True,
             data={
-                "path": parsed.normalized_path,
+                "path": parsed.path,
                 "value": "***MASKED***" if configured else None,
                 "configured": configured,
                 "sensitive": True,
@@ -129,7 +95,7 @@ class SystemSettingsActionsMixin:
         )
 
     @staticmethod
-    def _get_app_value(parsed: _ParsedSettingsPath) -> ToolResult:
+    def _get_app_value(parsed: SettingsPath) -> ToolResult:
         config = _facade_config_api().get_config()
         success, value, error = _get_nested_value(config, parsed.target_path)
         if not success:
@@ -141,7 +107,7 @@ class SystemSettingsActionsMixin:
         return ToolResult(
             success=True,
             data={
-                "path": parsed.normalized_path,
+                "path": parsed.path,
                 "value": _serialize_value(value, mask_secrets=True),
                 "type": type(value).__name__,
                 "scope": "app",
@@ -150,7 +116,7 @@ class SystemSettingsActionsMixin:
 
     async def _get_tool_value(
         self,
-        parsed: _ParsedSettingsPath,
+        parsed: SettingsPath,
         context: ToolExecutionContext,
     ) -> ToolResult:
         from ..registry import tool_registry
@@ -175,7 +141,7 @@ class SystemSettingsActionsMixin:
         return ToolResult(
             success=True,
             data={
-                "path": parsed.normalized_path,
+                "path": parsed.path,
                 "value": _serialize_value(tool_result.data, mask_secrets=True),
                 "scope": "tool",
                 "tool": parsed.tool_name,
@@ -183,99 +149,21 @@ class SystemSettingsActionsMixin:
         )
 
     async def _handle_set(
-        self, path: Optional[str], value: Optional[str], context: ToolExecutionContext
+        self, parsed: SettingsPath, value: str, context: ToolExecutionContext,
     ) -> ToolResult:
-        """Handle set action - saves to config file."""
-        parsed = self._prepare_set_path(path, value)
-        if isinstance(parsed, ToolResult):
-            return parsed
-
+        """Route one validated address to its owning configuration writer."""
+        if _is_read_only_field(parsed.path):
+            return ToolResult(
+                success=False, error=f"Field '{parsed.path}' is read-only",
+                error_code=ToolErrorCode.READ_ONLY.value,
+            )
         if parsed.scope == "app":
             return await self._set_app_value(parsed, value)
         return await self._set_tool_value(parsed, value, context)
 
-    def _prepare_set_path(
-        self,
-        path: Optional[str],
-        value: Optional[str],
-    ) -> _ParsedSettingsPath | ToolResult:
-        missing = self._validate_set_inputs(path, value)
-        if missing is not None:
-            return missing
-
-        normalized_path = self._normalize_path(path)
-        self._log_set_requested(path, normalized_path, value)
-
-        read_only = self._reject_read_only_path(normalized_path)
-        if read_only is not None:
-            return read_only
-
-        ok, scope, tool_name, parsed_or_error = self._parse_scope(normalized_path)
-        if not ok:
-            logger.warning(
-                "system-settings set rejected (invalid path)",
-                path=normalized_path,
-                error=parsed_or_error,
-            )
-            return ToolResult(
-                success=False, error=parsed_or_error, error_code=ToolErrorCode.INVALID_PATH.value
-            )
-
-        return _ParsedSettingsPath(
-            normalized_path=normalized_path,
-            scope=scope,
-            tool_name=tool_name if scope == "tool" else None,
-            target_path=parsed_or_error,
-        )
-
-    @staticmethod
-    def _validate_set_inputs(
-        path: Optional[str],
-        value: Optional[str],
-    ) -> ToolResult | None:
-        if not path:
-            return ToolResult(
-                success=False,
-                error="Path is required for 'set' action",
-                error_code=ToolErrorCode.MISSING_PATH.value,
-            )
-        if value is None:
-            return ToolResult(
-                success=False,
-                error="Value is required for 'set' action",
-                error_code=ToolErrorCode.MISSING_VALUE.value,
-            )
-        return None
-
-    @staticmethod
-    def _log_set_requested(
-        raw_path: Optional[str],
-        normalized_path: str,
-        value: Optional[str],
-    ) -> None:
-        logger.info(
-            "system-settings set requested",
-            raw_path=raw_path,
-            normalized_path=normalized_path,
-            value_provided=value is not None,
-            value_length=len(str(value)) if value is not None else 0,
-            sensitive_path=_is_sensitive_field(normalized_path),
-        )
-
-    @staticmethod
-    def _reject_read_only_path(normalized_path: str) -> ToolResult | None:
-        if not _is_read_only_field(normalized_path):
-            return None
-        logger.warning("system-settings set rejected (read-only)", path=normalized_path)
-        return ToolResult(
-            success=False,
-            error=f"Field '{normalized_path}' is read-only",
-            error_code=ToolErrorCode.READ_ONLY.value,
-        )
-
     async def _set_app_value(
         self,
-        parsed: _ParsedSettingsPath,
+        parsed: SettingsPath,
         value: Optional[str],
     ) -> ToolResult:
         config_api = _facade_config_api()
@@ -298,7 +186,7 @@ class SystemSettingsActionsMixin:
             except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 logger.error(
                     "system-settings set failed to prepare app config",
-                    path=parsed.normalized_path,
+                    path=parsed.path,
                     config_path=parsed.target_path,
                     error=str(exc),
                 )
@@ -319,7 +207,7 @@ class SystemSettingsActionsMixin:
                     except Exception as exc:
                         logger.exception(
                             "system-settings runtime refresh failed after app config save",
-                            path=parsed.normalized_path,
+                            path=parsed.path,
                             config_path=parsed.target_path,
                             error=str(exc),
                         )
@@ -331,7 +219,7 @@ class SystemSettingsActionsMixin:
 
                     logger.info(
                         "system-settings set saved (app scope)",
-                        path=parsed.normalized_path,
+                        path=parsed.path,
                         config_path=parsed.target_path,
                         value_type=type(converted_value).__name__,
                     )
@@ -341,23 +229,23 @@ class SystemSettingsActionsMixin:
                     return ToolResult(
                         success=True,
                         data={
-                            "path": parsed.normalized_path,
+                            "path": parsed.path,
                             "new_value": _serialize_value(
                                 converted_value,
-                                mask_secrets=_is_sensitive_field(parsed.normalized_path),
+                                mask_secrets=_is_sensitive_field(parsed.path),
                             ),
                             "config_file": str(config_api.get_config_file_path()),
                             "message": f"Saved to {config_api.get_config_file_path()}",
                             "scope": "app",
                             **_settings_validation(
-                                parsed.normalized_path, found and saved_value == converted_value
+                                parsed.path, found and saved_value == converted_value
                             ),
                         },
                     )
 
         logger.error(
             "system-settings set failed (app scope)",
-            path=parsed.normalized_path,
+            path=parsed.path,
             config_path=parsed.target_path,
         )
         return ToolResult(
@@ -388,7 +276,7 @@ class SystemSettingsActionsMixin:
 
     async def _set_tool_value(
         self,
-        parsed: _ParsedSettingsPath,
+        parsed: SettingsPath,
         value: Optional[str],
         context: ToolExecutionContext,
     ) -> ToolResult:
@@ -398,7 +286,7 @@ class SystemSettingsActionsMixin:
         if not tool:
             logger.warning(
                 "system-settings set rejected (tool not found)",
-                path=parsed.normalized_path,
+                path=parsed.path,
                 tool=parsed.tool_name,
             )
             return ToolResult(
@@ -411,7 +299,7 @@ class SystemSettingsActionsMixin:
         if not update_result.success:
             logger.error(
                 "system-settings set failed (tool scope)",
-                path=parsed.normalized_path,
+                path=parsed.path,
                 tool=parsed.tool_name,
                 error_code=update_result.error_code,
                 error=update_result.error,
@@ -425,14 +313,14 @@ class SystemSettingsActionsMixin:
 
         logger.info(
             "system-settings set saved (tool scope)",
-            path=parsed.normalized_path,
+            path=parsed.path,
             tool=parsed.tool_name,
             result_keys=(
                 list(update_result.data.keys()) if isinstance(update_result.data, dict) else []
             ),
         )
 
-        if _is_sensitive_field(parsed.normalized_path):
+        if _is_sensitive_field(parsed.path):
             config_path = f"tools.{str(parsed.tool_name).replace('-', '_')}.{parsed.target_path}"
             found, saved_value, _ = _get_nested_value(_facade_config_api().get_config(), config_path)
         else:
@@ -450,11 +338,11 @@ class SystemSettingsActionsMixin:
         return ToolResult(
             success=True,
             data={
-                "path": parsed.normalized_path,
+                "path": parsed.path,
                 "scope": "tool",
                 "tool": parsed.tool_name,
                 "result": _serialize_value(update_result.data, mask_secrets=True),
-                **_settings_validation(parsed.normalized_path, found and saved_value == expected),
+                **_settings_validation(parsed.path, found and saved_value == expected),
             },
         )
 
