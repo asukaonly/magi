@@ -82,6 +82,7 @@ class CapabilityServices:
     detach: Callable[[], Awaitable[bool]] | None = None
     wait_cancelled: Callable[[], Coroutine[Any, Any, None]] | None = None
     cancelled: Callable[[], Awaitable[bool]] | None = None
+    manage_setting: Callable[[], Awaitable[ToolResult]] | None = None
     manage_schedule: Callable[[], Awaitable[ToolResult]] | None = None
     manage_stickers: Callable[[], Awaitable[dict[str, Any]]] | None = None
     read_attachment: Callable[[], Awaitable[AttachmentContent]] | None = None

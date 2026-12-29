@@ -7,12 +7,21 @@ from urllib.parse import urlsplit
 
 from magi_plugin_sdk.tools import Tool, ToolConfigSpec
 
+from .builtin.weather_tool import WeatherTool
 from .builtin.web_fetch_tool import WebFetchTool
+from .builtin.web_search_tool import WebSearchTool
+
+
+def published_specs(tool: Tool) -> list[ToolConfigSpec]:
+    """Only the concrete owners can publish fields in center configuration."""
+    if type(tool) not in (WeatherTool, WebSearchTool):
+        return []
+    return tool.list_config_specs()
 
 
 def provider_setting(tool: Tool, path: str) -> ToolConfigSpec:
     """Templates grant access only to providers named on that specification."""
-    for spec in tool.list_config_specs():
+    for spec in published_specs(tool):
         if "{provider}" not in spec.path:
             if path == spec.path:
                 return spec

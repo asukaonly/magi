@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Dict
 
@@ -110,37 +109,6 @@ def embedding_execution_signature(config: Any) -> Dict[str, Any]:
     return signature
 
 
-def clone_config_with_update(config: Any, path: str, value: Any) -> Any:
-    """Clone a runtime config and apply one existing dot-separated field update."""
-
-    clone = config.model_copy(deep=True) if hasattr(config, "model_copy") else copy.deepcopy(config)
-    parts = [part for part in str(path).split(".") if part]
-    if not parts:
-        raise ValueError("Configuration path cannot be empty")
-
-    current = clone
-    for part in parts[:-1]:
-        if isinstance(current, dict):
-            if part not in current:
-                raise KeyError(f"Configuration field '{part}' was not found")
-            current = current[part]
-        elif hasattr(current, part):
-            current = getattr(current, part)
-        else:
-            raise AttributeError(f"Configuration field '{part}' was not found")
-
-    final_part = parts[-1]
-    if isinstance(current, dict):
-        if final_part not in current:
-            raise KeyError(f"Configuration field '{final_part}' was not found")
-        current[final_part] = value
-    elif hasattr(current, final_part):
-        setattr(current, final_part, value)
-    else:
-        raise AttributeError(f"Configuration field '{final_part}' was not found")
-    return clone
-
-
 @asynccontextmanager
 async def pause_rebuilds_for_embedding_config_change(
     *,
@@ -184,7 +152,6 @@ def _plain_config_value(value: Any) -> Any:
 
 
 __all__ = [
-    "clone_config_with_update",
     "embedding_execution_signature",
     "get_embedding_config_update_lock",
     "get_embedding_execution_generation",

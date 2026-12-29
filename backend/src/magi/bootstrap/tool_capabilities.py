@@ -388,7 +388,10 @@ def build_tool_capabilities() -> ToolCapabilities:
     """Return the process-wide tool-capabilities bundle (built once)."""
     global _capabilities
     if _capabilities is None:
+        from .backend import refresh_runtime_llm_config
+
         _capabilities = ToolCapabilities(
+            refresh_model_config=refresh_runtime_llm_config,
             trace=_HostTracePort(),
             delegation_events=_HostDelegationEventPort(),
             delegation_artifacts=_HostDelegationArtifactPort(),

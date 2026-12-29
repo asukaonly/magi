@@ -4,6 +4,7 @@ Configuration introspection helpers for runtime setting paths.
 from __future__ import annotations
 
 from enum import Enum
+from types import UnionType
 from typing import Any, Dict, List, Optional, Union, get_args, get_origin
 
 from pydantic import BaseModel, Field
@@ -21,7 +22,7 @@ class ConfigPathSpec(BaseModel):
 def _unwrap_optional(annotation: Any) -> Any:
     """Unwrap Optional[T] to T when possible."""
     origin = get_origin(annotation)
-    if origin is Union:
+    if origin in (Union, UnionType):
         args = [arg for arg in get_args(annotation) if arg is not type(None)]
         if len(args) == 1:
             return args[0]

@@ -16,6 +16,7 @@
       "command_pending": "The command has no final result yet. Check its status before running it again.",
       "plan_incomplete": "I couldn’t verify that all required steps were complete.",
       "failed_after_commit": "The operation failed after making changes. I stopped before repeating it. Check the affected items before trying again.",
+      "refresh_failed": "The settings were saved, but the running service failed to refresh. Check the active configuration before relying on the change.",
       "validation_incomplete": "The latest changes have not passed all required checks. Verify them before relying on the result.",
       "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
       "verified": "I verified {verified}.",

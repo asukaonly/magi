@@ -65,6 +65,8 @@ def capability_context(
     from .image_context import image_service
     from .builtin.schedule_tool import ScheduleTool
     from .schedule_context import schedule_service
+    from .builtin.system_settings_tool import SystemSettingsTool
+    from .settings_context import settings_service
     from .attachment_read import read_service
     from .builtin.read_chat_attachment_tool import ReadChatAttachmentTool
     from .attachment_context import prepare_service, sticker_service
@@ -111,6 +113,8 @@ def capability_context(
             services = delegation_service(scope, registry, tool, host, parameters)
         elif type(tool) is ChatStickersTool:
             services = sticker_service(scope, host, parameters)
+        elif type(tool) is SystemSettingsTool:
+            services = settings_service(scope, registry, host, parameters)
         elif type(tool) is ScheduleTool:
             services = schedule_service(scope, host, parameters)
         elif type(tool) is ImageGenerationTool:

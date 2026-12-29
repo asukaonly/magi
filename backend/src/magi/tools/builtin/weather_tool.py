@@ -4,7 +4,6 @@ Weather Tool - Query weather using multiple providers
 
 from dataclasses import dataclass
 from typing import Dict, Any
-from urllib.parse import urlparse
 
 from ..schema import (
     MultiProviderTool,
@@ -18,11 +17,9 @@ from ..schema import (
 )
 from ..providers.base import ProviderConfig
 from ..providers.weather import OpenMeteoProvider, QWeatherProvider
-from ...config import get_config, save_config
-from ...core.logger import get_logger
+from ...config import get_config
 from ...i18n import effective_app_language_code
 
-logger = get_logger(__name__, category="TOOLS")
 
 
 @dataclass(frozen=True)
@@ -124,22 +121,6 @@ class WeatherTool(MultiProviderTool):
         config = get_config()
         return config.tools.weather.default_provider
 
-    def _normalize_api_host(self, raw_value: Any) -> str:
-        """Normalize user-provided endpoint to host-only format."""
-        text = str(raw_value).strip()
-        if not text:
-            return ""
-
-        # Accept full URL and extract host part.
-        if "://" in text:
-            parsed = urlparse(text)
-            text = parsed.netloc or parsed.path
-
-        text = text.strip().strip("/")
-        if "/" in text:
-            text = text.split("/", 1)[0]
-        return text
-
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
@@ -172,141 +153,6 @@ class WeatherTool(MultiProviderTool):
                 providers=["qweather"],
             ),
         ]
-
-    async def get_config_value(self, path: str, context: ToolExecutionContext) -> ToolResult:
-        """Read non-sensitive tool-scoped config values."""
-        config = get_config().tools.weather
-        if path == "default_provider":
-            return ToolResult(success=True, data=config.default_provider)
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            provider_name = path.split(".")[1]
-            return ToolResult(success=True, data=config.get_provider_config(provider_name).base_url)
-
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for weather: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
-
-    async def update_config(
-        self, path: str, value: Any, context: ToolExecutionContext
-    ) -> ToolResult:
-        """Update tool-scoped config values via tool-owned validation logic."""
-        self._log_config_update_requested(path, value)
-
-        if path == "default_provider":
-            return self._update_default_provider(path, value)
-
-        if path.startswith("providers.") and path.endswith(".api_key"):
-            return self._update_provider_api_key(path, value)
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            return self._update_provider_base_url(path, value)
-
-        return self._build_unsupported_config_path(path)
-
-    @staticmethod
-    def _log_config_update_requested(path: str, value: Any) -> None:
-        logger.info(
-            "weather config update requested",
-            path=path,
-            value_provided=value is not None,
-            value_length=len(str(value)) if value is not None else 0,
-        )
-
-    def _update_default_provider(self, path: str, value: Any) -> ToolResult:
-        provider_name = str(value)
-        invalid_provider = self._validate_provider_name(path, provider_name)
-        if invalid_provider is not None:
-            return invalid_provider
-        if save_config({"tools.weather.default_provider": provider_name}):
-            logger.info("weather config saved", path=path, provider=provider_name)
-            return ToolResult(success=True, data={"path": path, "value": provider_name})
-        logger.error("weather config save failed", path=path, provider=provider_name)
-        return self._build_save_failed_result()
-
-    def _update_provider_api_key(self, path: str, value: Any) -> ToolResult:
-        provider_name = path.split(".")[1]
-        invalid_provider = self._validate_provider_name(path, provider_name)
-        if invalid_provider is not None:
-            return invalid_provider
-        if save_config({f"tools.weather.providers.{provider_name}.api_key": str(value)}):
-            logger.info(
-                "weather config saved",
-                path=path,
-                provider=provider_name,
-                configured=bool(str(value).strip()),
-            )
-            return ToolResult(success=True, data={"provider": provider_name, "configured": True})
-        logger.error("weather config save failed", path=path, provider=provider_name)
-        return self._build_save_failed_result()
-
-    def _update_provider_base_url(self, path: str, value: Any) -> ToolResult:
-        provider_name = path.split(".")[1]
-        invalid_provider = self._validate_provider_name(path, provider_name)
-        if invalid_provider is not None:
-            return invalid_provider
-        normalized_host = self._normalize_api_host(value)
-        if save_config({f"tools.weather.providers.{provider_name}.base_url": normalized_host}):
-            stored_host = get_config().tools.weather.get_provider_config(provider_name).base_url
-            logger.info(
-                "weather config saved",
-                path=path,
-                provider=provider_name,
-                normalized_host=normalized_host or None,
-                stored_host=stored_host,
-            )
-            return ToolResult(
-                success=True,
-                data={
-                    "provider": provider_name,
-                    "base_url": normalized_host or None,
-                    "normalized": str(value).strip() != normalized_host,
-                },
-            )
-        logger.error(
-            "weather config save failed",
-            path=path,
-            provider=provider_name,
-            normalized_host=normalized_host or None,
-        )
-        return self._build_save_failed_result()
-
-    def _validate_provider_name(
-        self,
-        path: str,
-        provider_name: str,
-    ) -> ToolResult | None:
-        if provider_name in self.get_all_provider_names():
-            return None
-        logger.warning(
-            "weather config update rejected (invalid provider)",
-            path=path,
-            provider=provider_name,
-        )
-        return ToolResult(
-            success=False,
-            error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-            error_code=ToolErrorCode.INVALID_PROVIDER.value,
-        )
-
-    @staticmethod
-    def _build_save_failed_result() -> ToolResult:
-        return ToolResult(
-            success=False,
-            error="Failed to save configuration",
-            error_code=ToolErrorCode.SAVE_FAILED.value,
-        )
-
-    @staticmethod
-    def _build_unsupported_config_path(path: str) -> ToolResult:
-        logger.warning("weather config update rejected (unsupported path)", path=path)
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for weather: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
 
     async def _handle_query(self, parameters: Dict[str, Any]) -> ToolResult:
         """Handle weather query."""

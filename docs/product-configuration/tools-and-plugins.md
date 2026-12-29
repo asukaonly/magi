@@ -138,7 +138,15 @@ Expected product behavior:
   addresses for reads and writes. Bare paths and empty segments are invalid.
   The only `app.tools` entry is `app.tools.skills`. Tool configuration goes
   through the registered owner, and settings outside its published surface
-  remain with the product settings flow.
+  remain with the product settings flow. Only declared leaf fields and
+  existing mapping keys are addressable. Plugin trust and consent, storage
+  bindings, owner-channel identity, external memory use and privacy filters
+  are read-only in this tool. Host authorization and the live registration
+  are rechecked before saving. The center compares the typed snapshot under
+  its configuration write lock, pauses affected embedding rebuilds and
+  verifies the actual saved field. Secret values are masked on reads and
+  writes. A runtime refresh failure preserves the committed effect and blocks
+  automatic repetition.
 - general settings and persona research retries use the same tool API for the web-fetch fake-IP setting; saving unrelated settings must preserve every previously saved tool value
 - tool configuration responses omit sensitive values, while system configuration responses mask only their own LLM and proxy credentials
 - settings save baselines come from confirmed server state: plugin updates use the returned package, and tool writes require a successful acknowledgment followed by canonical readback. A partial failure preserves the unsaved drafts without relabeling them as saved; each completed resource retains its confirmed baseline. Duplicate save and plugin actions are guarded while pending.

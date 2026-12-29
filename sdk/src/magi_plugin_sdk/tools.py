@@ -412,31 +412,6 @@ class Tool(ABC):
         """Return tool-managed configuration specs."""
         return []
 
-    async def get_config_value(
-        self,
-        path: str,
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        """Get tool-managed configuration value."""
-        return ToolResult(
-            success=False,
-            error=f"Tool '{self.schema.name if self.schema else 'unknown'}' does not support reading tool-scoped config",
-            error_code="UNSUPPORTED",
-        )
-
-    async def update_config(
-        self,
-        path: str,
-        value: Any,
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        """Update tool-managed configuration value."""
-        return ToolResult(
-            success=False,
-            error=f"Tool '{self.schema.name if self.schema else 'unknown'}' does not support updating tool-scoped config",
-            error_code="UNSUPPORTED",
-        )
-
 
 class ProviderPolicyError(RuntimeError):
     """A provider rejected an operation under an enforced policy."""

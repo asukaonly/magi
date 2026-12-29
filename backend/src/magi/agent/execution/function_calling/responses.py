@@ -106,6 +106,9 @@ def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: st
 
 
 def committed_failure_message(user_input: str, evidence: list[ToolExecutionEvidence]) -> str:
+    failure = next((item for item in evidence if item.failed_after_commit), None)
+    if failure and failure.tool_name == "system-settings" and failure.error_code == "RUNTIME_REFRESH_FAILED":
+        return unconfirmed_message(user_input, key="refresh_failed")
     return unconfirmed_message(user_input, key="failed_after_commit")
 
 

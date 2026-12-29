@@ -234,6 +234,7 @@ class ToolCapabilities:
     delegation_artifacts: Optional[DelegationArtifactPort] = None
     background: Optional[BackgroundPort] = None
     chat: Optional[ChatPort] = None
+    refresh_model_config: Callable[[], None] | None = None
     memory_query: Optional[MemoryQueryPort] = None
     private_caller: Callable[[str], PrivateToolCaller] | None = None
     personal_retrieval: Optional[PersonalRetrievalPort] = None

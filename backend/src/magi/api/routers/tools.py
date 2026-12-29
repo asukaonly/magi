@@ -144,12 +144,14 @@ def _tool_config_revision(tool_name: str, config: Any) -> str:
 def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
     """Build ToolConfigResponse from a tool instance"""
     schema = tool.get_schema()
-    config_specs_raw = tool.list_config_specs()
+    from ...tools.tool_settings import published_specs
+
+    config_specs_raw = published_specs(tool)
 
     # Convert config specs to response format
     config_specs = []
     for spec in config_specs_raw:
-        is_template = "{provider}" in spec.path or "{provider}" in str(spec.path)
+        is_template = "{provider}" in spec.path
         config_specs.append(ToolConfigSpecResponse(
             path=spec.path,
             type=spec.type,

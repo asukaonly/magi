@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.evidence import ToolExecutionEvidence
@@ -37,7 +38,7 @@ def test_only_declared_read_actions_narrow_effects(tool_type, reads, writes):
 async def test_listing_real_settings_does_not_create_a_validation_requirement():
     tool = SystemSettingsTool()
     arguments = {"action": "list"}
-    result = await tool.execute(arguments, ToolExecutionContext(agent_id="test"))
+    result = await invoke_tool(tool, arguments, ToolExecutionContext(agent_id="test"))
     assert result.success
     metadata = resolve_tool_capability_metadata(
         SimpleNamespace(get_tool=lambda name: tool), "system-settings", arguments=arguments,

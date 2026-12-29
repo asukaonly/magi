@@ -30,7 +30,7 @@ from ..providers.web_search.rate_limit import (
     SharedProviderRateLimiter,
     get_web_search_rate_limiter,
 )
-from ...config import get_config, save_config
+from ...config import get_config
 from ...i18n import t
 
 # Provider display info for messages
@@ -231,107 +231,6 @@ class WebSearchTool(MultiProviderTool):
             ),
         ]
         return specs
-
-    async def get_config_value(
-        self, path: str, context: ToolExecutionContext
-    ) -> ToolResult:
-        """Read non-sensitive tool-scoped config values."""
-        config = get_config().tools.web_search
-        if path == "default_provider":
-            return ToolResult(success=True, data=config.default_provider)
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            provider_name = path.split(".")[1]
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            return ToolResult(
-                success=True, data=config.get_provider_config(provider_name).base_url
-            )
-
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for web-search: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
-
-    async def update_config(
-        self, path: str, value: Any, context: ToolExecutionContext
-    ) -> ToolResult:
-        """Update tool-scoped config values via tool-owned validation logic."""
-        if path == "default_provider":
-            provider_name = str(value)
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            if save_config({"tools.web_search.default_provider": provider_name}):
-                return ToolResult(
-                    success=True, data={"path": path, "value": provider_name}
-                )
-            return ToolResult(
-                success=False,
-                error="Failed to save configuration",
-                error_code=ToolErrorCode.SAVE_FAILED.value,
-            )
-
-        if path.startswith("providers.") and path.endswith(".api_key"):
-            provider_name = path.split(".")[1]
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            if save_config(
-                {f"tools.web_search.providers.{provider_name}.api_key": str(value)}
-            ):
-                info = PROVIDER_INFO.get(provider_name, {"name": provider_name})
-                return ToolResult(
-                    success=True,
-                    data={
-                        "provider": provider_name,
-                        "name": info["name"],
-                        "configured": True,
-                    },
-                )
-            return ToolResult(
-                success=False,
-                error="Failed to save configuration",
-                error_code=ToolErrorCode.SAVE_FAILED.value,
-            )
-
-        if path.startswith("providers.") and path.endswith(".base_url"):
-            provider_name = path.split(".")[1]
-            if provider_name not in self.get_all_provider_names():
-                return ToolResult(
-                    success=False,
-                    error=f"Unknown provider: {provider_name}. Supported: {', '.join(self.get_all_provider_names())}",
-                    error_code=ToolErrorCode.INVALID_PROVIDER.value,
-                )
-            if save_config(
-                {f"tools.web_search.providers.{provider_name}.base_url": str(value)}
-            ):
-                return ToolResult(
-                    success=True,
-                    data={"provider": provider_name, "base_url": str(value)},
-                )
-            return ToolResult(
-                success=False,
-                error="Failed to save configuration",
-                error_code=ToolErrorCode.SAVE_FAILED.value,
-            )
-
-        return ToolResult(
-            success=False,
-            error=f"Unsupported config path for web-search: {path}",
-            error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
-        )
 
     async def _handle_query(
         self, parameters: Dict[str, Any], context: ToolExecutionContext

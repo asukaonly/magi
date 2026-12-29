@@ -6,55 +6,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...config import get_config, get_config_file_path, list_app_config_specs, save_config
-from ...config.embedding_coordination import (
-    clone_config_with_update,
-    get_embedding_config_update_lock,
-    pause_rebuilds_for_embedding_config_change,
-)
-from magi.config.embedding_coordination import require_embedding_rebuild_manager
-from ..schema import (
-    Tool,
-    ToolErrorCode,
-    ToolExecutionContext,
-    ToolParameter,
-    ToolResult,
-    ToolSchema,
-    ParameterType,
-)
-from .system_settings_actions import SystemSettingsActionsMixin
-from .system_settings_paths import SettingsPath, SystemSettingsPathMixin
-from .system_settings_utils import (
-    READ_ONLY_FIELDS,
-    SENSITIVE_PATTERNS,
-    _get_nested_value,
-    _is_read_only_field,
-    _is_sensitive_field,
-    _serialize_value,
-)
+from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool
+from magi_plugin_sdk.tools import ParameterType, ToolErrorCode, ToolParameter, ToolResult, ToolSchema
+
+from .system_settings_paths import SettingsPath
 
 
-def refresh_runtime_llm_config(config: Any) -> None:
-    """Refresh runtime adapters after a tool-initiated config write."""
-
-    from ...bootstrap import refresh_runtime_llm_config as refresh
-
-    refresh(config)
-
-
-def get_embedding_rebuild_manager() -> Any:
-    """Return the active embedding rebuild manager."""
-
-    return require_embedding_rebuild_manager()
-
-
-class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, Tool):
-    """
-    System Settings Tool
-
-    Manage configuration stored in ~/.magi/config/agent.yaml
-    - Sensitive fields can be SET but not READ
-    """
+class SystemSettingsTool(CapabilityTool):
+    """Request one declared application or registered tool setting."""
 
     def _init_schema(self) -> None:
         """Initialize schema."""
@@ -128,56 +87,26 @@ class SystemSettingsTool(SystemSettingsPathMixin, SystemSettingsActionsMixin, To
             },
         )
 
-    async def execute(
-        self, parameters: dict[str, Any], context: ToolExecutionContext
-    ) -> ToolResult:
-        """Execute settings operation."""
-        action = parameters.get("action")
-        if action == "list":
-            return self._handle_list()
-        if action not in ("get", "set"):
+    async def perform(self, parameters: dict[str, Any], context: CapabilityContext) -> ToolResult:
+        action = parameters["action"]
+        required = {"action"}
+        if action != "list":
+            required.add("path")
+            try:
+                SettingsPath.parse(parameters.get("path"))
+            except ValueError as exc:
+                return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PATH.value)
+        if action == "set":
+            required.add("value")
+        if parameters.keys() != required:
             return ToolResult(
-                success=False, error="Expected list, get or set",
-                error_code=ToolErrorCode.INVALID_ACTION.value,
+                success=False, error="Supply exactly the declared fields for this settings action.",
+                error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
-        path = parameters.get("path")
-        if path is None or path == "":
+        manage = context.services.manage_setting
+        if manage is None:
             return ToolResult(
-                success=False, error=f"Path is required for '{action}' action",
-                error_code=ToolErrorCode.MISSING_PATH.value,
+                success=False, error="Settings are unavailable in this context.",
+                error_code=ToolErrorCode.PERMISSION_DENIED.value,
             )
-        try:
-            address = SettingsPath.parse(path)
-        except ValueError as exc:
-            return ToolResult(
-                success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PATH.value,
-            )
-        if action == "get":
-            return await self._handle_get(address, context)
-        value = parameters.get("value")
-        if value is None:
-            return ToolResult(
-                success=False, error="Value is required for 'set' action",
-                error_code=ToolErrorCode.MISSING_VALUE.value,
-            )
-        return await self._handle_set(address, value, context)
-
-
-__all__ = [
-    "READ_ONLY_FIELDS",
-    "SENSITIVE_PATTERNS",
-    "SystemSettingsTool",
-    "get_config",
-    "get_config_file_path",
-    "get_embedding_config_update_lock",
-    "get_embedding_rebuild_manager",
-    "list_app_config_specs",
-    "pause_rebuilds_for_embedding_config_change",
-    "refresh_runtime_llm_config",
-    "save_config",
-    "clone_config_with_update",
-    "_get_nested_value",
-    "_is_read_only_field",
-    "_is_sensitive_field",
-    "_serialize_value",
-]
+        return await manage()

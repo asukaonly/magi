@@ -342,11 +342,13 @@ async def test_shell_written_invalid_file_remains_blocked_after_successful_comma
 
 @pytest.mark.asyncio
 async def test_saved_setting_does_not_own_unrelated_file_diagnostic(tmp_path):
+    from magi.bootstrap.tool_capabilities import build_tool_capabilities
     from magi.tools.builtin.system_settings_tool import SystemSettingsTool
 
     path = tmp_path / "existing.py"
     path.write_text("def broken(:\n")
     context = ToolExecutionContext(agent_id="a", workspace=str(tmp_path), env_vars={"session_id": "s1"})
+    context.capabilities = build_tool_capabilities()
     registry = ToolRegistry()
     registry.register(SystemSettingsTool)
     registry.register(VerifyTool)
