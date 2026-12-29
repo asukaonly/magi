@@ -16,6 +16,7 @@ from ..media.objects import SourceImageReader
 from .assets import TimelineAssets
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..memory.personal_history import PersonalHistory
+from ..memory.sealed_originals import seal_state
 from .contracts import TimelineEvent
 from .device_reads import readable_episodes
 from .cover_preferences import (
@@ -110,6 +111,9 @@ class TimelineService:
     def _history(self, client_id: str) -> PersonalHistory:
         return PersonalHistory(self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
 
+    async def _restricted(self, client_id: str) -> bool:
+        return client_id != "local-owner" or (await seal_state(self._unified_memory))[1]
+
     async def upsert_event(
         self,
         event: TimelineEvent,
@@ -158,7 +162,7 @@ class TimelineService:
                 self._get_cover_preference(scale=scale, start=start, end=end),
             )
         candidates = self._cover_candidates_from_viewport(viewport)
-        if client_id != "local-owner" and preference and preference.source == "current_period":
+        if preference and preference.source == "current_period" and await self._restricted(client_id):
             if preference.asset_ref not in {item["asset_ref"] for item in candidates}:
                 preference = None
         viewport["cover"] = self._cover_state_from_preference(candidates=candidates, preference=preference)
@@ -258,7 +262,7 @@ class TimelineService:
             period_end=period_end,
             limit=limit,
         )
-        if client_id != "local-owner":
+        if await self._restricted(client_id):
             rows = await readable_episodes(self._history(client_id), rows)
         tz = _resolve_timezone(timezone)
         items: list[dict] = []
@@ -311,7 +315,7 @@ class TimelineService:
         start_date = f"{year:04d}-{mo:02d}-01"
         end_date = f"{year:04d}-{mo:02d}-{last_day:02d}"
         rows = await store.list_aggregates(start_date=start_date, end_date=end_date)
-        if client_id != "local-owner":
+        if await self._restricted(client_id):
             visible = await self._history(client_id).derivatives(
                 [{"row": row, "source_event_ids": row.source_event_ids} for row in rows]
             )
@@ -428,9 +432,9 @@ class TimelineService:
                 )
         return candidates
 
-    def _context_history(self, client_id: str) -> PersonalHistory | None:
+    async def _context_history(self, client_id: str) -> PersonalHistory | None:
         """Resolve retained evidence with the same device policy as the calendar."""
-        if client_id == "local-owner" and getattr(self._unified_memory, "archives", None) is None:
+        if getattr(self._unified_memory, "archives", None) is None and not await self._restricted(client_id):
             return None
         return self._history(client_id)
 
@@ -439,12 +443,12 @@ class TimelineService:
         return await self._viewport_builder.build_context_bundle(anchor={
             "anchor_id": "selection", "anchor_type": "cluster", "title": "", "summary": "",
             "source_event_ids": list(dict.fromkeys(event_ids)),
-        }, history=self._context_history(client_id))
+        }, history=await self._context_history(client_id))
 
     async def get_context_bundle(self, anchor_id: str, *, client_id: str = "local-owner") -> Optional[dict]:
         if getattr(self._unified_memory, "l1", None) is None:
             return None
-        history = self._context_history(client_id)
+        history = await self._context_history(client_id)
         if history:
             originals = await history.originals([anchor_id], include_archived=True)
             event = originals[0] if originals else None

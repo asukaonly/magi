@@ -15,6 +15,7 @@ from magi.memory.manual_entries.commands import (
 from magi.api.services.memory_application import memory_application_result
 from .asset_uploads import attachment_access, store_uploaded_image_asset
 from .device_access import owner_device
+from .operation_boundary import stable_seal_read
 from . import dependencies
 from .router import memory_router
 
@@ -81,7 +82,7 @@ async def create_manual_entry(body: Annotated[ManualEntryCreateBody, Depends(_cr
     )
 
 
-@memory_router.get("/manual-entries")
+@memory_router.get("/manual-entries", dependencies=[Depends(stable_seal_read, scope="function")])
 async def list_manual_entries(
     time_start: float = Query(..., description="Unix sec, inclusive"),
     time_end: float = Query(..., description="Unix sec, inclusive"),

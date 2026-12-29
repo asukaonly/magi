@@ -17,6 +17,7 @@ from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..memory.history_discovery import ranked_originals
 from ..memory.l2.experiences.authority import intersect_episode_members
 from ..memory.personal_history import HistoryChanged, PersonalHistory
+from ..memory.sealed_originals import seal_state
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
 from .device_reads import readable_sources
@@ -142,15 +143,14 @@ class TimelineViewportBuilder:
     ) -> dict[str, Any]:
         locale = normalize_locale(locale)
         interpreted_query = self._query_interpreter.interpret(query=query, start=start, end=end)
-        restricted = history if history is not None and history.client_id != "local-owner" else None
         if scale in ('week', 'month'):
             return await TimelinePeriodReviewBuilder(l1_store=self._l1, l3_store=self._l3).build(
                 scale=scale, query=interpreted_query, timezone=timezone, locale=locale,
                 query_text=query, focus=focus, history=history,
             )
         sources = await self._load_viewport_sources(scale=scale, query=interpreted_query, history=history)
-        if restricted:
-            sources = await readable_sources(restricted, sources)
+        if history and (history.client_id != "local-owner" or (await seal_state(history.memory))[1]):
+            sources = await readable_sources(history, sources)
         sources = self._filter_viewport_sources(sources, interpreted_query)
         if scale == "day" and history is not None and sources.episodes and history.memory.l2 is not None:
             try:

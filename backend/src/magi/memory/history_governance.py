@@ -10,6 +10,7 @@ import aiosqlite
 from ..core.sqlite import sqlite_connection_async
 from .l2.corrections.repository import get_subject_revision_generation
 from .retained_governance import history_references, source_forget_ranges, withdrawn_source_references
+from .sealed_originals import read_seals
 
 
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
 
 _SOURCE_BARRIERS = """EXISTS(SELECT 1 FROM memory_source_event_tombstones)
+    OR EXISTS(SELECT 1 FROM timeline_seals)
     OR EXISTS(SELECT 1 FROM memory_projection_blocks)
     OR EXISTS(SELECT 1 FROM memory_forget_evidence_events)
     OR EXISTS(SELECT 1 FROM memory_forget_claim_rules WHERE evidence_fail_closed = 1)"""
@@ -55,6 +57,7 @@ async def visibility_revision(db: aiosqlite.Connection) -> tuple[Any, ...]:
     """Fence aggregate results that do not carry individual source identities."""
     (state,) = await db.execute_fetchall(
         """SELECT generation,
+            (SELECT seal_revision FROM history_visibility WHERE singleton_id=1),
             (SELECT COUNT(*) FROM memory_source_event_tombstones),
             (SELECT COUNT(*) FROM memory_projection_blocks),
             (SELECT COUNT(*) FROM memory_time_range_forget_barriers),
@@ -68,13 +71,16 @@ async def visibility_revision(db: aiosqlite.Connection) -> tuple[Any, ...]:
     return (get_subject_revision_generation(), *state)
 
 
-async def governed_history(memory: Any, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def governed_history(
+    memory: Any, events: list[dict[str, Any]], *, reviewing: frozenset[str] = frozenset(),
+) -> list[dict[str, Any]]:
     """Reject withdrawn material and mark corrections without promoting it to a current fact."""
-    return await govern_batch(memory, [dict(event) for event in events], None)
+    return await govern_batch(memory, [dict(event) for event in events], None, reviewing=reviewing)
 
 
 async def govern_batch(
     memory: Any, events: list[dict[str, Any]], visibility: SearchVisibility | None,
+    *, reviewing: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Govern owned rows in place, keeping their validated storage projections."""
     if not events:
@@ -89,6 +95,9 @@ async def govern_batch(
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
         await db.execute("BEGIN")
         if visibility is None or visibility.sources:
+            seals = await read_seals(db)
+            if seals.events:
+                events = [row for row in events if row["event_id"] in reviewing or seals.allows(row)]
             references = [history_references(event) for event in events]
             blocked = await withdrawn_source_references(db, tuple(ref for refs in references for ref in refs))
             if "*" in blocked:

@@ -17,9 +17,10 @@ from ...timeline.period_review import calendar_boundaries
 
 from .memory.asset_uploads import attachment_access
 from .memory.device_access import owner_device
-from .memory.operation_boundary import memory_operation_boundary
+from .memory.operation_boundary import memory_operation_boundary, stable_seal_read
 from .timeline_album import timeline_album_router
 from .timeline_reflections import timeline_reflection_router
+from .timeline_seals import timeline_seal_router
 from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
 from .timeline_history import timeline_history_router
@@ -27,16 +28,18 @@ from .timeline_history import timeline_history_router
 timeline_router = APIRouter()
 timeline_router.include_router(timeline_album_router)
 timeline_router.include_router(timeline_reflection_router)
+timeline_router.include_router(timeline_seal_router)
 timeline_router.include_router(timeline_history_router)
 timeline_router.include_router(timeline_curation_router)
 timeline_router.include_router(timeline_experience_router)
+_STABLE_READ = Depends(stable_seal_read, scope="function")
 
 
 class TimelineEventContextRequest(BaseModel):
     event_ids: list[str] = Field(min_length=1, max_length=5000)
 
 
-@timeline_router.post("/context")
+@timeline_router.post("/context", dependencies=[_STABLE_READ])
 async def get_timeline_event_context(request: Request, payload: TimelineEventContextRequest):
     return await get_timeline_service().get_event_context_bundle(payload.event_ids, client_id=owner_device(request))
 
@@ -61,7 +64,7 @@ def get_timeline_service() -> TimelineService:
     return service
 
 
-@timeline_router.get("/viewport")
+@timeline_router.get("/viewport", dependencies=[_STABLE_READ])
 async def get_timeline_viewport(
     request: Request,
     scale: str = Query(pattern="^(month|week|day|hour)$"),
@@ -101,7 +104,7 @@ async def get_timeline_viewport(
     )
 
 
-@timeline_router.post("/cover", dependencies=[Depends(memory_operation_boundary)])
+@timeline_router.post("/cover", dependencies=[Depends(memory_operation_boundary), _STABLE_READ])
 async def set_timeline_cover_preference(request: Request, payload: TimelineCoverPreferenceRequest):
     refs = [payload.asset_ref] if payload.mode == "asset" and payload.asset_ref else []
     try:
@@ -125,7 +128,7 @@ async def set_timeline_cover_preference(request: Request, payload: TimelineCover
         ) from exc
 
 
-@timeline_router.get("/standout")
+@timeline_router.get("/standout", dependencies=[_STABLE_READ])
 async def get_standout_endpoint(
     request: Request,
     month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
@@ -168,7 +171,7 @@ async def get_standout_endpoint(
     return {"month": month, "items": items}
 
 
-@timeline_router.get("/mood-calendar")
+@timeline_router.get("/mood-calendar", dependencies=[_STABLE_READ])
 async def get_mood_calendar_endpoint(
     request: Request,
     month: str = Query(pattern=r"^\d{4}-\d{2}$"),
@@ -177,7 +180,7 @@ async def get_mood_calendar_endpoint(
     return await service.list_mood_calendar(month=month, client_id=owner_device(request))
 
 
-@timeline_router.get("/asset/{asset_ref:path}", dependencies=[Depends(memory_operation_boundary)])
+@timeline_router.get("/asset/{asset_ref:path}", dependencies=[Depends(memory_operation_boundary), _STABLE_READ])
 async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
     """Serve an authorized image through its opaque timeline reference."""
     service = get_timeline_service()
@@ -194,7 +197,7 @@ async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
     )
 
 
-@timeline_router.get("/context/{anchor_id}")
+@timeline_router.get("/context/{anchor_id}", dependencies=[_STABLE_READ])
 async def get_timeline_context_bundle(request: Request, anchor_id: str):
     service = get_timeline_service()
     bundle = await service.get_context_bundle(anchor_id, client_id=owner_device(request))

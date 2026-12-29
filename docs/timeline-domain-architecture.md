@@ -12,6 +12,20 @@ coverage. Sample counts, candidate coverage and selection are separate measures.
 The model shortlist has its own cap and eligibility checks including the current
 manual-entry projection. An owner-readable note can remain outside the model.
 
+### Sealed originals
+
+The shared memory database owns reversible `timeline_seals` handles.
+Only source identities are retained. A chat turn is scoped by owner,
+session and turn, and an editable manual note is bound by entry identity.
+The shelf resolves a handle to the current authorized original, including
+the archive when necessary. Only an explicit open can reveal its text.
+Search and period sampling apply seals before aggregation. While seals
+exist, local aggregate reads use the same full-lineage checks as paired
+reads. A change increments both search visibility and a separate seal
+revision so a seal followed by a release still invalidates prior reads.
+Deleting a source withdraws access to it. A full clear removes the handles.
+Sealing does not create a tombstone, invalidate a source or modify retention.
+
 ## Purpose
 
 This document describes how the timeline domain (L13) reads retained memory to build time-based views for the frontend.

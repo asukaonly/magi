@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import json
 import math
 import secrets
 import time
@@ -12,6 +13,7 @@ from typing import Any, Literal
 from magi_plugin_sdk.storage_models.source_facets import SOURCE_LABEL_FACETS
 
 from ..core.persistence_errors import PersistenceUnavailableError
+from ..core.sqlite import sqlite_connection_async
 from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
 from ..media.source_presentation import source_facts
@@ -166,7 +168,7 @@ class PersonalHistory:
             ))
         )
 
-    async def _active(self, ids: list[str]) -> list[Event]:
+    async def _active(self, ids: list[str], *, reviewing: frozenset[str] = frozenset()) -> list[Event]:
         rows: list[Event] = []
         # Exact active IDs use the provider batch size, independent of the
         # product page limit and the archive reader's 100-ID probe limit.
@@ -177,7 +179,7 @@ class PersonalHistory:
                 batch, user_id=self.user_id, l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
             )
             rows.extend(event for event in events if event["event_id"] in expected and self.allowed(event))
-        return await governed_history(self.memory, rows)
+        return await governed_history(self.memory, rows, reviewing=reviewing)
 
     async def _links(self, events: list[Event]) -> None:
         ids = list(dict.fromkeys(item["correction_event_id"] for item in events if item["correction_event_id"]))
@@ -190,9 +192,31 @@ class PersonalHistory:
 
     async def originals(self, event_ids: list[str], *, include_archived: bool = False) -> list[Event]:
         """Read precisely the requested originals without releasing unavailable records."""
+        return await self._originals(event_ids, include_archived=include_archived, reviewing=frozenset())
+
+    async def sealed_originals(self, seal_ids: list[str]) -> dict[str, Event]:
+        """Resolve owner-specific shelf handles without bypassing device or withdrawal checks."""
+        if not seal_ids:
+            return {}
+        revision = await governance_revision(self.memory)
+        async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                """SELECT event_id,seal_id FROM timeline_seals WHERE owner_id=?
+                   AND seal_id IN (SELECT value FROM json_each(?))""",
+                (self.user_id, json.dumps(seal_ids)),
+            )
+        index = {row[0]: row[1] for row in rows}
+        events = await self._originals(list(index), include_archived=True, reviewing=frozenset(index))
+        if revision != await governance_revision(self.memory):
+            raise HistoryChanged
+        return {index[row["event_id"]]: row for row in events}
+
+    async def _originals(
+        self, event_ids: list[str], *, include_archived: bool, reviewing: frozenset[str],
+    ) -> list[Event]:
         revision = await governance_revision(self.memory)
         ids = list(dict.fromkeys(event_ids))
-        events = await self._active(ids)
+        events = await self._active(ids, reviewing=reviewing)
         if include_archived and len(events) < len(ids) and getattr(self.memory, "archives", None):
             visible = {row["event_id"] for row in events}
             missing = [ref for ref in ids if ref not in visible]
@@ -212,7 +236,7 @@ class PersonalHistory:
                 events.extend(await governed_history(self.memory, [
                     {**item.event, "archived": True, "archived_at": item.archived_at} for item in result.items
                     if isinstance(item, ArchivedL1Evidence) and item.record_id in archived and self.allowed(item.event)
-                ]))
+                ], reviewing=reviewing))
         await self._links(events)
         if revision != await governance_revision(self.memory):
             raise HistoryChanged

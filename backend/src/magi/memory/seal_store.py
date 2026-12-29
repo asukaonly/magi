@@ -1,0 +1,110 @@
+"""Store reversible references to originals without duplicating titles or excerpts."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+from ..core.sqlite import sqlite_connection_async, sqlite_transaction_async
+from .context_scope.cache_epoch import invalidate_context_caches
+from .history_governance import governance_revision, visibility_revision
+from .l2.experiences.curation import unavailable
+from .personal_history import HistoryChanged, PersonalHistory
+
+
+class SealStore:
+    def __init__(self, history: PersonalHistory) -> None:
+        self.history = history
+        self.owner = history.user_id
+        self.path = history.memory.memory_db_path
+
+    async def seal(self, event_id: str) -> str:
+        revision = await governance_revision(self.history.memory)
+        events = await self.history.originals([event_id], include_archived=True)
+        if not events:
+            # A retry may only recover an existing handle that still resolves for this device.
+            async with sqlite_connection_async(self.path, profile="readonly") as db:
+                rows = await db.execute_fetchall(
+                    "SELECT seal_id FROM timeline_seals WHERE owner_id=? AND event_id=?",
+                    (self.owner, event_id),
+                )
+            if not rows or not await self.history.sealed_originals([rows[0][0]]):
+                raise unavailable()
+            return str(rows[0][0])
+        event = events[0]
+        entry = event.get("source_item_id") if event["source"] == "manual_entry" else None
+        turn = session = None
+        if event["source"] == "chat" and event.get("session_id") and event.get("turn_id"):
+            session, turn = event["session_id"], event["turn_id"]
+        seal_id = uuid4().hex
+        async with sqlite_transaction_async(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            if revision[1:] != await visibility_revision(db):
+                raise HistoryChanged
+            if event["source"] == "manual_entry" and not await db.execute_fetchall(
+                """SELECT 1 FROM manual_entries WHERE entry_id=? AND l1_event_id=?
+                   AND pending_l1_event_id IS NULL AND deleted_at IS NULL AND delete_requested_at IS NULL""",
+                (entry, event_id),
+            ):
+                raise unavailable()
+            await db.execute(
+                """INSERT INTO timeline_seals(seal_id,owner_id,event_id,entry_id,session_id,turn_id)
+                   VALUES(?,?,?,?,?,?)""",
+                (seal_id, self.owner, event_id, entry, session, turn),
+            )
+        invalidate_context_caches(self.path)
+        return seal_id
+
+    async def page(self, before: str | None) -> dict[str, Any]:
+        """A shelf lists dates and source types. A separate explicit action reveals text."""
+        revision = await governance_revision(self.history.memory)
+        items = []
+        while len(items) <= 50:
+            async with sqlite_connection_async(self.path, profile="readonly") as db:
+                rows = await db.execute_fetchall(
+                    """SELECT seal_id FROM timeline_seals WHERE owner_id=?
+                       AND (? IS NULL OR position<(SELECT position FROM timeline_seals WHERE owner_id=? AND seal_id=?))
+                       ORDER BY position DESC LIMIT 51""",
+                    (self.owner, before, self.owner, before),
+                )
+            keys = [row[0] for row in rows]
+            live = await self.history.sealed_originals(keys)
+            items.extend(
+                {"seal_id": key, "timestamp": live[key]["timestamp"], "source": live[key]["source"]}
+                for key in keys
+                if key in live
+            )
+            if len(keys) < 51:
+                break
+            before = keys[-1]
+        if revision != await governance_revision(self.history.memory):
+            raise HistoryChanged
+        return {
+            "items": items[:50],
+            "next_cursor": items[49]["seal_id"] if len(items) > 50 else None,
+        }
+
+    async def review(self, seal_id: str) -> dict[str, Any]:
+        live = await self.history.sealed_originals([seal_id])
+        if seal_id not in live:
+            raise unavailable()
+        row = live[seal_id]
+        return {
+            "seal_id": seal_id,
+            "timestamp": row["timestamp"],
+            "source": row["source"],
+            "content": row["content"],
+            "correction_status": row["correction_status"],
+        }
+
+    async def release(self, seal_id: str) -> None:
+        revision = await governance_revision(self.history.memory)
+        await self.review(seal_id)
+        async with sqlite_transaction_async(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            if revision[1:] != await visibility_revision(db):
+                raise HistoryChanged
+            await db.execute(
+                "DELETE FROM timeline_seals WHERE owner_id=? AND seal_id=?", (self.owner, seal_id)
+            )
+        invalidate_context_caches(self.path)

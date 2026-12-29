@@ -1150,6 +1150,12 @@ place hints and snapshots are omitted. Paired photo reads require a readable
 original. A saved period cover never grants access by itself. An independent
 custom upload remains a valid owner of its own asset.
 
+Sealed originals require the same evidence checks on the owner's local
+device. The shelf looks up an opaque handle for this owner and checks the
+underlying original against current device permissions, withdrawal barriers
+and corrections. A shelf lookup has no effect on regular history access.
+Changes invalidate pending selection offers and search continuations.
+
 ### Experience evidence and user corrections
 
 Experience findings carry a separate user annotation, generated interpretation,

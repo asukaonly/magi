@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from fastapi import Request
+from fastapi import HTTPException, Request
+from ....memory.sealed_originals import seal_state
 
 from . import dependencies
 
@@ -28,4 +29,13 @@ async def memory_operation_boundary(request: Request) -> AsyncIterator[None]:
         yield
 
 
-__all__ = ["memory_operation_boundary"]
+async def stable_seal_read() -> AsyncIterator[None]:
+    """Reject mixed projections if the owner seals or restores an item during a read."""
+    memory = dependencies._resolve_unified_memory()
+    state = await seal_state(memory)
+    yield
+    if state != await seal_state(memory):
+        raise HTTPException(409, "Timeline visibility changed. Reopen this view.")
+
+
+__all__ = ["memory_operation_boundary", "stable_seal_read"]

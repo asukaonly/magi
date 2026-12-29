@@ -187,6 +187,19 @@ opens in both directions only where both originals remain available.
 Removing a link leaves the two records intact. Withdrawing the older
 record removes access to the link without erasing today's words.
 
+**Seal** keeps the original and excludes it from the calendar, search,
+experience evidence, monthly selections, linked notes and suggestions.
+A chat turn includes its matching reply when the session and turn are
+known. A note keeps its seal when edited. Other copies, earlier downloads,
+the original conversation and independent notes remain available. Sealing
+does not remove material already sent to a recipient.
+
+Open **Sealed records** deliberately to see dates and sources. Opening
+the text of one item leaves it sealed. Restoring puts it back under the
+usual access and selection rules. Neither opening nor restoring widens
+device access. No reminder is sent. Showing less, removing a keep and
+forgetting the original remain separate actions.
+
 ## Experiences and original records
 
 Timeline has two views. Their links stay centered when changing views.

@@ -14,6 +14,7 @@ from ..memory.assets import AssetReferenceRepository
 from ..memory.manual_entries.asset_ports import ImageAssetRepository
 from ..memory.manual_entries.asset_types import ASSET_SCHEME, parse_asset_ref
 from ..memory.personal_history import HistoryChanged, PersonalHistory
+from ..memory.sealed_originals import seal_state
 from .cover_preferences import TimelineCoverRepository
 
 _THUMBNAIL_EDGES = {"256": 256, "640": 640, "1280": 1280}
@@ -34,7 +35,7 @@ class TimelineAssets:
         if self._references and await self._references.is_visible_reference(ref, history=history):
             return True
         return self._covers is not None and await self._covers.references_asset(
-            ref, custom_only=history.client_id != "local-owner",
+            ref, custom_only=history.client_id != "local-owner" or (await seal_state(history.memory))[1],
         )
 
     async def read(self, ref: str, history: PersonalHistory) -> ObjectData | None:

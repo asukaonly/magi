@@ -41,6 +41,7 @@ class SqliteAssetReferenceRepository:
             manual = await db.execute_fetchall(
                 f"""SELECT entry.l1_event_id FROM manual_entries AS entry
                 WHERE entry.deleted_at IS NULL AND entry.delete_requested_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM timeline_seals WHERE entry_id=entry.entry_id)
                   AND (entry.pending_l1_event_id IS NULL OR entry.pending_l1_predecessor_event_id IS NULL)
                   AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(entry.attachments_json)
                     THEN entry.attachments_json ELSE '[]' END) attachment WHERE CAST(attachment.value AS TEXT)=?)

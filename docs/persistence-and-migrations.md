@@ -1011,6 +1011,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `memory_shared` | `v84_diary_note_guard` | mark a linked diary stale in the transaction that excludes, replaces or deletes a manual note, including unfinished mutations at upgrade. Retain evidence links for cleanup. Downgrade does not restore stale diaries |
 | `memory_shared` | `v85_timeline_keeps` | store only owner, original ID and occurrence time for explicit chat keeps. Withdrawal barriers release the reference. Downgrade discards marks without changing chats |
 | `memory_shared` | `v86_timeline_reflections` | link a present-day manual entry to one exact original. Withdrawal detaches without deleting the new text. Downgrade removes the links alone |
+| `memory_shared` | `v87_timeline_seals` | Reversible owner references for sealed originals. Triggered revisions withdraw stale search results, month previews and pending selections. Edited manual notes retain their seal. |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 | `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |
 

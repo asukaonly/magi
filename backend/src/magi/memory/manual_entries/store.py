@@ -643,6 +643,7 @@ class ManualEntryStore:
             sql += f"""
                 AND deleted_at IS NULL
                 AND delete_requested_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM timeline_seals WHERE entry_id=manual_entries.entry_id)
                 AND (
                     pending_l1_event_id IS NULL
                     OR pending_l1_predecessor_event_id IS NULL
