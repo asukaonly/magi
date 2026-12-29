@@ -11,7 +11,7 @@ from .answer_support import FactLimit, fact_limit
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .context_scope.models import normalize_context_resolution_signals
-from .hybrid_retrieval.models import HistoricalRecallPayload, RetrievalPayload, RetrievalQuery
+from .hybrid_retrieval.models import HistoricalRecallPayload, RecallStatus, RetrievalPayload, RetrievalQuery
 from .retrieval_projection_findings import build_findings as _build_findings
 from .retrieval_projection_refs import (
     build_asset_refs as _build_asset_refs,
@@ -215,7 +215,7 @@ def _record_dropped_unresolved(payload: RetrievalPayload, dropped_count: int) ->
 
 def _projection_status(
     structured_results: list[dict[str, Any]], findings: list[dict[str, Any]]
-) -> str:
+) -> RecallStatus:
     return "found" if structured_results else _derive_status(findings)
 
 

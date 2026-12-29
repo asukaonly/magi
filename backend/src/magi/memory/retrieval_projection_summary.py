@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .hybrid_retrieval.models import RecallStatus
+
 
 WEATHER_LABELS_ZH = {
     "humid": "潮湿天气",
@@ -63,14 +65,15 @@ def build_summary(
     primary = findings[0] if findings else {}
     statement = str(primary.get("statement") or "").strip()
     if statement and primary.get("evidence_semantics") == "historical_record":
-        speaker = {"user": "用户", "assistant": "助手"}.get(primary.get("author_type"))
+        author = primary.get("author_type")
+        speaker = {"user": "用户", "assistant": "助手"}.get(author) if isinstance(author, str) else None
         if speaker:
             return f"当时{speaker}说：{statement}"
         return f"当时记录：{statement}"
     return statement or f"关于「{query}」的历史记忆。" if findings else "已检索到相关历史记忆。"
 
 
-def derive_status(findings: list[dict[str, Any]]) -> str:
+def derive_status(findings: list[dict[str, Any]]) -> RecallStatus:
     if not findings:
         return "not_found"
     statuses = {str(item.get("status") or "").strip() for item in findings}

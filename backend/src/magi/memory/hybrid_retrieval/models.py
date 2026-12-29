@@ -81,11 +81,14 @@ class RetrievalPayload:
     trace: Dict[str, Any] = field(default_factory=dict)
 
 
+RecallStatus = Literal["found", "not_found", "ambiguous", "conflicted", "incomplete"]
+
+
 @dataclass
 class HistoricalRecallPayload:
     """Answer-facing historical recall payload for upper layers."""
 
-    status: Literal["found", "not_found", "ambiguous", "conflicted", "incomplete"]
+    status: RecallStatus
     query_mode: Optional[str]
     summary: str
     findings: List[Dict[str, Any]] = field(default_factory=list)
