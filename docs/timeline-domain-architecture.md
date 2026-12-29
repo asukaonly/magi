@@ -24,6 +24,13 @@ exist, local aggregate reads use the same full-lineage checks as paired
 reads. A change increments both search visibility and a separate seal
 revision so a seal followed by a release still invalidates prior reads.
 Deleting a source withdraws access to it. A full clear removes the handles.
+For chat, `timeline_seal_members` records event IDs from the exact owner,
+session and turn, including retained archives and late projections. A
+withdrawal removes that ID in the same transaction and moves the handle
+to another member, or removes it when the last member is gone. Device
+checks apply again when opening or releasing a surviving member.
+The L1 write guard serializes selection with ingestion. Startup reconciles
+membership before resuming interrupted forget operations.
 Sealing does not create a tombstone, invalidate a source or modify retention.
 
 ## Purpose

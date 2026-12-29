@@ -46,6 +46,7 @@ _L4_USER_TABLES = (
 _SHARED_AUXILIARY_USER_TABLES = (
     "timeline_keeps",
     "timeline_reflections",
+    "timeline_seal_members",
     "timeline_seals",
     "chat_turn_links",
     "post_turn_effect_receipts",

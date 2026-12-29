@@ -20,6 +20,7 @@ from .l2.projection.entity_links import (
     begin_event_entity_link_projection_clear,
     clear_event_entity_link_projection_recovery,
 )
+from .seal_members import repair_sealed_turns
 from .shared_clear import clear_shared_structured_memory
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,8 @@ class UnifiedMemoryLifecycleMixin:
                 await current_memory_clear_generation(self.memory_db_path)
             )
         if recover_pending:
+            if self.l1 is not None:
+                await repair_sealed_turns(self)
             await repair_withdrawn_sources(self)
             recovery = await self.resume_pending_forget_operations(
                 force=True,

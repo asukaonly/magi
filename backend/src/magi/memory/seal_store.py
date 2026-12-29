@@ -6,10 +6,12 @@ from typing import Any
 from uuid import uuid4
 
 from ..core.sqlite import sqlite_connection_async, sqlite_transaction_async
+from .archives.ports import ArchiveGovernanceUnavailable
 from .context_scope.cache_epoch import invalidate_context_caches
 from .history_governance import governance_revision, visibility_revision
 from .l2.experiences.curation import unavailable
 from .personal_history import HistoryChanged, PersonalHistory
+from .seal_members import turn_members
 
 
 class SealStore:
@@ -42,6 +44,10 @@ class SealStore:
         """Verify every original before changing any. A paired turn needs one handle."""
         if not 1 <= len(event_ids) <= 50 or len(set(event_ids)) != len(event_ids):
             raise unavailable()
+        async with self.history.memory.governed_l1_write_guard():
+            return await self._seal_under_guard(event_ids)
+
+    async def _seal_under_guard(self, event_ids: list[str]) -> list[str]:
         revision = await governance_revision(self.history.memory)
         events = await self.history.originals(event_ids, include_archived=True)
         if not events and len(event_ids) == 1:
@@ -56,6 +62,15 @@ class SealStore:
             return [str(rows[0][0])]
         if {event["event_id"] for event in events} != set(event_ids):
             raise unavailable()
+        identities = {
+            (row["session_id"], row["turn_id"])
+            for row in events
+            if row["source"] == "chat" and row.get("session_id") and row.get("turn_id")
+        }
+        try:
+            members = await turn_members(self.history.memory, self.owner, identities)
+        except (ArchiveGovernanceUnavailable, OSError) as exc:
+            raise HistoryChanged from exc
         turns: set[tuple[str, str]] = set()
         handles: list[str] = []
         async with sqlite_transaction_async(self.path) as db:
@@ -84,6 +99,11 @@ class SealStore:
                        VALUES(?,?,?,?,?,?)""",
                     (seal_id, self.owner, event_id, entry, session, turn),
                 )
+                if session and turn:
+                    await db.executemany(
+                        "INSERT INTO timeline_seal_members(event_id,seal_id) VALUES (?,?)",
+                        [(ref, seal_id) for ref in members[session, turn] | {event_id}],
+                    )
                 handles.append(seal_id)
         invalidate_context_caches(self.path)
         return handles

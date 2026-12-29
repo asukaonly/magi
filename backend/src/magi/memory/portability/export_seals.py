@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 
-from ..sealed_originals import SealedOriginals
+from ..sealed_originals import SEAL_SNAPSHOT, SealedOriginals, seal_snapshot
 from .errors import MemoryPortabilityError
 
 REVISION = "SELECT seal_revision FROM history_visibility WHERE singleton_id=1"
@@ -16,16 +16,7 @@ REVISION = "SELECT seal_revision FROM history_visibility WHERE singleton_id=1"
 def export_seals(path: Path) -> SealedOriginals:
     """Inspect only the immutable export snapshot. Never change the live source."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        revision = db.execute(REVISION).fetchone()[0]
-        rows = db.execute(
-            "SELECT event_id,entry_id,owner_id,session_id,turn_id FROM timeline_seals"
-        ).fetchall()
-    return SealedOriginals(
-        revision,
-        frozenset(row[0] for row in rows),
-        frozenset(row[1] for row in rows if row[1]),
-        frozenset((row[2], row[3], row[4]) for row in rows if row[4]),
-    )
+        return seal_snapshot(db.execute(SEAL_SNAPSHOT).fetchall())
 
 
 @contextmanager

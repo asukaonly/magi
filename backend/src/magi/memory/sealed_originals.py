@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -35,18 +36,26 @@ class SealedOriginals:
         )
 
 
-async def read_seals(db: aiosqlite.Connection) -> SealedOriginals:
-    """Read reference keys and the cache generation from one snapshot."""
-    rows = await db.execute_fetchall("""
-        SELECT v.seal_revision, s.event_id,s.entry_id,s.owner_id,s.session_id,s.turn_id
+SEAL_SNAPSHOT = """
+        SELECT v.seal_revision, s.event_id,s.entry_id,s.owner_id,s.session_id,s.turn_id,m.event_id
         FROM history_visibility v LEFT JOIN timeline_seals s ON 1=1
-        WHERE v.singleton_id=1""")
+        LEFT JOIN timeline_seal_members m ON m.seal_id=s.seal_id
+        WHERE v.singleton_id=1"""
+
+
+def seal_snapshot(rows: Sequence[Any]) -> SealedOriginals:
+    """Include secondary event IDs for lineage checks without full source rows."""
     return SealedOriginals(
         int(rows[0][0]),
-        frozenset(row[1] for row in rows if row[1]),
+        frozenset(key for row in rows for key in (row[1], row[6]) if key),
         frozenset(row[2] for row in rows if row[2]),
         frozenset((row[3], row[4], row[5]) for row in rows if row[5]),
     )
+
+
+async def read_seals(db: aiosqlite.Connection) -> SealedOriginals:
+    """Read reference keys and the cache generation from one snapshot."""
+    return seal_snapshot(await db.execute_fetchall(SEAL_SNAPSHOT))
 
 
 async def snapshot(memory: Any) -> SealedOriginals:

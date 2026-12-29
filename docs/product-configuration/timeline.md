@@ -210,7 +210,9 @@ record removes access to the link without erasing today's words.
 **Seal** keeps the original and excludes it from the calendar, search,
 experience evidence, monthly selections, linked notes and suggestions.
 A chat turn includes its matching reply when the session and turn are
-known. A note keeps its seal when edited. Other copies, earlier downloads,
+known. Deleting one message leaves the rest of the turn sealed. The last
+deletion removes the turn from the shelf. Restoring a seal never brings
+back a deleted message. A note keeps its seal when edited. Other copies, earlier downloads,
 the original conversation and independent notes remain available. Sealing
 does not remove material already sent to a recipient.
 

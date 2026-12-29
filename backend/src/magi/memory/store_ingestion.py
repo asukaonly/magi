@@ -14,6 +14,7 @@ from .l2.models import ManualL2EventRequest
 from .l2.projection.chat_schedule import chat_owner, live_chat_owner
 from .layer_protocol import FanOutContext, MemoryLayer, WILDCARD_EVENT_TYPES
 from .layers import L1Layer, L2ProjectionLayer, L4Layer
+from .seal_members import record_sealed_reply
 from .source_event_governance import (
     TimeRangeGovernanceDecision,
     business_source_references,
@@ -153,6 +154,8 @@ class MemoryIngestionMixin:
                 if time_range_decision.blocks_derivations and layer.layer_name != "l1":
                     continue
                 await self._dispatch_layer(layer, memory_event, ctx)
+                if layer.layer_name == "l1" and ctx.markers.get("l1_written") and memory_event.source == "chat":
+                    await record_sealed_reply(self.memory_db_path, memory_event, ctx.markers["stored_event_id"])
                 if (
                     layer.layer_name == "l1"
                     and ctx.markers.get("stored_event_id") is not None
