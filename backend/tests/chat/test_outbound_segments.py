@@ -9,7 +9,7 @@ from magi_plugin_sdk.endpoints import EndpointRef
 from _shared.db_schema import apply_chain_schema
 from _shared.mysql_fixtures import create_turn, mysql_chat as mysql_chat
 from magi.chat.contracts import ChatMessageRecord
-from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
+from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.delivery.routing import DeliveryPlan
 from magi.utils.runtime import RuntimePaths

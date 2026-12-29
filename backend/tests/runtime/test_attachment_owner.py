@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from magi.chat.storage.schema import CHAT_STORE_SCHEMA_SQL
+from magi_chat_storage.schema import CHAT_STORE_SCHEMA_SQL
 from magi.ipc import attachment_handler
 from magi.ipc.protocol import IpcRequest
 from magi.ipc.server import _is_read

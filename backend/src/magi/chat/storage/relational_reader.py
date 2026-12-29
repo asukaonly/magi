@@ -7,7 +7,7 @@ from ...utils.runtime import get_runtime_paths
 from ..cleanup_plan import ChatAssetInventory
 from ..workspace_preferences import RecentWorkspaceRepository
 from .host import LocalChatStorageHost
-from .relational import ChatReadDatabase
+from magi_chat_storage.relational import ChatReadDatabase
 
 
 class RelationalChatReadRepository(SharedChatReader):

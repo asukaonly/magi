@@ -1600,8 +1600,8 @@ intent per accepted message and concrete endpoint. The message owner inserts int
 inside its existing acceptance transaction. This is separate from incoming
 `chat_user_turn_delivery` runtime admission and from the tool-effect ledger.
 
-The storage port is `delivery.outbox.DeliveryOutbox`; its SQLite implementation
-lives in `chat/storage/outbound_delivery.py`. Each record freezes content and target,
+The storage port is `delivery.outbox.DeliveryOutbox`; its shared relational writer
+lives in `chat-storage/src/magi_chat_storage/outbound_delivery.py`. Each record freezes content and target,
 owns a lease token and expiry, and retains its per-target receipt. An expired lease
 before provider invocation can be reclaimed. An expired in-flight attempt can be
 retried only when provider idempotency was recorded before invocation; otherwise its

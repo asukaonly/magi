@@ -406,15 +406,15 @@ def test_chat_persistence_cannot_delete_external_content():
             _assert_absent(source, forbidden, (path.name, forbidden))
 
 
-def test_host_uses_public_sdk_storage_symbols() -> None:
+def test_host_uses_public_shared_storage_symbols() -> None:
     """A codec's private helpers are not part of the host contract."""
     backend = Path(__file__).parents[2] / "src" / "magi"
     for path in backend.rglob("*.py"):
         source = path.read_bytes()
-        if b"magi_plugin_sdk.storage_" not in source:
+        if b"magi_plugin_sdk.storage_" not in source and b"magi_chat_storage" not in source:
             continue
         for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.ImportFrom) or not (node.module or "").startswith("magi_plugin_sdk.storage_"):
+            if not isinstance(node, ast.ImportFrom) or not (node.module or "").startswith(("magi_plugin_sdk.storage_", "magi_chat_storage")):
                 continue
             for symbol in node.names:
                 assert not (symbol.name.startswith("_") and symbol.name != "__all__"), (

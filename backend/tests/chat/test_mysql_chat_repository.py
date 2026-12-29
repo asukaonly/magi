@@ -18,7 +18,7 @@ from magi.chat.errors import ChatTurnConflictError
 from magi.chat.model_context import ModelContextItem, ModelContextRevisionConflictError
 from _shared.mysql_chat_repository import MysqlChatRepository
 from _shared.mysql_fixtures import create_turn
-from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
+from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi.core.persistence_errors import PersistenceConflictError
 from _shared.mysql_storage_plugin.database import MysqlDatabase, MysqlSettings
 from _shared.mysql_storage_plugin.schema_lifecycle import upgrade_mysql_chat
@@ -458,7 +458,7 @@ async def test_native_reader_cleanup_failure_reopens_exact_asset_receipt(mysql_c
 
 
 async def test_native_read_snapshot_and_temporary_scopes_release_pool(mysql_chat, mysql_chat_reader):
-    from magi.chat.storage.relational_read.deletion_phases import replace_deletion_scope
+    from magi_chat_storage.relational_read.deletion_phases import replace_deletion_scope
     store, _, _ = mysql_chat
     reader = mysql_chat_reader
     await create_turn(store)

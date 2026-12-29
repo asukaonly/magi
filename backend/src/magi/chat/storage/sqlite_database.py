@@ -14,7 +14,7 @@ from magi_chat_storage.relational_read.message_search import normalize_search_te
 
 from ...core.sqlite import sqlite_connection_async, connect_sqlite
 from ...core.persistence_errors import PersistenceConflictError, PersistenceUnavailableError
-from .statements import ChatSql, render_sql
+from magi_chat_storage.statements import ChatSql, render_sql
 
 
 @contextmanager

@@ -1,14 +1,6 @@
-"""Pure serialization helpers for chat store records."""
+"""Resolve host-managed attachment and derived asset references."""
 
 from __future__ import annotations
-
-from magi_chat_storage.serialization import (
-    _coerce_int as _coerce_int,
-    row_to_message as row_to_message,
-    normalize_message_label as normalize_message_label,
-    serialize_message_label as serialize_message_label,
-    parse_message_label as parse_message_label,
-)
 
 from pathlib import Path
 from typing import Literal

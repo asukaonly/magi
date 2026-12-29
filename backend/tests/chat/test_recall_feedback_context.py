@@ -318,7 +318,7 @@ async def test_derived_citations_require_the_same_revision_and_every_visible_ori
 async def test_source_withdrawal_preserves_unrelated_citations_and_transfer_digest(tmp_path):
     from _shared.db_schema import apply_chain_schema
     from _shared.storage_plugins import start, stop
-    from magi.chat.storage.snapshots import RelationalChatStateTransfer
+    from magi_chat_storage.snapshots import RelationalChatStateTransfer
     from magi.config.storage_models import StructuredStorageSettings
     from magi.db.logical_transfer import snapshot_digest
     from magi.utils.runtime import RuntimePaths

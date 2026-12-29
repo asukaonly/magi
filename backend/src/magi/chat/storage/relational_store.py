@@ -6,7 +6,7 @@ from ...core.chat_assets.mutations import chat_asset_mutation_guarded_if
 from ...utils.runtime import RuntimePaths
 from ..asset_validation import has_explicit_asset_payloads, has_explicit_asset_payload_map, has_managed_asset_payloads
 from .host import LocalChatStorageHost
-from .relational import ChatDatabase
+from magi_chat_storage.relational import ChatDatabase
 
 
 class RelationalChatRepository(SharedChatRepository):

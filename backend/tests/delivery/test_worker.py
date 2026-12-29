@@ -100,7 +100,7 @@ async def exercise_speech_and_text_delivery(store, *, content, plan, outcome):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('outcome', ['accepted', 'timeout', 'synthesis_failure'])
 async def test_audio_and_phone_delivery_remain_independent_after_restart(runtime_paths_with_schema, outcome):
-    from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
+    from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
     from magi.delivery.routing import DeliveryPlan
     from magi_plugin_sdk.endpoints import EndpointRef
     store, _, content = await seed(runtime_paths_with_schema)

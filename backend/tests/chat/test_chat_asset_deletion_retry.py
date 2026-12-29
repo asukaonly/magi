@@ -14,7 +14,7 @@ from magi.chat.asset_gc import ChatAssetDeletionError
 from _shared.chat_stores import build_chat_asset_gc as ChatAssetGC
 from magi.chat.forgetting import ChatForgettingRecoveryService
 from magi.core.chat_cleanup import ChatSurfaceCleanupPendingError
-from magi.chat.storage.relational_read.asset_ownership import (
+from magi_chat_storage.relational_read.asset_ownership import (
     SHARED_TARGET_ASSET_KEYS_SQL,
     TARGET_ASSET_ROWS_SQL,
     unshared_asset_references,

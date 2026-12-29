@@ -13,7 +13,7 @@ from _shared.db_schema import apply_chain_schema
 from magi.bootstrap.storage_selection import binding_file
 from magi.chat.contracts import ChatMessageRecord
 from magi.chat.model_context import ModelContextItem
-from magi.chat.storage.snapshots import RelationalChatStateTransfer, COLLECTIONS, TABLES
+from magi_chat_storage.snapshots import RelationalChatStateTransfer, COLLECTIONS, TABLES
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.storage_snapshot import ChatStorageSnapshot
 from magi.core.persistence_errors import PersistenceConflictError

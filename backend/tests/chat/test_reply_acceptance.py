@@ -18,7 +18,7 @@ from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.chat.contracts import ChatMessageRecord
-from magi.chat.storage.outbound_delivery import insert_outbound_deliveries
+from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.core.sqlite import sqlite_connection_async

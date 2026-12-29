@@ -56,7 +56,7 @@ def _init_event_store(db_path: Path) -> None:
 
 
 def _init_chat_session_store(db_path: Path) -> None:
-    from magi.chat.storage.schema import CHAT_STORE_SCHEMA_SQL
+    from magi_chat_storage.schema import CHAT_STORE_SCHEMA_SQL
 
     conn = sqlite3.connect(str(db_path))
     conn.executescript(CHAT_STORE_SCHEMA_SQL)

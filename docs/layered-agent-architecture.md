@@ -21,9 +21,11 @@ The default dependency rule is:
 - same-layer modules should communicate through typed contracts, registries, or the message bus rather than ad hoc reach-through
 
 API and chat read services share their DTOs and page-boundary error types through
-`core/chat_read_models.py`. SQL pagination and history projection stay in
-`chat/storage/relational_read/`; importing a shared response type must not make the API depend on
-that service's implementation layer.
+`core/chat_read_models.py`. SQL pagination and history projection belong to
+`chat-storage/src/magi_chat_storage/relational_read/`. The host keeps its actual
+database adapters, asset operations and plugin bridge in `chat/storage/`.
+Adapters and implementation tests import shared storage workflows directly.
+The API depends only on the response contract.
 
 The composition root is a special case:
 

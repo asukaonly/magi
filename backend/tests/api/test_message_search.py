@@ -15,7 +15,7 @@ from _shared.chat_stores import build_chat_reader
 from magi.api.routers import messages_sessions
 from magi.api.routers.messages import user_messages_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
-from magi.chat.storage.schema import CHAT_STORE_SCHEMA_SQL
+from magi_chat_storage.schema import CHAT_STORE_SCHEMA_SQL
 from magi.chat.storage.sqlite_database import SqliteChatReadDatabase
 from magi_chat_storage.isolated_reads import IsolatedChatReads
 from magi_plugin_sdk.storage import StorageCall
