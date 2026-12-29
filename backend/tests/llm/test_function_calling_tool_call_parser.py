@@ -1572,7 +1572,7 @@ async def test_call_llm_with_tools_uses_extended_timeout_when_thinking_enabled()
         ("chat_session", "chat", "function_calling:chat_tools"),
     ],
 )
-async def test_call_llm_with_tools_parents_trace_to_iteration(agent_id, preset, kind) -> None:
+async def test_tool_request_without_run_identity_attaches_only_to_turn(agent_id, preset, kind) -> None:
     executor = FunctionCallingOrchestrator(
         llm_adapter=_DummyLLMAdapter(),
         tool_registry=_RecordingToolRegistry(),  # type: ignore[arg-type]
@@ -1596,7 +1596,7 @@ async def test_call_llm_with_tools_parents_trace_to_iteration(agent_id, preset, 
         execution_preset=preset,
     )
 
-    assert captured["event_context"]["parent_span_id"] == "turn-abc:iteration:2"
+    assert captured["event_context"]["parent_span_id"] == "turn-abc:turn"
 
     assert captured["event_context"]["request_kind"] == kind
     assert captured["event_context"]["agent_id"] == agent_id

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 from magi.events.domain_payloads import SpanCompleted
 
@@ -51,7 +52,7 @@ class RuntimeTraceWriter:
         await self._store.upsert_tool_call(record)
 
     @staticmethod
-    def _int_attr(attrs: dict[str, Any], *keys: str, default: int = 0) -> int:
+    def _int_attr(attrs: Mapping[str, Any], *keys: str, default: int = 0) -> int:
         for key in keys:
             value = attrs.get(key)
             if value is None:
@@ -63,7 +64,7 @@ class RuntimeTraceWriter:
         return default
 
     @staticmethod
-    def _bool_attr(attrs: dict[str, Any], *keys: str, default: bool = False) -> bool:
+    def _bool_attr(attrs: Mapping[str, Any], *keys: str, default: bool = False) -> bool:
         for key in keys:
             value = attrs.get(key)
             if value is None:
@@ -92,6 +93,8 @@ class RuntimeTraceWriter:
 
     def _span_record_from_payload(self, payload: SpanCompleted) -> TraceSpanRecord:
         attrs = payload.attributes or {}
+        model = payload.node_type == "llm_call"
+        attempt = self._int_attr(attrs, "attempt" if model else "attempt_index", default=1)
         return TraceSpanRecord(
             span_id=payload.span_id,
             trace_id=payload.trace_id,
@@ -100,15 +103,15 @@ class RuntimeTraceWriter:
             node_type=payload.node_type,
             name=payload.name,
             status=payload.status,
-            attempt_index=self._int_attr(attrs, "attempt_index", default=1),
-            retry_count=self._int_attr(attrs, "retry_count"),
-            iteration=attrs.get("iteration"),
-            execution_agent_id=attrs.get("execution_agent_id"),
+            attempt_index=attempt,
+            retry_count=max(0, attempt - 1) if model else self._int_attr(attrs, "retry_count"),
+            iteration=attrs.get("step_index" if model else "iteration"),
+            execution_agent_id=attrs.get("agent_id" if model else "execution_agent_id"),
             result_preview=payload.result_preview,
             error_text=(payload.error.message if payload.error else None),
             input_preview=attrs.get("input_preview") or attrs.get("request_preview"),
             output_preview=attrs.get("output_preview") or attrs.get("response_preview"),
-            run_id=attrs.get("run_id"),
+            run_id=attrs.get("branch_id" if model else "run_id"),
             run_revision=self._int_attr(attrs, "run_revision"),
             started_at_ms=payload.started_at_ms,
             ended_at_ms=payload.ended_at_ms,

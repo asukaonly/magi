@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from ....config.models import ThinkingDepth
 from ....llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderUsage, ToolStreamResult
 from ....llm.streaming_events import get_stream_sink
-from ....runtime_trace import enrich_event_context_with_turn_trace
-from ....runtime_trace.ids import model_span_id
+from ....runtime_trace.ids import enrich_event_context_with_turn_trace, iteration_span_id, model_span_id
 
 THINKING_LLM_TIMEOUT_SECONDS = 180.0
 
@@ -53,10 +52,10 @@ def build_llm_event_context(request: FunctionCallingLlmRequest) -> dict[str, Any
         "correlation_id": request.turn_id,
         "execution_preset": request.execution_preset,
     }
-    normalized_turn_id = str(request.turn_id or "").strip()
-    if normalized_turn_id and request.iteration is not None and request.iteration > 0:
-        context["parent_span_id"] = f"{normalized_turn_id}:iteration:{request.iteration}"
-    return cast(dict[str, Any], enrich_event_context_with_turn_trace(context))
+    branch = context.get("branch_id")
+    if request.turn_id and isinstance(branch, str) and branch and request.iteration and request.iteration > 0:
+        context["parent_span_id"] = iteration_span_id(branch, request.iteration)
+    return enrich_event_context_with_turn_trace(context)
 
 
 def resolve_tools_request_kind(*, execution_agent_id: str, execution_preset: str) -> str:

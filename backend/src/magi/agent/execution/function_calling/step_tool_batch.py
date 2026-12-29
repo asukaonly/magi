@@ -116,6 +116,7 @@ class FunctionCallingToolBatchExecutor:
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
@@ -628,6 +629,7 @@ class FunctionCallingToolBatchExecutor:
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
@@ -647,6 +649,7 @@ class FunctionCallingToolBatchExecutor:
     ) -> FunctionCallingStepOutcome:
         state.all_tools_failed = True
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
@@ -669,6 +672,7 @@ class FunctionCallingToolBatchExecutor:
         error_text: str,
     ) -> FunctionCallingStepOutcome:
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,

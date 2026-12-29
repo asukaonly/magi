@@ -15,7 +15,7 @@ from magi.agent.execution.function_calling import (
     ToolCallResult,
 )
 from magi.llm.base import LLMAdapter
-from magi.runtime_trace.ids import tool_span_id
+from magi.runtime_trace.ids import iteration_span_id, tool_span_id
 from magi.runtime_trace.store import RuntimeTraceStore
 from magi.agent.turn_input import UserTurnInput
 
@@ -180,8 +180,8 @@ async def test_execute_with_tools_persists_iteration_llm_and_tool_rows(
         execution_agent_id="chat:local_user",
     )
 
-    iteration_one = await runtime_trace_store.get_span("turn-1:iteration:1")
-    iteration_two = await runtime_trace_store.get_span("turn-1:iteration:2")
+    iteration_one = await runtime_trace_store.get_span(iteration_span_id("chosen-run", 1))
+    iteration_two = await runtime_trace_store.get_span(iteration_span_id("chosen-run", 2))
     identity = tool_span_id("chosen-run", 1, "call-1")
     tool_span = await runtime_trace_store.get_span(identity)
     tool_call = await runtime_trace_store.get_tool_call(identity)
@@ -196,7 +196,8 @@ async def test_execute_with_tools_persists_iteration_llm_and_tool_rows(
     assert iteration_two is not None
     assert iteration_two.status == "completed"
     assert tool_span is not None
-    assert tool_span.run_id == "chosen-run"
+    assert tool_span.run_id == iteration_one.run_id == iteration_two.run_id == "chosen-run"
+    assert tool_span.parent_span_id == iteration_one.span_id
     assert tool_span.node_type == "tool_call"
     assert tool_call is not None
     assert tool_call.tool_name == "web-search"
@@ -299,3 +300,45 @@ async def test_only_the_returned_attempt_enriches_a_durable_model_step(
     assert node.metadata["span_id"] == spans[1] != spans[0]
     assert node.metadata["response_preview"] == "final observation"
     assert node.metadata["output_tokens"] == 2
+    assert (node.metadata["attempt_index"], node.metadata["retry_count"], node.metadata["iteration"]) == (2, 1, 1)
+    parent = await runtime_trace_store.get_span(node.metadata["parent_span_id"])
+    assert parent is not None and parent.run_id == "durable"
+    assert parent.node_type == "iteration" and parent.iteration == 1
+    for index, span_id in enumerate(spans, 1):
+        recorded = await runtime_trace_store.get_span(span_id)
+        assert recorded is not None
+        assert recorded.run_id == parent.run_id
+        assert recorded.parent_span_id == parent.span_id
+        assert (recorded.attempt_index, recorded.retry_count, recorded.iteration) == (index, index - 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_run_steps_do_not_overwrite_another_branch_of_the_same_turn(
+    runtime_trace_store: RuntimeTraceStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = FunctionCallingOrchestrator(
+        llm_adapter=_DummyLLMAdapter(), tool_registry=_DummyToolRegistry(), runtime_trace_store=runtime_trace_store,
+    )
+    for run_id in ("left", "right"):
+        monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(side_effect=[
+            {"tool_calls": [ToolCall(id="read", name="web-search", arguments={"query": run_id})]},
+            {"content": "Read result."},
+        ]))
+        monkeypatch.setattr(host, "_execute_tool_call", AsyncMock(return_value=ToolCallResult(
+            tool_call_id="read", tool_name="web-search", success=True, data={"headline": run_id},
+        )))
+        result = await run_agent(
+            host, turn=UserTurnInput(text="Find news"), system_prompt="You are helpful.",
+            selected_tools=["web-search"], user_id="owner", session_id="session", turn_id="shared",
+            run_id=run_id, conversation_history=[], execution_agent_id=f"agent-{run_id}",
+        )
+        assert result.status == "completed"
+
+    for run_id in ("left", "right"):
+        step = await runtime_trace_store.get_span(iteration_span_id(run_id, 1))
+        observation = await runtime_trace_store.get_span(tool_span_id(run_id, 1, "read"))
+        assert step is not None and observation is not None
+        assert step.run_id == observation.run_id == run_id
+        assert step.execution_agent_id == f"agent-{run_id}"
+        assert observation.parent_span_id == step.span_id
+        assert observation.result_preview == str({"headline": run_id})

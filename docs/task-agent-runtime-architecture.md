@@ -2273,8 +2273,9 @@ back to normalized trace rows only for non-unified producers. For unified runs,
 canonical events own lifecycle structure and status while normalized model/tool
 rows enrich the matching nodes with input/output previews, execution timing, and
 provider details. Model outputs reference the exact decision and provider
-attempt via an opaque span ID. Tool results reference a span scoped to the
-run, step and call ID. Only a unique, matching observation inside the owning
+attempt via an opaque span ID. Each iteration belongs to a run and step.
+A model request records its branch and attempt number at dispatch, including
+retries. Tool results reference a span scoped to the run, step and call ID. Only a unique, matching observation inside the owning
 trace and turn can supply detail. Missing or ambiguous references leave
 lifecycle state intact with no guessed previews. Never select an observation
 by arrival order or by a provider call ID alone. The reader reapplies

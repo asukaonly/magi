@@ -15,6 +15,7 @@ from ....runtime_trace import (
     TraceSpanRecord,
     TraceToolRecord,
 )
+from ....runtime_trace.ids import build_root_span_id, build_trace_id, iteration_span_id
 from .types import ToolCall, ToolCallResult
 
 logger = logging.getLogger(__name__)
@@ -98,6 +99,7 @@ class FunctionCallingTracingMixin:
     async def _start_iteration_trace(
         self,
         *,
+        run_id: str,
         turn_id: str | None,
         iteration: int,
         execution_agent_id: str,
@@ -109,10 +111,11 @@ class FunctionCallingTracingMixin:
         started_at_ms = int(time.time() * 1000)
         await _write_diagnostic_trace(writer.record_span(
             TraceSpanRecord(
-                span_id=self._build_iteration_span_id(normalized_turn_id, iteration),
-                trace_id=self._build_trace_id(normalized_turn_id),
+                span_id=iteration_span_id(run_id, iteration),
+                run_id=run_id,
+                trace_id=build_trace_id(normalized_turn_id),
                 turn_id=normalized_turn_id,
-                parent_span_id=self._build_root_span_id(normalized_turn_id),
+                parent_span_id=build_root_span_id(normalized_turn_id),
                 node_type="iteration",
                 name=f"Iteration {iteration}",
                 status="running",
@@ -128,6 +131,7 @@ class FunctionCallingTracingMixin:
     async def _complete_iteration_trace(
         self,
         *,
+        run_id: str,
         turn_id: str | None,
         iteration: int,
         execution_agent_id: str,
@@ -143,10 +147,11 @@ class FunctionCallingTracingMixin:
         ended_at_ms = int(time.time() * 1000)
         await _write_diagnostic_trace(writer.record_span(
             TraceSpanRecord(
-                span_id=self._build_iteration_span_id(normalized_turn_id, iteration),
-                trace_id=self._build_trace_id(normalized_turn_id),
+                span_id=iteration_span_id(run_id, iteration),
+                run_id=run_id,
+                trace_id=build_trace_id(normalized_turn_id),
                 turn_id=normalized_turn_id,
-                parent_span_id=self._build_root_span_id(normalized_turn_id),
+                parent_span_id=build_root_span_id(normalized_turn_id),
                 node_type="iteration",
                 name=f"Iteration {iteration}",
                 status=status,
@@ -193,9 +198,9 @@ class FunctionCallingTracingMixin:
             TraceSpanRecord(
                 span_id=span_id,
                 run_id=run_id,
-                trace_id=self._build_trace_id(normalized_turn_id),
+                trace_id=build_trace_id(normalized_turn_id),
                 turn_id=normalized_turn_id,
-                parent_span_id=self._build_iteration_span_id(normalized_turn_id, iteration),
+                parent_span_id=iteration_span_id(run_id, iteration),
                 node_type="tool_call",
                 name=f"{tool_call.name} tool call",
                 status="completed" if result.success else "failed",
@@ -213,7 +218,7 @@ class FunctionCallingTracingMixin:
         await _write_diagnostic_trace(writer.record_tool_call(
             TraceToolRecord(
                 span_id=span_id,
-                trace_id=self._build_trace_id(normalized_turn_id),
+                trace_id=build_trace_id(normalized_turn_id),
                 turn_id=normalized_turn_id,
                 tool_name=tool_call.name,
                 tool_call_id=tool_call.id,
@@ -226,15 +231,3 @@ class FunctionCallingTracingMixin:
                 result_json=result_json_str,
             )
         ))
-
-    @staticmethod
-    def _build_trace_id(turn_id: str) -> str:
-        return f"trace:{turn_id}"
-
-    @staticmethod
-    def _build_root_span_id(turn_id: str) -> str:
-        return f"{turn_id}:turn"
-
-    @staticmethod
-    def _build_iteration_span_id(turn_id: str, iteration: int) -> str:
-        return f"{turn_id}:iteration:{iteration}"

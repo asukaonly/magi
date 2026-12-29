@@ -168,6 +168,7 @@ class FunctionCallingStepExecutor:
 
     async def _start_iteration(self, ctx: StepExecutionContext, iteration: int) -> int | None:
         started_at_ms = await self._driver._start_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
@@ -231,6 +232,7 @@ class FunctionCallingStepExecutor:
         except Exception as exc:
             failure_reason = execution_failure_code(exc)
             await self._driver._complete_iteration_trace(
+                run_id=ctx.run_id,
                 turn_id=ctx.turn_id,
                 iteration=iteration,
                 execution_agent_id=ctx.execution_agent_id,
@@ -323,6 +325,7 @@ class FunctionCallingStepExecutor:
             }
         )
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
@@ -338,6 +341,7 @@ class FunctionCallingStepExecutor:
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
         await self._driver._complete_iteration_trace(
+            run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,

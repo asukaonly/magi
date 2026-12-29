@@ -30,6 +30,11 @@ def model_span_id(context: dict[str, Any] | None) -> str | None:
     return uuid5(NAMESPACE_URL, f"magi:llm:{len(decision)}:{decision}:{request}").hex
 
 
+def iteration_span_id(run_id: str, step: int) -> str:
+    """A step belongs to one run even when it shares a turn with another branch."""
+    return uuid5(NAMESPACE_URL, f"magi:step:{len(run_id)}:{run_id}:{step}").hex
+
+
 def tool_span_id(run_id: str, step: int, call_id: str) -> str:
     """Tool call IDs belong to one step in one run."""
     return uuid5(NAMESPACE_URL, f"magi:tool:{len(run_id)}:{run_id}:{step}:{call_id}").hex
@@ -58,6 +63,7 @@ __all__ = [
     "build_trace_id",
     "build_root_span_id",
     "model_span_id",
+    "iteration_span_id",
     "tool_span_id",
     "enrich_event_context_with_turn_trace",
 ]

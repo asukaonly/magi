@@ -39,18 +39,6 @@ class FallbackHostProtocol(Protocol):
         decision: ModelDecision | None = None,
     ) -> dict[str, Any]: ...
 
-    async def _complete_iteration_trace(
-        self,
-        *,
-        turn_id: str | None,
-        iteration: int,
-        execution_agent_id: str,
-        started_at_ms: int | None,
-        status: str,
-        result_preview: str | None = None,
-        error_text: str | None = None,
-    ) -> None: ...
-
     def _classify_final_failure(
         self,
         tool_failures: list[dict[str, Any]],
@@ -175,12 +163,4 @@ async def execute_fallback_response(
             step.content = content
         else:
             step.failure_reason = host._classify_final_failure(state.tool_failures, state.all_tools_failed)
-    await host._complete_iteration_trace(
-        turn_id=request.turn_id,
-        iteration=state.iteration,
-        execution_agent_id=request.execution_agent_id,
-        started_at_ms=None,
-        status=step.status,
-        error_text=step.failure_reason,
-    )
     return terminal_step_outcome(state, step)
