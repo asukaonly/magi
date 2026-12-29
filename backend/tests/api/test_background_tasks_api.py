@@ -308,13 +308,15 @@ def test_retry_rejected_by_admission_returns_conflict(client):
     assert "admission_blocked" not in response.text
 
 
-def test_list_and_detail_never_export_a_recovery_snapshot(client):
+@pytest.mark.parametrize(("revision", "problem"), [(None, "origin_review"), (0, "failed"), (4, "failed")])
+def test_list_and_detail_never_export_a_recovery_snapshot(client, revision, problem):
     import json
 
     tc, manager, store = client
     task = BackgroundTask.new(_make_spec(
         run_id="run-1", origin_owner_ref="PRIVATE sender", requires_authorization=True,
         goal="PRIVATE model instruction", execution_preset="child_explore", parent_run_id="PRIVATE parent",
+        parent_run_revision=revision,
         trigger=RunTrigger("child_run", None, "u1", "foreground", ["PRIVATE parent"]),
         workspace_path="PRIVATE path", working_context="PRIVATE working",
         ephemeral_context="PRIVATE ephemeral", system_prompt="PRIVATE system",
@@ -352,7 +354,10 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
         "call_usage": {"charged": 30, "limit": 60}, "stop_reason": None,
         "effects": {"applied": 0, "failed_no_effect": 1, "uncertain": 0},
     }
-    assert listing["error"] == "failed"
+    assert recovered.spec.parent_run_revision == revision
+    assert recovered.spec.origin_matches == (revision is not None)
+    assert listing["error"] == problem
     assert listing["spec"]["trigger_type"] == "child_run"
+    assert "parent_run_revision" not in listing["spec"]
     assert "origin_owner_ref" not in listing["spec"] and "result_payload" not in listing
     assert "payload" not in detail["events"][0]
