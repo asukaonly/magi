@@ -36,7 +36,7 @@ import { ChevronRight, Feather } from "lucide-react";
 import {
   clampToCurrentPeriod, formatWindowLabel, getCurrentPeriodStart, getPeriodEnd, isoDateForTimestamp,
   monthKeyForDate, parsePeriodInputValue, shiftPeriodStart, alignMoment, type TimelineScale,
-} from './timeline/calendarWindow';
+} from '@/domain/timeline/calendarWindow';
 import { useReviewFocus, type ReviewTarget } from './timeline/useReviewFocus';
 import './timeline/review-focus.css';
 

@@ -10,7 +10,7 @@ import { ImportAlbumButton } from '@/components/history-imports/ImportAlbumButto
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { startTrial, type TrialLog } from '@/components/timeline/album/BlindReading';
 import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
-import { getCurrentPeriodStart } from '@/pages/timeline/calendarWindow';
+import { getCurrentPeriodStart } from '@/domain/timeline/calendarWindow';
 
 const transport = vi.hoisted(() => ({get:vi.fn(),post:vi.fn(),status:vi.fn()}));
 vi.mock('@/api/client', async original => ({...await original<typeof import('@/api/client')>(),api:transport}));

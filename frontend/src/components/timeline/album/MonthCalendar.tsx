@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getCurrentPeriodStart, shiftPeriodStart } from '@/pages/timeline/calendarWindow';
+import { getCurrentPeriodStart, shiftPeriodStart } from '@/domain/timeline/calendarWindow';
 
 export interface MonthWindow {
   start: number;

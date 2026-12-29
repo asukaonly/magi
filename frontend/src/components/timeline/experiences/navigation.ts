@@ -1,8 +1,9 @@
 import { useLocation } from 'react-router';
 import { z } from 'zod';
+import { timelineScales } from '@/domain/timeline/calendarWindow';
 
 const location = z.object({
-  scale: z.enum(['month', 'week', 'day', 'hour']),
+  scale: z.enum(timelineScales),
   episodeId: z.string().optional(), moment: z.number().optional(), eventId: z.string().optional(),
   start: z.number(), scrollTop: z.number(), focusId: z.string().optional(),
 });

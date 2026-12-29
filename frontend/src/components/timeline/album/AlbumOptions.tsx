@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { requestAlbum, type AlbumScope, type AlbumView, type PhotoAccount } from '@/api/modules/timelineAlbum';
 import { Button } from '@/components/ui/button';
-import { monthKeyForDate } from '@/pages/timeline/calendarWindow';
+import { monthKeyForDate } from '@/domain/timeline/calendarWindow';
 import { PhotoPermissions } from '../experiences/photos/PhotoSettings';
 import type { ExperiencePhotos } from '../experiences/photos/useExperiencePhotos';
 import type { MonthWindow } from './MonthCalendar';

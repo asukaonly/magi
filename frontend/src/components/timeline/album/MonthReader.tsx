@@ -2,7 +2,7 @@ import { Feather, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AlbumItem } from '@/api/modules/timelineAlbum';
 import { Button } from '@/components/ui/button';
-import { getCurrentPeriodStart } from '@/pages/timeline/calendarWindow';
+import { getCurrentPeriodStart } from '@/domain/timeline/calendarWindow';
 import { ReviewDatePicker } from '../immersive/ReviewDatePicker';
 import { AlbumClips, type ReadingActions } from './AlbumClips';
 import { AlbumOptions } from './AlbumOptions';

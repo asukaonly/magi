@@ -1,6 +1,5 @@
-import type { CalendarReturn } from '@/components/timeline/experiences/navigation';
-
-export type TimelineScale = CalendarReturn['scale'];
+export const timelineScales = ['month', 'week', 'day', 'hour'] as const;
+export type TimelineScale = (typeof timelineScales)[number];
 
 const padNumber = (value: number): string => String(value).padStart(2, "0");
 const toUnixSeconds = (date: Date): number => Math.floor(date.getTime() / 1000);

@@ -6,7 +6,7 @@ import type { CalendarReturn } from '@/components/timeline/experiences/navigatio
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
-import { parsePeriodInputValue } from '@/pages/timeline/calendarWindow';
+import { parsePeriodInputValue } from '@/domain/timeline/calendarWindow';
 
 export function ImportAlbumButton({jobId}: {jobId:string}) {
   const {t,i18n} = useTranslation('app');
