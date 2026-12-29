@@ -1,4 +1,5 @@
 import type { ChatTimelineMessage } from './state';
+import { isReply } from './timeline';
 import { shouldShowTraceEntry } from './state';
 import type {
   ProjectedExecutionActionState,
@@ -100,8 +101,7 @@ export const getExecutionActionState = (
   const hint = turnId ? executionControlByTurnId[turnId] : undefined;
   const run = message.runState;
   const executionControl = hint?.runId && run?.run_id && hint.runId !== run.run_id ? undefined : hint;
-  const hasFinishedReply = message.role === 'assistant' && message.kind === 'assistant'
-    && !message.streaming && message.messageKind !== 'assistant_interim';
+  const hasFinishedReply = isReply(message) && !message.streaming;
   const traceStatus = normalizeRunState(message.traceSummary?.status);
   const backendRunState = normalizeRunState(run?.state);
   const executionControlState = normalizeRunState(executionControl?.state);

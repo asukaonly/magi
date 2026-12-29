@@ -2,8 +2,7 @@ import type {
   ChatTimelineMessage,
   RuntimeStatusTrace,
 } from '@/domain/chat/state';
-import { isTerminalRunState } from '@/domain/chat/run-state';
-import { insertTimelineMessageForTurn, isReply, isTurnPlaceholder } from '@/domain/chat/timeline';
+import { closesPreview, insertTimelineMessageForTurn, isTurnPlaceholder } from '@/domain/chat/timeline';
 
 export type StreamTextDeltaPayload = {
   turnId: string;
@@ -66,8 +65,7 @@ const streamSlot = (messages: ChatTimelineMessage[], turnId: string): number | n
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.turnId !== turnId) continue;
-    if (isReply(message) || isTerminalRunState(message.runState?.state)
-      || message.assistantSurfaceMode === 'none' || message.assistantSurfaceMode === 'reaction_only') return null;
+    if (closesPreview(message)) return null;
     if (slot < 0 && isTurnPlaceholder(message)) slot = index;
   }
   return slot;

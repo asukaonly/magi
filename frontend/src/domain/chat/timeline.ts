@@ -1,4 +1,5 @@
-import type { ChatTimelineMessage } from '@/domain/chat/state';
+import type { ChatTimelineMessage } from './state';
+import { isTerminalRunState } from './run-state';
 
 const sortTimelineMessages = (messages: ChatTimelineMessage[]): ChatTimelineMessage[] => (
   [...messages].sort((left, right) => {
@@ -47,6 +48,15 @@ export const isReply = (message: ChatTimelineMessage): boolean => (
   && (message.messageKind === 'assistant_final' || message.messageKind === 'assistant_rhythm_segment')
 );
 
+export function hasSettledSurface(message: ChatTimelineMessage): boolean {
+  return isReply(message) || Boolean(message.reaction)
+    || message.assistantSurfaceMode === 'none' || message.assistantSurfaceMode === 'reaction_only';
+}
+
+export function closesPreview(message: ChatTimelineMessage): boolean {
+  return hasSettledSurface(message) || isTerminalRunState(message.runState?.state);
+}
+
 export const canMergeTimelineMessage = (
   existing: ChatTimelineMessage,
   incoming: ChatTimelineMessage,
@@ -78,39 +88,55 @@ export const canMergeTimelineMessage = (
   return !previousId && existing.messageKind === 'assistant_final' && incoming.messageKind === 'assistant_final';
 };
 
-const mergeTimelineMessage = (
+export const mergeTimelineMessage = (
   existing: ChatTimelineMessage,
   incoming: ChatTimelineMessage,
-): ChatTimelineMessage => ({
-  ...existing,
-  ...incoming,
-  streaming: incoming.streaming ?? false,
-  recalledMemories: incoming.recalledMemories ?? existing.recalledMemories,
-  recalledMemorySummary: incoming.recalledMemorySummary ?? existing.recalledMemorySummary,
-  id: String(incoming.messageId || existing.messageId || incoming.id || existing.id),
-  messageId: incoming.messageId ?? existing.messageId,
-  messageKind: incoming.messageKind ?? existing.messageKind ?? null,
-  turnId: incoming.turnId ?? existing.turnId,
-  replyTo: incoming.replyTo ?? existing.replyTo ?? null,
-  label: incoming.label ?? existing.label ?? null,
-  reaction: incoming.reaction ?? existing.reaction ?? null,
-  attachments: incoming.attachments ?? existing.attachments,
-  traceDisplayMode: incoming.traceDisplayMode ?? existing.traceDisplayMode ?? null,
-  allowTraceCollapse: typeof incoming.allowTraceCollapse === 'boolean'
-    ? incoming.allowTraceCollapse
-    : Boolean(existing.allowTraceCollapse),
-  traceSummary: incoming.traceSummary ?? existing.traceSummary ?? null,
-  traceAvailable: typeof incoming.traceAvailable === 'boolean'
-    ? incoming.traceAvailable
-    : Boolean(existing.traceAvailable),
-  personaId: incoming.personaId ?? existing.personaId ?? null,
-  runtimeStatuses: incoming.runtimeStatuses ?? existing.runtimeStatuses,
-});
+): ChatTimelineMessage => {
+  const continuingDraft = isTurnPlaceholder(existing) && existing.kind === 'assistant'
+    && isTurnPlaceholder(incoming) && incoming.kind === 'status' && !isTerminalRunState(incoming.runState?.state);
+  const reply = isReply(incoming);
+  const runState = incoming.runState
+    ?? (!reply || isTerminalRunState(existing.runState?.state) ? existing.runState : null);
+  const traceSummary = incoming.traceSummary
+    ?? (!reply || isTerminalRunState(existing.traceSummary?.status) ? existing.traceSummary : null);
+  return {
+    ...existing,
+    ...incoming,
+    kind: continuingDraft ? existing.kind : incoming.kind,
+    content: continuingDraft ? existing.content : incoming.content,
+    streaming: continuingDraft ? existing.streaming : incoming.streaming ?? false,
+    runState,
+    traceSummary,
+    recalledMemories: incoming.recalledMemories ?? existing.recalledMemories,
+    recalledMemorySummary: incoming.recalledMemorySummary ?? existing.recalledMemorySummary,
+    id: String(incoming.messageId || existing.messageId || incoming.id || existing.id),
+    messageId: incoming.messageId ?? existing.messageId,
+    messageKind: incoming.messageKind ?? existing.messageKind ?? null,
+    turnId: incoming.turnId ?? existing.turnId,
+    replyTo: incoming.replyTo ?? existing.replyTo ?? null,
+    label: incoming.label ?? existing.label ?? null,
+    reaction: incoming.reaction ?? existing.reaction ?? null,
+    attachments: incoming.attachments ?? existing.attachments,
+    traceDisplayMode: incoming.traceDisplayMode ?? existing.traceDisplayMode ?? null,
+    allowTraceCollapse: typeof incoming.allowTraceCollapse === 'boolean'
+      ? incoming.allowTraceCollapse
+      : Boolean(existing.allowTraceCollapse),
+    traceAvailable: typeof incoming.traceAvailable === 'boolean'
+      ? incoming.traceAvailable
+      : Boolean(existing.traceAvailable),
+    personaId: incoming.personaId ?? existing.personaId ?? null,
+    runtimeStatuses: incoming.runtimeStatuses ?? existing.runtimeStatuses,
+  };
+};
 
 export const upsertTimelineMessage = (
   messages: ChatTimelineMessage[],
   incoming: ChatTimelineMessage,
 ): ChatTimelineMessage[] => {
+  if (incoming.turnId && isTurnPlaceholder(incoming) && messages.some(message =>
+    message.turnId === incoming.turnId && (hasSettledSurface(message)
+      || (isTerminalRunState(message.runState?.state) && !isTerminalRunState(incoming.runState?.state))),
+  )) return messages;
   const sameId = incoming.messageId
     ? messages.findIndex(message => message.messageId === incoming.messageId)
     : -1;
@@ -133,12 +159,18 @@ export const mergeHistorySnapshot = (
   existingMessages: ChatTimelineMessage[],
   snapshotMessages: ChatTimelineMessage[],
 ): ChatTimelineMessage[] => {
-  const mergedSnapshot = snapshotMessages.map((message) => {
+  const localReplies = new Set(existingMessages
+    .filter(item => item.turnId && isReply(item) && !item.messageId).map(item => item.turnId));
+  const mergedSnapshot = snapshotMessages.filter(message =>
+    !isTurnPlaceholder(message) || !localReplies.has(message.turnId),
+  ).map((message) => {
     const existingMatch = existingMessages.find((current) => canMergeTimelineMessage(current, message));
     return existingMatch ? mergeTimelineMessage(existingMatch, message) : message;
   });
 
+  const closed = new Set(mergedSnapshot.filter(item => item.turnId && closesPreview(item)).map(item => item.turnId));
   const localPendingMessages = existingMessages.filter((message) => {
+    if (isTurnPlaceholder(message) && closed.has(message.turnId)) return false;
     const messageKind = String(message.messageKind || '').trim();
     const isLocalAskTranscript = messageKind === 'ask_request' || messageKind === 'ask_response';
     if (String(message.messageId || '').trim() && !isLocalAskTranscript) {

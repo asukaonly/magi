@@ -683,15 +683,6 @@ describe('conversation store', () => {
         turnId: 'turn-1',
       }),
       expect.objectContaining({
-        id: 'turn-1-status-refresh',
-        role: 'assistant',
-        kind: 'status',
-        content: 'Tool chain completed',
-        timestamp: 1001,
-        turnId: 'turn-1',
-        traceAvailable: true,
-      }),
-      expect.objectContaining({
         role: 'assistant',
         kind: 'assistant',
         content: 'final answer',

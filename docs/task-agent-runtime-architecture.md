@@ -2196,7 +2196,10 @@ own turn anchor instead of accumulating below later turns. Realtime updates with
 different message IDs still replace the single `assistant_interim` slot for that
 turn. The desktop projects live responses, message upserts and history with
 the same turn and message identity rules. A final reply may take over only
-its own transient slot. A delayed chunk cannot reopen a settled reply.
+its own transient slot. Refreshing active status preserves provisional text
+even after a provider flush. A terminal status retires any remaining preview.
+Duplicate delivery preserves the terminal outcome on an accepted reply. A
+delayed chunk cannot reopen a settled reply.
 One `ChatPreviewStream` owns the turn's expression filter and preview sequence.
 The common engine entry detaches inherited sinks for every non-root run.
 A child, skill, batch or background run can write its own execution trace.
