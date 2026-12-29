@@ -18,9 +18,9 @@ from __future__ import annotations
 import json
 import logging
 import time
-import uuid
-from dataclasses import dataclass, replace
-from typing import Any, Awaitable, Callable, Protocol
+from copy import deepcopy
+from dataclasses import replace
+from typing import Any, Awaitable, Callable
 
 from magi_plugin_sdk.tools import (
     ToolErrorCode,
@@ -37,67 +37,13 @@ from magi.agent.execution.tool_invocation_service import (
 )
 from magi.control.permission import ToolOrigin
 from magi.events.domain_payloads import TaskContext
-from magi.chat.provider import require_chat_surface_write_service
+from magi.chat.command_transcript import CommandRunResult, CommandSubmission, CommandTranscript
 from ..core.tool_context import ToolExecutionContext
 from ..tools.capabilities import build_tool_capabilities
 from ..tools.registry import ToolRegistry
 from .resolver import UserInvocableResolver, get_default_resolver
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(slots=True)
-class CommandRunResult:
-    success: bool
-    message_id: str
-    invocation_message_id: str
-    output_text: str
-    error: str | None = None
-    error_code: str | None = None
-    execution_time_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class _CommandCall:
-    user_id: str
-    session_id: str
-    tool_name: str
-    arguments: dict[str, Any]
-    invocation_text: str
-    agent_id: str
-    workspace: str | None
-    turn_id: str
-    invocation_message_id: str
-
-
-class CommandTranscriptWriter(Protocol):
-    async def append_command_invocation(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        invocation_text: str,
-    ) -> str: ...
-
-    async def append_command_result(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        invocation_message_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        output_text: str,
-        success: bool,
-        error: str | None,
-        error_code: str | None,
-        execution_time_ms: int,
-        invocation_text: str | None = None,
-    ) -> str: ...
 
 
 class CommandRunner:
@@ -107,17 +53,18 @@ class CommandRunner:
         registry: ToolRegistry,
         resolver: UserInvocableResolver | None = None,
         permission_gateway_provider: Callable[[], Any] | None = None,
-        transcript_writer: CommandTranscriptWriter | None = None,
+        transcript: CommandTranscript,
     ) -> None:
         self._registry = registry
         self._service = ToolInvocationService(registry, require_effect_ledger=True)
         self._resolver = resolver or get_default_resolver()
         self._permission_gateway_provider = permission_gateway_provider
-        self._transcript_writer = transcript_writer
+        self._transcript = transcript
 
     async def run_tool_command(
         self,
         *,
+        idempotency_key: str,
         user_id: str,
         session_id: str,
         tool_name: str,
@@ -126,73 +73,33 @@ class CommandRunner:
         agent_id: str | None = None,
         workspace: str | None = None,
     ) -> CommandRunResult:
-        preflight_failure = await self._preflight_tool_command(
-            user_id=user_id,
-            session_id=session_id,
-            tool_name=tool_name,
-            arguments=arguments,
-            invocation_text=invocation_text,
+        command = CommandSubmission(
+            user_id=user_id, session_id=session_id, idempotency_key=idempotency_key,
+            tool_name=tool_name, arguments=deepcopy(arguments), invocation_text=invocation_text,
+            agent_id=agent_id or user_id, workspace=workspace,
         )
-        if preflight_failure is not None:
-            return preflight_failure
+        recorded = await self._transcript.claim(command, self._preflight(command))
+        if recorded is not None:
+            return recorded
+        return await self._execute_and_record(command)
 
-        turn_id = f"cmd_{uuid.uuid4().hex[:16]}"
-        invocation_message_id = await self._append_invocation_message(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            tool_name=tool_name,
-            arguments=arguments,
-            invocation_text=invocation_text,
+    def _preflight(self, call: CommandSubmission) -> CommandRunResult | None:
+        if not self._resolver.is_user_invocable(self._registry, call.tool_name):
+            reason = f"Tool {call.tool_name!r} is not user-invocable."
+            code = ToolErrorCode.PERMISSION_DENIED
+        elif self._registry.get_tool_info(call.tool_name) is None:
+            reason = f"Tool {call.tool_name!r} is unavailable."
+            code = ToolErrorCode.TOOL_NOT_FOUND
+        else:
+            return None
+        return CommandRunResult(
+            success=False, message_id=call.entry_id, invocation_message_id=None, output=reason,
+            error=reason, error_code=code.value, execution_time_ms=0,
         )
-        call = _CommandCall(
-            user_id=user_id,
-            session_id=session_id,
-            tool_name=tool_name,
-            arguments=arguments,
-            invocation_text=invocation_text,
-            agent_id=agent_id or user_id,
-            workspace=workspace,
-            turn_id=turn_id,
-            invocation_message_id=invocation_message_id,
-        )
-
-        return await self._execute_and_record(call)
-
-    async def _preflight_tool_command(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        invocation_text: str,
-    ) -> CommandRunResult | None:
-        if not self._resolver.is_user_invocable(self._registry, tool_name):
-            return await self._record_failure(
-                user_id=user_id,
-                session_id=session_id,
-                tool_name=tool_name,
-                arguments=arguments,
-                invocation_text=invocation_text,
-                error=f"Tool {tool_name!r} is not user-invocable.",
-                error_code=ToolErrorCode.PERMISSION_DENIED.value,
-            )
-        if self._registry.get_tool_info(tool_name) is None:
-            return await self._record_failure(
-                user_id=user_id,
-                session_id=session_id,
-                tool_name=tool_name,
-                arguments=arguments,
-                invocation_text=invocation_text,
-                error=f"Tool {tool_name!r} is unavailable.",
-                error_code=ToolErrorCode.TOOL_NOT_FOUND.value,
-            )
-        return None
 
     def _execution_context(
         self,
-        call: _CommandCall,
+        call: CommandSubmission,
         before_dispatch: Callable[[], Awaitable[None]],
     ) -> ToolExecutionContext:
         return ToolExecutionContext(
@@ -203,7 +110,7 @@ class CommandRunner:
             env_vars={
                 "role": "user", "user_id": call.user_id,
                 "session_id": call.session_id, "turn_id": call.turn_id,
-                "trace_tool_call_id": call.invocation_message_id,
+                "trace_tool_call_id": call.entry_id,
             },
             permissions=["authenticated", "dangerous_tools"],
             enabled_features=[],
@@ -211,7 +118,7 @@ class CommandRunner:
         )
 
     async def _authorize(
-        self, call: _CommandCall, context: ToolExecutionContext,
+        self, call: CommandSubmission, context: ToolExecutionContext,
     ) -> ToolResult | None:
         try:
             gateway = self._permission_gateway_provider() if self._permission_gateway_provider else None
@@ -233,7 +140,7 @@ class CommandRunner:
             return _denied("Permission check failed.")
         return None if decision.allowed else _denied(decision.reason or "Permission denied.")
 
-    async def _execute_and_record(self, call: _CommandCall) -> CommandRunResult:
+    async def _execute_and_record(self, call: CommandSubmission) -> CommandRunResult:
         started = time.monotonic()
         target = self._registry.get_tool(call.tool_name)
         receipt = ToolEffectReceipt()
@@ -248,6 +155,7 @@ class CommandRunner:
             )
 
         async def recheck() -> None:
+            await self._transcript.require_current(call)
             if not still_available():
                 raise PermissionError("The command is no longer available")
 
@@ -255,13 +163,13 @@ class CommandRunner:
             nonlocal effective
             if not still_available():
                 return _denied("The command is no longer available.")
-            effective = replace(call, tool_name=request.name, arguments=dict(request.args))
+            effective = replace(call, tool_name=request.name, arguments=deepcopy(dict(request.args)))
             return await self._authorize(effective, context)
 
         context = self._execution_context(call, recheck)
         try:
             result = await self._service.invoke(
-                ToolCall(name=call.tool_name, args=call.arguments),
+                ToolCall(name=call.tool_name, args=deepcopy(call.arguments)),
                 InvocationContext(
                     tool_category="external_tool",
                     task_context=TaskContext(
@@ -288,132 +196,13 @@ class CommandRunner:
                 success=False, error="Command outcome is unknown. Check the target before trying again.",
                 error_code="TOOL_EFFECT_UNCERTAIN",
             )
-        return await self._append_call_result(
-            effective,
-            output_text=_extract_text(result),
-            success=result.success,
-            error=result.error,
-            error_code=result.error_code,
+        outcome = CommandRunResult(
+            message_id=call.result_id, invocation_message_id=call.entry_id,
+            output=_extract_text(result), success=result.success,
+            error=result.error, error_code=result.error_code,
             execution_time_ms=int((time.monotonic() - started) * 1000),
         )
-
-    async def _append_call_result(
-        self,
-        call: _CommandCall,
-        *,
-        output_text: str,
-        success: bool,
-        error: str | None,
-        error_code: str | None,
-        execution_time_ms: int,
-    ) -> CommandRunResult:
-        return await self._append_result_message(
-            user_id=call.user_id,
-            session_id=call.session_id,
-            turn_id=call.turn_id,
-            invocation_message_id=call.invocation_message_id,
-            tool_name=call.tool_name,
-            arguments=call.arguments,
-            output_text=output_text,
-            success=success,
-            error=error,
-            error_code=error_code,
-            execution_time_ms=execution_time_ms,
-        )
-
-    async def _append_invocation_message(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        invocation_text: str,
-    ) -> str:
-        return await self._writer().append_command_invocation(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            tool_name=tool_name,
-            arguments=arguments,
-            invocation_text=invocation_text,
-        )
-
-    async def _append_result_message(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        invocation_message_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        output_text: str,
-        success: bool,
-        error: str | None,
-        error_code: str | None,
-        execution_time_ms: int,
-        invocation_text: str | None = None,
-    ) -> CommandRunResult:
-        message_id = await self._writer().append_command_result(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            invocation_message_id=invocation_message_id,
-            tool_name=tool_name,
-            arguments=arguments,
-            output_text=output_text,
-            success=success,
-            error=error,
-            error_code=error_code,
-            execution_time_ms=execution_time_ms,
-            invocation_text=invocation_text,
-        )
-        return CommandRunResult(
-            success=success,
-            message_id=message_id,
-            invocation_message_id=invocation_message_id,
-            output_text=output_text,
-            error=error,
-            error_code=error_code,
-            execution_time_ms=execution_time_ms,
-        )
-
-    async def _record_failure(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        invocation_text: str,
-        error: str,
-        error_code: str,
-    ) -> CommandRunResult:
-        # Failure cases write only the result message (no invocation row,
-        # because tool wasn't actually started). The frontend chip can still
-        # show the attempted call from payload_json.
-        turn_id = f"cmd_{uuid.uuid4().hex[:16]}"
-        return await self._append_result_message(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            invocation_message_id="",
-            tool_name=tool_name,
-            arguments=arguments,
-            output_text=error,
-            success=False,
-            error=error,
-            error_code=error_code,
-            execution_time_ms=0,
-            invocation_text=invocation_text,
-        )
-
-    def _writer(self) -> CommandTranscriptWriter:
-        if self._transcript_writer is None:
-            self._transcript_writer = require_chat_surface_write_service()
-        return self._transcript_writer
+        return await self._transcript.finish(call, outcome, effective.arguments)
 
 
 def _extract_text(result: ToolResult) -> str:

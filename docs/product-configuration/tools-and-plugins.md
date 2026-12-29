@@ -204,6 +204,17 @@ The exact tool list may change over time, but the product should preserve these 
 - explicit provider configuration where required
 - separation between builtin tools and externally loaded skills
 
+## Direct tool commands
+
+The picker reads the service catalog. Submitting a tool calls
+`POST /api/commands/run` with the active session and workspace and a required
+`idempotency_key` (1–128 ASCII letters, digits, underscores or hyphens).
+Keep this key and all inputs on a transport retry. The dialog keeps the key
+per argument set while open. Opening a new dialog starts a distinct operation.
+On HTTP 409 or an uncertain effect check the original session and target
+before starting another operation. The result includes the effective outcome
+and message references. A preflight rejection has a null invocation reference.
+
 ## Local shell hooks
 
 A service owner can explicitly install trusted commands in

@@ -121,25 +121,26 @@ async def test_only_one_opening_can_commit_to_a_fresh_owned_session(
 
 
 @pytest.mark.asyncio
-async def test_command_failure_result_does_not_emit_missing_invocation_id(chat_surface) -> None:
-    service, store, notifier = chat_surface
+async def test_command_failure_result_does_not_emit_missing_invocation_id(runtime_paths_with_schema) -> None:
+    from _shared.command_chat import open_command_store
+    from magi.chat.command_transcript import CommandRunResult, CommandSubmission, CommandTranscript
 
-    message_id = await service.append_command_result(
-        user_id="u1",
-        session_id="s1",
-        turn_id="cmd-1",
-        invocation_message_id="",
-        tool_name="ghost",
-        arguments={},
-        output_text="Tool not found",
-        success=False,
-        error="Tool not found",
-        error_code="tool_not_found",
-        execution_time_ms=0,
-        invocation_text="/ghost",
+    store = await open_command_store(runtime_paths_with_schema, user_id="u1", session_id="s1")
+    notifier = _FakeNotifier()
+    transcript = CommandTranscript(store, notifier.broadcast_chat_message_upsert)
+    command = CommandSubmission(
+        user_id="u1", session_id="s1", idempotency_key="cmd-1", tool_name="ghost",
+        arguments={}, invocation_text="/ghost", agent_id="u1", workspace=None,
     )
-
-    record = store.messages[message_id]
+    message_id = command.entry_id
+    rejected = CommandRunResult(
+        success=False, message_id=message_id, invocation_message_id=None, output="Tool not found",
+        error="Tool not found", error_code="TOOL_NOT_FOUND", execution_time_ms=0,
+    )
+    assert await transcript.claim(command, rejected) == rejected
+    assert await transcript.claim(command, None) == rejected
+    record, = await store.list_messages(session_id="s1")
+    await store.shutdown()
     payload = json.loads(record.payload_json)["command_result"]
     assert payload["invocation_text"] == "/ghost"
     assert "invocation_message_id" not in payload

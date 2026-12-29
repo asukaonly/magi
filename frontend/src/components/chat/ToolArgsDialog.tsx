@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@/utils/error-handler';
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createClientTurnId } from '@/domain/chat/state';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
@@ -26,11 +27,11 @@ type ToolArgsDialogProps = {
     descriptor: CommandDescriptor,
     args: Record<string, unknown>,
     invocationText: string,
+    idempotencyKey: string,
   ) => Promise<void>;
 };
 
-const buildInitial = (descriptor: CommandDescriptor | null): Record<string, string> => {
-  if (!descriptor) return {};
+const buildInitial = (descriptor: CommandDescriptor): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const p of descriptor.parameters) {
     if (p.default === undefined || p.default === null) {
@@ -60,12 +61,12 @@ const coerceValue = (
       return { value: raw };
     case 'integer': {
       const n = Number(trimmed);
-      if (!Number.isInteger(n)) return { error: 'integer' };
+      if (!Number.isSafeInteger(n)) return { error: 'integer' };
       return { value: n };
     }
     case 'float': {
       const n = Number(trimmed);
-      if (Number.isNaN(n)) return { error: 'number' };
+      if (!Number.isFinite(n)) return { error: 'number' };
       return { value: n };
     }
     case 'boolean':
@@ -75,7 +76,10 @@ const coerceValue = (
     case 'array':
     case 'object':
       try {
-        return { value: JSON.parse(trimmed) };
+        const value: unknown = JSON.parse(trimmed);
+        if (param.type === 'array') return Array.isArray(value) ? { value } : { error: 'array_json' };
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'object_json' };
+        return { value };
       } catch {
         return { error: param.type === 'array' ? 'array_json' : 'object_json' };
       }
@@ -99,30 +103,30 @@ const formatInvocationText = (
   return parts.join(' ');
 };
 
-export const ToolArgsDialog = ({
-  open,
-  descriptor,
-  onClose,
-  onRun,
-}: ToolArgsDialogProps) => {
+export const ToolArgsDialog = ({ open, descriptor, onClose, onRun }: ToolArgsDialogProps) => (
+  open && descriptor
+    ? <ToolSubmission key={descriptor.name} descriptor={descriptor} onRun={onRun} onClose={onClose} />
+    : null
+);
+
+function ToolSubmission({
+  descriptor, onClose, onRun,
+}: Pick<ToolArgsDialogProps, 'onRun' | 'onClose'> & { descriptor: CommandDescriptor }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState(() => buildInitial(descriptor));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const submissions = useRef(new Map<string, string>());
+  const pending = useRef<string | null>(null);
+  const params = descriptor.parameters;
 
-  useEffect(() => {
-    if (open) {
-      setDraft(buildInitial(descriptor));
-      setErrors({});
-      setSubmitError(null);
-    }
-  }, [open, descriptor]);
-
-  const params = useMemo(() => descriptor?.parameters ?? [], [descriptor]);
+  useLayoutEffect(() => () => {
+    pending.current = null;
+  }, []);
 
   const handleSubmit = async () => {
-    if (!descriptor) return;
+    if (pending.current !== null) return;
     const out: Record<string, unknown> = {};
     const nextErrors: Record<string, string> = {};
     for (const p of params) {
@@ -140,23 +144,30 @@ export const ToolArgsDialog = ({
       return;
     }
     setErrors({});
+    const fingerprint = JSON.stringify(out);
+    const key = submissions.current.get(fingerprint) ?? createClientTurnId();
+    submissions.current.set(fingerprint, key);
+    pending.current = key;
     setSubmitting(true);
     setSubmitError(null);
     try {
       const invocationText = formatInvocationText(descriptor, out);
-      await onRun(descriptor, out, invocationText);
-      onClose();
+      await onRun(descriptor, out, invocationText, key);
+      if (pending.current === key) onClose();
     } catch (exc) {
-      setSubmitError(getErrorMessage(exc) ?? String(exc));
+      if (pending.current !== key) return;
+      const conflict = exc && typeof exc === 'object' && 'status' in exc && exc.status === 409;
+      setSubmitError(conflict ? t('chat.commands.conflict') : getErrorMessage(exc) ?? String(exc));
     } finally {
-      setSubmitting(false);
+      if (pending.current === key) {
+        pending.current = null;
+        setSubmitting(false);
+      }
     }
   };
 
-  if (!descriptor) return null;
-
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? null : onClose())}>
+    <Dialog open onOpenChange={(next) => { if (!next && !pending.current) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -194,6 +205,7 @@ export const ToolArgsDialog = ({
                   ) : null}
                   {p.type === 'boolean' ? (
                     <Switch
+                      disabled={submitting}
                       checked={draft[p.name] === 'true'}
                       onCheckedChange={(checked) =>
                         setDraft({ ...draft, [p.name]: checked ? 'true' : 'false' })
@@ -201,6 +213,7 @@ export const ToolArgsDialog = ({
                     />
                   ) : p.type === 'array' || p.type === 'object' ? (
                     <Textarea
+                      disabled={submitting}
                       value={draft[p.name] ?? ''}
                       onChange={(e) => setDraft({ ...draft, [p.name]: e.target.value })}
                       rows={3}
@@ -209,6 +222,7 @@ export const ToolArgsDialog = ({
                     />
                   ) : (
                     <Input
+                      disabled={submitting}
                       value={draft[p.name] ?? ''}
                       type={p.type === 'integer' || p.type === 'float' ? 'number' : 'text'}
                       onChange={(e) => setDraft({ ...draft, [p.name]: e.target.value })}
@@ -253,4 +267,4 @@ export const ToolArgsDialog = ({
       </DialogContent>
     </Dialog>
   );
-};
+}

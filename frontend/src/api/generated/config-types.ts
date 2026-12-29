@@ -189,6 +189,91 @@ export interface components {
              */
             sandbox: "read-only" | "workspace-write";
         };
+        /**
+         * CommandDescriptor
+         * @description One slash command and the runtime owner of its execution.
+         */
+        CommandDescriptor: {
+            /**
+             * Argument Hint
+             * @default null
+             */
+            argument_hint: string | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Context Mode
+             * @default null
+             */
+            context_mode: ("inline" | "fork") | null;
+            /**
+             * Dangerous
+             * @default false
+             */
+            dangerous: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Description Key
+             * @default null
+             */
+            description_key: string | null;
+            /**
+             * Execution Owner
+             * @enum {string}
+             */
+            execution_owner: "client" | "command_runner" | "agent_run" | "background_driver";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "client" | "control" | "tool" | "skill";
+            /** Name */
+            name: string;
+            /**
+             * Parameters
+             * @default []
+             */
+            parameters: components["schemas"]["ToolParameter"][];
+            /**
+             * Reasoning Preference
+             * @default null
+             */
+            reasoning_preference: ("auto" | "fast" | "deep") | null;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /**
+             * Visibility
+             * @default composer
+             */
+            visibility: string;
+        };
+        /** CommandRunResult */
+        CommandRunResult: {
+            /** Error */
+            error: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Execution Time Ms */
+            execution_time_ms: number;
+            /** Invocation Message Id */
+            invocation_message_id: string | null;
+            /** Message Id */
+            message_id: string;
+            /** Output */
+            output: string;
+            /** Success */
+            success: boolean;
+        };
         /** ConfigResponse */
         ConfigResponse: {
             /** @default null */
@@ -1054,6 +1139,11 @@ export interface components {
              */
             max_tool_schemas: number | null;
         };
+        /** ListCommandsResponse */
+        ListCommandsResponse: {
+            /** Data */
+            data: components["schemas"]["CommandDescriptor"][];
+        };
         /** MemoryConfigModel */
         MemoryConfigModel: {
             /** Archive Path */
@@ -1324,6 +1414,12 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /**
+         * ParameterType
+         * @description Tool parameter type enum.
+         * @enum {string}
+         */
+        ParameterType: "string" | "integer" | "float" | "boolean" | "array" | "object" | "file";
         /** PersonalityConfigModel */
         PersonalityConfigModel: {
             /**
@@ -1544,6 +1640,19 @@ export interface components {
             description: string;
             /** Examples */
             examples: string[];
+        };
+        /** RunSkillAsBackgroundResponse */
+        RunSkillAsBackgroundResponse: {
+            /** Invocation Text */
+            invocation_text: string;
+            /** Pending Message Id */
+            pending_message_id: string;
+            /** Selected Tools */
+            selected_tools: string[];
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
         };
         /** SecretStorageStatusModel */
         SecretStorageStatusModel: {
@@ -1957,6 +2066,59 @@ export interface components {
              * @enum {string}
              */
             type: "string" | "integer" | "float" | "boolean" | "array" | "object";
+        };
+        /**
+         * ToolParameter
+         * @description Tool parameter definition.
+         */
+        ToolParameter: {
+            /**
+             * @description Array item type when parameter type is array
+             * @default null
+             */
+            array_item_type: components["schemas"]["ParameterType"] | null;
+            /**
+             * Default
+             * @description Default value
+             * @default null
+             */
+            default: unknown;
+            /**
+             * Description
+             * @description Parameter description
+             */
+            description: string;
+            /**
+             * Enum
+             * @description Enum values
+             * @default null
+             */
+            enum: unknown[] | null;
+            /**
+             * Max Value
+             * @description Maximum value (numeric)
+             * @default null
+             */
+            max_value: number | null;
+            /**
+             * Min Value
+             * @description Minimum value (numeric)
+             * @default null
+             */
+            min_value: number | null;
+            /**
+             * Name
+             * @description Parameter name
+             */
+            name: string;
+            /**
+             * Required
+             * @description Whether required
+             * @default false
+             */
+            required: boolean;
+            /** @description Parameter type */
+            type: components["schemas"]["ParameterType"];
         };
         /**
          * ToolProviderInfo

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from typing import Any
 
 from ..core.logger import get_logger
 from magi.chat.provider import get_chat_message_notifier
@@ -30,95 +29,6 @@ class ChatSurfaceWriteService:
     def allocate_message_id() -> str:
         """Reserve a stable identifier before linking a durable task."""
         return f"msg_{uuid.uuid4().hex[:16]}"
-
-    async def append_command_invocation(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        invocation_text: str,
-    ) -> str:
-        payload = {
-            "command": {
-                "tool_name": tool_name,
-                "arguments": arguments,
-            }
-        }
-        record = ChatMessageRecord(
-            message_id=self.allocate_message_id(),
-            session_id=session_id,
-            turn_id=turn_id,
-            user_id=user_id,
-            role="user",
-            message_kind="command_invocation",
-            content_text=invocation_text or f"/{tool_name}",
-            payload_json=json.dumps(payload, ensure_ascii=False),
-            is_final=True,
-            is_visible=True,
-            created_at_ms=int(time.time() * 1000),
-            sequence_no=1,
-            replaces_message_id=None,
-            replaced_by_message_id=None,
-        )
-        await get_chat_store().append_message(record)
-        await self._broadcast_upsert(
-            user_id=user_id, session_id=session_id, message_id=record.message_id
-        )
-        return record.message_id
-
-    async def append_command_result(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str,
-        invocation_message_id: str,
-        tool_name: str,
-        arguments: dict[str, Any],
-        output_text: str,
-        success: bool,
-        error: str | None,
-        error_code: str | None,
-        execution_time_ms: int,
-        invocation_text: str | None = None,
-    ) -> str:
-        result_payload: dict[str, Any] = {
-            "tool_name": tool_name,
-            "arguments": arguments,
-            "success": success,
-            "error": error,
-            "error_code": error_code,
-            "execution_time_ms": execution_time_ms,
-        }
-        if invocation_message_id:
-            result_payload["invocation_message_id"] = invocation_message_id
-        if invocation_text is not None:
-            result_payload["invocation_text"] = invocation_text
-        payload = {"command_result": result_payload}
-        record = ChatMessageRecord(
-            message_id=self.allocate_message_id(),
-            session_id=session_id,
-            turn_id=turn_id,
-            user_id=user_id,
-            role="tool",
-            message_kind="command_result",
-            content_text=output_text,
-            payload_json=json.dumps(payload, ensure_ascii=False),
-            is_final=True,
-            is_visible=True,
-            created_at_ms=int(time.time() * 1000),
-            sequence_no=2 if invocation_message_id else 1,
-            replaces_message_id=None,
-            replaced_by_message_id=None,
-        )
-        await get_chat_store().append_message(record)
-        await self._broadcast_upsert(
-            user_id=user_id, session_id=session_id, message_id=record.message_id
-        )
-        return record.message_id
 
     async def create_background_task_pending_message(
         self,

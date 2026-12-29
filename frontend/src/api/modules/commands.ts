@@ -1,41 +1,21 @@
-import { api } from '../client';
-import type { ApiResponse } from '../client';
+import { apiClient } from '../client';
+import { ApiContractError } from '../config-contract';
+import type { components } from '../generated/config-types';
+import {
+  validateCommandRunResult,
+  validateListCommandsResponse,
+  validateRunSkillAsBackgroundResponse,
+} from '../generated/config-validators';
 
-export type CommandParameterType =
-  | 'string'
-  | 'integer'
-  | 'float'
-  | 'boolean'
-  | 'array'
-  | 'object';
-
-export interface CommandParameter {
-  name: string;
-  type: CommandParameterType;
-  description?: string;
-  required?: boolean;
-  default?: unknown;
-  enum?: unknown[];
-  array_item_type?: CommandParameterType;
-}
-
-export interface CommandDescriptor {
-  name: string;
-  kind?: 'client' | 'control' | 'tool' | 'skill';
-  execution_owner?: 'client' | 'command_runner' | 'agent_run' | 'background_driver';
-  description: string;
-  description_key?: string | null;
-  category: string;
-  visibility?: string;
-  dangerous: boolean;
-  parameters: CommandParameter[];
-  context_mode?: 'inline' | 'fork' | null;
-  reasoning_preference?: 'auto' | 'fast' | 'deep' | null;
-  argument_hint?: string | null;
-  tags?: string[];
-}
+type Wire = components['schemas'];
+export type CommandDescriptor = Wire['CommandDescriptor'];
+export type CommandParameter = Wire['ToolParameter'];
+export type CommandParameterType = Wire['ParameterType'];
+export type RunCommandResponse = Wire['CommandRunResult'];
+export type RunSkillAsBackgroundResponse = Wire['RunSkillAsBackgroundResponse'];
 
 export interface RunCommandRequest {
+  idempotency_key: string;
   user_id?: string;
   session_id: string;
   tool_name: string;
@@ -44,50 +24,25 @@ export interface RunCommandRequest {
   workspace_path?: string | null;
 }
 
-export interface RunCommandResponse {
-  success: boolean;
-  message_id: string;
-  invocation_message_id: string;
-  output: string;
-  error: string | null;
-  error_code: string | null;
-  execution_time_ms: number;
-}
-
-const unwrap = <T>(payload: T | ApiResponse<T>): T => {
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    'success' in (payload as ApiResponse<T>) &&
-    typeof (payload as ApiResponse<T>).success === 'boolean'
-  ) {
-    return ((payload as ApiResponse<T>).data ?? payload) as T;
-  }
-  return payload as T;
-};
-
 export const commandsApi = {
   list: async (): Promise<CommandDescriptor[]> => {
-    const response = await api.get<{ data: CommandDescriptor[] }>('/commands/');
-    const body = unwrap(response as { data: CommandDescriptor[] } | ApiResponse<{ data: CommandDescriptor[] }>);
-    return body?.data ?? [];
+    const { data } = await apiClient.get<unknown>('/commands/');
+    if (!validateListCommandsResponse(data)) throw new ApiContractError('commands');
+    return data.data;
   },
 
   run: async (request: RunCommandRequest): Promise<RunCommandResponse> => {
-    const response = await api.post<RunCommandResponse>('/commands/run', request);
-    return unwrap(response as RunCommandResponse | ApiResponse<RunCommandResponse>);
+    const { data } = await apiClient.post<unknown>('/commands/run', request);
+    if (!validateCommandRunResult(data)) throw new ApiContractError('command result');
+    return data;
   },
 
   runSkillAsBackground: async (
     request: RunSkillAsBackgroundRequest,
   ): Promise<RunSkillAsBackgroundResponse> => {
-    const response = await api.post<RunSkillAsBackgroundResponse>(
-      '/commands/run-skill-as-background',
-      request,
-    );
-    return unwrap(
-      response as RunSkillAsBackgroundResponse | ApiResponse<RunSkillAsBackgroundResponse>,
-    );
+    const { data } = await apiClient.post<unknown>('/commands/run-skill-as-background', request);
+    if (!validateRunSkillAsBackgroundResponse(data)) throw new ApiContractError('background skill');
+    return data;
   },
 };
 
@@ -115,14 +70,6 @@ export interface RunSkillAsBackgroundRequest {
   origin_turn_id?: string | null;
   timeout_seconds?: number | null;
   max_iterations?: number;
-}
-
-export interface RunSkillAsBackgroundResponse {
-  task_id: string;
-  title: string;
-  invocation_text: string;
-  selected_tools: string[];
-  pending_message_id: string;
 }
 
 export default commandsApi;

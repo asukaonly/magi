@@ -1,4 +1,13 @@
 {
+  "backgroundSkill": {
+    "invocation_text": "/demo",
+    "pending_message_id": "msg_3",
+    "selected_tools": [
+      "read"
+    ],
+    "task_id": "task",
+    "title": "Demo"
+  },
   "codeAgentProbe": {
     "results": {
       "claude_code": {
@@ -67,6 +76,34 @@
       "enabled": false
     },
     "workspace_used": null
+  },
+  "commandResult": {
+    "error": null,
+    "error_code": null,
+    "execution_time_ms": 120,
+    "invocation_message_id": "msg_1",
+    "message_id": "msg_2",
+    "output": "example",
+    "success": true
+  },
+  "commands": {
+    "data": [
+      {
+        "argument_hint": null,
+        "category": "",
+        "context_mode": null,
+        "dangerous": false,
+        "description": "",
+        "description_key": null,
+        "execution_owner": "command_runner",
+        "kind": "tool",
+        "name": "echo",
+        "parameters": [],
+        "reasoning_preference": null,
+        "tags": [],
+        "visibility": "composer"
+      }
+    ]
   },
   "config": {
     "data": {

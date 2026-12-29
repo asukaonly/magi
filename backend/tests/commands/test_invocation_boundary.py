@@ -1,5 +1,7 @@
 """A slash command and a model proposal share dispatch, permissions and effect accounting."""
 
+import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -7,6 +9,9 @@ import pytest
 from magi_plugin_sdk.hooks import HookDecision, HookEventType
 from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
 
+from _shared.command_chat import open_command_store
+from magi.chat.command_transcript import CommandInProgress, CommandTranscript
+from magi.chat.errors import ChatMessageConflictError
 from magi.agent.background import BackgroundTaskStore
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.commands.resolver import UserInvocableResolver
@@ -36,13 +41,13 @@ class Record(Tool):
 
 
 @pytest.fixture
-def surface(tmp_path, runtime_paths_with_schema):
+async def surface(tmp_path, runtime_paths_with_schema):
     registry = ToolRegistry()
     registry.register(Record)
-    writer = SimpleNamespace(
-        append_command_invocation=AsyncMock(return_value="invocation"),
-        append_command_result=AsyncMock(return_value="result"),
+    store = await open_command_store(
+        runtime_paths_with_schema, user_id="owner", session_id="session", workspace=str(tmp_path),
     )
+    notify = AsyncMock()
     ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
     registry.bind_tool_effect_ledger(ledger)
     gateway = SimpleNamespace(gate=AsyncMock(return_value=PermissionDecision(
@@ -50,16 +55,18 @@ def surface(tmp_path, runtime_paths_with_schema):
     )))
     runner = CommandRunner(
         registry=registry, resolver=UserInvocableResolver(whitelist_path=tmp_path / "empty.toml"),
-        permission_gateway_provider=lambda: gateway, transcript_writer=writer,
+        permission_gateway_provider=lambda: gateway, transcript=CommandTranscript(store, notify),
     )
     command = dict(
+        idempotency_key="click",
         user_id="owner", session_id="session", tool_name="record", arguments={"value": "submitted"},
         invocation_text="/record value=submitted", workspace=str(tmp_path),
     )
-    return SimpleNamespace(
+    yield SimpleNamespace(
         registry=registry, record=registry.get_tool("record"), runner=runner, gateway=gateway,
-        writer=writer, ledger=ledger, command=command,
+        store=store, notify=notify, ledger=ledger, command=command,
     )
+    await store.shutdown()
 
 
 @pytest.mark.asyncio
@@ -92,8 +99,9 @@ async def test_final_arguments_permissions_effects_and_spans_match(surface, monk
     await drain_pending()
     assert surface.record.writes == [("final", "owner", "session")] * 2
     assert hooks == [HookEventType.PRE_TOOL_USE, HookEventType.POST_TOOL_USE] * 2
-    assert surface.writer.append_command_invocation.await_args.kwargs["arguments"] == {"value": "submitted"}
-    assert surface.writer.append_command_result.await_args.kwargs["arguments"] == {"value": "final"}
+    first, last = await surface.store.list_messages(session_id="session")
+    assert json.loads(first.payload_json)["command"]["arguments"] == {"value": "submitted"}
+    assert json.loads(last.payload_json)["command_result"]["arguments"] == {"value": "final"}
     command, proposed = [call.kwargs for call in surface.gateway.gate.await_args_list]
     command_turn = command.pop("turn_id")
     assert proposed.pop("turn_id") == "model-turn"
@@ -105,13 +113,13 @@ async def test_final_arguments_permissions_effects_and_spans_match(surface, monk
             "SELECT turn_id, tool_call_id, state FROM tool_effect_attempts WHERE tool_name = 'record'"
         ).fetchall()
     assert sorted(rows) == sorted([
-        (command_turn, "invocation", "succeeded"), ("model-turn", "model-call", "succeeded"),
+        (command_turn, result.invocation_message_id, "succeeded"), ("model-turn", "model-call", "succeeded"),
     ])
     spans = [item.args[0].data for item in bus.publish.await_args_list if isinstance(item.args[0].data, SpanCompleted)]
     assert sorted(
         (span.turn_id, span.attributes["trigger"], span.attributes["tool_call_id"], span.status)
         for span in spans if span.node_type == "tool_invocation"
-    ) == sorted([(command_turn, "user", "invocation", "ok"), ("model-turn", "model", "model-call", "ok")])
+    ) == sorted([(command_turn, "user", result.invocation_message_id, "ok"), ("model-turn", "model", "model-call", "ok")])
 
 
 @pytest.mark.asyncio
@@ -126,6 +134,7 @@ async def test_command_ledger_and_authority_are_required_at_dispatch(surface):
         return surface.gateway.gate.return_value
 
     surface.gateway.gate.side_effect = disable_during_prompt
+    surface.command["idempotency_key"] = "second"
     result = await surface.runner.run_tool_command(**surface.command)
     assert not result.success
     assert not surface.record.writes
@@ -140,4 +149,58 @@ async def test_uncertain_effect_has_one_unresolved_attempt(surface):
     assert len(surface.record.writes) == 1
     unresolved, = await surface.ledger.list_unresolved_tool_effects()
     assert unresolved["state"] == "uncertain"
-    assert unresolved["tool_call_id"] == "invocation"
+    assert unresolved["tool_call_id"] == result.invocation_message_id
+    await surface.store.shutdown()
+    await surface.store.initialize()
+    assert await surface.runner.run_tool_command(**surface.command) == result
+    assert surface.gateway.gate.await_count == len(surface.record.writes) == 1
+    assert surface.notify.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_duplicate_while_waiting_cannot_reprompt_or_replay_changed_arguments(surface):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def wait_for_user(**kwargs):
+        entered.set()
+        await release.wait()
+        return surface.gateway.gate.return_value
+
+    surface.gateway.gate.side_effect = wait_for_user
+    initial = asyncio.create_task(surface.runner.run_tool_command(**surface.command))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        with pytest.raises(CommandInProgress):
+            await surface.runner.run_tool_command(**surface.command)
+        changed = {**surface.command, "arguments": {"value": "different"}}
+        with pytest.raises(ChatMessageConflictError):
+            await surface.runner.run_tool_command(**changed)
+    finally:
+        release.set()
+    first = await initial
+    assert first.success
+    assert await surface.runner.run_tool_command(**surface.command) == first
+    assert surface.gateway.gate.await_count == len(surface.record.writes) == 1
+    assert surface.notify.await_count == 2
+    explicit = await surface.runner.run_tool_command(**{**surface.command, "idempotency_key": "second"})
+    assert explicit.success and explicit.message_id != first.message_id
+    assert surface.gateway.gate.await_count == len(surface.record.writes) == 2
+
+
+@pytest.mark.asyncio
+async def test_hidden_during_permission_wait_never_dispatches(surface):
+    async def hide(**kwargs):
+        entry, = await surface.store.list_messages(session_id="session")
+        await surface.store.hide_message(session_id="session", message_id=entry.message_id)
+        return surface.gateway.gate.return_value
+
+    surface.gateway.gate.side_effect = hide
+    with pytest.raises(ChatMessageConflictError):
+        await surface.runner.run_tool_command(**surface.command)
+    assert not surface.record.writes
+    hidden, = await surface.store.list_messages(session_id="session")
+    assert not hidden.is_visible and hidden.message_kind == "command_invocation"
+    assert surface.notify.await_count == 1
+    assert not await surface.ledger.list_unresolved_tool_effects()
+    with pytest.raises(ChatMessageConflictError):
+        await surface.runner.run_tool_command(**surface.command)

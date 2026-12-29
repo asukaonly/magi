@@ -82,35 +82,21 @@ def _build_registry(tools: list[Tool]) -> MagicMock:
     return registry
 
 
-@pytest.fixture(autouse=True)
-def _stub_chat_store(monkeypatch):
-    appended: list = []
+@pytest.fixture
+def transcript():
+    from magi.chat.command_transcript import CommandTranscript
 
-    class _FakeTranscriptWriter:
-        async def append_command_invocation(self, **kwargs):
-            record = SimpleNamespace(
-                message_id=f"msg-{len(appended) + 1}",
-                message_kind="command_invocation",
-                content_text=kwargs["invocation_text"] or f"/{kwargs['tool_name']}",
-                turn_id=kwargs["turn_id"],
-            )
-            appended.append(record)
-            return record.message_id
+    rows = []
 
-        async def append_command_result(self, **kwargs):
-            record = SimpleNamespace(
-                message_id=f"msg-{len(appended) + 1}",
-                message_kind="command_result",
-                content_text=kwargs["output_text"],
-                turn_id=kwargs["turn_id"],
-            )
-            appended.append(record)
-            return record.message_id
+    async def append(record, **kwargs):
+        rows.append(record)
+        return record, True
 
-    fake = _FakeTranscriptWriter()
-    from magi.commands import runner as runner_mod
-    monkeypatch.setattr(runner_mod, "require_chat_surface_write_service", lambda: fake)
-    yield appended
+    async def read(*, message_id, **kwargs):
+        return next(item for item in rows if item.message_id == message_id)
+
+    store = SimpleNamespace(append_session_message_once=append, read_session_message=read)
+    return SimpleNamespace(service=CommandTranscript(store, AsyncMock()), rows=rows)
 
 
 @pytest.fixture
@@ -119,14 +105,16 @@ def resolver(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_writes_invocation_then_result(_stub_chat_store, resolver):
+async def test_writes_invocation_then_result(transcript, resolver):
     registry = _build_registry([_EchoTool()])
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=resolver,
         permission_gateway_provider=lambda: _AllowingGateway(),
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="echo",
@@ -134,18 +122,18 @@ async def test_writes_invocation_then_result(_stub_chat_store, resolver):
         invocation_text="/echo text=hi",
     )
     assert result.success
-    assert result.output_text == "hi"
-    assert len(_stub_chat_store) == 2
-    assert _stub_chat_store[0].message_kind == "command_invocation"
-    assert _stub_chat_store[0].content_text == "/echo text=hi"
-    assert _stub_chat_store[1].message_kind == "command_result"
-    assert _stub_chat_store[1].content_text == "hi"
+    assert result.output == "hi"
+    assert len(transcript.rows) == 2
+    assert transcript.rows[0].message_kind == "command_invocation"
+    assert transcript.rows[0].content_text == "/echo text=hi"
+    assert transcript.rows[1].message_kind == "command_result"
+    assert transcript.rows[1].content_text == "hi"
     # turn_id is consistent across the pair
-    assert _stub_chat_store[0].turn_id == _stub_chat_store[1].turn_id
+    assert transcript.rows[0].turn_id == transcript.rows[1].turn_id
 
 
 @pytest.mark.asyncio
-async def test_rejects_non_user_invocable(_stub_chat_store, resolver):
+async def test_rejects_non_user_invocable(transcript, resolver):
     """Tool without user_invocable metadata + not in whitelist → permission denied."""
 
     class _Plain(Tool):
@@ -158,8 +146,9 @@ async def test_rejects_non_user_invocable(_stub_chat_store, resolver):
     tool = _Plain()
     tool.execute = AsyncMock(wraps=tool.execute)
     registry = _build_registry([tool])
-    runner = CommandRunner(registry=registry, resolver=resolver)
+    runner = CommandRunner(transcript=transcript.service, registry=registry, resolver=resolver)
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="plain",
@@ -169,26 +158,28 @@ async def test_rejects_non_user_invocable(_stub_chat_store, resolver):
     assert result.success is False
     assert result.error_code == ToolErrorCode.PERMISSION_DENIED.value
     # Only a result row gets written for an upfront rejection.
-    assert len(_stub_chat_store) == 1
-    assert _stub_chat_store[0].message_kind == "command_result"
+    assert len(transcript.rows) == 1
+    assert transcript.rows[0].message_kind == "command_result"
 
     tool.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("allow_missing", [False, True])
-async def test_unknown_tool_obeys_invocability_preflight(_stub_chat_store, tmp_path, allow_missing):
+async def test_unknown_tool_obeys_invocability_preflight(transcript, tmp_path, allow_missing):
     path = tmp_path / "allow.toml"
     path.write_text('allow = ["ghost"]' if allow_missing else "allow = []")
     registry = _build_registry([])
     registry.execute = AsyncMock()
     gateway = SimpleNamespace(gate=AsyncMock())
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=UserInvocableResolver(whitelist_path=path),
         permission_gateway_provider=lambda: gateway,
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1", session_id="s1", tool_name="ghost", arguments={}, invocation_text="/ghost"
     )
     assert result.success is False
@@ -199,11 +190,11 @@ async def test_unknown_tool_obeys_invocability_preflight(_stub_chat_store, tmp_p
     )
     registry.execute.assert_not_awaited()
     gateway.gate.assert_not_awaited()
-    assert [row.message_kind for row in _stub_chat_store] == ["command_result"]
+    assert [row.message_kind for row in transcript.rows] == ["command_result"]
 
 
 @pytest.mark.asyncio
-async def test_dangerous_tool_refused_when_gateway_missing(_stub_chat_store, resolver):
+async def test_dangerous_tool_refused_when_gateway_missing(transcript, resolver):
     """Fail-closed: without a permission gateway, dangerous tools are refused
     and their `execute` is never called."""
     dangerous = _DangerousTool()
@@ -212,11 +203,13 @@ async def test_dangerous_tool_refused_when_gateway_missing(_stub_chat_store, res
     registry = _build_registry([dangerous])
 
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=resolver,
         permission_gateway_provider=None,
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="rm",
@@ -230,7 +223,7 @@ async def test_dangerous_tool_refused_when_gateway_missing(_stub_chat_store, res
 
 @pytest.mark.asyncio
 async def test_non_dangerous_tool_is_refused_when_gateway_missing(
-    _stub_chat_store, resolver
+    transcript, resolver
 ):
     """All command tools fail closed when the gateway is absent."""
     captured_ctx: list = []
@@ -245,11 +238,13 @@ async def test_non_dangerous_tool_is_refused_when_gateway_missing(
     registry = _build_registry([echo])
 
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=resolver,
         permission_gateway_provider=None,
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="echo",
@@ -262,7 +257,7 @@ async def test_non_dangerous_tool_is_refused_when_gateway_missing(
 
 
 @pytest.mark.asyncio
-async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
+async def test_dangerous_tool_blocked_by_gateway(transcript, resolver):
     """Dangerous tool, gateway denies → result is a permission_denied row."""
     tool = _DangerousTool()
     tool.execute = AsyncMock(wraps=tool.execute)
@@ -285,11 +280,13 @@ async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
             )
 
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=resolver,
         permission_gateway_provider=lambda: _DenyingGateway(),
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="rm",
@@ -302,9 +299,9 @@ async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
     assert result.error_code == ToolErrorCode.PERMISSION_DENIED.value
     # invocation row still written (we attempted), then a result row with
     # the denial.
-    assert _stub_chat_store[0].message_kind == "command_invocation"
-    assert _stub_chat_store[1].message_kind == "command_result"
-    assert "manual deny" in _stub_chat_store[1].content_text
+    assert transcript.rows[0].message_kind == "command_invocation"
+    assert transcript.rows[1].message_kind == "command_result"
+    assert "manual deny" in transcript.rows[1].content_text
 
     from magi.control.permission.contracts import ToolOrigin
 
@@ -316,7 +313,7 @@ async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
             agent_id="agent-command",
             origin=ToolOrigin.CHAT,
             session_id="s1",
-            turn_id=_stub_chat_store[0].turn_id,
+            turn_id=transcript.rows[0].turn_id,
             workspace="/workspace",
             tool_is_dangerous=True,
             tool_effect_class="unknown",
@@ -329,7 +326,7 @@ async def test_dangerous_tool_blocked_by_gateway(_stub_chat_store, resolver):
 
 
 @pytest.mark.asyncio
-async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver, runtime_paths_with_schema):
+async def test_dangerous_tool_allowed_by_gateway_runs(transcript, resolver, runtime_paths_with_schema):
     from magi.agent.background import BackgroundTaskStore
 
     registry = _build_registry([_DangerousTool()])
@@ -338,11 +335,13 @@ async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver
     )
 
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry,
         resolver=resolver,
         permission_gateway_provider=lambda: _AllowingGateway(),
     )
     result = await runner.run_tool_command(
+        idempotency_key="click-1",
         user_id="u1",
         session_id="s1",
         tool_name="rm",
@@ -350,11 +349,11 @@ async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver
         invocation_text="/rm",
     )
     assert result.success is True
-    assert result.output_text == "wiped"
+    assert result.output == "wiped"
 
 
 @pytest.mark.asyncio
-async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypatch, runtime_paths_with_schema):
+async def test_native_command_needs_enablement_and_permission(transcript, tmp_path, monkeypatch, runtime_paths_with_schema):
     from magi.agent.background import BackgroundTaskStore
     from magi.config import get_config
     from magi.tools.registry import ToolRegistry
@@ -369,6 +368,7 @@ async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypa
     monkeypatch.setattr(registry.get_tool("bash"), "execute", call)
     gate = AsyncMock(wraps=_AllowingGateway().gate)
     runner = CommandRunner(
+        transcript=transcript.service,
         registry=registry, resolver=UserInvocableResolver(whitelist_path=path),
         permission_gateway_provider=lambda: SimpleNamespace(gate=gate),
     )
@@ -376,11 +376,11 @@ async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypa
         user_id="user", session_id="session", tool_name="bash", arguments={"command": "echo ok"},
         invocation_text="/bash echo ok", workspace=str(tmp_path),
     )
-    assert not (await runner.run_tool_command(**request)).success
+    assert not (await runner.run_tool_command(idempotency_key="disabled", **request)).success
     gate.assert_not_awaited()
     call.assert_not_awaited()
     monkeypatch.setattr(get_config().tools.bash, "enabled", True)
-    assert (await runner.run_tool_command(**request)).success
+    assert (await runner.run_tool_command(idempotency_key="enabled", **request)).success
     gate.assert_awaited_once()
     call.assert_awaited_once()
     context = call.await_args.args[1]

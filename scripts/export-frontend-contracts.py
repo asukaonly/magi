@@ -53,6 +53,18 @@ def build_contract() -> dict:
     )
     from magi.api.routers.hooks import HooksListResponse, hooks_router
 
+    from magi.api.routers.commands import (
+        CommandRunResult, ListCommandsResponse, RunSkillAsBackgroundResponse, commands_router,
+    )
+    public_commands = _build_public_router(commands_router, _PUBLIC_ROUTE_METHODS["commands"])
+    for method, path, model in [
+        ("GET", "/", ListCommandsResponse), ("POST", "/run", CommandRunResult),
+        ("POST", "/run-skill-as-background", RunSkillAsBackgroundResponse),
+    ]:
+        if not any(route.path == path and method in route.methods and route.response_model is model
+                   for route in public_commands.routes):
+            raise RuntimeError(f"Command contract is missing from the public router: {path}")
+
     public_hooks = _build_public_router(hooks_router, _PUBLIC_ROUTE_METHODS["hooks"])
     if not any(route.path == "/api/hooks" and "GET" in route.methods
                and route.response_model is HooksListResponse for route in public_hooks.routes):
@@ -105,6 +117,9 @@ def build_contract() -> dict:
             CodeAgentSettingsResponse,
             CodeAgentProbeResponse,
             HooksListResponse,
+            CommandRunResult,
+            ListCommandsResponse,
+            RunSkillAsBackgroundResponse,
         )],
         schema_generator=ResponseJsonSchema,
         ref_template="#/components/schemas/{model}",
@@ -118,6 +133,8 @@ def build_contract() -> dict:
 
 
 def build_examples() -> dict:
+    from magi.api.routers.commands import CommandRunResult, ListCommandsResponse, RunSkillAsBackgroundResponse
+    from magi.commands import CommandDescriptor
     from magi.api.routers.hooks import HooksListResponse
     from magi.hooks.registry import HookDescription
     from magi_plugin_sdk.hooks import HookEventType
@@ -157,6 +174,17 @@ def build_examples() -> dict:
         selection.provider_id = "openai"
         selection.model = "fixture-model"
     return {
+        "commands": ListCommandsResponse(data=[
+            CommandDescriptor(name="echo", kind="tool", execution_owner="command_runner"),
+        ]).model_dump(mode="json"),
+        "commandResult": CommandRunResult(
+            success=True, message_id="msg_2", invocation_message_id="msg_1", output="example",
+            error=None, error_code=None, execution_time_ms=120,
+        ).model_dump(mode="json"),
+        "backgroundSkill": RunSkillAsBackgroundResponse(
+            task_id="task", title="Demo", invocation_text="/demo", selected_tools=["read"],
+            pending_message_id="msg_3",
+        ).model_dump(mode="json"),
         "hooks": HooksListResponse(entries=[
             HookDescription(HookEventType.PRE_TOOL_USE, "bash", "hooks.json:PreToolUse"),
             HookDescription(HookEventType.USER_PROMPT_SUBMIT, None, "plugin:sample:demo"),

@@ -26,6 +26,7 @@ class ChatTranscriptRepository(Protocol):
 
     async def append_session_message_once(
         self, record: ChatMessageRecord, *, workspace_path: str | None,
+        parent_message_id: str | None = None,
     ) -> tuple[ChatMessageRecord, bool]: ...
 
     async def read_session_message(

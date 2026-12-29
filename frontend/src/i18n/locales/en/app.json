@@ -1485,6 +1485,7 @@
       "forkBadge": "Runs as background task",
       "dangerous": "Destructive action — confirmation required",
       "dangerousNotice": "This is a dangerous tool. You will be prompted to approve it.",
+      "conflict": "Check the original command in this chat before starting a new one. The command or chat may have changed.",
       "dialogDescription": "Provide the arguments for this command. The result will be inserted into the chat timeline.",
       "noArguments": "This command takes no arguments.",
       "run": "Run",

@@ -570,6 +570,13 @@ Slash recognition is owned before the model-facing run:
   Direct commands carry the `user` trigger and require no model generation.
   A command rechecks availability before dispatch, records the effective
   arguments with the result and leaves unknown effects for reconciliation.
+  Chat owns command admission. A client submission key names one immutable
+  request for its owner. The live session, workspace, input and user must match.
+  A terminal retry returns the original result, including an uncertain effect
+  or a preflight refusal with no invocation. Pending and conflicting retries
+  return HTTP 409. A retry never resumes dispatch from an invocation row alone.
+  Approval rechecks the submitted entry. The result transaction also requires
+  a live entry so a retired command cannot repopulate a cleared session.
 - inline skills are expanded by the backend and become typed, trusted context in
   `UserMessagePayload.skill_invocation`; each `allowed-tools` rule is parsed into
   a base tool name for capability pinning plus an argument-aware, run-scoped

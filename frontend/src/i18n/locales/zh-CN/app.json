@@ -1485,6 +1485,7 @@
       "forkBadge": "作为后台任务运行",
       "dangerous": "危险操作 — 执行前会要求确认",
       "dangerousNotice": "这是危险工具，执行前会要求你确认。",
+      "conflict": "命令已提交或会话已变化。请先核对原命令的执行结果，再决定是否重新发起。",
       "dialogDescription": "为该命令填写参数。结果会插入到对话时间线。",
       "noArguments": "该命令不需要参数。",
       "run": "运行",

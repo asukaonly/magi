@@ -2,48 +2,34 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Literal
+
+from magi_plugin_sdk.tools import ToolParameter
+from pydantic import BaseModel, ConfigDict
 
 from ..skills.service_access import get_enabled_skill_names
 from ..tools.registry import ToolRegistry
 from .resolver import UserInvocableResolver, get_default_resolver
 
 
-@dataclass(frozen=True, slots=True)
-class CommandDescriptor:
+class CommandDescriptor(BaseModel):
     """One slash command and the runtime owner of its execution."""
 
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     name: str
-    kind: str
-    execution_owner: str
+    kind: Literal["client", "control", "tool", "skill"]
+    execution_owner: Literal["client", "command_runner", "agent_run", "background_driver"]
     description: str = ""
     description_key: str | None = None
     category: str = ""
     visibility: str = "composer"
     dangerous: bool = False
-    arguments_schema: tuple[dict[str, Any], ...] = ()
-    context_mode: str | None = None
-    reasoning_preference: str | None = None
+    parameters: tuple[ToolParameter, ...] = ()
+    context_mode: Literal["inline", "fork"] | None = None
+    reasoning_preference: Literal["auto", "fast", "deep"] | None = None
     argument_hint: str | None = None
     tags: tuple[str, ...] = ()
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "kind": self.kind,
-            "execution_owner": self.execution_owner,
-            "description": self.description,
-            "description_key": self.description_key,
-            "category": self.category,
-            "visibility": self.visibility,
-            "dangerous": self.dangerous,
-            "parameters": [dict(item) for item in self.arguments_schema],
-            "context_mode": self.context_mode,
-            "reasoning_preference": self.reasoning_preference,
-            "argument_hint": self.argument_hint,
-            "tags": list(self.tags),
-        }
 
 
 _BUILTIN_COMMANDS: tuple[CommandDescriptor, ...] = (
@@ -126,11 +112,7 @@ class CommandRegistry:
                     description=str(info.get("description") or ""),
                     category=str(info.get("category") or ""),
                     dangerous=bool(info.get("dangerous", False)),
-                    arguments_schema=tuple(
-                        dict(item)
-                        for item in (info.get("parameters") or [])
-                        if isinstance(item, dict)
-                    ),
+                    parameters=tuple(ToolParameter.model_validate(item) for item in info["parameters"]),
                 )
             )
         return result
@@ -152,7 +134,9 @@ class CommandRegistry:
                 or not metadata.user_invocable
             ):
                 continue
-            context_mode = metadata.context or "inline"
+            if metadata.context not in (None, "inline", "fork"):
+                continue
+            context_mode: Literal["inline", "fork"] = "fork" if metadata.context == "fork" else "inline"
             result.append(
                 CommandDescriptor(
                     name=metadata.name,

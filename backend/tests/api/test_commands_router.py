@@ -1,7 +1,7 @@
 """Tests for the /api/commands router."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -42,7 +42,7 @@ class _EchoTool(Tool):
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path):
+async def client(monkeypatch, tmp_path, runtime_paths_with_schema):
     # Stub tool_registry that the router imports.
     echo = _EchoTool()
     registry = MagicMock()
@@ -64,40 +64,19 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(commands_module, "tool_registry", registry)
 
     # Force a clean resolver pinned at a tmp whitelist.
-    resolver_mod._default_resolver = UserInvocableResolver(
-        whitelist_path=tmp_path / "missing.toml"
-    )
+    monkeypatch.setattr(resolver_mod, "_default_resolver", UserInvocableResolver(
+        whitelist_path=tmp_path / "missing.toml",
+    ))
 
-    # Stub chat transcript writer + permission gateway.
-    class _FakeTranscriptWriter:
-        appended: list = []
+    from _shared.command_chat import open_command_store
 
-        async def append_command_invocation(self, **kwargs):
-            record = SimpleNamespace(
-                message_id=f"msg-{len(_FakeTranscriptWriter.appended) + 1}",
-                message_kind="command_invocation",
-                content_text=kwargs["invocation_text"] or f"/{kwargs['tool_name']}",
-                turn_id=kwargs["turn_id"],
-            )
-            _FakeTranscriptWriter.appended.append(record)
-            return record.message_id
-
-        async def append_command_result(self, **kwargs):
-            record = SimpleNamespace(
-                message_id=f"msg-{len(_FakeTranscriptWriter.appended) + 1}",
-                message_kind="command_result",
-                content_text=kwargs["output_text"],
-                turn_id=kwargs["turn_id"],
-            )
-            _FakeTranscriptWriter.appended.append(record)
-            return record.message_id
-
-    _FakeTranscriptWriter.appended = []
+    store = await open_command_store(runtime_paths_with_schema, user_id="local_user", session_id="s1")
+    monkeypatch.setattr(commands_module, "get_chat_store", lambda: store)
     monkeypatch.setattr(
-        commands_module,
-        "require_chat_surface_write_service",
-        lambda: _FakeTranscriptWriter(),
+        commands_module, "get_chat_message_notifier",
+        lambda: SimpleNamespace(broadcast_chat_message_upsert=AsyncMock()),
     )
+
     class _AllowingGateway:
         async def gate(self, **kwargs):  # type: ignore[no-untyped-def]
             _ = kwargs
@@ -116,7 +95,9 @@ def client(monkeypatch, tmp_path):
 
     app = FastAPI()
     app.include_router(_build_public_router(commands_router, _PUBLIC_ROUTE_METHODS["commands"]), prefix="/api/commands")
-    yield TestClient(app), _FakeTranscriptWriter
+    with TestClient(app) as test_client:
+        yield test_client, store
+    await store.shutdown()
 
 
 def test_list_user_invocable_commands(client):
@@ -152,62 +133,43 @@ def test_public_router_exposes_only_current_command_contract() -> None:
 
 
 @pytest.mark.asyncio
-async def test_run_command_returns_result_and_persists(
-    client, monkeypatch, runtime_paths_with_schema
-):
+async def test_run_command_returns_result_and_persists(client):
     import json
-    from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
-    from magi.chat.surface_writes import ChatSurfaceWriteService
-    from magi.chat import surface_writes
-    from magi.api.routers import commands
-    from unittest.mock import AsyncMock
 
-    c, _ = client
-    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
-    monkeypatch.setattr(commands, "require_chat_surface_write_service", ChatSurfaceWriteService)
-    monkeypatch.setattr(surface_writes, "get_chat_store", lambda: store)
-    monkeypatch.setattr(
-        surface_writes,
-        "get_chat_message_notifier",
-        lambda: SimpleNamespace(broadcast_chat_message_upsert=AsyncMock()),
+    c, store = client
+    response = c.post(
+        "/api/commands/run",
+        json={
+            "idempotency_key": "submitted",
+            "session_id": "s1",
+            "tool_name": "echo",
+            "arguments": {"text": "hello"},
+            "invocation_text": "/echo text=hello",
+        },
     )
-    try:
-        response = c.post(
-            "/api/commands/run",
-            json={
-                "session_id": "s1",
-                "tool_name": "echo",
-                "arguments": {"text": "hello"},
-                "invocation_text": "/echo text=hello",
-            },
-        )
-        assert response.status_code == 200, response.text
-        assert response.json()["success"] is True
-        assert response.json()["output"] == "hello"
-        invocation, result = await store.list_messages(session_id="s1")
-        assert (invocation.role, invocation.message_kind, invocation.content_text) == (
-            "user",
-            "command_invocation",
-            "/echo text=hello",
-        )
-        assert (result.role, result.message_kind, result.content_text) == (
-            "tool",
-            "command_result",
-            "hello",
-        )
-        assert invocation.turn_id == result.turn_id and invocation.turn_id
-        assert invocation.user_id == result.user_id == "local_user"
-        assert invocation.session_id == result.session_id == "s1"
-        assert json.loads(invocation.payload_json) == {
-            "command": {"tool_name": "echo", "arguments": {"text": "hello"}}
-        }
-        payload = json.loads(result.payload_json)["command_result"]
-        assert payload["invocation_message_id"] == invocation.message_id
-        assert payload["arguments"] == {"text": "hello"}
-        assert payload["success"] is True and payload["error"] is None
-        assert await store.list_messages(session_id="unrelated") == []
-    finally:
-        await store.shutdown()
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+    assert response.json()["output"] == "hello"
+    invocation, result = await store.list_messages(session_id="s1")
+    assert (invocation.role, invocation.message_kind, invocation.content_text) == (
+        "user",
+        "command_invocation",
+        "/echo text=hello",
+    )
+    assert (result.role, result.message_kind, result.content_text) == (
+        "tool",
+        "command_result",
+        "hello",
+    )
+    assert invocation.turn_id == result.turn_id and invocation.turn_id
+    assert invocation.user_id == result.user_id == "local_user"
+    assert invocation.session_id == result.session_id == "s1"
+    assert json.loads(invocation.payload_json)["command"] == {"tool_name": "echo", "arguments": {"text": "hello"}}
+    payload = json.loads(result.payload_json)["command_result"]
+    assert payload["invocation_message_id"] == invocation.message_id
+    assert payload["arguments"] == {"text": "hello"}
+    assert payload["success"] is True and payload["error"] is None
+    assert await store.list_messages(session_id="unrelated") == []
 
 
 def test_run_command_rejects_unknown_tool(client):
@@ -215,6 +177,7 @@ def test_run_command_rejects_unknown_tool(client):
     r = c.post(
         "/api/commands/run",
         json={
+            "idempotency_key": "submitted",
             "session_id": "s1",
             "tool_name": "nope",
             "arguments": {},
@@ -228,3 +191,26 @@ def test_run_command_rejects_unknown_tool(client):
         ToolErrorCode.PERMISSION_DENIED.value,
         ToolErrorCode.TOOL_NOT_FOUND.value,
     )
+
+
+@pytest.mark.asyncio
+async def test_command_resubmission_preserves_terminal_identity_and_owner(client):
+    c, store = client
+    path = "/api/commands/run"
+    payload = {"session_id": "s1", "tool_name": "echo", "arguments": {"text": "hello"}}
+    assert c.post(path, json=payload).status_code == 422
+    for key in ("", "unsafe.key", "x" * 129):
+        assert c.post(path, json={**payload, "idempotency_key": key}).status_code == 422
+    payload["idempotency_key"] = "turn_123-abc"
+    response = c.post(path, json=payload)
+    assert response.status_code == 200
+    await store.shutdown()
+    await store.initialize()
+    assert c.post(path, json=payload).json() == response.json()
+    for change in (
+        {"user_id": "stranger"}, {"session_id": "unrelated"}, {"workspace_path": "/new"},
+        {"tool_name": "nope"}, {"arguments": {"text": "other"}}, {"invocation_text": "other"},
+    ):
+        assert c.post(path, json={**payload, **change}).status_code == 409
+    assert len(await store.list_messages(session_id="s1")) == 2
+    assert await store.list_messages(session_id="unrelated") == []

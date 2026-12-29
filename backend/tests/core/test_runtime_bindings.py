@@ -53,11 +53,12 @@ async def test_chat_writes_persist_with_optional_notification_binding(
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from dependency_injector import providers
-    from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
+    from _shared.command_chat import open_command_store
+    from magi.chat.command_transcript import CommandSubmission, CommandTranscript
     from magi.chat.surface_writes import ChatSurfaceWriteService
     from magi.chat.provider import get_chat_message_notifier
 
-    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    store = await open_command_store(runtime_paths_with_schema, user_id="u1", session_id="s1")
     monkeypatch.setattr("magi.chat.surface_writes.get_chat_store", lambda: store)
     notifier = SimpleNamespace(
         broadcast_chat_message_upsert=AsyncMock(), broadcast_chat_message_hidden=AsyncMock()
@@ -71,14 +72,13 @@ async def test_chat_writes_persist_with_optional_notification_binding(
             else:
                 assert get_chat_message_notifier() is fallback
             service = ChatSurfaceWriteService()
-            message_id = await service.append_command_invocation(
-                user_id="u1",
-                session_id="s1",
-                turn_id="t1",
-                tool_name="inspect",
-                arguments={},
-                invocation_text="/inspect",
+            command = CommandSubmission(
+                user_id="u1", session_id="s1", idempotency_key="inspect", tool_name="inspect",
+                arguments={}, invocation_text="/inspect", agent_id="u1", workspace=None,
             )
+            transcript = CommandTranscript(store, get_chat_message_notifier().broadcast_chat_message_upsert)
+            assert await transcript.claim(command, None) is None
+            message_id = command.entry_id
             record = await store.get_message(message_id)
             assert record.content_text == "/inspect" and record.is_visible
             assert await service.hide_message(user_id="u1", session_id="s1", message_id=message_id)

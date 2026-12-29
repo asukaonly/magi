@@ -10,3 +10,6 @@ export declare function validateToolsListResponse(value: unknown): value is comp
 export declare function validateCodeAgentSettingsResponse(value: unknown): value is components['schemas']['CodeAgentSettingsResponse'];
 export declare function validateCodeAgentProbeResponse(value: unknown): value is components['schemas']['CodeAgentProbeResponse'];
 export declare function validateHooksListResponse(value: unknown): value is components['schemas']['HooksListResponse'];
+export declare function validateCommandRunResult(value: unknown): value is components['schemas']['CommandRunResult'];
+export declare function validateListCommandsResponse(value: unknown): value is components['schemas']['ListCommandsResponse'];
+export declare function validateRunSkillAsBackgroundResponse(value: unknown): value is components['schemas']['RunSkillAsBackgroundResponse'];

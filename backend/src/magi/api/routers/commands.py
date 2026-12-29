@@ -1,6 +1,6 @@
 """REST API for user-invocable command execution from the `/`-picker.
 
-`POST /api/commands/run` runs a tool by name with arbitrary arguments and
+`POST /api/commands/run` admits one explicit command per submission key and
 records the call as a (command_invocation, command_result) pair in the
 chat timeline. Permission gating reuses the existing PermissionGateway so
 dangerous tools still go through brokered_prompter.
@@ -24,7 +24,7 @@ from magi.core.tool_scope import run_allows_tool
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ... import i18n as core_i18n
 from ...agent.budget_root import TaskBudgetRoot
@@ -33,7 +33,10 @@ from ...agent.background.contracts import BackgroundTaskSpec
 from ...agent.background.manager import BackgroundTaskAdmissionBlockedError
 from ...agent.background.provider import resolve_background_task_manager
 from ...control.permission.provider import get_permission_gateway
-from ...commands import CommandRegistry, CommandRunner
+from ...commands import CommandDescriptor, CommandRegistry, CommandRunner
+from ...chat.command_transcript import CommandInProgress, CommandRunResult, CommandTranscript
+from ...chat.errors import ChatMessageConflictError, ChatTurnConflictError
+from ...chat.provider import get_chat_store, get_chat_message_notifier
 from ...core.logger import get_logger
 from magi.api.runtime_dependencies import require_chat_surface_write_service
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
@@ -51,16 +54,18 @@ commands_router = APIRouter()
 
 
 class RunCommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     user_id: str = Field(default=DEFAULT_USER_ID)
     session_id: str = Field(..., min_length=1)
     tool_name: str = Field(..., min_length=1)
-    arguments: dict[str, Any] = Field(default_factory=dict)
+    arguments: dict[str, JsonValue] = Field(default_factory=dict)
     invocation_text: str = Field(default="", description="Original /text typed by the user")
     workspace_path: str | None = None
 
 
 class ListCommandsResponse(BaseModel):
-    data: list[dict[str, Any]]
+    data: list[CommandDescriptor]
 
 
 @commands_router.get("/", response_model=ListCommandsResponse)
@@ -70,42 +75,35 @@ async def list_user_invocable_commands() -> ListCommandsResponse:
         skill_indexer_provider=resolve_skill_indexer,
     )
     return ListCommandsResponse(
-        data=[item.to_dict() for item in registry.list_descriptors()]
+        data=registry.list_descriptors()
     )
 
 
-@commands_router.post("/run")
-async def run_command(request: RunCommandRequest) -> dict[str, Any]:
+@commands_router.post("/run", response_model=CommandRunResult)
+async def run_command(request: RunCommandRequest) -> CommandRunResult:
     runner = _build_runner()
     try:
-        result = await runner.run_tool_command(
+        return await runner.run_tool_command(
+            idempotency_key=request.idempotency_key,
             user_id=request.user_id,
             session_id=request.session_id,
             tool_name=request.tool_name,
-            arguments=dict(request.arguments or {}),
+            arguments=request.arguments,
             invocation_text=request.invocation_text,
             agent_id=request.user_id,
             workspace=request.workspace_path,
         )
-    except Exception as exc:
-        logger.exception("Command run failed: %s", request.tool_name)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    return {
-        "success": result.success,
-        "message_id": result.message_id,
-        "invocation_message_id": result.invocation_message_id,
-        "output": result.output_text,
-        "error": result.error,
-        "error_code": result.error_code,
-        "execution_time_ms": result.execution_time_ms,
-    }
+    except CommandInProgress as exc:
+        raise HTTPException(409, detail="Command already accepted. Verify the original outcome.") from exc
+    except (ChatMessageConflictError, ChatTurnConflictError) as exc:
+        raise HTTPException(409, detail="Command identity or session is no longer available.") from exc
 
 
 def _build_runner() -> CommandRunner:
     return CommandRunner(
         registry=tool_registry,
         permission_gateway_provider=_safe_gateway_provider,
-        transcript_writer=require_chat_surface_write_service(),
+        transcript=CommandTranscript(get_chat_store(), get_chat_message_notifier().broadcast_chat_message_upsert),
     )
 
 

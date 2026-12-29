@@ -66,12 +66,20 @@ class ChatMessages:
 
     async def append_session_message_once(
         self, record: ChatMessageRecord, *, workspace_path: str | None,
+        parent_message_id: str | None = None,
     ) -> tuple[ChatMessageRecord, bool]:
         """Claim a stable message ID in its live session, or return the original unmodified row."""
         await self._connections.initialize()
         async with self._connections.session() as db:
             await db.begin_write()
             await require_active_turn(db, record.turn_id)
+            if parent_message_id is not None:
+                parent = await self._bound_message(
+                    db, user_id=record.user_id, session_id=record.session_id, message_id=parent_message_id,
+                    workspace_path=workspace_path,
+                )
+                if parent is None or parent.turn_id != record.turn_id:
+                    raise ChatMessageConflictError("The parent message is unavailable")
             existing = await self._bound_message(
                 db, user_id=record.user_id, session_id=record.session_id, message_id=record.message_id,
                 workspace_path=workspace_path,

@@ -73,15 +73,8 @@ type SlashState =
     activeIndex: number;
   };
 
-const CLIENT_ACTIONS = new Set<SlashInternalAction>([
-  'clear',
-  'new-session',
-  'cancel',
-  'help',
-]);
-
-const isReasoningPreference = (value: unknown): value is ReasoningPreference => (
-  value === 'auto' || value === 'fast' || value === 'deep'
+const isClientAction = (name: string): name is SlashInternalAction => (
+  name === 'clear' || name === 'new-session' || name === 'cancel' || name === 'help'
 );
 
 const mruKey = (item: SlashCommandItem): string => `${item.source}|${item.name}`;
@@ -177,7 +170,7 @@ export function useChatComposerCommands({
         : descriptor.description
     );
     const merged = catalog.flatMap<SlashCommandItem>((descriptor) => {
-      if ((descriptor.visibility ?? 'composer') !== 'composer') {
+      if (descriptor.visibility !== 'composer') {
         return [];
       }
       if (descriptor.kind === 'tool') {
@@ -193,7 +186,16 @@ export function useChatComposerCommands({
         if (!allowInlineSkills && descriptor.context_mode !== 'fork') {
           return [];
         }
-        const skill = descriptor as SkillCommandDescriptor;
+        if (descriptor.execution_owner !== 'agent_run' && descriptor.execution_owner !== 'background_driver') {
+          return [];
+        }
+        if (descriptor.dangerous) return [];
+        const skill: SkillCommandDescriptor = {
+          ...descriptor,
+          kind: descriptor.kind,
+          execution_owner: descriptor.execution_owner,
+          dangerous: descriptor.dangerous,
+        };
         return [{
           source: 'skill',
           name: skill.name,
@@ -205,7 +207,8 @@ export function useChatComposerCommands({
       }
       if (
         allowMessageModifiers
-        && isReasoningPreference(descriptor.reasoning_preference)
+        && descriptor.kind === 'control'
+        && descriptor.reasoning_preference
       ) {
         return [{
           source: 'modifier',
@@ -218,14 +221,14 @@ export function useChatComposerCommands({
       if (descriptor.name === 'cancel' && !allowCancelAction) {
         return [];
       }
-      if (!CLIENT_ACTIONS.has(descriptor.name as SlashInternalAction)) {
+      if (!isClientAction(descriptor.name)) {
         return [];
       }
       return [{
         source: 'internal',
         name: descriptor.name,
         description: description(descriptor),
-        action: descriptor.name as SlashInternalAction,
+        action: descriptor.name,
         dangerous: descriptor.dangerous,
         descriptor,
       }];

@@ -348,6 +348,214 @@
         "title": "CodexSettings",
         "type": "object"
       },
+      "CommandDescriptor": {
+        "additionalProperties": false,
+        "description": "One slash command and the runtime owner of its execution.",
+        "properties": {
+          "argument_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Argument Hint"
+          },
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "context_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inline",
+                  "fork"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Context Mode"
+          },
+          "dangerous": {
+            "default": false,
+            "title": "Dangerous",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "description_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description Key"
+          },
+          "execution_owner": {
+            "enum": [
+              "client",
+              "command_runner",
+              "agent_run",
+              "background_driver"
+            ],
+            "title": "Execution Owner",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "client",
+              "control",
+              "tool",
+              "skill"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ToolParameter"
+            },
+            "title": "Parameters",
+            "type": "array"
+          },
+          "reasoning_preference": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "fast",
+                  "deep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reasoning Preference"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "visibility": {
+            "default": "composer",
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "execution_owner",
+          "description",
+          "description_key",
+          "category",
+          "visibility",
+          "dangerous",
+          "parameters",
+          "context_mode",
+          "reasoning_preference",
+          "argument_hint",
+          "tags"
+        ],
+        "title": "CommandDescriptor",
+        "type": "object"
+      },
+      "CommandRunResult": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "execution_time_ms": {
+            "minimum": 0,
+            "title": "Execution Time Ms",
+            "type": "integer"
+          },
+          "invocation_message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invocation Message Id"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message_id",
+          "invocation_message_id",
+          "output",
+          "error",
+          "error_code",
+          "execution_time_ms"
+        ],
+        "title": "CommandRunResult",
+        "type": "object"
+      },
       "ConfigResponse": {
         "properties": {
           "data": {
@@ -2524,6 +2732,22 @@
         "title": "LLMSelectionLimitsSettings",
         "type": "object"
       },
+      "ListCommandsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CommandDescriptor"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ListCommandsResponse",
+        "type": "object"
+      },
       "MemoryConfigModel": {
         "properties": {
           "archive_path": {
@@ -3018,6 +3242,20 @@
         "title": "OnboardingTemplateResponse",
         "type": "object"
       },
+      "ParameterType": {
+        "description": "Tool parameter type enum.",
+        "enum": [
+          "string",
+          "integer",
+          "float",
+          "boolean",
+          "array",
+          "object",
+          "file"
+        ],
+        "title": "ParameterType",
+        "type": "string"
+      },
       "PersonalityConfigModel": {
         "properties": {
           "appearance_prompt": {
@@ -3480,6 +3718,42 @@
           "examples"
         ],
         "title": "RegisterModel",
+        "type": "object"
+      },
+      "RunSkillAsBackgroundResponse": {
+        "properties": {
+          "invocation_text": {
+            "title": "Invocation Text",
+            "type": "string"
+          },
+          "pending_message_id": {
+            "title": "Pending Message Id",
+            "type": "string"
+          },
+          "selected_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Tools",
+            "type": "array"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "invocation_text",
+          "selected_tools",
+          "pending_message_id"
+        ],
+        "title": "RunSkillAsBackgroundResponse",
         "type": "object"
       },
       "SecretStorageStatusModel": {
@@ -4293,6 +4567,101 @@
           "providers"
         ],
         "title": "ToolConfigSpecResponse",
+        "type": "object"
+      },
+      "ToolParameter": {
+        "description": "Tool parameter definition.",
+        "properties": {
+          "array_item_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParameterType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Array item type when parameter type is array"
+          },
+          "default": {
+            "default": null,
+            "description": "Default value",
+            "title": "Default"
+          },
+          "description": {
+            "description": "Parameter description",
+            "title": "Description",
+            "type": "string"
+          },
+          "enum": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Enum values",
+            "title": "Enum"
+          },
+          "max_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Maximum value (numeric)",
+            "title": "Max Value"
+          },
+          "min_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Minimum value (numeric)",
+            "title": "Min Value"
+          },
+          "name": {
+            "description": "Parameter name",
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "description": "Whether required",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ParameterType",
+            "description": "Parameter type"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "description",
+          "required",
+          "default",
+          "enum",
+          "min_value",
+          "max_value",
+          "array_item_type"
+        ],
+        "title": "ToolParameter",
         "type": "object"
       },
       "ToolProviderInfo": {

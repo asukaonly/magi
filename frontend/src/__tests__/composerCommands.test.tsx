@@ -7,7 +7,7 @@ import { SkillArgsDialog } from '@/components/chat/SkillArgsDialog';
 import { ToolArgsDialog } from '@/components/chat/ToolArgsDialog';
 
 vi.mock('@/api/client', () => ({
-  api: { get: vi.fn(), post: vi.fn() },
+  apiClient: { get: vi.fn(), post: vi.fn() },
   unwrapGatewayPayload: <T,>(v: any): T => v,
 }));
 
@@ -21,35 +21,51 @@ vi.mock('react-i18next', async () => {
   };
 });
 
-import { api } from '@/api/client';
+import { apiClient } from '@/api/client';
+import { commandsApi, type CommandDescriptor, type CommandParameter } from '@/api/modules/commands';
+import examples from '../../../contracts/api/frontend-config-examples.json';
+
+const catalogEntry = ({
+  parameters, ...fields
+}: Omit<Partial<CommandDescriptor>, 'parameters'> & Pick<CommandDescriptor, 'name'> & {
+  parameters?: (Partial<CommandParameter> & Pick<CommandParameter, 'name' | 'type'>)[];
+}): CommandDescriptor => ({
+  visibility: 'composer', kind: 'tool', execution_owner: 'command_runner',
+  description: '', description_key: null, dangerous: false, tags: [], context_mode: null,
+  argument_hint: null, reasoning_preference: null, category: '',
+  ...fields,
+  parameters: (parameters ?? []).map((param) => ({
+    description: '', default: null, min_value: null, max_value: null, array_item_type: null,
+    enum: null, required: false, ...param,
+  })),
+});
 
 const TOOL_LIST = [
-  { name: 'echo', kind: 'tool', execution_owner: 'command_runner', visibility: 'composer', description: 'Echo input', category: 'test', dangerous: false, parameters: [{ name: 'text', type: 'string', required: true }] },
-  { name: 'rm', kind: 'tool', execution_owner: 'command_runner', visibility: 'composer', description: 'Remove a file', category: 'test', dangerous: true, parameters: [{ name: 'path', type: 'string', required: true }] },
+  catalogEntry({ name: 'echo', kind: 'tool', execution_owner: 'command_runner', visibility: 'composer', description: 'Echo input', category: 'test', dangerous: false, parameters: [{ name: 'text', type: 'string', required: true }] }),
+  catalogEntry({ name: 'rm', kind: 'tool', execution_owner: 'command_runner', visibility: 'composer', description: 'Remove a file', category: 'test', dangerous: true, parameters: [{ name: 'path', type: 'string', required: true }] }),
 ];
 
 const SKILL_LIST = [
-  { name: 'pr-review', kind: 'skill', execution_owner: 'agent_run', visibility: 'composer', description: 'Review a pull request', argument_hint: '<pr_number>', tags: [], category: '', dangerous: false, parameters: [], context_mode: 'inline' },
-  { name: 'standup', kind: 'skill', execution_owner: 'agent_run', visibility: 'composer', description: 'Daily standup template', tags: [], category: '', dangerous: false, parameters: [], context_mode: 'inline' },
+  catalogEntry({ name: 'pr-review', kind: 'skill', execution_owner: 'agent_run', visibility: 'composer', description: 'Review a pull request', argument_hint: '<pr_number>', tags: [], category: '', dangerous: false, parameters: [], context_mode: 'inline' }),
+  catalogEntry({ name: 'standup', kind: 'skill', execution_owner: 'agent_run', visibility: 'composer', description: 'Daily standup template', tags: [], category: '', dangerous: false, parameters: [], context_mode: 'inline' }),
 ];
 
 const CLIENT_LIST = [
-  { name: 'clear', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'Clear this chat and its related memories', category: '', dangerous: true, parameters: [] },
-  { name: 'new-session', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'Start a new chat session', category: '', dangerous: false, parameters: [] },
-  { name: 'cancel', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Cancel the current run', category: '', dangerous: false, parameters: [] },
-  { name: 'help', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'List available commands', category: '', dangerous: false, parameters: [] },
-  { name: 'auto', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use automatic reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'auto' },
-  { name: 'fast', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use fast reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'fast' },
-  { name: 'deep', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use deep reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'deep' },
+  catalogEntry({ name: 'clear', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'Clear this chat and its related memories', category: '', dangerous: true, parameters: [] }),
+  catalogEntry({ name: 'new-session', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'Start a new chat session', category: '', dangerous: false, parameters: [] }),
+  catalogEntry({ name: 'cancel', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Cancel the current run', category: '', dangerous: false, parameters: [] }),
+  catalogEntry({ name: 'help', kind: 'client', execution_owner: 'client', visibility: 'composer', description: 'List available commands', category: '', dangerous: false, parameters: [] }),
+  catalogEntry({ name: 'auto', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use automatic reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'auto' }),
+  catalogEntry({ name: 'fast', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use fast reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'fast' }),
+  catalogEntry({ name: 'deep', kind: 'control', execution_owner: 'client', visibility: 'composer', description: 'Use deep reasoning', category: '', dangerous: false, parameters: [], reasoning_preference: 'deep' }),
 ];
 
 beforeEach(() => {
-  vi.mocked(api.get).mockReset();
-  vi.mocked(api.get).mockImplementation(async (url: string) => {
-    if (url === '/commands/') return { data: [...CLIENT_LIST, ...TOOL_LIST, ...SKILL_LIST] } as any;
-    return { data: [] } as any;
+  vi.mocked(apiClient.get).mockReset();
+  vi.mocked(apiClient.get).mockResolvedValue({
+    data: { data: [...CLIENT_LIST, ...TOOL_LIST, ...SKILL_LIST] },
   });
-  vi.mocked(api.post).mockReset();
+  vi.mocked(apiClient.post).mockReset();
 });
 
 afterEach(() => {
@@ -218,7 +234,7 @@ describe('useChatComposerCommands', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('open'));
     });
-    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalled());
     await act(async () => {
       fireEvent.click(screen.getByTestId('select-clear'));
     });
@@ -259,7 +275,7 @@ describe('useChatComposerCommands', () => {
 
     render(<Harness />);
     fireEvent.click(screen.getByTestId('open-fast'));
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/commands/'));
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/commands/'));
     fireEvent.keyDown(screen.getByTestId('modifier-input'), { key: 'Enter' });
 
     expect(setInputValue).toHaveBeenCalledWith('/fast Keep this draft');
@@ -393,7 +409,7 @@ describe('useChatComposerCommands', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('open'));
     });
-    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalled());
     await act(async () => {
       fireEvent.click(screen.getByTestId('select-echo'));
     });
@@ -439,7 +455,7 @@ describe('useChatComposerCommands', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('open'));
     });
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/commands/'));
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/commands/'));
     await act(async () => {
       fireEvent.click(screen.getByTestId('select-skill'));
     });
@@ -449,30 +465,11 @@ describe('useChatComposerCommands', () => {
   });
 
   it('hides inline skills during a pending ask and keeps background skills', async () => {
-    vi.mocked(api.get).mockImplementation(async (url: string) => {
-      if (url === '/commands/') {
-        return {
-          data: [
-            {
-              name: 'inline-only',
-              kind: 'skill',
-              execution_owner: 'agent_run',
-              description: 'Inline',
-              tags: [],
-              context_mode: 'inline',
-            },
-            {
-              name: 'background-only',
-              kind: 'skill',
-              execution_owner: 'background_driver',
-              description: 'Background',
-              tags: [],
-              context_mode: 'fork',
-            },
-          ],
-        } as any;
-      }
-      return { data: [] } as any;
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { data: [
+        catalogEntry({ name: 'inline-only', kind: 'skill', execution_owner: 'agent_run', description: 'Inline', context_mode: 'inline' }),
+        catalogEntry({ name: 'background-only', kind: 'skill', execution_owner: 'background_driver', description: 'Background', context_mode: 'fork' }),
+      ] },
     });
     const Harness = () => {
       const ref = useRef<HTMLTextAreaElement>(null);
@@ -548,14 +545,14 @@ describe('ComposerSlashPicker', () => {
             name: 'fast',
             description: 'fast',
             preference: 'fast',
-            descriptor: { name: 'fast', description: 'fast', category: '', dangerous: false, parameters: [], reasoning_preference: 'fast' },
+            descriptor: catalogEntry({ name: 'fast', description: 'fast', kind: 'control', execution_owner: 'client', reasoning_preference: 'fast' }),
           },
           {
             source: 'tool',
             name: 'echo',
             description: 'echo',
             dangerous: false,
-            descriptor: { name: 'echo', description: 'echo', category: 'test', dangerous: false, parameters: [] },
+            descriptor: catalogEntry({ name: 'echo', description: 'echo', category: 'test' }),
           },
         ]}
         activeIndex={0}
@@ -572,11 +569,72 @@ describe('ComposerSlashPicker', () => {
 });
 
 describe('ToolArgsDialog', () => {
+  it('keeps the same submission across a lost reply, with a new key for changed arguments or a new dialog', async () => {
+    const onClose = vi.fn();
+    const onRun = vi.fn().mockRejectedValueOnce(new Error('Lost reply')).mockRejectedValue({ status: 409 });
+    const dialog = (open: boolean) => (
+      <ToolArgsDialog open={open} descriptor={TOOL_LIST[0]} onClose={onClose} onRun={onRun} />
+    );
+    const { rerender } = render(dialog(true));
+    const submit = async (text: string, expected: string) => {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      await screen.findByText(expected);
+      return onRun.mock.calls[onRun.mock.calls.length - 1][3];
+    };
+
+    const key = await submit('value', 'Lost reply');
+    expect(key).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(await submit('value', 'chat.commands.conflict')).toBe(key);
+    expect(await submit('changed', 'chat.commands.conflict')).not.toBe(key);
+    expect(await submit('value', 'chat.commands.conflict')).toBe(key);
+    rerender(dialog(false));
+    rerender(dialog(true));
+    expect(await submit('value', 'chat.commands.conflict')).not.toBe(key);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('prevents duplicate clicks and ignores completion after switching dialogs', async () => {
+    let release!: () => void;
+    const onRun = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const onClose = vi.fn();
+    const { rerender } = render(<ToolArgsDialog open descriptor={TOOL_LIST[0]} onClose={onClose} onRun={onRun} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'one' } });
+    const submit = screen.getByRole('button', { name: 'Run' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(onRun).toHaveBeenCalledTimes(1);
+    rerender(<ToolArgsDialog open descriptor={TOOL_LIST[1]} onClose={onClose} onRun={onRun} />);
+    await act(async () => { release(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('/rm')).toBeTruthy();
+  });
+
+  it('consumes the three public command responses and rejects missing or malformed wire fields', async () => {
+    const get = vi.mocked(apiClient.get);
+    const post = vi.mocked(apiClient.post);
+    get.mockResolvedValueOnce({ data: examples.commands }).mockResolvedValueOnce({ data: { data: [{}] } });
+    await expect(commandsApi.list()).resolves.toEqual(examples.commands.data);
+    await expect(commandsApi.list()).rejects.toMatchObject({ code: 'INVALID_API_RESPONSE' });
+    const run = { session_id: 's', idempotency_key: 'key', tool_name: 'echo', arguments: {}, invocation_text: '/echo' };
+    const skill = { session_id: 's', skill_name: 'demo' };
+    post.mockResolvedValueOnce({ data: examples.commandResult })
+      .mockResolvedValueOnce({ data: { ...examples.commandResult, success: 'yes' } })
+      .mockResolvedValueOnce({ data: examples.backgroundSkill })
+      .mockResolvedValueOnce({ data: { task_id: 'id' } });
+    await expect(commandsApi.run(run)).resolves.toEqual(examples.commandResult);
+    expect(post).toHaveBeenCalledWith('/commands/run', run);
+    await expect(commandsApi.run(run)).rejects.toMatchObject({ code: 'INVALID_API_RESPONSE' });
+    await expect(commandsApi.runSkillAsBackground(skill)).resolves.toEqual(examples.backgroundSkill);
+    await expect(commandsApi.runSkillAsBackground(skill)).rejects.toMatchObject({ code: 'INVALID_API_RESPONSE' });
+  });
+
+
   it('renders form with required marker for required parameters', () => {
     render(
       <ToolArgsDialog
         open
-        descriptor={{
+        descriptor={catalogEntry({
           name: 'echo',
           description: 'Echo input',
           category: 'test',
@@ -584,7 +642,7 @@ describe('ToolArgsDialog', () => {
           parameters: [
             { name: 'text', type: 'string', required: true, description: 'the message' },
           ],
-        }}
+        })}
         onClose={() => undefined}
         onRun={async () => undefined}
       />,
@@ -599,13 +657,13 @@ describe('ToolArgsDialog', () => {
     render(
       <ToolArgsDialog
         open
-        descriptor={{
+        descriptor={catalogEntry({
           name: 'echo',
           description: '',
           category: 'test',
           dangerous: false,
           parameters: [{ name: 'text', type: 'string', required: true }],
-        }}
+        })}
         onClose={() => undefined}
         onRun={onRun}
       />,
@@ -620,7 +678,7 @@ describe('ToolArgsDialog', () => {
     render(
       <ToolArgsDialog
         open
-        descriptor={{
+        descriptor={catalogEntry({
           name: 'echo',
           description: '',
           category: 'test',
@@ -629,7 +687,7 @@ describe('ToolArgsDialog', () => {
             { name: 'text', type: 'string', required: true },
             { name: 'count', type: 'integer' },
           ],
-        }}
+        })}
         onClose={onClose}
         onRun={onRun}
       />,
@@ -649,13 +707,13 @@ describe('ToolArgsDialog', () => {
     render(
       <ToolArgsDialog
         open
-        descriptor={{
+        descriptor={catalogEntry({
           name: 'rm',
           description: 'remove',
           category: 'test',
           dangerous: true,
           parameters: [],
-        }}
+        })}
         onClose={() => undefined}
         onRun={async () => undefined}
       />,

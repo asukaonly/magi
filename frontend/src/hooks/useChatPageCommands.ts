@@ -58,6 +58,10 @@ export function useChatPageCommands({
 }: CommandOptions) {
   const { t } = useTranslation('app');
   const [toolDialogDescriptor, setToolDialogDescriptor] = useState<CommandDescriptor | null>(null);
+  React.useEffect(() => {
+    setToolDialogDescriptor(null);
+  }, [currentSessionId, currentWorkspacePath]);
+
   const [skillDialogDescriptor, setSkillDialogDescriptor] = useState<SkillCommandDescriptor | null>(null);
   const [clearHistorySessionId, setClearHistorySessionId] = useState<string | null>(null);
   const [clearHistoryLoading, setClearHistoryLoading] = useState(false);
@@ -260,11 +264,15 @@ export function useChatPageCommands({
   );
 
   const handleRunTool = React.useCallback(
-    async (descriptor: CommandDescriptor, args: Record<string, unknown>, invocationText: string) => {
+    async (
+      descriptor: CommandDescriptor, args: Record<string, unknown>, invocationText: string, key: string,
+    ) => {
       if (!currentSessionId) {
         throw new Error(t('chat.sessionRequired'));
       }
+      const generation = captureBrowserContentGeneration();
       const result = await commandsApi.run({
+        idempotency_key: key,
         user_id: DEFAULT_USER_ID,
         session_id: currentSessionId,
         tool_name: descriptor.name,
@@ -272,7 +280,7 @@ export function useChatPageCommands({
         invocation_text: invocationText,
         workspace_path: currentWorkspacePath ?? null,
       });
-      if (!result.success && result.error) {
+      if (isBrowserContentGenerationCurrent(generation) && !result.success && result.error) {
         toast.error(result.error);
       }
     },
