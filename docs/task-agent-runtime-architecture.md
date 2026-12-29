@@ -2637,6 +2637,11 @@ definitions remain outside this tool. Creation uses a durable identifier
 receipt. Mutations compare revisions and handler admission checks the active
 revision inside the transaction. A manual run cannot override a user agent
 payload. A one-time ISO datetime must specify its offset.
+The scheduler validates unattended tool selections on the task target when
+created, updated and loaded for execution. The schedule capability receives
+one operation for the authenticated conversation. A lookup opt-out restricts
+returned definitions and activity to identifiers, timing and status, including
+responses to updates and manual runs.
 
 Only immutable scheduler metadata carries chat ownership. The task page can
 create local desktop plans without a conversation. The public API cannot

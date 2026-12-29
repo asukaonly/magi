@@ -42,3 +42,13 @@ def describe_tool(tool: Tool) -> dict[str, Any]:
     if type(tool) is ImageGenerationTool:
         return execution_schema(tool).as_info()
     return tool.get_info()
+
+
+def tool_ready(tool: Tool) -> bool:
+    """Report host readiness without exporting service locators to capabilities."""
+    from .builtin.schedule_tool import ScheduleTool
+    from .schedule_context import active_scheduler
+
+    if type(tool) is ScheduleTool:
+        return active_scheduler() is not None
+    return tool.is_ready()

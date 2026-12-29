@@ -129,7 +129,9 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     from magi.config.models import BackgroundTasksSettings
     from magi.scheduler.contracts import ScheduleConflictError, ScheduledExecutionResult
     from magi.scheduler.service import SchedulerService
-    from magi.tools.builtin import schedule_tool
+    from _shared.capability_tools import invoke_tool
+    from magi.tools import schedule_context
+    from magi.tools.builtin.schedule_tool import ScheduleTool
     from magi.tools.schema import ToolExecutionContext
 
     manager = BackgroundTaskManager(
@@ -155,7 +157,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     )
     contributor = UserAgentTaskScheduleContributor(manager)
     await contributor.register_schedules(scheduler)
-    monkeypatch.setattr(schedule_tool, "require_scheduler_service", lambda: scheduler)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: scheduler)
     await manager.start()
     await scheduler.start(paused=True)
     try:
@@ -166,7 +168,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
         with pytest.raises(ScheduleConflictError):
             await scheduler.schedule(replace(definition, schedule_id="new"), create_only=True)
         assert await scheduler.get_schedule("new") is None
-        command = await schedule_tool.ScheduleTool().execute(
+        command = await invoke_tool(ScheduleTool(),
             {"action": "run", "schedule_id": current.schedule_id},
             ToolExecutionContext(agent_id="agent", workspace=current.metadata["workspace_path"],
                                  env_vars={"user_id": "user-1", "session_id": "session-1"}),

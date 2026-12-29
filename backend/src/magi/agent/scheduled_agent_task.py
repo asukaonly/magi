@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from ..core.tool_scope import scheduled_reads
 from ..identity import CANONICAL_LOCAL_USER
 from ..scheduler.management import AgentTaskTarget, ScheduleActorContext
 
@@ -77,7 +76,7 @@ def _spec_for_schedule(schedule: ScheduleDefinition, run_id: str) -> BackgroundT
         origin_turn_id=schedule.schedule_id,
         title=title.strip() if isinstance(title, str) and title.strip() else prompt.splitlines()[0][:80],
         goal=prompt,
-        selected_tools=scheduled_reads(target.selected_tools),
+        selected_tools=target.selected_tools,
         workspace_path=origin.workspace_path if origin else None,
         execution_preset="scheduled",
         allow_memory_lookup=False,

@@ -18,7 +18,6 @@ from ...scheduler.contracts import (
     TriggerDefinition,
     TriggerType,
 )
-from ...core.tool_scope import scheduled_reads
 from ...scheduler.management import AgentTaskTarget, SCOPE_FIELDS, ScheduleActorContext, SchedulePermissionError
 from ...scheduler.repository import ScheduleRepository
 from ...utils.runtime import get_runtime_paths
@@ -211,7 +210,7 @@ def _validate_agent_schedule(schedule: ScheduleDefinition, existing: ScheduleDef
         raise HTTPException(status_code=422, detail="Conversation scope is host-managed")
     try:
         ScheduleActorContext.origin(schedule)
-        scheduled_reads(AgentTaskTarget.parse(schedule.target_payload).selected_tools)
+        AgentTaskTarget.parse(schedule.target_payload)
     except (ValueError, SchedulePermissionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

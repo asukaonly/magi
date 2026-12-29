@@ -185,6 +185,7 @@ def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
     config = get_config()
 
     from ...tools.availability import tool_enabled
+    from ...tools.catalog_context import tool_ready
 
     if tool_name == "weather":
         current_values["default_provider"] = config.tools.weather.default_provider
@@ -208,7 +209,7 @@ def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
         category=schema.category if schema else "general",
         version=schema.version if schema else "1.0.0",
         enabled=tool_enabled(tool_name, config=config),
-        is_ready=tool.is_ready(),
+        is_ready=tool_ready(tool),
         is_multi_provider=is_multi_provider,
         providers=providers,
         config_specs=config_specs,

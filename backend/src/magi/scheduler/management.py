@@ -7,7 +7,9 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from magi.core.tool_scope import scheduled_reads
 
 from .contracts import (
     ScheduleDefinition,
@@ -111,13 +113,18 @@ class AgentTaskTarget(BaseModel):
     timeout_seconds: int | None = Field(default=None, gt=0)
     max_iterations: int | None = Field(default=None, gt=0)
 
+    @field_validator("selected_tools")
+    @classmethod
+    def unattended_reads(cls, names: list[str]) -> list[str]:
+        return scheduled_reads(names)
+
     @classmethod
     def parse(cls, payload: dict[str, Any]) -> AgentTaskTarget:
         try:
             return cls.model_validate(payload)
         except ValidationError as exc:
             raise ScheduleManagementError(
-                "Use a valid agent task prompt, declared fields, and positive integer limits"
+                "Use a valid agent task prompt, unattended reads, declared fields, and positive integer limits"
             ) from exc
 
 

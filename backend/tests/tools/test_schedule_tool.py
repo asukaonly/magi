@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from _shared.capability_tools import invoke_tool
 from magi.scheduler import (
     ScheduledExecutionContext,
     ScheduledExecutionResult,
@@ -11,6 +12,7 @@ from magi.scheduler import (
     TriggerType,
 )
 from magi.scheduler.service import SchedulerService
+from magi.tools import schedule_context
 from magi.tools.builtin.schedule_tool import ScheduleTool
 from magi.tools.schema import ToolErrorCode, ToolExecutionContext
 
@@ -26,7 +28,6 @@ def _context(tmp_path) -> ToolExecutionContext:
 
 @pytest.mark.asyncio
 async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, monkeypatch) -> None:
-    import magi.tools.builtin.schedule_tool as schedule_tool_module
 
     db_path = tmp_path / "scheduler.db"
     runtime_dir = tmp_path / "runtime"
@@ -40,10 +41,10 @@ async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, m
 
     service.register_handler(ScheduledTargetType.USER_AGENT_TASK, handler)
     await service.start()
-    monkeypatch.setattr(schedule_tool_module, "require_scheduler_service", lambda: service)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
 
     tool = ScheduleTool()
-    add_result = await tool.execute(
+    add_result = await invoke_tool(tool,
         {
             "action": "add",
             "schedule_id": "daily-summary",
@@ -65,14 +66,14 @@ async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, m
     assert schedule["metadata"]["user_id"] == "user-1"
     assert schedule["metadata"]["session_id"] == "session-1"
 
-    list_result = await tool.execute(
+    list_result = await invoke_tool(tool,
         {"action": "list"},
         _context(tmp_path),
     )
     assert list_result.success is True
     assert [item["schedule_id"] for item in list_result.data["schedules"]] == ["agent-task:daily-summary"]
 
-    run_result = await tool.execute(
+    run_result = await invoke_tool(tool,
         {"action": "run", "schedule_id": "agent-task:daily-summary"},
         _context(tmp_path),
     )
@@ -101,7 +102,6 @@ async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, m
 async def test_rejected_schedule_mutations_preserve_persisted_definitions(
     tmp_path, monkeypatch, parameters, error_code
 ):
-    import magi.tools.builtin.schedule_tool as module
 
     service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
     await service.start()
@@ -113,10 +113,10 @@ async def test_rejected_schedule_mutations_preserve_persisted_definitions(
             seconds=300,
             target_payload={"control": "preserve"},
         )
-        monkeypatch.setattr(module, "require_scheduler_service", lambda: service)
+        monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
         before = await service._repository.list_schedules()
         assert [row.schedule_id for row in before] == ["l2-maintenance"]
-        result = await ScheduleTool().execute(parameters, _context(tmp_path))
+        result = await invoke_tool(ScheduleTool(), parameters, _context(tmp_path))
         assert not result.success
         assert result.error_code == error_code.value
         assert await service._repository.list_schedules() == before
@@ -126,7 +126,6 @@ async def test_rejected_schedule_mutations_preserve_persisted_definitions(
 
 @pytest.mark.asyncio
 async def test_schedule_tool_accepts_iso_once_schedule_object(tmp_path, monkeypatch) -> None:
-    import magi.tools.builtin.schedule_tool as schedule_tool_module
 
     db_path = tmp_path / "scheduler.db"
     runtime_dir = tmp_path / "runtime"
@@ -139,13 +138,13 @@ async def test_schedule_tool_accepts_iso_once_schedule_object(tmp_path, monkeypa
         ),
     )
     await service.start()
-    monkeypatch.setattr(schedule_tool_module, "require_scheduler_service", lambda: service)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
 
     from datetime import datetime, timedelta, timezone
 
     expected_instant = int(time.time()) + 600
     iso_time = datetime.fromtimestamp(expected_instant, timezone(timedelta(hours=8))).isoformat()
-    result = await ScheduleTool().execute(
+    result = await invoke_tool(ScheduleTool(),
         {
             "action": "add",
             "schedule": {
@@ -177,11 +176,10 @@ async def test_schedule_tool_accepts_iso_once_schedule_object(tmp_path, monkeypa
 @pytest.mark.asyncio
 async def test_schedule_commands_cannot_cross_conversations_or_workers(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
-    from magi.tools.builtin import schedule_tool
 
     service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
     await service.start(paused=True)
-    monkeypatch.setattr(schedule_tool, "require_scheduler_service", lambda: service)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
     handler = AsyncMock(return_value=ScheduledExecutionResult(success=True, message="private-status"))
     service.register_handler(ScheduledTargetType.USER_AGENT_TASK, handler)
     owner = _context(tmp_path)
@@ -193,10 +191,10 @@ async def test_schedule_commands_cannot_cross_conversations_or_workers(tmp_path,
         },
     }
     try:
-        created = await tool.execute(command, owner)
+        created = await invoke_tool(tool, command, owner)
         assert created.success
         schedule_id = created.data["schedule"]["schedule_id"]
-        assert (await tool.execute({"action": "run", "schedule_id": schedule_id}, owner)).success
+        assert (await invoke_tool(tool, {"action": "run", "schedule_id": schedule_id}, owner)).success
         for kwargs in (
             {"user_id": "other"}, {"session_id": "other"}, {"session_id": ""}, {"user_id": ""},
             {"workspace": str(tmp_path / "other")}, {"execution_preset": "background"},
@@ -207,41 +205,55 @@ async def test_schedule_commands_cannot_cross_conversations_or_workers(tmp_path,
                 execution_preset=attrs.pop("execution_preset", "chat"), env_vars={**owner.env_vars, **attrs},
             )
             for action in ("list", "activity"):
-                result = await tool.execute({"action": action}, foreign)
+                result = await invoke_tool(tool, {"action": action}, foreign)
                 assert not result.success or list(result.data.values()) == [[]]
             for action in ("get", "update", "remove", "run", "activity", "add"):
                 request = {"action": action, "schedule_id": schedule_id}
                 if action == "update":
                     request["patch"] = {"enabled": False}
-                result = await tool.execute(command if action == "add" else request, foreign)
+                result = await invoke_tool(tool, command if action == "add" else request, foreign)
                 assert not result.success and "private" not in str(result.data)
         assert handler.await_count == 1
-        assert (await tool.execute({"action": "list"}, owner)).data["schedules"][0]["enabled"]
-        row, = (await tool.execute({"action": "activity"}, owner)).data["executions"]
+        assert (await invoke_tool(tool, {"action": "list"}, owner)).data["schedules"][0]["enabled"]
+        row, = (await invoke_tool(tool, {"action": "activity"}, owner)).data["executions"]
         assert row["result_message"] == "private-status"
+        restricted = owner.model_copy(update={"allow_memory_lookup": False})
+        for operation in ("list", "activity", "get", "update", "run"):
+            request = {"action": operation}
+            if operation != "list":
+                request["schedule_id"] = schedule_id
+            if operation == "update":
+                request["patch"] = {"title": "private-title"}
+            response = await invoke_tool(tool, request, restricted)
+            assert response.success and schedule_id in str(response.data)
+            assert "private" not in str(response.data)
+            assert "workspace_path" not in str(response.data)
+        assert (await invoke_tool(tool, {"action": "get", "schedule_id": schedule_id}, owner)).data[
+            "schedule"
+        ]["target_payload"]["prompt"] == "private-plan"
+        assert handler.await_count == 2
         rejected = await service.execute_schedule(schedule_id, manual=True, override_payload={"user_id": "other"})
         assert not rejected.success and rejected.message == "agent_task_override_forbidden"
         assert not (await service.execute_schedule_async(
             schedule_id, manual=True, override_payload={"workspace_path": "/"},
         )).success
-        assert (await tool.execute({
+        assert (await invoke_tool(tool, {
             "action": "update", "schedule_id": schedule_id, "patch": {"enabled": False},
         }, owner)).success
-        assert not (await tool.execute({"action": "run", "schedule_id": schedule_id}, owner)).success
-        assert handler.await_count == 1
-        assert (await tool.execute({"action": "remove", "schedule_id": schedule_id}, owner)).success
-        assert not (await tool.execute(command, owner)).success
+        assert not (await invoke_tool(tool, {"action": "run", "schedule_id": schedule_id}, owner)).success
+        assert handler.await_count == 2
+        assert (await invoke_tool(tool, {"action": "remove", "schedule_id": schedule_id}, owner)).success
+        assert not (await invoke_tool(tool, command, owner)).success
     finally:
         await service.stop()
 
 
 @pytest.mark.asyncio
 async def test_reject_undeclared_and_inaccessible_schedule_inputs(tmp_path, monkeypatch):
-    from magi.tools.builtin import schedule_tool
 
     service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
     await service.start(paused=True)
-    monkeypatch.setattr(schedule_tool, "require_scheduler_service", lambda: service)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
     tool = ScheduleTool()
     owner = _context(tmp_path)
     spec = {
@@ -259,16 +271,16 @@ async def test_reject_undeclared_and_inaccessible_schedule_inputs(tmp_path, monk
                 {"action": "update", "schedule_id": "one", "patch": {"target": {field: "other"}}},
             ):
                 assert not (await tool.validate_parameters(bad))[0]
-                assert not (await tool.execute(bad, owner)).success
+                assert not (await invoke_tool(tool, bad, owner)).success
         for name in ("memory_query", "read_chat_attachment", "bash", "file_edit", "unknown"):
             bad = {"action": "add", "schedule": {**spec, "target": {**spec["target"], "selected_tools": [name]}}}
-            assert not (await tool.execute(bad, owner)).success
+            assert not (await invoke_tool(tool, bad, owner)).success
         for bad in (
             {"prompt": "flat", "seconds": 600},
             {"schedule": {**spec, "trigger": {"trigger_type": "once", "config": {"run_at": "2099-05-10T08:00"}}}},
             {"schedule": {**spec, "trigger": {"trigger_type": "interval", "config": {"seconds": 10}}}},
         ):
-            assert not (await tool.execute({"action": "add", **bad}, owner)).success
+            assert not (await invoke_tool(tool, {"action": "add", **bad}, owner)).success
         assert not await service.repository.list_schedules()
     finally:
         await service.stop()
