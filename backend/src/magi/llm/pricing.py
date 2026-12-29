@@ -264,35 +264,3 @@ def calculate_audio_cost(
                  for m in p.audio_generation_models if m.id == model), None)
     return _media_cost(cost_override or (meta.cost if meta else None), usage=usage, characters=characters,
                        endpoint_host=endpoint_host, requested_at=requested_at)
-
-
-def calculate_chat_cost_usd(
-    *,
-    provider: str,
-    provider_plan: str | None = None,
-    model: str,
-    prompt_tokens: int,
-    completion_tokens: int,
-    cache_read_tokens: int = 0,
-    cache_write_tokens: int = 0,
-    registry: LLMProviderRegistryModel | None = None,
-) -> float | None:
-    """Calculate USD cost for a chat completion, or ``None`` if not USD-priced.
-
-    Back-compat wrapper around :func:`calculate_chat_cost`; only returns a value
-    for models billed in USD. New callers should prefer
-    :func:`calculate_chat_cost` so non-USD currencies are not silently dropped.
-    """
-    amount, currency = calculate_chat_cost(
-        provider=provider,
-        provider_plan=provider_plan,
-        model=model,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        cache_read_tokens=cache_read_tokens,
-        cache_write_tokens=cache_write_tokens,
-        registry=registry,
-    )
-    if amount is None or currency != "USD":
-        return None
-    return amount

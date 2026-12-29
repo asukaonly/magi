@@ -162,17 +162,6 @@ def _parse_metadata(raw: Any) -> dict[str, Any]:
     return {}
 
 
-def _is_excluded_from_llm(metadata: dict[str, Any]) -> bool:
-    if bool(metadata.get("exclude_from_llm")):
-        return True
-    if str(metadata.get("privacy_level") or "").strip().lower() == "private":
-        return True
-    privacy = metadata.get("privacy")
-    if isinstance(privacy, dict) and bool(privacy.get("exclude_from_llm")):
-        return True
-    return False
-
-
 def _extract_event_highlight(event: dict[str, Any], metadata: dict[str, Any]) -> str:
     """Build a short single-line highlight from event metadata or content."""
     timeline = metadata.get("timeline")

@@ -465,22 +465,6 @@ class PromptContextRenderer:
             return []
         return [str(item).strip() for item in value if str(item).strip()]
 
-    def _render_nested_mapping(self, value: Dict[str, Any], *, indent: str) -> List[str]:
-        lines: List[str] = []
-        for key, item in value.items():
-            label = str(key).replace("_", " ").title()
-            if isinstance(item, dict):
-                lines.append(f"{indent}{label}:")
-                for child_key, child_value in item.items():
-                    lines.append(f"  - {child_key}: {child_value}")
-            elif isinstance(item, list):
-                lines.append(f"{indent}{label}:")
-                for child_value in item:
-                    lines.append(f"  - {child_value}")
-            else:
-                lines.append(f"{indent}{label}: {item}")
-        return lines
-
     def _render_persona_journal(self, entries: List[Dict[str, Any]]) -> List[str]:
         """Render recent persona journal entries as contextual self-reflection."""
         if not entries:
@@ -869,10 +853,6 @@ class PromptContextRenderer:
             return str(title)
         text = str(item)
         return text[:100] if len(text) > 100 else text
-
-    @staticmethod
-    def _json_dump(payload: Any) -> str:
-        return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 __all__ = ["PromptContextRenderer", "RenderedPromptLayers", "is_cjk_persona_plan"]
