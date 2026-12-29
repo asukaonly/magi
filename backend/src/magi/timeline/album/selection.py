@@ -1,0 +1,214 @@
+"""Bound monthly selection by source and day without composing any user prose."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime
+import re
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from ...memory.evidence.recall import CONVERSATION_SOURCES
+from ...memory.l2.pipeline.history_markdown import (
+    HISTORY_DOCUMENT_EVENT_TYPE,
+    HistoryDocumentSpanKind,
+    classify_history_document_spans,
+)
+from ...memory.personal_history import Event, history_event
+from ...memory.privacy_filter import (
+    is_excluded_from_llm,
+    redact_cloud_egress_text,
+    should_exclude_event_from_llm,
+)
+from ...memory.statements import private_statement
+from ..period_moments import personal_record
+from ..period_text import moment_title, preview_text
+
+Lane = Literal["saved", "note", "words", "experience", "activity"]
+EXPRESSION_SOURCES = ("manual_entry", "note", "chat", "history_import")
+LIMIT = 4
+MODEL_LIMIT = 80
+_COMMAND = re.compile(
+    r"^(?:[/!]\S+|(?:git|cd|ls|curl|npm|pnpm|pytest|python3?|bash|sudo|docker)\b|"
+    r"(?:please\s+)?(?:run|fix|write|generate|refactor|explain|translate)\s|"
+    r"(?:请|麻烦)?(?:帮我|给我|执行|运行|查一下|查下|修复|生成|翻译|重构|提交代码))",
+    re.I,
+)
+_CODE = re.compile(
+    r"^(?:[$>#]\s|(?:import|export|from|class|def|function|const|let|var)\s|\{|\[|\x60{3})"
+)
+_QUOTED = re.compile(
+    r"^(?:[“「\"‘]|(?:转发|引用|原文|系统|用户|助手|user|assistant|system)\s*[:：])", re.I
+)
+# Suppress obvious venting from automatic resurfacing even after opting into chat.
+# A deliberate save is a separate owner decision. Never infer an emotional state.
+_OUTBURST = re.compile(
+    r"吐槽|烦死|受够|去死|傻[逼比]|烦透|蠢货|混蛋|讨厌(?:他|她|同事|老板)|\b(?:hate|idiot|moron|damn|fuck)\b",
+    re.I,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Pick:
+    event_id: str
+    timestamp: float
+    source: str
+    lane: Lane
+    text: str
+    day: date
+    model_allowed: bool
+    experience_id: str | None = None
+
+
+def owner_words(event: Event, owner: str) -> bool:
+    """Imported archives must have an explicitly identified owner speaker."""
+    statement = private_statement(event, owner_id=owner)
+    return bool(statement and statement.author_role == "owner" and not statement.confidential_hint)
+
+
+def _unsafe(event: Event) -> bool:
+    metadata = event.get("metadata_json") or {}
+    snapshot = metadata.get("activity_snapshot") or {}
+    for layer in (event, metadata, event.get("metadata") or {}, snapshot):
+        if not isinstance(layer, dict):
+            return True
+        if (
+            layer.get("confidential_hint")
+            or layer.get("privacy_labels")
+            or layer.get("privacy_level") == "private"
+        ):
+            return True
+    return False
+
+
+def _operational(text: str) -> bool:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines or _QUOTED.match(text) or "\x60\x60\x60" in text:
+        return True
+    return (
+        len(text) > 800
+        or bool(_COMMAND.match(text) and len(lines) == 1)
+        or sum(bool(_CODE.match(line)) for line in lines) * 2 >= len(lines)
+    )
+
+
+def _prose(body: str) -> str:
+    """Keep a contiguous piece of prose rather than claiming quoted text as the owner's."""
+    return max(
+        (
+            body[part.start : part.end].strip()
+            for part in classify_history_document_spans(body)
+            if part.kind == HistoryDocumentSpanKind.AUTHOR_PROSE
+        ),
+        key=len,
+        default="",
+    )
+
+
+def candidate(
+    event: Event,
+    *,
+    owner: str,
+    zone: ZoneInfo,
+    include_chat: bool,
+    saved: bool,
+    experience_id: str | None,
+) -> Pick | None:
+    """Decide display and model eligibility independently on a governed original."""
+    if not personal_record(event) or _unsafe(event):
+        return None
+    source = event["source"]
+    body = event["content"].strip()
+    conversation = source in CONVERSATION_SOURCES or source == "history_import"
+    note = source in {"manual_entry", "note"}
+    if conversation:
+        if not (include_chat or saved) or not owner_words(event, owner):
+            return None
+        if event.get("event_type") == HISTORY_DOCUMENT_EVENT_TYPE:
+            body = _prose(body)
+        elif not saved and (_operational(body) or _OUTBURST.search(body)):
+            return None
+    if note and event.get("author_type") != "user":
+        return None
+    if source == "manual_entry":
+        manual = (event.get("metadata_json") or {}).get("manual_entry", {})
+        if not isinstance(manual, dict) or manual.get("evidence_projection_status"):
+            return None
+        body = _prose(event.get("pinned_payload") or body)
+    if note or conversation:
+        text = preview_text(body, 180)
+    else:
+        row = history_event(event)
+        text = moment_title(row["title"], source, row["summary"])
+    if not text or redact_cloud_egress_text(text)[1]:
+        return None
+    lane: Lane = (
+        "saved"
+        if saved
+        else "note"
+        if note
+        else "experience"
+        if experience_id
+        else ("words" if conversation else "activity")
+    )
+    # Never turn a display-only permission into model consent, including local models.
+    permitted = (
+        not is_excluded_from_llm(event)
+        and (source != "manual_entry" or not manual.get("exclude_from_llm"))
+        and not should_exclude_event_from_llm(event, is_local_provider=False)
+    )
+    return Pick(
+        event["event_id"],
+        event["timestamp"],
+        source,
+        lane,
+        text,
+        datetime.fromtimestamp(event["timestamp"], zone).date(),
+        permitted,
+        experience_id,
+    )
+
+
+def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
+    """Give the owner's choices priority, then spread finite space across days and sources."""
+    pending = sorted(items, key=lambda x: (x.timestamp, x.event_id))
+    selected: list[Pick] = []
+    days: Counter[date] = Counter()
+    sources: Counter[str] = Counter()
+    groups: Counter[str] = Counter()
+    order = {"saved": 0, "note": 1, "experience": 2, "words": 3, "activity": 4}
+
+    def priority(x: Pick) -> tuple[int, ...]:
+        distance = min((abs((x.day - row.day).days) for row in selected), default=0)
+        return (
+            int(x.lane != "saved"),
+            groups[x.experience_id] if x.experience_id else 0,
+            days[x.day],
+            int(x.lane == "activity"),
+            sources[x.source],
+            order[x.lane],
+            -distance,
+        )
+
+    while pending and len(selected) < limit:
+        best = min(pending, key=priority)
+        signature = best.text.casefold()
+        selected.append(best)
+        days[best.day] += 1
+        sources[best.source] += 1
+        if best.experience_id:
+            groups[best.experience_id] += 1
+        pending = [row for row in pending if row.text.casefold() != signature]
+    return sorted(selected, key=lambda x: (x.timestamp, x.event_id))
+
+
+def for_model(items: list[Pick]) -> list[Pick]:
+    """Keep activity volume from crowding out personal words at the model boundary."""
+    eligible = [item for item in items if item.model_allowed]
+    personal = [item for item in eligible if item.lane != "activity"]
+    activity = [item for item in eligible if item.lane == "activity"]
+    keep = min(len(personal), MODEL_LIMIT - min(len(activity), MODEL_LIMIT // 4))
+    words = ranked(personal, limit=keep)
+    rest = ranked(activity, limit=MODEL_LIMIT - len(words))
+    return sorted(words + rest, key=lambda x: (x.timestamp, x.event_id))

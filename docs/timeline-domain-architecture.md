@@ -1,5 +1,17 @@
 # Timeline Domain Architecture
 
+## Monthly album selection
+
+The calendar's bounded overview is an activity sample, never a complete set of
+owner expressions. The album reads notes, opted-in owner turns and attributed
+imports separately through PersonalHistory. Confirmed experience members and
+explicitly kept originals have independent lookup paths. All paths converge on
+the current governed original, calendar omissions and an event-ID union before
+ranking. A source cursor left over after the per-source page budget means partial
+coverage. Sample counts, candidate coverage and selection are separate measures.
+The model shortlist has its own cap and eligibility checks including the current
+manual-entry projection. An owner-readable note can remain outside the model.
+
 ## Purpose
 
 This document describes how the timeline domain (L13) reads retained memory to build time-based views for the frontend.
