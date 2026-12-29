@@ -1,19 +1,35 @@
 """Commit the visible transcript and all of its durable delivery intents."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
-from magi.memory.post_turn_contracts import PostTurnSource
+from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
+from magi_plugin_sdk.storage_models.chat_terminal import TERMINAL_CHAT_STATUSES
 
-from magi.agent.task_agents.common import AssistantResponsePlan
-from magi.chat.contracts import ChatMessageRecord
+from magi.agent.runtime.contracts import FactRecord
+from magi.agent.task_agents.common import AssistantResponsePlan, ExecutionResult, UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatRuntimeContext
+from magi.chat.contracts import CHAT_DELIVERY_STATE_ADMITTED, ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
-from magi.runtime_trace.ids import build_trace_id
-from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode
 from magi.delivery.routing import DeliveryPlan
+from magi.events.events import EventTypes
+from magi.memory.post_turn_contracts import PostTurnSource
+from magi.runtime_trace.ids import build_trace_id
 
 from .message_writes import ChatAssistantMessageWriter
-from .turn_writes import AdmittedReply, ChatTurnStateWriter
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedReply:
+    """Exact source command retained across presentation planning and acceptance."""
+
+    turn: ChatTurnRecord
+    attempt: ChatInputAttempt
+
+    def __post_init__(self) -> None:
+        if self.turn.turn_id != self.attempt.turn_id:
+            raise ValueError("Reply does not match its admitted user turn")
 
 
 class ChatOutcomeWriter:
@@ -21,8 +37,46 @@ class ChatOutcomeWriter:
 
     def __init__(self, *, chat_store: ChatRepository | None) -> None:
         self._chat_store = chat_store
-        self.turns = ChatTurnStateWriter(chat_store=chat_store)
         self._messages = ChatAssistantMessageWriter(chat_store=chat_store)
+
+    async def load_reply_turn(
+        self, context: ChatRuntimeContext, source: FactRecord, result: ExecutionResult,
+    ) -> AdmittedReply | None:
+        """Bind every presentation to the selected user fact before preparing assets."""
+        payload = context.latest_payload
+        if (
+            not isinstance(payload, UserMessagePayload) or not payload.turn_id or not payload.turn_id.strip()
+            or (payload.user_id, payload.session_id) != (context.user_id, context.session_id)
+            or source.event_type != EventTypes.USER_MESSAGE
+            or source.payload.get("turn_id") != payload.turn_id
+            or source.payload.get("session_id") != payload.session_id
+            or source.payload.get("user_id") != payload.user_id
+            or (result.turn_id is not None and result.turn_id != payload.turn_id)
+        ):
+            raise ValueError("Reply does not match its admitted user turn")
+        if self._chat_store is None:
+            raise RuntimeError("Chat outcome acceptance requires a repository")
+        try:
+            attempt = source.chat_input_attempt()
+        except ValueError:
+            return None
+        if attempt is None or attempt.turn_id != payload.turn_id:
+            return None
+        target = (payload.user_id, payload.session_id, payload.turn_id)
+        turn = await self._chat_store.get_turn(payload.turn_id)
+        if turn is None or turn.status in TERMINAL_CHAT_STATUSES:
+            return None
+        if (turn.user_id, turn.session_id, turn.turn_id) != target:
+            raise ValueError("Stored owner does not match the admitted user turn")
+        delivery = await self._chat_store.get_user_turn_delivery(turn_id=turn.turn_id)
+        if (
+            delivery is None or delivery.delivery_state != CHAT_DELIVERY_STATE_ADMITTED
+            or (delivery.user_id, delivery.session_id, delivery.turn_id) != target
+            or delivery.delivery_attempt_no != attempt.delivery_attempt_no
+            or delivery.current_command_id != attempt.runtime_command_id
+        ):
+            return None
+        return AdmittedReply(turn, attempt)
 
     async def commit(
         self,
@@ -68,7 +122,8 @@ class ChatOutcomeWriter:
                     persona_id=persona_id,
                 )]
         committed: list[ChatMessageRecord] | None = await self._chat_store.commit_user_turn_assistant_outcome(
-            delivery_attempt_no=admission.attempt, command_id=admission.command,
+            delivery_attempt_no=admission.attempt.delivery_attempt_no,
+            command_id=admission.attempt.runtime_command_id,
             post_turn_source=post_turn_source, turn_id=turn.turn_id, messages=messages,
             attachment_payloads_by_message_id={
                 message.message_id: (attachments or None) if index == len(messages) - 1 else None

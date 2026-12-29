@@ -151,8 +151,8 @@ async def test_receipt_cannot_be_hidden_by_a_presentation_hint(replies, mode):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("attempt", "command"), [(0, None), (None, 101)])
-async def test_half_an_admission_identity_cannot_fall_back_to_an_unmanaged_turn(replies, attempt, command):
+@pytest.mark.parametrize(("attempt", "command"), [(0, None), (None, 101), (1, 101), (0, 102), (False, 101), (0, 101.0)])
+async def test_invalid_admission_identity_cannot_fall_back_to_an_unmanaged_turn(replies, attempt, command):
     store, service, context, emitter, send = replies
     context.latest_fact.delivery_attempt_no = attempt
     context.latest_fact.runtime_command_id = command
@@ -492,3 +492,12 @@ async def test_direct_domain_receipt_records_one_closed_trace_without_synthetic_
     observed = [c.args[0].data for c in bus.publish.await_args_list]
     assert [row.status for row in observed if row.node_type == "turn"] == ["completed"]
     assert (await traces.get_turn("first")).mode == ExecutionMode.REMEMBER.value
+
+
+@pytest.mark.asyncio
+async def test_admitted_reply_rejects_cross_turn_attempt_even_with_same_command(replies):
+    from magi.chat.task_agent.postprocess.outcome_writer import AdmittedReply
+
+    store, _, context, _, _ = replies
+    with pytest.raises(ValueError, match="admitted user turn"):
+        AdmittedReply(await store.get_turn("second"), context.latest_fact.chat_input_attempt())

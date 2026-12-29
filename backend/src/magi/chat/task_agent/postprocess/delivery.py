@@ -17,7 +17,7 @@ from magi.delivery.routing import DeliveryPlan
 from magi.core.logger import get_logger
 
 from .message_payloads import resolve_reaction_text
-from .turn_writes import AdmittedReply
+from .outcome_writer import AdmittedReply
 
 logger = get_logger(__name__)
 

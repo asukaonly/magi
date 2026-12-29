@@ -342,7 +342,7 @@ class ChatPostProcessService(
             await self._finalize_session_run(context, stopped=stopped)
             return ChatParseOutcome(False, False, False, False)
 
-        admission = await self._chat_outcome_writer.turns.load_reply_turn(context, source, result)
+        admission = await self._chat_outcome_writer.load_reply_turn(context, source, result)
         if admission is None:
             return ChatParseOutcome(False, False, False, False)
         plan = await self._resolve_surface(admission.turn, result, status)
