@@ -1,116 +1,85 @@
-"""Streaming event helpers for the chat task agent."""
+"""Select and order the public previews for one chat execution."""
 
 from __future__ import annotations
 
-from typing import Any
-from dataclasses import replace
+import asyncio
+
+from magi_plugin_sdk.delivery import DeliveryChunk
+from magi_plugin_sdk.storage_models.chat_client import ProductTextPreview
 
 from magi.core.chat_expression import ChatExpressionStreamBuffer
-from magi.llm.parsers import ProtocolTextFilter
+from magi.core.logger import get_logger
+from magi.llm.parsers import ProtocolTextFilter, sanitize_llm_text
 from magi.llm.streaming_events import LLMStreamEvent
 
+from .delivery_dispatch import ChatPreviewPort
 
-class ChatStreamingMixin:
-    """Canonical chunk write path for streaming chat responses.
+logger = get_logger(__name__)
 
-    Every model stream event is routed onto
-    ``coordinator.dispatch_stream_chunk`` -> ``ChatSseChannel.deliver_chunk``,
-    carrying the full event so all kinds (text_delta / reasoning / status /
-    text_flush / tool_call) are delivered. The channel is the sole writer of
-    ``agent_response_chunk`` rows; there is no legacy notifier path.
-    """
 
-    _postprocess_service: Any
-    _coordinator: Any
+class ChatPreviewStream:
+    """Own text filters and a single preview sequence for this turn."""
 
-    async def _emit_stream_event(
-        self,
-        *,
-        event: LLMStreamEvent,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-        persona_id: str | None = None,
-        seq: int = 0,
+    def __init__(
+        self, publisher: ChatPreviewPort, *, user_id: str, session_id: str, turn_id: str, persona_id: str | None = None,
     ) -> None:
-        """Route one LLM stream event onto the canonical chunk path.
+        self._publisher = publisher
+        self._user_id = user_id
+        self._session_id = session_id
+        self._turn_id = turn_id
+        self._persona_id = persona_id
+        self._expression = ChatExpressionStreamBuffer()
+        self._projection = ProtocolTextFilter()
+        self._lock = asyncio.Lock()
+        self._seq = 0
+        self._closed = False
 
-        ``text`` mirrors the event's text so text-only channels keep
-        working; ``event`` carries the full wire payload so streaming channels
-        render every event kind. ``is_final`` stays ``False`` — the stream's
-        boundary chunk is dispatched separately by the handler.
-        """
-        await self._coordinator.dispatch_stream_chunk(
-            session_id=session_id,
-            user_id=user_id,
-            turn_id=turn_id,
-            text=event.text or "",
-            is_final=False,
-            seq=seq,
-            event=event,
-            persona_id=persona_id,
-        )
-
-    def _build_stream_sink(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-        persona_id: str | None = None,
-    ):
-        agent = self
-        seq = 0
-        expression_buffer = ChatExpressionStreamBuffer()
-        projection = ProtocolTextFilter()
-
-        async def emit(event: LLMStreamEvent) -> None:
-            nonlocal seq
-            await agent._emit_stream_event(
-                event=event,
-                user_id=user_id,
-                session_id=session_id,
-                turn_id=turn_id,
-                persona_id=persona_id,
-                seq=seq,
+    async def _emit(self, preview: ProductTextPreview) -> None:
+        chunk = DeliveryChunk(turn_id=self._turn_id, seq=self._seq, event=preview, persona_id=self._persona_id)
+        self._seq += 1
+        try:
+            await self._publisher.dispatch_stream_chunk(
+                session_id=self._session_id, user_id=self._user_id, chunk=chunk,
             )
-            seq += 1
+        except Exception as exc:
+            # A transient preview cannot invalidate a durable reply or mask its original error.
+            logger.warning("chat.preview_unavailable", turn_id=self._turn_id, error_type=type(exc).__name__)
 
-        async def sink(event: LLMStreamEvent) -> None:
+    async def __call__(self, event: LLMStreamEvent) -> None:
+        """Keep tool inputs, private reasoning, provider errors and usage off the product feed."""
+        async with self._lock:
+            if self._closed:
+                return
             if event.kind == "text_delta":
-                text = projection.feed(expression_buffer.feed(event.text or ""))
-                if not text:
-                    return
-                event = replace(event, text=text)
-            elif event.kind in {"text_flush", "done"}:
-                pending = projection.feed(expression_buffer.flush()) + projection.flush()
+                text = self._projection.feed(self._expression.feed(event.text or ""))
+                if text:
+                    await self._emit(ProductTextPreview(kind="text_delta", text=text))
+            elif event.kind == "text_flush" or event.kind == "done":
+                pending = self._projection.feed(self._expression.flush()) + self._projection.flush()
                 if pending:
-                    await emit(LLMStreamEvent(kind="text_delta", text=pending, source=event.source))
-            elif event.kind == "text_reset":
-                expression_buffer.flush()
-                projection.flush()
-            await emit(event)
+                    await self._emit(ProductTextPreview(kind="text_delta", text=pending))
+                await self._emit(ProductTextPreview(kind=event.kind))
+            elif event.kind == "text_reset" or event.kind == "error":
+                self._expression.flush()
+                self._projection.flush()
+                await self._emit(ProductTextPreview(kind=event.kind))
+            elif event.kind == "status_update":
+                text = sanitize_llm_text(event.text or "")
+                if text:
+                    await self._emit(ProductTextPreview(kind="status_update", text=text, step_label=event.step_label))
 
-        return sink
+    async def show_failure(self, notice: str) -> None:
+        """Replace provisional text with the same safe notice used for the terminal reply."""
+        async with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._seq:
+                await self._emit(ProductTextPreview(kind="text_reset"))
+            await self._emit(ProductTextPreview(kind="text_delta", text=notice))
+            await self._emit(ProductTextPreview(kind="text_flush"))
 
-    async def _emit_llm_error(self, context: Any, error_text: str) -> None:
-        """Emit a user-visible error message when LLM call fails."""
-        turn_id = str(getattr(context.latest_payload, "turn_id", "") or "").strip()
-        if not (context.user_id and context.session_id and turn_id):
-            return
-        await self._emit_stream_event(
-            event=LLMStreamEvent(kind="text_delta", text=error_text),
-            user_id=context.user_id,
-            session_id=context.session_id,
-            turn_id=turn_id,
-            persona_id=getattr(context, "active_persona_id", None),
-            seq=0,
-        )
-        await self._emit_stream_event(
-            event=LLMStreamEvent(kind="text_flush"),
-            user_id=context.user_id,
-            session_id=context.session_id,
-            turn_id=turn_id,
-            persona_id=getattr(context, "active_persona_id", None),
-            seq=1,
-        )
+    async def close(self) -> None:
+        """Drain the current preview and reject late writes from inherited stream scopes."""
+        async with self._lock:
+            self._closed = True

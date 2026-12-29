@@ -37,6 +37,7 @@ from . import (
     tools,
     user_content,
 )
+from .storage_models import chat_client
 from .worker_values import WorkerIngressRecord
 
 MAX_FRAME_BYTES = 4 * 1024 * 1024
@@ -68,6 +69,7 @@ _TYPE_NAMES = {
     tools: "ParameterType ToolErrorCode ToolParameter ToolSchema ToolExecutionContext ToolResult",
     channels: "ChannelTarget ChannelInboundClearStrategy ChannelProviderTimeEvidence ChannelCursorClearProof ChannelInboundClearRequest InboundMessage ChannelInboundRejectionReason ChannelInboundContext OutboundContent ChannelSessionMapping ChannelConfig ChannelMessageDispatchOutcome ChannelControlCommandResult",
     delivery: "DeliveryReceipt DeliveryChunk",
+    chat_client: "ProductTextPreview",
     history_imports: "HistoryImporterSpec HistoryImportRecord HistoryImportSource HistoryImportParseResult",
     user_content: "UserContentClearRequest UserContentClearContext",
     runtime: "PluginConnection CapabilityGrant InvocationIdentity ResourceRef SourceCoverageScope SourceCoverage SourceChange SourceChangeBatch CapabilityReadiness OperationSpec OperationResult PluginHandshake ConnectionStatus",

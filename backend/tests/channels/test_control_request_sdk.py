@@ -65,7 +65,7 @@ async def test_default_channel_capabilities_prevent_router_invocation(monkeypatc
     target = ChannelTarget(channel_type="bare", external_chat_id="c1")
     router = DeliveryRouter(channel_registry=SimpleNamespace(get=lambda channel: instance))
     payload = (
-        {"chunk": DeliveryChunk(text="hi", is_final=False, seq=0)}
+        {"chunk": DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "hi"}, seq=0)}
         if kind == "chunk"
         else {
             "request": ControlRequest(
@@ -92,7 +92,7 @@ async def test_unimplemented_optional_channel_method_reports_its_capability(kind
     instance = _Bare()
     target = ChannelTarget(channel_type="bare", external_chat_id="c1")
     payload = (
-        DeliveryChunk(text="hi", is_final=False, seq=0)
+        DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "hi"}, seq=0)
         if kind == "chunk"
         else ControlRequest(
             request_id="request-1",

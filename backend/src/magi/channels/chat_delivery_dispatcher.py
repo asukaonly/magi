@@ -8,7 +8,6 @@ import time
 from typing import Any, AsyncIterator, AsyncContextManager
 
 from magi.config import get_user_preference
-from magi.llm.streaming_events import LLMStreamEvent
 from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent, DeliveryReceipt
 
 from ..core.logger import get_logger
@@ -183,33 +182,10 @@ class ChatDeliveryDispatcher:
                 )
         return result
 
-    async def dispatch_stream_chunk(
-        self,
-        *,
-        session_id: str,
-        user_id: str,
-        text: str,
-        is_final: bool,
-        seq: int,
-        turn_id: str | None = None,
-        event: LLMStreamEvent | None = None,
-        persona_id: str | None = None,
-    ) -> None:
-        """Stream one chunk to configured channel targets."""
-        if not session_id:
-            return
+    async def dispatch_stream_chunk(self, *, session_id: str, user_id: str, chunk: DeliveryChunk) -> None:
+        """Keep transient previews on the authenticated chat feed."""
         targets = [ChannelTarget("chat_sse", "", magi_session_id=session_id, magi_user_id=user_id)]
-        await self._delivery_router.fanout_chunk(
-            chunk=DeliveryChunk(
-                text=text,
-                is_final=is_final,
-                seq=seq,
-                turn_id=turn_id,
-                event=event.to_wire_dict() if event is not None else None,
-                persona_id=persona_id,
-            ),
-            targets=targets,
-        )
+        await self._delivery_router.fanout_chunk(chunk=chunk, targets=targets)
 
     async def retract_run_deliveries(
         self,

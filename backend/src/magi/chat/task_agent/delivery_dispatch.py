@@ -6,12 +6,17 @@ from typing import Any, Protocol
 
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
-from magi.llm.streaming_events import LLMStreamEvent
-from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 
 
-class ChatDeliveryDispatchPort(Protocol):
+class ChatPreviewPort(Protocol):
+    """Publish an already projected event to the active chat."""
+
+    async def dispatch_stream_chunk(self, *, session_id: str, user_id: str, chunk: DeliveryChunk) -> None: ...
+
+
+class ChatDeliveryDispatchPort(ChatPreviewPort, Protocol):
     """Narrow delivery surface injected into chat coordination."""
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan: ...
@@ -32,20 +37,6 @@ class ChatDeliveryDispatchPort(Protocol):
     ) -> DeliveryFanoutResult:
         """Notify the native channel and read external delivery state from the outbox."""
 
-    async def dispatch_stream_chunk(
-        self,
-        *,
-        session_id: str,
-        user_id: str,
-        text: str,
-        is_final: bool,
-        seq: int,
-        turn_id: str | None = None,
-        event: LLMStreamEvent | None = None,
-        persona_id: str | None = None,
-    ) -> None:
-        """Dispatch one streaming response chunk to configured channel targets."""
-
     async def retract_run_deliveries(
         self,
         *,
@@ -55,4 +46,4 @@ class ChatDeliveryDispatchPort(Protocol):
         """Retract messages delivered for one chat run."""
 
 
-__all__ = ["ChatDeliveryDispatchPort"]
+__all__ = ["ChatDeliveryDispatchPort", "ChatPreviewPort"]

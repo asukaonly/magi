@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from magi.core.record_selection import SourceResolver
 from magi.core.logger import get_logger
-from magi.llm.streaming_events import LLMStreamEvent
 from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.task_agents.common import (
@@ -23,7 +22,7 @@ from magi.agent.task_agents.handlers.contracts import (
     PreparedAgentRunRequest,
     TurnAdmissionDecision,
 )
-from magi_plugin_sdk.delivery import DeliveryContent
+from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 from magi.agent.execution.attachment_resolver import (
     AttachmentResolverPort,
     NullAttachmentResolver,
@@ -221,36 +220,9 @@ class ChatExecutionCoordinator:
             exclude_chat_sse=exclude_chat_sse or "chat_sse" in exclude_channel_types,
         )
 
-    async def dispatch_stream_chunk(
-        self,
-        *,
-        session_id: str,
-        user_id: str,
-        text: str,
-        is_final: bool,
-        seq: int,
-        turn_id: str | None = None,
-        event: LLMStreamEvent | None = None,
-        persona_id: str | None = None,
-    ) -> None:
-        """Stream one chunk to every configured channel for this user/session.
-
-        The injected dispatcher owns target resolution and preference lookup
-        so streaming chunks reach the same delivery surface as final replies.
-        No-op when no dispatcher is wired or session_id is empty.
-        """
-        if self._delivery_dispatcher is None or not session_id:
-            return
-        await self._delivery_dispatcher.dispatch_stream_chunk(
-            session_id=session_id,
-            user_id=user_id,
-            text=text,
-            is_final=is_final,
-            seq=seq,
-            turn_id=turn_id,
-            event=event,
-            persona_id=persona_id,
-        )
+    async def dispatch_stream_chunk(self, *, session_id: str, user_id: str, chunk: DeliveryChunk) -> None:
+        if self._delivery_dispatcher is not None:
+            await self._delivery_dispatcher.dispatch_stream_chunk(session_id=session_id, user_id=user_id, chunk=chunk)
 
 
 def _attachment_resolver_tools(context: ChatRuntimeContext) -> list[str]:

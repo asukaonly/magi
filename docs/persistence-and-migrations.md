@@ -1653,7 +1653,10 @@ The gateway notification bridge polls authenticated `runtime.notifications` IPC,
 not `runtime_trace.db`. The owner reads the watermark and rows in one snapshot,
 bounds both row count and payload size, decodes JSON and supplies authoritative
 routing fields. Both final chat replies and streaming chunks persist their
-turn ID in the notification column. The feed discards payload-only routing
+turn ID in the notification column. Chat selects the public text preview
+before inserting notification rows. Raw model events, private reasoning,
+tool arguments, provider error details and usage belong outside these rows.
+The feed discards payload-only routing
 IDs before SSE delivery. Missing/rewound cursors and malformed/oversized
 payloads request a snapshot resync. Worker generations, storage readiness and the maintenance gate
 fence in-flight reads before events reach SSE. Gateway database access is enforced

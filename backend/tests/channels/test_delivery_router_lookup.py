@@ -115,7 +115,7 @@ async def test_chunk_fanout_enters_all_channels_before_any_completes():
 
     first, second = GatedChannel("chat_sse"), GatedChannel("telegram")
     targets = [_target("chat_sse"), _target("telegram")]
-    chunk = DeliveryChunk(text="ab", is_final=False, seq=4)
+    chunk = DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "ab"}, seq=4)
     router = DeliveryRouter(channel_registry=_StubRegistry({"chat_sse": first, "telegram": second}))
     task = asyncio.create_task(router.fanout_chunk(chunk=chunk, targets=targets))
     try:
@@ -143,7 +143,7 @@ async def test_chunk_failure_is_attempted_and_does_not_block_healthy_channel():
     broken, healthy = Broken("broken"), _RecordingChunkChannel("chat_sse")
     router = DeliveryRouter(channel_registry=_StubRegistry({"broken": broken, "chat_sse": healthy}))
     bad_target, good_target = _target("broken"), _target("chat_sse")
-    chunk = DeliveryChunk(text="hi", is_final=False, seq=4)
+    chunk = DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "hi"}, seq=4)
     await router.fanout_chunk(chunk=chunk, targets=[bad_target, good_target])
     assert bad_attempts == [(bad_target, chunk)]
     assert healthy.chunks == [(good_target, chunk)]
@@ -163,7 +163,7 @@ async def test_fanout_chunk_isolates_registry_lookup_errors():
         channel_registry=_FailingRegistry({"chat_sse": sse})
     )
     await router.fanout_chunk(
-        chunk=DeliveryChunk(text="hi", is_final=False, seq=0),
+        chunk=DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "hi"}, seq=0),
         targets=[_target("broken"), _target("chat_sse")],
     )
 
@@ -185,7 +185,7 @@ async def test_streaming_capability_gate_prevents_channel_invocation():
         channel_registry=_StubRegistry({"telegram": disabled, "chat_sse": enabled})
     )
     disabled_target, enabled_target = _target("telegram"), _target("chat_sse")
-    chunk = DeliveryChunk(text="ab", is_final=False, seq=0)
+    chunk = DeliveryChunk(turn_id="turn-1", event={"kind": "text_delta", "text": "ab"}, seq=0)
     await router.fanout_chunk(chunk=chunk, targets=[disabled_target, enabled_target])
     assert disabled.attempts == []
     assert enabled.chunks == [(enabled_target, chunk)]

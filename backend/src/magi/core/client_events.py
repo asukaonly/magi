@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, JsonValue, RootModel
+from magi_plugin_sdk.storage_models.chat_client import ProductTextPreview
 
 from .chat_read_models import ChatDisplayMessage, ChatSessionSummary
 from .client_models import ClientModel
@@ -57,14 +58,6 @@ class ProductTurnPresentation(ProductTurnIdentity):
     message_id: str | None = None
     message_kind: str | None = None
     timestamp: float
-
-
-class ProductTextPreview(ClientModel):
-    kind: Literal["text_delta", "text_flush", "text_reset", "status_update", "error", "done"]
-    text: str | None = None
-    error_kind: str | None = None
-    error_message: str | None = None
-    step_label: str | None = None
 
 
 class ProductResponsePreview(ProductTurnIdentity):

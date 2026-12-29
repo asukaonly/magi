@@ -92,7 +92,7 @@ class ChatSseChannel(Channel[DeliveryContent]):
     async def deliver_chunk(self, target: ChannelTarget, chunk: DeliveryChunk) -> None:
         """One notification carries the event and its stream boundary together."""
         user_id, session_id = target.magi_user_id, target.magi_session_id
-        turn_id = chunk.turn_id or ""
+        turn_id = chunk.turn_id
         await self._publish(
             target,
             build_notification_record(
@@ -104,8 +104,8 @@ class ChatSseChannel(Channel[DeliveryContent]):
                     user_id=user_id,
                     session_id=session_id,
                     turn_id=turn_id,
-                    event=chunk.event if chunk.event is not None else {"kind": "text_delta", "text": chunk.text},
-                    is_final=chunk.is_final,
+                    event=chunk.event.model_dump(exclude_none=True),
+                    is_final=chunk.event.kind == "done",
                     seq=chunk.seq,
                     persona_id=chunk.persona_id,
                 ),

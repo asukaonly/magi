@@ -505,8 +505,7 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     )
     monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: False)
     emitted = AsyncMock()
-    monkeypatch.setattr(agent, "_emit_stream_event", emitted)
-    coordinator = SimpleNamespace(execute_request=AsyncMock(side_effect=error))
+    coordinator = SimpleNamespace(execute_request=AsyncMock(side_effect=error), dispatch_stream_chunk=emitted)
     agent._coordinator = coordinator
     ctx = ChatRuntimeContext(
         latest_fact=None,
@@ -538,9 +537,9 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     if turn_id and enabled:
         assert emitted.await_count == 2
         calls = [c.kwargs for c in emitted.await_args_list]
-        assert [c["event"].kind for c in calls] == ["text_delta", "text_flush"]
-        assert calls[0]["event"].text == result.response_text
-        assert [(c["user_id"], c["session_id"], c["turn_id"], c["seq"]) for c in calls] == [
+        assert [c["chunk"].event.kind for c in calls] == ["text_delta", "text_flush"]
+        assert calls[0]["chunk"].event.text == result.response_text
+        assert [(c["user_id"], c["session_id"], c["chunk"].turn_id, c["chunk"].seq) for c in calls] == [
             ("u-chat", "s-test", "turn-x", 0),
             ("u-chat", "s-test", "turn-x", 1),
         ]
@@ -579,10 +578,10 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
 
     from unittest.mock import AsyncMock
     emitted = AsyncMock()
-    monkeypatch.setattr(agent, "_emit_stream_event", emitted)
     monkeypatch.setattr(agent, "_streaming_enabled", lambda _: True)
     agent._event_emitter = _FakeEmitter()  # type: ignore[assignment]
     agent._coordinator = _FakeCoordinator()
+    agent._coordinator.dispatch_stream_chunk = emitted
 
     first_fact = _user_fact("你是谁", turn_id="turn-1")
     first_fact.delivery_attempt_no = 0

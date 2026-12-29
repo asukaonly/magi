@@ -6,8 +6,7 @@ calling) emits typed events to it. Python's asyncio copies the current
 context into every ``create_task``, so the sink propagates naturally
 into spawned subtasks (e.g. parallel worker orchestration).
 
-Events are lightweight dataclasses converted to wire-format dicts by
-``to_wire_dict`` when serialised to the realtime channel.
+Events are internal. The chat owner selects the subset safe for product previews.
 """
 
 from __future__ import annotations
@@ -51,25 +50,6 @@ class LLMStreamEvent:
     error_message: Optional[str] = None
     source: Optional[str] = None
     step_label: Optional[str] = None
-
-    def to_wire_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"kind": self.kind}
-        for attr in (
-            "text",
-            "tool_call_id",
-            "tool_name",
-            "tool_args_delta",
-            "tool_arguments",
-            "usage",
-            "error_kind",
-            "error_message",
-            "source",
-            "step_label",
-        ):
-            value = getattr(self, attr)
-            if value is not None:
-                out[attr] = value
-        return out
 
 
 StreamEventSink = Callable[[LLMStreamEvent], Awaitable[None]]

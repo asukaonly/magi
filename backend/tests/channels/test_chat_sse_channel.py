@@ -80,7 +80,9 @@ async def test_sse_streaming_delivery_reaches_trace_store_through_router(
         channel_registry=SimpleNamespace(get=lambda key: ch if key == "chat_sse" else None)
     )
     await router.fanout_chunk(
-        targets=[target], chunk=DeliveryChunk(text=text, is_final=is_final, seq=seq)
+        targets=[target], chunk=DeliveryChunk(
+            turn_id="turn-1", seq=seq, event={"kind": "done"} if is_final else {"kind": "text_delta", "text": text},
+        )
     )
     assert len(stub_trace_store.records) == 1
     rec = stub_trace_store.records[0]
@@ -93,8 +95,8 @@ async def test_sse_streaming_delivery_reaches_trace_store_through_router(
     assert json.loads(rec.payload_json) == {
         "user_id": "u1",
         "session_id": "s1",
-        "turn_id": "",
-        "event": {"kind": "text_delta", "text": text},
+        "turn_id": "turn-1",
+        "event": {"kind": "done"} if is_final else {"kind": "text_delta", "text": text},
         "is_final": is_final,
         "seq": seq,
         "timestamp": 123.456,
@@ -168,12 +170,9 @@ async def test_sse_delivery_preserves_complete_wire_payload_and_scoped_receipt(
 
 
 @pytest.mark.asyncio
-async def test_deliver_chunk_carries_full_event_when_supplied(
+async def test_deliver_chunk_preserves_public_status_and_turn(
     stub_trace_store: _StubTraceStore,
 ) -> None:
-    """When DeliveryChunk supplies a full event dict (e.g. a tool_call event),
-    deliver_chunk forwards it verbatim instead of forcing the hardcoded
-    text_delta shape."""
     ch = ChatSseChannel(trace_store=stub_trace_store)
     target = ChannelTarget(
         channel_type="chat_sse",
@@ -182,19 +181,16 @@ async def test_deliver_chunk_carries_full_event_when_supplied(
         magi_user_id="u1",
     )
     chunk = DeliveryChunk(
-        text="",
-        is_final=False,
         seq=2,
         turn_id="t1",
-        event={"kind": "tool_call_start", "tool_name": "search"},
+        event={"kind": "status_update", "text": "Searching", "step_label": "lookup"},
         persona_id="p1",
     )
 
     await ch.deliver_chunk(target, chunk)
 
     payload = json.loads(stub_trace_store.records[0].payload_json)
-    assert payload["event"]["kind"] == "tool_call_start"
-    assert payload["event"]["tool_name"] == "search"
+    assert payload["event"] == {"kind": "status_update", "text": "Searching", "step_label": "lookup"}
     assert payload["turn_id"] == "t1"
     assert payload["persona_id"] == "p1"
 

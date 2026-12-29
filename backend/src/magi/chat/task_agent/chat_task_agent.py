@@ -64,7 +64,7 @@ from .memory_access import run_memory_scope
 from magi.agent.execution.failures import execution_failure_code
 from magi.llm.interrupts import CancellationRaised, RetractRaised
 from .postprocess.terminal import failure_notice
-from .streaming import ChatStreamingMixin
+from .streaming import ChatPreviewStream
 from .runtime_dependencies import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
@@ -123,7 +123,6 @@ class _ChatContextInputs:
 
 class ChatTaskAgent(
     ChatSessionControlMixin,
-    ChatStreamingMixin,
     ChatReplyContextMixin,
     ChatRecallFeedbackContextMixin,
     TaskAgent[
@@ -780,7 +779,8 @@ class ChatTaskAgent(
             and turn_id
             and self._streaming_enabled(context.user_id)
         ):
-            sink = self._build_stream_sink(
+            sink = ChatPreviewStream(
+                self._coordinator,
                 user_id=context.user_id,
                 session_id=context.session_id,
                 turn_id=turn_id,
@@ -811,7 +811,7 @@ class ChatTaskAgent(
             )
             error_text = failure_notice(code, user_input=context.latest_user_message)
             if sink is not None:
-                await self._emit_llm_error(context, error_text)
+                await sink.show_failure(error_text)
             return AgentRunExecutionResult(
                 mode=request.mode,
                 response_text=error_text,
@@ -823,6 +823,9 @@ class ChatTaskAgent(
                 turn_id=turn_id,
                 streamed=sink is not None,
             )
+        finally:
+            if sink is not None:
+                await sink.close()
 
     def _streaming_enabled(self, _user_id: str) -> bool:
         try:

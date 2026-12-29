@@ -5,8 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from .audio import AudioOutputTarget, AudioPlaybackReceipt, AudioPlaybackState
 from .channels import OutboundContent
+from .storage_models.chat_client import ProductTextPreview
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,30 +84,14 @@ class DeliveryReceipt:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class DeliveryChunk:
-    """One streaming fragment of a delivery.
+class DeliveryChunk(BaseModel):
+    """An ordered public preview for one turn, independent of its durable final reply."""
 
-    ``seq`` is monotonic per (target, run); ``is_final=True`` marks the
-    last chunk for this delivery. ``text`` may be empty on the final
-    chunk if the channel only needs the boundary signal.
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    ``turn_id`` lets streaming-capable channels (chat_sse) tag each
-    chunk with the chat-side turn identifier so consumers can group
-    chunks into the right active streaming bubble. Default ``None`` for
-    backward compat — channels that don't need it (e.g., non-streaming
-    Telegram) simply ignore it.
-    """
-
-    text: str
-    is_final: bool
-    seq: int
-    turn_id: str | None = None
-    # Phase G+1 convergence: a full stream-event dict (tool_call / reasoning /
-    # status / text_flush / text_delta ...) so streaming channels can carry
-    # every stream-event kind, not just text_delta. ``None`` → the channel
-    # falls back to the legacy ``{"kind": "text_delta", "text": text}`` shape.
-    event: dict[str, Any] | None = None
+    turn_id: str = Field(min_length=1)
+    seq: int = Field(ge=0)
+    event: ProductTextPreview
     persona_id: str | None = None
 
 
