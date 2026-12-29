@@ -108,13 +108,16 @@ class ChatPostprocessRuntimeTraceMixin:
 
     async def _trace_closed_turn(self, turn: ChatTurnRecord) -> None:
         """Project a durable outcome that owns no new assistant response."""
-        await self.emit_turn_trace(
-            turn_id=turn.turn_id, session_id=turn.session_id, user_id=turn.user_id,
-            started_at_ms=turn.created_at_ms, ended_at_ms=turn.completed_at_ms,
-            status=turn.status, mode=turn.execution_mode or "agent_run",
-            run_id=turn.run_id, run_revision=turn.run_revision, error_summary=turn.error_text,
-            superseded_by_turn_id=turn.superseded_by_turn_id, supersession_reason=turn.supersession_reason,
-        )
+        try:
+            await self.emit_turn_trace(
+                turn_id=turn.turn_id, session_id=turn.session_id, user_id=turn.user_id,
+                started_at_ms=turn.created_at_ms, ended_at_ms=turn.completed_at_ms,
+                status=turn.status, mode=turn.execution_mode or "agent_run",
+                run_id=turn.run_id, run_revision=turn.run_revision, error_summary=turn.error_text,
+                superseded_by_turn_id=turn.superseded_by_turn_id, supersession_reason=turn.supersession_reason,
+            )
+        except Exception:
+            logger.warning("Unable to project committed turn", turn_id=turn.turn_id, exc_info=True)
 
     async def _trace_accepted_reply(self, context: ChatRuntimeContext, reply: PreparedChatReply) -> None:
         if self._runtime_trace_store is None:

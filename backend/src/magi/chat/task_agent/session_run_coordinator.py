@@ -28,12 +28,14 @@ logger = get_logger(__name__)
 
 def replacement_reason(payload: UserMessagePayload, active: AgentRun) -> str | None:
     """Keep changes to the owner's read authority out of the old working surface."""
-    if payload.turn_id and payload.turn_id == active.root_turn_id:
+    if (
+        not active.trigger or active.trigger.requester != payload.user_id
+        or not payload.turn_id or payload.turn_id == active.root_turn_id
+    ):
         return None
     if payload.run_disposition == RUN_REPLACE_DISPOSITION:
         return "user_replace"
-    if (active.trigger and active.trigger.requester == payload.user_id
-            and narrows_active_read(payload)):
+    if narrows_active_read(payload):
         return "record_scope_changed"
     return None
 
@@ -361,14 +363,10 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
                 source_fact=source_fact,
             )
 
-        reason = replacement_reason(payload, active_run)
-        if reason:
-            return self._replace_active_run_message(
-                reason=reason,
-                payload=payload,
-                turn_id=turn_id,
-                source_fact=source_fact,
-            )
+        if not active_run.trigger or active_run.trigger.requester != payload.user_id:
+            raise ValueError("User message does not belong to the active run")
+        if replacement_reason(payload, active_run):
+            raise ValueError("Replacement requires durable cancellation before session routing")
         return self._queue_active_run_message(
             payload=payload, turn_id=turn_id, source_fact=source_fact
         )
@@ -438,40 +436,4 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
             user_id=payload.user_id,
             session_id=payload.session_id,
             run_disposition="message",
-        )
-
-    def _replace_active_run_message(
-        self,
-        *,
-        reason: str,
-        payload: UserMessagePayload,
-        turn_id: str,
-        source_fact: FactRecord | None,
-    ) -> SessionFactDecision:
-        """Queue a new root turn and request cancellation of the current run."""
-
-        current_run = self._run_store.get_active_run(payload.session_id)
-        if current_run is None:
-            raise RuntimeError("Active run disappeared before replacement")
-        self._run_store.append_pending_turn(
-            payload.session_id,
-            turn_id,
-            payload.content,
-            disposition=RUN_REPLACE_DISPOSITION,
-        )
-        active_run = self.request_cancel(
-            session_id=payload.session_id,
-            requested_by="user",
-            reason=reason,
-            anchor_turn_id=current_run.root_turn_id,
-        )
-        return SessionFactDecision(
-            active_run=active_run,
-            planner_fact=source_fact,
-            planner_fact_kind=IncomingFactKind.OTHER_FACT,
-            planner_user_message=payload.content,
-            latest_payload=payload,
-            user_id=payload.user_id,
-            session_id=payload.session_id,
-            run_disposition=RUN_REPLACE_DISPOSITION,
         )

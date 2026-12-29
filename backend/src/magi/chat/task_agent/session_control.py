@@ -20,8 +20,8 @@ from magi.core.logger import get_logger
 from magi.events.events import EventTypes
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import (
+    AgentRun,
     PendingTurn,
-    RUN_REPLACE_DISPOSITION,
 )
 
 from .cancel_protocol import is_strict_cancel_text
@@ -403,160 +403,46 @@ class ChatSessionControlMixin:
             raise RuntimeError("Unsafe chat run could not be cleared for replay")
         return True
 
-    async def _request_ingress_cancel_at_admission_boundary(
-        self,
-        fact: FactRecord,
-    ) -> bool:
-        """Apply an exact cancel control while the execution boundary is held."""
-
-        cancellation_requested = False
-        try:
-            if fact.event_type != EventTypes.USER_MESSAGE:
-                return False
-            payload = fact.payload or {}
-            session_id = str(payload.get("session_id") or "").strip()
-            content = str(payload.get("content") or "")
-            turn_id = str(payload.get("turn_id") or "").strip() or None
-            if not (session_id and content and is_strict_cancel_text(content)):
-                return False
-            active_run = self._session_run_coordinator.get_active_run(session_id)
-            if active_run is None or active_run.status not in ("running", "cancelling"):
-                return False
-            if not await self._mark_session_turn_cancelled(
-                active_run,
-                turn_id=active_run.root_turn_id,
-                reason="user_cancel",
-            ):
-                return False
-            self._session_run_coordinator.request_cancel(
-                session_id=session_id,
-                requested_by="user",
-                reason="user_cancel",
-                anchor_turn_id=active_run.root_turn_id,
-            )
-            cancellation_requested = True
-            if turn_id:
-                await self._postprocess_service.persist_turn_supersessions(
-                    superseded_turns=[
-                        TurnSupersession(
-                            turn_id=turn_id,
-                            anchor_turn_id=str(active_run.root_turn_id or turn_id),
-                            reason="message",
-                        )
-                    ],
-                    updated_at_ms=now_wall_ms(),
-                )
-            logger.info(
-                "Strict cancel control requested active run cancellation",
-                session_id=session_id,
-                turn_id=turn_id,
-            )
-            return True
-        except Exception as exc:
-            logger.warning(
-                "Strict cancel control failed",
-                error=str(exc),
-            )
-            return cancellation_requested
-
-    async def _request_ingress_replace_at_admission_boundary(
-        self,
-        fact: FactRecord,
-    ) -> bool:
-        """Replace an active run with one durably queued user turn."""
-
-        if fact.event_type != EventTypes.USER_MESSAGE:
-            return False
-        payload = UserMessagePayload.from_dict(
-            fact.payload if isinstance(fact.payload, dict) else {},
-            fallback_user_id=self.agent_id,
-        )
-        active_run = self._session_run_coordinator.get_active_run(payload.session_id)
-        if active_run is None or active_run.status not in {"running", "cancelling"}:
-            return False
-        reason = replacement_reason(payload, active_run)
-        if reason is None:
-            return False
-        decision = self._session_run_coordinator.handle_user_turn(
-            payload,
-            source_fact=fact,
-        )
-        if decision.run_disposition != RUN_REPLACE_DISPOSITION:
-            return False
-        if not await self._mark_session_turn_cancelled(
-            active_run,
-            turn_id=active_run.root_turn_id,
-            reason=reason,
-            expected_session_id=payload.session_id,
-            expected_user_id=payload.user_id,
+    async def _admit_run_input(self, payload: UserMessagePayload, active: AgentRun) -> bool:
+        """Apply a control only to the same run that owned admission."""
+        coordinator = self._session_run_coordinator
+        session_id = payload.session_id
+        if (
+            not active.root_turn_id or not payload.turn_id or not payload.content or not active.trigger
+            or coordinator.get_run_status(session_id=session_id, run_id=active.run_id, revision=active.revision)
+            not in {"running", "cancelling"}
         ):
-            raise RuntimeError("Active run could not be cancelled for replacement")
+            return False
+        reason = replacement_reason(payload, active)
+        if reason is None and not is_strict_cancel_text(payload.content):
+            scoped = bool(active.trigger.payload.get("isolated_record_scope"))
+            if not accepts_plain_input(payload, scoped_run=scoped):
+                return False
+            coordinator.handle_user_turn(payload)
+            return True
+        closed = await self._postprocess_service.cancel_turn(
+            turn_id=active.root_turn_id, session_id=session_id, user_id=payload.user_id,
+            run_id=active.run_id, run_revision=active.revision, reason=reason or "user_cancel",
+        )
+        if closed is None:
+            return False
+        cancelling = coordinator.request_cancel(
+            session_id=session_id, run_id=active.run_id, revision=active.revision,
+            anchor_turn_id=active.root_turn_id, requested_by="user", reason=closed.error_text or "user_cancel",
+            replacement=payload if reason else None,
+        )
+        if reason is None:
+            await self._postprocess_service.persist_turn_supersessions(
+                superseded_turns=[TurnSupersession(
+                    turn_id=payload.turn_id, anchor_turn_id=active.root_turn_id, reason="message",
+                )],
+                updated_at_ms=now_wall_ms(),
+            )
         await _cancel_child_runs(
-            session_id=payload.session_id,
-            run_id=active_run.run_id,
-            run_revision=active_run.revision,
-            strict=True,
+            session_id=session_id, run_id=active.run_id, run_revision=active.revision, strict=bool(reason),
         )
-        await _cancel_owned_run_plan(
-            session_id=payload.session_id,
-            run_id=active_run.run_id,
-            strict=True,
-        )
-        logger.info(
-            "Active run replacement requested",
-            session_id=payload.session_id,
-            run_id=active_run.run_id,
-            replacement_turn_id=payload.turn_id,
-        )
-        return True
-
-    def _fact_targets_active_run(self, fact: FactRecord) -> bool:
-        """Return whether one user fact belongs to an existing live run."""
-
-        if fact.event_type != EventTypes.USER_MESSAGE:
-            return False
-        payload = fact.payload if isinstance(fact.payload, dict) else {}
-        session_id = str(payload.get("session_id") or "").strip()
-        if not session_id:
-            return False
-        active_run = self._session_run_coordinator.get_active_run(session_id)
-        return bool(
-            active_run is not None
-            and active_run.status in {"running", "cancelling"}
-            and str(payload.get("turn_id") or "").strip()
-            != str(active_run.root_turn_id or "").strip()
-        )
-
-    def _queue_active_run_input_at_admission_boundary(
-        self,
-        fact: FactRecord,
-    ) -> bool:
-        """Persist an ordinary user message on the currently active run."""
-
-        if fact.event_type != EventTypes.USER_MESSAGE:
-            return False
-        payload_dict = fact.payload if isinstance(fact.payload, dict) else {}
-        payload = UserMessagePayload.from_dict(
-            payload_dict,
-            fallback_user_id=self.agent_id,
-        )
-        if not payload.session_id or not payload.content:
-            return False
-        if payload.run_disposition == RUN_REPLACE_DISPOSITION:
-            return False
-        active_run = self._session_run_coordinator.get_active_run(payload.session_id)
-        if active_run is None or active_run.status not in {"running", "cancelling"}:
-            return False
-        if payload.turn_id and payload.turn_id == active_run.root_turn_id:
-            return False
-        scoped = bool(active_run.trigger and active_run.trigger.payload.get("isolated_record_scope"))
-        if not accepts_plain_input(payload, scoped_run=scoped):
-            return False
-        decision = self._session_run_coordinator.handle_user_turn(
-            payload,
-            source_fact=fact,
-        )
-        return decision.run_disposition == "message"
+        await _cancel_owned_run_plan(session_id=session_id, run_id=active.run_id, strict=bool(reason))
+        return reason is None or cancelling is not None
 
     async def _release_pending_inputs(
         self,
@@ -673,23 +559,25 @@ class ChatSessionControlMixin:
                 and str(active_run.root_turn_id or "").strip()
                 == cancellation_turn_id
             )
-            if not await self._mark_session_turn_cancelled(
-                active_run,
-                turn_id=cancellation_turn_id,
-                reason=reason,
-                expected_session_id=normalized_session_id,
-                expected_user_id=normalized_user_id,
-            ):
+            root = active_run if target_matches_active_root else None
+            if root is not None and root.trigger is not None:
+                if normalized_user_id and normalized_user_id != root.trigger.requester:
+                    return None
+                normalized_user_id = root.trigger.requester
+            closed = await self._postprocess_service.cancel_turn(
+                turn_id=cancellation_turn_id, session_id=normalized_session_id,
+                user_id=normalized_user_id, reason=reason,
+                run_id=root.run_id if root is not None else None,
+                run_revision=root.revision if root is not None else 0,
+            )
+            if closed is None:
                 return None
-            if target_matches_active_root:
-                cancelling_run = self._session_run_coordinator.request_cancel(
-                    session_id=normalized_session_id,
-                    requested_by=requested_by,
-                    reason=reason,
-                    anchor_turn_id=cancellation_turn_id,
+            if root is not None:
+                self._session_run_coordinator.request_cancel(
+                    session_id=normalized_session_id, requested_by=requested_by,
+                    reason=reason, anchor_turn_id=cancellation_turn_id,
+                    run_id=root.run_id, revision=root.revision,
                 )
-                if cancelling_run is not None:
-                    active_run = cancelling_run
 
         if not target_matches_active_root:
             await self.discard_pending_turn_for_message_delete(
@@ -699,7 +587,7 @@ class ChatSessionControlMixin:
                 run_revision=active_run.revision if active_run is not None else None,
             )
             await self._postprocess_service.emit_execution_control_notification(
-                user_id=normalized_user_id or self.agent_id,
+                user_id=closed.user_id,
                 session_id=normalized_session_id,
                 turn_id=cancellation_turn_id,
                 run_id=None,
@@ -731,10 +619,6 @@ class ChatSessionControlMixin:
             session_id=normalized_session_id,
             run_id=active_run.run_id,
         )
-        await self._postprocess_service.mark_user_turn_delivery_terminal_if_persisted(
-            turn_id=cancellation_turn_id,
-            source_fact=None,
-        )
         completed, pending_inputs = (
             self._session_run_coordinator.complete_run_with_pending_inputs(
                 session_id=normalized_session_id,
@@ -750,7 +634,7 @@ class ChatSessionControlMixin:
                 pending_inputs=pending_inputs,
             )
         await self._postprocess_service.emit_execution_control_notification(
-            user_id=normalized_user_id or self.agent_id,
+            user_id=closed.user_id,
             session_id=normalized_session_id,
             turn_id=cancellation_turn_id,
             run_id=active_run.run_id,
@@ -758,110 +642,17 @@ class ChatSessionControlMixin:
             can_cancel=False,
             label="Run cancelled",
         )
-        current_run = (
-            self._session_run_coordinator.get_active_run(normalized_session_id)
-            or active_run
-        )
         return {
             "session_id": normalized_session_id,
             "turn_id": cancellation_turn_id,
-            "run_id": current_run.run_id,
-            "revision": current_run.revision,
-            "status": current_run.status,
-            "cancel_reason": current_run.cancel_reason,
-            "cancel_requested_by": current_run.cancel_requested_by,
-            "cancel_anchor_turn_id": current_run.cancel_anchor_turn_id,
+            "run_id": active_run.run_id,
+            "revision": active_run.revision,
+            "status": "cancelled",
+            "cancel_reason": reason,
+            "cancel_requested_by": requested_by,
+            "cancel_anchor_turn_id": cancellation_turn_id,
             "cancelled_child_ids": cancelled_child_ids,
         }
-
-    async def _mark_session_turn_cancelled(
-        self,
-        active_run: Any | None,
-        *,
-        turn_id: str | None = None,
-        reason: str | None = None,
-        expected_session_id: str | None = None,
-        expected_user_id: str | None = None,
-    ) -> bool:
-        chat_store = self._chat_store
-        if chat_store is None:
-            return True
-        normalized_turn_id = str(
-            turn_id
-            or (active_run.cancel_anchor_turn_id if active_run is not None else None)
-            or (active_run.root_turn_id if active_run is not None else None)
-            or "",
-        ).strip()
-        if not normalized_turn_id:
-            return True
-        existing_turn = await chat_store.get_turn(normalized_turn_id)
-        if existing_turn is None:
-            return False
-        normalized_session_id = str(expected_session_id or "").strip()
-        normalized_user_id = str(expected_user_id or "").strip()
-        if (
-            normalized_session_id
-            and existing_turn.session_id != normalized_session_id
-        ):
-            return False
-        if normalized_user_id and existing_turn.user_id != normalized_user_id:
-            return False
-        if str(existing_turn.status or "").strip().lower() == "cancelled":
-            return True
-        completed_at_ms = now_wall_ms()
-        cancellation_reason = str(
-            reason
-            or (active_run.cancel_reason if active_run is not None else None)
-            or "user_cancel"
-        )
-        cancelled = await chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=normalized_turn_id,
-            expected_session_id=normalized_session_id or None,
-            expected_user_id=normalized_user_id or None,
-            run_id=(
-                existing_turn.run_id
-                or (active_run.run_id if active_run is not None else None)
-            ),
-            run_revision=(
-                existing_turn.run_revision
-                or int(active_run.revision if active_run is not None else 0)
-            ),
-            reason=cancellation_reason,
-            updated_at_ms=completed_at_ms,
-        )
-        if not cancelled:
-            current_turn = await chat_store.get_turn(normalized_turn_id)
-            return bool(
-                current_turn is not None
-                and (
-                    not normalized_session_id
-                    or current_turn.session_id == normalized_session_id
-                )
-                and (
-                    not normalized_user_id
-                    or current_turn.user_id == normalized_user_id
-                )
-                and str(current_turn.status or "").strip().lower() == "cancelled"
-            )
-        await self._postprocess_service.emit_turn_trace(
-            user_id=existing_turn.user_id,
-            session_id=existing_turn.session_id,
-            turn_id=existing_turn.turn_id,
-            started_at_ms=existing_turn.created_at_ms,
-            status="cancelled", ended_at_ms=completed_at_ms,
-            user_message=str(
-                active_run.root_user_message if active_run is not None else ""
-            ),
-            mode=existing_turn.execution_mode or "agent_run",
-            run_id=(
-                existing_turn.run_id
-                or (active_run.run_id if active_run is not None else None)
-            ),
-            run_revision=existing_turn.run_revision
-            or int(active_run.revision if active_run is not None else 0),
-            error_summary=cancellation_reason,
-        )
-        return True
 
     async def request_session_detach(
         self,

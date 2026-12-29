@@ -14,6 +14,7 @@ from magi.agent.task_agents.handlers.run_contracts import (
     AgentRun,
     PendingTurn,
     RunResult,
+    RUN_REPLACE_DISPOSITION,
 )
 
 if TYPE_CHECKING:
@@ -50,14 +51,30 @@ class SessionRunLifecycleMixin:
         self,
         *,
         session_id: str,
+        run_id: str,
+        revision: int,
+        anchor_turn_id: str,
         requested_by: str,
         reason: str = "user_cancel",
-        anchor_turn_id: str | None = None,
+        replacement: UserMessagePayload | None = None,
     ) -> AgentRun | None:
-        """Mark the active run as cancelling when one exists."""
+        """Signal the exact cancelled execution and retain a replacement for release."""
         active_run = self._run_store.get_active_run(session_id)
-        if active_run is None:
+        if (
+            active_run is None or active_run.run_id != run_id or active_run.revision != revision
+            or active_run.root_turn_id != anchor_turn_id
+        ):
             return None
+        if replacement is not None:
+            if (
+                not replacement.turn_id or replacement.turn_id == anchor_turn_id
+                or replacement.session_id != session_id or not active_run.trigger
+                or replacement.user_id != active_run.trigger.requester
+            ):
+                raise ValueError("Replacement does not belong to the cancelled run")
+            self._run_store.append_pending_turn(
+                session_id, replacement.turn_id, replacement.content, disposition=RUN_REPLACE_DISPOSITION,
+            )
         cancelling_run = self._run_store.request_cancel(
             session_id,
             requested_by=requested_by,

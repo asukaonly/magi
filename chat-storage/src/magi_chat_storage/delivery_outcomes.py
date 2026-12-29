@@ -524,6 +524,8 @@ class AssistantOutcomes:
                     """
                     UPDATE chat_turns
                     SET status = 'cancelled',
+                        run_id = ?,
+                        run_revision = ?,
                         updated_at_ms = ?,
                         completed_at_ms = ?,
                         error_text = COALESCE(error_text, ?)
@@ -531,6 +533,8 @@ class AssistantOutcomes:
                       AND status IN ('queued', 'running')
                     """,
                     (
+                        run_id or owner["run_id"],
+                        int(run_revision if run_id else owner["run_revision"] or 0),
                         int(updated_at_ms),
                         int(updated_at_ms),
                         str(reason or "user_cancel"),

@@ -2058,6 +2058,14 @@ turn and attached to the run with the single disposition `message`.
 adds a typed `RunInputMessage` to context. The old AUGMENT/STEER/DEFER semantic
 classifier and its extra LLM call are retired.
 
+Ingress checks the requester and the admitted delivery attempt before a live
+turn can accept an instruction. A stop or replacement first closes the exact
+root turn, delivery and model context in one chat transaction. Only that
+committed root and run revision may signal cancellation or retain a replacement.
+A completed root wins a concurrent stop. Its follow-up is a separate turn.
+Cancelling a queued turn never supplies another turn's run identity or context.
+A trace sink failure cannot undo an accepted cancellation.
+
 An explicit `run_disposition=replace` follows a different deterministic path.
 It is durably queued as the replacement root, never injected into the old
 model context, and cancels the exact active run plus its owned children and

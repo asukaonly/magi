@@ -107,38 +107,14 @@ def test_second_turn_starts_new_root_after_completion() -> None:
     assert second.run_disposition == "root"
 
 
-def test_replace_turn_cancels_active_run_without_joining_its_input_queue() -> None:
+def test_replacement_cannot_bypass_the_durable_admission_boundary() -> None:
     coordinator = SessionRunCoordinator()
     first = _route_user(coordinator, "Inspect login.", turn_id="turn-1")
     assert first.active_run is not None
-
-    replacement = _route_user(
-        coordinator,
-        "Work on checkout instead.",
-        turn_id="turn-2",
-        run_disposition="replace",
-    )
-
-    assert replacement.run_disposition == "replace"
-    assert replacement.active_run is not None
-    assert replacement.active_run.status == "cancelling"
-    assert replacement.active_run.cancel_reason == "user_replace"
-    assert replacement.active_run.cancel_anchor_turn_id == "turn-1"
-    assert [
-        (item.turn_id, item.disposition)
-        for item in replacement.active_run.pending_turns
-    ] == [("turn-2", "replace")]
-
-    completed, pending = coordinator.complete_run_with_pending_inputs(
-        session_id="s-chat",
-        run_id=replacement.active_run.run_id,
-        revision=replacement.active_run.revision,
-    )
-
-    assert completed is True
-    assert [(item.turn_id, item.disposition) for item in pending] == [
-        ("turn-2", "replace")
-    ]
+    with pytest.raises(ValueError, match="durable cancellation"):
+        _route_user(coordinator, "Work on checkout instead.", turn_id="turn-2", run_disposition="replace")
+    active = coordinator.get_active_run("s-chat")
+    assert active.status == "running" and not active.pending_turns
 
 
 @pytest.mark.asyncio
@@ -160,6 +136,7 @@ async def test_cancel_completion_returns_each_unconsumed_input_once() -> None:
         control,
     )
     cancelling = coordinator.request_cancel(
+        run_id=root.active_run.run_id, revision=root.active_run.revision,
         session_id="s-chat",
         requested_by="user",
         anchor_turn_id="turn-1",

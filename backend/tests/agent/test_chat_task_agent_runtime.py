@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.llm.interrupts import CancellationRaised, RetractRaised
 from magi.agent.runtime.types import TaskAgentType
@@ -214,6 +215,23 @@ async def _create_admitted_turn(
         command_id=command_id,
         updated_at_ms=1710000002000 + command_id,
     )
+
+
+@pytest.fixture
+async def control_store(runtime_paths_with_schema):
+    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await store.initialize()
+    try:
+        yield store
+    finally:
+        await store.shutdown()
+
+
+async def _admit_inputs(store: ChatStore, *turn_ids: str) -> None:
+    for command_id, turn_id in enumerate(turn_ids, 301):
+        await _create_admitted_turn(
+            store, session_id="s-chat", user_id="u-chat", turn_id=turn_id, command_id=command_id,
+        )
 
 
 def _tool_loop_fact(*, revision: int = 0) -> FactRecord:
@@ -620,8 +638,9 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phrase", ["Stop!", "取消！"])
-async def test_add_fact_strict_cancel_requests_cancel_on_active_run(phrase) -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+async def test_add_fact_strict_cancel_requests_cancel_on_active_run(control_store, phrase) -> None:
+    await _admit_inputs(control_store, "turn-1", "turn-cancel")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     # Prime an active run as if a turn is in flight.
     agent._session_run_coordinator.handle_user_turn(
         UserMessagePayload(
@@ -714,6 +733,7 @@ async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
     ("selected", "stop", True), ("chat", "stop", True),
 ])
 async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn(
+    control_store,
     root_scope, incoming_scope, expected_input, monkeypatch,
 ):
     from magi.core.record_selection import RecordSelection
@@ -723,7 +743,8 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
         lambda: SimpleNamespace(current_run_plan=lambda *args, **kwargs: None),
     )
 
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+    await _admit_inputs(control_store, "root", "next")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
 
     def message(scope):
         return {
@@ -756,9 +777,11 @@ async def test_read_restrictions_revoke_the_run_and_preserve_the_entire_new_turn
 
 @pytest.mark.asyncio
 async def test_add_fact_replace_cancels_owned_children_and_plan_without_injection(
+    control_store,
     monkeypatch,
 ) -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+    await _admit_inputs(control_store, "turn-1", "turn-2")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     root = agent._session_run_coordinator.handle_user_turn(
         UserMessagePayload(
             user_id="u-chat",
@@ -848,10 +871,12 @@ async def test_rejected_managed_cancel_does_not_cancel_active_run() -> None:
 
 
 @pytest.mark.asyncio
-async def test_strict_cancel_waits_for_run_admission_boundary(monkeypatch) -> None:
+async def test_strict_cancel_waits_for_run_admission_boundary(control_store, monkeypatch) -> None:
+    await _admit_inputs(control_store, "turn-root", "turn-cancel")
     agent = _AroutePausedChatAgent(
         agent_id="u-chat",
         llm_adapter=_FakeLLMAdapter(),
+        chat_store=control_store,
     )
     agent.cancellation_committed.set()
     root_fact = _user_fact("Inspect the login flow.", turn_id="turn-root")
@@ -983,9 +1008,11 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
 
 @pytest.mark.asyncio
 async def test_session_cancel_uses_shared_pending_input_release_barrier(
+    control_store,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+    await _admit_inputs(control_store, "turn-root", "turn-input")
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     agent._session_run_coordinator._run_store.create_active_run(
         "s-chat",
         root_turn_id="turn-root",
@@ -1004,9 +1031,13 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
         cancellation_order.append("worker_cancel")
         return []
 
+    persist = agent._postprocess_service.cancel_turn
+
     async def _persist_cancel(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        result = await persist(*_args, **_kwargs)
+        assert result.status == "cancelled"
         cancellation_order.append("durable_cancel")
-        return True
+        return result
 
     async def _checkpoint_and_release(
         *,
@@ -1029,8 +1060,8 @@ async def test_session_cancel_uses_shared_pending_input_release_barrier(
         return None
 
     monkeypatch.setattr(
-        agent,
-        "_mark_session_turn_cancelled",
+        agent._postprocess_service,
+        "cancel_turn",
         _persist_cancel,
     )
     monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_run)
@@ -1562,7 +1593,7 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
         chat_store=chat_store,
     )
     forbidden_calls: list[str] = []
-    original_mark_cancelled = agent._mark_session_turn_cancelled
+    original_mark_cancelled = agent._postprocess_service.cancel_turn
 
     async def _mark_and_signal(*args, **kwargs):  # type: ignore[no-untyped-def]
         changed = await original_mark_cancelled(*args, **kwargs)
@@ -1595,7 +1626,7 @@ async def test_aroute_winner_is_cancelled_before_tools_or_model(
         forbidden_calls.append("execution")
         return object()
 
-    monkeypatch.setattr(agent, "_mark_session_turn_cancelled", _mark_and_signal)
+    monkeypatch.setattr(agent._postprocess_service, "cancel_turn", _mark_and_signal)
     monkeypatch.setattr(session_control_module, "_cancel_child_runs", _cancel_workers)
     monkeypatch.setattr(
         agent._postprocess_service,
@@ -1864,6 +1895,9 @@ async def test_pending_message_delete_keeps_root_run_and_discards_only_target(
         root_turn_id="turn-root",
         root_user_message="Finish the root task",
         run_id="run-root",
+        trigger=build_user_message_trigger(
+            source="api", requester="u-chat", content="Finish the root task", turn_id="turn-root",
+        ),
     )
     run_store.append_pending_turn(
         "s-chat",
@@ -1982,6 +2016,9 @@ async def test_queued_message_delete_does_not_interrupt_active_root() -> None:
         root_turn_id="turn-root",
         root_user_message="Finish the root task",
         run_id="run-root",
+        trigger=build_user_message_trigger(
+            source="api", requester="u-chat", content="Finish the root task", turn_id="turn-root",
+        ),
     )
     run_store.bump_revision("s-chat")
     root_fact = _user_fact("Finish the root task", turn_id="turn-root")

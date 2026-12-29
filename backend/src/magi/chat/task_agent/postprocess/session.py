@@ -6,6 +6,8 @@ import asyncio
 import inspect
 from typing import Any, Callable, Protocol, cast
 
+from magi.chat.contracts import ChatTurnRecord
+from magi.chat.ports import ChatRepository
 from magi.agent.trace import now_wall_ms
 from magi.core.logger import get_logger
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
@@ -21,18 +23,11 @@ class _SessionPostprocessHostProtocol(Protocol):
     _resolve_session_run_status: Callable[[str, str, int], Any] | None
     _release_pending_inputs: Callable[[str, list[Any]], Any] | None
     _unified_memory: Any
-    _chat_store: Any
+    _chat_store: ChatRepository | None
     _background_tasks: set[asyncio.Task[Any]]
     _pending_input_release_retry_keys: set[tuple[str, str, int]]
 
-    async def emit_turn_trace(self, **kwargs: Any) -> None: ...
-
-    async def mark_user_turn_delivery_terminal_if_persisted(
-        self,
-        *,
-        turn_id: str | None,
-        source_fact: Any,
-    ) -> bool: ...
+    async def _trace_closed_turn(self, turn: ChatTurnRecord) -> None: ...
 
     async def emit_execution_control_notification(
         self,
@@ -67,29 +62,14 @@ class ChatPostprocessSessionMixin:
         if status in {"cancelling", "cancelled"}:
             active_run = context.active_run
             cancellation_turn_id = (
-                str(
-                    (
-                        active_run.cancel_anchor_turn_id
-                        if active_run is not None
-                        else None
-                    )
-                    or (
-                        active_run.root_turn_id
-                        if active_run is not None
-                        else None
-                    )
-                    or getattr(context.latest_payload, "turn_id", None)
-                    or ""
-                ).strip()
-                or None
+                active_run.root_turn_id if active_run is not None
+                else getattr(context.latest_payload, "turn_id", None)
             )
-            cancellation_committed = await self._mark_cancelled_turn(context)
-            if cancellation_committed:
-                await host.mark_user_turn_delivery_terminal_if_persisted(
-                    turn_id=cancellation_turn_id,
-                    source_fact=context.latest_fact,
-                )
-            else:
+            if not cancellation_turn_id or await self.cancel_turn(
+                turn_id=cancellation_turn_id, session_id=context.session_id, user_id=context.user_id,
+                run_id=run_id, run_revision=revision,
+                reason=(active_run.cancel_reason if active_run is not None else None) or "user_cancel",
+            ) is None:
                 status = "completed"
         try:
             completion = host._complete_session_run(
@@ -114,7 +94,6 @@ class ChatPostprocessSessionMixin:
         if not completed:
             return
         if status in {"cancelling", "cancelled"}:
-            active_run = context.active_run
             await host.emit_execution_control_notification(
                 user_id=context.user_id,
                 session_id=context.session_id,
@@ -144,68 +123,35 @@ class ChatPostprocessSessionMixin:
             return bool(completed), list(pending_inputs or [])
         return completion is not False, []
 
-    async def _mark_cancelled_turn(self, context: ChatRuntimeContext) -> bool:
+    async def cancel_turn(
+        self,
+        *,
+        turn_id: str,
+        session_id: str,
+        user_id: str | None,
+        run_id: str | None,
+        run_revision: int,
+        reason: str,
+    ) -> ChatTurnRecord | None:
+        """Close exactly one admitted turn, including its delivery and owned context."""
         host = cast(_SessionPostprocessHostProtocol, self)
-        if host._chat_store is None:
-            return True
-        active_run = context.active_run
-        turn_id = str(
-            (active_run.cancel_anchor_turn_id if active_run is not None else None)
-            or (active_run.root_turn_id if active_run is not None else None)
-            or getattr(context.latest_payload, "turn_id", None)
-            or ""
-        ).strip()
-        if not turn_id:
-            return True
-        existing_turn = await host._chat_store.get_turn(turn_id)
-        if existing_turn is None:
-            return True
-        if str(existing_turn.status or "").strip().lower() == "cancelled":
-            return True
-        completed_at_ms = now_wall_ms()
-        cancellation_reason = (
-            str(active_run.cancel_reason or "").strip()
-            if active_run is not None
-            else ""
+        store = host._chat_store
+        if store is None or not turn_id or not session_id:
+            return None
+        changed = await store.cancel_user_turn_delivery_if_active(
+            turn_id=turn_id, expected_session_id=session_id, expected_user_id=user_id,
+            run_id=run_id, run_revision=run_revision, reason=reason, updated_at_ms=now_wall_ms(),
         )
-        cancelled = await host._chat_store.cancel_user_turn_delivery_if_active(
-            turn_id=existing_turn.turn_id,
-            expected_session_id=context.session_id,
-            expected_user_id=context.user_id,
-            run_id=context.session_run_id,
-            run_revision=int(context.session_run_revision or 0),
-            reason=cancellation_reason or "user_cancel",
-            updated_at_ms=completed_at_ms,
-        )
-        if not cancelled:
-            current_turn = await host._chat_store.get_turn(turn_id)
-            return bool(
-                current_turn is not None
-                and str(current_turn.status or "").strip().lower() == "cancelled"
-            )
-        await host.emit_turn_trace(
-            user_id=existing_turn.user_id,
-            session_id=existing_turn.session_id,
-            turn_id=existing_turn.turn_id,
-            started_at_ms=existing_turn.created_at_ms,
-            status="cancelled", ended_at_ms=completed_at_ms,
-            user_message=(
-                str(
-                    active_run.root_user_message
-                    or context.latest_user_message
-                    or ""
-                )
-                if active_run is not None
-                else str(context.latest_user_message or "")
-            ),
-            mode=str(existing_turn.execution_mode or "agent_run"),
-            run_id=existing_turn.run_id or context.session_run_id,
-            run_revision=existing_turn.run_revision
-            or int(context.session_run_revision or 0),
-            error_summary=existing_turn.error_text
-            or (active_run.cancel_reason if active_run is not None else None),
-        )
-        return True
+        turn = await store.get_turn(turn_id)
+        if (
+            turn is None or turn.status != "cancelled" or turn.session_id != session_id
+            or (user_id is not None and turn.user_id != user_id)
+            or (run_id is not None and (turn.run_id, turn.run_revision) != (run_id, run_revision))
+        ):
+            return None
+        if changed:
+            await host._trace_closed_turn(turn)
+        return turn
 
     async def _release_pending_user_inputs(
         self,

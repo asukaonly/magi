@@ -51,7 +51,7 @@ from magi.agent.task_agents.handlers import (
     ChatExecutionRequest,
     ExecutionResult,
 )
-from magi.agent.task_agents.common import AgentRunExecutionResult
+from magi.agent.task_agents.common import AgentRunExecutionResult, UserMessagePayload
 from magi.chat.task_agent.context_assembler import CachedConversationHistory
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.reply_context import ChatReplyContextMixin
@@ -268,38 +268,31 @@ class ChatTaskAgent(
         summary = await self._chat_read_service.aget_session_summary(user_id, session_id)
         return summary.workspace_path if summary is not None else None
 
-    async def add_fact(self, fact: FactRecord) -> bool:
-        """Admit controls and active-run inputs without starting a second loop."""
-
-        async with self._chat_execution_admission_boundary():
-            if await self._request_ingress_replace_at_admission_boundary(fact):
-                return True
-            if await self._request_ingress_cancel_at_admission_boundary(fact):
-                return True
-            if self._queue_active_run_input_at_admission_boundary(fact):
-                return True
-            return await super().add_fact(fact)
-
-    async def add_fact_with_admission(
+    async def _enqueue_fact(
         self,
         fact: FactRecord,
         *,
-        admit: Callable[[], Awaitable[bool]],
+        admit: Callable[[], Awaitable[bool]] | None = None,
     ) -> FactAdmissionResult:
-        """Atomically admit a managed root, control, or active-run input."""
-
+        """Resolve one owner and admission before applying live inputs or controls."""
         async with self._chat_execution_admission_boundary():
-            if self._fact_targets_active_run(fact):
-                if not await admit():
-                    return FactAdmissionResult(queued=False, superseded=True)
-                if await self._request_ingress_replace_at_admission_boundary(fact):
-                    return FactAdmissionResult(queued=True)
-                if await self._request_ingress_cancel_at_admission_boundary(fact):
-                    return FactAdmissionResult(queued=True)
-                if self._queue_active_run_input_at_admission_boundary(fact):
-                    return FactAdmissionResult(queued=True)
-                return FactAdmissionResult(queued=await super().add_fact(fact))
-            return await super().add_fact_with_admission(fact, admit=admit)
+            if fact.event_type != EventTypes.USER_MESSAGE:
+                return await super()._enqueue_fact(fact, admit=admit)
+            payload = UserMessagePayload.from_dict(fact.payload, fallback_user_id="")
+            active = self._session_run_coordinator.get_active_run(payload.session_id)
+            if active is None or active.status not in {"running", "cancelling"}:
+                return await super()._enqueue_fact(fact, admit=admit)
+            if not payload.user_id or not active.trigger or active.trigger.requester != payload.user_id:
+                return FactAdmissionResult(queued=False)
+            if not payload.turn_id or payload.turn_id == active.root_turn_id:
+                return await super()._enqueue_fact(fact, admit=admit)
+            if admit is not None and not await admit():
+                return FactAdmissionResult(queued=False, superseded=True)
+            if not await self._fact_delivery_is_executable(fact):
+                return FactAdmissionResult(queued=False, superseded=admit is not None)
+            if await self._admit_run_input(payload, active):
+                return FactAdmissionResult(queued=True)
+            return await super()._enqueue_fact(fact)
 
     async def handle_fact(self, fact: FactRecord) -> None:
         _ = fact
@@ -356,6 +349,8 @@ class ChatTaskAgent(
             return False
         executable = (
             delivery.delivery_state == CHAT_DELIVERY_STATE_ADMITTED
+            and delivery.session_id == payload.get("session_id")
+            and delivery.user_id == payload.get("user_id")
             and delivery.delivery_attempt_no == int(fact.delivery_attempt_no)
             and delivery.current_command_id == int(fact.runtime_command_id)
         )
