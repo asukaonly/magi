@@ -1641,6 +1641,10 @@ recent and per-schedule endpoints. The gateway does not query scheduler tables.
 LLM usage summary and time-series HTTP endpoints delegate to the Python usage
 store, which owns aggregation, currency grouping and row conversion. Missing
 runtime storage returns an unavailable response instead of fabricated zero usage.
+The chat trace management endpoint joins only a verified chat root to the
+usage store. Missing or expired usage, uncertain ownership and a concurrent
+turn retirement all yield `task_usage: null`. Neither stored trace events nor
+chat rows duplicate the resulting task price breakdown.
 
 Runtime overview combines native OS/readiness measurements with authenticated
 `runtime.metrics` snapshots assembled from the usage, memory and scheduler owners.

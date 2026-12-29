@@ -2283,6 +2283,17 @@ canonical plan by `run_id`; the combined projection is the source for:
 - first-action and total runtime latency;
 - token totals, reasoning escalation count, and repair exhaustion count.
 
+The authenticated management route `GET /api/messages/trace` returns the
+selected turn's execution snapshot and a separate nullable `task_usage`.
+Only matching run admissions can identify a chat root. The API checks the
+accepted turn and root within the same owner and session and discards
+accounting if either is retired while reading usage. Callers cannot select a
+root directly. Missing usage leaves the turn detail available. Branch ordinals
+group dispatches without exposing the ledger's internal identifiers. A retry
+may cross groups and auxiliary calls may be retried. Neither group decision
+counts nor retry counts should be added to the dispatch total. The tool-facing
+reader omits both the provider input and the task ledger.
+
 LLM trace previews describe runtime-normalized content, not raw provider
 responses. The native provider bridge builds `response_preview` from parsed
 `ProviderResponse.content` (or visible streaming text), collapses whitespace,

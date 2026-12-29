@@ -134,6 +134,9 @@ class ExecutionTraceSnapshot:
     supersession_reason: Optional[str]
     summary: ExecutionTraceSummary
     root: ExecutionTraceNode
+    # Admission identity is a private read-side join key. It is never part of the wire snapshot.
+    task_root_turn_id: str | None = field(default=None, repr=False)
+    context_sent: dict[str, Any] | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -150,4 +153,5 @@ class ExecutionTraceSnapshot:
             "supersession_reason": self.supersession_reason,
             "summary": self.summary.to_dict(),
             "root": self.root.to_dict(),
+            **({"context_sent": self.context_sent} if self.context_sent is not None else {}),
         }

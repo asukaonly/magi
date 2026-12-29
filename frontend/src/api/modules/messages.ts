@@ -1,3 +1,4 @@
+import { parseTraceResponse, type TraceResponse } from '../trace-contract';
 import { type LifecycleWire, parseConfirmed } from '../lifecycle-contract';
 import { type ClientWire, parseTurnSnapshot, parseSendConfirmation } from '../client-contract';
 import { validateClearHistoryResponse, validateDeleteMessageResponse, validateDeleteSessionResponse } from '../generated/lifecycle-validators';
@@ -198,109 +199,6 @@ export interface DetachRunData {
   detach_anchor_turn_id?: string | null;
 }
 
-export interface ExecutionPlanStepSummary {
-  subtask_id?: string | null;
-  label: string;
-  status: string;
-}
-
-export interface ExecutionPlanSummary {
-  planner?: string | null;
-  parallel_mode: string;
-  total_steps: number;
-  remaining_steps: number;
-  steps: ExecutionPlanStepSummary[];
-}
-
-export interface ExecutionTraceSummary {
-  turn_id: string;
-  mode: string;
-  status: string;
-  headline: string;
-  active_steps: number;
-  completed_steps: number;
-  failed_steps: number;
-  duration_seconds: number;
-  trace_available: boolean;
-  plan_summary?: ExecutionPlanSummary | null;
-  continued_from_turn_id?: string | null;
-  continued_from_trace_id?: string | null;
-  superseded_by_turn_id?: string | null;
-  supersession_reason?: string | null;
-  total_input_tokens?: number;
-  total_output_tokens?: number;
-  total_reasoning_tokens?: number;
-  runtime_metrics?: RuntimeMetricsSummary;
-}
-
-export interface RuntimeMetricsSummary {
-  runtime_latency_ms?: number;
-  first_action_latency_ms?: number | null;
-  model_calls?: number;
-  model_calls_without_usage?: number;
-  tool_calls?: number;
-  tool_failures?: number;
-  tool_recovery_expansions?: number;
-  validation_attempts?: number;
-  validation_failures?: number;
-  repair_iterations?: number;
-  reasoning_escalations?: number;
-  child_fanout?: number;
-  child_cancellations?: number;
-  completion_gate_checks?: number;
-  completion_gate_rejections?: number;
-}
-
-export interface ExecutionTraceNode {
-  id: string;
-  kind: string;
-  label: string;
-  status: string;
-  started_at?: number | null;
-  ended_at?: number | null;
-  result_preview?: string;
-  error?: string | null;
-  metadata?: Record<string, unknown>;
-  children: ExecutionTraceNode[];
-}
-
-export interface ExecutionTraceContextSection {
-  title: string;
-  preview: string;
-  char_count: number;
-}
-
-export interface ExecutionTraceContextSent {
-  provider: string;
-  model: string;
-  is_local_provider: boolean;
-  redacted: boolean;
-  excluded_local_only_count: number;
-  recent_life_brief_items: string[];
-  recalled_memory_items: string[];
-  system_prompt_sections: ExecutionTraceContextSection[];
-  working_context_sections: ExecutionTraceContextSection[];
-  message_count: number;
-  captured_at?: number | null;
-}
-
-export interface ExecutionTraceSnapshot {
-  turn_id: string;
-  user_id: string;
-  session_id: string;
-  status: string;
-  mode: string;
-  started_at?: number | null;
-  ended_at?: number | null;
-  continued_from_turn_id?: string | null;
-  continued_from_trace_id?: string | null;
-  superseded_by_turn_id?: string | null;
-  supersession_reason?: string | null;
-  summary: ExecutionTraceSummary;
-  root: ExecutionTraceNode;
-  context_sent?: ExecutionTraceContextSent | null;
-}
-
 type ClearHistoryResponse = LifecycleWire<'ClearHistoryResponse'>;
 type CreateSessionResponse = {
   success: boolean;
@@ -313,14 +211,6 @@ type UpdateSessionWorkspaceResponse = { success: boolean; user_id: string; sessi
 type RecentWorkspacesResponse = { paths: string[] };
 type DeleteMessageResponse = LifecycleWire<'DeleteMessageResponse'>;
 type DeleteSessionResponse = LifecycleWire<'DeleteSessionResponse'>;
-type TraceResponse = {
-  success: boolean;
-  user_id: string;
-  session_id: string;
-  turn_id: string;
-  trace: ExecutionTraceSnapshot | null;
-};
-
 export const messagesApi = {
   getTurnSnapshot: async (sessionId: string, turnId: string): Promise<ClientWire<'TurnSnapshot'>> => {
     const response = await api.get<unknown>(`/messages/session/${encodeURIComponent(sessionId)}/turn/${encodeURIComponent(turnId)}`);
@@ -543,9 +433,9 @@ export const messagesApi = {
     sessionId: string,
     turnId: string
   ): Promise<TraceResponse> => {
-    const response = await api.get<TraceResponse>('/messages/trace', {
+    const response = await api.get<unknown>('/messages/trace', {
       params: { user_id: userId, session_id: sessionId, turn_id: turnId },
     });
-    return unwrapGatewayPayload(response);
+    return parseTraceResponse(unwrapGatewayPayload(response), userId, sessionId, turnId);
   },
 };

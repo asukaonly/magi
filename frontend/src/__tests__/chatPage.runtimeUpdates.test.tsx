@@ -1,3 +1,4 @@
+import { chatTrace } from '@/test/trace';
 import eventExamples from '../../../contracts/api/frontend-events-examples.json';
 import {
   defineChatPageSuite,
@@ -65,38 +66,11 @@ defineChatPageSuite('ChatPage runtime updates', () => {
 
   it('loads trace when opening a trace entry and refreshes it while the drawer stays open', async () => {
     const user = userEvent.setup();
-    vi.mocked(messagesApi.getTrace).mockResolvedValue({
-      success: true,
-      user_id: 'local_user',
-      session_id: 'session-1',
-      turn_id: 'turn-trace-open',
-      trace: {
-        turn_id: 'turn-trace-open',
-        user_id: 'local_user',
-        session_id: 'session-1',
-        status: 'running',
-        mode: 'orchestration',
-        summary: {
-          turn_id: 'turn-trace-open',
-          mode: 'orchestration',
-          status: 'running',
-          headline: '正在分析项目',
-          active_steps: 2,
-          completed_steps: 1,
-          failed_steps: 0,
-          duration_seconds: 1.4,
-          trace_available: true,
-        },
-        root: {
-          id: 'root-turn-trace-open',
-          kind: 'task',
-          label: 'Inspect repository',
-          status: 'running',
-          metadata: {},
-          children: [],
-        },
-      },
-    } as any);
+    const result = chatTrace('turn-trace-open', 'session-1');
+    result.trace.status = result.trace.summary.status = result.trace.root.status = 'running';
+    result.trace.summary.headline = '正在分析项目';
+    result.trace.root.label = 'Inspect repository';
+    vi.mocked(messagesApi.getTrace).mockResolvedValue(result);
 
     render(<ChatPage />);
 

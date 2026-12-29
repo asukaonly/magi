@@ -1,3 +1,4 @@
+import { chatTrace } from '@/test/trace';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,42 +20,9 @@ vi.mock('react-i18next', () => ({
 
 describe('P1-D2 ToolchainDrawer Context Sent panel', () => {
   it('renders a collapsible Context Sent panel showing provider, redaction, brief, memory, and sections', () => {
+    const { trace } = chatTrace();
     const snapshot = normalizeTraceSnapshot({
-      turn_id: 'turn-1',
-      user_id: 'local_user',
-      session_id: 'sess-1',
-      status: 'completed',
-      mode: 'function_calling',
-      summary: {
-        turn_id: 'turn-1',
-        mode: 'function_calling',
-        status: 'completed',
-        headline: 'Answered',
-        active_steps: 0,
-        completed_steps: 1,
-        failed_steps: 0,
-        duration_seconds: 1.2,
-        trace_available: true,
-        total_input_tokens: 400,
-        total_output_tokens: 120,
-      },
-      root: {
-        id: 'root-1',
-        kind: 'root',
-        label: 'Turn',
-        status: 'completed',
-        metadata: {},
-        children: [
-          {
-            id: 'llm-1',
-            kind: 'llm_call',
-            label: 'LLM',
-            status: 'completed',
-            metadata: { provider: 'anthropic', model: 'claude-sonnet-4-6' },
-            children: [],
-          },
-        ],
-      },
+      ...trace,
       context_sent: {
         provider: 'anthropic',
         model: 'claude-sonnet-4-6',

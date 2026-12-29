@@ -16,12 +16,15 @@ export type {
   ChatHistoryMessage,
   ChatSessionListItem,
   SessionListResponse,
+} from './modules/messages';
+export type {
   ExecutionTraceSummary,
   ExecutionTraceNode,
   ExecutionTraceContextSection,
   ExecutionTraceContextSent,
   ExecutionTraceSnapshot,
-} from './modules/messages';
+  TaskUsage,
+} from './trace-contract';
 
 export { configApi } from './modules/config';
 export type {

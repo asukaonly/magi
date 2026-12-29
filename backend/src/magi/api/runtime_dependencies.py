@@ -10,6 +10,7 @@ from magi.user_profile.ports import UserProjectionRepositories
 
 if TYPE_CHECKING:
     from ..chat_preview.relationship import TrialRuntime
+    from ..llm.usage_store import LLMUsageStore
     from ..timeline.service import TimelineService
 
 
@@ -35,7 +36,7 @@ class ApiRuntimeDependencies:
     runtime_trace_store: Any = None
     runtime_trace_subscriber: Any = None
     llm_usage_subscriber: Any = None
-    llm_usage_store: Any = None
+    llm_usage_store: LLMUsageStore | None = None
     llm_adapter_ready: bool = False
     full_clear_recovery_pending: bool = False
     relationship_trial: Callable[[], TrialRuntime | None] | None = None

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import weakref
-from typing import Annotated, Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional, Protocol
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -19,7 +19,14 @@ from magi.core.chat_assets.io import (
 )
 from magi.core.chat_assets.paths import normalize_chat_asset_component
 from ...core.logger import get_logger
-from magi.api.runtime_dependencies import require_chat_forgetting_service, require_chat_read_service
+from magi.api.runtime_dependencies import (
+    get_api_runtime_dependencies,
+    require_chat_forgetting_service,
+    require_chat_read_service,
+)
+from ...core.client_models import TurnSnapshot
+from ...llm.task_usage import TaskUsage
+from ...runtime_trace.chat_trace.models import ExecutionTraceSnapshot
 from ...i18n import t
 from ...memory.provider import get_unified_memory
 from ...memory.recall_citations import visible_citations
@@ -27,7 +34,7 @@ from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
 from ...core.chat_cleanup import ChatSurfaceCleanupPendingError
 from ...utils.runtime import get_runtime_paths
 from .messages_common import get_chat_attachment_ingestion_service, require_session_id
-from .messages_models import ClearHistoryResponse, HistoryPageResponse
+from .messages_models import ClearHistoryResponse, HistoryPageResponse, TraceResponse
 from ...core.chat_read_models import InvalidPageCursor, StalePageCursor
 
 message_content_router = APIRouter()
@@ -259,45 +266,65 @@ async def get_conversation_history(
         raise HTTPException(status_code=503, detail="Conversation history unavailable") from exc
 
 
-@message_content_router.get("/trace", response_model=Dict[str, Any])
+class _ChatTurns(Protocol):
+    async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot: ...
+
+
+async def _task_usage(chat: _ChatTurns, snapshot: ExecutionTraceSnapshot) -> TaskUsage | None:
+    """Resolve accounting only for live turns from this conversation's own journal."""
+    root = snapshot.task_root_turn_id
+    ledger = get_api_runtime_dependencies().llm_usage_store
+    if root is None or ledger is None:
+        return None
+
+    async def accepted(turn_id: str) -> bool:
+        turn = await chat.aget_turn_snapshot(snapshot.user_id, snapshot.session_id, turn_id)
+        return (turn.session_id, turn.turn_id, turn.acceptance) == (snapshot.session_id, turn_id, "accepted")
+
+    try:
+        if not await accepted(root):
+            return None
+        usage = await ledger.get_task_usage(root_kind="chat", root_id=root)
+        if usage is None or not await accepted(snapshot.turn_id):
+            return None
+        if root != snapshot.turn_id and not await accepted(root):
+            return None
+        return usage
+    except Exception as exc:
+        logger.warning("Task usage unavailable for chat trace", error_type=type(exc).__name__)
+        return None
+
+
+@message_content_router.get("/trace", response_model=TraceResponse)
 async def get_execution_trace(
     user_id: str = DEFAULT_USER_ID,
     session_id: Optional[str] = Query(default=None, description="Session ID"),
-    turn_id: str = Query(..., description="Turn ID for the target user message"),
-):
-    """Get structured execution trace for one chat turn."""
-    require_chat_read_service()
-    resolved_session_id = require_session_id(session_id)
-    trace_service = get_chat_trace_read_service()
-    snapshot = await trace_service.aget_trace_snapshot(
-        user_id=user_id,
-        session_id=resolved_session_id,
-        turn_id=turn_id,
+    turn_id: str = Query(..., min_length=1, max_length=128, description="Turn ID for the target user message"),
+) -> TraceResponse:
+    """Get the execution detail for one turn and observed usage across its task."""
+    chat = require_chat_read_service()
+    session = require_session_id(session_id)
+    snapshot = await get_chat_trace_read_service().aget_trace_snapshot(
+        user_id=user_id, session_id=session, turn_id=turn_id,
     )
-    summary = snapshot.get("summary") if isinstance(snapshot, dict) else None
-    root = snapshot.get("root") if isinstance(snapshot, dict) else None
-    root_metadata = root.get("metadata") if isinstance(root, dict) else None
+    if snapshot is not None and (
+        snapshot.user_id, snapshot.session_id, snapshot.turn_id, snapshot.summary.turn_id,
+    ) != (user_id, session, turn_id, turn_id):
+        snapshot = None
     logger.info(
         "Chat trace read completed",
         user_id=user_id,
-        session_id=resolved_session_id,
+        session_id=session,
         turn_id=turn_id,
         found=snapshot is not None,
-        trace_available=bool(
-            isinstance(summary, dict) and summary.get("trace_available")
-        ),
-        canonical_run_events=bool(
-            isinstance(root_metadata, dict)
-            and root_metadata.get("canonical_run_events")
-        ),
+        trace_available=snapshot is not None and snapshot.summary.trace_available,
+        canonical_run_events=snapshot is not None and snapshot.root.metadata.get("canonical_run_events") is True,
     )
-    return {
-        "success": snapshot is not None,
-        "user_id": user_id,
-        "session_id": resolved_session_id,
-        "turn_id": turn_id,
-        "trace": snapshot,
-    }
+    return TraceResponse(
+        success=snapshot is not None, user_id=user_id, session_id=session, turn_id=turn_id,
+        trace=snapshot.to_dict() if snapshot is not None else None,
+        task_usage=await _task_usage(chat, snapshot) if snapshot is not None else None,
+    )
 
 
 @message_content_router.post(

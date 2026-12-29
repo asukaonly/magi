@@ -44,10 +44,7 @@ def project_run_events(
         (event for event in reversed(ordered) if event.event_type in _TERMINAL_EVENT_STATUS),
         None,
     )
-    status = _TERMINAL_EVENT_STATUS.get(
-        terminal_event.event_type if terminal_event is not None else None,
-        "running",
-    )
+    status = _TERMINAL_EVENT_STATUS[terminal_event.event_type] if terminal_event is not None else "running"
     if terminal_event is not None:
         status = assistant_delivery_state(
             status, terminal_event.payload.get("delivery_status"), terminal_event.payload.get("failure_reason"),
@@ -109,7 +106,27 @@ def project_run_events(
         supersession_reason=None,
         summary=summary,
         root=root,
+        task_root_turn_id=_chat_root(ordered, user_id=user_id, session_id=session_id, turn_id=turn_id),
     )
+
+
+def _chat_root(
+    events: list[AgentRunEvent], *, user_id: str, session_id: str, turn_id: str,
+) -> str | None:
+    """Require all admissions of this journal to name the same owner and durable chat root."""
+    root: str | None = None
+    for event in events:
+        if event.event_type not in {AgentRunEventType.RUN_STARTED, AgentRunEventType.RUN_RESUMED}:
+            continue
+        if (event.user_id, event.session_id, event.turn_id) != (user_id, session_id, turn_id):
+            return None
+        key = event.payload.get("root_id")
+        if event.payload.get("root_kind") != "chat" or not isinstance(key, str) or not key.strip():
+            return None
+        if root is not None and root != key:
+            return None
+        root = key
+    return root
 
 
 def _project_step_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode]:
@@ -174,7 +191,8 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
     for event in events:
         payload = event.payload
         if event.event_type is AgentRunEventType.MODEL_OUTPUT:
-            trace = payload.get("llm_trace") if isinstance(payload.get("llm_trace"), dict) else {}
+            raw_trace = payload.get("llm_trace")
+            trace = raw_trace if isinstance(raw_trace, dict) else {}
             duration_ms = _int_value(trace.get("duration_ms"))
             node = _node(
                 event,
@@ -187,12 +205,8 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
                     "tool_call_count": _int_value(payload.get("tool_call_count")),
                     "usage_available": trace.get("usage_available"),
                     "duration_ms": duration_ms,
-                    "input_tokens": _int_value(
-                        trace.get("input_tokens") or trace.get("prompt_tokens")
-                    ),
-                    "output_tokens": _int_value(
-                        trace.get("output_tokens") or trace.get("completion_tokens")
-                    ),
+                    "input_tokens": _int_value(trace.get("input_tokens")),
+                    "output_tokens": _int_value(trace.get("output_tokens")),
                     "reasoning_tokens": _int_value(trace.get("reasoning_tokens")),
                     "cache_read_tokens": _int_value(trace.get("cache_read_tokens")),
                     "cache_write_tokens": _int_value(trace.get("cache_write_tokens")),
@@ -222,11 +236,12 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
                 tool_nodes[call_id] = node
                 nodes.append(node)
         elif event.event_type is AgentRunEventType.TOOL_RESULT:
-            metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+            raw_metadata = payload.get("metadata")
+            metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
             call_id = str(metadata.get("tool_call_id") or "").strip()
-            node = tool_nodes.get(call_id)
-            if node is None:
-                node = _node(
+            tool = tool_nodes.get(call_id)
+            if tool is None:
+                tool = _node(
                     event,
                     node_id=f"tool:{call_id or event.event_id}",
                     kind="tool",
@@ -234,11 +249,11 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
                     status="running",
                     metadata={"tool_call_id": call_id or None},
                 )
-                nodes.append(node)
-            node.status = "completed" if payload.get("status") == "succeeded" else "failed"
-            node.ended_at = event.created_at_ms / 1000
-            node.error = str(metadata.get("error_code") or "").strip() or None
-            node.metadata.update(
+                nodes.append(tool)
+            tool.status = "completed" if payload.get("status") == "succeeded" else "failed"
+            tool.ended_at = event.created_at_ms / 1000
+            tool.error = str(metadata.get("error_code") or "").strip() or None
+            tool.metadata.update(
                 {
                     "effect_class": metadata.get("effect_class"),
                     "replay_policy": metadata.get("replay_policy"),
@@ -334,7 +349,9 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
 def _project_plan_summary(plan: dict[str, Any] | None) -> ExecutionPlanSummary | None:
     if not isinstance(plan, dict):
         return None
-    raw_items = plan.get("items") if isinstance(plan.get("items"), list) else []
+    raw_items = plan.get("items")
+    if not isinstance(raw_items, list):
+        return None
     steps = [
         ExecutionPlanStepSummary(
             subtask_id=str(item.get("id") or "").strip() or None,
@@ -389,8 +406,8 @@ def _project_metrics(
         trace = event.payload
         if not trace.get("usage_available"):
             continue
-        input_tokens += _int_value(trace.get("input_tokens") or trace.get("prompt_tokens"))
-        output_tokens += _int_value(trace.get("output_tokens") or trace.get("completion_tokens"))
+        input_tokens += _int_value(trace.get("input_tokens"))
+        output_tokens += _int_value(trace.get("output_tokens"))
         reasoning_tokens += _int_value(trace.get("reasoning_tokens"))
     return {
         "runtime_latency_ms": max(

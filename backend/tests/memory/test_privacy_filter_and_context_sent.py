@@ -417,33 +417,10 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
     # Verify GET /api/messages/trace includes context_sent through the real public router allowlist
     class _FakeTraceReadService:
         async def aget_trace_snapshot(self, *, user_id: str, session_id: str, turn_id: str):
-            return {
-                "turn_id": turn_id,
-                "user_id": user_id,
-                "session_id": session_id,
-                "status": "completed",
-                "mode": "function_calling",
-                "summary": {
-                    "turn_id": turn_id,
-                    "mode": "function_calling",
-                    "status": "completed",
-                    "headline": "Done",
-                    "active_steps": 0,
-                    "completed_steps": 1,
-                    "failed_steps": 0,
-                    "duration_seconds": 0.4,
-                    "trace_available": True,
-                },
-                "root": {
-                    "id": "root-1",
-                    "kind": "root",
-                    "label": "Turn",
-                    "status": "completed",
-                    "metadata": {},
-                    "children": [],
-                },
-                "context_sent": store.get(session_id=session_id, turn_id=turn_id),
-            }
+            from _shared.trace_snapshot import completed_trace
+            snapshot = completed_trace(user_id=user_id, session_id=session_id, turn_id=turn_id)
+            snapshot.context_sent = store.get(session_id=session_id, turn_id=turn_id)
+            return snapshot
 
     monkeypatch.setattr(
         "magi.api.routers.messages_content.require_chat_read_service",

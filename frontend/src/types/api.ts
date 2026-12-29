@@ -92,4 +92,4 @@ export interface ApiPaginationParams {
 }
 
 // Re-export from API modules
-export type { ExecutionTraceSummary } from '@/api/modules/messages';
+export type { ExecutionTraceSummary } from '@/api/trace-contract';

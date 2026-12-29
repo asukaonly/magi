@@ -2515,9 +2515,10 @@ def test_trace_summary_reads_runtime_trace_tool_rows(tmp_path, monkeypatch):
     assert messages[1].trace_available is True
     assert messages[1].trace_summary["mode"] == "function_calling"
 
-    snapshot = trace_service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_2")
+    detail = trace_service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_2")
 
-    assert snapshot is not None
+    assert detail is not None
+    snapshot = detail.to_dict()
     assert snapshot["summary"]["trace_available"] is True
     assert snapshot["root"]["children"][0]["children"][0]["label"] == "grep"
     assert (
@@ -2644,9 +2645,10 @@ def test_trace_snapshot_reads_runtime_trace_store_without_ai_response(tmp_path):
         result_preview="done",
     )
 
-    snapshot = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_trace")
+    detail = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_trace")
 
-    assert snapshot is not None
+    assert detail is not None
+    snapshot = detail.to_dict()
     assert snapshot["summary"]["trace_available"] is True
     assert snapshot["summary"]["mode"] == "agent_loop"
     assert snapshot["summary"]["status"] == "completed"
@@ -2725,9 +2727,10 @@ def test_trace_snapshot_groups_worker_retry_attempts_from_normalized_spans(tmp_p
         duration_ms=500,
     )
 
-    snapshot = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_retry")
+    detail = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_retry")
 
-    assert snapshot is not None
+    assert detail is not None
+    snapshot = detail.to_dict()
     dispatch_node = next(
         child for child in snapshot["root"]["children"] if child["kind"] == "dispatch"
     )
@@ -2807,7 +2810,9 @@ def test_trace_snapshot_preserves_parallel_worker_and_tool_parentage(tmp_path):
                     tool_name=tool,
                     tool_call_id=tool,
                 )
-    snapshot = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="parallel")
+    detail = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="parallel")
+    assert detail is not None
+    snapshot = detail.to_dict()
     assert snapshot["summary"]["trace_available"] is True
     assert snapshot["summary"]["mode"] == "agent_loop"
     assert snapshot["summary"]["status"] == "completed"
@@ -2898,9 +2903,10 @@ def test_trace_snapshot_exposes_continuation_metadata(tmp_path):
         duration_ms=2000,
     )
 
-    snapshot = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_2")
+    detail = service.get_trace_snapshot(user_id="u1", session_id="s1", turn_id="turn_2")
 
-    assert snapshot is not None
+    assert detail is not None
+    snapshot = detail.to_dict()
     assert snapshot["status"] == "interrupted"
     assert snapshot["continued_from_turn_id"] == "turn_1"
     assert snapshot["continued_from_trace_id"] == "trace:turn_1"

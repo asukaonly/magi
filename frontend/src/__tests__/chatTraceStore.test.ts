@@ -1,3 +1,4 @@
+import { chatTrace } from '@/test/trace';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useChatTraceStore } from '@/stores';
 
@@ -9,38 +10,7 @@ describe('chat trace store', () => {
   it('preserves drawer state when history summaries are reloaded', () => {
     const store = useChatTraceStore.getState();
     store.openDrawer('turn_1');
-    store.setSnapshot({
-      turn_id: 'turn_1',
-      user_id: 'local_user',
-      session_id: 'session_1',
-      status: 'completed',
-      mode: 'orchestration',
-      started_at: 1,
-      ended_at: 2,
-      summary: {
-        turn_id: 'turn_1',
-        mode: 'orchestration',
-        status: 'completed',
-        headline: '工具链已完成',
-        active_steps: 0,
-        completed_steps: 3,
-        failed_steps: 0,
-        duration_seconds: 1.0,
-        trace_available: true,
-      },
-      root: {
-        id: 'turn_1:root',
-        kind: 'root',
-        label: 'Root',
-        status: 'completed',
-        started_at: 1,
-        ended_at: 2,
-        result_preview: '',
-        error: null,
-        metadata: {},
-        children: [],
-      },
-    });
+    store.setSnapshot(chatTrace('turn_1', 'session_1').trace);
 
     store.replaceSummaries([
       {

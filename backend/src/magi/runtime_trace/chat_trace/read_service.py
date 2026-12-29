@@ -13,9 +13,7 @@ from ...core.logger import get_logger
 from ...utils.runtime import get_runtime_paths
 from ..context_sent import get_context_sent_store
 from .detail_enrichment import enrich_projected_trace
-from .models import (
-    ExecutionTraceNode,
-)
+from .models import ExecutionTraceNode, ExecutionTraceSnapshot
 from .runtime_rows import TraceRuntimeRowsMixin
 from .run_event_projection import project_run_events
 from .snapshot_builder import TraceSnapshotBuilderMixin
@@ -56,22 +54,21 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         user_id: str,
         session_id: str,
         turn_id: str,
-    ) -> Optional[dict[str, Any]]:
+    ) -> ExecutionTraceSnapshot | None:
         turn_id = turn_id.strip()
-        payload = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
-        if payload is not None:
-            context_sent = get_context_sent_store().get(session_id=session_id, turn_id=turn_id)
-            if context_sent is not None:
-                payload["context_sent"] = context_sent
-        return payload
+        snapshot = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
+        if snapshot is not None:
+            snapshot.context_sent = get_context_sent_store().get(session_id=session_id, turn_id=turn_id)
+        return snapshot
 
     async def aget_execution_detail(
         self, *, user_id: str, session_id: str, turn_id: str,
     ) -> dict[str, Any] | None:
         """Read one execution tree without loading the private model input."""
-        return await asyncio.to_thread(
+        detail = await asyncio.to_thread(
             self._execution_detail, user_id=user_id, session_id=session_id, turn_id=turn_id,
         )
+        return detail.to_dict() if detail is not None else None
 
     async def latest_turn_id(
         self, *, user_id: str, session_id: str, before_turn_id: str | None,
@@ -83,7 +80,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
 
     def _execution_detail(
         self, *, user_id: str, session_id: str, turn_id: str,
-    ) -> dict[str, Any] | None:
+    ) -> ExecutionTraceSnapshot | None:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             return None
@@ -131,7 +128,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
                         llm_nodes=merged_llm,
                         tool_nodes=merged_tools,
                     )
-                return projection.to_dict()
+                return projection
         if turn is None:
             return None
         spans = self._load_trace_spans(trace_id=str(turn.get("trace_id") or ""))
@@ -141,7 +138,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         tool_calls = self._load_detail_rows(
             table="trace_tools", trace_id=str(turn.get("trace_id") or "")
         )
-        snapshot = self._build_snapshot_from_trace_rows(
+        return self._build_snapshot_from_trace_rows(
             user_id=user_id,
             session_id=session_id,
             turn=turn,
@@ -149,9 +146,6 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
             llm_calls=llm_calls,
             tool_calls=tool_calls,
         )
-        if snapshot is None:
-            return None
-        return snapshot.to_dict()
 
     def get_trace_summary(
         self,
@@ -161,10 +155,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         turn_id: str,
     ) -> Optional[dict[str, Any]]:
         snapshot = self._execution_detail(user_id=user_id, session_id=session_id, turn_id=turn_id)
-        if not isinstance(snapshot, dict):
-            return None
-        summary = snapshot.get("summary")
-        return summary if isinstance(summary, dict) else None
+        return snapshot.summary.to_dict() if snapshot is not None else None
 
     async def aget_trace_snapshot(
         self,
@@ -172,7 +163,7 @@ class ChatTraceReadService(TraceSnapshotBuilderMixin, TraceRuntimeRowsMixin):
         user_id: str,
         session_id: str,
         turn_id: str,
-    ) -> Optional[dict[str, Any]]:
+    ) -> ExecutionTraceSnapshot | None:
         """Build a trace snapshot without blocking the event loop."""
         return await asyncio.to_thread(
             self.get_trace_snapshot,

@@ -375,7 +375,7 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
     service = ChatTraceReadService()
     service._runtime_trace_db_path = db_path
 
-    snapshot = service.get_trace_snapshot(
+    detail = service.get_trace_snapshot(
         user_id="user-1",
         session_id="session-1",
         turn_id="turn-1",
@@ -385,7 +385,8 @@ def test_chat_trace_read_service_prefers_canonical_run_events(tmp_path) -> None:
         session_id="session-1",
     )
 
-    assert snapshot is not None
+    assert detail is not None
+    snapshot = detail.to_dict()
     assert snapshot["mode"] == "agent_loop"
     assert snapshot["root"]["metadata"]["canonical_run_events"] is True
     assert snapshot["summary"]["plan_summary"]["steps"][0]["label"] == "Inspect"
@@ -574,3 +575,22 @@ def test_trace_does_not_promote_incomplete_or_unconfirmed_delivery():
         )
         assert trace is not None
         assert trace.summary.status == trace.root.status == expected
+
+
+def test_journal_projection_counts_only_normalized_usage_and_keeps_zeroes():
+    usage = {
+        "input_tokens": 0, "output_tokens": 0, "prompt_tokens": 81, "completion_tokens": 42,
+        "usage_available": True,
+    }
+    trace = project_run_events(
+        [
+            _event(1, AgentRunEventType.MODEL_ATTEMPT, step_index=1, payload=usage),
+            _event(2, AgentRunEventType.MODEL_OUTPUT, step_index=1, payload={"llm_trace": usage}),
+        ],
+        user_id="user-1", session_id="session-1", turn_id="turn-1",
+    )
+    assert trace is not None
+    assert trace.summary.total_input_tokens == trace.summary.total_output_tokens == 0
+    output = trace.root.children[0].children[0]
+    assert output.kind == "llm"
+    assert output.metadata["input_tokens"] == output.metadata["output_tokens"] == 0

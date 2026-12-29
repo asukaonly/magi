@@ -779,7 +779,8 @@ async def test_get_execution_trace_uses_async_trace_service(
             assert user_id == "u1"
             assert session_id == "s1"
             assert turn_id == "turn-1"
-            return {"summary": {"headline": "done"}}
+            from _shared.trace_snapshot import completed_trace
+            return completed_trace(user_id=user_id, session_id=session_id, turn_id=turn_id)
 
     monkeypatch.setattr(messages_content, "require_chat_read_service", lambda: _FakeReadService())
     monkeypatch.setattr(
@@ -790,8 +791,9 @@ async def test_get_execution_trace_uses_async_trace_service(
         user_id="u1", session_id="s1", turn_id="turn-1"
     )
 
-    assert response["success"] is True
-    assert response["trace"]["summary"]["headline"] == "done"
+    assert response.success is True
+    assert response.trace["summary"]["headline"] == "Run completed"
+    assert response.task_usage is None
 
 
 @pytest.mark.parametrize("key", [None, "first_context_1"])

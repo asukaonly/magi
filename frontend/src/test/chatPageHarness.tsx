@@ -434,12 +434,13 @@ export function defineChatPageSuite(
         data: { bootstrap_active: false, opening: null },
       } as any);
       vi.mocked(messagesApi.getTrace).mockReset().mockResolvedValue({
-        success: true,
+        success: false,
         user_id: 'local_user',
         session_id: 'session-1',
         turn_id: 'turn-default',
         trace: null,
-      } as any);
+        task_usage: null,
+      });
       vi.mocked(messagesApi.getRecentWorkspaces).mockReset().mockResolvedValue({
         paths: [],
       } as any);
