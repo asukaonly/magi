@@ -434,7 +434,7 @@ class L3SummaryStore(
         )
         decision = validate_candidate(generation.candidate, evidence_events=events)
         if decision.action != "accept" and not generation.used_fallback:
-            generation = self._temporal_llm_service._build_fallback_result(
+            generation = self._temporal_llm_service.fallback.build_result(
                 evidence_pack,
                 fallback_summary,
             )
@@ -604,7 +604,7 @@ class L3SummaryStore(
         )
         decision = validate_candidate(generation.candidate, evidence_events=topic_events)
         if decision.action != "accept" and not generation.used_fallback:
-            generation = self._topic_llm_service._build_fallback_result(
+            generation = self._topic_llm_service.build_fallback_result(
                 evidence_pack,
                 fallback_summary,
             )

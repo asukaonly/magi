@@ -122,31 +122,6 @@ class TemporalSummaryModelClient:
             or None
         )
 
-    async def call_model(
-        self,
-        pack: TemporalEvidencePack,
-        *,
-        timeout_seconds: float | None = None,
-        disable_thinking: bool | None = None,
-    ) -> dict[str, Any] | None:
-        """Call the legacy single-step JSON temporal summary path."""
-        llm_target = self._target_resolver()
-        if llm_target is None:
-            return None
-        adapter, provider_bridge = llm_target
-        raw = await self._chat_completion(
-            adapter=adapter,
-            provider_bridge=provider_bridge,
-            pack=pack,
-            request_kind="memory:l3_temporal_summary",
-            prompt=self._prompt_renderer.render_summary_prompt(pack),
-            json_mode=True,
-            timeout_seconds=timeout_seconds,
-            disable_thinking=disable_thinking,
-            log_label="",
-        )
-        return self._parse_json_payload(raw, request_kind="memory:l3_temporal_summary")
-
     async def _chat_completion(
         self,
         *,

@@ -16,9 +16,6 @@ class TemporalPromptRenderer:
     def __init__(self, *, policy: TemporalSummaryPolicy | None = None) -> None:
         self._policy = policy or TemporalSummaryPolicy()
 
-    def prompt_payload(self, pack: TemporalEvidencePack) -> dict[str, object]:
-        return {**self._current_evidence(pack), **self._historical_context(pack)}
-
     def _current_evidence(self, pack: TemporalEvidencePack) -> dict[str, object]:
         count_key = (
             "eligible_sample_event_count"
@@ -176,24 +173,6 @@ class TemporalPromptRenderer:
             "Edit only the flagged passages. Preserve unrelated sentences verbatim. If the source cannot support a narrower claim, delete it. "
             "Return only the corrected recap. Keep supported details and attribute each edited action to its recorded speaker or source. "
             "Do not add new facts, disclaimers about the review, or a report outline. Do not repeat the draft's unsupported status verbs.\n"
-        )
-
-    def render_summary_prompt(self, pack: TemporalEvidencePack) -> str:
-        schema = json.dumps(TEMPORAL_SUMMARY_OUTPUT_SCHEMA, ensure_ascii=False, indent=2)
-        return (
-            "Task:\n"
-            "Write a temporal summary for the provided memory window.\n"
-            f"{self.render_context_prompt(pack)}\n"
-            "Output Requirements:\n"
-            "- Return one JSON object only.\n"
-            "- The `content` field must be user-facing Markdown (no top-level `#`). Prefer a short natural recap plus only the sections or bullets that help clarity; omit unsupported sections entirely.\n"
-            "- The `essence_prose` field must be a short card preview: 1-2 natural sentences with no headings or bullets.\n"
-            "- Structured fields are optional retrieval support; never use them as a required prose outline.\n"
-            "- Preserve concrete names and short phrases that improve future retrieval.\n"
-            f"{target_language_instruction()}\n"
-            "- Use empty lists or nulls when a field has no support; never fabricate metrics.\n\n"
-            "Output JSON Schema:\n"
-            f"{schema}\n"
         )
 
 

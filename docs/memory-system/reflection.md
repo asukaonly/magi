@@ -120,8 +120,8 @@ The first call produces the user-facing draft. The second checks its factual
 claims with previous/child summaries excluded, so old interpretations cannot
 corroborate the draft. It selects an exact `essence_prose` excerpt and topic labels;
 the compact review does not require timelines, entity lists or trend metadata.
-Review calls have an 8,192-token output ceiling (prose calls use 4,096) to avoid
-truncating factual issues behind optional report fields. Unsupported claims must
+Review requests reserve up to 32,768 output tokens. Prose and repair requests
+use up to 16,384 tokens. Model capability and context can reduce these budgets. Unsupported claims must
 resolve to an exact draft span (omitted inline Markdown markers may be restored)
 and reference
 only supplied event IDs. When a review flags an overclaim, the repair prompt
@@ -134,11 +134,12 @@ a bounded quality check, not proof that every claim is true.
 A valid review is required before a temporal draft can be published. Missing,
 unparseable or unavailable review responses are not an implicit pass. After
 a successful review, failed optional metadata extraction still preserves prose.
-This separates editorial correctness from optional card/retrieval fields;
-the former best-effort structure-only rule could publish unreviewed overclaims
-when the provider returned invalid JSON. Rule-backed summaries remain an internal fallback and
-retry/debug lower bound; they are not normal Summary-page content unless a
-UI-specific quality gate explicitly allows them.
+Temporal and thematic generation share one boundary for retrieval metadata.
+Each draft owns the displayed prose. Returning different prose in the second
+response invalidates the accompanying metadata. Topic summaries can retain
+their prose without optional metadata. Temporal summaries still require the
+evidence review. Only a UI-specific quality gate may admit a rule-backed
+summary to the Summary page.
 
 For episodic fallback, the eligible source count includes folded observations.
 When no verbatim excerpt remains, a browsing or app activity count can still
@@ -218,7 +219,10 @@ Temporal LLM calls use period-specific generation profiles by default:
 - `week` windows get up to `600` seconds per call, enable thinking, and connect supported developments in the same subject across the week.
 - `month`, `quarter`, and `year` windows get up to `600` seconds per call, enable thinking, and select meaningful changes, decisions and experiences rather than concatenating shorter reports or imposing a growth narrative.
 
-The legacy flat `temporal_llm_timeout_seconds` setting remains an explicit override for testing or operator tuning; the previous default value `3.0` is treated as "use the period profile" so it does not force production summaries through a three-second budget.
+The optional `temporal_llm_timeout_seconds` setting overrides per-call timeouts
+for temporal and topic summaries. An unset value uses the period profile or
+the topic default of 180 seconds. Every explicit value, including 3.0,
+is a timeout in seconds.
 
 Rule fallback is a user-facing lower bound, not a debug dump. It should describe the dominant sources or themes first, then add compact source-specific signals such as focus domains or repeated sites when available. Raw event counts, internal event type names, and compression counters belong in summary metadata rather than in the summary body unless they materially change interpretation.
 

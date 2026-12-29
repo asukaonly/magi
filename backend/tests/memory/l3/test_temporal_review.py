@@ -31,7 +31,7 @@ def _issue():
 async def test_flagged_request_completion_is_repaired_and_reviewed_again(monkeypatch):
     service = TemporalSummaryLLMService()
     monkeypatch.setattr(
-        service, "_call_temporal_prose_model", AsyncMock(return_value="修复了报表。")
+        service._model_client, "call_prose_model", AsyncMock(return_value="修复了报表。")
     )
     structure = AsyncMock(
         side_effect=[
@@ -40,7 +40,7 @@ async def test_flagged_request_completion_is_repaired_and_reviewed_again(monkeyp
         ]
     )
     repair = AsyncMock(return_value="请助手修复报表。")
-    monkeypatch.setattr(service, "_call_temporal_structure_model", structure)
+    monkeypatch.setattr(service._model_client, "call_structure_model", structure)
     monkeypatch.setattr(service._model_client, "call_repair_model", repair)
     result = await service.generate_temporal_candidate(_pack(), fallback_summary="Fallback")
     assert not result.used_fallback
@@ -56,11 +56,11 @@ async def test_flagged_request_completion_is_repaired_and_reviewed_again(monkeyp
 async def test_unverified_or_still_wrong_repair_is_not_published(monkeypatch, second):
     service = TemporalSummaryLLMService()
     monkeypatch.setattr(
-        service, "_call_temporal_prose_model", AsyncMock(return_value="修复了报表。")
+        service._model_client, "call_prose_model", AsyncMock(return_value="修复了报表。")
     )
     monkeypatch.setattr(
-        service,
-        "_call_temporal_structure_model",
+        service._model_client,
+        "call_structure_model",
         AsyncMock(side_effect=[{"unsupported_claims": [_issue()]}, second]),
     )
     repair = AsyncMock(return_value="修复了报表。")
@@ -107,11 +107,11 @@ def test_review_quotes_preserve_draft_markup_without_requiring_it_from_model():
 async def test_malformed_review_does_not_silently_accept_the_draft(monkeypatch):
     service = TemporalSummaryLLMService()
     monkeypatch.setattr(
-        service, "_call_temporal_prose_model", AsyncMock(return_value="修复了报表。")
+        service._model_client, "call_prose_model", AsyncMock(return_value="修复了报表。")
     )
     monkeypatch.setattr(
-        service,
-        "_call_temporal_structure_model",
+        service._model_client,
+        "call_structure_model",
         AsyncMock(
             return_value={
                 "unsupported_claims": [_issue(), {"claim": "Not in draft"}],
@@ -124,13 +124,13 @@ async def test_malformed_review_does_not_silently_accept_the_draft(monkeypatch):
 
 def test_english_product_names_do_not_discard_a_chinese_preview(monkeypatch):
     monkeypatch.setattr("magi.i18n.get_preferred_language", lambda default="en": "zh-CN")
-    service = TemporalSummaryLLMService()
-    fields = service.parse_structure_output(
+    from magi.memory.l3.summary_output import parse_temporal_structure
+
+    fields = parse_temporal_structure(
         {
             "essence_prose": "查阅了 Claude Code 的工作方式。",
             "key_topics": ["Claude Code", "JDEasyFlow"],
         },
-        pack=_pack(),
         content="查阅了 Claude Code 的工作方式。",
     )
     assert fields["essence_prose"] == "查阅了 Claude Code 的工作方式。"
@@ -142,9 +142,9 @@ def test_english_product_names_do_not_discard_a_chinese_preview(monkeypatch):
 async def test_missing_review_is_not_an_implicit_pass(monkeypatch, review):
     service = TemporalSummaryLLMService()
     monkeypatch.setattr(
-        service, "_call_temporal_prose_model", AsyncMock(return_value="修复了报表。")
+        service._model_client, "call_prose_model", AsyncMock(return_value="修复了报表。")
     )
-    monkeypatch.setattr(service, "_call_temporal_structure_model", AsyncMock(return_value=review))
+    monkeypatch.setattr(service._model_client, "call_structure_model", AsyncMock(return_value=review))
     result = await service.generate_temporal_candidate(_pack(), fallback_summary="Fallback")
     assert result.used_fallback
 
@@ -153,11 +153,11 @@ async def test_missing_review_is_not_an_implicit_pass(monkeypatch, review):
 async def test_preview_cannot_strengthen_browsing_into_viewing(monkeypatch):
     service = TemporalSummaryLLMService()
     monkeypatch.setattr(
-        service, "_call_temporal_prose_model", AsyncMock(return_value="浏览了比赛直播页面。")
+        service._model_client, "call_prose_model", AsyncMock(return_value="浏览了比赛直播页面。")
     )
     monkeypatch.setattr(
-        service,
-        "_call_temporal_structure_model",
+        service._model_client,
+        "call_structure_model",
         AsyncMock(
             return_value={
                 "unsupported_claims": [],

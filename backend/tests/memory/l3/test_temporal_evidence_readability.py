@@ -34,7 +34,8 @@ def test_source_action_and_authorship_reach_the_model_without_metadata_leaks():
         period_start=0,
         period_end=10,
     )
-    payload = TemporalPromptRenderer().prompt_payload(pack)
+    prompt = TemporalPromptRenderer().render_prose_prompt(pack)
+    payload, _ = json.JSONDecoder().raw_decode(prompt.split("Evidence Pack:\n", 1)[1])
     event = payload["events"][0]
     assert event["activity"] == activity
     assert event["author_type"] == "external"

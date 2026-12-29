@@ -355,6 +355,9 @@ BOUNDARY_TARGETS=(
   magi/memory/l2/experiences/source_event_forgetting.py
   magi/memory/l2/models.py
   magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
+  magi/memory/l3/summary_output.py magi/memory/l3/temporal_llm_service.py
+  magi/memory/l3/temporal_prompt_renderer.py magi/memory/l3/temporal_model_client.py
+  magi/memory/l3/topic_llm_service.py magi/memory/l3/temporal_policy.py
   magi/memory/layers magi/memory/portability/models.py magi/memory/portrait
   magi/memory/post_turn_contracts.py magi/context/user_profile_service.py
   # plugins

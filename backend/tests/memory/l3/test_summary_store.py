@@ -674,10 +674,10 @@ async def test_generate_temporal_summary_uses_llm_candidate_when_available(
         }
 
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model
+        l3_store._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model
     )
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model
+        l3_store._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model
     )
 
     summary = await l3_store.generate_temporal_summary(
@@ -818,10 +818,10 @@ async def test_generate_temporal_summary_includes_period_context(
         }
 
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model
+        l3_store._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model
     )
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model
+        l3_store._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model
     )
 
     summary = await l3_store.generate_temporal_summary(
@@ -892,8 +892,8 @@ async def test_generate_temporal_summary_falls_back_when_llm_disabled(
 
     prose = AsyncMock(return_value="Unexpected generated summary.")
     structure = AsyncMock(return_value={})
-    monkeypatch.setattr(l3_store._temporal_llm_service, "_call_temporal_prose_model", prose)
-    monkeypatch.setattr(l3_store._temporal_llm_service, "_call_temporal_structure_model", structure)
+    monkeypatch.setattr(l3_store._temporal_llm_service._model_client, "call_prose_model", prose)
+    monkeypatch.setattr(l3_store._temporal_llm_service._model_client, "call_structure_model", structure)
 
     summary = await l3_store.generate_temporal_summary(
         l1_store=l1_store,
@@ -988,10 +988,10 @@ async def test_generate_temporal_summary_includes_plugin_summary_features(
         }
 
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model
+        l3_store._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model
     )
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model
+        l3_store._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model
     )
 
     summary = await l3_store.generate_temporal_summary(
@@ -1140,10 +1140,10 @@ async def test_generate_temporal_summary_uses_source_aware_compaction(
         }
 
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model
+        l3_store._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model
     )
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model
+        l3_store._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model
     )
 
     summary = await l3_store.generate_temporal_summary(
@@ -1227,10 +1227,10 @@ async def test_generate_temporal_summary_falls_back_when_llm_candidate_is_reject
         return ValidationDecision(action="accept", reason="accepted")
 
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model
+        l3_store._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model
     )
     monkeypatch.setattr(
-        l3_store._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model
+        l3_store._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model
     )
     monkeypatch.setattr(summary_store_module, "validate_candidate", _fake_validate)
 

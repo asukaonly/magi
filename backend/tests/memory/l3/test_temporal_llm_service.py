@@ -103,7 +103,7 @@ async def test_first_context_short_answer_keeps_question_as_non_evidence_context
         "question_text": question,
         "evidence_semantics": "interpretation_context_only",
     }
-    prompt = service._render_temporal_context_prompt(pack)
+    prompt = service._prompt_renderer.render_prose_prompt(pack)
     assert question in prompt
     assert "product-authored question is not evidence" in prompt
 
@@ -116,7 +116,8 @@ async def test_first_context_short_answer_keeps_question_as_non_evidence_context
     assert question not in result.candidate.content
 
 
-def test_parse_temporal_llm_output_into_candidate() -> None:
+@pytest.mark.asyncio
+async def test_generate_temporal_llm_output_into_candidate(monkeypatch) -> None:
     service = TemporalSummaryLLMService()
     pack = TemporalEvidencePack(
         summary_category="day",
@@ -130,25 +131,25 @@ def test_parse_temporal_llm_output_into_candidate() -> None:
         ],
     )
 
-    candidate, summary_overrides = service.parse_llm_output(
-        {
-            "content": "The day centered on clarifying job-switch priorities.",
-            "key_topics": ["job_search"],
-            "key_entities": [{"entity_id": "user:self", "entity_type": "user"}],
-            "sentiment_summary": {"tone": "serious_but_constructive"},
-            "change_and_pattern": {
-                "timeline": ["morning exploration moved into afternoon planning"],
-                "source_signals": ["chat centered on job-switch priorities"],
-                "decisions_and_actions": ["finish the portfolio before applying"],
-                "changes": ["moved from exploration to planning"],
-                "patterns": [],
-                "open_threads": ["compare growth and salary tradeoffs"],
-            },
-            "importance_aggregate": 0.8,
+    structure = {
+        "content": "The day centered on clarifying job-switch priorities.",
+        "key_topics": ["job_search"],
+        "key_entities": [{"entity_id": "user:self", "entity_type": "user"}],
+        "sentiment_summary": {"tone": "serious_but_constructive"},
+        "change_and_pattern": {
+            "timeline": ["morning exploration moved into afternoon planning"],
+            "source_signals": ["chat centered on job-switch priorities"],
+            "decisions_and_actions": ["finish the portfolio before applying"],
+            "changes": ["moved from exploration to planning"],
+            "patterns": [],
+            "open_threads": ["compare growth and salary tradeoffs"],
         },
-        pack=pack,
-    )
-
+        "importance_aggregate": 0.8,
+    }
+    _capture_generation_bridge(monkeypatch, service, prose=structure["content"], structure=structure)
+    result = await service.generate_temporal_candidate(pack, fallback_summary="fallback")
+    assert not result.used_fallback
+    candidate, summary_overrides = result.candidate, result.summary_overrides
     assert candidate.summary_type == "temporal"
     assert candidate.summary_category == "day"
     assert candidate.content == "The day centered on clarifying job-switch priorities."
@@ -161,25 +162,15 @@ def test_parse_temporal_llm_output_into_candidate() -> None:
 
 
 def test_parse_temporal_llm_output_rejects_english_when_target_is_zh(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = TemporalSummaryLLMService()
-    pack = TemporalEvidencePack(
-        summary_category="day",
-        period_start=100.0,
-        period_end=200.0,
-        source_event_count=2,
-        source_event_ids=["evt-1", "evt-2"],
-        events=[
-            TemporalEvidenceItem(event_id="evt-1", event_type="UserMessage", content="今天在写代码"),
-            TemporalEvidenceItem(event_id="evt-2", event_type="AIResponse", content="继续处理摘要"),
-        ],
-    )
+    from magi.memory.l3.summary_output import parse_temporal_structure
+
     monkeypatch.setattr(
         "magi.i18n.get_preferred_language",
         lambda default="en": "zh-CN",
     )
 
     with pytest.raises(ValueError, match="target language"):
-        service.parse_llm_output(
+        parse_temporal_structure(
             {
                 "content": "The session began with browsing activity and then shifted to development work.",
                 "key_topics": ["browsing", "development"],
@@ -189,7 +180,7 @@ def test_parse_temporal_llm_output_rejects_english_when_target_is_zh(monkeypatch
                 },
                 "importance_aggregate": 0.7,
             },
-            pack=pack,
+            content="The session began with browsing activity and then shifted to development work.",
         )
 
 
@@ -257,8 +248,8 @@ def _capture_generation_bridge(
     ]
     bridge = SimpleNamespace(chat_response=AsyncMock(side_effect=outputs))
     monkeypatch.setattr(
-        service,
-        "_get_llm_target",
+        service.recipient,
+        "target",
         lambda: (SimpleNamespace(provider_name="test", model_name="test-model"), bridge),
     )
     return bridge.chat_response
@@ -280,8 +271,8 @@ async def test_temporal_prose_failure_preserves_fallback_and_skips_structure(mon
         else AsyncMock(return_value="")
     )
     structure = AsyncMock()
-    monkeypatch.setattr(service, "_call_temporal_prose_model", prose)
-    monkeypatch.setattr(service, "_call_temporal_structure_model", structure)
+    monkeypatch.setattr(service._model_client, "call_prose_model", prose)
+    monkeypatch.setattr(service._model_client, "call_structure_model", structure)
     result = await service.generate_temporal_candidate(
         _generation_pack(), fallback_summary="rule text"
     )
@@ -319,8 +310,8 @@ async def test_generate_temporal_candidate_keeps_prose_when_structure_extraction
         _ = prose_content
         return {"unsupported_claims": [], "change_and_pattern": {"changes": "invalid"}}
 
-    monkeypatch.setattr(service, "_call_temporal_prose_model", _prose_call)
-    monkeypatch.setattr(service, "_call_temporal_structure_model", _bad_structure_call)
+    monkeypatch.setattr(service._model_client, "call_prose_model", _prose_call)
+    monkeypatch.setattr(service._model_client, "call_structure_model", _bad_structure_call)
 
     result = await service.generate_temporal_candidate(pack, fallback_summary="rule text")
 
@@ -358,8 +349,8 @@ async def test_generate_temporal_candidate_keeps_essence_from_structure_output(
             "key_topics": ["总结页"],
         }
 
-    monkeypatch.setattr(service, "_call_temporal_prose_model", _prose_call)
-    monkeypatch.setattr(service, "_call_temporal_structure_model", _structure_call)
+    monkeypatch.setattr(service._model_client, "call_prose_model", _prose_call)
+    monkeypatch.setattr(service._model_client, "call_structure_model", _structure_call)
 
     result = await service.generate_temporal_candidate(pack, fallback_summary="rule text")
 
@@ -392,7 +383,7 @@ async def test_generate_temporal_candidate_falls_back_on_language_mismatch(monke
     async def _english_call(_pack, **_kwargs):  # type: ignore[no-untyped-def]
         return "The session began with browsing activity and then shifted to development work."
 
-    monkeypatch.setattr(service, "_call_temporal_prose_model", _english_call)
+    monkeypatch.setattr(service._model_client, "call_prose_model", _english_call)
 
     result = await service.generate_temporal_candidate(
         pack,
@@ -416,39 +407,13 @@ async def test_temporal_generation_admission_skips_both_model_stages(monkeypatch
     pack.source_event_ids = pack.source_event_ids[:count]
     prose = AsyncMock(return_value="Unexpected model summary.")
     structure = AsyncMock(return_value={})
-    monkeypatch.setattr(service, "_call_temporal_prose_model", prose)
-    monkeypatch.setattr(service, "_call_temporal_structure_model", structure)
+    monkeypatch.setattr(service._model_client, "call_prose_model", prose)
+    monkeypatch.setattr(service._model_client, "call_structure_model", structure)
     result = await service.generate_temporal_candidate(pack, fallback_summary="rule text")
     assert result.used_fallback is True
     assert result.candidate.content == "rule text"
     prose.assert_not_awaited()
     structure.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_call_temporal_model_parses_json_from_llm_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = TemporalSummaryLLMService()
-    pack = TemporalEvidencePack(
-        summary_category="day",
-        period_start=100.0,
-        period_end=200.0,
-        source_event_count=1,
-        source_event_ids=["evt-1"],
-        events=[
-            TemporalEvidenceItem(event_id="evt-1", event_type="UserMessage", content="growth matters"),
-        ],
-    )
-
-    class _FakeBridge:
-        async def chat_response(self, **_: object) -> SimpleNamespace:
-            return SimpleNamespace(content='{"content":"LLM day summary","key_topics":["job_search"]}')
-
-    fake_adapter = SimpleNamespace(provider_name="fake", model_name="fake-model")
-    monkeypatch.setattr(service, "_get_llm_target", lambda: (fake_adapter, _FakeBridge()))
-
-    payload = await service._call_temporal_model(pack)
-
-    assert payload == {"content": "LLM day summary", "key_topics": ["job_search"]}
 
 
 @pytest.mark.asyncio
@@ -681,7 +646,7 @@ def test_zh_week_fallback_is_theme_first_and_hides_debug_stats(monkeypatch: pyte
         lambda default="en": "zh-CN",
     )
 
-    content = service._build_fallback_result(pack, "raw fallback").candidate.content
+    content = service.fallback.build_result(pack, "raw fallback").candidate.content
 
     assert content.startswith("这一周的记忆主要围绕浏览记录和网易云音乐展开")
     assert "浏览活动主要集中在 yoasobi-heaven.com" in content
@@ -723,8 +688,8 @@ async def test_repeated_constraint_words_do_not_create_claims() -> None:
     assert "recurring_constraints" not in pack.rule_hints
 
 @pytest.mark.asyncio
-async def test_call_temporal_model_no_persona_uses_default_system_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    from magi.memory.l3.temporal_llm_service import TEMPORAL_SUMMARY_SYSTEM_PROMPT
+async def test_temporal_prose_uses_default_system_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    from magi.memory.l3.temporal_prompts import TEMPORAL_SUMMARY_SYSTEM_PROMPT
 
     service = TemporalSummaryLLMService()
     pack = TemporalEvidencePack(
@@ -746,9 +711,9 @@ async def test_call_temporal_model_no_persona_uses_default_system_prompt(monkeyp
             return SimpleNamespace(content='{"content":"LLM summary","key_topics":[]}')
 
     fake_adapter = SimpleNamespace(provider_name="fake", model_name="fake-model")
-    monkeypatch.setattr(service, "_get_llm_target", lambda: (fake_adapter, _CapturingBridge()))
+    monkeypatch.setattr(service.recipient, "target", lambda: (fake_adapter, _CapturingBridge()))
 
-    await service._call_temporal_model(pack)
+    await service._model_client.call_prose_model(pack)
 
     system_prompt = captured_kwargs.get("system_prompt", "")
     assert system_prompt.startswith(TEMPORAL_SUMMARY_SYSTEM_PROMPT)

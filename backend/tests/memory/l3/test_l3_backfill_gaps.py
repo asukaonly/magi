@@ -85,8 +85,8 @@ async def unified_with_stubbed_l3_llm(tmp_path, monkeypatch: pytest.MonkeyPatch)
             "importance_aggregate": 0.6,
         }
 
-    monkeypatch.setattr(l3._temporal_llm_service, "_call_temporal_prose_model", _fake_prose_model)
-    monkeypatch.setattr(l3._temporal_llm_service, "_call_temporal_structure_model", _fake_structure_model)
+    monkeypatch.setattr(l3._temporal_llm_service._model_client, "call_prose_model", _fake_prose_model)
+    monkeypatch.setattr(l3._temporal_llm_service._model_client, "call_structure_model", _fake_structure_model)
 
     host = _MixinHost(l1, l3)
     try:

@@ -162,7 +162,6 @@ async def capture(variant: str, home: Path) -> dict[str, str]:
                 timeout_seconds=120.0,
                 disable_thinking=True,
             ),
-            "l3_single_pass": lambda: l3._model_client.call_model(pack),
         }
         for name, make_call in calls.items():
             try:

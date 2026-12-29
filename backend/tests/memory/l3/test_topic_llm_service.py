@@ -73,12 +73,13 @@ def test_topic_prompt_marks_first_context_question_as_non_evidence() -> None:
         "question_text": question,
         "evidence_semantics": "interpretation_context_only",
     }
-    prompt = service.render_topic_prompt(pack)
+    prompt = service.render_topic_prose_prompt(pack)
     assert question in prompt
     assert "product-authored question is not evidence" in prompt
 
 
-def test_parse_topic_llm_output_into_candidate() -> None:
+@pytest.mark.asyncio
+async def test_generate_topic_llm_output_into_candidate(monkeypatch) -> None:
     service = TopicSummaryLLMService()
     pack = ThematicEvidencePack(
         topic="job",
@@ -90,15 +91,27 @@ def test_parse_topic_llm_output_into_candidate() -> None:
         ],
     )
 
-    candidate, overrides = service.parse_llm_output(
-        {
-            "content": "Job planning recurred across multiple events and focused on remote roles.",
-            "key_topics": ["job", "remote_roles"],
-            "importance_aggregate": 0.75,
-        },
-        pack=pack,
-    )
+    from unittest.mock import AsyncMock
+    import json
 
+    structure = {
+        "content": "Job planning recurred across multiple events and focused on remote roles.",
+        "key_topics": ["job", "remote_roles"],
+        "importance_aggregate": 0.75,
+    }
+    response = AsyncMock(side_effect=[
+        SimpleNamespace(content=structure["content"]), SimpleNamespace(content=json.dumps(structure)),
+    ])
+    monkeypatch.setattr(
+        service.recipient, "target",
+        lambda: (SimpleNamespace(provider_name="fake", model_name="fake-model"), SimpleNamespace(chat_response=response)),
+    )
+    result = await service.generate_topic_candidate(pack, fallback_summary="fallback")
+    assert not result.used_fallback
+    candidate, overrides = result.candidate, result.summary_overrides
+    assert candidate.content == structure["content"] and candidate.source_event_ids == pack.source_event_ids
+    assert response.await_count == 2
+    assert all(call.kwargs["priority"] is LLMRequestPriority.LOW for call in response.await_args_list)
     assert candidate.summary_type == "thematic"
     assert candidate.summary_category == "topic"
     assert overrides["key_topics"] == ["job", "remote_roles"]
@@ -106,24 +119,10 @@ def test_parse_topic_llm_output_into_candidate() -> None:
 
 
 def test_parse_topic_llm_output_rejects_out_of_range_importance() -> None:
-    service = TopicSummaryLLMService()
-    pack = ThematicEvidencePack(
-        topic="job",
-        source_event_count=1,
-        source_event_ids=["evt-1"],
-        events=[
-            ThematicEvidenceItem(event_id="evt-1", event_type="UserMessage", content="switch jobs"),
-        ],
-    )
+    from magi.memory.l3.summary_output import parse_topic_structure
 
     with pytest.raises(ValueError, match="importance_aggregate"):
-        service.parse_llm_output(
-            {
-                "content": "Job planning recurred across multiple events.",
-                "importance_aggregate": 1.5,
-            },
-            pack=pack,
-        )
+        parse_topic_structure({"importance_aggregate": 1.5}, content="Job planning recurred across multiple events.")
 
 
 @pytest.mark.asyncio
@@ -171,63 +170,13 @@ async def test_generate_topic_candidate_keeps_prose_when_structure_fails(monkeyp
             return SimpleNamespace(content="围绕换工作的话题，重点一直落在远程岗位和成长空间上。")
 
     fake_adapter = SimpleNamespace(provider_name="fake", model_name="fake-model")
-    monkeypatch.setattr(service, "_get_llm_target", lambda: (fake_adapter, _FakeBridge()))
+    monkeypatch.setattr(service.recipient, "target", lambda: (fake_adapter, _FakeBridge()))
 
     result = await service.generate_topic_candidate(pack, fallback_summary="rule topic text")
 
     assert result.used_fallback is False
     assert result.candidate.content == "围绕换工作的话题，重点一直落在远程岗位和成长空间上。"
     assert result.summary_overrides["key_topics"] == []
-
-
-@pytest.mark.asyncio
-async def test_call_topic_model_parses_json_from_llm_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = TopicSummaryLLMService()
-    pack = ThematicEvidencePack(
-        topic="job",
-        source_event_count=1,
-        source_event_ids=["evt-1"],
-        events=[
-            ThematicEvidenceItem(event_id="evt-1", event_type="UserMessage", content="switch jobs"),
-        ],
-    )
-
-    class _FakeBridge:
-        async def chat_response(self, **_: object) -> SimpleNamespace:
-            return SimpleNamespace(content='{"content":"LLM topic summary","key_topics":["job_search"]}')
-
-    fake_adapter = SimpleNamespace(provider_name="fake", model_name="fake-model")
-    monkeypatch.setattr(service, "_get_llm_target", lambda: (fake_adapter, _FakeBridge()))
-
-    payload = await service._call_topic_model(pack)
-
-    assert payload == {"content": "LLM topic summary", "key_topics": ["job_search"]}
-
-
-@pytest.mark.asyncio
-async def test_call_topic_model_uses_low_priority_llm_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = TopicSummaryLLMService()
-    pack = ThematicEvidencePack(
-        topic="job",
-        source_event_count=1,
-        source_event_ids=["evt-1"],
-        events=[
-            ThematicEvidenceItem(event_id="evt-1", event_type="UserMessage", content="switch jobs"),
-        ],
-    )
-    captured_kwargs: dict[str, object] = {}
-
-    class _FakeBridge:
-        async def chat_response(self, **kwargs: object) -> SimpleNamespace:
-            captured_kwargs.update(kwargs)
-            return SimpleNamespace(content='{"content":"LLM topic summary","key_topics":["job_search"]}')
-
-    fake_adapter = SimpleNamespace(provider_name="fake", model_name="fake-model")
-    monkeypatch.setattr(service, "_get_llm_target", lambda: (fake_adapter, _FakeBridge()))
-
-    await service._call_topic_model(pack)
-
-    assert captured_kwargs["priority"] is LLMRequestPriority.LOW
 
 
 @pytest.mark.asyncio
@@ -274,8 +223,8 @@ async def test_topic_generation_forwards_language_and_structured_hints(
             )
 
     monkeypatch.setattr(
-        service,
-        "_get_llm_target",
+        service.recipient,
+        "target",
         lambda: (SimpleNamespace(provider_name="test", model_name="test"), Bridge()),
     )
     with language_context(language):
