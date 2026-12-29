@@ -18,6 +18,7 @@ from magi.core.client_events import (
 )
 
 from .contracts import RuntimeNotificationRecord
+from .timing import now_wall_ms
 
 
 CHAT_MESSAGE_UPSERTED = "chat_message_upserted"
@@ -90,22 +91,13 @@ def turn_ux_plan_payload(
     ).model_dump(mode="json")
 
 
-def trace_update_payload(
-    *,
-    user_id: str,
-    session_id: str,
-    turn_id: str,
-    trace_summary: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "user_id": user_id,
-        "session_id": session_id,
-        "turn_id": turn_id,
-        "refresh_trace": True,
-    }
-    if trace_summary is not None:
-        payload["trace_summary"] = trace_summary
-    return payload
+def trace_update_record(*, user_id: str, session_id: str, turn_id: str) -> RuntimeNotificationRecord:
+    """Signal a scoped diagnostic refresh without copying trace contents."""
+    return build_notification_record(
+        channel=TRACE_UPDATE, user_id=user_id, session_id=session_id, turn_id=turn_id,
+        payload={"user_id": user_id, "session_id": session_id, "turn_id": turn_id, "refresh_trace": True},
+        created_at_ms=now_wall_ms(),
+    )
 
 
 def execution_control_payload(
@@ -188,6 +180,6 @@ __all__ = [
     "chat_message_upsert_payload",
     "context_usage_payload",
     "execution_control_payload",
-    "trace_update_payload",
+    "trace_update_record",
     "turn_ux_plan_payload",
 ]

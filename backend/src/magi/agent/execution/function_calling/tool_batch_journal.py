@@ -255,22 +255,6 @@ class FunctionCallingToolBatchJournal:
                         "evidence": evidence.to_ref().to_dict(),
                     },
                 )
-        await self._driver._emit_loop_event(
-            {
-                "stage": "tool_executed",
-                "iteration": iteration,
-                "tool_name": record.tool_call.name,
-                "tool_call_id": record.tool_call.id,
-                "success": result.success,
-                "error": result.error,
-                "execution_time": result.execution_time,
-                "user_id": ctx.user_id,
-                "session_id": ctx.session_id,
-                "turn_id": ctx.turn_id,
-                "execution_preset": ctx.execution_preset,
-                "execution_agent_id": ctx.execution_agent_id,
-            }
-        )
         await self._driver._emit_tool_result(
             user_id=ctx.user_id,
             session_id=ctx.session_id,
@@ -289,6 +273,22 @@ class FunctionCallingToolBatchJournal:
             execution_agent_id=ctx.execution_agent_id,
             tool_call=record.observed_call,
             result=result,
+        )
+        await self._driver._emit_loop_event(
+            {
+                "stage": "tool_executed",
+                "iteration": iteration,
+                "tool_name": record.tool_call.name,
+                "tool_call_id": record.tool_call.id,
+                "success": result.success,
+                "error": result.error,
+                "execution_time": result.execution_time,
+                "user_id": ctx.user_id,
+                "session_id": ctx.session_id,
+                "turn_id": ctx.turn_id,
+                "execution_preset": ctx.execution_preset,
+                "execution_agent_id": ctx.execution_agent_id,
+            }
         )
         return evidence
 

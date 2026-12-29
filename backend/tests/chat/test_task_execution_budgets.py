@@ -23,7 +23,6 @@ from magi.agent.execution.task_budget import (
 from _shared.chat_continuation import verify_completed_continuation
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
-from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.core.sqlite import sqlite_connection_async
 
 
@@ -244,7 +243,7 @@ async def test_passive_chat_events_cannot_claim_the_session_budget(chat_db_path,
     await _create_root_turn(store)
     agent, initial = await _admit_root(store, 0)
     event = FactRecord(
-        agent_id="chat:user-budget", event_type=CHAT_TOOL_LOOP_STEP_EVENT_TYPE,
+        agent_id="chat:user-budget", event_type=EventTypes.SPAN_COMPLETED,
         payload=dict(user_id="user-budget", session_id="session-budget", root_turn_id="turn-root"),
     )
     passive = await agent.build_context(await agent.merge_facts([event]))

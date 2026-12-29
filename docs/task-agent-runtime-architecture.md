@@ -2519,7 +2519,10 @@ their owning session or origin-turn boundaries.
 Visible transcript truth and model-context truth both live in `chat.db`, but in
 separate schemas with separate consumers. Execution plans and intermediate
 runtime state are not duplicated as visible chat messages. Runtime notifications
-are best-effort wakeups; reload always reconstructs from durable stores.
+are best-effort wakeups. A trace update carries only its user, session, turn
+and refresh flag. A tool refresh follows its diagnostic write. Progress
+without a turn identity cannot trigger a chat notification. Reload reconstructs
+from durable stores.
 
 The backend text log also emits privacy-safe `agent_run.*` breadcrumbs for
 manual diagnostics: run start/resume/terminal, step boundaries, requested and

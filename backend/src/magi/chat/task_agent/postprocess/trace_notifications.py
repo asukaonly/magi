@@ -37,21 +37,13 @@ class ChatPostprocessTraceNotificationMixin:
             return None
         return summary if summary and summary.get("turn_id") == turn_id else None
 
-    async def _emit_trace_update_notification(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-    ) -> None:
-        trace_summary = await self._read_trace_summary(
-            user_id=user_id, session_id=session_id, turn_id=turn_id,
-        )
+    async def notify_loop_progress(self, payload: dict[str, Any]) -> None:
+        """Wake only the trace viewer for a complete turn identity."""
+        user_id, session_id, turn_id = payload.get("user_id"), payload.get("session_id"), payload.get("turn_id")
+        if not all(isinstance(value, str) and value.strip() for value in (user_id, session_id, turn_id)):
+            return
         await self._runtime_notifier.emit_trace_update(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-            trace_summary=trace_summary,
+            user_id=user_id, session_id=session_id, turn_id=turn_id,
         )
 
     async def _emit_context_usage_notification(

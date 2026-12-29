@@ -136,7 +136,7 @@ def _build_function_calling_orchestrator(
         tool_registry=tool_registry,
         skill_runner=config.skill_runner,
         tool_result_callback=postprocess_service.record_tool_interaction,
-        loop_event_callback=postprocess_service.record_tool_loop_fact,
+        loop_event_callback=postprocess_service.notify_loop_progress,
         runtime_trace_store=config.runtime_trace_store,
         scenario_llm_pool=config.llm_pool,
         permission_gateway_provider=config.permission_gateway_provider,

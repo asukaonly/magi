@@ -1720,7 +1720,7 @@ async def test_record_tool_interaction_preserves_trace_identity() -> None:
             },
         ),
         (
-            "record_tool_loop_fact",
+            "notify_loop_progress",
             {
                 "stage": "iteration_all_tools_failed",
                 "iteration": 2,
@@ -1798,31 +1798,30 @@ async def test_record_tool_interaction_uses_historical_recall_summary_for_recent
 
 
 @pytest.mark.asyncio
-async def test_record_tool_loop_fact_emits_runtime_events_without_enqueuing_chat_fact() -> None:
+async def test_loop_wakeup_carries_only_the_turn_identity(runtime_trace_store) -> None:
+    from unittest.mock import AsyncMock
+
     event_emitter = _FakeEventEmitter()
+    summary = AsyncMock(return_value={"turn_id": "turn-1", "detail": "private"})
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: event_emitter,
+        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
+        get_event_emitter=lambda: event_emitter, runtime_trace_store=runtime_trace_store,
+        trace_read_service=SimpleNamespace(aget_trace_summary=summary),
     )
-
-    await service.record_tool_loop_fact(
-        {
-            "stage": "tool_executed",
-            "iteration": 1,
-            "tool_name": "file_read",
-            "tool_call_id": "call-1",
-            "success": True,
-            "user_id": "local_user",
-            "session_id": "session-1",
-            "turn_id": "turn-1",
-        }
-    )
-
-    assert event_emitter.chat_response_events == []
-    assert len(event_emitter.runtime_events) == 1
-    assert event_emitter.runtime_events[0]["event_type"] == "CHAT_TOOL_LOOP_STEP"
-    assert event_emitter.runtime_events[0]["payload"]["tool_name"] == "file_read"
+    scope = dict(user_id="local_user", session_id="session-1", turn_id="turn-1")
+    await service.notify_loop_progress(dict(
+        **scope, stage="tool_executed", iteration=1, tool_name="file_read", tool_call_id="c1",
+        success=False, error="private", intent="private", response_preview="private",
+    ))
+    summary.assert_not_awaited()
+    await service.notify_loop_progress({"stage": "context_window_exceeded"})
+    await service.notify_loop_progress({**scope, "user_id": ""})
+    rows = await runtime_trace_store.list_notifications(after_id=0)
+    assert [(row.channel, json.loads(row.payload_json)) for row in rows] == [
+        ("trace_update", {**scope, "refresh_trace": True}),
+    ]
+    assert not event_emitter.chat_response_events
+    assert not event_emitter.runtime_events
 
 
 @pytest.mark.asyncio
@@ -2029,7 +2028,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert len(before_calls) == 1
     assert before_calls[0][1:] == ("openai", "gpt-test", 64, 18)
     assert before_spans == [(before_calls[0][0],)]
-    await service.record_tool_loop_fact(
+    await service.notify_loop_progress(
         {
             "stage": "llm_requested_tools",
             "iteration": 2,

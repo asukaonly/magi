@@ -10,13 +10,12 @@ from magi.runtime_trace.notification_payloads import (
     CHAT_MESSAGE_UPSERTED,
     CONTEXT_USAGE,
     EXECUTION_CONTROL,
-    TRACE_UPDATE,
     TURN_UX_PLAN,
     build_notification_record,
     chat_message_upsert_payload,
     context_usage_payload,
     execution_control_payload,
-    trace_update_payload,
+    trace_update_record,
     turn_ux_plan_payload,
 )
 
@@ -104,30 +103,12 @@ class ChatRuntimeNotifier:
         )
 
     async def emit_trace_update(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-        trace_summary: dict[str, Any] | None = None,
+        self, *, user_id: str, session_id: str, turn_id: str,
     ) -> None:
-        if self._runtime_trace_store is None or not turn_id:
-            return
-        await self._runtime_trace_store.append_notification(
-            build_notification_record(
-                channel=TRACE_UPDATE,
-                user_id=user_id,
-                session_id=session_id,
-                turn_id=turn_id,
-                payload=trace_update_payload(
-                    user_id=user_id,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    trace_summary=trace_summary,
-                ),
-                created_at_ms=now_wall_ms(),
+        if self._runtime_trace_store is not None:
+            await self._runtime_trace_store.append_notification(
+                trace_update_record(user_id=user_id, session_id=session_id, turn_id=turn_id),
             )
-        )
 
     async def emit_execution_control(
         self,

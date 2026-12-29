@@ -17,7 +17,6 @@ from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.runtime.contracts import FactRecord
 from magi.control.run_control import CancellationRaised, DetachSignal, RetractRaised, null_run_control
 from magi.agent.runtime.types import TaskAgentType
-from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.chat.task_agent import chat_task_agent as chat_task_agent_module
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.agent.execution.failures import execution_failure_code
@@ -236,7 +235,7 @@ async def _admit_inputs(store: ChatStore, *turn_ids: str) -> None:
 def _tool_loop_fact(*, revision: int = 0) -> FactRecord:
     return FactRecord(
         agent_id="chat:u-chat",
-        event_type=CHAT_TOOL_LOOP_STEP_EVENT_TYPE,
+        event_type=EventTypes.SPAN_COMPLETED,
         payload={
             "user_id": "u-chat",
             "session_id": "s-chat",

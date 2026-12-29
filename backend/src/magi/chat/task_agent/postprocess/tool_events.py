@@ -6,10 +6,7 @@ import time
 import uuid
 from typing import Any, Callable, Protocol, cast
 
-from .constants import (
-    CHAT_TOOL_LOOP_STEP_EVENT_TYPE,
-    TOOL_INTERACTION_EVENT_TYPE,
-)
+from .constants import TOOL_INTERACTION_EVENT_TYPE
 
 
 class _ToolEventPostprocessHostProtocol(Protocol):
@@ -22,17 +19,9 @@ class _ToolEventPostprocessHostProtocol(Protocol):
     _tool_state_view: Any
     _get_event_emitter: Callable[[], Any]
 
-    async def _emit_trace_update_notification(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-    ) -> None:
-        ...
 
 class ChatPostprocessToolEventMixin:
-    """Record tool interaction and tool-loop runtime events."""
+    """Record tool interactions."""
 
     async def record_tool_interaction(self, payload: dict[str, Any]) -> None:
         host = cast(_ToolEventPostprocessHostProtocol, self)
@@ -86,11 +75,6 @@ class ChatPostprocessToolEventMixin:
             correlation_id=str(payload.get("tool_call_id") or str(uuid.uuid4())),
             success=success,
         )
-        await host._emit_trace_update_notification(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-        )
 
     @staticmethod
     def _summarize_tool_result(result_data: dict[str, Any]) -> str:
@@ -123,46 +107,3 @@ class ChatPostprocessToolEventMixin:
             return f"Returned {len(asset_refs)} asset ref(s)."
 
         return ""
-
-    async def record_tool_loop_fact(self, payload: dict[str, Any]) -> None:
-        host = cast(_ToolEventPostprocessHostProtocol, self)
-        user_id = str(payload.get("user_id") or host._agent_id)
-        session_id = host._context_assembler.require_session_id(user_id, payload.get("session_id"))
-        stage = str(payload.get("stage") or "unknown")
-        turn_id = str(payload.get("turn_id") or "").strip() or None
-        runtime_payload = {
-            "stage": stage,
-            "iteration": payload.get("iteration"),
-            "max_iterations": payload.get("max_iterations"),
-            "tool_name": payload.get("tool_name"),
-            "tool_names": payload.get("tool_names"),
-            "tool_count": payload.get("tool_count"),
-            "tool_call_id": payload.get("tool_call_id"),
-            "success": payload.get("success"),
-            "error": payload.get("error"),
-            "execution_time": payload.get("execution_time"),
-            "replan_allowed": payload.get("replan_allowed"),
-            "unchanged_batches": payload.get("unchanged_batches"),
-            "llm_trace": payload.get("llm_trace") if isinstance(payload.get("llm_trace"), dict) else None,
-            "response_preview": payload.get("response_preview"),
-            "intent": payload.get("intent"),
-            "execution_agent_id": payload.get("execution_agent_id"),
-            "user_id": user_id,
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "timestamp": time.time(),
-        }
-        correlation_id = str(payload.get("tool_call_id") or str(uuid.uuid4()))
-        event_emitter = host._get_event_emitter()
-        if event_emitter is not None:
-            await event_emitter.emit_runtime_event(
-                event_type=CHAT_TOOL_LOOP_STEP_EVENT_TYPE,
-                payload=runtime_payload,
-                correlation_id=correlation_id,
-                success=bool(payload.get("success", True)),
-            )
-        await host._emit_trace_update_notification(
-            user_id=user_id,
-            session_id=session_id,
-            turn_id=turn_id,
-        )

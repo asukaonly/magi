@@ -9,6 +9,7 @@ from typing import Any, Dict
 from magi.runtime_trace.timing import build_trace_timing, now_wall_ms
 from ...events.domain_payloads import ToolError
 from ...runtime_trace import RuntimeNotificationRecord
+from ...runtime_trace.notification_payloads import trace_update_record
 from ...runtime_trace.ids import build_root_span_id, build_trace_id
 from ...runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
 from .worker_state import WorkerRunState
@@ -35,12 +36,10 @@ class WorkerTraceMixin:
         context_usage = payload.get("context_usage")
         if isinstance(context_usage, dict):
             await self._publish_context_usage_notification(run_state, context_usage)
-        await self._publish_trace_update_notification(
-            {
-                "user_id": run_state.owner.user_id,
-                "session_id": run_state.owner.session_id,
-                "turn_id": run_state.turn_id,
-            }
+        await self._runtime_trace_store.append_notification(
+            trace_update_record(
+                user_id=run_state.owner.user_id, session_id=run_state.owner.session_id, turn_id=trace_turn_id,
+            ),
         )
 
     async def _publish_context_usage_notification(
@@ -70,32 +69,6 @@ class WorkerTraceMixin:
                 session_id=run_state.owner.session_id,
                 turn_id=turn_id,
                 payload_json=json.dumps(payload, ensure_ascii=False),
-                created_at_ms=now_wall_ms(),
-            )
-        )
-
-    async def _publish_trace_update_notification(self, payload: Dict[str, Any]) -> None:
-        if self._runtime_trace_store is None:
-            return
-        user_id = str(payload.get("user_id") or "").strip()
-        session_id = str(payload.get("session_id") or "").strip()
-        turn_id = str(payload.get("turn_id") or "").strip() or None
-        if not user_id or not session_id or not turn_id:
-            return
-        notification_payload = {
-            "user_id": user_id,
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "refresh_trace": True,
-        }
-        await self._runtime_trace_store.append_notification(
-            RuntimeNotificationRecord(
-                notification_id=0,
-                channel="trace_update",
-                user_id=user_id,
-                session_id=session_id,
-                turn_id=turn_id,
-                payload_json=json.dumps(notification_payload, ensure_ascii=False),
                 created_at_ms=now_wall_ms(),
             )
         )
