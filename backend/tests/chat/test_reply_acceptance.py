@@ -188,8 +188,10 @@ async def test_acceptance_closes_the_turn_without_session_scans_or_a_second_upda
 
 
 @pytest.mark.asyncio
-async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_schema):
+async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_schema, monkeypatch):
     store, service, context, emitter, send = replies
+    present = AsyncMock()
+    monkeypatch.setattr(service._runtime_notifier, "emit_turn_ux_plan", present)
     db_path = runtime_paths_with_schema.chat_db_path
     version = await store.get_history_version("s")
     with sqlite3.connect(db_path) as db:
@@ -210,6 +212,7 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
     assert all(row.label is None for row in await store.list_messages(session_id="s"))
     emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
+    present.assert_not_awaited()
 
     with sqlite3.connect(db_path) as db:
         db.execute("DROP TRIGGER reject_reaction")
@@ -225,8 +228,10 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
     }
     assert messages["second"].label is None
     emitter.emit_chat_response_event.assert_not_awaited()
-    send.assert_awaited_once()
-    assert send.await_args.kwargs["content"].text == "👌"
+    send.assert_not_awaited()
+    present.assert_awaited_once()
+    assert present.await_args.kwargs["turn_id"] == "first"
+    assert present.await_args.kwargs["ux_plan"]["reaction_emoji"] == "👌"
 
 
 @pytest.mark.asyncio

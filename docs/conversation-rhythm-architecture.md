@@ -187,9 +187,11 @@ retain their visible receipt. Final and segmented delivery use the accepted
 message rows. Completing a silent turn still closes its delivery and run.
 Reactions update the original visible user message, session history version,
 turn status and delivery state in a single transaction. A rejected update
-leaves the turn open and publishes nothing. After acceptance, reactions
-use the normal channel delivery path. The UX payload carries `reaction_emoji` directly; there
-is no fixed emotion-to-emoji mapping. Silent turns create no assistant message.
+leaves the turn open and publishes nothing. After acceptance the native
+client receives one `turn_ux_plan` with `reaction_emoji` directly. Reload
+reads the user message label. Silence and reactions create no assistant row,
+no `agent_response` and no external text delivery intent. An ordinary emoji
+message still uses the normal channel delivery path.
 Prepared attachments cannot be discarded by a silent or reaction-only control.
 The streaming sink buffers a possible leading control until it can distinguish
 it from prose; ordinary answers continue streaming normally. These choices are

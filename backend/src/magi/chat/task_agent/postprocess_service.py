@@ -293,7 +293,7 @@ class ChatPostProcessService(
             prepared.trace_available = summary is not None and summary.get("trace_available") is True
         try:
             await self._finalize_session_run(context)
-            return await self._deliver_chat_response_outcome(context, result, prepared)
+            return await self._deliver_chat_response_outcome(result, prepared)
         finally:
             claim = prepared.admission.claim
             await self.emit_execution_control_notification(

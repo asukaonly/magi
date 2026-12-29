@@ -2692,9 +2692,10 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
         "created_at_ms": 1710000000000,
     }
     assert await chat_store.count_assistant_memory_projections() == 0
-    payload = next(json.loads(item.payload_json) for item in notifications if item.channel == "agent_response")
-    assert payload["message_kind"] == "assistant_reaction"
-    assert payload["content"] == "👌"
+    assert not any(item.channel == "agent_response" for item in notifications)
+    payload, = (json.loads(item.payload_json) for item in notifications if item.channel == "turn_ux_plan")
+    assert payload["turn_id"] == "turn-react-final"
+    assert payload["ux_plan"]["reaction_emoji"] == "👌"
 
 
 @pytest.mark.asyncio

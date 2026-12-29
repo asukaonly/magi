@@ -11,13 +11,12 @@ from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 
 from magi.agent.task_agents.common import AssistantResponsePlan, ExecutionResult
-from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome, ChatRuntimeContext
+from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.chat.contracts import ChatMessageRecord
 from magi.delivery.routing import DeliveryPlan
 from magi.core.logger import get_logger
 
-from .message_payloads import resolve_reaction_text
 from ..delivery_dispatch import ChatReplyPort
 from .outcome_writer import AdmittedReply
 
@@ -64,7 +63,6 @@ class ChatPostprocessDeliveryMixin:
 
     async def _deliver_chat_response_outcome(
         self,
-        context: ChatRuntimeContext,
         result: ExecutionResult,
         prepared: PreparedChatReply,
     ) -> ChatParseOutcome:
@@ -76,14 +74,6 @@ class ChatPostprocessDeliveryMixin:
                 user_id=claim.owner.user_id, session_id=claim.owner.session_id, turn_id=prepared.turn_id,
                 ux_plan=prepared.ux_plan, message_id=None, message_kind=None, timestamp_ms=prepared.now_ms,
             )
-            if prepared.ux_plan["assistant_surface_mode"] == "reaction_only":
-                await self._deliver_agent_response(
-                    claim=claim,
-                    response_text=resolve_reaction_text(prepared.ux_plan),
-                    attachments=[], message_payload={}, trace_available=False,
-                    ux_plan=prepared.ux_plan, message_id=None,
-                    message_kind="assistant_reaction", persona_id=context.active_persona_id,
-                )
             return ChatParseOutcome(False, False, False, False)
 
         if prepared.response_plan is not None:
@@ -122,8 +112,8 @@ class ChatPostprocessDeliveryMixin:
         message_payload: dict[str, Any] | None,
         trace_available: bool,
         ux_plan: dict[str, Any] | None,
-        message_id: str | None,
-        message_kind: str | None,
+        message_id: str,
+        message_kind: str,
         persona_id: str | None,
         exclude_chat_sse: bool = False,
     ) -> DeliveryFanoutResult:
