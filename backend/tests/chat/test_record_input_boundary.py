@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_delivery import reply_port
+
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 
 from agent.test_chat_postprocess_service import (
@@ -66,7 +68,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     post = agent._postprocess_service = ChatPostProcessService(
         agent_id="chat:local_user", context_assembler=_FakeContextAssembler(), get_event_emitter=_FakeEventEmitter,
         runtime_trace_store=runtime_trace_store,
-        chat_store=chat_store, event_bus=trace_event_bus, deliver_final_response=deliver,
+        chat_store=chat_store, event_bus=trace_event_bus, delivery=reply_port(deliver),
         session_runs=sessions, release_pending_inputs=release,
     )
 

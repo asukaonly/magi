@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from magi.agent.task_agents.handlers import ExecutionHandlerRegistry
     from magi.agent.execution.function_calling import FunctionCallingOrchestrator
     from magi.chat import ChatReadRepository, ChatRepository
+    from magi.chat.task_agent.delivery_dispatch import ChatDeliveryDispatchPort, ChatPreviewPort
     from magi.chat.task_agent.context_assembler import ChatContextAssembler
     from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
     from magi.chat.task_agent.fact_classifier import ChatFactClassifier
@@ -50,7 +51,7 @@ class ChatTaskAgentRuntimeConfig:
     chat_read_service_factory: Callable[[], ChatReadRepository] | None = None
     background_launch_service: Any | None = None
     permission_gateway_provider: Callable[[], Any] | None = None
-    delivery_dispatcher_resolver: Callable[[], Any] | None = None
+    delivery_dispatcher_resolver: Callable[[], ChatDeliveryDispatchPort | None] | None = None
     conversation_log_resolver: Callable[[], Any] | None = None
     message_bus: Any | None = None
     run_plan_store: Any | None = None
@@ -60,7 +61,6 @@ class ChatTaskAgentRuntimeConfig:
 class ChatTaskAgentRuntimeCallbacks:
     get_event_emitter: Callable[[], Any]
     release_pending_inputs: ReleaseInputs
-    deliver_final_response: Callable[..., Any]
     session_workspace_provider: Callable[..., Any]
 
 
@@ -79,4 +79,5 @@ class ChatTaskAgentRuntimeParts:
     postprocess_service: ChatPostProcessService
     function_calling_orchestrator: FunctionCallingOrchestrator
     handler_registry: ExecutionHandlerRegistry
+    preview_publisher: ChatPreviewPort | None
     coordinator: ChatExecutionCoordinator

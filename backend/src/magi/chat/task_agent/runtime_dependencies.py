@@ -44,6 +44,7 @@ def build_chat_task_agent_runtime_parts(
         postprocess_service=execution_parts.postprocess_service,
         function_calling_orchestrator=execution_parts.function_calling_orchestrator,
         handler_registry=handler_parts.handler_registry,
+        preview_publisher=execution_parts.delivery_dispatcher,
         coordinator=handler_parts.coordinator,
     )
 

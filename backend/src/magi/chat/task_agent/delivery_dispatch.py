@@ -16,14 +16,10 @@ class ChatPreviewPort(Protocol):
     async def dispatch_stream_chunk(self, *, session_id: str, user_id: str, chunk: DeliveryChunk) -> None: ...
 
 
-class ChatDeliveryDispatchPort(ChatPreviewPort, Protocol):
-    """Narrow delivery surface injected into chat coordination."""
+class ChatReplyPort(Protocol):
+    """Plan before commit, notify native chat and observe outbound status afterwards."""
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan: ...
-
-    async def private_target_bindings(
-        self, plan: DeliveryPlan, *, origin: EndpointRef | None,
-    ) -> tuple[str, ...] | None: ...
 
     async def deliver_final_response(
         self,
@@ -37,6 +33,14 @@ class ChatDeliveryDispatchPort(ChatPreviewPort, Protocol):
     ) -> DeliveryFanoutResult:
         """Notify the native channel and read external delivery state from the outbox."""
 
+
+class ChatDeliveryDispatchPort(ChatPreviewPort, ChatReplyPort, Protocol):
+    """Delivery and recipient verification for the chat owner."""
+
+    async def private_target_bindings(
+        self, plan: DeliveryPlan, *, origin: EndpointRef | None,
+    ) -> tuple[str, ...] | None: ...
+
     async def retract_run_deliveries(
         self,
         *,
@@ -46,4 +50,4 @@ class ChatDeliveryDispatchPort(ChatPreviewPort, Protocol):
         """Retract messages delivered for one chat run."""
 
 
-__all__ = ["ChatDeliveryDispatchPort", "ChatPreviewPort"]
+__all__ = ["ChatDeliveryDispatchPort", "ChatPreviewPort", "ChatReplyPort"]

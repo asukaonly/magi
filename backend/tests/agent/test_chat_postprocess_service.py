@@ -27,6 +27,7 @@ from magi.chat.rhythm_completion import (
 )
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
+from _shared.chat_delivery import reply_port
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.chat.task_agent.postprocess.outcome_writer import ChatOutcomeWriter
 from magi.chat.task_agent.postprocess.outcome_writer import AdmittedReply
@@ -104,23 +105,20 @@ async def _managed_test_attachment(
 
 
 def _chat_sse_seam(runtime_trace_store: RuntimeTraceStore):
-    """P3 Step 5 test helper: the production agent_response delivery seam,
-    backed by the REAL ChatSseChannel. ChatSseChannel.deliver appends the
-    ``agent_response`` RuntimeNotificationRecord (same payload the legacy
-    notifier used to write), so tests that assert on that notification row keep
-    working now that the notifier path is gone — the channel is the sole writer.
-    """
+    """Publish accepted responses through the real native channel."""
     from magi.channels.chat_sse_channel import ChatSseChannel
     from magi_plugin_sdk.channels import ChannelTarget
 
     channel = ChatSseChannel(trace_store=runtime_trace_store)
 
-    async def _seam(context, *, content):
+    async def _seam(*, session_id, user_id, content, exclude_chat_sse, **scope):
+        if exclude_chat_sse:
+            return DeliveryFanoutResult()
         target = ChannelTarget(
             channel_type="chat_sse",
             external_chat_id="",
-            magi_session_id=getattr(context, "session_id", "") or "",
-            magi_user_id=getattr(context, "user_id", "") or "",
+            magi_session_id=session_id,
+            magi_user_id=user_id,
         )
         receipt = await channel.deliver(target, content)
         return DeliveryFanoutResult(receipts=(receipt,))
@@ -1922,7 +1920,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         runtime_trace_store=runtime_trace_store,
         session_runs=sessions,
         event_bus=trace_event_bus,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -2078,7 +2076,7 @@ async def test_handle_commits_final_chat_message_before_notification(
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -2193,7 +2191,7 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         event_bus=trace_event_bus,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     context, base_result = _plain_non_streamed_context_and_result(
         turn_id="turn-failed",
@@ -2322,7 +2320,7 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         runtime_trace_store=runtime_trace_store,
         chat_store=flaky_store,  # type: ignore[arg-type]
         response_rhythm_planner=_StaticRhythmPlanner(),
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -2602,7 +2600,7 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -3082,8 +3080,7 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 ) -> None:
     seam_calls: list[str] = []
 
-    async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
-        _ = context
+    async def _fake_seam(*, content, **scope):
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
@@ -3100,7 +3097,7 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
         session_runs=SimpleNamespace(
             get_active_run=sessions.get_active_run, complete_run_with_pending_inputs=_fail_completion,
         ),
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     turn_id = "turn-completion-failure"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
@@ -3195,8 +3192,7 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
 ) -> None:
     seam_calls: list[str] = []
 
-    async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
-        _ = context
+    async def _fake_seam(*, content, **scope):
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
@@ -3206,7 +3202,7 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     turn_id = "turn-terminal-old-attempt"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
@@ -3292,8 +3288,7 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     assembler = _FakeContextAssembler()
     seam_calls: list[str] = []
 
-    async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
-        _ = context
+    async def _fake_seam(*, content, **scope):
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
@@ -3309,13 +3304,12 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
         return DeliveryPlan(session_id=turn.session_id, user_id=turn.user_id, targets=())
 
     service = ChatPostProcessService(
-        plan_delivery=cancel_during_delivery_planning,
+        delivery=reply_port(_fake_seam, plan=cancel_during_delivery_planning),
         agent_id="chat:local_user",
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
-        deliver_final_response=_fake_seam,
     )
 
     outcome = await service.handle(context, result)
@@ -3349,8 +3343,7 @@ async def test_durable_outcome_wins_before_late_cancel(
     assert isinstance(context.latest_fact, FactRecord)
     seam_calls: list[str] = []
 
-    async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
-        _ = context
+    async def _fake_seam(*, content, **scope):
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
@@ -3359,7 +3352,7 @@ async def test_durable_outcome_wins_before_late_cancel(
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     original_persist = service._persist_chat_response_outcome
 
@@ -3498,7 +3491,7 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
         return DeliveryPlan(session_id=turn.session_id, user_id=turn.user_id, targets=())
 
     service = ChatPostProcessService(
-        plan_delivery=cancel_during_delivery_planning,
+        delivery=reply_port(None, plan=cancel_during_delivery_planning),
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
@@ -3785,9 +3778,9 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
     """Deliver the rich final response only after its transcript row is durable."""
     seam_calls: list[dict] = []
 
-    async def _fake_seam(context, *, content):
+    async def _fake_seam(*, content, **scope):
         persisted = await chat_store.get_message(content.message_id)
-        seam_calls.append({"context": context, "content": content, "persisted": persisted})
+        seam_calls.append({"scope": scope, "content": content, "persisted": persisted})
         return DeliveryFanoutResult()
 
     event_emitter = _FakeEventEmitter()
@@ -3797,7 +3790,7 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         event_bus=trace_event_bus,
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
         chat_store=chat_store,
     )
     context, result = _plain_non_streamed_context_and_result()
@@ -3809,6 +3802,11 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
     # Seam called exactly once with the full rich DeliveryContent.
     assert len(seam_calls) == 1, seam_calls
     content = seam_calls[0]["content"]
+    assert seam_calls[0]["scope"] == {
+        "session_id": context.session_id, "user_id": context.user_id,
+        "session_run_id": context.session_run_id, "session_run_revision": context.session_run_revision,
+        "exclude_chat_sse": False,
+    }
     persisted = seam_calls[0]["persisted"]
     assert persisted is not None
     assert persisted.session_id == context.session_id
@@ -3834,8 +3832,8 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
 
     seam_calls: list[dict[str, Any]] = []
 
-    async def _fake_seam(context, *, content):
-        seam_calls.append({"context": context, "content": content})
+    async def _fake_seam(*, content, **scope):
+        seam_calls.append({"scope": scope, "content": content})
         return DeliveryFanoutResult()
 
     assembler = _FakeContextAssembler()
@@ -3844,7 +3842,7 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-persistence-failure")
 
@@ -3893,10 +3891,10 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
     """Streamed turns keep SSE chunks but send one durable final externally."""
     seam_calls: list[dict] = []
 
-    async def _fake_seam(context, *, content, exclude_chat_sse=False):
+    async def _fake_seam(*, content, exclude_chat_sse, **scope):
         seam_calls.append(
             {
-                "context": context,
+                "scope": scope,
                 "content": content,
                 "exclude_chat_sse": exclude_chat_sse,
             }
@@ -3931,7 +3929,7 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         chat_read_service_factory=lambda: _FakeReadService(),
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-streamed", message_text="Tell me a joke.",
@@ -3960,7 +3958,7 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
 
     seam_calls: list[Any] = []
 
-    async def _fake_seam(context, *, content):
+    async def _fake_seam(*, content, **scope):
         seam_calls.append(content)
         return DeliveryFanoutResult()
 
@@ -3969,7 +3967,7 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
-        deliver_final_response=_fake_seam,
+        delivery=reply_port(_fake_seam),
     )
     context = ChatRuntimeContext(
         latest_fact=None,
@@ -4034,7 +4032,7 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure_mode", ["reported", "raised"])
+@pytest.mark.parametrize("failure_mode", ["telegram", "chat_sse", "raised", "raised_first"])
 async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_final(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
@@ -4068,39 +4066,36 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
                 ],
             )
 
-    telegram_target = ChannelTarget(
-        channel_type="telegram",
+    failed_target = ChannelTarget(
+        channel_type="chat_sse" if failure_mode == "chat_sse" else "telegram",
         external_chat_id="",
         magi_session_id="session-1",
         magi_user_id="local_user",
     )
     seam_calls: list[dict[str, Any]] = []
 
-    async def _partially_failing_seam(
-        context,
-        *,
-        content,
-        exclude_channel_types=(),
-    ):
+    async def _partially_failing_seam(*, content, exclude_chat_sse, session_id, **scope):
         seam_calls.append(
             {
                 "content": content,
-                "excluded": tuple(exclude_channel_types),
+                "skip_native": exclude_chat_sse,
             }
         )
         receipt = DeliveryReceipt(
             channel_id="chat_sse",
             external_message_id=None,
             delivered_at_ms=100 + len(seam_calls),
-            magi_session_id=context.session_id,
+            magi_session_id=session_id,
         )
-        if failure_mode == "reported" and len(seam_calls) == 1:
+        if failure_mode == "raised_first" and len(seam_calls) == 1:
+            raise RuntimeError("native notification unavailable")
+        if failure_mode in {"telegram", "chat_sse"} and len(seam_calls) == 1:
             return DeliveryFanoutResult(
                 receipts=(receipt,),
                 failures=(
                     DeliveryFailure(
-                        target=telegram_target,
-                        error=RuntimeError("telegram unavailable"),
+                        target=failed_target,
+                        error=RuntimeError("channel unavailable"),
                         delivery_attempted=True,
                     ),
                 ),
@@ -4116,7 +4111,7 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
-        deliver_final_response=_partially_failing_seam,
+        delivery=reply_port(_partially_failing_seam),
     )
     await _create_admitted_user_turn(
         chat_store, turn_id="turn-partial-channel", message_text="explain rhythm",
@@ -4140,8 +4135,8 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         "assistant_rhythm_segment",
         "assistant_rhythm_segment",
     ]
-    assert seam_calls[0]["excluded"] == ()
-    assert seam_calls[1]["excluded"] == (("telegram",) if failure_mode == "reported" else ())
+    assert [call["skip_native"] for call in seam_calls] == [False, failure_mode in {"chat_sse", "raised_first"}]
+    assert [call["content"].message_id for call in seam_calls] == [m.message_id for m in visible_messages[1:]]
     notifications = await runtime_trace_store.list_notifications(after_id=0)
     controls = [item for item in notifications if item.channel == "execution_control"]
     assert len(controls) == 1
@@ -4190,7 +4185,7 @@ async def test_sticker_reply_persists_and_delivers_an_image_without_control_text
         agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store, chat_store=chat_store,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store),
+        delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )
     result = ExecutionResult(mode=None, response_text=f"[[STICKER:{sticker['sticker_id']}]]",
                              turn_id="turn-sticker", ux_plan={"assistant_surface_mode": "final_only"})

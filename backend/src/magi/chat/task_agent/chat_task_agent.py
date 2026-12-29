@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Iterable
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, cast
@@ -18,7 +18,6 @@ from magi.agent.execution.task_budget import (
 )
 from magi.chat import ChatReadRepository, ChatRepository
 from magi.chat.stickers import ChatStickerLibrary
-from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
 from magi.config.models import RuntimeSettings
 from magi.config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
@@ -185,7 +184,6 @@ class ChatTaskAgent(
         return ChatTaskAgentRuntimeCallbacks(
             get_event_emitter=lambda: self._event_emitter,
             release_pending_inputs=self._release_pending_inputs,
-            deliver_final_response=self._deliver_final_response_from_postprocess,
             session_workspace_provider=self._resolve_session_workspace_path,
         )
 
@@ -213,6 +211,7 @@ class ChatTaskAgent(
         self.function_calling_orchestrator = runtime_parts.function_calling_orchestrator
         self._handler_registry = runtime_parts.handler_registry
         self._coordinator = runtime_parts.coordinator
+        self._preview_publisher = runtime_parts.preview_publisher
 
     @property
     def postprocess_service(self) -> ChatPostProcessService:
@@ -235,26 +234,6 @@ class ChatTaskAgent(
         return (
             super().has_inflight_work() or self._postprocess_service.has_pending_background_work()
         )
-
-    async def _deliver_final_response_from_postprocess(
-        self,
-        context,
-        *,
-        content,
-        exclude_chat_sse: bool = False,
-        exclude_channel_types: Iterable[str] = (),
-    ) -> DeliveryFanoutResult:
-        coordinator = getattr(self, "_coordinator", None)
-        deliver = getattr(coordinator, "deliver_final_chat_response", None)
-        if deliver is None:
-            return DeliveryFanoutResult()
-        delivery_kwargs: dict[str, Any] = {"content": content}
-        if exclude_chat_sse:
-            delivery_kwargs["exclude_chat_sse"] = True
-        excluded_channel_types = tuple(exclude_channel_types)
-        if excluded_channel_types:
-            delivery_kwargs["exclude_channel_types"] = excluded_channel_types
-        return await deliver(context, **delivery_kwargs)
 
     async def _resolve_session_workspace_path(self, *, user_id: str, session_id: str) -> str | None:
         summary = await self._chat_read_service.aget_session_summary(user_id, session_id)
@@ -688,10 +667,11 @@ class ChatTaskAgent(
             context.user_id
             and context.session_id
             and turn_id
+            and self._preview_publisher is not None
             and self._streaming_enabled(context.user_id)
         ):
             sink = ChatPreviewStream(
-                self._coordinator,
+                self._preview_publisher,
                 user_id=context.user_id,
                 session_id=context.session_id,
                 turn_id=turn_id,

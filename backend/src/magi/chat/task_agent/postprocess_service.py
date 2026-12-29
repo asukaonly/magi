@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Awaitable, Callable, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from magi.core.logger import get_logger
 from magi.core.chat_expression import parse_chat_expression
@@ -18,7 +18,6 @@ from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatMerg
 from magi.chat.contracts import ChatMessageRecord, ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.memory.post_turn_contracts import PostTurnSource
-from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi.events.events import EventTypes
 from magi.events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
@@ -35,6 +34,7 @@ from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, Chat
 from .context_assembler import ChatContextAssembler
 from .postprocess.outcome_writer import ChatOutcomeWriter
 from .postprocess.notifications import ChatRuntimeNotifier
+from .delivery_dispatch import ChatReplyPort
 from .postprocess.delivery import ChatPostprocessDeliveryMixin, PreparedChatReply
 from .postprocess.session import ChatPostprocessSessionMixin, ReleaseInputs, SessionFinalization
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
@@ -85,8 +85,7 @@ class ChatPostProcessService(
         release_pending_inputs: ReleaseInputs | None = None,
         response_rhythm_planner: ResponseRhythmPlanner | None = None,
         event_bus: Any | None = None,
-        deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None = None,
-        plan_delivery: Callable[[ChatRuntimeContext], Awaitable[DeliveryPlan]] | None = None,
+        delivery: ChatReplyPort | None = None,
     ) -> None:
         self._wire_core_dependencies(
             agent_id=agent_id,
@@ -105,8 +104,9 @@ class ChatPostProcessService(
         self._session_runs = session_runs
         self._release_pending_inputs = release_pending_inputs
         self._response_rhythm_planner = response_rhythm_planner
-        self._wire_delivery(deliver_final_response)
-        self._plan_delivery = plan_delivery
+        self._delivery = delivery
+        self._background_tasks: set[asyncio.Task[Any]] = set()
+        self._pending_input_release_retry_keys: set[tuple[str, str, int]] = set()
 
     async def cancel_background_tasks(self) -> None:
         """Cancel detached post-processing created before a destructive clear."""
@@ -248,14 +248,6 @@ class ChatPostProcessService(
             runtime_trace_store=runtime_trace_store,
             chat_read_service_factory=self._chat_read_service_factory,
         )
-
-    def _wire_delivery(
-        self,
-        deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None,
-    ) -> None:
-        self._deliver_final_response = deliver_final_response
-        self._background_tasks: set[asyncio.Task[Any]] = set()
-        self._pending_input_release_retry_keys: set[tuple[str, str, int]] = set()
 
     async def merge_run_inputs(
         self, *, session_id: str, user_id: str, root: ChatInputAttempt, run_id: str,
@@ -415,7 +407,7 @@ class ChatPostProcessService(
     async def _resolve_delivery_plan(self, context: ChatRuntimeContext) -> DeliveryPlan | None:
         if context.owner_recall_delivery_plan is not None:
             return context.owner_recall_delivery_plan
-        return await self._plan_delivery(context) if self._plan_delivery is not None else None
+        return await self._delivery.resolve_delivery_plan(context) if self._delivery is not None else None
 
     async def _persist_chat_response_outcome(
         self,

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Iterable
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from magi.core.record_selection import SourceResolver
@@ -22,19 +20,16 @@ from magi.agent.task_agents.handlers.contracts import (
     PreparedAgentRunRequest,
     TurnAdmissionDecision,
 )
-from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 from magi.agent.execution.attachment_resolver import (
     AttachmentResolverPort,
     NullAttachmentResolver,
 )
-from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .memory_access import turn_memory_use
 from magi.memory.use_context import ChatReceipt, UseContext, current_use
 from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
-from magi.agent.response_rhythm import strip_segmentation_sentinel
 
 if TYPE_CHECKING:
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
@@ -196,33 +191,6 @@ class ChatExecutionCoordinator:
                         "ConversationLog.record_consumed failed",
                         exc_info=True,
                     )
-
-    async def deliver_final_chat_response(
-        self,
-        context: ChatRuntimeContext,
-        *,
-        content: DeliveryContent,
-        exclude_chat_sse: bool = False,
-        exclude_channel_types: Iterable[str] = (),
-    ) -> DeliveryFanoutResult:
-        """Notify the native surface and collect receipts after durable acceptance."""
-        if self._delivery_dispatcher is None:
-            return DeliveryFanoutResult()
-        text = strip_segmentation_sentinel(content.text)
-        if text != content.text:
-            content = replace(content, text=text)
-        return await self._delivery_dispatcher.deliver_final_response(
-            session_id=context.session_id,
-            user_id=context.user_id,
-            session_run_id=context.session_run_id,
-            session_run_revision=context.session_run_revision,
-            content=content,
-            exclude_chat_sse=exclude_chat_sse or "chat_sse" in exclude_channel_types,
-        )
-
-    async def dispatch_stream_chunk(self, *, session_id: str, user_id: str, chunk: DeliveryChunk) -> None:
-        if self._delivery_dispatcher is not None:
-            await self._delivery_dispatcher.dispatch_stream_chunk(session_id=session_id, user_id=user_id, chunk=chunk)
 
 
 def _attachment_resolver_tools(context: ChatRuntimeContext) -> list[str]:

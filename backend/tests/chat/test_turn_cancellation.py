@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_delivery import reply_port
+
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.control.run_control import null_run_control
 
@@ -290,7 +292,7 @@ async def test_replaced_session_owner_rejects_late_reply_before_delivery(
 
     if moment != "while_planning":
         rotate()
-    monkeypatch.setattr(post, "_plan_delivery", plan)
+    monkeypatch.setattr(post, "_delivery", reply_port(AsyncMock(), plan=plan))
     assert not (await post.handle(context, result)).emitted
     assert await chat_store.get_turn("turn-1") == before
     assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == "admitted"

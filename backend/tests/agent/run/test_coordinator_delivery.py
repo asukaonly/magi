@@ -55,36 +55,24 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
     handler.execute.assert_awaited_once_with(request)
     dispatcher.deliver_final_response.assert_not_awaited()
 
-    content = DeliveryContent(text=outcome.response_text, turn_id="turn-1", message_id="message-1")
-    assert await coordinator.deliver_final_chat_response(context, content=content) is delivered
-    dispatcher.deliver_final_response.assert_awaited_once_with(
-        session_id=context.session_id, user_id=context.user_id,
-        session_run_id=context.session_run_id, session_run_revision=context.session_run_revision,
-        content=content, exclude_chat_sse=False,
-    )
-
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("streamed", "excluded", "skip_native"),
-    [(True, (), True), (False, ("chat_sse",), True), (False, ("telegram",), False)],
-)
-async def test_native_notifications_keep_one_committed_message(streamed, excluded, skip_native) -> None:
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_native_notifications_keep_one_committed_message(streamed) -> None:
     router = SimpleNamespace(fanout_deliver=AsyncMock(return_value=DeliveryFanoutResult()))
     dispatcher = ChatDeliveryDispatcher(delivery_router=router)
     context = _owner_turn()
     content = DeliveryContent(
-        text="‖answer‖", attachments=({"id": "a1"},), message_id="m1", turn_id="turn-1",
+        text="answer", attachments=({"id": "a1"},), message_id="m1", turn_id="turn-1",
     )
-    await _coordinator(dispatcher).deliver_final_chat_response(
-        context, content=content, exclude_chat_sse=streamed, exclude_channel_types=excluded,
+    await dispatcher.deliver_final_response(
+        session_id=context.session_id, user_id=context.user_id, session_run_id=context.session_run_id,
+        session_run_revision=context.session_run_revision, content=content, exclude_chat_sse=streamed,
     )
     router.fanout_deliver.assert_awaited_once()
     call = router.fanout_deliver.await_args.kwargs
-    assert [target.channel_type for target in call["targets"]] == ([] if skip_native else ["chat_sse"])
-    assert call["content"] == DeliveryContent(
-        text="answer", attachments=content.attachments, message_id="m1", turn_id="turn-1",
-    )
+    assert [target.channel_type for target in call["targets"]] == ([] if streamed else ["chat_sse"])
+    assert call["content"] == content
 
 
 @pytest.mark.asyncio
@@ -161,7 +149,7 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
     prefs.return_value = external
     service = ChatPostProcessService(
         agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
-        plan_delivery=dispatcher.resolve_delivery_plan,
+        delivery=dispatcher,
     )
     assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
     prefs.assert_awaited_once_with("owner")
@@ -237,7 +225,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         prefs.return_value = external
         service = ChatPostProcessService(
             agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
-            plan_delivery=dispatcher.resolve_delivery_plan,
+            delivery=dispatcher,
         )
         assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
         prefs.assert_awaited_once_with("owner")

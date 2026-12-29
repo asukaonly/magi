@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_delivery import reply_port
+
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.task_agents.common import (
     AgentRunExecutionResult, ExecutionMode, ExecutionResult, IncomingFactKind, UserMessagePayload,
@@ -67,7 +69,7 @@ async def replies(runtime_paths_with_schema):
         send = AsyncMock(return_value=DeliveryFanoutResult())
         service = ChatPostProcessService(
             agent_id="chat:owner", context_assembler=SimpleNamespace(tool_state_view=None),
-            chat_store=store, get_event_emitter=lambda: emitter, deliver_final_response=send,
+            chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
         )
         yield store, service, context, emitter, send
     finally:
@@ -403,7 +405,7 @@ async def traced_reply(replies, runtime_paths_with_schema):
     bus.publish.side_effect = subscriber._on_span_completed
     service = ChatPostProcessService(
         agent_id="chat:owner", context_assembler=SimpleNamespace(tool_state_view=None),
-        chat_store=store, get_event_emitter=lambda: emitter, deliver_final_response=send,
+        chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
         runtime_trace_store=traces, event_bus=bus,
         chat_read_service_factory=lambda: SimpleNamespace(aget_display_message=AsyncMock(return_value=None)),
     )

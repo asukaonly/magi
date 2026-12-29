@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Protocol, cast
+from typing import Any, Protocol, cast
 
 from magi_plugin_sdk.delivery import DeliveryContent
 
@@ -17,13 +17,14 @@ from magi.delivery.routing import DeliveryPlan
 from magi.core.logger import get_logger
 
 from .message_payloads import resolve_reaction_text
+from ..delivery_dispatch import ChatReplyPort
 from .outcome_writer import AdmittedReply
 
 logger = get_logger(__name__)
 
 
 class _DeliveryPostprocessHostProtocol(Protocol):
-    _deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None
+    _delivery: ChatReplyPort | None
     _runtime_notifier: Any
 
     async def emit_execution_control_notification(
@@ -157,10 +158,9 @@ class ChatPostprocessDeliveryMixin:
         message_kind: str | None,
         persona_id: str | None,
         exclude_chat_sse: bool = False,
-        exclude_channel_types: frozenset[str] = frozenset(),
     ) -> DeliveryFanoutResult:
         host = cast(_DeliveryPostprocessHostProtocol, self)
-        if host._deliver_final_response is None:
+        if host._delivery is None:
             return DeliveryFanoutResult()
         content = DeliveryContent(
             text=response_text,
@@ -174,14 +174,11 @@ class ChatPostprocessDeliveryMixin:
             ux_plan=ux_plan,
             message_payload=dict(message_payload or {}),
         )
-        delivery_kwargs: dict[str, Any] = {"content": content}
-        if exclude_chat_sse:
-            delivery_kwargs["exclude_chat_sse"] = True
-        if exclude_channel_types:
-            delivery_kwargs["exclude_channel_types"] = tuple(
-                sorted(exclude_channel_types)
-            )
-        return await host._deliver_final_response(context, **delivery_kwargs)
+        return await host._delivery.deliver_final_response(
+            session_id=context.session_id, user_id=context.user_id,
+            session_run_id=context.session_run_id, session_run_revision=context.session_run_revision,
+            content=content, exclude_chat_sse=exclude_chat_sse,
+        )
 
     async def _emit_segmented_agent_response_notifications(
         self,
@@ -196,7 +193,7 @@ class ChatPostprocessDeliveryMixin:
     ) -> None:
         attachments = result.attachments
         total = len(messages)
-        excluded_channel_types: set[str] = set()
+        skip_native = False
         for index, message in enumerate(messages):
             try:
                 if index > 0:
@@ -218,34 +215,22 @@ class ChatPostprocessDeliveryMixin:
                     message_id=message.message_id,
                     message_kind=message.message_kind,
                     persona_id=message.persona_id,
-                    exclude_channel_types=frozenset(excluded_channel_types),
+                    exclude_chat_sse=skip_native,
                 )
-                failures = delivery_result.failures
-                if not failures:
-                    continue
-                failed_types = {
-                    str(failure.target.channel_type or "").strip()
-                    for failure in failures
-                }
-                failed_types.discard("")
-                excluded_channel_types.update(failed_types)
-                logger.warning(
-                    "Segmented response notification failed for channel targets; "
-                    "later segments will skip those channels",
-                    turn_id=turn_id,
-                    segment_index=index,
-                    failed_channel_types=sorted(failed_types),
-                    successful_channels=len(delivery_result.receipts),
-                )
+                if delivery_result.failures:
+                    failed_types = {failure.target.channel_type for failure in delivery_result.failures}
+                    skip_native = skip_native or "chat_sse" in failed_types
+                    logger.warning(
+                        "Committed segment has failed deliveries",
+                        turn_id=turn_id, segment_index=index, failed_channel_types=sorted(failed_types),
+                    )
             except Exception:
+                # External delivery is owned by the outbox for every committed segment.
+                skip_native = True
                 logger.warning(
-                    "Segmented response notification stopped after an unknown "
-                    "delivery failure; keeping the durable segmented response",
-                    turn_id=turn_id,
-                    segment_index=index,
-                    exc_info=True,
+                    "Native notification stopped after a segment delivery error",
+                    turn_id=turn_id, segment_index=index, exc_info=True,
                 )
-                return
 
     @staticmethod
     def _parse_message_payload(raw_payload_json: str | None) -> dict[str, Any]:

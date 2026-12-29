@@ -49,54 +49,8 @@ def test_chat_assembly_shares_dependencies_between_both_coordinators(binding):
         assert coordinator._conversation_log is conversation_log
     assert agent.function_calling_orchestrator.skill_runner is shared_skill_runner
     assert agent.prompt_context_assembler.user_profile_service._repositories is projection_repositories
-    callback = agent._postprocess_service._deliver_final_response
-    if dispatcher is None:
-        assert callback is None
-    else:
-        assert callback == agent._deliver_final_response_from_postprocess
+    assert agent._postprocess_service._delivery is dispatcher
+    assert agent._preview_publisher is dispatcher
     if binding != "default":
         delivery_resolver.assert_called_once_with()
         log_resolver.assert_called_once_with()
-
-
-@pytest.mark.asyncio
-async def test_chat_task_agent_forwards_streamed_delivery_filter() -> None:
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
-    calls: list[dict] = []
-
-    class _Coordinator:
-        async def deliver_final_chat_response(
-            self,
-            context,
-            *,
-            content,
-            exclude_chat_sse=False,
-            exclude_channel_types=(),
-        ):
-            calls.append(
-                {
-                    "context": context,
-                    "content": content,
-                    "exclude_chat_sse": exclude_chat_sse,
-                    "exclude_channel_types": tuple(exclude_channel_types),
-                }
-            )
-            return ["ok"]
-
-    agent._coordinator = _Coordinator()
-    result = await agent._deliver_final_response_from_postprocess(
-        "context",
-        content="content",
-        exclude_chat_sse=True,
-        exclude_channel_types={"telegram"},
-    )
-
-    assert result == ["ok"]
-    assert calls == [
-        {
-            "context": "context",
-            "content": "content",
-            "exclude_chat_sse": True,
-            "exclude_channel_types": ("telegram",),
-        }
-    ]

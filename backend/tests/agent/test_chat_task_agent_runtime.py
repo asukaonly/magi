@@ -543,7 +543,8 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     )
     monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: False)
     emitted = AsyncMock()
-    coordinator = SimpleNamespace(execute_request=AsyncMock(side_effect=error), dispatch_stream_chunk=emitted)
+    coordinator = SimpleNamespace(execute_request=AsyncMock(side_effect=error))
+    agent._preview_publisher = SimpleNamespace(dispatch_stream_chunk=emitted)
     agent._coordinator = coordinator
     ctx = ChatRuntimeContext(
         latest_fact=None,
@@ -616,7 +617,7 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     monkeypatch.setattr(agent, "_streaming_enabled", lambda _: True)
     agent._event_emitter = _FakeEmitter()  # type: ignore[assignment]
     agent._coordinator = _FakeCoordinator()
-    agent._coordinator.dispatch_stream_chunk = emitted
+    agent._preview_publisher = SimpleNamespace(dispatch_stream_chunk=emitted)
 
     first_fact = _user_fact("你是谁", turn_id="turn-1")
     first_fact.delivery_attempt_no = 0

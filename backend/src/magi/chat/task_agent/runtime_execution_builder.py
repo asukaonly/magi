@@ -14,6 +14,7 @@ from magi.config.models import LLMScenario
 from magi.runtime_trace.chat_trace.provider import get_chat_trace_read_service
 from magi.tools.registry import tool_registry
 
+from .delivery_dispatch import ChatDeliveryDispatchPort
 from .runtime_context_builder import ChatContextRuntimeParts
 from .runtime_contracts import (
     ChatTaskAgentRuntimeCallbacks,
@@ -23,7 +24,7 @@ from .runtime_contracts import (
 
 @dataclass(slots=True)
 class ChatExecutionRuntimeParts:
-    delivery_dispatcher: Any
+    delivery_dispatcher: ChatDeliveryDispatchPort | None
     conversation_log: Any
     session_run_coordinator: SessionRunCoordinator
     postprocess_service: ChatPostProcessService
@@ -78,7 +79,7 @@ def _build_session_run_coordinator(
     config: ChatTaskAgentRuntimeConfig,
     *,
     context_parts: ChatContextRuntimeParts,
-    delivery_dispatcher: Any,
+    delivery_dispatcher: ChatDeliveryDispatchPort | None,
     conversation_log: Any,
 ) -> SessionRunCoordinator:
     return SessionRunCoordinator(
@@ -98,7 +99,7 @@ def _build_postprocess_service(
     *,
     context_parts: ChatContextRuntimeParts,
     session_run_coordinator: SessionRunCoordinator,
-    delivery_dispatcher: Any,
+    delivery_dispatcher: ChatDeliveryDispatchPort | None,
 ) -> ChatPostProcessService:
     return ChatPostProcessService(
         agent_id=config.agent_id,
@@ -114,12 +115,7 @@ def _build_postprocess_service(
         release_pending_inputs=callbacks.release_pending_inputs,
         response_rhythm_planner=ResponseRhythmPlanner(),
         event_bus=config.message_bus,
-        plan_delivery=delivery_dispatcher.resolve_delivery_plan if delivery_dispatcher is not None else None,
-        deliver_final_response=(
-            callbacks.deliver_final_response
-            if delivery_dispatcher is not None
-            else None
-        ),
+        delivery=delivery_dispatcher,
     )
 
 

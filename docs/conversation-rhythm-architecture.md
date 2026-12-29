@@ -275,26 +275,19 @@ conversational bubbles keep their natural height.
 
 ## Notification Failure Policy
 
-Segment notifications use normal channel fanout, but fanout isolation must not
-make a failed target look like a complete success. The delivery result retains
-both successful receipts and explicit per-target failures.
+The same delivery service resolves recipients before acceptance, publishes
+native notifications and reads per-target outbound status afterwards.
+A pinned recall plan remains authoritative. Streamed replies skip the
+redundant native final notification. The persisted content is identical to
+the content used for delivery.
 
-For a multi-segment response:
-
-- a channel that fails one segment is excluded from later segments in the same
-  response, so it does not receive an out-of-context tail
-- channels that are still healthy continue receiving the remaining segments
-- the persisted rhythm messages are not hidden and no replacement
-  `assistant_final` is broadcast after delivery has started
-- an unexpected delivery-layer exception stops the remaining notifications but
-  still keeps the durable segmented transcript as the source of truth
-
-This rule is intentionally conservative. A channel can perform its external
-side effect and then raise because its acknowledgement was lost. The absence of
-a receipt therefore does not prove that nothing was shown to the user, and an
-automatic single-message resend is not safe. Durable presentation scheduling,
-per-channel retry, and retract/repair remain follow-up work rather than being
-simulated by an unsafe fallback.
+For a multi-segment response the native channel stops after its first failure
+or an unknown delivery error. The outbox already owns each external intent.
+Each endpoint requires confirmation of the preceding segments in this turn.
+A failed or unknown delivery cannot authorize an out-of-context tail. Other
+endpoints proceed independently. Missing receipts cannot justify a second
+`assistant_final` or hiding accepted messages. Clients can recover missed
+native notifications from the transcript.
 
 ## Streaming Policy
 
