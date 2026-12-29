@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from _shared.stored_chat_turns import overwrite_stored_turn
+from _shared.accepted_chat_outcome import commit_silent_reply
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -1724,22 +1724,8 @@ async def test_completed_turn_wins_before_pre_admission_cancel(
         command_id=902,
         updated_at_ms=1710000000002,
     )
-    assert await chat_store.mark_user_turn_delivery_terminal(
-        turn_id="turn-completed",
-        delivery_attempt_no=0,
-        command_id=902,
-        updated_at_ms=1710000000003,
-    )
-    original_turn = await chat_store.get_turn("turn-completed")
-    assert original_turn is not None
-    await overwrite_stored_turn(
-        chat_store,
-        replace(
-            original_turn,
-            status="completed",
-            updated_at_ms=1710000000003,
-            completed_at_ms=1710000000003,
-        )
+    assert await commit_silent_reply(
+        chat_store, turn_id="turn-completed", command_id=902, updated_at_ms=1710000000003,
     )
     agent = ChatTaskAgent(
         agent_id="s-completed",

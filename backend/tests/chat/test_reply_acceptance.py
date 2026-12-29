@@ -177,7 +177,7 @@ async def test_invalid_admission_identity_cannot_fall_back_to_an_unmanaged_turn(
 async def test_acceptance_closes_the_turn_without_session_scans_or_a_second_update(replies, text, monkeypatch):
     store, service, context, _, _ = replies
     calls = []
-    for name in ("list_messages", "mark_user_turn_delivery_terminal", "reconcile_user_turn_terminal_surface"):
+    for name in ("list_messages", "reconcile_user_turn_terminal_surface"):
         spy = AsyncMock(wraps=getattr(store, name))
         monkeypatch.setattr(store, name, spy)
         calls.append(spy)

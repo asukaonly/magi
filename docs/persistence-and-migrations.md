@@ -739,6 +739,9 @@ An existing turn or delivery cannot be rebound by an opening. A failed insert
 rolls back the reservation as well as the new rows. The host and storage
 worker expose no generic turn replacement. Run claims, merges, cancellation,
 admission recovery and reply acceptance each own their state transitions.
+A successful silent turn follows the same acceptance path as a visible
+answer. The delivery ledger cannot be marked terminal independently of its
+turn. Recovery checks the durable surface before reconciling a split state.
 
 This closes the former publish-to-subscriber loss window, but it does not make
 agent execution or external side effects exactly once. A replay after admission

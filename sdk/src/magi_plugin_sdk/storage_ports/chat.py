@@ -149,10 +149,6 @@ class ChatAcceptanceRepository(Protocol):
         self, *, turn_id: str, delivery_attempt_no: int, command_id: int, updated_at_ms: int
     ) -> bool: ...
 
-    async def mark_user_turn_delivery_terminal(
-        self, *, turn_id: str, delivery_attempt_no: int, command_id: int, updated_at_ms: int
-    ) -> bool: ...
-
     async def reconcile_user_turn_terminal_surface(
         self, *, turn_id: str, expected_attempt_no: int, updated_at_ms: int
     ) -> bool: ...

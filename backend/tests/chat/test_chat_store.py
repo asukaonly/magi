@@ -1,5 +1,6 @@
 from __future__ import annotations
 from _shared.stored_chat_turns import overwrite_stored_turn, seed_historical_turn
+from _shared.accepted_chat_outcome import commit_silent_reply
 from _shared.chat_inputs import accept_chat_input, delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
@@ -130,17 +131,11 @@ async def test_user_turn_delivery_ledger_tracks_exact_attempt_transitions(
         command_id=41,
         updated_at_ms=122,
     )
-    assert await store.mark_user_turn_delivery_terminal(
-        turn_id="turn-delivery",
-        delivery_attempt_no=0,
-        command_id=41,
-        updated_at_ms=130,
+    assert await commit_silent_reply(
+        store, turn_id="turn-delivery", command_id=41, updated_at_ms=130,
     )
-    assert not await store.mark_user_turn_delivery_terminal(
-        turn_id="turn-delivery",
-        delivery_attempt_no=0,
-        command_id=41,
-        updated_at_ms=131,
+    assert not await commit_silent_reply(
+        store, turn_id="turn-delivery", command_id=41, updated_at_ms=131,
     )
     assert (
         await store.prepare_user_turn_delivery_attempt(
@@ -202,11 +197,8 @@ async def test_admitted_delivery_recovery_invalidates_the_crashed_attempt(
     assert recovered.delivery_attempt_no == 1
     assert recovered.delivery_state == "ready"
     assert recovered.current_command_id is None
-    assert not await store.mark_user_turn_delivery_terminal(
-        turn_id="turn-crash",
-        delivery_attempt_no=0,
-        command_id=51,
-        updated_at_ms=210,
+    assert not await commit_silent_reply(
+        store, turn_id="turn-crash", command_id=51, updated_at_ms=210,
     )
     assert not await store.mark_user_turn_delivery_admitted(
         turn_id="turn-crash",
@@ -526,11 +518,8 @@ async def test_recovery_read_and_survivor_bump_are_stable_and_session_scoped(
         command_id=63,
         updated_at_ms=304,
     )
-    assert await store.mark_user_turn_delivery_terminal(
-        turn_id="turn-terminal",
-        delivery_attempt_no=0,
-        command_id=63,
-        updated_at_ms=305,
+    assert await commit_silent_reply(
+        store, turn_id="turn-terminal", command_id=63, updated_at_ms=305,
     )
 
     read_service = build_chat_reader()
@@ -615,11 +604,8 @@ async def test_recovery_read_and_survivor_bump_are_stable_and_session_scoped(
     )
     terminal = await store.get_user_turn_delivery(turn_id="turn-terminal")
     other = await store.get_user_turn_delivery(turn_id="turn-other")
-    assert not await store.mark_user_turn_delivery_terminal(
-        turn_id="turn-admitted",
-        delivery_attempt_no=0,
-        command_id=62,
-        updated_at_ms=401,
+    assert not await commit_silent_reply(
+        store, turn_id="turn-admitted", command_id=62, updated_at_ms=401,
     )
     assert target is not None and target.delivery_state == "terminal"
     assert ready_target is not None and ready_target.delivery_state == "terminal"

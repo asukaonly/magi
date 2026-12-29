@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.accepted_chat_outcome import commit_silent_reply
 from _shared.chat_inputs import delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
@@ -2023,11 +2024,8 @@ async def test_message_delete_invalidates_real_ledger_before_scheduling_survivor
             updated_at_ms=created_at_ms + 2,
         )
         if terminal:
-            assert await store.mark_user_turn_delivery_terminal(
-                turn_id=turn_id,
-                delivery_attempt_no=0,
-                command_id=command_id,
-                updated_at_ms=created_at_ms + 3,
+            assert await commit_silent_reply(
+                store, turn_id=turn_id, command_id=command_id, updated_at_ms=created_at_ms + 3,
             )
 
     await create_turn(

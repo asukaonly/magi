@@ -428,4 +428,5 @@ def test_chat_reply_writes_are_bound_to_admitted_turns_or_a_new_opening() -> Non
 
     for contract in (ChatRepository, RelationalChatRepository):
         assert not hasattr(contract, "upsert_turn")
+        assert not hasattr(contract, "mark_user_turn_delivery_terminal")
         assert not hasattr(contract, "commit_unmanaged_assistant_outcome")

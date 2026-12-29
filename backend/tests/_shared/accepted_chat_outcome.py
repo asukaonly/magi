@@ -100,3 +100,24 @@ def exit_after_chat_acceptance(db_path: str, ready: Connection) -> None:
         os._exit(COMMITTED_EXIT_CODE)
 
     asyncio.run(commit_then_exit())
+
+
+async def commit_silent_reply(
+    store: ChatRepository, *, turn_id: str, command_id: int, updated_at_ms: int,
+) -> bool:
+    """Complete an admitted first attempt through the real no-message outcome."""
+    turn = await store.get_turn(turn_id)
+    assert turn is not None
+    claim = ChatRunClaim(
+        ChatInputOwner(turn.session_id, turn.user_id, ChatInputAttempt(turn_id, 0, command_id)),
+        f"run-{turn_id}", 0,
+    )
+    if not await store.claim_admitted_run(claim=claim, updated_at_ms=updated_at_ms):
+        return False
+    result = await store.commit_user_turn_assistant_outcome(
+        claim=claim, post_turn_source="conversation", messages=[],
+        attachment_payloads_by_message_id={}, trace_id=None, execution_mode="agent_run",
+        ux_plan={"assistant_surface_mode": "none"}, response_mode="none",
+        started_at_ms=turn.created_at_ms, completed_at_ms=updated_at_ms,
+    )
+    return result == []
