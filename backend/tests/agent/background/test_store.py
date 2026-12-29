@@ -11,11 +11,7 @@ from magi.agent.background import (
     BackgroundTaskStatus,
     BackgroundTaskStore,
 )
-from magi.agent.execution.tool_effects import (
-    ToolEffectIntent,
-    ToolEffectReplayPolicy,
-    ToolEffectState,
-)
+from magi.tools.effect_ledger import ToolEffectIntent, ToolEffectReplayPolicy, ToolEffectState
 
 
 def _make_spec(

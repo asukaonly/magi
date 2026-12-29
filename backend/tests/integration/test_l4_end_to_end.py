@@ -47,6 +47,8 @@ async def test_tool_invocation_lands_in_l4():
 
     try:
         fake_registry = MagicMock()
+        schema = fake_registry.get_tool.return_value.get_schema.return_value
+        schema.effect_class = schema.effect_replay_policy = "read_only"
 
         async def fake_execute(name, args, ctx):
             return ToolResult(success=True, data="hello", execution_time=0.01)
@@ -136,6 +138,8 @@ async def test_failed_tool_invocation_also_lands_with_failure_flag():
     await subscriber.start()
 
     fake_registry = MagicMock()
+    schema = fake_registry.get_tool.return_value.get_schema.return_value
+    schema.effect_class = schema.effect_replay_policy = "read_only"
 
     async def fake_execute_fail(name, args, ctx):
         return ToolResult(success=False, error="kaboom", error_code="X1", execution_time=0.001)

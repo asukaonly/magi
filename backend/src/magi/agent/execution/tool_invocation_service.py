@@ -14,19 +14,16 @@ from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.tools import ToolResult
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
+from magi.tools.registry import ToolRegistry
 from magi.core.async_cleanup import finish_cleanup
 from magi.core.tool_context import ToolExecutionContext
 from magi.events.domain_payloads import TaskContext, ToolError
 from magi.events.tracing import current_trace_context, start_async_span
 from magi.runtime_trace import build_root_span_id, build_trace_id, normalize_turn_id
 
-from .action_binding import RECEIPT_TOOLS, bind_actions
-from .tool_effects import (
-    ToolEffectIntent,
-    ToolEffectReceipt,
-    ToolEffectLedger,
-    ToolEffectState,
-)
+from magi.tools.effect_ledger import ToolEffectIntent, ToolEffectLedger, ToolEffectState
+
+from .action_binding import RECEIPT_TOOLS, ToolEffectReceipt, bind_actions
 from .tool_metadata import resolve_tool_capability_metadata
 
 logger = logging.getLogger(__name__)
@@ -112,16 +109,8 @@ class ToolEffectLedgerError(RuntimeError):
 
 
 class ToolInvocationService:
-    def __init__(
-        self,
-        tool_registry,
-        *,
-        effect_ledger: ToolEffectLedger | None = None,
-        require_effect_ledger: bool = False,
-    ):
+    def __init__(self, tool_registry: ToolRegistry) -> None:
         self._tool_registry = tool_registry
-        self._effect_ledger = effect_ledger
-        self._require_effect_ledger = bool(require_effect_ledger)
 
     async def invoke(self, call: ToolCall, ctx: InvocationContext):
         resolver = getattr(self._tool_registry, "resolve_tool_name", None)
@@ -198,7 +187,7 @@ class ToolInvocationService:
                 try:
                     authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
                     dispatched = True
-                    result = await self._tool_registry.execute(call.name, call.args, ctx.execution_context)
+                    result = await self._tool_registry.execute(call.name, dict(call.args), ctx.execution_context)
                     if authorized is not None:
                         actions = bind_actions(
                             call.name, authorized, success=(
@@ -217,15 +206,6 @@ class ToolInvocationService:
                                 error="Delivery was not confirmed for this recipient and session. Do not resend.",
                             )
                     await finish_cleanup(_finish_effect_from_result(effect_attempt, result))
-                    if (effect_attempt is None and ctx.effect_receipt is not None
-                            and not result.success
-                            and resolve_tool_capability_metadata(
-                                self._tool_registry, call.name, arguments=call.args,
-                            ).replay_policy.requires_ledger):
-                        # A local invocation without a ledger may still return an explicit settlement.
-                        settled = _effect_state_from_result(result)
-                        if settled is not ToolEffectState.UNCERTAIN:
-                            ctx.effect_receipt.state = settled
                     snapshot = _build_tool_execution_snapshot(result, runtime)
                     _apply_tool_result_to_span(span, snapshot)
                     await _dispatch_post_tool_hook(call, runtime, snapshot)
@@ -255,17 +235,13 @@ class ToolInvocationService:
         if not policy.requires_ledger:
             return None, None
 
-        ledger, required = self._resolve_effect_ledger()
+        ledger = self._tool_registry.effect_ledger
         if ledger is None:
-            if required or sending or isinstance(
-                getattr(ctx.execution_context, "invocation", None), InvocationIdentity
-            ):
-                return None, _effect_denied_result(
-                    call,
-                    error_code="TOOL_EFFECT_LEDGER_UNAVAILABLE",
-                    message="Effectful tool execution requires the durable effect ledger.",
-                )
-            return None, None
+            return None, _effect_denied_result(
+                call,
+                error_code="TOOL_EFFECT_LEDGER_UNAVAILABLE",
+                message="Effectful tool execution requires the durable effect ledger.",
+            )
 
         scope_id = _resolve_effect_scope(ctx, runtime)
         if scope_id is None:
@@ -353,16 +329,6 @@ class ToolInvocationService:
             )
         assert admission.attempt_id is not None
         return _EffectAttempt(ledger=ledger, attempt_id=admission.attempt_id), None
-
-    def _resolve_effect_ledger(self) -> tuple[ToolEffectLedger | None, bool]:
-        if self._effect_ledger is not None:
-            return self._effect_ledger, self._require_effect_ledger
-        resolver = getattr(self._tool_registry, "resolve_tool_effect_ledger", None)
-        if callable(resolver):
-            resolved = resolver()
-            if isinstance(resolved, tuple) and len(resolved) == 2:
-                return resolved[0], bool(resolved[1]) or self._require_effect_ledger
-        return None, self._require_effect_ledger
 
 
 def _build_invocation_runtime(ctx: InvocationContext) -> _InvocationRuntime:

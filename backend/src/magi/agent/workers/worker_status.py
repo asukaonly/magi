@@ -29,7 +29,20 @@ def foreground_delivery(result: ToolResult, runs: list[WorkerRunState]) -> ToolR
     reads = tuple(read for run in runs for read in run.observed_reads)
     for run in runs:
         run.observed_reads = ()
-    if not result.success or not reads or any(
+    if not result.success:
+        # A partial report is independent of the changes made by the child.
+        if not runs:
+            return result.model_copy(update={"operation_status": "uncertain"})
+        committed = False
+        for run in runs:
+            if (run.ownership != "parent" or run.status not in {"completed", "partial", "failed", "cancelled"}
+                    or run.settled_effects is None or run.settled_effects.uncertain):
+                return result.model_copy(update={"operation_status": "uncertain"})
+            committed |= bool(run.settled_effects.applied)
+        return result.model_copy(update={
+            "metadata": {**result.metadata, "effect_state": "committed" if committed else "none"},
+        })
+    if not reads or any(
         run.status != "completed" or run.ownership != "parent"
         or child_preset_policy(run.preset).allowed_effects != {ToolEffectClass.READ_ONLY}
         for run in runs

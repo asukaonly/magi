@@ -508,7 +508,7 @@ def test_extraction_limit_cannot_count_as_a_full_attachment_read():
 def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncertain):
     from dataclasses import replace
     from magi.agent.execution.function_calling.responses import exhausted_task_outcome
-    from magi.agent.execution.tool_effects import ToolEffectState
+    from magi.tools.effect_ledger import ToolEffectState
 
     query = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。再帮我发条消息给小王。"
     records = [replace(_receipt(item=ITEM, private="private diagnostic"), effect_state=ToolEffectState.SUCCEEDED)]

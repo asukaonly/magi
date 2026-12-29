@@ -28,7 +28,8 @@ from magi_plugin_sdk.tools import (
 )
 
 from magi.agent.execution.invocation_permission import authorize_tool
-from magi.agent.execution.tool_effects import ToolEffectReceipt, ToolEffectState
+from magi.agent.execution.action_binding import ToolEffectReceipt
+from magi.tools.effect_ledger import ToolEffectState
 from magi.agent.execution.tool_invocation_service import (
     InvocationContext,
     ToolCall,
@@ -58,7 +59,7 @@ class CommandRunner:
         transcript: CommandTranscript,
     ) -> None:
         self._registry = registry
-        self._service = ToolInvocationService(registry, require_effect_ledger=True)
+        self._service = ToolInvocationService(registry)
         self._resolver = resolver or get_default_resolver()
         self._permission_gateway_provider = permission_gateway_provider
         self._transcript = transcript

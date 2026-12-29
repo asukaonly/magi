@@ -92,7 +92,8 @@ async def test_failed_command_can_be_reissued_after_repair_without_replaying_cal
     from magi.config import get_config
     monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry.register(BashTool)
-    service = ToolInvocationService(registry, effect_ledger=ledger, require_effect_ledger=True)
+    registry.bind_tool_effect_ledger(ledger)
+    service = ToolInvocationService(registry)
     ctx = _context()
     ctx.execution_context.workspace = str(tmp_path)
     ctx.execution_context.permissions = ["dangerous_tools"]
@@ -123,9 +124,8 @@ async def test_effect_admission_uses_final_action_metadata(
     ))
     context = _context()
     context.authorize_call = AsyncMock(return_value=None)
-    result = await ToolInvocationService(
-        registry, effect_ledger=ledger, require_effect_ledger=True,
-    ).invoke(ToolCall("effect_tool", {"action": initial_action}), context)
+    registry.effect_ledger = ledger
+    result = await ToolInvocationService(registry).invoke(ToolCall("effect_tool", {"action": initial_action}), context)
     assert result.success
     assert registry.execute.await_args.args[1] == {"action": final_action}
     with sqlite3.connect(ledger.db_path) as connection:
@@ -138,7 +138,8 @@ async def test_effect_ledger_only_admits_final_authorized_hook_arguments(
     ledger: BackgroundTaskStore, monkeypatch: pytest.MonkeyPatch, allowed: bool,
 ) -> None:
     registry = _Registry(policy="non_idempotent", results=[ToolResult(success=True)])
-    service = ToolInvocationService(registry, effect_ledger=ledger, require_effect_ledger=True)
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     final_arguments = {"path": "final-target"}
     monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", AsyncMock(
         return_value=HookDecision.modify(arguments=final_arguments),
@@ -187,9 +188,8 @@ async def test_effect_intent_is_committed_before_execution_and_completed_without
 
     registry = _Registry(policy="non_idempotent", results=[])
     registry.execute.side_effect = execute
-    result = await ToolInvocationService(
-        registry, effect_ledger=ledger, require_effect_ledger=True
-    ).invoke(ToolCall(name="effect_tool", args=arguments), _context())
+    registry.effect_ledger = ledger
+    result = await ToolInvocationService(registry).invoke(ToolCall(name="effect_tool", args=arguments), _context())
     assert result is expected
     registry.execute.assert_awaited_once()
     assert observed == [("attempting", "non_idempotent", digest)]
@@ -209,11 +209,8 @@ async def test_cancelled_effect_becomes_uncertain_and_blocks_automatic_retry(
         policy="non_idempotent",
         results=[asyncio.CancelledError(), ToolResult(success=True)],
     )
-    service = ToolInvocationService(
-        registry,
-        effect_ledger=ledger,
-        require_effect_ledger=True,
-    )
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     call = ToolCall(name="effect_tool", args={"target": "same"})
 
     with pytest.raises(asyncio.CancelledError):
@@ -237,11 +234,8 @@ async def test_idempotent_policy_allows_retry_after_ambiguous_result(
             ToolResult(success=True, data="done"),
         ],
     )
-    service = ToolInvocationService(
-        registry,
-        effect_ledger=ledger,
-        require_effect_ledger=True,
-    )
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     call = ToolCall(name="effect_tool", args={"target": "same"})
 
     first = await service.invoke(call, _context())
@@ -264,11 +258,8 @@ async def test_idempotency_key_policy_requires_the_declared_key(
             ToolResult(success=True),
         ],
     )
-    service = ToolInvocationService(
-        registry,
-        effect_ledger=ledger,
-        require_effect_ledger=True,
-    )
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     call = ToolCall(name="effect_tool", args={"target": "same"})
 
     await service.invoke(call, _context())
@@ -287,11 +278,8 @@ async def test_read_only_tool_does_not_touch_effect_ledger() -> None:
     effect_ledger = SimpleNamespace(
         begin_tool_effect=AsyncMock(side_effect=AssertionError("must not persist")),
     )
-    service = ToolInvocationService(
-        registry,
-        effect_ledger=effect_ledger,
-        require_effect_ledger=True,
-    )
+    registry.effect_ledger = effect_ledger
+    service = ToolInvocationService(registry)
 
     result = await service.invoke(
         ToolCall(name="effect_tool", args={}),
@@ -310,11 +298,8 @@ async def test_effectful_tool_without_stable_identity_fails_closed(
         policy="unknown",
         results=[ToolResult(success=True)],
     )
-    service = ToolInvocationService(
-        registry,
-        effect_ledger=ledger,
-        require_effect_ledger=True,
-    )
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
 
     result = await service.invoke(
         ToolCall(name="effect_tool", args={}),
@@ -334,7 +319,7 @@ async def test_service_resolves_runtime_bound_ledger(
         policy="non_idempotent",
         results=[ToolResult(success=True)],
     )
-    registry.resolve_tool_effect_ledger = lambda: (ledger, True)  # type: ignore[attr-defined]
+    registry.effect_ledger = ledger
     service = ToolInvocationService(registry)
 
     result = await service.invoke(
@@ -363,7 +348,8 @@ async def test_unverified_send_cannot_repeat_even_with_new_transport_id(ledger, 
     else:
         receipt[mismatch] = ""
     registry = _Registry(policy="read_only", results=[ToolResult(success=True, data=payload)])
-    service = ToolInvocationService(registry, effect_ledger=ledger)
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     args = {"channel_id": "work", "recipient": "private-person", "text": "private-body"}
     for key in ("first", "second"):
         result = await service.invoke(ToolCall("send_message", {**args, "delivery_id": key}), _context())
@@ -376,7 +362,8 @@ async def test_unverified_send_cannot_repeat_even_with_new_transport_id(ledger, 
 @pytest.mark.asyncio
 async def test_delivery_is_bound_to_authorized_recipient_before_adapter_mutates_arguments(ledger):
     from magi_plugin_sdk.delivery import DeliveryReceipt
-    from magi.agent.execution.tool_effects import ToolEffectReceipt, ToolEffectState
+    from magi.agent.execution.action_binding import ToolEffectReceipt
+    from magi.tools.effect_ledger import ToolEffectState
 
     args = {"channel_id": "work", "recipient": "before", "delivery_id": "key", "text": "private-body"}
     receipt = DeliveryReceipt("work", "remote", 100, "session-1", "key").to_dict()
@@ -391,7 +378,8 @@ async def test_delivery_is_bound_to_authorized_recipient_before_adapter_mutates_
         return ToolResult(success=True, data={"recipient": "after", "receipt": receipt})
 
     registry.execute.side_effect = execute
-    service = ToolInvocationService(registry, effect_ledger=ledger)
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
     ctx = _context()
     ctx.authorize_call = authorize
     ctx.effect_receipt = ToolEffectReceipt()
@@ -410,7 +398,8 @@ async def test_single_delivery_blocks_replays_without_conflating_revisions_or_ta
         return ToolResult(success=True, data={"recipient": args["recipient"], "receipt": receipt.to_dict()})
 
     registry.execute.side_effect = deliver
-    service = ToolInvocationService(registry, effect_ledger=ledger)
+    registry.effect_ledger = ledger
+    service = ToolInvocationService(registry)
 
     async def send(call_id, delivery_id, text, *, task="one"):
         ctx = _context()

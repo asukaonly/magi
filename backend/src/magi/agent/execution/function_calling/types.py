@@ -11,7 +11,7 @@ from ..task_budget import TaskCallUsage
 if TYPE_CHECKING:
     from ..action_binding import ActionReceipt
     from ..checkpoint import AgentRunCheckpoint
-    from ..tool_effects import ToolEffectState
+    from magi.tools.effect_ledger import ToolEffectState
     from ..tool_metadata import ToolCapabilityMetadata
 
 

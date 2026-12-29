@@ -20,7 +20,7 @@ from magi.tools.shell_context import shell_proxy
 @pytest.mark.parametrize("shell_name", ["bash", "powershell"])
 def test_nonzero_exit_is_a_completed_command_observation(shell_name: str) -> None:
     from magi.agent.execution.tool_invocation_service import _effect_state_from_result
-    from magi.agent.execution.tool_effects import ToolEffectState
+    from magi.tools.effect_ledger import ToolEffectState
     from magi.tools.builtin.bash_tool import _decode_bounded_process_output
     from magi.tools.builtin.powershell_tool import PowerShellTool
 

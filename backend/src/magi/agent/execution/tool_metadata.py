@@ -9,7 +9,7 @@ from typing import Any
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, runs_project_code
 
-from .tool_effects import ToolEffectReplayPolicy
+from magi.tools.effect_ledger import ToolEffectReplayPolicy
 
 
 class ToolEffectClass(str, Enum):

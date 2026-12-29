@@ -121,7 +121,10 @@ async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("at_approval", [False, True])
-async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_target(tmp_path, at_approval):
+async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_target(
+    tmp_path, at_approval, runtime_paths_with_schema,
+):
+    from magi.agent.background import BackgroundTaskStore
     from magi.agent.execution.function_calling.types import ToolCall
     from magi.tools.builtin.file_write_tool import FileWriteTool
 
@@ -138,6 +141,7 @@ async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_targ
     registry = ToolRegistry()
     registry.register(FileReadTool)
     registry.register(FileWriteTool)
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     host = FunctionCallingOrchestrator(
         registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
         permission_gateway=SteeringGateway(),

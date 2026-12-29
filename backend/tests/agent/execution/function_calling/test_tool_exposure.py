@@ -42,6 +42,7 @@ def runtime(monkeypatch, runtime_paths_with_schema):
     task_store = BackgroundTaskStore(
         db_path=str(runtime_paths_with_schema.background_tasks_db_path)
     )
+    registry.bind_tool_effect_ledger(task_store)
     monkeypatch.setattr(
         "magi.agent.execution.function_calling.tool_exposure.resolve_control_session_store",
         lambda: control_store,

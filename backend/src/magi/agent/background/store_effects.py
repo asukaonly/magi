@@ -9,11 +9,7 @@ from collections.abc import Iterable
 import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
-from ..execution.tool_effects import (
-    ToolEffectAdmission,
-    ToolEffectIntent,
-    ToolEffectState,
-)
+from magi.tools.effect_ledger import ToolEffectAdmission, ToolEffectIntent, ToolEffectState
 
 _UNRESOLVED_STATES = (
     ToolEffectState.ATTEMPTING.value,

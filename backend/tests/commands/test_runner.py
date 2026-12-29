@@ -330,9 +330,7 @@ async def test_dangerous_tool_allowed_by_gateway_runs(transcript, resolver, runt
     from magi.agent.background import BackgroundTaskStore
 
     registry = _build_registry([_DangerousTool()])
-    registry.resolve_tool_effect_ledger.return_value = (
-        BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)), True,
-    )
+    registry.effect_ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
 
     runner = CommandRunner(
         transcript=transcript.service,

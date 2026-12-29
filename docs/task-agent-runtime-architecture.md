@@ -1258,7 +1258,11 @@ for cleanup, not command replay. These are runtime behaviors, not user settings.
 `PreToolUse` hooks run before final invocation authorization. Registry-backed
 agent calls reapply worker guardrails and argument normalization to the hook's
 final parameters, then pass those parameters through the permission gateway.
-Only that authorized call may enter the effect ledger and tool registry. Hook
+Only that authorized call may enter the effect ledger and tool registry.
+A mutable or unknown operation requires the live runtime ledger. Registration
+does not enable unmetered writes during startup or after shutdown. Explicit
+reads run without effect intents. The host ledger contract lives in
+`tools/effect_ledger.py`. Agent receipts bind its outcome to action proofs. Hook
 decisions that also inject context must still apply their argument changes.
 Callers without a final authorization callback reject hook argument rewrites;
 an earlier approval for different parameters cannot authorize the new effect.
@@ -1946,6 +1950,13 @@ polls and background results cannot supply those receipts. No source text is
 copied by this handoff. Conflicting sibling revisions, a partial or cancelled
 group, a later instruction or a superseding write invalidate the corresponding
 proof. A delegated read cannot establish a write or confer access.
+
+Launch and cancellation require effect admission. Status and await inspect an
+existing run. A partial foreground report carries no delegated read proof.
+The coordinator settles a failed launch group from the private host receipts
+of every member. A confirmed change survives a failed report. A missing or
+uncertain receipt needs reconciliation. A group with confirmed zero changes
+can report gaps without implying an unknown write.
 
 A registry-wide user content clear reaches the coordinator through the
 registered agent tool. The clear drains live workers and discards both

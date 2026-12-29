@@ -12,7 +12,7 @@ from magi.agent.background import BackgroundTaskStore
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
-from magi.agent.execution.tool_effects import ToolEffectState
+from magi.tools.effect_ledger import ToolEffectState
 from magi.agent.execution.tool_progress import failure_prerequisite, observe_read
 from magi.agent.turn_input import UserTurnInput
 from magi.llm.model_context import ModelContextProfile, ResolvedModel

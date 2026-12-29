@@ -111,6 +111,8 @@ class WorkerExecutionMixin:
     async def _handle_worker_outcome(self, run_state: WorkerRunState, outcome: ExecutionOutcome) -> None:
         _mark_worker_finished(run_state)
         run_state.failure_reason = outcome.failure_reason
+        if outcome.delivery_status in {"completed", "partial", "none"} and not outcome.effects.uncertain:
+            run_state.settled_effects = outcome.effects
         if outcome.status in {"cancelled", "retracted"}:
             await self._handle_cancelled_outcome(run_state)
             return

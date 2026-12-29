@@ -6,7 +6,7 @@ import json
 
 from magi.agent.execution.context_fingerprint import stable_hash
 from magi.agent.execution.function_calling.types import ToolCallResult
-from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+from magi.tools.effect_ledger import ToolEffectReplayPolicy
 from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
 from magi.agent.execution.tool_progress import ToolProgress, tool_attempt_fingerprint
 

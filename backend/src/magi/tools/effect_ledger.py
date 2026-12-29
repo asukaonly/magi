@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Protocol
-
-if TYPE_CHECKING:
-    from .action_binding import ActionReceipt
+from typing import Protocol
 
 
 class ToolEffectReplayPolicy(str, Enum):
@@ -39,14 +36,6 @@ class ToolEffectState(str, Enum):
     SUCCEEDED = "succeeded"
     FAILED_NO_EFFECT = "failed_no_effect"
     UNCERTAIN = "uncertain"
-
-
-@dataclass(slots=True)
-class ToolEffectReceipt:
-    """One host-owned dispatch. Denied and read-only calls have no effect state."""
-
-    state: ToolEffectState | None = None
-    actions: tuple[ActionReceipt, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

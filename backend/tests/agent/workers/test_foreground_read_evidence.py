@@ -46,7 +46,9 @@ def _report(name, status="success"):
     "single", "parallel", "serial", "partial", "mixed", "fabricated", "other",
     "same_name", "wrong_revision", "prefix", "save", "read_save", "vague",
 ])
-async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_path, case):
+async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_path, case, runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
+
     paths = ["west.txt", "east.txt"] if case in {"parallel", "serial", "mixed"} else ["west.txt"]
     for name in [*paths, "other.txt", "sub/west.txt"]:
         file = tmp_path / name
@@ -54,6 +56,7 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
         file.write_text("ALPHA\nSECRET-SOURCE", encoding="utf-8")
 
     registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     registry.register(AgentTool)
     registry.register(FileReadTool)
     resolved = ResolvedModel(
@@ -114,6 +117,12 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
             selected_tools=["agent", "file_read"], user_id="owner", control=control, session_id="session",
             execution_workspace=str(tmp_path), run_id="parent", run_revision=7, turn_id="first",
         ))
+    if case in {"partial", "mixed"}:
+        import sqlite3
+
+        assert outcome.effects.uncertain == 0 and outcome.effects.failed_no_effect == 1
+        with sqlite3.connect(runtime_paths_with_schema.background_tasks_db_path) as database:
+            assert database.execute("SELECT state FROM tool_effect_attempts").fetchall() == [("failed_no_effect",)]
     assert len(parent_messages) == 2
     assert len(proposals) == (0 if case == "fabricated" else len(paths))
     assert "SECRET-SOURCE" not in str(parent_messages)
@@ -150,3 +159,41 @@ def test_only_one_current_revision_can_be_used_and_private_proof_never_roundtrip
     assert requested_child_reads(reads, result.data, query, str(tmp_path)) == (east,)
     assert not requested_child_reads(reads, {"requires_review": True}, query, str(tmp_path))
     assert not requested_child_reads(reads, {}, query, str(tmp_path))
+
+
+@pytest.mark.parametrize("counts,settlement", [
+    ([(0, 0), (0, 0)], "none"),
+    ([(0, 0), (1, 0)], "committed"),
+    ([(1, 0), (0, 1)], "uncertain"),
+    ([(1, 0), None], "uncertain"),
+    ([], "uncertain"),
+])
+def test_partial_group_settles_only_against_private_member_receipts(counts, settlement):
+    from magi.agent.execution.evidence import EffectCounts
+    from magi.agent.workers.worker_status import foreground_delivery
+    from magi_plugin_sdk.tools import ToolResult
+
+    runs = [
+        SimpleNamespace(
+            observed_reads=(), ownership="parent", status="partial",
+            settled_effects=EffectCounts(applied=value[0], uncertain=value[1]) if value else None,
+        )
+        for value in counts
+    ]
+    outcome = foreground_delivery(ToolResult(success=False, data={"effect_state": "none"}), runs)
+    assert not outcome.success
+    if settlement == "uncertain":
+        assert outcome.operation_status == "uncertain"
+    else:
+        assert outcome.metadata["effect_state"] == settlement
+
+
+@pytest.mark.parametrize("action,read", [("status", True), ("await", True), ("launch", False), ("cancel", False)])
+def test_only_worker_observation_actions_can_skip_the_effect_ledger(action, read):
+    from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
+
+    registry = ToolRegistry()
+    registry.register(AgentTool)
+    effect = resolve_tool_capability_metadata(registry, "agent", arguments={"action": action})
+    assert effect.replay_policy.requires_ledger is not read
+    assert effect.effect_class.reusable_as_extra is read

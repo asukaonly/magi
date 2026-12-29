@@ -16,7 +16,7 @@ from magi_plugin_sdk.file_validation import is_plain_document
 
 from .action_binding import ActionReceipt
 from .contracts import EvidenceRef
-from .tool_effects import ToolEffectState
+from magi.tools.effect_ledger import ToolEffectState
 
 
 def text_evidence_ref(reference: str, text: str) -> EvidenceRef:

@@ -31,17 +31,12 @@ from .operation_progress import publish_operation_progress
 from ..core.async_cleanup import finish_cleanup
 from .host_services import HostServiceAuthorizer
 from ..core.tool_context import ToolExecutionContext
-
-class _TaskIdentity(Protocol):
-    task_id: str | None
-    session_id: str | None
-    user_id: str | None
-    turn_id: str | None
+from ..events.domain_payloads import TaskContext
 
 
 class _OperationInvocationContext(Protocol):
     """Structural host port; plugin admission does not import the agent runtime."""
-    task_context: _TaskIdentity
+    task_context: TaskContext
     execution_context: ToolExecutionContext
     trigger: str
 

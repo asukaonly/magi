@@ -30,12 +30,20 @@ from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi_plugin_sdk.hooks import HookDecision, HookOutcome
 
 
+@pytest.fixture
+def ledger(runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
+
+    return BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+
+
 class _FakeToolRegistry:
     """Minimal registry that records executions and lets tests pre-flag ``dangerous``."""
 
     def __init__(self, *, dangerous: bool = False) -> None:
         self._dangerous = dangerous
         self._target = object()
+        self.effect_ledger = None
         self.executed: list[tuple[str, dict[str, Any]]] = []
 
     def is_skill(self, _tool_name: str) -> bool:
@@ -148,6 +156,7 @@ async def test_plan_mode_authorizes_effect_after_hook_changes(monkeypatch, final
 @pytest.mark.parametrize("allow", [False, True])
 @pytest.mark.parametrize("outcome", [HookOutcome.MODIFY, HookOutcome.INJECT_CONTEXT])
 async def test_hook_parameters_are_authorized_before_execution(
+    ledger,
     monkeypatch: pytest.MonkeyPatch, allow: bool, outcome: HookOutcome,
 ) -> None:
     captured = []
@@ -157,6 +166,7 @@ async def test_hook_parameters_are_authorized_before_execution(
         return UserPromptResponse(allow=allow)
 
     registry = _FakeToolRegistry()
+    registry.effect_ledger = ledger
     gateway = await _make_gateway(mode=PermissionMode.HIGH_ONLY, prompter=prompt)
     orch = _orchestrator(registry=registry, gateway=gateway)
     changed = {"command": "npm install example-package"}
@@ -202,10 +212,12 @@ async def test_hook_cannot_bypass_workspace_guardrails(monkeypatch, tmp_path) ->
     ],
 )
 async def test_orchestrator_executes_only_authorized_tool_calls(
+    ledger,
     mode, command, session, allowed, prompted
 ):
     prompt = AsyncMock(return_value=UserPromptResponse(allow=False, note="not now"))
     registry = _FakeToolRegistry()
+    registry.effect_ledger = ledger
     gateway = await _make_gateway(mode=mode, prompter=prompt)
     orch = _orchestrator(registry=registry, gateway=gateway)
     arguments = {"command": command}
@@ -329,8 +341,9 @@ async def test_gateway_provider_blocks_when_constructor_gateway_absent() -> None
 
 
 @pytest.mark.asyncio
-async def test_skill_preapproval_skips_prompt_but_not_kill_list() -> None:
+async def test_skill_preapproval_skips_prompt_but_not_kill_list(ledger) -> None:
     registry = _FakeToolRegistry(dangerous=True)
+    registry.effect_ledger = ledger
     gateway = await _make_gateway(mode=PermissionMode.ALL)
     orch = _orchestrator(registry=registry, gateway=gateway)
 
@@ -373,8 +386,9 @@ async def test_skill_preapproval_skips_prompt_but_not_kill_list() -> None:
 
 
 @pytest.mark.asyncio
-async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments() -> None:
+async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments(ledger) -> None:
     registry = _FakeToolRegistry(dangerous=True)
+    registry.effect_ledger = ledger
     gateway = await _make_gateway(mode=PermissionMode.ALL)
     orch = _orchestrator(registry=registry, gateway=gateway)
     rules = tuple(parse_allowed_tools(["bash(git diff *)"]))
@@ -409,7 +423,7 @@ async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments() ->
 
 
 @pytest.mark.asyncio
-async def test_session_rule_inherited_by_subagent_same_session() -> None:
+async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
     """A session-scoped allow rule set at the parent scope must apply to
     subagent tool calls that share the same ``session_id``.
 
@@ -428,6 +442,7 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
             return UserPromptResponse(allow=False)
 
     registry = _FakeToolRegistry(dangerous=True)
+    registry.effect_ledger = ledger
     rules = PermissionRuleStore(db_path=None)
     await rules.initialize()
     await rules.add(
@@ -488,7 +503,7 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("allow", [True, False])
-async def test_destructive_command_reaches_job_only_with_user_approval(monkeypatch, tmp_path, allow):
+async def test_destructive_command_reaches_job_only_with_user_approval(ledger, monkeypatch, tmp_path, allow):
     from magi.config import get_config
     from magi.tools.builtin.bash_tool import BashTool
     from magi.tools.registry import ToolRegistry
@@ -496,6 +511,7 @@ async def test_destructive_command_reaches_job_only_with_user_approval(monkeypat
     monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     monkeypatch.setattr("magi.tools.builtin.bash_tool._resolve_bash_executable", lambda: "unused")
     registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(ledger)
     registry.register(BashTool)
     job = AsyncMock(return_value=ToolResult(success=True, data={"return_code": 0}))
     monkeypatch.setattr(registry.get_tool("bash").jobs, "start", job)

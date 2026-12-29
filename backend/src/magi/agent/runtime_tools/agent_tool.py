@@ -96,6 +96,7 @@ class AgentTool(Tool):
 def _agent_tool_schema_metadata() -> dict[str, object]:
     return {
         "task_intents": ["delegate_task"],
+        "read_only_actions": ["status", "await"],
         "domains": ["orchestration"],
         "operations": ["delegate"],
         "query_shapes": ["self_contained_subtask"],

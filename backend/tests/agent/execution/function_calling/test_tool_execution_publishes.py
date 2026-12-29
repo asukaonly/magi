@@ -24,7 +24,7 @@ class _EchoTool(Tool):
             description="Return the supplied text",
             category="test",
             parameters=[ToolParameter(name="text", type="string", description="Text to return")],
-            effect_class="read_only",
+            effect_class="read_only", effect_replay_policy="read_only",
         )
 
     async def execute(self, parameters, context) -> ToolResult:
@@ -32,8 +32,11 @@ class _EchoTool(Tool):
 
 
 @pytest.fixture
-def runtime(monkeypatch):
+def runtime(monkeypatch, runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
+
     registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     registry.register(_EchoTool)
     orchestrator = FunctionCallingOrchestrator(
         tool_registry=registry,
@@ -150,9 +153,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
 
     host, _ = runtime
     ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    host._tool_invocation_service = tool_invocation_service.ToolInvocationService(
-        host.tool_registry, effect_ledger=ledger, require_effect_ledger=True,
-    )
+    host.tool_registry.bind_tool_effect_ledger(ledger)
     tool = host.tool_registry.get_tool("echo")
     tool.schema.effect_class = "external_write"
     tool.schema.effect_replay_policy = "non_idempotent"
@@ -277,15 +278,13 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("durable", [False, True])
 async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
-    runtime, runtime_paths_with_schema, monkeypatch, durable,
+    runtime, monkeypatch,
 ):
     import json
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from magi.agent.background import BackgroundTaskStore
     from magi.agent.execution.checkpoint import AgentRunCheckpoint
     from magi.agent.execution.completion_gate import CompletionGate
     from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
@@ -301,9 +300,6 @@ async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
         original.tool_registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
         permission_gateway=AllowAllPermissionGateway(),
     )
-    if durable:
-        ledger = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-        host.tool_registry.bind_tool_effect_ledger(ledger)
     tool = host.tool_registry.get_tool("echo")
     tool.schema.effect_class = "local_write"
     tool.schema.effect_replay_policy = "reconcilable"
@@ -346,4 +342,23 @@ async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
     assert resumed.effects.applied == 1 and not resumed.effects.uncertain
     assert resumed.content == outcome.content and "failure after publication" not in resumed.content
     assert invoked == ["0"]
+    await drain_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("effect", ["unknown", "local_write", "external_write", "destructive"])
+async def test_runtime_teardown_closes_every_write_path_but_leaves_reads_available(runtime, effect, monkeypatch):
+    orchestrator, _ = runtime
+    registry = orchestrator.tool_registry
+    tool = registry.get_tool("echo")
+    calls = AsyncMock(return_value=ToolResult(success=True, data="read"))
+    monkeypatch.setattr(tool, "execute", calls)
+    assert (await _execute(orchestrator, call_id="start", text="read")).success
+    registry.unbind_tool_effect_ledger()
+    assert (await _execute(orchestrator, call_id="read", text="read")).success
+    tool.schema.effect_class = effect
+    tool.schema.effect_replay_policy = "unknown"
+    result = await _execute(orchestrator, call_id="write", text="do not publish")
+    assert not result.success and result.error_code == "TOOL_EFFECT_LEDGER_UNAVAILABLE"
+    assert calls.await_count == 2
     await drain_pending()

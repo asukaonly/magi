@@ -27,7 +27,7 @@ def build_plugin_operation_invoker(tool_registry: Any) -> OperationInvoker:
             user_id=identity.principal_id,
             turn_id=execution.env_vars.get("turn_id"),
         )
-        return await ToolInvocationService(tool_registry, require_effect_ledger=True).invoke(
+        return await ToolInvocationService(tool_registry).invoke(
             ToolCall(name, parameters),
             InvocationContext("plugin_operation", task_context, execution, trigger=identity.trigger),
         )

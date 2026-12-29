@@ -16,7 +16,8 @@ from ..memory_proposal import InputBasis, UnverifiedInput, verify_proposal
 from ..action_proposal import consistent_with_request
 from ..child_context import ChildLaunchContext
 from ..child_result import ForegroundDelivery
-from ..tool_effects import ToolEffectReceipt, ToolEffectState
+from magi.agent.execution.action_binding import ToolEffectReceipt
+from magi.tools.effect_ledger import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 
 from ._tool_execution_contracts import (

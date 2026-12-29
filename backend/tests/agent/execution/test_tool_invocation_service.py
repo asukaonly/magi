@@ -23,7 +23,10 @@ def fake_bus():
 
 @pytest.fixture
 def fake_registry():
-    return MagicMock()
+    registry = MagicMock()
+    schema = registry.get_tool.return_value.get_schema.return_value
+    schema.effect_class = schema.effect_replay_policy = "read_only"
+    return registry
 
 
 @pytest.fixture

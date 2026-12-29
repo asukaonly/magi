@@ -17,6 +17,7 @@ from magi_plugin_sdk.tools import Tool
 
 from magi.core.tool_context import ToolExecutionContext
 
+from .effect_ledger import ToolEffectLedger
 from .registry_execution import ToolRegistryExecutionMixin
 from .registry_index import ToolRegistration
 from .registry_lookup import ToolRegistryLookup
@@ -43,22 +44,19 @@ class ToolRegistry(
         self._user_content_clear_active = False
         self._active_tool_invocations = 0
         self._active_tool_invocation_lineages: dict[str, int] = {}
-        self._tool_effect_ledger = None
-        self._tool_effect_ledger_required = False
+        self._tool_effect_ledger: ToolEffectLedger | None = None
 
-    def bind_tool_effect_ledger(self, ledger, *, required: bool = True) -> None:
-        """Bind durable effect governance to canonical tool invocations."""
+    def bind_tool_effect_ledger(self, ledger: ToolEffectLedger) -> None:
+        """Attach the runtime's effect ledger before accepting writes."""
         self._tool_effect_ledger = ledger
-        self._tool_effect_ledger_required = bool(required)
 
     def unbind_tool_effect_ledger(self) -> None:
-        """Remove the runtime-owned effect ledger during shutdown."""
+        """Stop admitting writes when the runtime releases the ledger."""
         self._tool_effect_ledger = None
-        self._tool_effect_ledger_required = False
 
-    def resolve_tool_effect_ledger(self):
-        """Return the bound ledger and whether effect calls require it."""
-        return self._tool_effect_ledger, self._tool_effect_ledger_required
+    @property
+    def effect_ledger(self) -> ToolEffectLedger | None:
+        return self._tool_effect_ledger
 
     def _bind_capability(
         self, tool: CapabilityTool, parameters: dict[str, Any], context: ToolExecutionContext,

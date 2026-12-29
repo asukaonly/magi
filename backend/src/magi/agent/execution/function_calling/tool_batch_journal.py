@@ -11,7 +11,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import stable_hash
 from ..tool_progress import BatchProgress
 from ..evidence import ToolExecutionEvidence
-from ..tool_effects import ToolEffectState
+from magi.tools.effect_ledger import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 from .child_instructions import child_payloads, requested_child_reads, with_instruction_coverage
 from .step_models import FunctionCallingStepState, StepExecutionContext

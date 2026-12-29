@@ -106,7 +106,7 @@ def _build_orchestrator() -> FunctionCallingOrchestrator:
 @pytest.mark.asyncio
 async def test_successful_mutation_allows_retrying_repaired_preconditions(monkeypatch) -> None:
     from unittest.mock import AsyncMock
-    from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+    from magi.tools.effect_ledger import ToolEffectReplayPolicy
     from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
 
     host = _build_orchestrator()
@@ -151,7 +151,7 @@ async def test_successful_mutation_allows_retrying_repaired_preconditions(monkey
 @pytest.mark.asyncio
 async def test_unrelated_write_never_reopens_a_failed_write(monkeypatch):
     from unittest.mock import AsyncMock
-    from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+    from magi.tools.effect_ledger import ToolEffectReplayPolicy
     from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
 
     host = _build_orchestrator()
@@ -199,7 +199,7 @@ async def test_only_retryable_reads_can_repeat_failed_arguments(
     monkeypatch, effect, replay, error_code, terminal, retry_allowed,
 ) -> None:
     from unittest.mock import AsyncMock
-    from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+    from magi.tools.effect_ledger import ToolEffectReplayPolicy
     from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
 
     host = _build_orchestrator()
@@ -244,7 +244,7 @@ async def test_only_retryable_reads_can_repeat_failed_arguments(
 @pytest.mark.asyncio
 async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
     from unittest.mock import AsyncMock
-    from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
+    from magi.tools.effect_ledger import ToolEffectReplayPolicy
     from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
 
     host = _build_orchestrator()

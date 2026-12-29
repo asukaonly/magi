@@ -9,6 +9,7 @@ from typing import Any
 
 from magi.control.cancel import EventCancelToken
 from ..execution.action_binding import ActionReceipt
+from ..execution.evidence import EffectCounts
 from ..execution.reasoning import ReasoningPolicy
 from ..execution.child_preset import ChildRunPreset
 
@@ -59,6 +60,7 @@ class WorkerRunState:
     started_at_ms: int = 0
     started_monotonic: float = 0.0
     startup_committed: bool = False
+    settled_effects: EffectCounts | None = field(default=None, repr=False)
     observed_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
 
 

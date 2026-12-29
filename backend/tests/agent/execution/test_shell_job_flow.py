@@ -17,11 +17,14 @@ from magi.tools.registry import ToolRegistry
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shell integration")
-async def test_main_loop_observes_and_finishes_a_continued_shell_job(tmp_path, monkeypatch):
+async def test_main_loop_observes_and_finishes_a_continued_shell_job(tmp_path, monkeypatch, runtime_paths_with_schema):
+    from magi.agent.background import BackgroundTaskStore
+
     monkeypatch.setenv("MAGI_CHILD_PROCESS_REGISTRY", str(tmp_path / "children.json"))
     registry = ToolRegistry()
     from magi.config import get_config
     monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
     registry.register(BashTool)
     registry.register(ShellJobTool)
     shell = registry.get_tool("bash")

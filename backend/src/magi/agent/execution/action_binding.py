@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
 from magi.control.actions.goals import Action
+from magi.tools.effect_ledger import ToolEffectState
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
@@ -42,6 +43,14 @@ class ActionReceipt:
     workspace: str | None = None
     delivery_key: str = ""
     remote_key: str = ""
+
+
+@dataclass(slots=True)
+class ToolEffectReceipt:
+    """One host-owned dispatch. Denied and read-only calls have no effect state."""
+
+    state: ToolEffectState | None = None
+    actions: tuple[ActionReceipt, ...] = ()
 
 
 def _object(value: Any) -> Mapping[str, Any]:

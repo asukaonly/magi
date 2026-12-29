@@ -122,7 +122,7 @@ class AgentRuntimeModule(LifecycleModule):
             post_turn_understanding_service,
         )
         self._publish_background_wiring(background_wiring)
-        tool_registry.bind_tool_effect_ledger(background_wiring.store, required=True)
+        tool_registry.bind_tool_effect_ledger(background_wiring.store)
         self._register_batch_driver(background_wiring)
 
         task_agent_manager = self._build_task_agent_manager(

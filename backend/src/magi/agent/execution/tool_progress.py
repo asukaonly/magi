@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Iterable, Literal
 
 from .context_fingerprint import stable_hash
-from .tool_effects import ToolEffectReplayPolicy, ToolEffectState
+from magi.tools.effect_ledger import ToolEffectReplayPolicy, ToolEffectState
 from .tool_metadata import ToolEffectClass
 
 if TYPE_CHECKING:
