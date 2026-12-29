@@ -97,13 +97,14 @@ async def test_real_query_expansion_and_retries_have_one_billable_identity_per_d
     await subscriber.drain()
     reopened = LLMUsageStore(path)
     report = await reopened.get_task_usage(root_kind="chat", root_id="root")
-    assert report["dispatches"] == 5 and report["auxiliary"] == 3
-    assert report["observed_decisions"] == 1 and report["retries"] == 1
-    assert report["unmetered"] == 2 and report["known_tokens"] == 45
-    assert {row["branch_id"] for row in report["groups"]} == {"parent", "one", "two"}
-    assert all(row["request_kind"] == "memory:hybrid_query_expansion"
-               for row in report["groups"] if row["auxiliary"])
-    assert not (await reopened.get_task_usage(root_kind="background", root_id="root"))["dispatches"]
+    assert report is not None
+    assert report.dispatches == 5 and report.auxiliary == 3
+    assert report.observed_decisions == 1 and report.retries == 1
+    assert report.unmetered == 2 and report.known_tokens == 45
+    assert {row.branch_id for row in report.groups} == {"parent", "one", "two"}
+    assert all(row.request_kind == "memory:hybrid_query_expansion"
+               for row in report.groups if row.auxiliary)
+    assert await reopened.get_task_usage(root_kind="background", root_id="root") is None
 
 
 @pytest.mark.asyncio
@@ -159,9 +160,10 @@ async def test_embedding_only_attributes_actual_admitted_requests(ledger, monkey
         assert budget.llm_calls == 0
     await subscriber.drain()
     report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
-    assert len(report["groups"]) == 1 and report["groups"][0]["branch_id"] == "search"
-    assert report["dispatches"] == report["auxiliary"] == bus.publish.await_count == 3
-    assert report["unmetered"] == 1 and report["known_tokens"] == 10
+    assert report is not None
+    assert len(report.groups) == 1 and report.groups[0].branch_id == "search"
+    assert report.dispatches == report.auxiliary == bus.publish.await_count == 3
+    assert report.unmetered == 1 and report.known_tokens == 10
 
 
 @pytest.mark.asyncio
@@ -189,7 +191,8 @@ async def test_media_dispatch_is_bound_before_publication_and_private_calls_stay
             )
     await subscriber.drain()
     report = await LLMUsageStore(path).get_task_usage(root_kind="local", root_id=budget.trace_id)
-    assert report["dispatches"] == report["auxiliary"] == 2
-    assert report["observed_decisions"] == 0 and report["retries"] == 1
-    assert report["unmetered"] == 1 and report["known_tokens"] == 10
-    assert {row["branch_id"] for row in report["groups"]} == {"draw"}
+    assert report is not None
+    assert report.dispatches == report.auxiliary == 2
+    assert report.observed_decisions == 0 and report.retries == 1
+    assert report.unmetered == 1 and report.known_tokens == 10
+    assert {row.branch_id for row in report.groups} == {"draw"}

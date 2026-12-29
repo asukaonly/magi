@@ -16,6 +16,7 @@ from ..core.logger import get_logger
 from ..core.operation_barrier import AsyncOperationBarrier
 from ..core.sqlite import sqlite_connection_async
 from ..utils.runtime import get_runtime_paths
+from .task_usage import TaskUsage, read_task_usage
 from .usage_cost_report import UsageExchangeRates, attach_display_costs
 
 logger = get_logger(__name__)
@@ -190,6 +191,14 @@ class _CacheObservationReuse:
     miss_reasons: list[str]
 
 
+async def _aggregate_row(cursor: aiosqlite.Cursor) -> aiosqlite.Row:
+    """An ungrouped aggregate returns exactly one row, even over an empty set."""
+    row = await cursor.fetchone()
+    if row is None:
+        raise RuntimeError("Missing usage aggregate row")
+    return row
+
+
 class LLMUsageStore:
     """Record and query LLM usage statistics."""
 
@@ -242,7 +251,7 @@ class LLMUsageStore:
                         if await cursor.fetchone() is None:
                             continue
                         cursor = await db.execute(f"SELECT COUNT(*) FROM {table_name}")
-                        row = await cursor.fetchone()
+                        row = await _aggregate_row(cursor)
                         deleted += int(row[0] or 0)
                         await db.execute(f"DELETE FROM {table_name}")
                     await db.commit()
@@ -287,7 +296,7 @@ class LLMUsageStore:
                         # cost_usd holds the amount in cost_currency (historically USD-only);
                         # NULL currency is the "no pricing data" sentinel.
                         float(payload.get("cost_usd") or 0),
-                        payload.get("cost_currency"),
+                        payload.get("cost_currency") if payload.get("cost_usd") is not None else None,
                         1 if payload.get("success", True) else 0,
                         payload.get("error"),
                         payload.get("correlation_id"),
@@ -307,39 +316,11 @@ class LLMUsageStore:
         except Exception:
             pass
 
-    async def get_task_usage(self, *, root_kind: str, root_id: str) -> dict[str, Any]:
-        """Report observed provider activity separately from the root reservation ledger."""
+    async def get_task_usage(self, *, root_kind: str, root_id: str) -> TaskUsage | None:
+        """Read observed dispatches, independently of decision reservations."""
         async with self.user_content_operation():
             async with sqlite_connection_async(str(self._db_path), profile="readonly") as db:
-                db.row_factory = aiosqlite.Row
-                async with db.execute(
-                    """
-                    WITH ledger AS (
-                        SELECT * FROM llm_usage WHERE root_kind = ? AND root_id = ? AND dispatch_id IS NOT NULL
-                    )
-                    SELECT branch_id, request_kind, provider, model, cost_currency,
-                           (SELECT count(DISTINCT decision_id) FROM ledger) AS root_decisions,
-                           count(*) AS dispatches, count(DISTINCT decision_id) AS decisions,
-                           count(*) FILTER (WHERE attempt > 1) AS retries,
-                           count(*) FILTER (WHERE decision_id IS NULL) AS auxiliary,
-                           count(*) FILTER (WHERE usage_available = 0) AS unmetered,
-                           sum(CASE WHEN usage_available THEN total_tokens ELSE 0 END) AS known_tokens,
-                           sum(cost_usd) FILTER (WHERE usage_available AND cost_currency IS NOT NULL) AS known_cost
-                    FROM ledger
-                    GROUP BY branch_id, request_kind, provider, model, cost_currency
-                    ORDER BY branch_id, request_kind, provider, model, cost_currency
-                    """, (root_kind, root_id),
-                ) as cursor:
-                    groups = [dict(row) for row in await cursor.fetchall()]
-        observed_decisions = 0
-        for group in groups:
-            observed_decisions = group.pop("root_decisions")
-        return {
-            "groups": groups,
-            "observed_decisions": observed_decisions,
-            **{key: sum(row[key] for row in groups)
-               for key in ("dispatches", "retries", "auxiliary", "unmetered", "known_tokens")},
-        }
+                return await read_task_usage(db, root_kind=root_kind, root_id=root_id)
 
     async def get_tokens_since(
         self,
@@ -367,8 +348,8 @@ class LLMUsageStore:
         """
         async with sqlite_connection_async(str(self._db_path), profile="mixed") as db:
             async with db.execute(sql, tuple(params)) as cursor:
-                row = await cursor.fetchone()
-        return int(row[0]) if row and not row[1] else None
+                row = await _aggregate_row(cursor)
+        return int(row[0]) if not row[1] else None
 
     async def record_cache_observation(self, payload: dict[str, Any]) -> None:
         """Persist lightweight prompt-cache diagnostics for one LLM call."""
@@ -510,7 +491,7 @@ class LLMUsageStore:
                     "SUM(CASE WHEN request_kind='chat' AND success=1 THEN 1 ELSE 0 END) "
                     "FROM llm_usage WHERE created_at >= ?", (since,),
                 )
-                row = await cursor.fetchone()
+                row = await _aggregate_row(cursor)
         avg, calls, successes = row
         return {
             "avg_ttft_ms": round(float(avg), 1) if avg is not None else None,
@@ -539,12 +520,12 @@ class LLMUsageStore:
             cost_by_currency = await self._fetch_cost_by_currency(db, cutoff)
 
             if include_estimates:
-                charges = await db.execute_fetchall("""
+                charges = list(await db.execute_fetchall("""
                     SELECT date(created_at, 'unixepoch', 'localtime') AS day, provider, model, request_kind,
                            cost_currency AS currency, SUM(cost_usd) AS amount
                     FROM llm_usage WHERE created_at >= ? AND cost_usd IS NOT NULL AND cost_currency IS NOT NULL
                     GROUP BY day, provider, model, request_kind, cost_currency
-                """, (cutoff,))
+                """, (cutoff,)))
 
         summary = self._build_summary_response(
             days=days,
@@ -565,7 +546,7 @@ class LLMUsageStore:
         cutoff: float,
     ) -> aiosqlite.Row:
         cursor = await db.execute(_SUMMARY_TOTALS_SQL, (cutoff,))
-        return await cursor.fetchone()
+        return await _aggregate_row(cursor)
 
     async def _fetch_cost_by_currency(
         self,

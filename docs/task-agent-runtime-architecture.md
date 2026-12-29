@@ -2217,7 +2217,10 @@ source filtering. Media calls capture ownership when dispatched, including
 a separate attempt for a retry. An interrupted request has no inferred tokens.
 Interrupted dispatches may have unknown usage. The usage store reports
 observed decisions, dispatches, retries, auxiliary calls, known tokens and
-unmetered calls by task. Costs stay grouped by currency. This projection
+unmetered calls by task. Missing token counts and missing prices are
+independent. A priced image can contribute a known charge without token
+usage. A metered call can lack a price. Costs stay grouped by currency.
+An empty ledger produces no report. This projection
 survives restart, is subject to usage retention and full clear, and cannot
 grant capacity. Private usage-only operations drop task linkage. The
 measurement ends at the adapter boundary. It cannot observe provider
