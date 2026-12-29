@@ -285,7 +285,7 @@ class PermissionGateway:
         matched_decision = self._matched_rule_decision(context)
         if matched_decision is not None and not matched_decision.allowed:
             return matched_decision
-        if PermissionRequest.requires_single_approval(tool_name, classification.level):
+        if PermissionRequest.requires_single_approval(tool_name, classification.level, context.arguments):
             return await self._ask_user(context, classification)
         if matched_decision is not None:
             return matched_decision

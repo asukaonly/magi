@@ -1825,6 +1825,21 @@ without its request. If even the last exchange cannot fit, no snapshot is
 attached. The assignment remains self-contained. There is no orchestrator-wide
 conversation pointer. Model arguments cannot supply the snapshot.
 
+Free-form descriptions and goals also carry material. Restricted turns,
+protected sources and earlier dialogue require a fresh user decision for
+the complete launch. The host resolves the group defaults, each tool
+ceiling, current instruction version, live receiving provider and model,
+workspace and actual dialogue before presenting the assignments together.
+A memory-disabled parent cannot transfer a dialogue snapshot. An approval
+is specific to that material and coordinator and is consumed once before
+reserving any children. A general grant, cached rule or skill preapproval
+cannot replace it. Unavailable approval leaves the work with the parent.
+The live grant is checked at enqueue and dispatch. A changed audience,
+source or tool ceiling requires a new request. A serialized identity
+restricts the actual model selection but cannot restore the grant.
+The host-only child context carries parent reasoning policy and state as
+typed values. They never travel through the general tool environment.
+
 A checkpoint binds the authenticated user, session and turn. A child cannot
 widen its parent's memory permission. Derived work carries the parent's live
 source and audience checks through permission waits and model dispatch, and

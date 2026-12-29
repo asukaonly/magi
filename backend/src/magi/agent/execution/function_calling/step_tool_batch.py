@@ -324,6 +324,7 @@ class FunctionCallingToolBatchExecutor:
                 allow_memory_lookup=state.allow_memory_lookup,
                 discovery_exclusions=frozenset(state.selected_tool_names) | state.suppressed_tool_names,
                 evidence=tuple(state.tool_evidence),
+                instruction_version=ctx.instruction_version,
                 plan_evidence=(
                     PlanEvidence.for_dispatch(state.tool_evidence, ctx.user_message or "")
                     if tool_call.name == "todo_write" else None

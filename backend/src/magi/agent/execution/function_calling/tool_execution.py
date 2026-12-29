@@ -154,6 +154,7 @@ def _prepare_registered_tool_execution_request(
     discovery_exclusions: frozenset[str] = frozenset(),
     plan_evidence: PlanEvidence | None = None,
     evidence: tuple[ToolExecutionEvidence, ...] = (),
+    instruction_version: int = 0,
     allow_memory_lookup: bool = False,
 ) -> _RegisteredToolExecutionRequest:
     start_time = time.time()
@@ -169,6 +170,7 @@ def _prepare_registered_tool_execution_request(
         discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
         evidence=evidence,
+        instruction_version=instruction_version,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
@@ -217,6 +219,7 @@ class FunctionCallingToolExecutionMixin:
         discovery_exclusions: frozenset[str] = frozenset(),
         plan_evidence: PlanEvidence | None = None,
         evidence: tuple[ToolExecutionEvidence, ...] = (),
+        instruction_version: int = 0,
         allow_memory_lookup: bool = False,
     ) -> ToolCallResult:
         """Execute a single tool call."""
@@ -240,6 +243,7 @@ class FunctionCallingToolExecutionMixin:
             recent_messages=recent_messages,
             plan_evidence=plan_evidence,
             evidence=evidence,
+            instruction_version=instruction_version,
             discovery_exclusions=discovery_exclusions,
             allow_memory_lookup=allow_memory_lookup,
             skill_preapproval_rules=skill_preapproval_rules,

@@ -9,8 +9,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Protocol, cast
 
+from ...core.tool_scope import scoped_tools
 from ...core.logger import get_logger
-from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
+from ...tools.schema import ToolErrorCode, ToolResult
+from ..execution.child_context import ChildLaunchContext
 from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
 from magi.control.cancel import EventCancelToken
@@ -18,8 +20,6 @@ from ...core.async_cleanup import finish_cleanup
 from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
 from ..execution.child_preset import (
     ChildRunPreset,
-    parent_reasoning_policy_from_env,
-    parent_reasoning_state_from_env,
     resolve_child_reasoning_policy,
 )
 from .worker_launch_options import LaunchGroup, LaunchWorker, WorkerAssignment
@@ -47,6 +47,7 @@ class _WorkerStartSpec:
     description: str
     prompt: str
     max_iterations: int
+    model_audience: tuple[str, str] | None
     parent_context_summary: str
     before_dispatch: Callable[[], Awaitable[None]] | None
     allow_memory_lookup: bool
@@ -137,7 +138,7 @@ class WorkerLaunchMixin:
     async def _launch_worker(
         self,
         request: LaunchWorker,
-        context: ToolExecutionContext,
+        context: ChildLaunchContext,
     ) -> ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
         spec = _bind_worker(request, context, background=request.run_in_background)
@@ -155,7 +156,10 @@ class WorkerLaunchMixin:
 
     def _background_spec(self, spec: _WorkerStartSpec) -> BackgroundTaskSpec:
         host = cast(_WorkerLaunchHostProtocol, self)
-        selected_tools = host._resolve_tools_for_preset(spec.preset.value)
+        selected_tools = scoped_tools(
+            f"child_{spec.preset.value}", host._resolve_tools_for_preset(spec.preset.value),
+            memory=spec.allow_memory_lookup,
+        )
         prompt_layers = host._build_worker_prompt_layers(
             worker_id="background",
             preset=spec.preset.value,
@@ -174,6 +178,7 @@ class WorkerLaunchMixin:
             working_context=prompt_layers.working_context,
             ephemeral_context=spec.parent_context_summary or None,
             before_dispatch=spec.before_dispatch,
+            model_audience=spec.model_audience,
             allow_memory_lookup=spec.allow_memory_lookup,
             execution_preset=f"child_{spec.preset.value}",
             reasoning_policy=spec.reasoning_policy.to_dict(),
@@ -197,7 +202,7 @@ class WorkerLaunchMixin:
         self,
         specs: list[_WorkerStartSpec],
         *,
-        context: ToolExecutionContext,
+        context: ChildLaunchContext,
         parallel: bool,
         single: bool,
     ) -> ToolResult:
@@ -257,7 +262,10 @@ class WorkerLaunchMixin:
 
         run_state = _build_worker_run_state(spec)
 
-        selected_tools = host._resolve_tools_for_preset(spec.preset.value)
+        selected_tools = scoped_tools(
+            f"child_{spec.preset.value}", host._resolve_tools_for_preset(spec.preset.value),
+            memory=spec.allow_memory_lookup,
+        )
         run_state.selected_tools = list(selected_tools)
         prompt_layers = host._build_worker_prompt_layers(
             worker_id=run_state.worker_id,
@@ -306,7 +314,7 @@ class WorkerLaunchMixin:
     async def _launch_workers_batch(
         self,
         options: LaunchGroup,
-        context: ToolExecutionContext,
+        context: ChildLaunchContext,
     ) -> ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
         specs: list[_WorkerStartSpec] = []
@@ -386,7 +394,7 @@ class WorkerLaunchMixin:
 
 def _bind_worker(
     assignment: WorkerAssignment,
-    context: ToolExecutionContext,
+    context: ChildLaunchContext,
     *,
     background: bool,
 ) -> _WorkerStartSpec | ToolResult:
@@ -414,6 +422,7 @@ def _bind_worker(
         prompt=assignment.prompt,
         max_iterations=assignment.max_iterations,
         before_dispatch=context.before_dispatch,
+        model_audience=context.model_audience,
         allow_memory_lookup=context.allow_memory_lookup,
         parent_context_summary=context.parent_dialogue if assignment.inherit_context else "",
         turn_id=optional_string(context.env_vars.get("turn_id")),
@@ -429,8 +438,8 @@ def _bind_worker(
         owner_run_id=None if background else parent_run_id,
         reasoning_policy=resolve_child_reasoning_policy(
             preset=preset,
-            parent_policy=parent_reasoning_policy_from_env(context.env_vars),
-            parent_state=parent_reasoning_state_from_env(context.env_vars),
+            parent_policy=context.parent_policy,
+            parent_state=context.parent_state,
         ),
         user_message_generation=_resolve_user_message_generation(context),
         execution_workspace=context.workspace,
@@ -438,7 +447,7 @@ def _bind_worker(
 
 
 def _resolve_parent_task_agent(
-    context: ToolExecutionContext,
+    context: ChildLaunchContext,
     user_id: str,
 ) -> tuple[str, str]:
     parent_type = str(
@@ -456,7 +465,7 @@ def _resolve_parent_task_agent(
 
 
 def _resolve_run_identity(
-    context: ToolExecutionContext,
+    context: ChildLaunchContext,
 ) -> tuple[str | None, int]:
     run_id = str(context.env_vars.get("run_id") or "").strip()
     try:
@@ -469,7 +478,7 @@ def _resolve_run_identity(
 
 
 def _resolve_user_message_generation(
-    context: ToolExecutionContext,
+    context: ChildLaunchContext,
 ) -> int | None:
     raw_generation = context.env_vars.get("user_message_generation")
     if raw_generation is None or str(raw_generation).strip() == "":
@@ -509,6 +518,7 @@ def _build_worker_run_state(spec: _WorkerStartSpec) -> WorkerRunState:
         updated_at=created_at,
         parent_context_summary=spec.parent_context_summary,
         before_dispatch=spec.before_dispatch,
+        model_audience=spec.model_audience,
         allow_memory_lookup=spec.allow_memory_lookup,
         started_at_ms=int(created_at * 1000),
         started_monotonic=time.monotonic(),

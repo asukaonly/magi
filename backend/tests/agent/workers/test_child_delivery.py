@@ -13,7 +13,7 @@ from magi.agent.execution.function_calling.postprocessor import FunctionCallingP
 from magi.agent.execution.function_calling.types import ExecutionOutcome, ToolCallResult
 from magi.agent.runtime_tools.agent_tool import AgentTool
 from magi.outreach.producers.background_completion import task_to_intent
-from magi.tools.schema import ToolExecutionContext
+from magi.agent.execution.child_context import ChildLaunchContext
 
 
 class ChildLoop:
@@ -38,7 +38,7 @@ class ChildLoop:
 
 
 def context(**changes):
-    return ToolExecutionContext(
+    return ChildLaunchContext(
         agent_id="chat:test", workspace=".",
         env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent", "run_revision": "1", **changes},
     )

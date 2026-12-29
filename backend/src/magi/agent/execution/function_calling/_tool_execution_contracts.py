@@ -90,6 +90,7 @@ class _RegisteredToolExecutionRequest:
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
+    instruction_version: int = 0
     evidence: tuple[ToolExecutionEvidence, ...] = ()
     parent_dialogue: str = ""
     allow_memory_lookup: bool = False

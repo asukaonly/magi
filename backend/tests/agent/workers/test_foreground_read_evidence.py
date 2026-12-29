@@ -22,7 +22,7 @@ from magi.control.run_control import RunInputMessage, null_run_control
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.tools.builtin.file_read_tool import FileReadTool
-from magi.tools.schema import ToolExecutionContext
+from magi.agent.execution.child_context import ChildLaunchContext
 from magi.tools.registry import ToolRegistry
 
 
@@ -125,7 +125,7 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
         for action in ("status", "await"):
             report = await agent.execute(
                 {"action": action, "worker_id": state.worker_id},
-                ToolExecutionContext(
+                ChildLaunchContext(
                     agent_id="chat:owner", workspace=str(tmp_path),
                     env_vars={"user_id": "owner", "session_id": "session", "run_id": "parent"},
                 ),

@@ -267,6 +267,7 @@ def _build_agent_run_request(
         control=_worker_run_control(run_state),
         ephemeral_context=run_state.parent_context_summary,
         before_dispatch=run_state.before_dispatch,
+        model_audience=run_state.model_audience,
         allow_memory_lookup=run_state.allow_memory_lookup,
     )
 

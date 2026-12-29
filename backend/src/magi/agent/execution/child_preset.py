@@ -6,11 +6,10 @@ from magi.core.tool_scope import run_allows_tool
 
 from dataclasses import dataclass
 from enum import Enum
-import json
 from typing import Any
 
 from ...config.models import ThinkingDepth
-from .reasoning import ReasoningPolicy, ReasoningPreference, ReasoningState
+from .reasoning import ReasoningPolicy, ReasoningState
 from .tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
 
 
@@ -126,51 +125,14 @@ def resolve_child_reasoning_policy(
     )
 
 
-def parent_reasoning_policy_from_env(env_vars: dict[str, Any]) -> ReasoningPolicy:
-    value = _decode_mapping(env_vars.get("parent_reasoning_policy"))
-    if isinstance(value, dict):
-        return ReasoningPolicy.from_dict(value)
-    preference = str(value or "").strip()
-    if preference:
-        try:
-            return ReasoningPolicy.from_preference(ReasoningPreference(preference))
-        except ValueError:
-            pass
-    return ReasoningPolicy()
-
-
-def parent_reasoning_state_from_env(env_vars: dict[str, Any]) -> ReasoningState | None:
-    value = _decode_mapping(env_vars.get("parent_reasoning_state"))
-    if not isinstance(value, dict):
-        return None
-    try:
-        return ReasoningState.from_dict(value)
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
 def _shallower(left: ThinkingDepth, right: ThinkingDepth) -> ThinkingDepth:
     return left if _DEPTH_RANK[left] <= _DEPTH_RANK[right] else right
-
-
-def _decode_mapping(value: Any) -> dict[str, Any] | None:
-    if isinstance(value, dict):
-        return value
-    if not isinstance(value, str) or not value.strip().startswith("{"):
-        return None
-    try:
-        decoded = json.loads(value)
-    except json.JSONDecodeError:
-        return None
-    return decoded if isinstance(decoded, dict) else None
 
 
 __all__ = [
     "ChildPresetPolicy",
     "ChildRunPreset",
     "child_preset_policy",
-    "parent_reasoning_policy_from_env",
-    "parent_reasoning_state_from_env",
     "parse_child_preset",
     "resolve_child_reasoning_policy",
     "resolve_child_tools",

@@ -75,6 +75,7 @@ class _RunModelResources:
     compactor: ContextCompactor
     before_dispatch: Callable[[], Awaitable[None]] | None = None
     input_queue: RunInputInbox | None = None
+    model_audience: tuple[str, str] | None = None
 
 
 class FunctionCallingOrchestrator:
@@ -347,6 +348,10 @@ class FunctionCallingOrchestrator:
                     else LLMProviderBridge(resolved.adapter, before_dispatch=current.before_dispatch)
                 ),
             ))
+        resources = self._current_model_resources()
+        identity = resources.context.provider_id, resources.context.model_id
+        if resources.model_audience is not None and identity != resources.model_audience:
+            raise PermissionError("The selected model is outside the approved audience")
         if self.llm is None or self.provider_bridge is None:
             raise ValueError("FunctionCallingOrchestrator requires an LLM adapter or llm_pool")
         return self.llm
@@ -363,6 +368,7 @@ class FunctionCallingOrchestrator:
             current, compactor=self._new_context_compactor(request.before_dispatch, request.control),
             bridge=bridge, before_dispatch=request.before_dispatch,
             input_queue=request.control.input_queue if request.control else None,
+            model_audience=request.model_audience,
         ))
         try:
             root_limit = DEFAULT_TASK_MAX_LLM_CALLS if request.is_root_chat else UNATTENDED_TASK_MAX_LLM_CALLS

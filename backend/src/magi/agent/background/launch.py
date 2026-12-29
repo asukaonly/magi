@@ -226,6 +226,7 @@ def build_background_run_fn(
                     working_context=spec.working_context,
                     ephemeral_context=spec.ephemeral_context,
                     before_dispatch=spec.verify_access if spec.requires_authorization or spec.before_dispatch else None,
+                    model_audience=spec.model_audience,
                     allow_memory_lookup=spec.allow_memory_lookup,
                     control=_background_run_control(cancel_token),
                     context_sources=spec.context_sources,

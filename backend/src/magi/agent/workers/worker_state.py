@@ -54,6 +54,7 @@ class WorkerRunState:
     selected_tools: list[str] = field(default_factory=list)
     parent_context_summary: str = ""
     before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)
+    model_audience: tuple[str, str] | None = None
     allow_memory_lookup: bool = True
     started_at_ms: int = 0
     started_monotonic: float = 0.0

@@ -13,7 +13,8 @@ from magi.agent.runtime.task_agent import TaskAgent
 from magi.agent.runtime.types import TaskAgentType
 from magi.agent.runtime_tools import AgentTool
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext, ToolResult
+from magi.agent.execution.child_context import ChildLaunchContext
+from magi.tools.schema import ToolResult
 
 
 class _EmptyWorkerToolRegistry:
@@ -22,8 +23,8 @@ class _EmptyWorkerToolRegistry:
         return []
 
 
-def _tool_context() -> ToolExecutionContext:
-    return ToolExecutionContext(
+def _tool_context() -> ChildLaunchContext:
+    return ChildLaunchContext(
         agent_id="chat:test-user",
         workspace=".",
         env_vars={

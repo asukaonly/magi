@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import json
 import time
 from functools import partial
 from dataclasses import replace
@@ -14,6 +13,7 @@ from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 from ..action_proposal import consistent_with_request
+from ..child_context import ChildLaunchContext
 from ..child_result import ForegroundDelivery
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
@@ -119,7 +119,23 @@ class _RegisteredToolExecutor:
             if normalized_turn_id and request.iteration is not None and request.iteration > 0
             else ""
         )
-        return ToolExecutionContext(
+        context_type: type[ToolExecutionContext] = ToolExecutionContext
+        private: dict[str, Any] = {}
+        if request.tool_name == "agent":
+            context_type = ChildLaunchContext
+            private = {
+                "parent_dialogue": request.parent_dialogue,
+                "instruction_version": request.instruction_version,
+                "restricted_material": any(
+                    item.tool_name in {"memory_query", "read_chat_attachment", "trace_query"}
+                    for item in request.evidence
+                ),
+                "parent_state": request.reasoning_state,
+            }
+            if request.reasoning_policy is not None:
+                private["parent_policy"] = request.reasoning_policy
+        return context_type(
+            **private,
             agent_id=request.execution_agent_id,
             task_id=_execution_task_id(request),
             workspace=request.workspace_root,
@@ -129,14 +145,6 @@ class _RegisteredToolExecutor:
                 "turn_id": request.turn_id or "",
                 "run_id": request.run_id,
                 "run_revision": str(request.run_revision),
-                "parent_reasoning_policy": json.dumps(
-                    request.reasoning_policy.to_dict()
-                    if request.reasoning_policy is not None
-                    else {}
-                ),
-                "parent_reasoning_state": json.dumps(
-                    request.reasoning_state.to_dict() if request.reasoning_state is not None else {}
-                ),
                 "target_task_agent_type": "chat",
                 "target_task_agent_id": target_task_agent_id,
                 "trace_id": f"trace:{normalized_turn_id}" if normalized_turn_id else "",
@@ -146,7 +154,6 @@ class _RegisteredToolExecutor:
                 "memory_context_workspace": request.execution_workspace or "",
             },
             execution_preset=request.execution_preset,
-            parent_dialogue=request.parent_dialogue,
             discovery_exclusions=request.discovery_exclusions,
             may_request_tool=(
                 partial(self._host._resolve_permission_gateway().may_request_tool, session_id=request.session_id)

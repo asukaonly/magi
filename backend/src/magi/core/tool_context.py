@@ -25,7 +25,6 @@ class ToolExecutionContext(PublicToolExecutionContext):
     verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = Field(
         default=None, exclude=True, repr=False, frozen=True,
     )
-    parent_dialogue: str = Field(default="", exclude=True, repr=False, frozen=True)
     cancellation: Any = Field(default=None, exclude=True)
     trace_context: Any = Field(default=None, exclude=True)
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)

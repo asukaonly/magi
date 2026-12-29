@@ -16,7 +16,8 @@ from magi.agent.workers.worker_manager import ChildRunCoordinator
 from magi.agent.workers.worker_prompting import WorkerPromptLayers
 from magi.agent.workers.worker_state import WorkerRunState
 from magi.agent.workers.worker_status import WorkerStatusMixin
-from magi.tools.schema import ToolExecutionContext, ToolResult
+from magi.agent.execution.child_context import ChildLaunchContext
+from magi.tools.schema import ToolResult
 
 
 class _WorkerLaunchHost(WorkerActionMixin, WorkerLaunchMixin, WorkerStatusMixin):
@@ -168,8 +169,8 @@ class _WorkerLaunchHost(WorkerActionMixin, WorkerLaunchMixin, WorkerStatusMixin)
             raise RuntimeError(f"{name} trace failed")
 
 
-def _context(*, run_id: str = "run-1", run_revision: int = 0) -> ToolExecutionContext:
-    return ToolExecutionContext(
+def _context(*, run_id: str = "run-1", run_revision: int = 0) -> ChildLaunchContext:
+    return ChildLaunchContext(
         agent_id="chat:test-user",
         workspace=".",
         env_vars={
@@ -181,7 +182,7 @@ def _context(*, run_id: str = "run-1", run_revision: int = 0) -> ToolExecutionCo
     )
 
 
-def _foreground_spec(context: ToolExecutionContext):
+def _foreground_spec(context: ChildLaunchContext):
     return _bind_worker(WorkerAssignment.model_validate(_parameters()), context, background=False)
 
 

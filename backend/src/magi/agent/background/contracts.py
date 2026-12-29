@@ -159,6 +159,7 @@ class BackgroundTaskSpec:
     before_dispatch: SkipJsonSchema[Callable[[], Awaitable[None]] | None] = field(default=None, repr=False, compare=False)
     requires_authorization: bool = False
     origin_owner_ref: str | None = None
+    model_audience: tuple[str, str] | None = None
     allow_memory_lookup: bool = True
     agent_run_checkpoint: dict[str, Any] | None = None
     """Complete unified-loop checkpoint used for foreground handoff."""
@@ -224,6 +225,7 @@ class BackgroundTaskSpec:
             "requires_authorization": self.requires_authorization,
             "origin_owner_ref": self.origin_owner_ref,
             "allow_memory_lookup": self.allow_memory_lookup,
+            "model_audience": list(self.model_audience) if self.model_audience else None,
             "user_id": self.user_id,
             "session_id": self.session_id,
             "origin_turn_id": self.origin_turn_id,
@@ -264,6 +266,7 @@ class BackgroundTaskSpec:
             requires_authorization=data["requires_authorization"] is not False,
             origin_owner_ref=data.get("origin_owner_ref"),
             allow_memory_lookup=data["allow_memory_lookup"] is True,
+            model_audience=tuple(data["model_audience"]) if data["model_audience"] is not None else None,
             user_id=str(data["user_id"]),
             session_id=str(data["session_id"]),
             origin_turn_id=str(data["origin_turn_id"]),

@@ -64,6 +64,7 @@ class AgentRunRequest:
     model_context_port: ModelContextPort | None = None
     current_turn_in_model_context: bool = False
     initial_read: InitialRead | None = None
+    model_audience: tuple[str, str] | None = None
     allow_memory_lookup: bool = True
 
     control: RunControl | None = None
@@ -117,6 +118,7 @@ class AgentRunRequest:
         execution_workspace: str | None = None,
         control: RunControl | None = None,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        model_audience: tuple[str, str] | None = None,
         allow_memory_lookup: bool = True,
         reasoning_policy: ReasoningPolicy | None = None,
         reasoning_state: ReasoningState | None = None,
@@ -154,6 +156,7 @@ class AgentRunRequest:
             execution_workspace=execution_workspace,
             control=control,
             before_dispatch=before_dispatch,
+            model_audience=model_audience,
             allow_memory_lookup=allow_memory_lookup,
             reasoning_policy=reasoning_policy or ReasoningPolicy(),
             reasoning_state=reasoning_state,

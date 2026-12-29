@@ -87,6 +87,29 @@ class FunctionCallingPermissionMixin:
             start_time=start_time,
         )
         target = host.tool_registry.get_tool(tool_name) if binds_approval_to_tool(tool_name) else None
+        if tool_name == "agent" and execution_context is not None:
+            from pydantic import ValidationError
+
+            from ..child_context import ChildLaunchContext
+            from ...runtime_tools.agent_tool import AgentTool
+            from ...workers.handoff import disclosure
+            from ...workers.worker_launch_options import parse_worker_request
+
+            tool = host.tool_registry.get_tool(tool_name)
+            if isinstance(tool, AgentTool) and isinstance(execution_context, ChildLaunchContext):
+                try:
+                    transfer = disclosure(tool.coordinator, parse_worker_request(arguments), execution_context)
+                except ValidationError:
+                    return _permission_error_result(request, ValueError("Invalid assignment"))
+                except PermissionError as exc:
+                    return _permission_error_result(request, exc)
+                if transfer is not None:
+                    if execution_context.before_dispatch is not None:
+                        try:
+                            await execution_context.before_dispatch()
+                        except (PermissionError, RuntimeError):
+                            return _permission_error_result(request, PermissionError("The handoff source is unavailable"))
+                    target, arguments = tool.coordinator, transfer.arguments
         tool_info = host.tool_registry.get_tool_info(tool_name) or {}
         tool_metadata = tool_info.get("metadata") or {}
 

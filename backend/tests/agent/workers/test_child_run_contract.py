@@ -29,7 +29,7 @@ from magi.agent.workers.worker_prompting import WorkerPromptLayers
 from magi.agent.workers.worker_state import WorkerRunState
 from magi.config.models import ThinkingDepth
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from magi.tools.schema import ToolExecutionContext
+from magi.agent.execution.child_context import ChildLaunchContext
 
 
 class _Tool:
@@ -98,7 +98,7 @@ def _state(
 
 
 def _context(*, run_id: str = "run-parent", session_id: str = "session-1"):
-    return ToolExecutionContext(
+    return ChildLaunchContext(
         agent_id="chat:user-1",
         workspace="/workspace",
         env_vars={"user_id": "user-1", "run_id": run_id, "session_id": session_id},
@@ -243,7 +243,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
     coordinator._background_task_manager = manager
     coordinator._tool_registry = _Registry()
     policy = ReasoningPolicy.from_preference(ReasoningPreference.AUTO)
-    context = ToolExecutionContext(
+    context = ChildLaunchContext(
         agent_id="chat:user-1",
         workspace="/workspace",
         env_vars={
@@ -252,9 +252,8 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
             "turn_id": "turn-1",
             "run_id": "run-parent",
             "run_revision": "2",
-            "parent_reasoning_policy": json.dumps(policy.to_dict()),
-            "parent_reasoning_state": json.dumps(ReasoningState.start(policy).to_dict()),
         },
+        parent_policy=policy, parent_state=ReasoningState.start(policy),
     )
 
     result = await coordinator.execute(

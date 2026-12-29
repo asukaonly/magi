@@ -179,10 +179,10 @@ async def test_exhausting_one_concurrent_root_does_not_consume_another_roots_bud
 @pytest.mark.parametrize(("parent", "code"), [("", "INVALID_PARAMETERS"), ("parent", "EXECUTION_ERROR")])
 async def test_unconfigured_launch_does_not_consume_worker_budget(parent: str, code: str) -> None:
     from magi.agent.runtime_tools import AgentTool
-    from magi.tools.schema import ToolExecutionContext
+    from magi.agent.execution.child_context import ChildLaunchContext
 
     tool = AgentTool()
-    context = ToolExecutionContext(
+    context = ChildLaunchContext(
         agent_id="chat:u-chat",
         workspace="/tmp",
         env_vars={"user_id": "u-chat", "session_id": "s-chat", "run_id": parent},
@@ -671,7 +671,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
     from magi.agent.runtime_tools import AgentTool
     from magi.agent.workers import worker_execution as worker_execution_module
     from magi.tools.registry import ToolRegistry
-    from magi.tools.schema import ToolExecutionContext
+    from magi.agent.execution.child_context import ChildLaunchContext
 
     class _BudgetConsumingWorker:
         def __init__(self, **kwargs):  # type: ignore[no-untyped-def]
@@ -716,7 +716,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
         llm_adapter=SimpleNamespace(model_name="fake-worker"),
         tool_registry_instance=_WorkerToolRegistry(),  # type: ignore[arg-type]
     )
-    context = ToolExecutionContext(
+    context = ChildLaunchContext(
         agent_id="chat:u-budget",
         workspace=str(tmp_path),
         env_vars={"user_id": "u-budget", "session_id": "s-budget"},

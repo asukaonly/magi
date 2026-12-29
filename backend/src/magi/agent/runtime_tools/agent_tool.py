@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, Optional
 
 from pydantic import ValidationError
 
+from ..execution.child_context import ChildLaunchContext
 from ..workers import ChildRunCoordinator
 from ..workers.worker_launch_options import parse_worker_request, request_error
 from ..workers.worker_state import WORKER_TOOL_TIMEOUT_SECONDS
@@ -89,6 +90,8 @@ class AgentTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
+        if not isinstance(context, ChildLaunchContext):
+            return ToolResult(success=False, error="A host child context is required", error_code="PERMISSION_DENIED")
         return await self.coordinator.execute(parameters=parameters, context=context)
 
 

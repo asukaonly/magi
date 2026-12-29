@@ -13,7 +13,7 @@ from magi.agent.background import (
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.execution.task_budget import task_execution_budget_scope
 from magi.agent.runtime_tools.agent_tool import AgentTool
-from magi.tools.schema import ToolExecutionContext
+from magi.agent.execution.child_context import ChildLaunchContext
 
 
 def _pair(manager, *, parallel=False):
@@ -24,7 +24,7 @@ def _pair(manager, *, parallel=False):
             "action": "launch", "run_in_background": True, "parallel": parallel,
             "workers": [{"description": f"check {key}", "prompt": key, "preset": "review"} for key in ("A", "B")],
         },
-        ToolExecutionContext(
+        ChildLaunchContext(
             agent_id="chat:test", workspace=".",
             env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent", "run_revision": "1"},
         ),
@@ -196,7 +196,7 @@ async def test_background_group_cannot_delegate_a_wider_write_authority():
                 {"description": "write", "prompt": "edit", "preset": "workspace_write"},
             ],
         },
-        ToolExecutionContext(
+        ChildLaunchContext(
             agent_id="background:test", workspace=".", execution_preset="background",
             env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent"},
         ),

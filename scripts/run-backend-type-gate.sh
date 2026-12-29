@@ -87,6 +87,7 @@ TYPE_GATE_FILES=(
   magi/agent/execution/action_proposal.py
   magi/utils/path_utils.py
   magi/agent/execution/action_binding.py
+  magi/agent/execution/child_context.py
   magi/agent/execution/child_preset.py
   magi/agent/execution/child_result.py
   magi/agent/execution/context_compactor.py
@@ -178,6 +179,7 @@ done
 
 # Check the product and runtime boundaries against their imported contracts.
 BOUNDARY_TARGETS=(
+  magi/core/tool_context.py magi/agent/execution/child_context.py magi/agent/workers/handoff.py
   # agent
   magi/memory/post_turn_history.py magi/chat/task_agent/previous_exchange.py
   "$ROOT_DIR/chat-storage/src/magi_chat_storage/messages.py"

@@ -98,13 +98,16 @@ class PermissionRequest:
     short_id: str = ""
 
     @staticmethod
-    def requires_single_approval(tool_name: str, risk_level: RiskLevel) -> bool:
+    def requires_single_approval(tool_name: str, risk_level: RiskLevel, arguments: dict[str, Any]) -> bool:
         """A previous decision cannot establish a new target or recipient."""
-        return risk_level is RiskLevel.DESTRUCTIVE or binds_approval_to_tool(tool_name)
+        return (
+            risk_level is RiskLevel.DESTRUCTIVE or binds_approval_to_tool(tool_name)
+            or (tool_name == "agent" and "handoff" in arguments)
+        )
 
     @property
     def allow_once_only(self) -> bool:
-        return self.requires_single_approval(self.tool_name, self.risk_level)
+        return self.requires_single_approval(self.tool_name, self.risk_level, self.arguments)
 
     def __post_init__(self) -> None:
         if not self.short_id and self.request_id:

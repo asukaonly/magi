@@ -8,7 +8,7 @@ from magi.agent.execution.function_calling.tool_execution import _parent_dialogu
 from magi.agent.runtime_tools import AgentTool
 from magi.agent.workers.worker_launch import _bind_worker
 from magi.agent.workers.worker_launch_options import WorkerAssignment
-from magi.tools.schema import ToolExecutionContext
+from magi.agent.execution.child_context import ChildLaunchContext
 
 
 class TestParentDialogue:
@@ -86,7 +86,7 @@ class TestParentDialogue:
 
 @pytest.mark.parametrize("inherit", [False, True])
 def test_worker_only_inherits_the_host_snapshot_by_explicit_request(inherit) -> None:
-    context = ToolExecutionContext(agent_id="main", parent_dialogue="user: trusted", env_vars={
+    context = ChildLaunchContext(agent_id="main", parent_dialogue="user: trusted", env_vars={
         "user_id": "owner", "session_id": "session", "run_id": "run",
     })
     assert "trusted" not in str(context.model_dump()) and "trusted" not in repr(context)
@@ -109,7 +109,7 @@ async def test_invalid_request_cannot_reach_a_child(extra):
     params = {"description": "Inspect", "prompt": "private assignment", **extra}
     valid, error = await tool.validate_parameters(params)
     assert not valid and "private assignment" not in error
-    result = await tool.execute(params, ToolExecutionContext(agent_id="main"))
+    result = await tool.execute(params, ChildLaunchContext(agent_id="main"))
     assert result.error_code == "INVALID_PARAMETERS"
     assert not tool.coordinator._runs and not tool.coordinator._pending_runs
 
