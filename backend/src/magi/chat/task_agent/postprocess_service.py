@@ -15,7 +15,8 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent.trace import (
     now_wall_ms,
 )
-from magi.chat import ChatRepository
+from magi.chat import ChatMessageRecord, ChatRepository
+from magi.memory.post_turn_contracts import PostTurnSource
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi.chat.rhythm_completion import complete_visible_rhythm_segments
@@ -31,11 +32,10 @@ from magi.agent.task_agents.common import (
 )
 from magi.agent.task_agents.handlers.contracts import ChatParseOutcome, ChatRuntimeContext
 from .context_assembler import ChatContextAssembler
-from .postprocess.components import ChatOutcomeWriter, ChatRuntimeNotifier
+from .postprocess.outcome_writer import ChatOutcomeWriter
+from .postprocess.notifications import ChatRuntimeNotifier
 from .postprocess.delivery import ChatPostprocessDeliveryMixin
 from .postprocess.capability_projection import ChatPostprocessCapabilityMixin
-from .postprocess.memory import ChatPostprocessMemoryMixin
-from .postprocess.outcomes import ChatPostprocessOutcomeMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace import ChatPostprocessTraceMixin
@@ -44,6 +44,7 @@ from .postprocess.terminal import TerminalReply, failure_notice, response_state,
 from .session_run_decisions import TurnSupersession
 
 if TYPE_CHECKING:
+    from magi.agent.post_turn_understanding import PostTurnUnderstandingService
     from magi.runtime_trace.chat_trace.read_service import ChatTraceReadService
 
 logger = get_logger(__name__)
@@ -66,7 +67,6 @@ class _PreparedChatPostprocess:
     ux_plan: dict[str, Any]
     raw_response_text: str
     response_text: str
-    user_message: str | None
     correlation_id: str | None
     turn_id: str | None
     started_at_ms: int
@@ -81,11 +81,17 @@ class _PreparedChatPostprocess:
     trace_summary: dict[str, Any] | None = None
     trace_available: bool = False
     reply_anchor_message_id: str | None = None
-    segmented_messages: list[Any] = field(default_factory=list)
+    committed_messages: list[ChatMessageRecord] = field(default_factory=list)
     delivery_plan: DeliveryPlan | None = None
 
 
-class ChatPostProcessService:
+class ChatPostProcessService(
+    ChatPostprocessDeliveryMixin,
+    ChatPostprocessTraceMixin,
+    ChatPostprocessSessionMixin,
+    ChatPostprocessToolEventMixin,
+    ChatPostprocessCapabilityMixin,
+):
     """Applies side effects for chat execution results."""
 
     def __init__(
@@ -94,12 +100,8 @@ class ChatPostProcessService:
         agent_id: str,
         context_assembler: ChatContextAssembler,
         get_event_emitter: Callable[[], Any],
-        get_task_agent_manager: Callable[[], Any | None],
-        get_source_hub: Callable[[], Any | None],
-        memory=None,
         unified_memory=None,
-        post_turn_understanding_service=None,
-        max_fact_memory: int = 200,
+        post_turn_understanding_service: PostTurnUnderstandingService | None = None,
         trace_read_service: "ChatTraceReadService | None" = None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
@@ -116,12 +118,8 @@ class ChatPostProcessService:
             agent_id=agent_id,
             context_assembler=context_assembler,
             get_event_emitter=get_event_emitter,
-            get_task_agent_manager=get_task_agent_manager,
-            get_source_hub=get_source_hub,
-            memory=memory,
             unified_memory=unified_memory,
             post_turn_understanding_service=post_turn_understanding_service,
-            max_fact_memory=max_fact_memory,
         )
         self._wire_output_components(
             trace_read_service=trace_read_service,
@@ -138,6 +136,7 @@ class ChatPostProcessService:
         )
         self._wire_delivery(deliver_final_response)
         self._plan_delivery = plan_delivery
+
     async def cancel_background_tasks(self) -> None:
         """Cancel detached post-processing created before a destructive clear."""
 
@@ -145,15 +144,7 @@ class ChatPostProcessService:
         self._pending_input_release_retry_keys.clear()
 
     async def shutdown_background_tasks(self) -> None:
-        """Finish runtime handoff before a normal session-agent shutdown."""
-
-        handoff_tasks = [
-            task
-            for task in self._background_tasks
-            if not task.done() and task.get_name().startswith("chat-outcome-enqueue:")
-        ]
-        if handoff_tasks:
-            await asyncio.gather(*handoff_tasks, return_exceptions=True)
+        """Stop session-owned retries. The runtime owns durable post-turn work."""
         await self._cancel_detached_background_tasks()
         self._pending_input_release_retry_keys.clear()
 
@@ -255,24 +246,15 @@ class ChatPostProcessService:
         agent_id: str,
         context_assembler: ChatContextAssembler,
         get_event_emitter: Callable[[], Any],
-        get_task_agent_manager: Callable[[], Any | None],
-        get_source_hub: Callable[[], Any | None],
-        memory: Any,
         unified_memory: Any,
-        post_turn_understanding_service: Any,
-        max_fact_memory: int,
+        post_turn_understanding_service: PostTurnUnderstandingService | None,
     ) -> None:
         self._agent_id = agent_id
         self._context_assembler = context_assembler
         self._tool_state_view = context_assembler.tool_state_view
         self._get_event_emitter = get_event_emitter
-        self._get_task_agent_manager = get_task_agent_manager
-        self._get_source_hub = get_source_hub
-        self._memory = memory
         self._unified_memory = unified_memory
         self._post_turn_understanding_service = post_turn_understanding_service
-        self._local_fact_memory: list[FactRecord] = []
-        self._max_fact_memory = max_fact_memory
 
     def _wire_output_components(
         self,
@@ -290,7 +272,6 @@ class ChatPostProcessService:
         )
         self._runtime_trace_store = runtime_trace_store
         self._event_bus = event_bus
-        self._operations = _ChatPostProcessOperations(self)
         self._chat_outcome_writer = ChatOutcomeWriter(
             chat_store=chat_store,
             trace_id_factory=self._build_trace_id,
@@ -322,15 +303,6 @@ class ChatPostProcessService:
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._pending_input_release_retry_keys: set[tuple[str, str, int]] = set()
 
-    def __getattr__(self, name: str) -> Any:
-        operations = self.__dict__.get("_operations")
-        if operations is not None:
-            try:
-                return object.__getattribute__(operations, name)
-            except AttributeError:
-                pass
-        raise AttributeError(f"{type(self).__name__!s} object has no attribute {name!r}")
-
     async def persist_turn_supersessions(
         self,
         *,
@@ -339,7 +311,7 @@ class ChatPostProcessService:
     ) -> None:
         """Persist merged/interrupted turn states before new execution continues."""
         for superseded_turn in superseded_turns:
-            await self._chat_outcome_writer.persist_turn_supersession(
+            await self._chat_outcome_writer.turns.persist_turn_supersession(
                 turn_id=superseded_turn.turn_id,
                 anchor_turn_id=superseded_turn.anchor_turn_id,
                 reason=superseded_turn.reason,
@@ -405,7 +377,6 @@ class ChatPostProcessService:
                 else (1 if has_message_surface else 0)
             ),
         )
-        await self._record_chat_history_and_memory(context, result, prepared)
         await self._finalize_session_run(context)
         return await self._deliver_chat_response_outcome(context, result, prepared)
 
@@ -535,7 +506,6 @@ class ChatPostProcessService:
             ux_plan=ux_plan,
             raw_response_text=reply.raw_text,
             response_text=response_text,
-            user_message=result.root_user_message or context.latest_user_message,
             correlation_id=correlation_id,
             turn_id=turn_id,
             started_at_ms=started_at_ms,
@@ -545,51 +515,6 @@ class ChatPostProcessService:
             terminal_status=reply.status,
             terminal_error=reply.error,
         )
-
-    async def _record_chat_history_and_memory(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedChatPostprocess,
-    ) -> None:
-        user_message = result.root_user_message or context.latest_user_message
-        if prepared.latest_fact.event_type == EventTypes.USER_MESSAGE and user_message:
-            prepared.history_stored = True
-        prepared.history_stored = True
-        prepared.user_message = user_message
-        if prepared.terminal_status != "completed":
-            return
-        is_first_context_story = (
-            str(getattr(context.latest_payload, "interaction_kind", "") or "")
-            .strip()
-            .lower()
-            == FIRST_CONTEXT_STORY_INTERACTION_KIND
-        )
-        if user_message and not is_first_context_story:
-            assistant_message_ids = [
-                str(message.message_id)
-                for message in prepared.segmented_messages
-                if str(getattr(message, "message_id", "") or "").strip()
-            ]
-            if not assistant_message_ids:
-                assistant_message = await self._get_turn_ux_chat_message(
-                    turn_id=prepared.turn_id,
-                    ux_plan=prepared.ux_plan,
-                )
-                if assistant_message is not None:
-                    assistant_message_ids.append(
-                        str(assistant_message.message_id)
-                    )
-            prepared.memory_updated = self._schedule_background_memory_updates(
-                user_id=context.user_id,
-                user_message=user_message,
-                response_text=prepared.response_text,
-                context=context,
-                result=result,
-                turn_id=prepared.turn_id,
-                assistant_message_ids=assistant_message_ids,
-                accepted_at=float(prepared.now_ms) / 1000.0,
-            )
 
     async def _emit_committed_chat_response_observability(
         self,
@@ -685,142 +610,67 @@ class ChatPostProcessService:
         )
         if delivery_is_terminal:
             return False
-        if prepared.response_plan is not None:
-            accepted = await self._try_persist_segmented_response(
-                context,
-                result,
-                prepared,
-                delivery_identity=delivery_identity,
-            )
-            if not accepted:
-                return False
+        source = self._post_turn_source(context)
 
-        if prepared.response_plan is None:
-            return await self._persist_final_response_outcome(
-                context,
-                result,
-                prepared,
+        async def commit() -> list[ChatMessageRecord] | None:
+            return await self._chat_outcome_writer.commit(
                 delivery_identity=delivery_identity,
-            )
-        return True
-
-    async def _try_persist_segmented_response(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedChatPostprocess,
-        *,
-        delivery_identity: tuple[int, int] | None,
-    ) -> bool:
-        try:
-            if delivery_identity is None:
-                prepared.segmented_messages = (
-                    await self._persist_segmented_chat_outcome(
-                        turn_id=prepared.turn_id,
-                        response_plan=prepared.response_plan,
-                        attachments=list(getattr(result, "attachments", []) or []),
-                        message_payload=dict(
-                            getattr(result, "message_payload", {}) or {}
-                        ),
-                        started_at_ms=prepared.started_at_ms,
-                        completed_at_ms=prepared.now_ms,
-                        context_usage=result.context_usage,
-                        execution_mode=self._normalize_mode(result.mode),
-                        ux_plan=prepared.ux_plan,
-                        run_id=context.session_run_id,
-                        run_revision=context.session_run_revision,
-                        run_disposition=context.session_run_disposition,
-                        reply_to_message_id=prepared.reply_anchor_message_id,
-                        persona_id=context.active_persona_id,
-                        terminal_status=prepared.terminal_status,
-                        terminal_error=prepared.terminal_error,
-                        delivery_plan=prepared.delivery_plan,
-                    )
-                )
-                accepted = True
-            else:
-                accepted, prepared.segmented_messages = (
-                    await self._commit_segmented_chat_outcome(
-                        turn_id=prepared.turn_id,
-                        delivery_attempt_no=delivery_identity[0],
-                        command_id=delivery_identity[1],
-                        response_plan=prepared.response_plan,
-                        attachments=list(getattr(result, "attachments", []) or []),
-                        message_payload=dict(
-                            getattr(result, "message_payload", {}) or {}
-                        ),
-                        started_at_ms=prepared.started_at_ms,
-                        completed_at_ms=prepared.now_ms,
-                        context_usage=result.context_usage,
-                        execution_mode=self._normalize_mode(result.mode),
-                        ux_plan=prepared.ux_plan,
-                        run_id=context.session_run_id,
-                        run_revision=context.session_run_revision,
-                        run_disposition=context.session_run_disposition,
-                        reply_to_message_id=prepared.reply_anchor_message_id,
-                        persona_id=context.active_persona_id,
-                        terminal_status=prepared.terminal_status,
-                        terminal_error=prepared.terminal_error,
-                        delivery_plan=prepared.delivery_plan,
-                    )
-                )
-            if not accepted:
-                return False
-        except Exception as exc:
-            logger.warning(
-                "Segmented chat outcome persistence failed; falling back to final message: %s",
-                exc,
-            )
-            hidden = await self._hide_persisted_rhythm_segments(
-                session_id=context.session_id,
+                post_turn_source=source,
                 turn_id=prepared.turn_id,
+                response_text=prepared.response_text,
+                response_plan=prepared.response_plan,
+                attachments=list(result.attachments or []),
+                message_payload=dict(result.message_payload or {}),
+                started_at_ms=prepared.started_at_ms,
+                completed_at_ms=prepared.now_ms,
+                context_usage=result.context_usage,
+                execution_mode=self._normalize_mode(result.mode),
+                ux_plan=prepared.ux_plan,
+                run_id=context.session_run_id,
+                run_revision=context.session_run_revision,
+                run_disposition=context.session_run_disposition,
+                reply_to_message_id=prepared.reply_anchor_message_id,
+                persona_id=context.active_persona_id,
+                terminal_status=prepared.terminal_status,
+                terminal_error=prepared.terminal_error,
+                delivery_plan=prepared.delivery_plan,
             )
-            if not hidden:
-                raise RuntimeError(
-                    "Failed to clean up a partial segmented response"
-                ) from exc
-            prepared.segmented_messages = []
-            prepared.response_plan = None
-            result.response_plan = None
-        if not prepared.segmented_messages:
-            prepared.response_plan = None
-            result.response_plan = None
+
+        try:
+            committed = await commit()
+        except Exception:
+            if prepared.response_plan is None or not prepared.turn_id or self._chat_store is None:
+                raise
+            # A lost acknowledgement may follow a successful atomic commit.
+            # Only a still-open turn may try an alternate presentation.
+            turn = await self._chat_store.get_turn(prepared.turn_id)
+            if turn is None or turn.status not in {"queued", "running"}:
+                raise
+            logger.warning("Segmented acceptance failed on an open turn", exc_info=True)
+            prepared.response_plan = result.response_plan = None
+            committed = await commit()
+        if committed is None:
+            return False
+        prepared.committed_messages = committed
+        if not committed:
+            prepared.response_plan = result.response_plan = None
+        prepared.history_stored = True
+        if (
+            self._post_turn_understanding_service is not None
+            and prepared.terminal_status == "completed"
+            and source == "conversation"
+            and any(message.content_text for message in committed)
+        ):
+            self._post_turn_understanding_service.notify_committed()
+            prepared.memory_updated = True
         return True
 
-    async def _persist_final_response_outcome(
-        self,
-        context: ChatRuntimeContext,
-        result: ExecutionResult,
-        prepared: _PreparedChatPostprocess,
-        *,
-        delivery_identity: tuple[int, int] | None,
-    ) -> bool:
-        outcome_kwargs = {
-            "turn_id": prepared.turn_id,
-            "response_text": prepared.response_text,
-            "attachments": list(getattr(result, "attachments", []) or []),
-            "message_payload": dict(getattr(result, "message_payload", {}) or {}),
-            "started_at_ms": prepared.started_at_ms,
-            "completed_at_ms": prepared.now_ms,
-            "context_usage": result.context_usage,
-            "execution_mode": self._normalize_mode(result.mode),
-            "ux_plan": prepared.ux_plan,
-            "run_id": context.session_run_id,
-            "run_revision": context.session_run_revision,
-            "run_disposition": context.session_run_disposition,
-            "reply_to_message_id": prepared.reply_anchor_message_id,
-            "persona_id": context.active_persona_id,
-            "terminal_status": prepared.terminal_status,
-            "terminal_error": prepared.terminal_error,
-            "delivery_plan": prepared.delivery_plan,
-        }
-        if delivery_identity is None:
-            return await self._persist_final_chat_outcome(**outcome_kwargs)
-        return await self._commit_final_chat_outcome(
-            delivery_attempt_no=delivery_identity[0],
-            command_id=delivery_identity[1],
-            **outcome_kwargs,
-        )
+    @staticmethod
+    def _post_turn_source(context: ChatRuntimeContext) -> PostTurnSource:
+        kind = getattr(context.latest_payload, "interaction_kind", None)
+        if kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:
+            return "first_context_story"
+        return "conversation"
 
     async def _resolve_outcome_delivery_identity(
         self,
@@ -909,20 +759,6 @@ class ChatPostProcessService:
         )
         now_ms = now_wall_ms()
         started_at_ms = resolve_started_at_ms(latest_fact)
-        outcome_kwargs = {
-            "turn_id": turn_id,
-            "response_text": "",
-            "started_at_ms": started_at_ms,
-            "completed_at_ms": now_ms,
-            "context_usage": result.context_usage,
-            "execution_mode": self._normalize_mode(result.mode),
-            "ux_plan": ux_plan,
-            "run_id": context.session_run_id,
-            "run_revision": context.session_run_revision,
-            "run_disposition": context.session_run_disposition,
-            "reply_to_message_id": None,
-            "persona_id": context.active_persona_id,
-        }
         (
             delivery_identity,
             delivery_is_terminal,
@@ -932,15 +768,22 @@ class ChatPostProcessService:
         )
         if delivery_is_terminal:
             return True
-        if delivery_identity is None:
-            accepted = await self._persist_final_chat_outcome(**outcome_kwargs)
-        else:
-            accepted = await self._commit_final_chat_outcome(
-                delivery_attempt_no=delivery_identity[0],
-                command_id=delivery_identity[1],
-                **outcome_kwargs,
-            )
-        if not accepted:
+        committed = await self._chat_outcome_writer.commit(
+            delivery_identity=delivery_identity,
+            post_turn_source=self._post_turn_source(context),
+            turn_id=turn_id,
+            response_text="",
+            started_at_ms=started_at_ms,
+            completed_at_ms=now_ms,
+            context_usage=result.context_usage,
+            execution_mode=self._normalize_mode(result.mode),
+            ux_plan=ux_plan,
+            run_id=context.session_run_id,
+            run_revision=context.session_run_revision,
+            run_disposition=context.session_run_disposition,
+            persona_id=context.active_persona_id,
+        )
+        if committed is None:
             return True
         await self._mark_required_user_turn_delivery_terminal(
             turn_id=turn_id,
@@ -1136,28 +979,3 @@ class ChatPostProcessService:
             return typed_turn_id
         raw_turn_id = str(payload.get("turn_id") or "").strip()
         return raw_turn_id or None
-
-
-class _ChatPostProcessOperations(
-    ChatPostprocessDeliveryMixin,
-    ChatPostprocessTraceMixin,
-    ChatPostprocessSessionMixin,
-    ChatPostprocessToolEventMixin,
-    ChatPostprocessOutcomeMixin,
-    ChatPostprocessMemoryMixin,
-    ChatPostprocessCapabilityMixin,
-):
-    def __init__(self, host: ChatPostProcessService) -> None:
-        self._host = host
-
-    def __getattribute__(self, name: str) -> Any:
-        if name not in {"_host", "__dict__", "__class__", "__getattribute__", "__getattr__"}:
-            host = object.__getattribute__(self, "_host")
-            override = host.__dict__.get(name)
-            if override is not None:
-                return override
-        return object.__getattribute__(self, name)
-
-    def __getattr__(self, name: str) -> Any:
-        host = object.__getattribute__(self, "_host")
-        return object.__getattribute__(host, name)

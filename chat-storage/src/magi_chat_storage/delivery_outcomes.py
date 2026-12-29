@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from typing import Any, Literal
+from typing import Any
 
+from magi_plugin_sdk.storage_models.post_turn import PostTurnSource
 from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.storage_models.chat import (
     CHAT_DELIVERY_STATE_ADMITTED,
@@ -62,6 +63,7 @@ class AssistantOutcomes:
     async def commit_user_turn_assistant_outcome(
         self,
         *,
+        post_turn_source: PostTurnSource,
         turn_id: str,
         delivery_attempt_no: int,
         command_id: int,
@@ -109,13 +111,13 @@ class AssistantOutcomes:
             terminal_status=terminal_status,
             terminal_error=terminal_error,
             delivery_plan=delivery_plan,
-            post_turn_source="conversation",
+            post_turn_source=post_turn_source,
         )
 
     async def commit_unmanaged_assistant_outcome(
         self,
         *,
-        post_turn_source: Literal["conversation", "bootstrap"],
+        post_turn_source: PostTurnSource,
         turn_id: str,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[
@@ -183,7 +185,7 @@ class AssistantOutcomes:
         command_id: int | None,
         terminal_status: str,
         terminal_error: str | None,
-        post_turn_source: Literal["conversation", "bootstrap"],
+        post_turn_source: PostTurnSource,
         delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None:
         normalized_turn_id = str(turn_id or "").strip()
@@ -195,7 +197,7 @@ class AssistantOutcomes:
             raise ValueError("Runtime command ID must be positive")
         if (delivery_attempt_no is None) != (command_id is None):
             raise ValueError("Delivery attempt and command identity must be paired")
-        if post_turn_source not in {"conversation", "bootstrap"}:
+        if post_turn_source not in {"conversation", "bootstrap", "first_context_story"}:
             raise ValueError("Unsupported assistant outcome interaction source")
         normalized_terminal_status = str(terminal_status or "").strip().lower()
         if normalized_terminal_status not in ASSISTANT_OUTCOME_STATUSES:

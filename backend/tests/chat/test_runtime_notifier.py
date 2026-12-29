@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from magi.chat.task_agent.postprocess.components import ChatRuntimeNotifier
+from magi.chat.task_agent.postprocess.notifications import ChatRuntimeNotifier
 from magi.runtime_trace import RuntimeNotificationRecord
 
 

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from magi_plugin_sdk.storage_models.chat_ownership import ChatConsumedEventsRepository, ChatArtifactRepository
 
 from magi_plugin_sdk.storage_models.delivery_outbox import DeliveryOutbox
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
-from magi_plugin_sdk.storage_models.post_turn import PostTurnBatchLease
+from magi_plugin_sdk.storage_models.post_turn import PostTurnBatchLease, PostTurnSource
 from magi_plugin_sdk.storage_models.chat import ChatAssistantMemoryOutboxRecord, ChatAssistantMemoryProjection, ChatContextSummaryRecord, ChatDeliveryFailureFinalization, ChatMessageLabel, ChatMessageRecord, ChatSessionRecord, ChatTurnRecord, ChatUserTurnDeliveryRecord, CreateUserTurnResult
 from magi_plugin_sdk.storage_models.chat_model_context import ModelContextBoundary, ModelContextCallSnapshot, ModelContextItem, ModelContextSnapshot
 
@@ -178,6 +178,7 @@ class ChatOutcomeRepository(Protocol):
     async def commit_user_turn_assistant_outcome(
         self,
         *,
+        post_turn_source: PostTurnSource,
         turn_id: str,
         delivery_attempt_no: int,
         command_id: int,
@@ -201,7 +202,7 @@ class ChatOutcomeRepository(Protocol):
     async def commit_unmanaged_assistant_outcome(
         self,
         *,
-        post_turn_source: Literal["conversation", "bootstrap"],
+        post_turn_source: PostTurnSource,
         turn_id: str,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],

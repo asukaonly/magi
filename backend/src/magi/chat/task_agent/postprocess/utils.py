@@ -20,17 +20,6 @@ def build_span_id(turn_id: str, suffix: str) -> str:
     return f"{turn_id}:{suffix}"
 
 
-def serialize_ux_plan(decision: Any) -> dict[str, Any] | None:
-    plan = getattr(decision, "ux_plan", None)
-    if plan is None:
-        return None
-    to_dict = getattr(plan, "to_dict", None)
-    if callable(to_dict):
-        payload = to_dict()
-        return payload if isinstance(payload, dict) else None
-    return plan if isinstance(plan, dict) else None
-
-
 def resolve_started_at_ms(latest_fact: FactRecord) -> int:
     """Use the same admission timestamp for every terminal outcome."""
     return max(0, int(float(latest_fact.timestamp or time.time()) * 1000))

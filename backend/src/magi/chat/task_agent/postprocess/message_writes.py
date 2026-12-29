@@ -138,46 +138,6 @@ class ChatAssistantMessageWriter:
             records.append(record)
         return records
 
-    async def append_interim_message(
-        self,
-        *,
-        turn: ChatTurnRecord,
-        turn_id: str,
-        ux_plan: dict[str, Any],
-        updated_at_ms: int,
-    ) -> None:
-        interim_text = str(ux_plan.get("interim_text") or "").strip()
-        if not interim_text or self._chat_store is None:
-            return
-        existing_interim = await self._chat_store.get_latest_message_for_turn(
-            turn_id,
-            message_kind="assistant_interim",
-        )
-        if existing_interim is not None:
-            return
-        await self._chat_store.append_message(
-            ChatMessageRecord(
-                message_id=f"msg_{uuid.uuid4().hex[:16]}",
-                session_id=turn.session_id,
-                turn_id=turn_id,
-                user_id=turn.user_id,
-                role="assistant",
-                message_kind="assistant_interim",
-                content_text=interim_text,
-                payload_json="{}",
-                is_final=False,
-                is_visible=True,
-                created_at_ms=updated_at_ms,
-                sequence_no=await self._chat_store.next_sequence_no(session_id=turn.session_id),
-                replaces_message_id=None,
-                replaced_by_message_id=None,
-                persona_id=await self.resolve_turn_persona_id(
-                    turn_id=turn_id,
-                    fallback_persona_id=None,
-                ),
-            )
-        )
-
     async def apply_reaction_label(
         self,
         *,

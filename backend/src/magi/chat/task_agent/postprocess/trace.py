@@ -9,7 +9,6 @@ from .utils import (
     build_span_id,
     build_trace_id,
     normalize_mode,
-    serialize_ux_plan,
 )
 
 
@@ -22,7 +21,6 @@ class ChatPostprocessTraceMixin(
     _build_trace_id = staticmethod(build_trace_id)
     _build_root_span_id = staticmethod(build_root_span_id)
     _build_span_id = staticmethod(build_span_id)
-    _serialize_ux_plan = staticmethod(serialize_ux_plan)
     _normalize_mode = staticmethod(normalize_mode)
 
 

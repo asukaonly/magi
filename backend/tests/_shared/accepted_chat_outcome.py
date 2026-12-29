@@ -49,6 +49,7 @@ async def accept_chat_outcome(
         replaces_message_id=None, replaced_by_message_id=None, persona_id=persona_id,
     )
     result = await store.commit_user_turn_assistant_outcome(
+        post_turn_source="conversation",
         turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1,
         messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
         execution_mode=execution_mode, ux_plan={}, response_mode="final_only", started_at_ms=now,

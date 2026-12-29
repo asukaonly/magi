@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Iterable, Literal, Mapping
+from typing import Any, Iterable, Mapping
 
 from magi_plugin_sdk.delivery import DeliveryReceipt
 from magi_plugin_sdk.storage_models.chat import (
@@ -32,7 +32,7 @@ from magi_plugin_sdk.storage_models.delivery_outbox import (
 )
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 from magi_plugin_sdk.storage_models.delivery_policy import LEASE_MS
-from magi_plugin_sdk.storage_models.post_turn import PostTurnBatchLease
+from magi_plugin_sdk.storage_models.post_turn import PostTurnBatchLease, PostTurnSource
 
 from magi_chat_storage.assistant_memory_outbox import AssistantMemoryOutbox
 from magi_chat_storage.attachments import ChatAttachments
@@ -501,7 +501,7 @@ class RelationalChatRepository:
         )
 
     async def commit_user_turn_assistant_outcome(
-        self, *, turn_id: str, delivery_attempt_no: int, command_id: int,
+        self, *, post_turn_source: PostTurnSource, turn_id: str, delivery_attempt_no: int, command_id: int,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
         trace_id: str | None, execution_mode: str | None, ux_plan: dict[str, Any] | None,
@@ -511,7 +511,8 @@ class RelationalChatRepository:
         terminal_error: str | None = None, delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None:
         return await self._outcomes.commit_user_turn_assistant_outcome(
-            turn_id=turn_id, delivery_attempt_no=delivery_attempt_no, command_id=command_id,
+            post_turn_source=post_turn_source, turn_id=turn_id, delivery_attempt_no=delivery_attempt_no,
+            command_id=command_id,
             messages=messages, attachment_payloads_by_message_id=attachment_payloads_by_message_id,
             trace_id=trace_id, execution_mode=execution_mode, ux_plan=ux_plan,
             response_mode=response_mode, started_at_ms=started_at_ms, completed_at_ms=completed_at_ms,
@@ -521,7 +522,7 @@ class RelationalChatRepository:
         )
 
     async def commit_unmanaged_assistant_outcome(
-        self, *, post_turn_source: Literal['conversation', 'bootstrap'], turn_id: str,
+        self, *, post_turn_source: PostTurnSource, turn_id: str,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],
         trace_id: str | None, execution_mode: str | None, ux_plan: dict[str, Any] | None,

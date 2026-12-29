@@ -160,7 +160,6 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
     prefs.return_value = external
     service = ChatPostProcessService(
         agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
-        get_task_agent_manager=lambda: None, get_source_hub=lambda: None,
         plan_delivery=dispatcher.resolve_delivery_plan,
     )
     prepared = SimpleNamespace(turn_id="t")
@@ -239,7 +238,6 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         prefs.return_value = external
         service = ChatPostProcessService(
             agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
-            get_task_agent_manager=lambda: None, get_source_hub=lambda: None,
             plan_delivery=dispatcher.resolve_delivery_plan,
         )
         prepared = SimpleNamespace(turn_id="t")

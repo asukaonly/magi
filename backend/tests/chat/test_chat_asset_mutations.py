@@ -487,6 +487,7 @@ async def test_each_owner_write_path_claims_managed_assets(
         replaced_by_message_id=None,
     )
     committed = await store.commit_user_turn_assistant_outcome(
+        post_turn_source="conversation",
         turn_id="turn-outcome-owner",
         delivery_attempt_no=0,
         command_id=7,
@@ -700,6 +701,7 @@ async def test_explicit_empty_outcome_attachment_map_uses_asset_boundary(
     await holder_entered.wait()
     commit = asyncio.create_task(
         store.commit_user_turn_assistant_outcome(
+            post_turn_source="conversation",
             turn_id="turn-empty-outcome",
             delivery_attempt_no=0,
             command_id=17,
@@ -772,6 +774,7 @@ async def test_no_attachment_outcome_is_not_serialized_by_asset_boundary(
     await holder_entered.wait()
     committed = await asyncio.wait_for(
         store.commit_user_turn_assistant_outcome(
+            post_turn_source="conversation",
             turn_id="turn-plain-outcome",
             delivery_attempt_no=0,
             command_id=18,

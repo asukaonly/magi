@@ -55,6 +55,7 @@ class PostTurnUnderstandingService:
         self._self_memory = self_memory
         self._outbox = chat_store
         self._recovery_task: asyncio.Task[None] | None = None
+        self._committed = asyncio.Event()
         self._outcomes: dict[str, AcceptedConversationOutcome] = {}
         self._processed_outcome_ids: set[str] = set()
         self._processed_outcome_order: deque[str] = deque()
@@ -123,15 +124,23 @@ class PostTurnUnderstandingService:
         """Retry terminal work through the same ownership and forgetting checks."""
         return await self._outbox.retry_failed_post_turn_batches(limit=limit)
 
+    def notify_committed(self) -> None:
+        """Wake the sole reader of accepted outcomes without copying transcript data."""
+        self._committed.set()
+
     async def _recover_outcomes(self) -> None:
         while True:
+            self._committed.clear()
             try:
                 await self.recover_ready_once()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception("Post-turn durable recovery failed")
-            await asyncio.sleep(1)
+            try:
+                await asyncio.wait_for(self._committed.wait(), timeout=1)
+            except asyncio.TimeoutError:
+                pass
 
     @property
     def scheduler(self) -> L0AttentionUpdateScheduler | None:

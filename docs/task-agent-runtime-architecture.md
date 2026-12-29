@@ -2700,8 +2700,16 @@ projection begins only after the visible outcome is durable.
 Explicit deletion and full clear establish barriers before active work,
 recovery workers, plugin ingress, projections, and memory writes may continue.
 L0 does not persist active runs or pending run input. Accepting a visible assistant
-outcome also records a chat-owned post-turn intent in the same transaction. A
-bounded recovery worker leases complete batches after startup or interruption.
+outcome also records an eligible chat-owned post-turn intent in the same
+transaction. Managed and unmanaged acceptance share the surface builder and
+retain separate ownership checks. Notification uses the exact committed
+records. Missing storage stops delivery. A failed segmented commit may select
+a single reply only while the same turn is open. A lost acknowledgement must
+never hide committed segments or publish them again.
+
+Live acceptance wakes the bounded recovery worker without passing a second
+transcript or manufacturing a turn-level outcome key. The same worker leases
+complete batches at startup, on notification and after interruption.
 `PostTurnUnderstandingService` owns admission, recovery and per-session ordering.
 `PostTurnBatchProcessor` renews each lease and settles personality, memory and L0
 effects. `PostTurnAttention` binds those L0 effects to source turns and orders

@@ -4,8 +4,10 @@ from typing import Any, Protocol
 
 from magi_plugin_sdk.storage_models.post_turn import (
     PostTurnBatchLease,
+    PostTurnSource as PostTurnSource,
     PostTurnLeaseLost as PostTurnLeaseLost,
 )
+
 
 class PostTurnOutbox(Protocol):
     """The source owner provides durable admission, leases, and effect settlement."""

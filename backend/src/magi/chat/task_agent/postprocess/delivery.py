@@ -11,6 +11,7 @@ from magi_plugin_sdk.delivery import DeliveryContent
 from magi.agent.task_agents.common import ExecutionResult
 from magi.agent.task_agents.handlers.contracts import ChatParseOutcome, ChatRuntimeContext
 from magi.delivery.contracts import DeliveryFanoutResult
+from magi.chat import ChatMessageRecord
 from magi.core.logger import get_logger
 
 from .final_response_plan import build_final_response_delivery_plan
@@ -19,16 +20,8 @@ logger = get_logger(__name__)
 
 
 class _DeliveryPostprocessHostProtocol(Protocol):
-    _chat_store: Any
     _deliver_final_response: Callable[..., Awaitable[DeliveryFanoutResult]] | None
     _runtime_notifier: Any
-
-    async def _get_notification_chat_message(
-        self,
-        *,
-        turn_id: str | None,
-        ux_plan: dict[str, Any] | None,
-    ) -> Any | None: ...
 
     def _resolve_reaction_notification_text(
         self,
@@ -62,7 +55,7 @@ class _PreparedDeliveryStateProtocol(Protocol):
     memory_updated: bool
     trace_summary: dict[str, Any] | None
     trace_available: bool
-    segmented_messages: list[Any]
+    committed_messages: list[ChatMessageRecord]
     terminal_status: str
 
 
@@ -100,7 +93,7 @@ class ChatPostprocessDeliveryMixin:
             result=result,
             turn_id=prepared.turn_id,
             response_plan=prepared.response_plan,
-            messages=prepared.segmented_messages,
+            messages=prepared.committed_messages,
             trace_summary=prepared.trace_summary,
             trace_available=prepared.trace_available,
         )
@@ -112,14 +105,10 @@ class ChatPostprocessDeliveryMixin:
         prepared: _PreparedDeliveryStateProtocol,
     ) -> ChatParseOutcome:
         host = cast(_DeliveryPostprocessHostProtocol, self)
-        notification_message = await host._get_notification_chat_message(
-            turn_id=prepared.turn_id,
-            ux_plan=prepared.ux_plan,
-        )
         delivery_plan = build_final_response_delivery_plan(
             response_text=prepared.response_text,
             ux_plan=prepared.ux_plan,
-            notification_message=notification_message,
+            notification_message=prepared.committed_messages[-1] if prepared.committed_messages else None,
             fallback_persona_id=context.active_persona_id,
             resolve_reaction_text=host._resolve_reaction_notification_text,
         )
@@ -232,34 +221,6 @@ class ChatPostprocessDeliveryMixin:
             trace_available=prepared.trace_available,
         )
         return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
-
-    async def _hide_persisted_rhythm_segments(
-        self,
-        *,
-        session_id: str | None,
-        turn_id: str | None,
-    ) -> bool:
-        host = cast(_DeliveryPostprocessHostProtocol, self)
-        normalized_turn_id = str(turn_id or "").strip()
-        normalized_session_id = str(session_id or "").strip()
-        if host._chat_store is None or not normalized_turn_id or not normalized_session_id:
-            return False
-        try:
-            messages = await host._chat_store.list_messages(session_id=normalized_session_id)
-            for message in messages:
-                if (
-                    message.turn_id == normalized_turn_id
-                    and message.message_kind == "assistant_rhythm_segment"
-                    and message.is_visible
-                ):
-                    await host._chat_store.hide_message(
-                        session_id=normalized_session_id,
-                        message_id=message.message_id,
-                    )
-            return True
-        except Exception as exc:
-            logger.warning("Failed to hide persisted rhythm segments: %s", exc)
-            return False
 
     async def _deliver_agent_response(
         self,

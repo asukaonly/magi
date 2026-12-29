@@ -24,10 +24,8 @@ from magi.chat.rhythm_completion import (
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import DeliveryPlan
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
-from magi.chat.task_agent.postprocess.components import (
-    ChatOutcomeWriter,
-    ChatRuntimeNotifier,
-)
+from magi.chat.task_agent.postprocess.outcome_writer import ChatOutcomeWriter
+from magi.chat.task_agent.postprocess.notifications import ChatRuntimeNotifier
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.session_run_coordinator import SessionRunCoordinator
 from magi.chat.task_agent.session_run_decisions import TurnSupersession
@@ -44,6 +42,7 @@ from magi.agent.runtime.contracts import FactRecord
 from magi.agent import post_turn_batch
 from magi.agent.post_turn_understanding import (
     AcceptedConversationOutcome,
+    PostTurnUnderstandingService as DurableUnderstanding,
 )
 from _shared.post_turn_service import PostTurnUnderstandingService
 from magi.events.events import EventTypes
@@ -140,20 +139,7 @@ class _FakeToolStateView:
 class _FakeContextAssembler:
     def __init__(self) -> None:
         self.history: list[dict] = []
-        # Step 1 of the ChatHistoryService decomposition moved tool-call
-        # tracking into a separate ChatToolStateView. The postprocess
-        # service aliases ``context_assembler.tool_state_view`` onto its
-        # own ``_tool_state_view`` so the mixin can call
-        # ``host._tool_state_view.record(...)`` directly; this fake must
-        # expose the same attribute. Tests that previously asserted on
-        # ``tool_records`` should look at ``tool_state_view.records``.
         self.tool_state_view = _FakeToolStateView()
-
-    @property
-    def tool_records(self) -> list[dict]:
-        """Back-compat alias so existing tests that read ``tool_records``
-        keep working without per-test edits."""
-        return self.tool_state_view.records
 
     def require_session_id(self, user_id: str, session_id: str | None = None) -> str:
         return session_id or "generated-session"
@@ -259,31 +245,6 @@ async def _create_admitted_user_turn(
         command_id=command_id,
         updated_at_ms=1710000000002,
     )
-
-
-class _FakeSourceHub:
-    def __init__(self) -> None:
-        self.source_events = []
-
-    async def push_source_event(self, source_event) -> None:
-        self.source_events.append(source_event)
-
-
-class _FakeRuntime:
-    def __init__(self) -> None:
-        self.source_hub = _FakeSourceHub()
-
-    def get_source_hub(self):
-        return self.source_hub
-
-
-class _RecordingTaskAgentManager:
-    def __init__(self) -> None:
-        self.calls: list[tuple[object, object, object]] = []
-
-    async def add_fact_to_agent(self, agent_type, agent_id, fact):  # type: ignore[no-untyped-def]
-        self.calls.append((agent_type, agent_id, fact))
-        return True
 
 
 class _FakeAdmissionDecision:
@@ -737,7 +698,9 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("live", [False, True])
 async def test_committed_chat_turns_share_one_batched_attention_analysis(
+    live: bool,
     chat_store: ChatStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -750,7 +713,13 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
     personality_memory = _RecordingPersonalityMemory()
     analyzed_batches: list[tuple[AcceptedL0AttentionTurn, ...]] = []
     current_attention_inputs: list[list[dict[str, object]]] = []
-    understanding_service = PostTurnUnderstandingService(
+
+    async def processed_outcomes(outcome_ids):
+        return set()
+
+    l0_store.processed_attention_outcomes = processed_outcomes
+    understanding_service = DurableUnderstanding(
+        chat_store=chat_store,
         unified_memory=unified_memory,
         self_memory=personality_memory,
     )
@@ -792,28 +761,31 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         agent_id="session-1",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        memory=personality_memory,
         unified_memory=unified_memory,
         post_turn_understanding_service=understanding_service,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
 
-    delayed_updates = []
-    schedule_updates = service._schedule_background_memory_updates
+    pending = []
+    admitted = asyncio.Event()
+    original_admit = understanding_service.admit
 
-    def defer_updates(**kwargs):
-        delayed_updates.append(kwargs)
-        return True
+    async def observe(outcome):
+        accepted = await original_admit(outcome)
+        if accepted:
+            pending.append(outcome)
+            if len(pending) == 3:
+                admitted.set()
+        return accepted
 
-    monkeypatch.setattr(service, "_schedule_background_memory_updates", defer_updates)
+    monkeypatch.setattr(understanding_service, "admit", observe)
+    if live:
+        await understanding_service.start()
     try:
         outcomes = []
         for index in range(1, 4):
             turn_id = f"turn-batch-{index}"
-            await _create_admitted_user_turn(chat_store, turn_id=turn_id)
+            await _create_admitted_user_turn(chat_store, turn_id=turn_id, message_text=f"user message {index}")
             context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
             context.latest_user_message = f"user message {index}"
             context.active_persona_id = "seven"
@@ -822,10 +794,14 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
             outcomes.append(await service.handle(context, result))
             await asyncio.sleep(0)
 
-        assert analyzed_batches == []
-        assert len(delayed_updates) == 3
-        for update in delayed_updates:
-            assert schedule_updates(**update) is True
+        if live:
+            await asyncio.wait_for(admitted.wait(), timeout=3)
+        else:
+            assert analyzed_batches == []
+            assert len(await chat_store.list_ready_post_turn_outcomes()) == 3
+            assert await understanding_service.recover_ready_once() == 3
+        assert await understanding_service.recover_ready_once() == 0
+        assert len(pending) == 3
         await service.shutdown_background_tasks()
         scheduler = understanding_service.scheduler
         assert scheduler is not None
@@ -834,12 +810,15 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         assert [outcome.memory_updated for outcome in outcomes] == [True, True, True]
         assert len(analyzed_batches) == 1
         assert [turn.turn_id for turn in analyzed_batches[0]] == [
-            "chat-turn:turn-batch-1:accepted",
-            "chat-turn:turn-batch-2:accepted",
-            "chat-turn:turn-batch-3:accepted",
+            row.outcome_id for row in pending
         ]
         assert [turn.epoch for turn in analyzed_batches[0]] == [7, 7, 7]
         persisted_messages = await chat_store.list_messages(session_id="session-1")
+        assert [row.outcome_id for row in pending] == [
+            f"chat-message:{message.message_id}:accepted"
+            for message in persisted_messages if message.role == "assistant"
+        ]
+        assert await chat_store.list_ready_post_turn_outcomes() == []
         assistant_commit_times = {
             str(message.turn_id): int(message.created_at_ms) / 1000.0
             for message in persisted_messages
@@ -1085,8 +1064,6 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
             agent_id="session-1",
             context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
             get_event_emitter=lambda: _FakeEventEmitter(),
-            get_task_agent_manager=lambda: None,
-            get_source_hub=lambda: None,
             unified_memory=unified,
             post_turn_understanding_service=understanding,
         )
@@ -1133,7 +1110,7 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
 
 
 @pytest.mark.asyncio
-async def test_outcome_writer_persists_interim_then_final_messages(chat_store: ChatStore) -> None:
+async def test_accepted_final_replaces_visible_interim_only_once(chat_store: ChatStore) -> None:
     writer = ChatOutcomeWriter(
         chat_store=chat_store,
         trace_id_factory=lambda turn_id: f"trace:{turn_id}",
@@ -1146,22 +1123,17 @@ async def test_outcome_writer_persists_interim_then_final_messages(chat_store: C
         created_at_ms=1710000000000,
     )
 
-    await writer.persist_turn_ux_plan(
+    await chat_store.append_message(ChatMessageRecord(
+        message_id="interim", session_id="session-1", turn_id="turn-1",
+        user_id="local_user", role="assistant", message_kind="assistant_interim",
+        content_text="let me check", payload_json="{}", is_final=False, is_visible=True,
+        created_at_ms=1710000000100, sequence_no=2, replaces_message_id=None, replaced_by_message_id=None,
+    ))
+    await writer.commit(
+        delivery_identity=None, post_turn_source="conversation",
         turn_id="turn-1",
         execution_mode="agent_run",
-        ux_plan={
-            "assistant_surface_mode": "interim_then_final",
-            "interim_text": "let me check",
-        },
-        updated_at_ms=1710000000100,
-    )
-    await writer.persist_final_chat_outcome(
-        turn_id="turn-1",
-        execution_mode="agent_run",
-        ux_plan={
-            "assistant_surface_mode": "interim_then_final",
-            "interim_text": "let me check",
-        },
+        ux_plan={"assistant_surface_mode": "final_only"},
         response_text="final answer",
         started_at_ms=1710000000000,
         completed_at_ms=1710000000200,
@@ -1205,7 +1177,8 @@ async def test_outcome_writer_does_not_complete_turn_before_final_is_saved(
         _fail_final_write,
     )
     with pytest.raises(RuntimeError, match="simulated message write failure"):
-        await writer.persist_final_chat_outcome(
+        await writer.commit(
+            delivery_identity=None, post_turn_source="conversation",
             turn_id="turn-write-order",
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
@@ -1251,7 +1224,8 @@ async def test_outcome_writer_persists_assistant_message_payload(
     )
 
     before_version = await chat_store.get_history_version("session-1")
-    await writer.persist_final_chat_outcome(
+    await writer.commit(
+        delivery_identity=None, post_turn_source="conversation",
         turn_id="turn-asset-refs",
         execution_mode="function_calling",
         ux_plan={"assistant_surface_mode": "final_only"},
@@ -1305,7 +1279,8 @@ async def test_outcome_writer_persists_segmented_chat_outcome(
         include_mime_and_size=True,
     )
 
-    records = await writer.persist_segmented_chat_outcome(
+    records = await writer.commit(
+        delivery_identity=None, post_turn_source="conversation", response_text="",
         turn_id="turn-rhythm",
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
@@ -1461,7 +1436,8 @@ async def test_outcome_writer_replaces_partial_rhythm_before_completion(
         ],
     )
 
-    records = await writer.persist_segmented_chat_outcome(
+    records = await writer.commit(
+        delivery_identity=None, post_turn_source="conversation", response_text="",
         turn_id="turn-partial-rhythm",
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
@@ -1537,7 +1513,8 @@ async def test_outcome_writer_rejects_invalid_rhythm_plan(
     )
 
     with pytest.raises(ValueError, match=error_text):
-        await writer.persist_segmented_chat_outcome(
+        await writer.commit(
+            delivery_identity=None, post_turn_source="conversation", response_text="",
             turn_id=turn_id,
             execution_mode="agent_run",
             ux_plan={"assistant_surface_mode": "final_only"},
@@ -1564,7 +1541,8 @@ async def test_outcome_writer_uses_cumulative_segment_timestamps(chat_store: Cha
         created_at_ms=1710000000000,
     )
 
-    await writer.persist_segmented_chat_outcome(
+    await writer.commit(
+        delivery_identity=None, post_turn_source="conversation", response_text="",
         turn_id="turn-rhythm-time",
         execution_mode="agent_run",
         ux_plan={"assistant_surface_mode": "final_only"},
@@ -1723,9 +1701,6 @@ async def test_record_tool_interaction_preserves_trace_identity() -> None:
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
 
     await service.record_tool_interaction(
@@ -1805,10 +1780,7 @@ async def test_tool_runtime_facts_do_not_become_l0_attention(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         unified_memory=_FakeUnifiedMemory(l0=l0_store),
-        max_fact_memory=10,
     )
 
     try:
@@ -1828,9 +1800,6 @@ async def test_record_tool_interaction_uses_historical_recall_summary_for_recent
         agent_id="chat:local_user",
         context_assembler=context_assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
 
     await service.record_tool_interaction(
@@ -1852,7 +1821,7 @@ async def test_record_tool_interaction_uses_historical_recall_summary_for_recent
     )
 
     assert (
-        context_assembler.tool_records[0]["result_summary"]
+        context_assembler.tool_state_view.records[0]["result_summary"]
         == "2022年9月2号傍晚在杭州拍了一张照片。"
     )
 
@@ -1860,14 +1829,10 @@ async def test_record_tool_interaction_uses_historical_recall_summary_for_recent
 @pytest.mark.asyncio
 async def test_record_tool_loop_fact_emits_runtime_events_without_enqueuing_chat_fact() -> None:
     event_emitter = _FakeEventEmitter()
-    manager = _RecordingTaskAgentManager()
     service = ChatPostProcessService(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: manager,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
 
     await service.record_tool_loop_fact(
@@ -1883,8 +1848,7 @@ async def test_record_tool_loop_fact_emits_runtime_events_without_enqueuing_chat
         }
     )
 
-    assert manager.calls == []
-    assert service._local_fact_memory == []
+    assert event_emitter.chat_response_events == []
     assert len(event_emitter.runtime_events) == 1
     assert event_emitter.runtime_events[0]["event_type"] == "CHAT_TOOL_LOOP_STEP"
     assert event_emitter.runtime_events[0]["payload"]["tool_name"] == "file_read"
@@ -1901,11 +1865,8 @@ async def test_persist_turn_supersessions_closes_old_trace_and_links_new_trace(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
         event_bus=trace_event_bus,
     )
     await chat_store.create_user_turn(
@@ -2028,16 +1989,14 @@ async def test_persist_turn_supersessions_closes_old_trace_and_links_new_trace(
 
 
 @pytest.mark.asyncio
-async def test_handle_does_not_emit_chat_timeline_event(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, monkeypatch: pytest.MonkeyPatch) -> None:
     event_emitter = _FakeEventEmitter()
-    runtime = _FakeRuntime()
+    await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
+        chat_store=chat_store,
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=runtime.get_source_hub,
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -2086,29 +2045,28 @@ async def test_handle_does_not_emit_chat_timeline_event(monkeypatch: pytest.Monk
 
     assert outcome.emitted is True
     assert len(event_emitter.chat_response_events) == 1
-    assert runtime.source_hub.source_events == []
     assert event_emitter.runtime_events == []
 
 
 @pytest.mark.asyncio
 async def test_postprocess_preserves_single_provider_owned_llm_trace(
+    chat_store: ChatStore,
     runtime_trace_store: RuntimeTraceStore,
     trace_event_bus,
     monkeypatch,
 ) -> None:
     event_emitter = _FakeEventEmitter()
     completed_runs: list[tuple[str, str, int]] = []
+    await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
+        chat_store=chat_store,
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         complete_session_run=lambda session_id, run_id, revision: completed_runs.append(
             (session_id, run_id, revision)
         ),
-        max_fact_memory=10,
         event_bus=trace_event_bus,
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
@@ -2265,11 +2223,8 @@ async def test_handle_commits_final_chat_message_before_notification(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
@@ -2387,11 +2342,8 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
         event_bus=trace_event_bus,
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
@@ -2467,11 +2419,12 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fallback_commit_fails", [False, True])
+@pytest.mark.parametrize(("fallback_commit_fails", "lost_ack"), [(False, False), (True, False), (False, True)])
 async def test_atomic_segment_commit_failure_falls_back_without_partial_transcript(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
     fallback_commit_fails: bool,
+    lost_ack: bool,
 ) -> None:
     class _AtomicOutcomeFails:
         def __init__(self, delegate: ChatStore, *, fail_fallback: bool) -> None:
@@ -2486,6 +2439,9 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
             message_kinds = tuple(message.message_kind for message in kwargs["messages"])
             self.commit_attempts.append(message_kinds)
             if message_kinds and all(kind == "assistant_rhythm_segment" for kind in message_kinds):
+                if lost_ack:
+                    await self._delegate.commit_unmanaged_assistant_outcome(**kwargs)
+                    raise RuntimeError("lost acknowledgement")
                 raise RuntimeError("atomic segment commit failed")
             if self.fail_fallback:
                 raise RuntimeError("final fallback commit failed")
@@ -2518,11 +2474,8 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=flaky_store,  # type: ignore[arg-type]
-        max_fact_memory=10,
         response_rhythm_planner=_StaticRhythmPlanner(),
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
@@ -2577,6 +2530,17 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         ux_plan={"assistant_surface_mode": "final_only"},
     )
 
+    if lost_ack:
+        with pytest.raises(RuntimeError, match="lost acknowledgement"):
+            await service.handle(context, result)
+        messages = await chat_store.list_messages(session_id="session-1")
+        assert [message.message_kind for message in messages if message.is_visible] == [
+            "user_text", "assistant_rhythm_segment", "assistant_rhythm_segment",
+        ]
+        assert flaky_store.commit_attempts == [("assistant_rhythm_segment", "assistant_rhythm_segment")]
+        assert len(await chat_store.list_ready_post_turn_outcomes()) == 1
+        assert await chat_store.count_assistant_memory_projections() == 1
+        return
     if fallback_commit_fails:
         with pytest.raises(
             RuntimeError,
@@ -2611,16 +2575,18 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
 
 
 @pytest.mark.asyncio
-async def test_handle_strips_sentinel_from_history_and_events() -> None:
+async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatStore) -> None:
     event_emitter = _FakeEventEmitter()
     context_assembler = _FakeContextAssembler()
+    await chat_store.create_user_turn(
+        session_id="session-sentinel", user_id="local_user", turn_id="turn-sentinel",
+        message_text="tell me something", created_at_ms=1710000000000,
+    )
     service = ChatPostProcessService(
+        chat_store=chat_store,
         agent_id="chat:local_user",
         context_assembler=context_assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -2696,15 +2662,12 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         complete_session_run=lambda session_id, run_id, revision: completed_runs.append(
             (session_id, run_id, revision)
         ),
         resolve_session_run_status=lambda session_id, run_id, revision: "running" if stop_status else "cancelling",
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -2799,11 +2762,8 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
         deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     latest_fact = FactRecord(
@@ -2918,11 +2878,8 @@ async def test_handle_completes_none_surface_turn_without_final_message(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -3012,11 +2969,8 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -3118,17 +3072,16 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
 
 
 @pytest.mark.asyncio
-async def test_handle_does_not_record_task_reflection_for_plain_chat_reply() -> None:
+async def test_handle_does_not_record_task_reflection_for_plain_chat_reply(chat_store: ChatStore) -> None:
     event_emitter = _FakeEventEmitter()
     unified_memory = _FakeUnifiedMemory(events=[{"event_id": "evt-1"}])
+    await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
+        chat_store=chat_store,
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         unified_memory=unified_memory,
-        max_fact_memory=10,
     )
     latest_fact = FactRecord(
         agent_id="chat:local_user",
@@ -3188,12 +3141,9 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         chat_read_service_factory=lambda: read_service,
-        max_fact_memory=10,
     )
     turn_id = "turn-streamed"
     await _create_admitted_user_turn(chat_store, turn_id=turn_id, message_text="Tell me a joke.")
@@ -3263,9 +3213,6 @@ async def test_missing_release_callback_reports_failure_for_pending_input():
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
     assert (
         await service._release_pending_user_inputs(
@@ -3358,13 +3305,10 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
         complete_session_run=_fail_completion,
         resolve_session_run_status=lambda _session_id, _run_id, _revision: "running",
         deliver_final_response=_fake_seam,
-        max_fact_memory=10,
     )
     turn_id = "turn-completion-failure"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
@@ -3404,13 +3348,10 @@ async def test_async_run_status_resolver_does_not_skip_completion() -> None:
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         complete_session_run=lambda session_id, run_id, revision: completion_calls.append(
             (session_id, run_id, revision)
         ),
         resolve_session_run_status=_resolve_status,
-        max_fact_memory=10,
     )
     context, _result = _plain_non_streamed_context_and_result()
 
@@ -3427,10 +3368,7 @@ async def test_final_surface_marks_exact_delivery_attempt_terminal(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-terminal-exact")
     assert isinstance(context.latest_fact, FactRecord)
@@ -3462,10 +3400,7 @@ async def test_final_surface_without_command_identity_recovers_current_attempt(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-terminal-recovered")
     await _create_admitted_user_turn(
@@ -3496,15 +3431,8 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
         agent_id="chat:local_user",
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
         deliver_final_response=_fake_seam,
-        max_fact_memory=10,
-    )
-    scheduled_memory_updates: list[dict[str, Any]] = []
-    service._schedule_background_memory_updates = (  # type: ignore[method-assign]
-        lambda **kwargs: scheduled_memory_updates.append(dict(kwargs))
     )
     turn_id = "turn-terminal-old-attempt"
     context, result = _plain_non_streamed_context_and_result(turn_id=turn_id)
@@ -3548,7 +3476,7 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
     assert [message.message_kind for message in visible_messages] == ["user_text"]
     assert seam_calls == []
     assert assembler.history == []
-    assert scheduled_memory_updates == []
+    assert await chat_store.list_ready_post_turn_outcomes() == []
 
 
 @pytest.mark.asyncio
@@ -3592,7 +3520,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     event_emitter = _FakeEventEmitter()
     assembler = _FakeContextAssembler()
     seam_calls: list[str] = []
-    scheduled_memory_updates: list[dict[str, Any]] = []
 
     async def _fake_seam(context, *, content):  # type: ignore[no-untyped-def]
         _ = context
@@ -3614,15 +3541,9 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
         agent_id="chat:local_user",
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
         deliver_final_response=_fake_seam,
-        max_fact_memory=10,
-    )
-    service._schedule_background_memory_updates = (  # type: ignore[method-assign]
-        lambda **kwargs: scheduled_memory_updates.append(dict(kwargs))
     )
 
     outcome = await service.handle(context, result)
@@ -3643,7 +3564,7 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     assert seam_calls == []
     assert event_emitter.chat_response_events == []
     assert assembler.history == []
-    assert scheduled_memory_updates == []
+    assert await chat_store.list_ready_post_turn_outcomes() == []
 
 
 @pytest.mark.asyncio
@@ -3667,11 +3588,8 @@ async def test_durable_outcome_wins_before_late_cancel(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
         deliver_final_response=_fake_seam,
-        max_fact_memory=10,
     )
     original_persist = service._persist_chat_response_outcome
 
@@ -3741,14 +3659,11 @@ async def test_durable_cancel_blocks_no_message_completion(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
         complete_session_run=lambda session_id, run_id, revision: (
             completed_runs.append((session_id, run_id, revision))
         ),
         resolve_session_run_status=lambda _session_id, _run_id, _revision: "running",
-        max_fact_memory=10,
     )
 
     outcome = await service.handle(context, result)
@@ -3818,13 +3733,10 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
         event_bus=trace_event_bus,
-        max_fact_memory=10,
     )
 
     outcome = await service.handle(context, result)
@@ -3893,8 +3805,6 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         complete_session_run=_complete,
         resolve_session_run_status=lambda session_id, run_id, revision: coordinator.get_run_status(
             session_id=session_id,
@@ -3902,7 +3812,6 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
             revision=revision,
         ),
         release_pending_inputs=_release,
-        max_fact_memory=10,
     )
     context = SimpleNamespace(
         session_id="session-1",
@@ -3976,8 +3885,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         complete_session_run=lambda session_id, run_id, revision: coordinator.complete_run_with_pending_inputs(
             session_id=session_id,
             run_id=run_id,
@@ -3989,7 +3896,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
             revision=revision,
         ),
         release_pending_inputs=_release if callback_kind == "sync" else _async_release,
-        max_fact_memory=10,
     )
     context = SimpleNamespace(
         session_id="session-retry",
@@ -4022,9 +3928,6 @@ async def test_completed_run_without_pending_inputs_finishes_immediately() -> No
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
 
     try:
@@ -4047,9 +3950,6 @@ async def test_noncritical_background_work_does_not_pin_chat_session() -> None:
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
-        max_fact_memory=10,
     )
     release = asyncio.Event()
     task = asyncio.create_task(release.wait())
@@ -4131,10 +4031,7 @@ async def test_first_context_story_persists_final_chat_without_relationship_upda
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         chat_store=chat_store,
-        max_fact_memory=10,
     )
     turn_id = "turn-first-context"
     await _create_admitted_user_turn(chat_store, turn_id=turn_id, message_text="还行")
@@ -4155,8 +4052,6 @@ async def test_first_context_story_persists_final_chat_without_relationship_upda
     )
     result.root_user_message = "还行"
     result.response_text = "听起来今天比较平静。"
-    scheduled = []
-    service._schedule_background_memory_updates = lambda **kwargs: scheduled.append(kwargs) or True
     try:
         outcome = await service.handle(context, result)
         messages = await chat_store.list_messages(session_id="session-1")
@@ -4164,7 +4059,7 @@ async def test_first_context_story_persists_final_chat_without_relationship_upda
             (message.turn_id, message.message_kind, message.content_text) for message in messages
         ] == [(turn_id, "user_text", "还行"), (turn_id, "assistant_final", "听起来今天比较平静。")]
         assert outcome.memory_updated is False
-        assert scheduled == []
+        assert await chat_store.list_ready_post_turn_outcomes() == []
     finally:
         await service.shutdown_background_tasks()
 
@@ -4188,10 +4083,7 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
-        max_fact_memory=10,
         event_bus=trace_event_bus,
         deliver_final_response=_fake_seam,
         chat_store=chat_store,
@@ -4241,33 +4133,21 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
         agent_id="chat:local_user",
         context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
-        max_fact_memory=10,
         deliver_final_response=_fake_seam,
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-persistence-failure")
 
-    async def _fail_persistence(*_args, **_kwargs):
-        raise RuntimeError("simulated persistence failure")
-
-    scheduled_memory_updates: list[dict[str, Any]] = []
-    service._schedule_background_memory_updates = (  # type: ignore[method-assign]
-        lambda **kwargs: scheduled_memory_updates.append(dict(kwargs))
-    )
-    service._persist_final_chat_outcome = _fail_persistence  # type: ignore[method-assign]
-
-    with pytest.raises(RuntimeError, match="simulated persistence failure"):
+    with pytest.raises(RuntimeError, match="Chat outcome acceptance requires a repository"):
         await service.handle(context, result)
 
     assert seam_calls == []
     assert assembler.history == []
-    assert scheduled_memory_updates == []
 
 
 @pytest.mark.asyncio
 async def test_handle_writes_no_agent_response_without_delivery_seam(
+    chat_store: ChatStore,
     runtime_trace_store: RuntimeTraceStore,
     trace_event_bus,
 ) -> None:
@@ -4276,14 +4156,13 @@ async def test_handle_writes_no_agent_response_without_delivery_seam(
     a plain non-streamed turn writes NO agent_response row (and does not crash);
     in production the seam is always wired when chat_sse is registered."""
     event_emitter = _FakeEventEmitter()
+    await _create_admitted_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
+        chat_store=chat_store,
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
-        max_fact_memory=10,
         event_bus=trace_event_bus,
     )
     context, result = _plain_non_streamed_context_and_result()
@@ -4339,12 +4218,9 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         chat_read_service_factory=lambda: _FakeReadService(),
-        max_fact_memory=10,
         deliver_final_response=_fake_seam,
     )
     await chat_store.create_user_turn(
@@ -4386,10 +4262,7 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
-        max_fact_memory=10,
         deliver_final_response=_fake_seam,
     )
     context = ChatRuntimeContext(
@@ -4534,11 +4407,8 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         agent_id="chat:local_user",
         context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
-        get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
-        max_fact_memory=10,
         response_rhythm_planner=_StaticRhythmPlanner(),
         deliver_final_response=_partially_failing_seam,
     )
@@ -4616,9 +4486,9 @@ async def test_sticker_reply_persists_and_delivers_an_image_without_control_text
     )
     service = ChatPostProcessService(
         agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
-        get_event_emitter=lambda: _FakeEventEmitter(), get_task_agent_manager=lambda: None,
-        get_source_hub=lambda: None, runtime_trace_store=runtime_trace_store, chat_store=chat_store,
-        deliver_final_response=_chat_sse_seam(runtime_trace_store), max_fact_memory=10,
+        get_event_emitter=lambda: _FakeEventEmitter(),
+        runtime_trace_store=runtime_trace_store, chat_store=chat_store,
+        deliver_final_response=_chat_sse_seam(runtime_trace_store),
     )
     result = ExecutionResult(mode=None, response_text=f"[[STICKER:{sticker['sticker_id']}]]",
                              turn_id="turn-sticker", ux_plan={"assistant_surface_mode": "final_only"})

@@ -553,7 +553,9 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     "error,status",
     [(RuntimeError("boom"), "failed"), (CancellationRaised("stop"), "cancelled"), (RetractRaised(None), "retracted")],
 )
-async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch, error, status) -> None:
+async def test_failed_llm_turn_is_finalized_before_next_user_message(
+    monkeypatch, runtime_paths_with_schema, error, status,
+) -> None:
     """A failed first turn must not leave the active run open for turn two.
 
     Regression: when request execution re-raised, `TaskAgent._run_loop`
@@ -561,7 +563,11 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch
     called `complete_session_run(...)`. The next user message then revised the
     old run instead of starting a fresh one.
     """
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
+    chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await _create_admitted_turn(
+        chat_store, session_id="s-chat", user_id="u-chat", turn_id="turn-1", command_id=101,
+    )
+    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=chat_store)
 
     class _FakeEmitter:
         async def emit_chat_response_event(self, **kwargs):  # type: ignore[no-untyped-def]
@@ -592,6 +598,9 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch
     if status != "failed":
         emitted.assert_not_awaited()
         assert result.response_text == ""
+    else:
+        assert (await chat_store.get_turn("turn-1")).status == "failed"
+        assert await chat_store.list_ready_post_turn_outcomes() == []
 
     # The failed turn is fully finalized, so there is no active run left.
     assert agent._session_run_coordinator.get_active_run("s-chat") is None

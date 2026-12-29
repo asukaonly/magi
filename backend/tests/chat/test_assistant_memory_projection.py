@@ -263,6 +263,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         )
     with pytest.raises(PersistenceConflictError, match="constraint"):
         await store.commit_user_turn_assistant_outcome(
+            post_turn_source="conversation",
             turn_id="turn-managed",
             delivery_attempt_no=created.delivery_attempt_no,
             command_id=41,
@@ -295,6 +296,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         )
         conn.execute("DROP TRIGGER fail_projection")
     committed = await store.commit_user_turn_assistant_outcome(
+        post_turn_source="conversation",
         turn_id="turn-managed",
         delivery_attempt_no=created.delivery_attempt_no,
         command_id=41,

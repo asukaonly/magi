@@ -57,7 +57,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     deliver = AsyncMock(wraps=_chat_sse_seam(runtime_trace_store))
     post = agent._postprocess_service = ChatPostProcessService(
         agent_id="chat:local_user", context_assembler=_FakeContextAssembler(), get_event_emitter=_FakeEventEmitter,
-        get_task_agent_manager=lambda: None, get_source_hub=lambda: None, runtime_trace_store=runtime_trace_store,
+        runtime_trace_store=runtime_trace_store,
         chat_store=chat_store, event_bus=trace_event_bus, deliver_final_response=deliver,
         complete_session_run=lambda s, r, v: sessions.complete_run_with_pending_inputs(session_id=s, run_id=r, revision=v),
         resolve_session_run_status=lambda s, r, v: sessions.get_run_status(session_id=s, run_id=r, revision=v),

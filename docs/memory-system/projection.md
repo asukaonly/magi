@@ -178,10 +178,15 @@ Extraction flow:
 
 ## Durable conversation understanding
 
-Only completed user interactions and eligible background deliveries create
-post-turn intent; bootstrap openings remain chat truth without personality or
-understanding admission. The chat database records the intent atomically with
-visible assistant acceptance. It owns frozen batch membership, model analysis, fenced leases and
+Only completed ordinary user interactions and eligible background deliveries
+create post-turn intent. The host declares the source for both admitted and
+unmanaged writes. Bootstrap openings and guided first-context stories remain
+chat truth without personality or post-turn understanding admission. The
+ordinary evidence projection for guided answers is independent of this rule.
+The chat database records the intent atomically with visible assistant
+acceptance. Live processing and restart recovery use the same reader and
+the same key derived from the last accepted message ID. It owns frozen batch
+membership, model analysis, fenced leases and
 per-destination acknowledgements. Recovery reads at most two existing batches
 and twenty new outcomes at a time; batches contain at most twenty outcomes.
 Source text is resolved from still-visible chat records instead of copied into

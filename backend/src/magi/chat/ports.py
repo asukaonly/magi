@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from .ownership_ports import ChatConsumedEventsRepository, ChatArtifactRepository
 
 from ..delivery.outbox import DeliveryOutbox
 from ..delivery.routing import DeliveryPlan
-from ..memory.post_turn_contracts import PostTurnBatchLease
+from ..memory.post_turn_contracts import PostTurnBatchLease, PostTurnSource
 from .contracts import (
     ChatAssistantMemoryOutboxRecord,
     ChatAssistantMemoryProjection,
@@ -194,6 +194,7 @@ class ChatOutcomeRepository(Protocol):
     async def commit_user_turn_assistant_outcome(
         self,
         *,
+        post_turn_source: PostTurnSource,
         turn_id: str,
         delivery_attempt_no: int,
         command_id: int,
@@ -217,7 +218,7 @@ class ChatOutcomeRepository(Protocol):
     async def commit_unmanaged_assistant_outcome(
         self,
         *,
-        post_turn_source: Literal["conversation", "bootstrap"],
+        post_turn_source: PostTurnSource,
         turn_id: str,
         messages: list[ChatMessageRecord],
         attachment_payloads_by_message_id: dict[str, list[dict[str, object]] | None],

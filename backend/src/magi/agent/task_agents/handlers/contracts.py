@@ -36,7 +36,6 @@ class AssistantSurfaceMode(str, Enum):
     NONE = "none"
     REACTION_ONLY = "reaction_only"
     FINAL_ONLY = "final_only"
-    INTERIM_THEN_FINAL = "interim_then_final"
 
 
 class ThinkingIndicatorMode(str, Enum):
@@ -63,7 +62,6 @@ class TurnUXPlan:
     thinking_indicator: ThinkingIndicatorMode = ThinkingIndicatorMode.HIDDEN
     trace_display_mode: TraceDisplayMode = TraceDisplayMode.NONE
     allow_trace_collapse: bool = False
-    interim_text: str | None = None
     reaction_emoji: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -74,8 +72,6 @@ class TurnUXPlan:
             "trace_display_mode": self.trace_display_mode.value,
             "allow_trace_collapse": self.allow_trace_collapse,
         }
-        if self.interim_text is not None:
-            payload["interim_text"] = self.interim_text
         if self.reaction_emoji is not None:
             payload["reaction_emoji"] = self.reaction_emoji
         return payload
