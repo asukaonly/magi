@@ -13,6 +13,10 @@ from .tool_capabilities import PrivateToolCaller, ToolCapabilities
 from .tool_scope import run_allows_tool
 
 
+def _spent_input(name: str, arguments: dict[str, Any]) -> bool:
+    return False
+
+
 class ToolExecutionContext(PublicToolExecutionContext):
     """Keep live service handles and authorization outside the public SDK."""
 
@@ -32,6 +36,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
 
     _confirmation: tuple[str, ...] | None = PrivateAttr(default=None)
     _approved_target: object | None = PrivateAttr(default=None)
+    _input_check: Callable[[str, dict[str, Any]], bool] | None = PrivateAttr(default=None)
 
     @property
     def caller_user_id(self) -> str:
@@ -62,6 +67,20 @@ class ToolExecutionContext(PublicToolExecutionContext):
             self.env_vars.get("turn_id", ""), self.invocation.invocation_id if self.invocation else "",
             json.dumps(arguments, sort_keys=True, allow_nan=False),
         )
+
+    def protect_input(self, name: str, arguments: dict[str, Any], verify: Callable[[], bool]) -> None:
+        """Keep an observed input bound to the exact invocation through validation."""
+        key = self._approval_key(name, arguments)
+
+        def consume(tool: str, params: dict[str, Any]) -> bool:
+            self._input_check = _spent_input
+            return key == self._approval_key(tool, params) and verify()
+
+        self._input_check = consume
+
+    def consume_input(self, name: str, arguments: dict[str, Any]) -> bool:
+        """Recheck the version and value exactly once at dispatch."""
+        return self._input_check is None or self._input_check(name, arguments)
 
     def confirm_invocation(
         self, name: str, arguments: dict[str, Any], *, target: object | None = None,

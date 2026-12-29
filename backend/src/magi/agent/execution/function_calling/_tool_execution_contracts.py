@@ -64,6 +64,7 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
         execution_context: ToolExecutionContext | None = None,
+        memory_basis: str | None = None,
     ) -> ToolCallResult | None: ...
 
     def _resolve_scan_root_path(self, path_value: Any, execution_workspace: str | None) -> str: ...

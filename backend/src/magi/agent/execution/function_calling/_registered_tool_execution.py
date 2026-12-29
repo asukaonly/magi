@@ -12,6 +12,7 @@ from typing import Any
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..memory_proposal import InputBasis, UnverifiedInput, verify_proposal
 from ..action_proposal import consistent_with_request
 from ..child_context import ChildLaunchContext
 from ..child_result import ForegroundDelivery
@@ -167,12 +168,44 @@ class _RegisteredToolExecutor:
             capabilities=build_tool_capabilities(),
         )
 
+    async def _bind_memory_input(
+        self, request: _RegisteredToolExecutionRequest, guarded: dict[str, Any], context: ToolExecutionContext,
+    ) -> InputBasis | None:
+        def assess() -> InputBasis | None:
+            return verify_proposal(
+                request.tool_name, guarded,
+                effect=resolve_tool_capability_metadata(
+                    self._host.tool_registry, request.tool_name, arguments=guarded,
+                ).effect_class,
+                request=request.user_message or "", revision=request.instruction_version,
+                evidence=request.evidence,
+            )
+
+        basis = assess()
+        if basis is None:
+            return None
+
+        def current() -> bool:
+            try:
+                return self._host.instruction_current() and assess() == basis
+            except UnverifiedInput:
+                return False
+
+        if context.before_dispatch is None:
+            raise UnverifiedInput("The original cannot be revalidated in this run.")
+        await context.before_dispatch()
+        if not current():
+            raise UnverifiedInput("The instruction or its original has changed.")
+        context.protect_input(request.tool_name, guarded, current)
+        return basis
+
     async def _check_permission_gateway(
         self,
         *,
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
         context: ToolExecutionContext,
+        basis: InputBasis | None,
     ) -> ToolCallResult | None:
         return await self._host._gate_tool_call(
             tool_call=request.tool_call,
@@ -183,6 +216,7 @@ class _RegisteredToolExecutor:
             turn_id=request.turn_id,
             workspace=context.workspace,
             execution_context=context,
+            memory_basis=basis.preview() if basis else None,
             execution_preset=request.execution_preset,
             start_time=request.start_time,
             skill_preapproval_rules=request.skill_preapproval_rules,
@@ -250,10 +284,17 @@ class _RegisteredToolExecutor:
                     error_code="ACTION_REQUEST_MISMATCH",
                     error="The proposed change conflicts with the current request. Verify the target and parameters.",
                 )
+            try:
+                basis = await self._bind_memory_input(request, guarded, context)
+            except UnverifiedInput as exc:
+                return ToolCallResult(
+                    tool_call_id=request.tool_call.id, tool_name=request.tool_name, success=False,
+                    error_code="UNVERIFIED_INPUT", error=str(exc),
+                )
             denied = await self._check_permission_gateway(
                 request=final_request,
                 arguments=guarded,
-                context=context,
+                context=context, basis=basis,
             )
             if denied is not None:
                 return denied

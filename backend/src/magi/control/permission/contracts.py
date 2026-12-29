@@ -96,6 +96,8 @@ class PermissionRequest:
     #: collision-resistant in practice). Defaults to the last 6 hex
     #: chars of ``request_id``.
     short_id: str = ""
+    # Show the basis only on the private confirmation surface, never in channel fanout.
+    memory_basis: str | None = field(default=None, repr=False)
 
     @staticmethod
     def requires_single_approval(tool_name: str, risk_level: RiskLevel, arguments: dict[str, Any]) -> bool:
@@ -107,7 +109,7 @@ class PermissionRequest:
 
     @property
     def allow_once_only(self) -> bool:
-        return self.requires_single_approval(self.tool_name, self.risk_level, self.arguments)
+        return self.memory_basis is not None or self.requires_single_approval(self.tool_name, self.risk_level, self.arguments)
 
     def __post_init__(self) -> None:
         if not self.short_id and self.request_id:
@@ -146,7 +148,7 @@ class PermissionRequest:
             "session_id": self.session_id,
             "turn_id": self.turn_id,
             "workspace": self.workspace,
-            "preview": self.preview,
+            "preview": "\n".join(filter(None, (self.preview, self.memory_basis))) or None,
             "signals": list(self.signals),
             "created_at": self.created_at,
             "created_at_ms": created_at_ms,

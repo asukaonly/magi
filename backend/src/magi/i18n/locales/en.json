@@ -37,6 +37,7 @@
       "unconfirmed": "I couldn't confirm that all matching memories were withdrawn."
     },
     "lookup": {
+      "unverified_input": "I could not verify one current value for this operation, so I did not run it. Which subject and value should I use?",
       "changed": "Records or access changed during the search. Please try the search again.",
       "unverified": "I could not provide a verified result. Try “search my records” with a date or keyword.",
       "clarify": "Which detail should I look up? A date, name or keyword will help.",

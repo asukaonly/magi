@@ -38,7 +38,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
-from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step
+from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step, replace_lookup_stream
 from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
@@ -466,6 +466,9 @@ class FunctionCallingLoopRunner:
                 step_outcome=step_outcome,
                 run_input=run_input,
             )
+        if step_outcome.status == "blocked" and (step_outcome.failure_reason or "").startswith("lookup_"):
+            state.message_payload.clear()
+            await replace_lookup_stream(step_outcome.content)
         return terminal_step_outcome(state, step_outcome)
 
     async def _evaluate_proposed_final(

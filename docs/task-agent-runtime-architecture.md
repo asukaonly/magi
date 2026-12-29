@@ -1994,6 +1994,18 @@ speculative final answer. The retained retrieval owner can [repeat an early
 read timeout](memory-system/retrieval.md#incomplete-searches) within the
 original time bound. The loop never replays the whole lookup.
 
+An explicit condition to verify a stored value applies even to a preview.
+High-consequence calls drawing from memory also require a
+[verified input](memory-system/retrieval.md#verified-action-inputs).
+The execution owner checks the final arguments after hook edits, before
+approval, then binds the exact payload and instruction revision through
+registry validation. The source owner rechecks correction and withdrawal
+state. A changed, missing or ambiguous input stops the proposal and replaces
+speculative output with a clarification. A supported mutation uses a fresh
+one-time decision. Its private preview identifies the property, literal,
+source version and offset range. Channel fanout gets no additional source
+details. A literal cannot grant permission or establish a delivery receipt.
+
 Detach transfers eligible foreground work into the background runtime through a
 typed control/tool path. The background task receives the trigger, remaining
 budget, canonical run identity, run-bound plan reader, context snapshot, and

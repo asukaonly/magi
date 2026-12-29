@@ -72,6 +72,7 @@ class FunctionCallingPermissionMixin:
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
         execution_context: ToolExecutionContext | None = None,
+        memory_basis: str | None = None,
     ) -> Optional[ToolCallResult]:
         """Run the permission gateway; return a failure result if blocked."""
         host = cast(_PermissionHostProtocol, self)
@@ -132,6 +133,7 @@ class FunctionCallingPermissionMixin:
                     tool_metadata.get("permission_risk_authoritative", False)
                 ),
                 skill_preapproved=any_rule_matches(skill_preapproval_rules, tool_name, arguments),
+                memory_basis=memory_basis,
             )
         except Exception as exc:
             logger.error("[FunctionCalling] Permission gateway failed | error_type=%s", type(exc).__name__)

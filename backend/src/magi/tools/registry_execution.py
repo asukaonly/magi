@@ -368,6 +368,11 @@ class ToolRegistryExecutionMixin:
                         error="The source or audience could not be revalidated before dispatch.",
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
+            if not context.consume_input(name, parameters):
+                return _failure_result(
+                    error="The evidence or proposed input changed before dispatch.",
+                    error_code=ToolErrorCode.POLICY_BLOCKED,
+                )
             if binds_approval_to_tool(name):
                 blocked = self._check_approval(invocation, parameters, context)
                 if blocked is not None:

@@ -233,6 +233,20 @@ review new results under the same policy. A timeout leaves primary results
 intact. Fast-path decisions remain model-free for expansion. Merge repeated
 event IDs before selection without replacing original evidence or authority.
 
+### Verified action inputs
+
+An original can support discussion without proving a current parameter.
+For exact reuse, the memory owner requires a complete released L1 self-report
+from the current instruction, a matching subject and property, and one
+unambiguous literal. The proof identifies its release, source version and
+range. Do not promote an assistant guess, an archive lead, a conditional
+statement, a disagreement, a superseded value or a page with unseen
+continuation. If factual review ran, its delivered details must agree.
+Unreviewed originals can establish a direct, literal assignment. Ranking or
+a reviewer label alone cannot establish one. Unresolved phrasing, multiple
+inputs and transformations require clarification. Explicit new owner input
+can provide its own value. Retained evidence never waives live authorization.
+
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 
 **Semantic frame**: The `L2SemanticFrame` expresses structured query slots:

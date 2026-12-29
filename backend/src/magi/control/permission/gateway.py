@@ -96,6 +96,7 @@ class _GateContext:
     tool_risk_authoritative: bool
     tool_effect_class: str
     skill_preapproved: bool
+    memory_basis: str | None
 
 
 class PermissionPrompter(Protocol):
@@ -211,6 +212,7 @@ class PermissionGateway:
         tool_risk_authoritative: bool = False,
         tool_effect_class: str = "unknown",
         skill_preapproved: bool = False,
+        memory_basis: str | None = None,
     ) -> PermissionDecision:
         """Evaluate a single tool invocation."""
         started = time.time()
@@ -227,6 +229,7 @@ class PermissionGateway:
             tool_risk_authoritative=tool_risk_authoritative,
             tool_effect_class=tool_effect_class,
             skill_preapproved=skill_preapproved,
+            memory_basis=memory_basis,
         )
         logger.info(
             "permission.decision",
@@ -259,6 +262,7 @@ class PermissionGateway:
         tool_risk_authoritative: bool,
         tool_effect_class: str,
         skill_preapproved: bool,
+        memory_basis: str | None,
     ) -> PermissionDecision:
         context = _GateContext(
             tool_name=tool_name,
@@ -273,6 +277,7 @@ class PermissionGateway:
             tool_risk_authoritative=tool_risk_authoritative,
             tool_effect_class=tool_effect_class,
             skill_preapproved=skill_preapproved,
+            memory_basis=memory_basis,
         )
         for decision in (
             self._kill_list_decision(context),
@@ -285,7 +290,9 @@ class PermissionGateway:
         matched_decision = self._matched_rule_decision(context)
         if matched_decision is not None and not matched_decision.allowed:
             return matched_decision
-        if PermissionRequest.requires_single_approval(tool_name, classification.level, context.arguments):
+        if (context.memory_basis and context.tool_effect_class != "read_only") or PermissionRequest.requires_single_approval(
+            tool_name, classification.level, context.arguments,
+        ):
             return await self._ask_user(context, classification)
         if matched_decision is not None:
             return matched_decision
@@ -320,10 +327,10 @@ class PermissionGateway:
             return await self._prompt_for_decision(request, context.session_id)
         snapshot = json.dumps(request.arguments, sort_keys=True, allow_nan=False)
         decision = await self._prompt_for_decision(request, context.session_id)
-        if decision.allowed and any(
+        if decision.allowed and (request.memory_basis != context.memory_basis or any(
             json.dumps(arguments, sort_keys=True, allow_nan=False) != snapshot
             for arguments in (context.arguments, request.arguments)
-        ):
+        )):
             return PermissionDecision(
                 request_id=request.request_id, outcome=PermissionOutcome.DENIED,
                 source="arguments_changed", reason="The operation changed while awaiting approval.",
@@ -474,6 +481,7 @@ class PermissionGateway:
             turn_id=context.turn_id,
             workspace=context.workspace,
             preview=classification.preview,
+            memory_basis=context.memory_basis,
             signals=[signal.key for signal in classification.signals],
             created_at=created_at,
             timeout_seconds=prompt_timeout_seconds,

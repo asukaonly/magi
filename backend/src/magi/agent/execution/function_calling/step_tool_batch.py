@@ -11,6 +11,7 @@ from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
 from ..tool_progress import can_revisit_read, failure_prerequisite, observe_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
+from .responses import blocked_lookup
 from .step_models import (
     FunctionCallingStepOutcome,
     FunctionCallingStepState,
@@ -413,6 +414,8 @@ class FunctionCallingToolBatchExecutor:
             ctx=ctx,
             iteration=iteration,
         )
+        if result.error_code == "UNVERIFIED_INPUT":
+            return blocked_lookup(iteration, "unverified_input")
         return None
 
     async def _apply_tool_batch_side_effects(

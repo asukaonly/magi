@@ -20,6 +20,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
 from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
+from .responses import blocked_lookup
 from .run_input import AgentRunRequest
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .step_tool_batch import FunctionCallingToolBatchExecutor
@@ -30,10 +31,6 @@ _LOOKUP_BUDGET_SECONDS = 8.0
 _TRANSIENT = {"TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE"}
 _DENIED = {"ACCESS_DENIED", "AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
 _UNAVAILABLE = {"CAPABILITY_UNAVAILABLE", "TOOL_NOT_FOUND", "UNKNOWN_TOOL", "TOOL_DISABLED"}
-
-
-def _message(key: str, *, excerpt: str = "", count: int = 0) -> str:
-    return t(f"chat.lookup.{key}", excerpt=excerpt, count=count)
 
 
 def _recall(result: ToolCallResult) -> dict[str, Any]:
@@ -72,13 +69,7 @@ def _lookup_problem(result: ToolCallResult) -> str | None:
     return None
 
 
-def _blocked_lookup(iteration: int, problem: str) -> FunctionCallingStepOutcome:
-    return FunctionCallingStepOutcome(
-        status="blocked", iteration=iteration, content=_message(problem), failure_reason=f"lookup_{problem}",
-    )
-
-
-async def _replace_stream(text: str) -> None:
+async def replace_lookup_stream(text: str) -> None:
     if get_stream_sink() is not None:
         await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="memory_lookup"))
         await emit_stream_event(LLMStreamEvent(kind="text_delta", text=text))
@@ -95,12 +86,12 @@ async def guard_printed_lookup(response: dict[str, Any]) -> None:
         return
     # A provider-native call still has to execute through the governed path.
     # Drop any duplicate narration containing its raw arguments.
-    text = "" if response.get("tool_calls") else _message("unverified")
+    text = "" if response.get("tool_calls") else t("chat.lookup.unverified")
     response["content"] = text
     if isinstance(assistant, dict):
         response["assistant_message"] = discard_narration(assistant)
     if text:
-        await _replace_stream(text)
+        await replace_lookup_stream(text)
 
 
 async def failed_lookup_step(
@@ -136,10 +127,7 @@ async def failed_lookup_step(
             supported = True
     if supported or not failure:
         return step
-    state.message_payload.clear()
-    blocked = _blocked_lookup(step.iteration, failure)
-    await _replace_stream(blocked.content)
-    return blocked
+    return blocked_lookup(step.iteration, failure)
 
 
 async def _attempt(
@@ -211,7 +199,7 @@ class ReadObservation:
         problem = _lookup_problem(self.result)
         if problem or not _recall(self.result):
             state.tool_evidence.append(self.evidence)
-            return _blocked_lookup(state.iteration, problem or "failed")
+            return blocked_lookup(state.iteration, problem or "failed")
         if read.respond and state.instruction_version == request.run_revision:
             state.tool_evidence.append(self.evidence)
             answer = read.respond(read.query, _recall(self.result))
@@ -257,10 +245,10 @@ async def execute_initial_read(
         return None
     state.iteration += 1
     if "memory_query" in state.suppressed_tool_names or not (offered or direct and unsupported):
-        return _blocked_lookup(state.iteration, "unavailable")
+        return blocked_lookup(state.iteration, "unavailable")
     metadata = resolve_tool_capability_metadata(host.tool_registry, "memory_query")
     if metadata.effect_class != ToolEffectClass.READ_ONLY:
-        return _blocked_lookup(state.iteration, "unavailable")
+        return blocked_lookup(state.iteration, "unavailable")
     call = ToolCall(uuid4().hex, "memory_query", {"query": read.query, "retrieval_policy": "memory_only"})
     origin = "explicit_lookup" if direct else "personal_fact_check"
     if state.journal:

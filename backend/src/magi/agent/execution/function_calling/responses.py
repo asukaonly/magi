@@ -29,6 +29,12 @@ def build_final_response_messages(messages: list[dict[str, Any]]) -> list[dict[s
     return [*messages, guidance]
 
 
+def blocked_lookup(iteration: int, problem: str) -> FunctionCallingStepOutcome:
+    return FunctionCallingStepOutcome(
+        status="blocked", iteration=iteration, content=t(f"chat.lookup.{problem}"), failure_reason=f"lookup_{problem}",
+    )
+
+
 def terminal_step_outcome(
     state: FunctionCallingStepState, step: FunctionCallingStepOutcome,
 ) -> ExecutionOutcome:

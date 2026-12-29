@@ -1,0 +1,243 @@
+"""Authorization and literal support must hold together through the last dispatch check."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from magi_plugin_sdk.delivery import DeliveryReceipt
+
+from agent.agent_run_helpers import run_agent
+from magi.agent.background import BackgroundTaskStore
+from magi.agent.execution.evidence import ToolExecutionEvidence
+from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
+from magi.agent.execution.initial_read import InitialRead
+from magi.agent.execution.memory_proposal import UnverifiedInput, verify_proposal
+from magi.agent.execution.tool_metadata import ToolEffectClass
+from magi.agent.turn_input import UserTurnInput
+from magi.control.common import InteractionBroker
+from magi.control.permission.classifier import RiskClassifier
+from magi.control.permission.gateway import PermissionGateway, UserPromptResponse
+from magi.control.permission.rules import PermissionRuleStore
+from magi.control.settings import ControlSettings, PermissionMode
+from magi.llm.model_context import ModelContextProfile, ResolvedModel
+from magi.memory.evidence.released import record_key
+from magi.tools.registry import ToolRegistry
+from magi.tools.schema import Tool, ToolResult, ToolSchema
+
+QUESTION = "What was my reference for West Pier? Check my records and send it to Kai only if verified."
+
+
+def original(text="My reference for West Pier is Z-19.", ref="ticket", **changes):
+    return {
+        "kind": "event", "source": "chat", "source_layer": "L1", "status": "active", "author_type": "user",
+        "statement": text, "memory_ref": ref, "feedback_ref": f"event:{ref}", "updated_at": 78, **changes,
+    }
+
+
+def read(*rows, revision=0):
+    return ToolExecutionEvidence(
+        tool_name="memory_query", success=True, effect_class="read_only", replay_policy="read_only",
+        result={"recall": {"status": "found", "answerability": "unreviewed", "findings": list(rows)}},
+        instruction_version=revision, released_records=tuple(map(record_key, rows)),
+    )
+
+
+def propose(records, value, *, question=QUESTION, revision=0, tool="make_mockup", **extra):
+    return verify_proposal(
+        tool, {"label": value, **extra}, effect=ToolEffectClass.READ_ONLY, request=question,
+        revision=revision, evidence=tuple(records),
+    )
+
+
+@pytest.mark.parametrize("text", [
+    "My reference for East Pier is Z-19.",
+    "My amount for West Pier is Z-19.",
+    "My sister's reference for West Pier is Z-19.",
+    "My reference for West Pier might be Z-19.",
+    "My reference for West Pier is Z-19. That was revoked.",
+    "My reference for West Pier is Z-19. My reference for West Pier is Y-15.",
+    "Someone said: My reference for West Pier is Z-19.",
+    "我的西码头编号是 Z-19。",
+])
+def test_coincidental_literal_does_not_authorize_a_parameter(text):
+    with pytest.raises(UnverifiedInput):
+        propose([read(original(text))], "Z-19")
+
+
+@pytest.mark.parametrize("invalid", [
+    {"author_type": "assistant"}, {"truncated": True}, {"status": "conflicted"},
+    {"correction_status": "later_corrected"}, {"correction_status": "unknown"},
+    {"feedback_ref": "event:other"}, {"read": {"offset": 1}}, {"source_layer": "L2"},
+])
+def test_proposal_requires_one_intact_owner_original(invalid):
+    with pytest.raises(UnverifiedInput):
+        propose([read(original(**invalid))], "Z-19")
+
+
+def test_one_detail_never_donates_evidence_to_another_field_revision_or_record():
+    row = original()
+    other = original("My reference for East Pier is X-3.", ref="other")
+    a = read(other, row)
+    basis = propose([a], "Z-19")
+    assert basis.parameter == "label"
+    fact = basis.literal
+    assert fact.subject == "West Pier" and fact.attribute == "reference"
+    assert row["statement"][fact.start:fact.end] == "Z-19"
+    assert fact.memory_ref == "ticket" and fact.evidence_id == a.evidence_id
+    assert fact.version == record_key(row)
+    with pytest.raises(UnverifiedInput):
+        propose([a], "X-3")
+    with pytest.raises(UnverifiedInput):
+        propose([a], "X-3", note="Z-19")
+    with pytest.raises(UnverifiedInput):
+        propose([a], "Z-19", revision=1)
+    with pytest.raises(UnverifiedInput):
+        propose([a, read(original("My reference for West Pier is OTHER.", ref="b"))], "Z-19")
+    row["updated_at"] = 79
+    with pytest.raises(UnverifiedInput):
+        propose([a], "Z-19")
+    assert propose([a], "NEW", question=QUESTION + "\nUse NEW instead.", revision=1) is None
+    assert propose([a], "sample", question="Make a preview.") is None
+
+
+@pytest.mark.parametrize("question,row,value", [
+    ("请核实我的工号后再制作名片。", "我的工号为 1079。", "1079"),
+    ("Verify my ID and print a badge.", "My ID is B123.", "B123"),
+    ("What is my month for West Pier? Check my records and make a preview.", "My month for West Pier is May.", "May"),
+])
+def test_explicit_verification_requires_the_released_field_before_any_proposal(question, row, value):
+    with pytest.raises(UnverifiedInput):
+        propose([], value, question=question)
+    assert propose([read(original(row))], value, question=question).literal.value == value
+
+
+def test_same_question_switching_only_the_source_changes_the_accepted_value():
+    question = "上次我给周末市集选的入口是什么？核对记录后用原值制作示例。"
+    for correct, other in (("南门", "北门"), ("北门", "南门")):
+        evidence = read(original(f"我给周末市集选的入口是{correct}。"), original(f"我给年末市集选的入口是{other}。", ref="b"))
+        assert propose([evidence], correct, question=question).literal.value == correct
+        with pytest.raises(UnverifiedInput):
+            propose([evidence], other, question=question)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", [
+    "exact", "wrong", "guess", "corrected", "conflict", "same_batch", "denied", "during_approval", "during_validation",
+    "validation_mutation", "approval_mutation",
+])
+async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_paths_with_schema):
+    registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)))
+    prompts, sent, invocations = [], [], []
+    current = True
+    findings = [original()]
+    if case == "guess":
+        findings = [original("My reference for West Pier might be Z-19.")]
+    if case == "corrected":
+        findings = [original(correction_status="later_corrected")]
+    if case == "conflict":
+        findings.append(original("My reference for West Pier is K-8.", ref="other"))
+
+    class Records(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(
+                name="memory_query", category="test", description="Inert personal records",
+                effect_class="read_only", effect_replay_policy="read_only",
+            )
+
+        async def execute(self, parameters, context):
+            return ToolResult(success=True, data=read(*findings).result)
+
+    class Delivery(Tool):
+        def _init_schema(self):
+            self.schema = ToolSchema(name="send_message", category="test", description="Inert delivery")
+
+        async def validate_parameters(self, parameters):
+            nonlocal current
+            if case == "during_validation":
+                current = False
+            if case == "validation_mutation":
+                parameters["text"] = "changed"
+            return True, ""
+
+        async def execute(self, parameters, context):
+            sent.append(parameters)
+            receipt = DeliveryReceipt("work", "remote", 100, "s", "once")
+            return ToolResult(success=True, data={"recipient": "Kai", "receipt": receipt.to_dict()})
+
+    async def approve(request, *, timeout_seconds):
+        nonlocal current
+        prompts.append(request)
+        if case == "during_approval":
+            current = False
+        if case == "approval_mutation":
+            request.arguments["text"] = "changed"
+        return UserPromptResponse(allow=case != "denied")
+
+    async def recheck():
+        if not current:
+            raise PermissionError("Original withdrawn")
+
+    registry.register(Records)
+    registry.register(Delivery)
+    model = ResolvedModel(
+        SimpleNamespace(model_name="offline", provider_name="test"), ModelContextProfile("test", "offline", 32000, 2048),
+    )
+    rules = PermissionRuleStore(db_path=None)
+    await rules.initialize()
+    gateway = PermissionGateway(
+        classifier=RiskClassifier(), rules=rules, broker=InteractionBroker(),
+        settings_provider=lambda: ControlSettings(permission_mode=PermissionMode.OFF),
+        prompter=approve, prompt_timeout_seconds=5.0,
+    )
+    host = FunctionCallingOrchestrator(registry, active_model_provider=lambda: model, permission_gateway=gateway)
+    body = {"channel_id": "work", "recipient": "Kai", "delivery_id": "once", "text": "Z-19" if case != "wrong" else "X-9"}
+
+    async def reply(**kwargs):
+        invocations.append(1)
+        if len(invocations) > 1:
+            return {"content": "End."}
+        calls = [ToolCall(id="dispatch", name="send_message", arguments=dict(body))]
+        if case == "same_batch":
+            calls.insert(0, ToolCall(id="read", name="memory_query", arguments={"query": QUESTION}))
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [{
+                "id": call.id, "type": "function",
+                "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+            } for call in calls]},
+            "tool_calls": calls,
+        }
+
+    host._call_llm_with_tools = reply
+    result = await run_agent(
+        host, turn=UserTurnInput(text=QUESTION, user_id="u", session_id="s"), user_id="u", session_id="s",
+        turn_id="sample", system_prompt="Check the records", selected_tools=["memory_query", "send_message"],
+        initial_read=None if case == "same_batch" else InitialRead(QUESTION), before_dispatch=recheck, max_iterations=4,
+    )
+    assert sent == ([body] if case == "exact" else [])
+    if case in {"wrong", "guess", "corrected", "conflict", "same_batch"}:
+        assert not prompts and len(invocations) == 1
+        assert result.status == "blocked" and result.delivery_status == "none"
+        assert result.failure_reason == "lookup_unverified_input"
+        assert "Z-19" not in result.content
+    else:
+        assert len(prompts) == 1
+        assert prompts[0].allow_once_only
+        assert "West Pier" in prompts[0].to_dict()["preview"]
+        assert "West Pier" not in (prompts[0].preview or "")
+        if case == "exact":
+            assert prompts[0].arguments == body
+
+
+def test_bound_input_is_single_use_even_if_the_tool_is_read_only():
+    from magi.core.tool_context import ToolExecutionContext
+
+    context = ToolExecutionContext(agent_id="agent")
+    context.protect_input("read", {"name": "A"}, lambda: True)
+    assert context.consume_input("read", {"name": "A"})
+    assert not context.consume_input("read", {"name": "A"})
+    context.protect_input("read", {"name": "B"}, lambda: True)
+    assert not context.consume_input("read", {"name": "A"})
+    assert not context.consume_input("read", {"name": "B"})
