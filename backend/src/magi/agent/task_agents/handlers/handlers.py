@@ -18,7 +18,7 @@ from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
 from magi.control.actions.assertions import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
-from ....llm.cancellable_client import pre_poll_run_control
+from ....llm.interrupts import pre_poll_run_control
 from magi.i18n import catalog_reply_locale, get_current_language, t
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy

@@ -447,69 +447,6 @@ async def test_generation_retry_preserves_finalization_budget(monkeypatch, retry
 
 
 @pytest.mark.asyncio
-async def test_task_agent_direct_and_planning_calls_share_budget(monkeypatch) -> None:
-    from magi.agent.task_agents.common.llm_service import TaskAgentLLMService
-
-    direct_service = TaskAgentLLMService(llm_adapter=None, logger_name="direct-test")
-    planning_service = TaskAgentLLMService(llm_adapter=None, logger_name="planner-test")
-    direct_service._llm = SimpleNamespace(model_name="fake-direct")
-    planning_service._llm = SimpleNamespace(model_name="fake-planner")
-    provider_calls: list[str] = []
-
-    async def _direct_response(**kwargs):  # type: ignore[no-untyped-def]
-        _ = kwargs
-        provider_calls.append("direct")
-        return SimpleNamespace(content="direct response", metadata={})
-
-    async def _planning_response(**kwargs):  # type: ignore[no-untyped-def]
-        _ = kwargs
-        provider_calls.append("planning")
-        return SimpleNamespace(content="planning response", metadata={})
-
-    monkeypatch.setattr(direct_service, "_call_provider_response", _direct_response)
-    monkeypatch.setattr(planning_service, "_call_provider_response", _planning_response)
-
-    async with task_execution_budget_scope(max_llm_calls=1):
-        response = await direct_service.call(system_prompt="", messages=[])
-        with pytest.raises(TaskBudgetExceeded, match="llm_calls"):
-            await planning_service.call(system_prompt="", messages=[])
-
-    assert response == "direct response"
-    assert provider_calls == ["direct"]
-
-
-@pytest.mark.asyncio
-async def test_task_agent_stream_reserves_before_opening_provider(monkeypatch) -> None:
-    from magi.agent.task_agents.common.llm_service import TaskAgentLLMService
-    from magi.llm.streaming_events import LLMStreamEvent
-
-    service = TaskAgentLLMService(llm_adapter=None, logger_name="stream-test")
-    service._llm = SimpleNamespace(model_name="fake-stream")
-    opened_streams = 0
-
-    def _open_stream(**kwargs):  # type: ignore[no-untyped-def]
-        nonlocal opened_streams
-        _ = kwargs
-        opened_streams += 1
-
-        async def _events():
-            yield LLMStreamEvent(kind="text_delta", text="ok")
-
-        return _events()
-
-    monkeypatch.setattr(service, "_open_provider_stream", _open_stream)
-
-    async with task_execution_budget_scope(max_llm_calls=1):
-        first = [event async for event in service.call_stream(system_prompt="", messages=[])]
-        with pytest.raises(TaskBudgetExceeded, match="llm_calls"):
-            async for _ in service.call_stream(system_prompt="", messages=[]):
-                pass
-
-    assert [event.text for event in first] == ["ok"]
-    assert opened_streams == 1
-
-
-@pytest.mark.asyncio
 async def test_fork_skill_agent_run_reuses_outer_reservation() -> None:
     from magi.skills.schema import SkillContent, SkillFrontmatter
     from magi.skills.runner import SkillRunner

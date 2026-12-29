@@ -62,7 +62,7 @@ from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
 from magi.agent.execution.failures import execution_failure_code
-from magi.llm.cancellable_client import CancellationRaised, RetractRaised
+from magi.llm.interrupts import CancellationRaised, RetractRaised
 from .postprocess.terminal import failure_notice
 from .streaming import ChatStreamingMixin
 from .runtime_dependencies import (
@@ -205,8 +205,6 @@ class ChatTaskAgent(
         self._last_batch_facts: list[FactRecord] = []
         self._execution_admission_lock = asyncio.Lock()
 
-        # Keep this alias so existing read paths and tests see the same underlying store.
-        self._conversation_history = self._context_assembler._conversation_history
         # Per-session recent-tool-call view; the chat agent (prompt assembly)
         # and postprocess (tool-event sink) both depend on this view
         # directly rather than going through ChatContextAssembler.
@@ -222,7 +220,6 @@ class ChatTaskAgent(
         self._context_service = runtime_parts.context_service
         self._context_assembler = runtime_parts.context_assembler
         self._fact_classifier = runtime_parts.fact_classifier
-        self._prompt_service = runtime_parts.prompt_service
         self._session_run_coordinator = runtime_parts.session_run_coordinator
         self._postprocess_service = runtime_parts.postprocess_service
         self.function_calling_orchestrator = runtime_parts.function_calling_orchestrator

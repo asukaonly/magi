@@ -13,7 +13,7 @@ from ....tools.system_tools import resolve_runtime_fact_tools
 from ....utils.message_images import IMAGE_BLOCK_TYPES
 from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message, build_working_context_message
 from magi.control.run_control import RunControl
-from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
+from magi.llm.interrupts import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..model_capabilities import ModelCapabilityProfile

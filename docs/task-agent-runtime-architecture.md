@@ -893,7 +893,13 @@ assembly and outcome projection stay in the chat driver.
 ## Unified Agent Loop
 
 `AgentRunHandler` prepares the request. `FunctionCallingOrchestrator` and
-`FunctionCallingLoopRunner` execute it. One logical iteration is:
+`FunctionCallingLoopRunner` execute it. The chat prompt service only renders
+reply, feedback and recent-tool context. Final prose and tool decisions share
+the model request path. It polls cancellation and withdrawal before charging
+the root budget and drains interrupted provider I/O even before the first
+streamed chunk. Withdrawal takes precedence over cancellation.
+
+One logical iteration follows this sequence.
 
 ```text
 safe-boundary control/input drain

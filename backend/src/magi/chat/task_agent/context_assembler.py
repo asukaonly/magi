@@ -96,8 +96,6 @@ class ChatContextAssembler:
         self._tool_state_view = ChatToolStateView()
         self._chat_store = chat_store
         self._chat_read_service_factory = chat_read_service_factory
-        self._scenario_llm_pool = scenario_llm_pool
-        self._llm_adapter = llm_adapter
         # Persona-boundary continuity summarizer. Owns the LLM call +
         # the chat_context_summaries cache; called once per turn from
         # ``get_or_load_history_context``. See persona_boundary.py for

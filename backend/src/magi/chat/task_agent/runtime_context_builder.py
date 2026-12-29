@@ -87,10 +87,7 @@ def build_chat_context_runtime_parts(
         ),
         context_assembler=_build_context_assembler(config, chat_read_service_factory),
         fact_classifier=ChatFactClassifier(),
-        prompt_service=ChatPromptService(
-            llm_adapter=config.llm_adapter,
-            llm_pool=config.llm_pool,
-        ),
+        prompt_service=ChatPromptService(),
         model_context_provider=model_context_provider,
     )
 

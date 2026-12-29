@@ -18,52 +18,16 @@ in chat (or any heavier) modules.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, AsyncIterator, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from magi.config.models import ThinkingDepth
-    from magi.control.run_control import RunControl
-    from magi.llm.streaming_events import LLMStreamEvent
 
     from ..handlers.contracts import ChatReplyContext
 
 
 @runtime_checkable
 class PromptServiceProtocol(Protocol):
-    """The exact prompt-service surface the generic handlers call.
-
-    ``ChatPromptService`` matches this signature structurally. These methods are
-    the complete surface used by the unified handler.
-    """
-
-    async def call_llm(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[dict[str, str]],
-        disable_thinking: bool = True,
-        thinking_depth: "ThinkingDepth | None" = None,
-        json_mode: bool = False,
-        timeout_seconds: float | None = None,
-        llm_trace_callback=None,
-        event_context: dict[str, Any] | None = None,
-        control: "RunControl | None" = None,
-    ) -> str:
-        ...
-
-    def call_llm_stream(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[dict[str, str]],
-        disable_thinking: bool = True,
-        thinking_depth: "ThinkingDepth | None" = None,
-        json_mode: bool = False,
-        timeout_seconds: float | None = None,
-        event_context: dict[str, Any] | None = None,
-        control: "RunControl | None" = None,
-    ) -> "AsyncIterator[LLMStreamEvent]":
-        ...
+    """``ChatPromptService`` supplies the reply context for the unified handler."""
 
     def augment_working_context_with_reply_context(
         self,

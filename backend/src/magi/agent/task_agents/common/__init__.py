@@ -20,7 +20,6 @@ from .handlers import (
     ExecutionHandlerRegistry,
     FactOnlyHandler,
 )
-from .llm_service import TaskAgentLLMService
 
 __all__ = [
     "AssistantResponsePlan",
@@ -38,6 +37,5 @@ __all__ = [
     "GenericFactPayload",
     "IncomingFactKind",
     "TaskFactPayload",
-    "TaskAgentLLMService",
     "UserMessagePayload",
 ]

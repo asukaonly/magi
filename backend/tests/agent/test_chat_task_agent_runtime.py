@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.agent.runtime.contracts import FactRecord
-from magi.llm.cancellable_client import CancellationRaised, RetractRaised
+from magi.llm.interrupts import CancellationRaised, RetractRaised
 from magi.agent.runtime.types import TaskAgentType
 from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.chat.task_agent import chat_task_agent as chat_task_agent_module

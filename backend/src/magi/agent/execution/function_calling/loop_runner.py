@@ -17,7 +17,7 @@ from ....llm.streaming_events import (
 )
 from ...turn_input import UserTurnInput
 from magi.control.run_control import RunControl
-from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
+from magi.llm.interrupts import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..completion_gate import CompletionGate
 from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash

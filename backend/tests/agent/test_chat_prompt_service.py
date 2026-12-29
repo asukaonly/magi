@@ -8,7 +8,7 @@ from magi.agent.task_agents.common.service_protocols import PromptServiceProtoco
 
 class TestChatPromptService(unittest.TestCase):
     def test_augment_working_context_includes_recent_tool_state_block(self) -> None:
-        service: PromptServiceProtocol = ChatPromptService(llm_adapter=None, llm_pool=None)
+        service: PromptServiceProtocol = ChatPromptService()
 
         self.assertIsInstance(service, PromptServiceProtocol)
         prompt = service.augment_working_context_with_reply_context(

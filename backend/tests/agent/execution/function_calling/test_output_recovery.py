@@ -13,7 +13,7 @@ from magi.config.models import ThinkingDepth
 from magi.llm.model_context import ModelContextProfile
 from magi.llm.output_limit import OutputLimitReached
 from magi.llm.provider_bridge import ProviderUsage
-from magi.llm.cancellable_client import CancellationRaised
+from magi.llm.interrupts import CancellationRaised
 from magi.llm.stream_errors import IncompleteStreamError
 from magi.control.cancel import EventCancelToken
 from magi.control.run_control import null_run_control

@@ -264,7 +264,7 @@ async def test_answer_only_request_rejects_native_action_and_retains_usage(provi
 async def test_stop_closes_inflight_sdk_stream(provider, tools):
     from magi.control.cancel import EventCancelToken
     from magi.control.run_control import null_run_control
-    from magi.llm.cancellable_client import RetractRaised, run_interruptible
+    from magi.llm.interrupts import RetractRaised, run_interruptible
 
     opened, closed = asyncio.Event(), asyncio.Event()
 

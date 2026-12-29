@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator
+from typing import Any
 
-from magi.agent.task_agents.common import TaskAgentLLMService
 from magi.agent.task_agents.handlers.contracts import ChatReplyContext
-from magi.config.models import LLMScenario, ThinkingDepth
-from magi.control.run_control import RunControl
-from magi.llm.streaming_events import LLMStreamEvent
 
 
 _FEEDBACK_SCOPE_NOTES = {
@@ -20,68 +16,7 @@ _FEEDBACK_SCOPE_NOTES = {
 
 
 class ChatPromptService:
-    """Own direct LLM invocation and turn-local prompt augmentation."""
-
-    def __init__(self, *, llm_adapter=None, llm_pool=None) -> None:
-        self._llm = llm_adapter
-        self._llm_pool = llm_pool
-        self._llm_service = TaskAgentLLMService(
-            llm_adapter=llm_adapter,
-            llm_pool=llm_pool,
-            scenario=LLMScenario.CORE,
-            logger_name="chat",
-        )
-
-    async def call_llm(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[dict[str, str]],
-        disable_thinking: bool = True,
-        thinking_depth: ThinkingDepth | None = None,
-        json_mode: bool = False,
-        timeout_seconds: float | None = None,
-        llm_trace_callback=None,
-        event_context: dict[str, Any] | None = None,
-        control: RunControl | None = None,
-    ) -> str:
-        return await self._llm_service.call(
-            system_prompt=system_prompt,
-            messages=messages,
-            disable_thinking=disable_thinking,
-            thinking_depth=thinking_depth,
-            temperature=0.7,
-            json_mode=json_mode,
-            timeout_seconds=timeout_seconds,
-            llm_trace_callback=llm_trace_callback,
-            event_context=event_context,
-            control=control,
-        )
-
-    async def call_llm_stream(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[dict[str, str]],
-        disable_thinking: bool = True,
-        thinking_depth: ThinkingDepth | None = None,
-        json_mode: bool = False,
-        timeout_seconds: float | None = None,
-        event_context: dict[str, Any] | None = None,
-        control: RunControl | None = None,
-    ) -> AsyncIterator[LLMStreamEvent]:
-        async for event in self._llm_service.call_stream(
-            system_prompt=system_prompt,
-            messages=messages,
-            disable_thinking=disable_thinking,
-            thinking_depth=thinking_depth,
-            temperature=0.7,
-            json_mode=json_mode,
-            timeout_seconds=timeout_seconds,
-            event_context=event_context,
-            control=control,
-        ):
-            yield event
+    """Render turn-local reply, feedback and recent tool context."""
 
     def augment_working_context_with_reply_context(
         self,

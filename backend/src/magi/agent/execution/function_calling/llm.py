@@ -21,7 +21,7 @@ from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from ....llm.window_budget import build_context_window_budget, measure_provider_prompt_usage
 from ....core.logger import get_logger
 
-from ....llm.cancellable_client import (
+from ....llm.interrupts import (
     CancellationRaised,
     RetractRaised,
     pre_poll_run_control,
@@ -48,7 +48,6 @@ from .llm_invocation import (
     ToolsProviderCallResult,
     call_provider_with_tools,
     call_provider_without_tools,
-    resolve_llm_timeout,
     resolve_tools_request_kind,
 )
 from .llm_logging import (
@@ -59,7 +58,7 @@ from .llm_logging import (
     log_tools_llm_request,
     log_tools_llm_success,
 )
-from .llm_payloads import build_llm_response_payload, build_llm_trace
+from .llm_payloads import build_llm_response_payload
 
 _Result = TypeVar("_Result")
 logger = get_logger(__name__)
@@ -182,31 +181,6 @@ class FunctionCallingLlmMixin:
             decision=decision,
         )
         return await _call_llm_without_tools_params(self, params)
-
-    @staticmethod
-    def _resolve_llm_timeout(
-        timeout_seconds: Optional[float],
-        *,
-        thinking_depth: ThinkingDepth = ThinkingDepth.NONE,
-    ) -> Optional[float]:
-        return resolve_llm_timeout(timeout_seconds, thinking_depth=thinking_depth)
-
-    def _build_llm_trace(
-        self,
-        *,
-        metadata: Dict[str, Any] | None,
-        thinking_depth: ThinkingDepth = ThinkingDepth.NONE,
-        duration_ms: int,
-        model_name: str,
-        provider_name: str,
-    ) -> Dict[str, Any]:
-        return build_llm_trace(
-            metadata=metadata,
-            thinking_depth=thinking_depth,
-            duration_ms=duration_ms,
-            model_name=model_name,
-            provider_name=provider_name,
-        )
 
 
 async def _prepare_llm_call(

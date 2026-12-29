@@ -13,7 +13,7 @@ from magi.agent.execution.function_calling.orchestrator import FunctionCallingOr
 from magi.agent.execution.task_budget import TaskBudgetExceeded, prepay_task_llm_calls, task_execution_budget_scope
 from magi.control.cancel import EventCancelToken
 from magi.control.run_control import null_run_control
-from magi.llm.cancellable_client import CancellationRaised
+from magi.llm.interrupts import CancellationRaised
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.streaming_events import stream_scope
 
