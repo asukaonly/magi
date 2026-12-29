@@ -7,20 +7,13 @@ import sqlite3
 
 import pytest
 
+from _shared.chat_inputs import delivery_envelope
 from magi.chat import ChatMessageRecord
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 
 
 def _runtime_envelope(*, turn_id: str, message: str) -> dict[str, object]:
-    return {
-        "source": "test",
-        "user_id": "user-1",
-        "session_id": "session-1",
-        "turn_id": turn_id,
-        "message": message,
-        "attachments": [],
-        "metadata": {},
-    }
+    return delivery_envelope("user-1", "session-1", turn_id, message, source="test")
 
 
 @pytest.mark.asyncio

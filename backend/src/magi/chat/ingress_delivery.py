@@ -26,6 +26,7 @@ from ..events.user_message_dispatch import (
 )
 from ..i18n import t
 from .contracts import (
+    CreateUserTurnResult,
     CHAT_DELIVERY_STATE_ADMITTED,
     CHAT_DELIVERY_STATE_QUEUED,
     CHAT_DELIVERY_STATE_TERMINAL,
@@ -35,43 +36,30 @@ from .first_context_projection import (
     extract_chat_projection_metadata,
     wait_for_chat_memory_projection,
 )
-from .ingress_models import (
-    _PersistedUserTurn,
-    _UserMessageSubmission,
-)
+from .ports import ChatRepository
+from .user_turn_delivery.envelope import UserTurnRuntimeEnvelope
 from .provider import get_chat_projector
 
 logger = get_logger(__name__)
 
 
-async def _mark_delivery_stage(
-    chat_store: Any,
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
-    *,
-    stage: str,
+async def _mark_projection_completed(
+    chat_store: ChatRepository,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome | None:
     try:
-        if stage == "projection":
-            await chat_store.mark_user_turn_projection_completed(
-                turn_id=submission.turn_id,
-                updated_at_ms=int(time.time() * 1000),
-            )
-        else:
-            raise ValueError(f"Unsupported delivery stage: {stage}")
-    except Exception as exc:
-        logger.warning(
-            "Failed to persist user-message delivery stage %s for turn %s: %s",
-            stage,
-            submission.turn_id,
-            exc,
+        await chat_store.mark_user_turn_projection_completed(
+            turn_id=submission.turn_id, updated_at_ms=int(time.time() * 1000),
         )
+    except Exception as exc:
+        logger.warning("Failed to mark user-message projection complete for turn %s: %s", submission.turn_id, exc)
         return MessageDispatchOutcome(
             success=False,
             user_id=submission.user_id,
             session_id=submission.session_id,
             turn_id=submission.turn_id,
-            message_id=persisted.created_turn.message_id,
+            message_id=persisted.message.message_id,
             error_code=CHAT_STORE_PERSIST_FAILED,
             error_message=t(
                 "chat.dispatch.errors.persist_failed",
@@ -82,9 +70,9 @@ async def _mark_delivery_stage(
 
 
 async def _mark_runtime_delivery_queued(
-    chat_store: Any,
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    chat_store: ChatRepository,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
     *,
     command_id: int,
 ) -> MessageDispatchOutcome | None:
@@ -135,15 +123,15 @@ async def _mark_runtime_delivery_queued(
 
 
 def _delivery_state_failed_outcome(
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome:
     return MessageDispatchOutcome(
         success=False,
         user_id=submission.user_id,
         session_id=submission.session_id,
         turn_id=submission.turn_id,
-        message_id=persisted.created_turn.message_id,
+        message_id=persisted.message.message_id,
         error_code=CHAT_STORE_PERSIST_FAILED,
         error_message=t(
             "chat.dispatch.errors.persist_failed",
@@ -153,8 +141,8 @@ def _delivery_state_failed_outcome(
 
 
 async def _project_user_message(
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> tuple[bool, MessageDispatchOutcome | None]:
     if not submission.message.strip():
         return True, None
@@ -168,12 +156,12 @@ async def _project_user_message(
         return False, None
     try:
         await chat_projector.project_user_message(
-            message_id=persisted.created_turn.message_id,
+            message_id=persisted.message.message_id,
             user_id=submission.user_id,
             session_id=submission.session_id,
             turn_id=submission.turn_id,
             content=submission.message,
-            created_at_ms=persisted.created_at_ms,
+            created_at_ms=persisted.message.created_at_ms,
             interaction_kind=(
                 RECALL_FEEDBACK_INTERACTION_KIND
                 if recall_feedback is not None
@@ -184,18 +172,18 @@ async def _project_user_message(
         )
         if submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:
             confirmed = await wait_for_chat_memory_projection(
-                message_id=persisted.created_turn.message_id,
+                message_id=persisted.message.message_id,
                 user_id=submission.user_id, session_id=submission.session_id,
-                turn_id=submission.turn_id, accepted_at=persisted.created_at_ms / 1000.0,
+                turn_id=submission.turn_id, accepted_at=persisted.message.created_at_ms / 1000.0,
                 timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS,
             )
             if not confirmed:
                 return False, _chat_projection_failed_outcome(submission, persisted)
         else:
             confirmed = await wait_for_chat_memory_projection(
-                message_id=persisted.created_turn.message_id,
+                message_id=persisted.message.message_id,
                 user_id=submission.user_id, session_id=submission.session_id,
-                turn_id=submission.turn_id, accepted_at=persisted.created_at_ms / 1000.0,
+                turn_id=submission.turn_id, accepted_at=persisted.message.created_at_ms / 1000.0,
                 timeout_seconds=(
                     None if explicit_memory_request(submission.message) is not None else 0.0
                 ),
@@ -209,15 +197,15 @@ async def _project_user_message(
 
 
 def _chat_projection_failed_outcome(
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome:
     return MessageDispatchOutcome(
         success=False,
         user_id=submission.user_id,
         session_id=submission.session_id,
         turn_id=submission.turn_id,
-        message_id=persisted.created_turn.message_id,
+        message_id=persisted.message.message_id,
         error_code=CHAT_PROJECTION_FAILED,
         error_message=t(
             "chat.dispatch.errors.projection_failed",
@@ -228,8 +216,8 @@ def _chat_projection_failed_outcome(
 
 async def _enqueue_runtime_user_message(
     runtime_command_queue: Any,
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> tuple[int | None, MessageDispatchOutcome | None]:
     try:
         command_id = await runtime_command_queue.enqueue_user_message(
@@ -243,8 +231,8 @@ async def _enqueue_runtime_user_message(
                 workspace_path=submission.workspace_path,
                 runtime_namespace=submission.runtime_namespace,
                 metadata=submission.metadata,
-                created_at=persisted.created_at,
-                correlation_id=f"user_message:{persisted.created_turn.message_id}",
+                created_at=persisted.message.created_at_ms / 1000.0,
+                correlation_id=f"user_message:{persisted.message.message_id}",
                 delivery_attempt_no=persisted.delivery_attempt_no,
             )
         )
@@ -268,8 +256,8 @@ async def _enqueue_runtime_user_message(
 
 async def _build_successful_dispatch_outcome(
     runtime_command_queue: Any,
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome:
     stats = await runtime_command_queue.get_stats()
     queue_size = stats.get("pending_count") if isinstance(stats, dict) else None
@@ -279,21 +267,21 @@ async def _build_successful_dispatch_outcome(
     await get_chat_message_notifier().broadcast_chat_message_upsert(
         user_id=submission.user_id,
         session_id=submission.session_id,
-        message_id=persisted.created_turn.message_id,
+        message_id=persisted.message.message_id,
     )
     return MessageDispatchOutcome(
         success=True,
         user_id=submission.user_id,
         session_id=submission.session_id,
         turn_id=submission.turn_id,
-        message_id=persisted.created_turn.message_id,
+        message_id=persisted.message.message_id,
         queue_size=int(queue_size) if isinstance(queue_size, int) else None,
     )
 
 
 async def _mark_first_context_bootstrap_started(
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    submission: UserTurnRuntimeEnvelope,
+    persisted: CreateUserTurnResult,
 ) -> MessageDispatchOutcome | None:
     if submission.interaction_kind != FIRST_CONTEXT_STORY_INTERACTION_KIND:
         return None
@@ -312,11 +300,11 @@ async def _mark_first_context_bootstrap_started(
         )
         await service.mark_bootstrap_started(
             persona_name=persona_name,
-            persona_id=str(getattr(persisted.created_turn, "persona_id", "") or "").strip(),
+            persona_id=str(persisted.message.persona_id or "").strip(),
             user_id=submission.user_id,
             session_id=submission.session_id,
             turn_id=submission.turn_id,
-            message_id=persisted.created_turn.message_id,
+            message_id=persisted.message.message_id,
         )
     except Exception as exc:
         logger.warning("Failed to mark first-context bootstrap as started: %s", exc)
@@ -325,7 +313,7 @@ async def _mark_first_context_bootstrap_started(
             user_id=submission.user_id,
             session_id=submission.session_id,
             turn_id=submission.turn_id,
-            message_id=persisted.created_turn.message_id,
+            message_id=persisted.message.message_id,
             error_code=BOOTSTRAP_STATE_UPDATE_FAILED,
             error_message=t(
                 "chat.dispatch.errors.bootstrap_state_update_failed",

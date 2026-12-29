@@ -101,6 +101,8 @@ TYPE_GATE_FILES=(
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/deadline.py"
   magi/core/model_priority.py
   magi/llm/window_budget.py
+  magi/chat/ingress.py magi/chat/ingress_models.py magi/chat/ingress_receipts.py
+  magi/chat/ingress_delivery.py magi/chat/ingress_submission.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py
   magi/chat/read_ports.py

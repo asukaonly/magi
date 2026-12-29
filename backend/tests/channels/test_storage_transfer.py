@@ -5,6 +5,7 @@ from _shared.storage_plugins import (
     mysql_package, mysql_settings, storage_environment, select, start, stop, install_mysql,
 )
 from _shared.accepted_chat_outcome import commit_first_delivery
+from _shared.chat_inputs import delivery_envelope
 from magi.bootstrap.storage_selection import binding_file
 from magi.bootstrap.storage_transfer import migrate_storage
 from magi.config.storage_models import StructuredStorageSettings
@@ -28,7 +29,7 @@ async def seed(context, domain, key):
     if domain == "chat":
         await context.chat.store.create_user_turn_once(session_id="s", user_id="u", turn_id=key,
             message_text=key, created_at_ms=100, request_fingerprint=key,
-            runtime_envelope={"session_id": "s", "turn_id": key, "message": key, "attachments": [], "metadata": {}})
+            runtime_envelope=delivery_envelope("u", "s", key, key))
         assert await context.chat.reader.aget_session_summary("u", "s") is not None
     elif domain == "memory_events":
         await context.memory.event_repository.append(command(key))

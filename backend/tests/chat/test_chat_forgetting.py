@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.chat_inputs import delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
 from contextlib import asynccontextmanager
@@ -1080,15 +1081,7 @@ async def test_recovery_replays_pre_run_turn_from_first_persisted_intent(
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=command_id,
-            runtime_envelope={
-                "source": "api",
-                "user_id": "user-1",
-                "session_id": "session-crash-replay",
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", "session-crash-replay", turn_id, turn_id),
             request_fingerprint=f"fingerprint:{turn_id}",
         )
         assert await store.mark_user_turn_delivery_queued(
@@ -1304,15 +1297,9 @@ async def test_assistant_delete_recovery_terminates_its_delivery_turn(
         turn_id="turn-assistant-recovery",
         message_text="private prompt",
         created_at_ms=100,
-        runtime_envelope={
-            "source": "api",
-            "user_id": "user-1",
-            "session_id": "session-assistant-recovery",
-            "turn_id": "turn-assistant-recovery",
-            "message": "private prompt",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope(
+            "user-1", "session-assistant-recovery", "turn-assistant-recovery", "private prompt",
+        ),
         request_fingerprint="assistant-recovery",
     )
     if projection_completed:
@@ -2018,15 +2005,7 @@ async def test_message_delete_invalidates_real_ledger_before_scheduling_survivor
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=created_at_ms,
-            runtime_envelope={
-                "source": "api",
-                "user_id": "user-1",
-                "session_id": session_id,
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", session_id, turn_id, turn_id),
             request_fingerprint=f"fingerprint:{turn_id}",
         )
         if command_id is None:
@@ -2185,15 +2164,7 @@ async def test_stopped_newer_run_is_terminal_when_cancel_cleanup_fails(
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=command_id,
-            runtime_envelope={
-                "source": "api",
-                "user_id": "user-1",
-                "session_id": "session-cancel-failure",
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", "session-cancel-failure", turn_id, turn_id),
             request_fingerprint=f"fingerprint:{turn_id}",
         )
         assert await store.mark_user_turn_delivery_queued(

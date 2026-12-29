@@ -53,7 +53,7 @@ from .ingress_delivery import (
     _build_successful_dispatch_outcome,
     _delivery_state_failed_outcome,
     _enqueue_runtime_user_message,
-    _mark_delivery_stage,
+    _mark_projection_completed,
     _mark_first_context_bootstrap_started,
     _mark_runtime_delivery_queued,
     _project_user_message,
@@ -65,7 +65,7 @@ from .ingress_interactions import (
 )
 from .ingress_models import (
     _IngressDependencies,
-    _PersistedUserTurn,
+    _AcceptedUserTurn,
     _UserMessageSubmission,
     _ValidatedUserMessage,
 )
@@ -225,23 +225,12 @@ async def dispatch_user_message(
                 ),
             )
         async with _user_turn_ingress_lock(turn_id):
-            submission, persisted, retry_error = await _load_existing_user_turn(
-                dependencies.chat_store,
-                source=source,
-                user_id=user_id,
-                validated=validated,
-                turn_id=turn_id,
-                reply_to_message_id=reply_to_message_id,
-                workspace_path=workspace_path,
-                metadata=metadata,
-                runtime_namespace=runtime_namespace,
-                interaction_kind=interaction_kind,
-                request_fingerprint=request_fingerprint,
+            accepted = await _load_existing_user_turn(
+                dependencies.chat_store, source=source, user_id=user_id,
+                session_id=validated.session_id, turn_id=turn_id,
+                runtime_namespace=runtime_namespace, request_fingerprint=request_fingerprint,
             )
-            if retry_error is not None:
-                return retry_error
-
-            if persisted is None:
+            if accepted is None:
                 # Reject stale submissions before pending interactions or plugin hooks
                 # see the text. Revalidate after those awaits at the persistence boundary.
                 if validate_new_turn is not None:
@@ -277,23 +266,19 @@ async def dispatch_user_message(
                 if hook_error is not None:
                     return hook_error
 
-                persisted, persist_error = await _persist_user_message_turn(
-                    dependencies.chat_store,
-                    submission,
-                    validate_new_turn=validate_new_turn,
+                accepted = await _persist_user_message_turn(
+                    dependencies.chat_store, submission, validate_new_turn=validate_new_turn,
                 )
-                if persist_error is not None:
-                    return persist_error
-            assert submission is not None and persisted is not None
-
-            return await _deliver_accepted_turn(dependencies, submission, persisted)
+            if isinstance(accepted, MessageDispatchOutcome):
+                return accepted
+            return await _deliver_accepted_turn(dependencies, accepted)
 
 
 async def _deliver_accepted_turn(
     dependencies: _IngressDependencies,
-    submission: _UserMessageSubmission,
-    persisted: _PersistedUserTurn,
+    accepted: _AcceptedUserTurn,
 ) -> MessageDispatchOutcome:
+    submission, persisted = accepted.envelope, accepted.receipt
     # Projection may wake a worker before the chat command is even visible.
     # Never block admission, or prolong the window on an already queued retry.
     with ExitStack() as rollback:
@@ -308,11 +293,10 @@ async def _deliver_accepted_turn(
             if projection_error is not None:
                 return projection_error
             if projection_confirmed:
-                stage_error = await _mark_delivery_stage(
+                stage_error = await _mark_projection_completed(
                     dependencies.chat_store,
                     submission,
                     persisted,
-                    stage="projection",
                 )
                 if stage_error is not None:
                     return stage_error

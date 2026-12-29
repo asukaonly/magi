@@ -1,6 +1,7 @@
 """Crash and late-write coverage for global chat clearing."""
 
 from __future__ import annotations
+from _shared.chat_inputs import delivery_envelope
 from magi.core.persistence_errors import PersistenceConflictError
 from _shared.chat_stores import build_chat_reader
 
@@ -70,15 +71,9 @@ async def test_full_clear_rejects_retried_old_turn_after_restart(
             turn_id="turn-retried-after-clear",
             message_text="This response was lost, so the old request retried.",
             created_at_ms=2,
-            runtime_envelope={
-                "source": "api",
-                "user_id": "local_user",
-                "session_id": old_session_id,
-                "turn_id": "turn-retried-after-clear",
-                "message": "This response was lost, so the old request retried.",
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope(
+                "local_user", old_session_id, "turn-retried-after-clear", "This response was lost, so the old request retried.",
+            ),
             request_fingerprint="retry",
         )
 
@@ -105,15 +100,9 @@ async def test_full_clear_rejects_retried_old_turn_after_restart(
         turn_id="turn-after-clear",
         message_text="A genuinely new conversation.",
         created_at_ms=3,
-        runtime_envelope={
-            "source": "api",
-            "user_id": "local_user",
-            "session_id": new_session_id,
-            "turn_id": "turn-after-clear",
-            "message": "A genuinely new conversation.",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope(
+            "local_user", new_session_id, "turn-after-clear", "A genuinely new conversation.",
+        ),
         request_fingerprint="new",
     )
     assert await store._connections.fetchone(  # noqa: SLF001 - persistence invariant check

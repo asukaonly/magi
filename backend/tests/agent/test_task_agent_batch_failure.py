@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from _shared.chat_inputs import delivery_envelope
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 from dependency_injector import providers
 from _shared.chat_stores import build_chat_reader
@@ -97,15 +98,7 @@ async def _create_admitted_turn(
         turn_id=turn_id,
         message_text=f"message for {turn_id}",
         created_at_ms=100,
-        runtime_envelope={
-            "source": "api",
-            "user_id": "user-1",
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "message": f"message for {turn_id}",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope("user-1", session_id, turn_id, f'message for {turn_id}'),
         request_fingerprint=f"request:{turn_id}",
     )
     current_attempt = 0

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from _shared.chat_inputs import delivery_envelope
 from magi.core.persistence_errors import PersistenceConflictError
 from _shared.chat_stores import build_chat_reader
 
@@ -206,7 +207,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         turn_id="turn-managed",
         message_text="hello",
         created_at_ms=100,
-        runtime_envelope={"message": "hello"},
+        runtime_envelope=delivery_envelope("user-1", "session-managed", "turn-managed", "hello"),
         request_fingerprint="fingerprint",
     )
     assert await store.mark_user_turn_delivery_queued(

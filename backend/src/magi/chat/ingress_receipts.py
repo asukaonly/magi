@@ -7,7 +7,6 @@ import json
 import time
 from typing import Any
 
-from ..core.client_environment import ClientEnvironment
 from ..core.runtime_namespace import DEFAULT_RUNTIME_NAMESPACE
 from ..events.first_context import (
     FIRST_CONTEXT_METADATA_KEY,
@@ -25,10 +24,13 @@ from ..events.user_message_dispatch import (
     NewTurnValidator,
 )
 from ..i18n import t
+from .contracts import CreateUserTurnResult
 from .errors import ChatTurnConflictError
+from .ports import ChatRepository
+from .user_turn_delivery.envelope import InvalidUserTurnDeliveryEnvelopeError, UserTurnRuntimeEnvelope
 from .reply_feedback import resolve_feedback_target
 from .ingress_models import (
-    _PersistedUserTurn,
+    _AcceptedUserTurn,
     _UserMessageSubmission,
     _ValidatedUserMessage,
 )
@@ -62,7 +64,7 @@ def _build_incoming_request_fingerprint(
     first_context_identity = None
     if isinstance(normalized_context, dict):
         first_context_identity = {"question_id": str(normalized_context.get("question_id") or "")}
-    request_identity = {
+    request_identity: dict[str, object] = {
         "source": str(source or "").strip() or "api",
         "user_id": user_id,
         "session_id": validated.session_id,
@@ -80,102 +82,57 @@ def _build_incoming_request_fingerprint(
 
 
 async def _load_existing_user_turn(
-    chat_store: Any,
+    chat_store: ChatRepository,
     *,
     source: str,
     user_id: str,
-    validated: _ValidatedUserMessage,
+    session_id: str,
     turn_id: str,
-    reply_to_message_id: str | None,
-    workspace_path: str | None,
-    metadata: dict[str, Any] | None,
     runtime_namespace: str | None,
-    interaction_kind: str | None,
     request_fingerprint: str,
-) -> tuple[
-    _UserMessageSubmission | None,
-    _PersistedUserTurn | None,
-    MessageDispatchOutcome | None,
-]:
+) -> _AcceptedUserTurn | MessageDispatchOutcome | None:
     try:
-        result = await chat_store.load_user_turn_once(
-            turn_id=turn_id,
-            request_fingerprint=request_fingerprint,
+        result = await chat_store.load_user_turn_once(turn_id=turn_id, request_fingerprint=request_fingerprint)
+        if result is None:
+            return None
+        return _accepted_turn(
+            result, user_id=user_id, session_id=session_id, turn_id=turn_id,
+            source=source.strip() or "api", runtime_namespace=(runtime_namespace or "").strip() or DEFAULT_RUNTIME_NAMESPACE,
         )
     except ChatTurnConflictError:
-        return (
-            None,
-            None,
-            _turn_conflict_outcome(
-                user_id=user_id,
-                session_id=validated.session_id,
-                turn_id=turn_id,
-            ),
-        )
+        return _turn_conflict_outcome(user_id=user_id, session_id=session_id, turn_id=turn_id)
     except Exception:
-        return (
-            None,
-            None,
-            MessageDispatchOutcome(
-                success=False,
-                user_id=user_id,
-                session_id=validated.session_id,
-                turn_id=turn_id,
-                error_code=CHAT_STORE_PERSIST_FAILED,
-                error_message=t(
-                    "chat.dispatch.errors.persist_failed",
-                    fallback="Chat turn persistence failed",
-                ),
-            ),
-        )
-    if result is None:
-        return None, None, None
+        return _persistence_failed(user_id=user_id, session_id=session_id, turn_id=turn_id)
 
-    submission = _UserMessageSubmission(
-        source=str(source or "").strip() or "api",
-        user_id=user_id,
-        session_id=validated.session_id,
-        turn_id=turn_id,
-        message=validated.message,
-        attachments=[dict(item) for item in validated.attachments],
-        reply_to_message_id=str(reply_to_message_id or "").strip() or None,
-        workspace_path=str(workspace_path or "").strip() or None,
-        interaction_kind=str(interaction_kind or "").strip() or None,
-        metadata=dict(metadata or {}),
-        runtime_namespace=(str(runtime_namespace or "").strip() or DEFAULT_RUNTIME_NAMESPACE),
-        request_fingerprint=request_fingerprint,
+
+def _accepted_turn(
+    result: CreateUserTurnResult, *, user_id: str, session_id: str, turn_id: str,
+    source: str, runtime_namespace: str,
+) -> _AcceptedUserTurn:
+    message = result.message
+    if (
+        (message.user_id, message.session_id, message.turn_id) != (user_id, session_id, turn_id)
+        or message.role != "user" or message.message_kind != "user_text"
+        or not message.message_id or message.created_at_ms <= 0
+    ):
+        raise InvalidUserTurnDeliveryEnvelopeError("Unexpected user message for chat input")
+    envelope = UserTurnRuntimeEnvelope.from_accepted_message(
+        result.runtime_envelope, user_id=user_id, session_id=session_id, turn_id=turn_id,
+        message_text=message.content_text, message_payload_json=message.payload_json,
+        reply_to_message_id=message.reply_to_message_id,
     )
-    _restore_submission_from_runtime_envelope(submission, result.runtime_envelope)
-    return submission, _persisted_user_turn_from_result(result), None
-
-
-def _persisted_user_turn_from_result(result: Any) -> _PersistedUserTurn:
-    created_turn = result.message
-    persisted_at_ms = int(getattr(created_turn, "created_at_ms", 0) or 0)
-    return _PersistedUserTurn(
-        created_turn=created_turn,
-        created_at=float(persisted_at_ms) / 1000.0,
-        created_at_ms=persisted_at_ms,
-        created=bool(result.created),
-        projection_completed=bool(result.projection_completed),
-        delivery_attempt_no=int(result.delivery_attempt_no),
-        delivery_state=str(result.delivery_state),
-        current_command_id=(
-            int(result.current_command_id)
-            if result.current_command_id is not None
-            else None
-        ),
-    )
+    if (envelope.source, envelope.runtime_namespace) != (source, runtime_namespace):
+        raise InvalidUserTurnDeliveryEnvelopeError("Unexpected origin for chat input")
+    return _AcceptedUserTurn(envelope, result)
 
 
 async def _persist_user_message_turn(
-    chat_store: Any,
+    chat_store: ChatRepository,
     submission: _UserMessageSubmission,
     *,
     validate_new_turn: NewTurnValidator | None = None,
-) -> tuple[_PersistedUserTurn | None, MessageDispatchOutcome | None]:
-    created_at = time.time()
-    created_at_ms = int(created_at * 1000)
+) -> _AcceptedUserTurn | MessageDispatchOutcome:
+    created_at_ms = int(time.time() * 1000)
     active_persona_id = await _resolve_active_persona_id()
     if validate_new_turn is not None:
         validate_new_turn(active_persona_id)
@@ -193,7 +150,7 @@ async def _persist_user_message_turn(
                 persona_id=active_persona_id, message_id=submission.reply_to_message_id,
             )
             if target is None or scope not in REPLY_FEEDBACK_SCOPES:
-                return None, MessageDispatchOutcome(
+                return MessageDispatchOutcome(
                     success=False, user_id=submission.user_id, session_id=submission.session_id,
                     turn_id=submission.turn_id, error_code="REPLY_FEEDBACK_UNAVAILABLE",
                     error_message=t("chat.dispatch.errors.reply_feedback_unavailable"),
@@ -226,36 +183,29 @@ async def _persist_user_message_turn(
             created_at_ms=created_at_ms,
             reply_to_message_id=submission.reply_to_message_id,
             persona_id=active_persona_id,
-            runtime_envelope=runtime_envelope,
+            runtime_envelope=runtime_envelope.model_dump(mode="json"),
             request_fingerprint=submission.request_fingerprint,
         )
-        _restore_submission_from_runtime_envelope(
-            submission,
-            result.runtime_envelope,
+        return _accepted_turn(
+            result, user_id=submission.user_id, session_id=submission.session_id, turn_id=submission.turn_id,
+            source=submission.source, runtime_namespace=submission.runtime_namespace,
         )
     except ChatTurnConflictError:
-        return None, _turn_conflict_outcome(
-            user_id=submission.user_id,
-            session_id=submission.session_id,
-            turn_id=submission.turn_id,
+        return _turn_conflict_outcome(
+            user_id=submission.user_id, session_id=submission.session_id, turn_id=submission.turn_id,
         )
     except Exception:
-        return None, MessageDispatchOutcome(
-            success=False,
-            user_id=submission.user_id,
-            session_id=submission.session_id,
-            turn_id=submission.turn_id,
-            error_code=CHAT_STORE_PERSIST_FAILED,
-            error_message=t(
-                "chat.dispatch.errors.persist_failed",
-                fallback="Chat turn persistence failed",
-            ),
+        return _persistence_failed(
+            user_id=submission.user_id, session_id=submission.session_id, turn_id=submission.turn_id,
         )
-    persisted = _persisted_user_turn_from_result(result)
-    if persisted.created_at_ms <= 0:
-        persisted.created_at_ms = created_at_ms
-        persisted.created_at = created_at
-    return persisted, None
+
+
+def _persistence_failed(*, user_id: str, session_id: str, turn_id: str) -> MessageDispatchOutcome:
+    return MessageDispatchOutcome(
+        success=False, user_id=user_id, session_id=session_id, turn_id=turn_id,
+        error_code=CHAT_STORE_PERSIST_FAILED,
+        error_message=t("chat.dispatch.errors.persist_failed", fallback="Chat turn persistence failed"),
+    )
 
 
 def _turn_conflict_outcome(
@@ -280,24 +230,14 @@ def _turn_conflict_outcome(
     )
 
 
-def _build_runtime_envelope(submission: _UserMessageSubmission) -> dict[str, object]:
-    return {
-        "source": submission.source,
-        "user_id": submission.user_id,
-        "session_id": submission.session_id,
-        "turn_id": submission.turn_id,
-        "message": submission.message,
-        "attachments": [dict(item) for item in submission.attachments],
-        "reply_to_message_id": submission.reply_to_message_id,
-        "workspace_path": submission.workspace_path,
-        "interaction_kind": submission.interaction_kind,
-        "metadata": dict(submission.metadata),
-        "runtime_namespace": submission.runtime_namespace,
-        "client_environment": (
-            submission.client_environment.model_dump(mode="json")
-            if submission.client_environment is not None else None
-        ),
-    }
+def _build_runtime_envelope(submission: _UserMessageSubmission) -> UserTurnRuntimeEnvelope:
+    return UserTurnRuntimeEnvelope(
+        source=submission.source, user_id=submission.user_id, session_id=submission.session_id,
+        turn_id=submission.turn_id, message=submission.message, attachments=submission.attachments,
+        reply_to_message_id=submission.reply_to_message_id, workspace_path=submission.workspace_path,
+        interaction_kind=submission.interaction_kind, metadata=submission.metadata,
+        runtime_namespace=submission.runtime_namespace, client_environment=submission.client_environment,
+    )
 
 
 def _build_request_fingerprint(runtime_envelope: dict[str, object]) -> str:
@@ -312,45 +252,6 @@ def _build_request_fingerprint(runtime_envelope: dict[str, object]) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _restore_submission_from_runtime_envelope(
-    submission: _UserMessageSubmission,
-    runtime_envelope: object,
-) -> None:
-    if not isinstance(runtime_envelope, dict):
-        raise ValueError("Persisted runtime delivery envelope is invalid")
-    raw_attachments = runtime_envelope.get("attachments")
-    raw_metadata = runtime_envelope.get("metadata")
-    if not isinstance(raw_attachments, list) or not all(
-        isinstance(item, dict) for item in raw_attachments
-    ):
-        raise ValueError("Persisted runtime delivery attachments are invalid")
-    if not isinstance(raw_metadata, dict):
-        raise ValueError("Persisted runtime delivery metadata is invalid")
-
-    submission.source = str(runtime_envelope.get("source") or "api")
-    submission.user_id = str(runtime_envelope.get("user_id") or "")
-    submission.session_id = str(runtime_envelope.get("session_id") or "")
-    submission.turn_id = str(runtime_envelope.get("turn_id") or "")
-    submission.message = str(runtime_envelope.get("message") or "")
-    submission.attachments = [dict(item) for item in raw_attachments]
-    submission.reply_to_message_id = (
-        str(runtime_envelope.get("reply_to_message_id") or "").strip() or None
-    )
-    submission.workspace_path = str(runtime_envelope.get("workspace_path") or "").strip() or None
-    submission.interaction_kind = (
-        str(runtime_envelope.get("interaction_kind") or "").strip() or None
-    )
-    submission.metadata = dict(raw_metadata)
-    client_environment = runtime_envelope.get("client_environment")
-    submission.client_environment = (
-        ClientEnvironment.model_validate(client_environment)
-        if client_environment is not None else None
-    )
-    submission.runtime_namespace = (
-        str(runtime_envelope.get("runtime_namespace") or "").strip() or DEFAULT_RUNTIME_NAMESPACE
-    )
 
 
 async def _resolve_active_persona_id() -> str | None:

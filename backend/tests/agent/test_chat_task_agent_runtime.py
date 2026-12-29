@@ -2030,11 +2030,13 @@ async def test_queued_message_delete_does_not_interrupt_active_root(control_stor
 @pytest.mark.asyncio
 async def test_release_pending_inputs_requeues_original_durable_turn(
     tmp_path: Path,
+    runtime_paths_with_schema,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unconsumed-input handoff preserves the original turn and full runtime envelope."""
 
-    store = ChatStore(db_path=str(tmp_path / "chat.db"))
+    paths = runtime_paths_with_schema
+    store = ChatStore(db_path=str(paths.chat_db_path), runtime_paths=paths)
     await store.initialize()
     queue = SQLiteRuntimeCommandQueue(db_path=str(tmp_path / "runtime.db"))
     await queue.start()
@@ -2044,19 +2046,28 @@ async def test_release_pending_inputs_requeues_original_durable_turn(
     )
     pending_turn_id = "turn-pending-original"
     content = "And also draft the release notes after."
-    attachments = [{"attachment_id": "att-1", "kind": "document"}]
+    path = paths.chat_files_dir / "s-chat" / pending_turn_id / "att-1__notes.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Release notes")
+    attachments = [{
+        "attachment_id": "att-1", "kind": "file", "original_name": "notes.txt",
+        "size_bytes": path.stat().st_size, "storage_path": path.relative_to(paths.base_dir).as_posix(),
+    }]
     metadata = {"reply_to_message_id": "msg-root", "custom": "keep-me"}
     await store.create_user_turn_once(
         session_id="s-chat",
         user_id="u-chat",
         turn_id=pending_turn_id,
         message_text=content,
+        reply_to_message_id="msg-root",
+        attachment_payloads=attachments,
         created_at_ms=1710000000000,
         runtime_envelope={
             "source": "api",
             "user_id": "u-chat",
             "session_id": "s-chat",
             "turn_id": pending_turn_id,
+            "reply_to_message_id": "msg-root",
             "message": content,
             "attachments": attachments,
             "workspace_path": "/tmp/project",

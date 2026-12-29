@@ -241,7 +241,7 @@ def _delivery_record() -> ChatUserTurnDeliveryRecord:
         user_id="user-1",
         session_id="session-1",
         turn_id="turn-1",
-        message_id="message-1",
+        message_id="message-1", message_text="hello", message_payload_json="{}", reply_to_message_id=None,
         projection_completed=True,
         delivery_attempt_no=0,
         delivery_state="ready",
@@ -264,6 +264,11 @@ def _delivery_record() -> ChatUserTurnDeliveryRecord:
         ("user_id", "other-user"),
         ("session_id", "other-session"),
         ("turn_id", "other-turn"),
+        ("message", "different"),
+        ("source", ""),
+        ("runtime_namespace", None),
+        ("attachments", [{"attachment_id": "other"}]),
+        ("reply_to_message_id", "other"),
     ),
 )
 def test_runtime_envelope_rejects_mismatched_owner_identity(

@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from _shared.chat_inputs import delivery_envelope
 from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
 from magi.core.client_environment import CLIENT_ENVIRONMENT_MAX_AGE_SECONDS
@@ -43,7 +44,8 @@ async def _client(chat, *, age=0, value=None):
         created_at_ms=int((time.time() - age) * 1000),
         request_fingerprint="same-turn",
         runtime_envelope={
-            "client_environment": value or {"os": "windows", "timezone": "Pacific/Honolulu"}
+            **delivery_envelope("alice", "session-a", "turn-a", "Hello"),
+            "client_environment": value or {"os": "windows", "timezone": "Pacific/Honolulu"},
         },
     )
 

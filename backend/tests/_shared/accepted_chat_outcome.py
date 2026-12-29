@@ -8,6 +8,7 @@ import time
 from multiprocessing.connection import Connection
 from typing import TYPE_CHECKING, Any
 
+from _shared.chat_inputs import delivery_envelope
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
 
@@ -54,7 +55,10 @@ async def accept_chat_outcome(
             "reply_feedback_scope": feedback_scope, "feedback_target_message_id": "assistant-prior",
             "feedback_target_turn_id": "turn-prior",
         } if feedback_scope else None,
-        persona_id=persona_id, runtime_envelope={"message": "synthetic"},
+        persona_id=persona_id, runtime_envelope=delivery_envelope(
+            "user", "session", turn_id, text,
+            reply_to_message_id='assistant-prior' if feedback_scope else None,
+        ),
         request_fingerprint=suffix,
     )
     await store.mark_user_turn_delivery_queued(

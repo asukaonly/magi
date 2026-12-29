@@ -35,6 +35,7 @@ from magi.config.storage_models import StructuredStorageSettings
 from memory.test_vector_factory import _chroma_factory
 from memory.test_clear_embedding_barrier import _DeterministicEmbeddingService, _user_message
 from _shared.accepted_chat_outcome import commit_first_delivery
+from _shared.chat_inputs import delivery_envelope
 
 
 def operation_runtime(paths, effect):
@@ -103,7 +104,10 @@ async def test_phone_operation_text_speech_restart_and_clear(storage_environment
         store = context.chat.store
         await store.create_user_turn_once(session_id='session-1', user_id='u1', turn_id='turn-1',
             message_text='Switch off the light', created_at_ms=now,
-            runtime_envelope={'ingress': ingress.to_dict(), 'delivery_targets': [speaker.to_dict()]},
+            runtime_envelope=delivery_envelope(
+                "u1", "session-1", "turn-1", "Switch off the light",
+                metadata={"ingress": ingress.to_dict(), "delivery_targets": [speaker.to_dict()]},
+            ),
             request_fingerprint='phone-request-fingerprint')
         assert (await operations.invoke('house', 'set_light', {'on': False}, identity=identity)).status == 'succeeded'
         response = ChatMessageRecord('result-1', 'session-1', 'turn-1', 'u1', 'assistant', 'assistant_final',

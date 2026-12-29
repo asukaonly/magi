@@ -10,6 +10,7 @@ import aiosqlite
 import httpx
 import pytest
 from fastapi import FastAPI
+from _shared.chat_inputs import delivery_envelope
 from magi_plugin_sdk.storage_models.identities import identity_key
 
 from _shared.chat_stores import build_chat_reader
@@ -36,8 +37,7 @@ async def trace_usage(runtime_paths_with_schema, monkeypatch):
             await chat.create_user_turn_once(
                 user_id="owner", session_id=session, turn_id=turn_id, message_text="hello",
                 created_at_ms=1000, request_fingerprint=turn_id,
-                runtime_envelope={"source": "api", "user_id": "owner", "session_id": session,
-                                  "turn_id": turn_id, "message": "hello", "attachments": []},
+                runtime_envelope=delivery_envelope("owner", session, turn_id, "hello"),
             )
             for kind in ("chat", "background"):
                 key = f"{kind}-{turn_id}"

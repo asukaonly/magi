@@ -1,6 +1,7 @@
 """Workspace discovery coverage for memory context options."""
 
 from __future__ import annotations
+from _shared.chat_inputs import delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
 import shutil
@@ -334,7 +335,10 @@ async def test_user_turn_persists_and_claims_workspace_without_retry_side_effect
             turn_id="send-turn",
             message_text="hello",
             created_at_ms=100,
-            runtime_envelope={"workspace_path": str(workspace)},
+            runtime_envelope=delivery_envelope(
+                "local_user", "send-session", "send-turn", "hello",
+                workspace_path=str(workspace),
+            ),
             request_fingerprint="accepted-request",
         )
         retried = await store.create_user_turn_once(
@@ -343,7 +347,10 @@ async def test_user_turn_persists_and_claims_workspace_without_retry_side_effect
             turn_id="send-turn",
             message_text="hello",
             created_at_ms=200,
-            runtime_envelope={"workspace_path": str(retry_workspace)},
+            runtime_envelope=delivery_envelope(
+                "local_user", "send-session", "send-turn", "hello",
+                workspace_path=str(retry_workspace),
+            ),
             request_fingerprint="accepted-request",
         )
         with pytest.raises(ChatTurnConflictError):
@@ -353,7 +360,10 @@ async def test_user_turn_persists_and_claims_workspace_without_retry_side_effect
                 turn_id="send-turn",
                 message_text="hello",
                 created_at_ms=300,
-                runtime_envelope={"workspace_path": str(conflict_workspace)},
+                runtime_envelope=delivery_envelope(
+                    "local_user", "send-session", "send-turn", "hello",
+                    workspace_path=str(conflict_workspace),
+                ),
                 request_fingerprint="conflicting-request",
             )
 
@@ -394,7 +404,10 @@ async def test_user_turn_cannot_take_over_or_revive_an_existing_session(
             turn_id="owned-turn",
             message_text="first",
             created_at_ms=100,
-            runtime_envelope={"workspace_path": str(original)},
+            runtime_envelope=delivery_envelope(
+                "owner", "owned-session", "owned-turn", "first",
+                workspace_path=str(original),
+            ),
             request_fingerprint="owned-request",
         )
         if terminal_column is not None:
@@ -412,7 +425,10 @@ async def test_user_turn_cannot_take_over_or_revive_an_existing_session(
                 turn_id="rejected-turn",
                 message_text="second",
                 created_at_ms=200,
-                runtime_envelope={"workspace_path": str(unexpected)},
+                runtime_envelope=delivery_envelope(
+                    "intruder' if terminal_column is None else 'owner", "owned-session", "rejected-turn", "second",
+                    workspace_path=str(unexpected),
+                ),
                 request_fingerprint="rejected-request",
             )
 
@@ -451,7 +467,10 @@ async def test_user_turn_workspace_update_does_not_infer_a_move(
             turn_id="moving-send-turn-1",
             message_text="before move",
             created_at_ms=100,
-            runtime_envelope={"workspace_path": str(original)},
+            runtime_envelope=delivery_envelope(
+                "local_user", "moving-send-session", "moving-send-turn-1", "before move",
+                workspace_path=str(original),
+            ),
             request_fingerprint="moving-send-1",
         )
         original_context_id = context_id_for_workspace(str(original))
@@ -463,7 +482,10 @@ async def test_user_turn_workspace_update_does_not_infer_a_move(
             turn_id="moving-send-turn-2",
             message_text="after move",
             created_at_ms=200,
-            runtime_envelope={"workspace_path": str(moved)},
+            runtime_envelope=delivery_envelope(
+                "local_user", "moving-send-session", "moving-send-turn-2", "after move",
+                workspace_path=str(moved),
+            ),
             request_fingerprint="moving-send-2",
         )
 

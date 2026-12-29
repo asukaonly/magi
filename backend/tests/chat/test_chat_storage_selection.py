@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from magi_chat_storage.relational_store import RelationalChatRepository
 import pytest
+from _shared.chat_inputs import delivery_envelope
 from _shared.storage_plugins import start, stop
 from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.bootstrap.storage_plugins import build_storage_plugin_runtime
@@ -25,7 +26,7 @@ async def test_sqlite_selection_publishes_all_domains_and_reopens(tmp_path):
             if index == 0:
                 await context.chat.store.create_user_turn_once(session_id="s", user_id="u", turn_id="t",
                     message_text="hello", created_at_ms=100, request_fingerprint="hello",
-                    runtime_envelope={"session_id": "s", "turn_id": "t", "message": "hello", "attachments": [], "metadata": {}})
+                    runtime_envelope=delivery_envelope("u", "s", "t", "hello"))
             assert (await context.chat.state_transfer.export_state()).messages[0].content_text == "hello"
             for domain in ("chat", "channels", "memory_events"):
                 assert binding_file(paths, domain).read_or_create().active.plugin_id == "storage-sqlite"

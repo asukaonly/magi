@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from magi_chat_storage.statements import statement
 
-from magi_chat_storage.relational import ChatRow, ChatReadConnection, ChatReadDatabase
+from magi_chat_storage.relational import ChatReadConnection, ChatReadDatabase
+from magi_chat_storage.user_turn_delivery_rows import row_to_user_turn_delivery_record
 
-import json
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
 
 from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_READY, CHAT_RECOVERABLE_DELIVERY_STATES, ChatUserTurnDeliveryRecord
 from magi_plugin_sdk.storage_models.chat_rhythm import complete_rhythm_payloads
@@ -21,6 +21,9 @@ _DELIVERY_SELECT = statement("""
            messages.session_id,
            delivery.turn_id,
            messages.message_id,
+           messages.content_text,
+           messages.payload_json,
+           messages.reply_to_message_id,
            delivery.projection_completed,
            delivery.delivery_attempt_no,
            delivery.delivery_state,
@@ -70,39 +73,6 @@ def _normalize_optional_identity(value: str | None, *, label: str) -> str | None
     if not normalized:
         raise ValueError(f"{label} cannot be empty")
     return normalized
-
-
-def _deserialize_runtime_envelope(value: object) -> dict[str, Any]:
-    try:
-        parsed = json.loads(str(value or "{}"))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return {}
-    if not isinstance(parsed, dict):
-        return {}
-    return parsed
-
-
-def _row_to_delivery_record(row: ChatRow) -> ChatUserTurnDeliveryRecord:
-    return ChatUserTurnDeliveryRecord(
-        user_id=str(row["user_id"]),
-        session_id=str(row["session_id"]),
-        turn_id=str(row["turn_id"]),
-        message_id=str(row["message_id"]),
-        projection_completed=bool(int(row["projection_completed"] or 0)),
-        delivery_attempt_no=int(row["delivery_attempt_no"] or 0),
-        delivery_state=str(row["delivery_state"]),
-        current_command_id=(
-            int(row["current_command_id"])
-            if row["current_command_id"] is not None
-            else None
-        ),
-        runtime_envelope=_deserialize_runtime_envelope(
-            row["runtime_envelope_json"]
-        ),
-        request_fingerprint=str(row["request_fingerprint"] or ""),
-        created_at_ms=int(row["created_at_ms"]),
-        sequence_no=int(row["sequence_no"]),
-    )
 
 
 class ChatDeliveryOperationsMixin:
@@ -163,7 +133,7 @@ class ChatDeliveryOperationsMixin:
             statement('\n            {part0}\n            WHERE {part1}\n            {part2}\n            LIMIT ?\n            ', part0=_DELIVERY_SELECT, part1=' AND '.join(predicates), part2=_DELIVERY_ORDER),
             tuple(params),
         ).fetchall()
-        return [_row_to_delivery_record(row) for row in rows]
+        return [row_to_user_turn_delivery_record(row) for row in rows]
 
     def bump_nonterminal_user_turn_delivery_attempts(
         self,
@@ -647,7 +617,7 @@ class ChatDeliveryOperationsMixin:
         except BaseException:
             conn.rollback()
             raise
-        return [_row_to_delivery_record(row) for row in rows]
+        return [row_to_user_turn_delivery_record(row) for row in rows]
 
 
 __all__ = ["ChatDeliveryOperationsMixin"]

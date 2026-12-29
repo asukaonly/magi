@@ -148,6 +148,9 @@ class ChatUserTurnDeliveryRecord:
     session_id: str
     turn_id: str
     message_id: str
+    message_text: str | None
+    message_payload_json: str
+    reply_to_message_id: str | None
     projection_completed: bool
     delivery_attempt_no: int
     delivery_state: str

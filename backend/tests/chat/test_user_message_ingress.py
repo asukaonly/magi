@@ -14,6 +14,8 @@ import pytest
 
 from magi.chat import ingress_delivery, ingress_interactions, ingress_receipts
 from magi.chat import ingress as service
+from magi.chat.contracts import ChatMessageRecord, CreateUserTurnResult
+from magi_plugin_sdk.storage_models.chat_attachments import build_user_message_payload_json
 from magi.chat import first_context_projection as projection_confirmation
 from magi.core.operation_barrier import AsyncOperationBarrier
 from magi.core.client_environment import ClientEnvironment
@@ -65,19 +67,10 @@ class _FakeRuntimeCommandQueue:
         return {"pending_count": self.queue_size}
 
 
-@dataclass(slots=True)
-class _FakeCreatedTurn:
-    session_id: str
-    turn_id: str
-    message_id: str
-    created_at_ms: int
-    persona_id: str | None = None
-
-
 class _FakeChatStore:
     def __init__(self) -> None:
         self.created_turns: list[dict[str, object]] = []
-        self.turns_by_id: dict[str, _FakeCreatedTurn] = {}
+        self.turns_by_id: dict[str, ChatMessageRecord] = {}
         self.delivery_by_id: dict[str, dict[str, object]] = {}
         self.runtime_envelope_by_id: dict[str, dict[str, object]] = {}
         self.request_fingerprint_by_id: dict[str, str] = {}
@@ -94,19 +87,10 @@ class _FakeChatStore:
         if self.request_fingerprint_by_id[turn_id] != request_fingerprint:
             raise ingress_receipts.ChatTurnConflictError("turn request conflict")
         delivery = self.delivery_by_id[turn_id]
-        return type(
-            "_Result",
-            (),
-            {
-                "message": existing,
-                "created": False,
-                "projection_completed": delivery["projection_completed"],
-                "delivery_attempt_no": delivery["delivery_attempt_no"],
-                "delivery_state": delivery["delivery_state"],
-                "current_command_id": delivery["current_command_id"],
-                "runtime_envelope": dict(self.runtime_envelope_by_id[turn_id]),
-            },
-        )()
+        return CreateUserTurnResult(
+            message=existing, created=False, runtime_envelope=dict(self.runtime_envelope_by_id[turn_id]),
+            **delivery,
+        )
 
     async def create_user_turn_once(
         self,
@@ -120,27 +104,12 @@ class _FakeChatStore:
         created_at_ms: int,
         reply_to_message_id: str | None = None,
         persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None,
-        request_fingerprint: str = "",
+        runtime_envelope: dict[str, object],
+        request_fingerprint: str,
     ):  # type: ignore[no-untyped-def]
         existing = self.turns_by_id.get(turn_id)
         if existing is not None:
-            if self.request_fingerprint_by_id[turn_id] != request_fingerprint:
-                raise ingress_receipts.ChatTurnConflictError("turn envelope conflict")
-            delivery = self.delivery_by_id[turn_id]
-            return type(
-                "_Result",
-                (),
-                {
-                    "message": existing,
-                    "created": False,
-                    "projection_completed": delivery["projection_completed"],
-                    "delivery_attempt_no": delivery["delivery_attempt_no"],
-                    "delivery_state": delivery["delivery_state"],
-                    "current_command_id": delivery["current_command_id"],
-                    "runtime_envelope": dict(self.runtime_envelope_by_id[turn_id]),
-                },
-            )()
+            return await self.load_user_turn_once(turn_id=turn_id, request_fingerprint=request_fingerprint)
         self.created_turns.append(
             {
                 "session_id": session_id,
@@ -154,12 +123,13 @@ class _FakeChatStore:
                 "persona_id": persona_id,
             }
         )
-        created = _FakeCreatedTurn(
-            session_id=session_id,
-            turn_id=turn_id,
-            message_id=f"msg-{turn_id}",
-            created_at_ms=created_at_ms,
-            persona_id=persona_id,
+        created = ChatMessageRecord(
+            message_id=f"msg-{turn_id}", session_id=session_id, turn_id=turn_id, user_id=user_id,
+            role="user", message_kind="user_text", content_text=message_text,
+            payload_json=build_user_message_payload_json(attachment_payloads, message_payload),
+            is_final=True, is_visible=True, created_at_ms=created_at_ms,
+            sequence_no=1, replaces_message_id=None, replaced_by_message_id=None,
+            persona_id=persona_id, reply_to_message_id=reply_to_message_id,
         )
         self.turns_by_id[turn_id] = created
         self.delivery_by_id[turn_id] = {
@@ -168,21 +138,12 @@ class _FakeChatStore:
             "delivery_state": "ready",
             "current_command_id": None,
         }
-        self.runtime_envelope_by_id[turn_id] = dict(runtime_envelope or {})
+        self.runtime_envelope_by_id[turn_id] = dict(runtime_envelope)
         self.request_fingerprint_by_id[turn_id] = request_fingerprint
-        return type(
-            "_Result",
-            (),
-            {
-                "message": created,
-                "created": True,
-                "projection_completed": False,
-                "delivery_attempt_no": 0,
-                "delivery_state": "ready",
-                "current_command_id": None,
-                "runtime_envelope": dict(runtime_envelope or {}),
-            },
-        )()
+        return CreateUserTurnResult(
+            message=created, created=True, runtime_envelope=dict(runtime_envelope),
+            **self.delivery_by_id[turn_id],
+        )
 
     async def mark_user_turn_projection_completed(
         self, *, turn_id: str, updated_at_ms: int
@@ -976,9 +937,9 @@ async def test_dispatch_user_message_returns_chat_persist_failure_before_enqueue
             created_at_ms: int,
             reply_to_message_id: str | None = None,
             persona_id: str | None = None,
-            runtime_envelope: dict[str, object] | None = None,
-            request_fingerprint: str = "",
-        ) -> _FakeCreatedTurn:
+            runtime_envelope: dict[str, object],
+            request_fingerprint: str,
+        ) -> CreateUserTurnResult:
             _ = (
                 attachment_payloads,
                 message_payload,
@@ -2473,3 +2434,43 @@ def test_guided_answer_rechecks_context_only_for_new_turns(monkeypatch, tmp_path
         assert replay["success"] and replay["data"]["message_id"] == accepted["data"]["message_id"]
         assert "onboarding_precondition" not in str(store.created_turns)
         assert len(store.created_turns) == len(queue.commands) == len(_default_chat_projector.user_messages) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("field", "changed"), [
+    ("user_id", "other"), ("session_id", "other"), ("turn_id", "other"),
+    ("source", "channel:other"), ("runtime_namespace", "other"), ("message", "do something else"),
+    ("metadata", "damaged"), ("attachments", "damaged"),
+])
+async def test_retry_rejects_damaged_accepted_input_before_scheduling(
+    monkeypatch, runtime_paths_with_schema, field, changed,
+):
+    import json
+
+    from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
+
+    queue, projector = _FakeRuntimeCommandQueue(), _FakeChatProjector()
+    db_path = runtime_paths_with_schema.chat_db_path
+    store = ChatStore(db_path=str(db_path))
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
+    request = dict(source="api", user_id="u1", session_id="s1", client_turn_id="t1", message="original message")
+    try:
+        with monkeypatch.context() as first:
+            first.setattr(queue, "enqueue_user_message", AsyncMock(side_effect=RuntimeError("offline")))
+            result = await service.dispatch_user_message(**request)
+            assert result.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
+        delivery = await store.get_user_turn_delivery(turn_id="t1")
+        assert delivery.delivery_state == "ready"
+        with sqlite3.connect(db_path) as db:
+            db.execute(
+                "UPDATE chat_user_turn_delivery SET runtime_envelope_json = ? WHERE turn_id = ?",
+                (json.dumps({**delivery.runtime_envelope, field: changed}), "t1"),
+            )
+        retried = await service.dispatch_user_message(**request)
+        assert retried.error_code == ingress_receipts.CHAT_STORE_PERSIST_FAILED
+        assert not queue.commands
+        assert (await store.get_user_turn_delivery(turn_id="t1")).delivery_state == "ready"
+    finally:
+        await store.shutdown()

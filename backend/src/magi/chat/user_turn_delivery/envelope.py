@@ -1,11 +1,14 @@
-"""Validation and JSON codec for durable user-turn runtime envelopes."""
+"""Validate the same durable input before initial dispatch, retry and recovery."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
 from typing import Any
 
-from ...core.runtime_namespace import DEFAULT_RUNTIME_NAMESPACE
+from magi_plugin_sdk.storage_models.chat_attachments import public_attachment_payloads
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+
+from ...core.client_environment import ClientEnvironment
 from ..contracts import ChatUserTurnDeliveryRecord
 
 
@@ -13,9 +16,10 @@ class InvalidUserTurnDeliveryEnvelopeError(ValueError):
     """Raised when a persisted runtime envelope cannot be replayed safely."""
 
 
-@dataclass(frozen=True, slots=True)
-class UserTurnRuntimeEnvelope:
-    """Validated replay input stored alongside one accepted user turn."""
+class UserTurnRuntimeEnvelope(BaseModel):
+    """The immutable replay input of an accepted chat turn."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     source: str
     user_id: str
@@ -23,95 +27,46 @@ class UserTurnRuntimeEnvelope:
     turn_id: str
     message: str
     attachments: list[dict[str, Any]]
-    workspace_path: str | None
-    interaction_kind: str | None
     metadata: dict[str, Any]
     runtime_namespace: str
+    workspace_path: str | None = None
+    interaction_kind: str | None = None
+    reply_to_message_id: str | None = None
+    client_environment: ClientEnvironment | None = None
+
+    @field_validator("source", "user_id", "session_id", "turn_id", "runtime_namespace")
+    @classmethod
+    def _require_identity(cls, value: str) -> str:
+        if not value or value.strip() != value:
+            raise ValueError("Delivery identity fields must be nonempty and canonical")
+        return value
+
+    @classmethod
+    def from_accepted_message(
+        cls, raw: object, *, user_id: str, session_id: str, turn_id: str,
+        message_text: str | None, message_payload_json: str, reply_to_message_id: str | None,
+    ) -> UserTurnRuntimeEnvelope:
+        """Only replay the text, reply target and public attachment identities that were accepted."""
+        try:
+            envelope: UserTurnRuntimeEnvelope = cls.model_validate(raw)
+            payload = json.loads(message_payload_json)
+        except (ValidationError, TypeError, ValueError) as exc:
+            raise InvalidUserTurnDeliveryEnvelopeError("Invalid stored chat input") from exc
+        if (
+            (envelope.user_id, envelope.session_id, envelope.turn_id) != (user_id, session_id, turn_id)
+            or envelope.message != message_text or envelope.reply_to_message_id != reply_to_message_id
+            or not isinstance(payload, dict)
+            or public_attachment_payloads(envelope.attachments) != payload.get("attachments", [])
+            or not (envelope.message.strip() or envelope.attachments)
+        ):
+            raise InvalidUserTurnDeliveryEnvelopeError("Stored input does not match the accepted chat message")
+        return envelope
 
 
-def parse_user_turn_runtime_envelope(
-    record: ChatUserTurnDeliveryRecord,
-) -> UserTurnRuntimeEnvelope:
-    """Validate the durable runtime envelope against its owning chat row."""
-
-    raw = record.runtime_envelope
-    if not isinstance(raw, dict):
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope must be an object"
-        )
-    user_id = _required_string(raw.get("user_id"), label="user_id")
-    session_id = _required_string(raw.get("session_id"), label="session_id")
-    turn_id = _required_string(raw.get("turn_id"), label="turn_id")
-    if user_id != record.user_id:
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has the wrong user"
-        )
-    if session_id != record.session_id:
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has the wrong session"
-        )
-    if turn_id != record.turn_id:
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has the wrong turn"
-        )
-
-    message = raw.get("message")
-    if not isinstance(message, str):
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has an invalid message"
-        )
-    raw_attachments = raw.get("attachments")
-    if not isinstance(raw_attachments, list) or not all(
-        isinstance(item, dict) for item in raw_attachments
-    ):
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has invalid attachments"
-        )
-    if not message.strip() and not raw_attachments:
-        raise InvalidUserTurnDeliveryEnvelopeError("Persisted user-turn runtime envelope is empty")
-    raw_metadata = raw.get("metadata")
-    if not isinstance(raw_metadata, dict):
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has invalid metadata"
-        )
-
-    return UserTurnRuntimeEnvelope(
-        source=_optional_string(raw.get("source")) or "api",
-        user_id=user_id,
-        session_id=session_id,
-        turn_id=turn_id,
-        message=message,
-        attachments=[dict(item) for item in raw_attachments],
-        workspace_path=_optional_string(raw.get("workspace_path")),
-        interaction_kind=_optional_string(raw.get("interaction_kind")),
-        metadata=dict(raw_metadata),
-        runtime_namespace=(
-            _optional_string(raw.get("runtime_namespace")) or DEFAULT_RUNTIME_NAMESPACE
-        ),
+def parse_user_turn_runtime_envelope(record: ChatUserTurnDeliveryRecord) -> UserTurnRuntimeEnvelope:
+    """Resolve a queued or recoverable input against its owning durable message."""
+    return UserTurnRuntimeEnvelope.from_accepted_message(
+        record.runtime_envelope, user_id=record.user_id, session_id=record.session_id,
+        turn_id=record.turn_id, message_text=record.message_text,
+        message_payload_json=record.message_payload_json, reply_to_message_id=record.reply_to_message_id,
     )
-
-
-def _required_string(value: object, *, label: str) -> str:
-    normalized = _optional_string(value)
-    if normalized is None:
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            f"Persisted user-turn runtime envelope has no {label}"
-        )
-    return normalized
-
-
-def _optional_string(value: object) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise InvalidUserTurnDeliveryEnvelopeError(
-            "Persisted user-turn runtime envelope has a non-string field"
-        )
-    return value.strip() or None
-
-
-__all__ = [
-    "InvalidUserTurnDeliveryEnvelopeError",
-    "UserTurnRuntimeEnvelope",
-    "parse_user_turn_runtime_envelope",
-]

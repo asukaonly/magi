@@ -69,7 +69,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
 
     async def steer():
         await _create_admitted_user_turn(
-            chat_store, turn_id="second", message_text=restriction, command_id=102, run_disposition="message",
+            chat_store, turn_id="second", message_text=restriction, command_id=102,
         )
         newer = _plain_non_streamed_context_and_result(turn_id="second")[0].latest_fact
         newer.payload.update(content=restriction, run_disposition="message")

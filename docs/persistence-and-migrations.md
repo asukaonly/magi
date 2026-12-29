@@ -700,6 +700,13 @@ has no run or disposition. Repeated submissions return the existing receipt
 after matching the original request. Acceptance cannot bind the turn to an
 execution or select its revision.
 
+Initial delivery, caller retries and startup recovery share one validated
+runtime envelope. Its owner, turn, accepted text, reply target and public
+attachment projections must match the original message. A caller retry also
+checks the authenticated ingress source and runtime namespace. A malformed
+envelope must not schedule commands or seed memory. Recovery handles it via
+the existing invalid-input failure or quarantine path.
+
 Before loading a managed chat context, `claim_admitted_run` binds the exact
 admitted command to one run ID and revision in the selected chat store. The
 turn changes from queued to running in that transaction. A second run cannot

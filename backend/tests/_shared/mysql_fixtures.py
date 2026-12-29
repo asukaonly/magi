@@ -1,4 +1,5 @@
 """Load optional companion-repository fixtures only for native MySQL cases."""
+from _shared.chat_inputs import delivery_envelope
 import pytest
 
 
@@ -26,5 +27,5 @@ async def mysql_environment(monkeypatch):
 async def create_turn(store, *, turn="t1", session="s1"):
     return await store.create_user_turn_once(session_id=session, user_id="u1", turn_id=turn,
         message_text="Turn on the living room light", created_at_ms=100,
-        runtime_envelope={"session_id": session, "turn_id": turn, "message": "light", "attachments": [], "metadata": {}},
+        runtime_envelope=delivery_envelope("u1", session, turn, "Turn on the living room light"),
         request_fingerprint="fingerprint-"+turn)

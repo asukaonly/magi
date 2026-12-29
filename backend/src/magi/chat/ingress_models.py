@@ -6,12 +6,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.client_environment import ClientEnvironment
+from .contracts import CreateUserTurnResult
+from .ports import ChatRepository
+from .user_turn_delivery.envelope import UserTurnRuntimeEnvelope
 
 
 @dataclass(slots=True)
 class _IngressDependencies:
     runtime_command_queue: Any
-    chat_store: Any
+    chat_store: ChatRepository
 
 
 @dataclass(slots=True)
@@ -38,13 +41,7 @@ class _UserMessageSubmission:
     client_environment: ClientEnvironment | None = None
 
 
-@dataclass(slots=True)
-class _PersistedUserTurn:
-    created_turn: Any
-    created_at: float
-    created_at_ms: int
-    created: bool
-    projection_completed: bool
-    delivery_attempt_no: int
-    delivery_state: str
-    current_command_id: int | None
+@dataclass(frozen=True, slots=True)
+class _AcceptedUserTurn:
+    envelope: UserTurnRuntimeEnvelope
+    receipt: CreateUserTurnResult

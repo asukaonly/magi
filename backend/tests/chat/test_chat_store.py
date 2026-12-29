@@ -1,5 +1,5 @@
 from __future__ import annotations
-from _shared.chat_inputs import accept_chat_input
+from _shared.chat_inputs import accept_chat_input, delivery_envelope
 from _shared.chat_stores import build_chat_reader
 
 import json
@@ -50,13 +50,7 @@ async def test_user_turn_rejects_case_variant_of_existing_session(
         turn_id="turn-original-case",
         message_text="first",
         created_at_ms=100,
-        runtime_envelope={
-            "session_id": "Session-Case",
-            "turn_id": "turn-original-case",
-            "message": "first",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope("user-1", "Session-Case", "turn-original-case", "first"),
         request_fingerprint="fingerprint-original-case",
     )
 
@@ -67,13 +61,7 @@ async def test_user_turn_rejects_case_variant_of_existing_session(
             turn_id="turn-variant-case",
             message_text="second",
             created_at_ms=200,
-            runtime_envelope={
-                "session_id": "session-case",
-                "turn_id": "turn-variant-case",
-                "message": "second",
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", "session-case", "turn-variant-case", "second"),
             request_fingerprint="fingerprint-variant-case",
         )
 
@@ -100,13 +88,10 @@ async def test_user_turn_delivery_ledger_tracks_exact_attempt_transitions(
         turn_id="turn-delivery",
         message_text="deliver once",
         created_at_ms=100,
-        runtime_envelope={
-            "session_id": "session-delivery",
-            "turn_id": "turn-delivery",
-            "message": "deliver once",
-            "attachments": [],
-            "metadata": {"source": "test"},
-        },
+        runtime_envelope=delivery_envelope(
+            "user-1", "session-delivery", "turn-delivery", "deliver once",
+            metadata={"source": "test"},
+        ),
         request_fingerprint="fingerprint-delivery",
     )
 
@@ -190,13 +175,7 @@ async def test_admitted_delivery_recovery_invalidates_the_crashed_attempt(
         turn_id="turn-crash",
         message_text="resume after crash",
         created_at_ms=100,
-        runtime_envelope={
-            "session_id": "session-crash",
-            "turn_id": "turn-crash",
-            "message": "resume after crash",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope("user-1", "session-crash", "turn-crash", "resume after crash"),
         request_fingerprint="fingerprint-crash",
     )
     assert await store.mark_user_turn_delivery_queued(
@@ -257,13 +236,7 @@ async def test_recovery_can_close_each_nonterminal_state_when_final_already_exis
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=100,
-            runtime_envelope={
-                "session_id": "session-final-recovery",
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", "session-final-recovery", turn_id, turn_id),
             request_fingerprint=f"fingerprint-{turn_id}",
         )
         # Simulate an interrupted execution with only the run identity persisted.
@@ -355,13 +328,9 @@ async def test_recovery_keeps_failed_surface_out_of_assistant_model_history(
         turn_id="turn-failed-recovery",
         message_text="do work",
         created_at_ms=100,
-        runtime_envelope={
-            "session_id": "session-failed-recovery",
-            "turn_id": "turn-failed-recovery",
-            "message": "do work",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope(
+            "user-1", "session-failed-recovery", "turn-failed-recovery", "do work",
+        ),
         request_fingerprint="fingerprint-failed-recovery",
     )
     with sqlite3.connect(store.db_path) as db:
@@ -443,13 +412,9 @@ async def test_terminal_surface_reconciliation_never_recreates_deleted_turn(
         turn_id="turn-deleted-recovery",
         message_text="remove me",
         created_at_ms=100,
-        runtime_envelope={
-            "session_id": "session-deleted-recovery",
-            "turn_id": "turn-deleted-recovery",
-            "message": "remove me",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope(
+            "user-1", "session-deleted-recovery", "turn-deleted-recovery", "remove me",
+        ),
         request_fingerprint="fingerprint-deleted-recovery",
     )
     await store.append_message(
@@ -514,13 +479,7 @@ async def test_recovery_read_and_survivor_bump_are_stable_and_session_scoped(
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=created_at_ms,
-            runtime_envelope={
-                "session_id": "session-replay",
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", "session-replay", turn_id, turn_id),
             request_fingerprint=f"fingerprint-{turn_id}",
         )
         if projection_completed:
@@ -533,13 +492,7 @@ async def test_recovery_read_and_survivor_bump_are_stable_and_session_scoped(
         turn_id="turn-other",
         message_text="other",
         created_at_ms=50,
-        runtime_envelope={
-            "session_id": "session-other",
-            "turn_id": "turn-other",
-            "message": "other",
-            "attachments": [],
-            "metadata": {},
-        },
+        runtime_envelope=delivery_envelope("user-1", "session-other", "turn-other", "other"),
         request_fingerprint="fingerprint-other",
     )
     assert await store.mark_user_turn_delivery_queued(
@@ -696,15 +649,10 @@ async def test_survivor_bump_reconciles_durable_terminal_turns_first(
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=100,
-            runtime_envelope={
-                "source": "test",
-                "user_id": "user-1",
-                "session_id": "session-terminal-reconcile",
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope(
+                "user-1", "session-terminal-reconcile", turn_id, turn_id,
+                source="test",
+            ),
             request_fingerprint=f"fingerprint-{turn_id}",
         )
         assert await store.mark_user_turn_delivery_queued(
@@ -786,15 +734,7 @@ async def test_survivor_bump_scopes_reconciliation_and_requires_complete_visible
             turn_id=turn_id,
             message_text=turn_id,
             created_at_ms=100,
-            runtime_envelope={
-                "source": "test",
-                "user_id": "user-1",
-                "session_id": session_id,
-                "turn_id": turn_id,
-                "message": turn_id,
-                "attachments": [],
-                "metadata": {},
-            },
+            runtime_envelope=delivery_envelope("user-1", session_id, turn_id, turn_id, source="test"),
             request_fingerprint=f"fingerprint-{turn_id}",
         )
 
