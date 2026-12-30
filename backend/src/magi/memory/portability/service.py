@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import TypeAdapter
+
 from ...bootstrap.portable_event_storage import open_portable_event_storage, require_vault_chat_storage
 from ...config import get_config
 from ...config.embedding_coordination import get_embedding_config_update_lock
@@ -28,6 +30,7 @@ from .preflight import (
 from .storage import create_memory_snapshot, discard_snapshot
 
 logger = get_logger(__name__)
+_EXPORT_COUNTS = TypeAdapter(dict[str, int])
 
 
 @dataclass(slots=True)
@@ -273,10 +276,7 @@ class MemoryPortabilityService:
                 operation_id,
                 output_path=str(output_path),
                 file_size_bytes=output_path.stat().st_size,
-                record_counts={
-                    str(key): int(value)
-                    for key, value in dict(manifest.get("source_counts", {})).items()
-                },
+                record_counts=_EXPORT_COUNTS.validate_python(manifest.get("source_counts"), strict=True),
             )
 
     async def _run_inspection(

@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pydantic import ValidationError
 
 from magi.memory.portability import service as module
 from magi.memory.portability.models import SnapshotBundle
@@ -51,4 +52,24 @@ async def test_output_failure_discards_private_staging(
     assert [call.kwargs["phase"] for call in update.call_args_list] == ["snapshotting", phase]
     assert update.call_args.kwargs["record_counts"] == {"events": 2}
     assert write.call_count == int(fail_during == "write")
+    assert not staging.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manifest", [{}, {"source_counts": {"events": True}}, {"source_counts": {"events": "2"}}])
+async def test_invalid_counts_never_publish_a_fabricated_success(tmp_path, monkeypatch, manifest):
+    service = module.MemoryPortabilityService(runtime_paths=RuntimePaths(tmp_path / "home"))
+    staging = tmp_path / "private"
+    staging.mkdir()
+    snapshot = SnapshotBundle(root=staging, files=[], schema_revisions={}, counts={"events": 2})
+    monkeypatch.setattr(service, "_create_consistent_snapshot", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(service.operations, "update", Mock())
+    succeed = Mock()
+    monkeypatch.setattr(service.operations, "succeed", succeed)
+    output = tmp_path / "archive"
+    output.touch()
+    monkeypatch.setattr(module, "build_readable_export", Mock(return_value=(output, manifest)))
+    with pytest.raises(ValidationError):
+        await service._run_export(operation_id="id", destination_directory=tmp_path, include_l0=False)
+    succeed.assert_not_called()
     assert not staging.exists()

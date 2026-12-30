@@ -1859,7 +1859,9 @@ consumers and never migrates its schema while restoring a rollback snapshot.
 Backup and readable export open the event owner identified by the active storage
 binding under the memory maintenance boundary. The output operation owns its
 private snapshot through packaging or export and discards it even if progress
-recording fails. Only backup requests the vault. Both export logical event state
+recording fails. Only backup requests the vault. A readable export records
+success only with integer source counts from the published manifest.
+Both export logical event state
 and materialize a new private SQLite container inside snapshot staging. The
 container is a portable package representation, independent of the live driver;
 MySQL backups never read the inactive local `l1_events.db`. Configuration must
