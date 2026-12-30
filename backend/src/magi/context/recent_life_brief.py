@@ -10,13 +10,14 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from ..memory.history_governance import evidence_revision
 from ..memory.hybrid_retrieval.retained_scope import bind_retained_scope, current_retained_scope
 from ..memory.privacy_filter import (
     is_active_chat_llm_local,
     redact_cloud_egress_text,
     resolve_privacy_filter_settings,
 )
-from ..memory.recent_activity import activity_revision, read_recent_activity
+from ..memory.recent_activity import read_recent_activity
 from ..memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 
 if TYPE_CHECKING:
@@ -267,7 +268,7 @@ class RecentLifeBrief:
 
 @dataclass(slots=True)
 class _CacheEntry:
-    token: tuple[Any, ...]
+    token: tuple[int | None, ...]
     created_at: float
     brief: RecentLifeBrief
 
@@ -327,7 +328,7 @@ class RecentLifeBriefService:
             normalized_user_id, effective_local, use.cache_partition, scope.key if scope else None,
             (owner_record.source.strip().lower(), owner_record.memory_ref) if owner_record else None,
         )
-        token = await activity_revision(memory)
+        token = await evidence_revision(memory)
 
         def checked(value: RecentLifeBrief, as_of: float) -> RecentLifeBrief:
             if not value.entries and not value.recent_user_context_cue:
@@ -340,12 +341,12 @@ class RecentLifeBriefService:
                     raise RuntimeError("Recent activity evidence scope changed before dispatch")
                 try:
                     with bind_retained_scope(active or scope), bind_use(use):
-                        revision = await activity_revision(memory)
+                        revision = await evidence_revision(memory)
                         if revision != token:
                             refreshed = await self._compute_brief(
                                 memory, use, cache_key, now=as_of,
                             )
-                            if refreshed != value or revision != await activity_revision(memory):
+                            if refreshed != value or revision != await evidence_revision(memory):
                                 raise RuntimeError("Activity changed")
                 except Exception:
                     raise RuntimeError("Recent activity evidence could not be verified") from None
@@ -364,7 +365,7 @@ class RecentLifeBriefService:
 
         with bind_use(use):
             brief = await self._compute_brief(memory, use, cache_key, now=current_time)
-        post_token = await activity_revision(memory)
+        post_token = await evidence_revision(memory)
         if post_token != token or not use.current():
             return RecentLifeBrief()
         if len(self._cache) >= 64:

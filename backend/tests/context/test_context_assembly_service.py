@@ -716,7 +716,7 @@ async def test_host_audience_cannot_be_overridden_by_prompt_arguments_or_warm_br
     config = get_config().model_copy(deep=True)
     config.agent.memory.external_memory_use = "chat_association"
     monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
-    monkeypatch.setattr("magi.context.recent_life_brief.activity_revision", AsyncMock(return_value=(1,)))
+    monkeypatch.setattr("magi.context.recent_life_brief.evidence_revision", AsyncMock(return_value=(1,)))
     brief = RecentLifeBriefService(SimpleNamespace(l1=SimpleNamespace()))
     brief._compute_brief = AsyncMock(return_value=RecentLifeBrief(entries=("unpublished background",)))
     retrieval = AsyncMock(return_value={})

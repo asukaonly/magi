@@ -2,14 +2,35 @@
 
 from __future__ import annotations
 
+from hashlib import blake2s
 import logging
-from typing import Any
+import secrets
+import sqlite3
+from typing import TYPE_CHECKING, Any
 
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .history_governance import evidence_revision
 from .hybrid_retrieval.models import RetrievalQuery
 from .recall_events import govern_summary_evidence
 
+if TYPE_CHECKING:
+    from .unified_store import UnifiedMemoryStore
+
 logger = logging.getLogger(__name__)
+_INSTANCE = secrets.token_bytes(16)
+
+
+async def citation_cache_token(memory: UnifiedMemoryStore | None) -> str | None:
+    """A chat revision can validate citations only under the same evidence revision."""
+    if memory is None:
+        return None
+    try:
+        revision = await evidence_revision(memory)
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        logger.warning("Citation revision unavailable (error_type=%s)", type(exc).__name__)
+        return None
+    # Keep the shared page prefix opaque, compact and invalid across restarts.
+    return blake2s(str(revision).encode(), key=_INSTANCE, digest_size=12).hexdigest() + ":"
 
 
 def _reference(item: dict[str, Any]) -> tuple[str, str] | None:

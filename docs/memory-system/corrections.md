@@ -38,7 +38,13 @@ publication. Dismissed reflection topics stay out of future prompts. These
 restrictions do not remove the original local records or disable local search.
 
 Chat citation snapshots are display data, not continuing authorization. History
-reads verify cited originals under the current user. Feedback reads also use
+reads verify cited originals under the current user. Conditional history
+reads and the ambient activity cache use the shared durable visibility revision
+alongside the clear generation and local projection versions. Reassigning a
+correction to another event invalidates a cached page even when row counts
+stay unchanged. The history API rechecks the revision after reading. A race
+requires a fresh page. If the revision is unavailable, it returns transcript
+text without reusing a cached page or exposing citations. Feedback reads also use
 the current core model endpoint and check the full lineage in active storage
 or governed archives. Missing, changed, or unreadable evidence is omitted.
 When the allowed set shrinks the prior answer excerpt and aggregate coverage

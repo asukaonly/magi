@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .evidence.policy import is_profile_audit_source
-from .history_governance import governance_revision
 from .hybrid_retrieval.models import RetrievalQuery
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .privacy_filter import parse_event_metadata, should_exclude_event_from_llm
@@ -23,18 +22,6 @@ class RecentActivity:
     events: list[tuple[dict[str, Any], dict[str, Any]]]
     summaries: list[dict[str, Any]]
     excluded_local_only_count: int
-
-
-async def activity_revision(memory: UnifiedMemoryStore) -> tuple[Any, ...]:
-    """Track active projections and durable changes made outside the local stores."""
-    visibility = await governance_revision(memory)
-    if memory.memory_clear_in_progress():
-        raise RuntimeError("Memory is being cleared")
-    return (
-        *visibility,
-        memory.l1.mutation_version if memory.l1 else None,
-        memory.l3.mutation_version if memory.l3 else None,
-    )
 
 
 async def read_recent_activity(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from unittest.mock import AsyncMock
@@ -11,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _shared.memory_events import correct_original
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers import messages, messages_content, messages_sessions
 from magi_chat_storage.relational_read import pagination, session_summaries
@@ -555,13 +557,22 @@ def test_late_persisted_trace_invalidates_completed_transcript_cache(reader):
         is True
     )
 
-def test_citations_recheck_memory_even_if_chat_revision_matches(reader, client, monkeypatch):
-    event = {"event_id": "example", "user_id": "user", "l1_retrieval_scope": "fact_authoritative"}
+@pytest.mark.parametrize("change", ["event", "correction", "swap", "unavailable", "race"])
+def test_citations_recheck_memory_even_if_chat_revision_matches(
+    reader, client, monkeypatch, runtime_paths_with_schema, change,
+):
+    event = {
+        "event_id": "example", "user_id": "user", "l1_retrieval_scope": "fact_authoritative",
+        "source": "browser", "event_type": "visit", "timestamp": 1,
+    }
+    db_path = runtime_paths_with_schema.memory_db_path
     memory = SimpleNamespace(
-        memory_operation_epoch=lambda: 42,
-        l1=SimpleNamespace(fetch_events=AsyncMock(return_value=[event])),
-        l2=SimpleNamespace(db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set())),
+        memory_db_path=str(db_path), memory_operation_epoch=lambda: 42, memory_clear_in_progress=lambda: False,
+        l1=SimpleNamespace(fetch_events=AsyncMock(return_value=[event]), mutation_version=1), l3=None,
     )
+
+    if change == "swap":
+        asyncio.run(correct_original(db_path, "unrelated"))
     monkeypatch.setattr(messages_content, "get_unified_memory", lambda: memory)
     payload = {
         "recalled_memories": [{"feedback_ref": "event:example", "statement": "Secret title"}],
@@ -577,9 +588,32 @@ def test_citations_recheck_memory_even_if_chat_revision_matches(reader, client, 
     params = {"user_id": "user", "session_id": "chat"}
     original = client.get("/api/messages/history", params=params).json()
     assert original["messages"][0]["payload"]["recalled_memories"] == payload["recalled_memories"]
-    memory.memory_operation_epoch = lambda: 43
-    memory.l1.fetch_events.return_value = []
     params["known_revision"] = original["revision"]
+    assert len(original["revision"]) <= 128
+    assert client.get("/api/messages/history", params=params).json()["not_modified"]
+    if change == "event":
+        memory.memory_operation_epoch = lambda: 43
+        memory.l1.fetch_events.return_value = []
+    elif change == "correction":
+        asyncio.run(correct_original(db_path, "example"))
+    elif change == "swap":
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE memory_correction_evidence_events SET event_id='example' WHERE event_id='unrelated'")
+    elif change == "unavailable":
+        memory.memory_db_path = str(db_path.with_name("missing.db"))
+    else:
+        read = reader.aget_history_page
+
+        async def changed_during_read(*args, **kwargs):
+            page = await read(*args, **kwargs)
+            await correct_original(db_path, "example")
+            return page
+
+        monkeypatch.setattr(reader, "aget_history_page", changed_during_read)
+        response = client.get("/api/messages/history", params=params)
+        assert response.status_code == 409
+        assert "Secret title" not in response.text
+        return
     refreshed = client.get("/api/messages/history", params=params).json()
     assert not refreshed["not_modified"]
     assert refreshed["messages"][0]["content"] == "Original reply"

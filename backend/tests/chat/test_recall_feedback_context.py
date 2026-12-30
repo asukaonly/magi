@@ -28,8 +28,9 @@ class _Resolver(ChatRecallFeedbackContextMixin):
             for key in ("event-1", "event-2")
         ]
         self.unified_memory = SimpleNamespace(
-            l1=SimpleNamespace(fetch_events=AsyncMock(return_value=self.rows)),
-            memory_db_path=str(db_path),
+            l1=SimpleNamespace(fetch_events=AsyncMock(return_value=self.rows), mutation_version=1),
+            memory_db_path=str(db_path), memory_operation_epoch=lambda: 0,
+            memory_clear_in_progress=lambda: False, l3=None,
         )
 
 
@@ -279,7 +280,10 @@ async def test_history_only_displays_current_citations(runtime_paths_with_schema
     resolver = _Resolver(store, runtime_paths_with_schema.memory_db_path)
     resolver.rows.pop(0)
     target = await store.get_message("assistant-1")
-    page = {"messages": [{"payload": json.loads(target.payload_json), "content": target.content_text}]}
+    page = {
+        "revision": "test:1",
+        "messages": [{"payload": json.loads(target.payload_json), "content": target.content_text}],
+    }
     monkeypatch.setattr(messages_content, "get_unified_memory", lambda: resolver.unified_memory)
     monkeypatch.setattr(messages_content, "require_chat_read_service",
                         lambda: SimpleNamespace(aget_history_page=AsyncMock(return_value=page)))

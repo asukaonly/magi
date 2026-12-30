@@ -344,7 +344,7 @@ async def activity_store(tmp_path, monkeypatch):
         await store.shutdown()
 
 
-@pytest.mark.parametrize("change", ["seal", "correct", "withdraw"])
+@pytest.mark.parametrize("change", ["seal", "correct", "withdraw", "swap"])
 async def test_activity_rechecks_originals_and_summary_lineage_with_a_warm_cache(activity_store, change):
     import aiosqlite
 
@@ -352,6 +352,8 @@ async def test_activity_rechecks_originals_and_summary_lineage_with_a_warm_cache
     from magi.memory.seal_store import SealStore
     from magi.memory.source_event_governance import tombstone_source_event_ids
 
+    if change == "swap":
+        await correct_original(activity_store.memory_db_path, "unrelated")
     service = RecentLifeBriefService(activity_store)
     first = await service.build_brief(user_id="u")
     assert "Private rehearsal" in str(first.entries)
@@ -359,6 +361,12 @@ async def test_activity_rechecks_originals_and_summary_lineage_with_a_warm_cache
 
     if change == "seal":
         await SealStore(PersonalHistory(activity_store, user_id="u", client_id="local-owner")).seal("activity-0")
+    elif change == "swap":
+        async with aiosqlite.connect(activity_store.memory_db_path) as db:
+            await db.execute(
+                "UPDATE memory_correction_evidence_events SET event_id='activity-0' WHERE event_id='unrelated'"
+            )
+            await db.commit()
     elif change == "correct":
         await correct_original(activity_store.memory_db_path, "activity-0")
     else:
