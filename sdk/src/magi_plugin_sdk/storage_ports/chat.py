@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from magi_plugin_sdk.storage_models.chat_input import (
@@ -217,7 +217,7 @@ class ChatModelContextRepository(Protocol):
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int | None = None,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -228,7 +228,7 @@ class ChatModelContextRepository(Protocol):
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -239,7 +239,7 @@ class ChatModelContextRepository(Protocol):
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         turn_id: str | None,
         run_id: str,
@@ -250,7 +250,7 @@ class ChatModelContextRepository(Protocol):
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         system_prompt: str,
         tools: list[dict[str, Any]],

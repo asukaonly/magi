@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from magi_plugin_sdk.storage_models.chat_model_context import (
     ModelContextBoundary,
@@ -76,7 +76,7 @@ class ChatModelContextStore:
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int | None = None,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -89,8 +89,7 @@ class ChatModelContextStore:
         """
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
-        normalized_items = tuple(items)
-        if not normalized_items:
+        if not items:
             return await self.load_model_context(session_id=normalized_session_id)
         await self._connections.initialize()
         async with self._connections.session() as db:
@@ -110,7 +109,7 @@ class ChatModelContextStore:
                     session_id=normalized_session_id,
                     head=head,
                     current=current,
-                    items=(*current.items, *normalized_items),
+                    items=(*current.items, *items),
                     operation="append",
                     turn_id=turn_id,
                     run_id=run_id,
@@ -127,7 +126,7 @@ class ChatModelContextStore:
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -154,7 +153,7 @@ class ChatModelContextStore:
                     session_id=normalized_session_id,
                     head=head,
                     current=current,
-                    items=tuple(items),
+                    items=items,
                     operation="accepted_replace",
                     turn_id=turn_id,
                     run_id=run_id,
@@ -171,7 +170,7 @@ class ChatModelContextStore:
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         turn_id: str | None,
         run_id: str,
@@ -191,7 +190,7 @@ class ChatModelContextStore:
                     session_id=normalized_session_id,
                     run_id=normalized_run_id,
                     turn_id=turn_id,
-                    items=tuple(items),
+                    items=items,
                     expected_revision=expected_revision,
                     step_index=step_index,
                 )
@@ -205,7 +204,7 @@ class ChatModelContextStore:
         self,
         *,
         session_id: str,
-        items: Iterable[ModelContextItem],
+        items: tuple[ModelContextItem, ...],
         expected_revision: int,
         system_prompt: str,
         tools: list[dict[str, Any]],
@@ -229,7 +228,7 @@ class ChatModelContextStore:
                     session_id=normalized_session_id,
                     run_id=normalized_run_id,
                     turn_id=turn_id,
-                    items=tuple(items),
+                    items=items,
                     expected_revision=expected_revision,
                     step_index=step_index,
                 )

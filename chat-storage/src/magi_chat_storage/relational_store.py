@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from magi_plugin_sdk.storage_models.chat_input import (
     ChatCancellation, ChatInputAttempt, ChatInputControl, ChatInputOwner, ChatMergedInput, ChatRunClaim,
@@ -293,7 +293,7 @@ class RelationalChatRepository:
         )
 
     async def append_model_context(
-        self, *, session_id: str, items: Iterable[ModelContextItem],
+        self, *, session_id: str, items: tuple[ModelContextItem, ...],
         expected_revision: int | None = None, turn_id: str | None = None, run_id: str | None = None,
         step_index: int | None = None,
     ) -> ModelContextSnapshot:
@@ -303,7 +303,7 @@ class RelationalChatRepository:
         )
 
     async def replace_model_context_surface(
-        self, *, session_id: str, items: Iterable[ModelContextItem], expected_revision: int,
+        self, *, session_id: str, items: tuple[ModelContextItem, ...], expected_revision: int,
         turn_id: str | None = None, run_id: str | None = None, step_index: int | None = None,
     ) -> ModelContextSnapshot:
         return await self._model_context.replace_model_context_surface(
@@ -312,7 +312,7 @@ class RelationalChatRepository:
         )
 
     async def sync_model_context_surface(
-        self, *, session_id: str, items: Iterable[ModelContextItem], expected_revision: int,
+        self, *, session_id: str, items: tuple[ModelContextItem, ...], expected_revision: int,
         turn_id: str | None, run_id: str, step_index: int | None = None,
     ) -> ModelContextSnapshot:
         return await self._model_context.sync_model_context_surface(
@@ -321,7 +321,7 @@ class RelationalChatRepository:
         )
 
     async def prepare_model_context_call(
-        self, *, session_id: str, items: Iterable[ModelContextItem], expected_revision: int,
+        self, *, session_id: str, items: tuple[ModelContextItem, ...], expected_revision: int,
         system_prompt: str, tools: list[dict[str, Any]], boundary_kind: str, turn_id: str | None,
         run_id: str, step_index: int | None = None, request_options: Mapping[str, Any] | None = None,
     ) -> tuple[ModelContextSnapshot, ModelContextBoundary]:

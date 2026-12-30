@@ -1892,7 +1892,10 @@ Chat application writers depend on `chat/ports.py`: transcript, acceptance,
 outcome, model context, outbound delivery, memory handoff, and execution budget
 contracts. The chat domain imports its writer ports from the same
 `magi_plugin_sdk.storage_ports.chat` declarations used by storage dispatch.
-Only the SDK declares their method signatures. The architecture test checks
+Only the SDK declares their method signatures. Model-context writes carry an
+ordered tuple of items encoded as a JSON array. The generated dispatcher
+validates every item before invoking the repository, including when the
+operation also records a model-call boundary. The architecture test checks
 both the application imports and those declarations for physical storage
 access. `ChatRepository` composes those capabilities without exposing a path,
 connection, or database row. `bootstrap/chat_storage.py` selects the storage adapters for

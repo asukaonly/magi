@@ -1,15 +1,16 @@
 """Default storage publication and selection fencing precede domain consumers."""
 
-from types import SimpleNamespace
+import pytest
 
 from magi_chat_storage.relational_store import RelationalChatRepository
-import pytest
+from magi_plugin_sdk.storage import StorageCall
 from _shared.chat_inputs import delivery_envelope
 from _shared.storage_plugins import start, stop
-from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.bootstrap.storage_plugins import build_storage_plugin_runtime
 from magi.bootstrap.storage_selection import binding_file
 from magi.bootstrap.structured_storage import StructuredStorageModule
+from magi.chat.model_context import ModelContextItem
+from magi.chat.task_agent.model_context_port import ChatModelContextPort
 from magi.config.storage_models import StructuredStorageSettings, StorageSelection
 from magi.utils.runtime import RuntimePaths
 
@@ -36,6 +37,47 @@ async def test_sqlite_selection_publishes_all_domains_and_reopens(tmp_path):
         finally:
             await stop(context, module)
         assert context.chat.store is context.chat.reader is context.chat.state_transfer is None
+
+
+@pytest.mark.filterwarnings("error:Pydantic serializer warnings")
+async def test_model_context_surfaces_cross_the_storage_plugin_boundary(tmp_path):
+    context, module = await start(RuntimePaths(base_dir=tmp_path), StructuredStorageSettings())
+    try:
+        store = context.chat.store
+        await store.create_user_turn_once(
+            session_id="s", user_id="u", turn_id="t", message_text="hello",
+            created_at_ms=100, request_fingerprint="hello",
+            runtime_envelope=delivery_envelope("u", "s", "t", "hello"),
+        )
+        messages = [{"role": "user", "content": "hello"}]
+        item = ModelContextItem.from_prompt_message(messages[0], source="chat")
+        initial = await store.append_model_context(session_id="s", items=(item,))
+        assert initial.items == (item,)
+        replaced = await store.replace_model_context_surface(
+            session_id="s", items=initial.items, expected_revision=initial.revision,
+        )
+        port = ChatModelContextPort(store=store, session_id="s", revision=replaced.revision)
+        await port.commit(
+            messages=messages, run_id="r", turn_id="t", step_index=1,
+            system_prompt="system", tools=[], boundary_kind="tool_loop",
+        )
+        messages.append({"role": "assistant", "content": "hi"})
+        await port.commit(messages=messages, run_id="r", turn_id="t", step_index=2)
+        working = await store.load_model_context(session_id="s", run_id="r")
+        assert working.revision == port.revision
+        assert working.to_prompt_messages() == [
+            {"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"},
+        ]
+
+        invalid = StorageCall(
+            session_id=store.session_id, repository="chat", operation="append_model_context",
+            arguments={"session_id": "s", "items": [item.to_payload(), {**item.to_payload(), "kind": "unknown"}]},
+        )
+        result = await store.transport.invoke(invalid)
+        assert result.error == "invalid"
+        assert (await store.load_model_context(session_id="s")).revision == replaced.revision
+    finally:
+        await stop(context, module)
 
 
 async def test_changed_binding_is_rejected_before_any_provider_open(tmp_path, monkeypatch):
