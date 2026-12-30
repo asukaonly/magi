@@ -112,7 +112,10 @@ impl Write for RotatingLog {
 }
 
 fn open_private(path: &Path) -> io::Result<File> {
-    open_private_with_options(path, OpenOptions::new().create(true).read(true).append(true))
+    open_private_with_options(
+        path,
+        OpenOptions::new().create(true).read(true).append(true),
+    )
 }
 
 fn open_private_with_options(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
@@ -126,6 +129,27 @@ fn open_private_with_options(path: &Path, options: &mut OpenOptions) -> io::Resu
         return Err(io::Error::other("Log path is not a regular file"));
     }
     Ok(file)
+}
+
+/// Truncate service logs and backups in place so open writers keep their handles.
+pub(crate) async fn clear_server_logs(directory: PathBuf) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || truncate_logs(&directory))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn truncate_logs(directory: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            return Err(io::Error::other("Unexpected entry in server log directory"));
+        }
+        let file = open_private_with_options(&entry.path(), OpenOptions::new().write(true))?;
+        file.set_len(0)?;
+        file.sync_all()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn capture_worker_output(
@@ -168,8 +192,8 @@ where
 mod tests {
     use super::*;
 
-    #[test]
-    fn rotation_keeps_a_bounded_tail_and_respects_external_clear() {
+    #[tokio::test]
+    async fn rotation_keeps_a_bounded_tail_and_respects_external_clear() {
         let root = std::env::temp_dir().join(format!("magi-log-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let path = root.join("backend.log");
@@ -178,15 +202,25 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"mnop");
         assert_eq!(fs::read(log.backup(1)).unwrap(), b"ijkl");
         assert_eq!(fs::read(log.backup(2)).unwrap(), b"efgh");
-        OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&path)
-            .unwrap();
+        clear_server_logs(root.clone()).await.unwrap();
+        for file in [&path, &log.backup(1), &log.backup(2)] {
+            assert!(fs::read(file).unwrap().is_empty());
+        }
         log.write_all(b"new").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         drop(log);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn clearing_logs_rejects_nested_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("unexpected");
+        fs::create_dir(&directory).unwrap();
+        let nested = directory.join("outside.log");
+        fs::write(&nested, b"preserved").unwrap();
+        assert!(truncate_logs(root.path()).is_err());
+        assert_eq!(fs::read(nested).unwrap(), b"preserved");
     }
 
     #[test]
@@ -210,13 +244,16 @@ mod tests {
         use std::os::unix::fs::symlink;
         let root = std::env::temp_dir().join(format!("magi-log-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
-        let target = root.join("protected");
+        let external = tempfile::tempdir().unwrap();
+        let target = external.path().join("protected");
         fs::write(&target, b"preserved").unwrap();
         let path = root.join("backend.log");
         symlink(&target, &path).unwrap();
+        assert!(truncate_logs(&root).is_err());
         assert!(RotatingLog::with_limit(&path, 4).is_err());
         fs::remove_file(&path).unwrap();
         symlink(&target, root.join("backend.log.1")).unwrap();
+        assert!(truncate_logs(&root).is_err());
         assert!(RotatingLog::with_limit(&path, 4).is_err());
         assert_eq!(fs::read(target).unwrap(), b"preserved");
         fs::remove_dir_all(root).unwrap();

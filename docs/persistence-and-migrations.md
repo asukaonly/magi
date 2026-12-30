@@ -597,9 +597,11 @@ the internal full-clear implementation. A failed clear keeps the marker and
 business gate closed; the same operation can be retried or recovered on restart.
 
 Python clears its pending queue row and truncates its WAL after its own phase
-succeeds. The server stops that recovery worker, clears server logs, persists
-content-free completion/count records in `service/operations/`, and removes the
-pending marker. A completion record survives an ambiguous HTTP response and
+succeeds. The supervisor stops the recovery worker, then asks the
+[log owner](../crates/magi-server-runtime/src/logs.rs) to truncate the current
+files and backups in place. Unexpected directory entries fail the clear.
+After log cleanup the server persists content-free completion/count records
+in `service/operations/` and removes the pending marker. A completion record survives an ambiguous HTTP response and
 makes the same operation ID idempotent. If the process exits after completion
 publication but before marker removal, startup finishes the marker removal
 without repeating the clear. The completed operation also becomes the durable

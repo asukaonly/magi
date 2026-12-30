@@ -1,6 +1,6 @@
 pub mod demo;
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::process::Stdio;
 use std::sync::{atomic::Ordering, Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -98,7 +98,10 @@ pub async fn run(
     state.listener_address = Some(listener_address);
     state.apns = match magi_gateway::push::Apns::from_env() {
         Ok(provider) => provider.map(Arc::new),
-        Err(error) => { eprintln!("APNs is unavailable: {error}"); None }
+        Err(error) => {
+            eprintln!("APNs is unavailable: {error}");
+            None
+        }
     };
     let push_task = tokio::spawn(magi_gateway::push::run(state.clone(), shutdown.clone()));
     let router = api::build_router(state);
@@ -136,8 +139,13 @@ pub async fn run(
     let bridge_storage_ready = Arc::clone(&storage_ready);
     let bridge_connection = Arc::clone(&connection);
     let mut bridge = tokio::spawn(async move {
-        magi_gateway::notification_bridge::run_notification_bridge(bridge_connection, Some(emitter), bridge_storage_ready, bridge_shutdown)
-            .await;
+        magi_gateway::notification_bridge::run_notification_bridge(
+            bridge_connection,
+            Some(emitter),
+            bridge_storage_ready,
+            bridge_shutdown,
+        )
+        .await;
     });
     let mut budget = RestartBudget::default();
     let worker_loop = async {
@@ -237,11 +245,9 @@ pub async fn run(
                                 .as_ref()
                                 .expect("clear recovery owner")
                                 .transaction_id;
-                            let logs = config.data_dir.join("logs");
                             let completed = async {
-                                tokio::task::spawn_blocking(move || clear_server_logs(&logs))
-                                    .await
-                                    .map_err(|e| e.to_string())??;
+                                crate::logs::clear_server_logs(config.data_dir.join("logs"))
+                                    .await?;
                                 maintenance.complete(id, result).await
                             }
                             .await;
@@ -595,26 +601,6 @@ async fn run_restore_worker(
     }
 }
 
-fn clear_server_logs(directory: &std::path::Path) -> Result<(), String> {
-    for entry in fs::read_dir(directory).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let metadata = entry.file_type().map_err(|e| e.to_string())?;
-        if !metadata.is_file() {
-            return Err("Unexpected entry in server log directory".into());
-        }
-        let mut options = OpenOptions::new();
-        options.write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let file = options.open(entry.path()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
 fn ipc_address(path: &std::path::Path) -> Result<String, String> {
     #[cfg(unix)]
     {
@@ -709,7 +695,8 @@ impl WorkerProcess {
             command.as_std_mut(),
             &std::env::current_exe().map_err(|e| e.to_string())?,
             shutdown_timeout_secs,
-        ).map_err(|e| format!("Failed to prepare worker guardian: {e}"))?;
+        )
+        .map_err(|e| format!("Failed to prepare worker guardian: {e}"))?;
         #[cfg(windows)]
         command.creation_flags(0x08000000);
         let mut child = command
