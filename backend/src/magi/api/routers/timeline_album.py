@@ -234,6 +234,7 @@ class AlbumOffer(BaseModel):
     recipient: str
     local: bool
     count: int
+    rounds: Literal[1, 2]
 
 
 class AlbumView(BaseModel):

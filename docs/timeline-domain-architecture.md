@@ -67,6 +67,30 @@ claim of novelty or intent. Hash all comparison inputs into the approval
 binding. Neither past originals nor their identifiers enter the response
 or the model payload.
 
+### Evidence selection and ordering
+
+A model offer reports both the number of subjects and the number of
+selection rounds. Before making that offer the service limits the
+eligible set to 80 subjects and 7,200 UTF-8 bytes of complete serialized
+cards. It allocates room to both owner expressions and activities.
+Comparison uses that exact set for both selectors. Activity cards include
+at most three verified pairs of day/time, checked label and page category.
+Only an approved frequency band can describe earlier months. A temporary
+reference selects one focus. The client renders the resulting evidence
+with localized templates. No generated narrative, raw URL, profile,
+internal event ID, comparison input or revision is returned by the model.
+
+More than four candidates, a choice between grouped and other records,
+or multiple focuses for a group trigger a second order with rebound
+references. Reverse the order including alternative pairs, moving the
+center of an odd list. Revalidate the recipient, sources and one-use
+approval before each dispatch and recheck before publication. An empty
+vote can finish early. Invalid or unrecognized IDs reject the request.
+Keep only subjects chosen in both orders. Identical slot choices with
+different subjects cause abstention. A tied pair choice keeps the more
+specific of the voted pairs in the original evidence order. Re-anchor its
+day and timestamp and then sort for reading. Never backfill an abstention.
+
 ### Sealed originals
 
 The shared memory database owns reversible `timeline_seals` handles.

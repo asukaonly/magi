@@ -176,8 +176,15 @@ core model. Identical provider names include their instance IDs.
 Confirmation is valid once for five minutes and binds the reader, month,
 candidate set, recipient and policy.
 Only confirmed selections send text excerpts, day numbers, kinds, sources
-and temporary references. The recipient may be remote. Already dispatched
-material cannot be recalled. A changed input invalidates the whole result,
+and temporary references. Activity groups also send the approved subject,
+record and day counts, activity mix, frequency indicator when available
+and up to three pairs of times, titles of tracks, page types or versions.
+The model chooses references. Magi displays the selected pair using
+localized wording. The preview indicates when two selection rounds are
+planned. These use the same subjects in different orders and only keep
+shared choices. No agreement or a vote based only on position can leave
+the reading empty. A failed request may be retried. The recipient may be
+remote. Already dispatched material cannot be recalled. A changed input invalidates the whole result,
 including selections that did not feature that input. No generated caption
 or selection is written into memory. Failure leaves the local reading
 available. During a model request, stop waiting to cancel the request and

@@ -11,10 +11,11 @@ from ...memory.l2.experiences.curation import digest
 from ...memory.l2.experiences.keeps import KeepStore
 from ...memory.l2.experiences.reading_images import member_images
 from ...memory.personal_history import HistoryChanged, PersonalHistory
+from .ballot import shortlist
 from .candidates import Month, Pool, build_pool
 from .curator import Curator
 from .imports import import_pool
-from .selection import LIMIT, Pick, for_model, ranked
+from .selection import LIMIT, Pick, ranked
 
 Intent = Literal["read", "prepare", "select", "compare"]
 
@@ -93,8 +94,9 @@ async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> l
 
 def _inputs(pool: Pool, scope: Scope) -> list[Pick]:
     # An explicit keep affects local presentation only, never model eligibility.
-    return for_model(
-        [p for p in pool.items if scope.include_chat or p.source not in {"chat", "history_import"}]
+    return shortlist(
+        [p for p in pool.items if scope.include_chat or p.source not in {"chat", "history_import"}],
+        scope.month.zone,
     )
 
 
@@ -149,7 +151,7 @@ async def read_album(
             ]
         )
         if intent == "prepare":
-            result["offer"] = curator.offer(binding, len(choices))
+            result["offer"] = curator.offer(binding, choices)
             return result
 
     async def verify() -> None:
@@ -168,6 +170,7 @@ async def read_album(
         binding=binding,
         token=token or "",
         choices=choices,
+        zone=scope.month.zone,
         check=before_send,
     )
     async with memory.memory_operation_guard():

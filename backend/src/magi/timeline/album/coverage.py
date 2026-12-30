@@ -7,10 +7,11 @@ import time
 from ...memory.history_governance import governance_revision
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import HistoryChanged, PersonalHistory
+from .ballot import shortlist
 from .candidates import build_pool
 from .observations import observation
 from .reading import Scope
-from .selection import LIMIT, Pick, candidate, for_model, ranked
+from .selection import LIMIT, Pick, candidate, ranked
 
 
 async def check_coverage(
@@ -77,6 +78,6 @@ async def check_coverage(
             "candidates": total,
             "selected": matches(ranked(local, limit=LIMIT)),
             "permitted": matches(allowed),
-            "shortlisted": matches(for_model(local)),
+            "shortlisted": matches(shortlist(local, month.zone)),
             "partial": pool.partial,
         }

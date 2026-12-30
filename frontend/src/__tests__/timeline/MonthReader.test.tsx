@@ -22,7 +22,7 @@ const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().
 const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null,cue:null};
 const words:AlbumItem = {...note, event_id:'user',text:'The empty chair',kind:'words',source:'chat',timestamp:start+129600};
 const result:AlbumView = {start,end,items:[note],partial:false,offer:null,comparison:null,photo_accounts:[]};
-const offer = {recipient:'Test model', count:2, local:false,token:'g'.repeat(43)};
+const offer = {recipient:'Test model', count:2, rounds:1, local:false,token:'g'.repeat(43)};
 const account = {source:'photo_library',connection_id:'camera'};
 const photo = {...account,event_id:'pic',timestamp:start+7200,asset_ref:'source-object://pic.'+'f'.repeat(64)};
 const pic:AlbumItem = {...note,event_id:photo.event_id,source:photo.source,timestamp:photo.timestamp,photo,text:'Spring',kind:'activity'};
@@ -183,6 +183,22 @@ it('never invokes a model from a preview or cancel, and changing scope discards 
   await userEvent.click(button('Cancel'));
   await screen.findByText(note.text);
   expect(transport.post.mock.calls.every(([,b]) => !b.token)).toBe(true);
+});
+
+it('announces reordered selection before consent and rejects an unrecognized number of rounds', async()=>{
+  setup();
+  await screen.findByText(note.text);
+  transport.post.mockResolvedValueOnce({...result,items:[],offer:{...offer,rounds:2}});
+  await userEvent.click(button('Arrange this month'));
+  await userEvent.click(screen.getByLabelText('Use a model for this selection'));
+  expect(await screen.findByText(/reviewed in two orders/)).toBeVisible();
+  expect(screen.getByText(/up to three pairs/)).toBeVisible();
+  expect(button('Confirm two selection rounds')).toBeEnabled();
+  expect(transport.post.mock.calls.every(([,b])=>!b.token)).toBe(true);
+  await userEvent.click(button('Cancel'));
+  await screen.findByText(note.text);
+  transport.post.mockResolvedValueOnce({...result,items:[],offer:{...offer,rounds:3}});
+  await expect(requestAlbum(scope,{intent:'prepare'},start,end,new AbortController().signal)).rejects.toThrow();
 });
 
 it('stops waiting for selection and ignores even a successful late response', async () => {

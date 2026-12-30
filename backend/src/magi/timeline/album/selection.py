@@ -197,7 +197,9 @@ def _family(row: Pick) -> str | None:
     return "music" if row.cue.kind in ("music", "genre") else "web"
 
 
-def ranked(items: list[Pick], *, limit: int, shortlist: bool = False) -> list[Pick]:
+def ranked(
+    items: list[Pick], *, limit: int, shortlist: bool = False, chronological: bool = True
+) -> list[Pick]:
     """Give the owner's choices priority, then spread finite space across days and sources."""
     pending = sorted(items, key=lambda x: (x.timestamp, x.event_id))
     selected: list[Pick] = []
@@ -248,7 +250,7 @@ def ranked(items: list[Pick], *, limit: int, shortlist: bool = False) -> list[Pi
                 or row.text.casefold() != signature
             )
         ]
-    return sorted(selected, key=lambda x: (x.timestamp, x.event_id))
+    return sorted(selected, key=lambda x: (x.timestamp, x.event_id)) if chronological else selected
 
 
 def for_model(items: list[Pick]) -> list[Pick]:

@@ -189,3 +189,103 @@ async def test_truncated_history_never_contributes_a_comparison(album, monkeypat
     monkeypatch.setattr(activity, "collect_observations", short)
     result = (await client.post("album", json=dict(MONTH, compare_history=True))).json()
     assert result["partial"] and result["items"][0]["cue"]["baseline"] is None
+
+
+async def test_ballots_bind_alternative_pairs_and_omit_internal_lineage(album):
+    client, memory = album
+    await seed(memory)
+    await memory.l1.store(song("track5", instant(12), "Pine"))
+    # The later span is R1b in the forward ballot, then R2 in reverse.
+    replies = ['{"picks":["R1b"]}', '{"picks":["R2"]}']
+    async with summary_transport(replies=replies) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        assert not bodies and offer["rounds"] == 2 and offer["count"] == 2
+        cmd = dict(WEB, intent="compare", token=offer["token"])
+        response = await client.post("album", json=cmd)
+        assert response.status_code == 200, response.text
+        [selected] = response.json()["items"]
+        assert selected["cue"]["link"]["last"]["event_id"] == "track5"
+        assert selected["cue"]["link"]["relation"] == "span"
+        assert response.json()["comparison"][0]["cue"]["link"]["relation"] == "return"
+        assert (await client.post("album", json=cmd)).status_code == 409
+        assert len(bodies) == 2 and bodies[0].index("Harbor") < bodies[0].index("shore")
+        assert bodies[1].index("Harbor") > bodies[1].index("shore")
+        for body in bodies:
+            for fact in ("Pine", "River", "10 10:00", "v1.2.3", "v1.2.4", "releases"):
+                assert fact in body
+            for forbidden in (
+                "Lamp",
+                "Missing",
+                "track2",
+                "track5",
+                "version1",
+                "owner/",
+                "github.com",
+                "Private page heading",
+                "profile",
+                "revision",
+                "event_id",
+            ):
+                assert forbidden not in body
+
+
+async def test_position_only_votes_cannot_publish_an_accidental_overlap(album):
+    client, memory = album
+    await seed(memory)
+    for i in range(3):
+        for d in (1, 2):
+            await memory.l1.store(
+                song(f"artist{i}-{d}", instant(i + d), "Rain", artist=f"Extra {i}")
+            )
+    reply = '{"picks":["R1","R2","R3","R4"]}'
+    async with summary_transport(replies=[reply, reply]) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        assert offer["count"] == 5 and offer["rounds"] == 2
+        result = (
+            await client.post("album", json=dict(WEB, intent="compare", token=offer["token"]))
+        ).json()
+        assert result["items"] == [] and len(result["comparison"]) == 3
+        assert len(bodies) == 2
+
+
+async def test_withdrawing_a_group_member_during_first_vote_prevents_second_send(
+    album, monkeypatch
+):
+    client, memory = album
+    await seed(memory)
+    async with summary_transport(replies=['{"picks":["R2"]}', '{"picks":["R1"]}']) as (
+        pool,
+        bodies,
+    ):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        transport = pool.get("auxiliary")._client._client
+        send = transport.send
+
+        async def withdraw(*args, **kwargs):
+            reply = await send(*args, **kwargs)
+            await OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER).respond(
+                "less", ["track2"], None
+            )
+            return reply
+
+        monkeypatch.setattr(transport, "send", withdraw)
+        response = await client.post(
+            "album", json=dict(WEB, intent="compare", token=offer["token"])
+        )
+        assert response.status_code == 409 and len(bodies) == 1
+        assert "Harbor" not in response.text and "shore" not in response.text
+
+
+async def test_invented_pair_in_second_vote_never_leaks_or_falls_back_to_first_vote(album):
+    client, memory = album
+    await seed(memory)
+    replies = ['{"picks":["R1"]}', '{"picks":["R2c"]}']
+    async with summary_transport(replies=replies) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        response = await client.post("album", json=dict(WEB, intent="select", token=offer["token"]))
+        assert response.status_code >= 400 and len(bodies) == 2
+        assert "Harbor" not in response.text

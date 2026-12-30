@@ -78,6 +78,9 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
               recipient:offer.recipient, count:offer.count,
             })}</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">{t('timeline.album.egress')}</p>
+            {offer.rounds === 2 && <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {t('timeline.album.twice')}
+            </p>}
           </> : <p>{t(expired ? 'timeline.album.expired' : ready ? 'timeline.album.noModel' : 'common.loading')}{' '}
             {(expired || ready) && <button type="button" className="underline" onClick={() => {setPreview(undefined);setRetry(value => value+1);}}>
               {t('timeline.review.retry')}
@@ -98,7 +101,7 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
       </div>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={model && !offer} onClick={() => onConfirm(scope, mode, offer?.token)}>
-          {t(model ? 'timeline.album.send' : 'timeline.album.apply')}
+          {t(!model ? 'timeline.album.apply' : offer?.rounds === 2 ? 'timeline.album.sendTwice' : 'timeline.album.send')}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>
         {!model && !blind && !initial.import_job_id &&

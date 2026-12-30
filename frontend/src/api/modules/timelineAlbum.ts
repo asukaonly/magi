@@ -27,7 +27,7 @@ const view = z.object({
   items:clips, comparison:clips.nullable(), photo_accounts:z.array(account),
   offer:z.object({
     token:z.string().min(32).max(100), recipient:id.max(160), local:z.boolean(),
-    count:z.number().int().positive().max(80),
+    count:z.number().int().positive().max(80), rounds:z.union([z.literal(1),z.literal(2)]),
   }).strict().nullable(),
 }).strict();
 
