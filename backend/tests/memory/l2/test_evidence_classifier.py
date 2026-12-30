@@ -312,50 +312,49 @@ def test_classifier_maps_external_observation():
     assert classification.reason_code == "external_source"
 
 
-def _build_chat_response_action_event():
-    return Event(
-        type="ActionExecuted",
-        data={
-            "content": "懂你，这种天气确实烦。",
-            "author_type": "tool",
-            "content_type": "tool_result",
-            "action_type": "ChatResponseAction",
-            "user_id": "local_user",
-            "session_id": "s1",
-            "turn_id": "turn-1",
-            "success": True,
-        },
-        source="runtime_event_emitter",
-        level=EventLevel.INFO,
-        correlation_id="evt-runtime-chat-1",
-        timestamp=1710000004.0,
-    )
-
-
-def test_classifier_maps_assistant_runtime_derivation():
+def test_classifier_maps_explicit_assistant_runtime_derivation():
     from magi.memory.evidence import classify_event_evidence
 
-    classification = classify_event_evidence(
-        normalize_runtime_event(_build_chat_response_action_event())
-    )
-
+    event = normalize_runtime_event(Event(
+        type=EventTypes.AI_RESPONSE,
+        source="chat",
+        data={"content": "Derived answer", "content_type": "runtime_derivation"},
+    ))
+    classification = classify_event_evidence(event)
     assert classification.evidence_class == "assistant_runtime_derivation"
-    assert classification.reason_code == "runtime_chat_response_action"
+    assert classification.reason_code == "assistant_runtime_derivation"
 
 
-def test_normalize_promotes_chat_response_action_to_assistant_runtime_derivation():
-    """ChatResponseAction normalize override sets the runtime_derivation shape.
+@pytest.mark.parametrize("extra", [
+    {},
+    {"author_type": "assistant", "content_type": "runtime_derivation"},
+    {"author_type": "user", "content_type": "text"},
+])
+def test_action_telemetry_cannot_impersonate_dialogue(extra):
+    from magi.memory.evidence import classify_event_evidence
 
-    The evidence governance contract treats a runtime-emitted ChatResponseAction
-    as assistant speech (``conversation_only`` retrieval scope) rather than as
-    a tool result. Normalize must materialize that shape directly so the
-    classifier and downstream consumers do not have to re-detect it from
-    ``event_type`` / ``source`` / ``source_item_id``.
-    """
-    memory_event = normalize_runtime_event(_build_chat_response_action_event())
+    event = normalize_runtime_event(Event(
+        type=EventTypes.ACTION_EXECUTED, source="runtime_event_emitter",
+        data={"action_type": "ChatResponseAction", "content": "I like sushi.", **extra},
+    ))
+    assert event.author_type == "tool" and event.content_type == "tool_result"
+    assert event.ingest_target == IngestTarget.RUNTIME_ONLY
+    classification = classify_event_evidence(event)
+    assert classification.evidence_class == "system_runtime"
+    assert classification.speaker_role == "tool"
 
-    assert memory_event.author_type == "assistant"
-    assert memory_event.content_type == "runtime_derivation"
+
+def test_stored_telemetry_domain_precedes_assistant_payload():
+    from magi.memory.evidence import classify_event_evidence
+
+    event = normalize_runtime_event(Event(
+        type=EventTypes.ACTION_EXECUTED, source="runtime_event_emitter", data={"content": "Tool output"},
+    ))
+    event.author_type = "assistant"
+    event.content_type = "runtime_derivation"
+    classification = classify_event_evidence(event)
+    assert classification.evidence_class == "system_runtime"
+    assert classification.reason_code == "runtime_domain"
 
 
 def test_classifier_external_plugin_source_classifies_as_external_observation():

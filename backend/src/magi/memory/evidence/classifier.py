@@ -218,24 +218,18 @@ def _is_assistant(ctx: _ClassificationContext) -> bool:
     return ctx.author_role == "assistant"
 
 
-# Ordered list of evidence rules. First match wins.
-#
-# Order matters: ``runtime_chat_response_action`` precedes ``runtime_domain``
-# because an ``ActionExecuted`` wrapping ``ChatResponseAction`` has
-# ``memory_domain=runtime_telemetry`` but should be treated as assistant
-# speech (with retrieval scope ``conversation_only``), not as audit-only
-# runtime telemetry.
+# The event domain takes precedence over payload-declared authorship.
 EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
-    _EvidenceRule(
-        name="runtime_chat_response_action",
-        evidence_class=EvidenceClass.ASSISTANT_RUNTIME_DERIVATION,
-        matches=lambda ctx: _is_assistant(ctx) and ctx.content_type == "runtime_derivation",
-    ),
     _EvidenceRule(
         name="runtime_domain",
         evidence_class=EvidenceClass.SYSTEM_RUNTIME,
         matches=lambda ctx: ctx.memory_domain == MemoryDomain.RUNTIME_TELEMETRY
         or ctx.author_role == "system",
+    ),
+    _EvidenceRule(
+        name="assistant_runtime_derivation",
+        evidence_class=EvidenceClass.ASSISTANT_RUNTIME_DERIVATION,
+        matches=lambda ctx: _is_assistant(ctx) and ctx.content_type == "runtime_derivation",
     ),
     _EvidenceRule(
         name="external_source",

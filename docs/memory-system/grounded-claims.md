@@ -486,6 +486,7 @@ L2 ingestion uses shared evidence classification before LLM extraction. The impl
 Classifier and policy responsibilities:
 
 - Active classifier outputs: `user_self_report`, `user_question`, `user_request`, `assistant_tool_grounded`, `assistant_freeform`, `assistant_runtime_derivation`, `system_runtime`, `external_observation`
+- Runtime telemetry always classifies as `system_runtime`. Tool and skill executions carry the tool role and tool-result content. Action names cannot establish assistant speech. An explicit assistant derivation can be conversational evidence only outside telemetry.
 - `assistant_quote` remains a reserved provenance class; ordinary assistant quote-like text classifies as `assistant_freeform` unless upstream marks it more specifically
 - Each class maps to a `PolicyDecision` controlling `allow_graph_write`, `allow_assertion_write`, `evidence_weight`, etc.
 - Event policy uses exact capability booleans rather than an assertion-family scope. L2 extraction admission is separate from projection authority: authored user questions/requests may be interpreted, while their L1 fact-retrieval and direct-write permissions remain closed. An independently grounded `asserted` Claim can carry `user_self_report` authority, recorded in its evidence ledger alongside the original event class. Assertion admission and graph source metadata use the Claim evidence rather than the last event in a batch. `external_observation` may extract entities and write Graph facts, while higher-level promotion remains owned by derived rules with their own thresholds.
