@@ -9,6 +9,25 @@ import pytest
 from magi.core import sqlite_reads
 
 
+async def _gather_overlapping(monkeypatch, *requests, reads):
+    """Start borrowing only when every path has completed real filesystem resolution."""
+    resolve = sqlite_reads._ReadBatch.resolve
+    ready = asyncio.Event()
+
+    async def resolve_together(batch, path):
+        nonlocal reads
+        resolved = await resolve(batch, path)
+        reads -= 1
+        if reads == 0:
+            ready.set()
+        await ready.wait()
+        return resolved
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite_reads._ReadBatch, "resolve", resolve_together)
+        return await asyncio.wait_for(asyncio.gather(*requests), timeout=10)
+
+
 @pytest.mark.asyncio
 async def test_overlapping_reads_share_only_within_one_batch_and_file(tmp_path, monkeypatch):
     opened = AsyncMock(wraps=sqlite_reads.connect_aiosqlite)
@@ -28,11 +47,12 @@ async def test_overlapping_reads_share_only_within_one_batch_and_file(tmp_path, 
         with sqlite_reads.share_sqlite_reads():
             return await asyncio.gather(read(first), read(second), read(first))
 
-    assert await asyncio.gather(request(), request()) == [[1, 2, 1], [1, 2, 1]]
+    results = await _gather_overlapping(monkeypatch, request(), request(), reads=6)
+    assert results == [[1, 2, 1], [1, 2, 1]]
     assert opened.await_count == 4
     with sqlite3.connect(first) as db:
         db.execute("UPDATE items SET value = 3")
-    assert await request() == [3, 2, 3]
+    assert await _gather_overlapping(monkeypatch, request(), reads=3) == [[3, 2, 3]]
     assert opened.await_count == 6
 
 
@@ -98,10 +118,11 @@ async def test_batch_uses_canonical_file_keys_and_keeps_memory_databases_private
             assert rows[0]["value"] == 7
         assert [call.args[0] for call in opened.await_args_list] == [path.resolve()] * 3
         opened.reset_mock()
-        results = await asyncio.gather(*(
+        queries = [
             sqlite_reads.fetch_sqlite_rows(alias, "SELECT value FROM items", ())
             for alias in ["items.db", "~/items.db", path]
-        ))
+        ]
+        results = await _gather_overlapping(monkeypatch, *queries, reads=len(queries))
         assert [rows[0]["value"] for rows in results] == [7, 7, 7]
         rows = await sqlite_reads.fetch_sqlite_rows(":memory:", "PRAGMA database_list", ())
         assert rows[0]["file"] == ""
