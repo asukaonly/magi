@@ -51,14 +51,14 @@ async def needs_withdrawal_checks(memory: Any, start: float, end: float) -> bool
 async def evidence_revision(memory: UnifiedMemoryStore) -> tuple[int | None, ...]:
     """Fence derived text against equal-count replacements and local projection writes."""
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
-        async with db.execute(
+        rows = await db.execute_fetchall(
             """SELECT c.generation, v.revision
                FROM memory_clear_state c JOIN history_visibility v USING (singleton_id)
                WHERE c.singleton_id = 1"""
-        ) as cursor:
-            row = await cursor.fetchone()
-    if row is None or memory.memory_clear_in_progress():
+        )
+    if not rows or memory.memory_clear_in_progress():
         raise RuntimeError("Memory visibility unavailable")
+    (row,) = rows
     return (
         int(row[0]), int(row[1]), memory.memory_operation_epoch(), get_subject_revision_generation(),
         memory.l1.mutation_version if memory.l1 else None,
