@@ -16,12 +16,15 @@ from ..memory.l2.experiences.curation import require_version
 from ..memory.l2.experiences.organization import OrganizationStore
 from ..memory.personal_history import PersonalHistory, history_event
 from ..memory.privacy_filter import is_excluded_from_llm
+from .passive import private_preview
 from .period_text import moment_title, preview_text
 
 
 
 def personal_record(event: dict[str, Any]) -> bool:
     """Only user words and direct observations belong in passive reminiscence."""
+    if private_preview(event):
+        return False
     author = event.get("author_type")
     if event.get("source") in CONVERSATION_SOURCES and author != "user":
         return False

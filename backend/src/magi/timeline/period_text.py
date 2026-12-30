@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 
+from .passive import WEB_SOURCES, sensitive_label
 from .presentation_text import display_text, readable_label
 
-_WEB = frozenset({"chrome_history", "edge_history", "firefox_history", "safari_history", "browser"})
+_WEB = WEB_SOURCES
 # Replace complete contact/link tokens before truncation, including URL query strings.
 _CONTACT = re.compile(r"[\w.+%'-]+@[\w.-]+", re.I)
 _LINK = re.compile(r"(?:https?://|www\.)[^\s<>，。！？、]+", re.I)
@@ -38,6 +39,8 @@ def preview_text(value: str, limit: int = 120) -> str:
 
 def moment_title(title: str, source: str, summary: str = "") -> str:
     """Prefer authored notes and suppress generic browser destinations in recommendations."""
+    if (source in _WEB or source.endswith("_history")) and sensitive_label(title + " " + summary):
+        return ""
     if source == "manual_entry":
         return preview_text(summary or title)
     label = readable_label(display_text(title, source))

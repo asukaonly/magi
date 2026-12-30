@@ -16,6 +16,7 @@ from magi.memory.l1.overview_contracts import EventOverview, EventOverviewQuery
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..memory.history_governance import governance_revision
 from ..memory.personal_history import HistoryChanged, PersonalHistory
+from .passive import private_preview
 from .period_samples import period_samples
 from .period_text import moment_title, preview_text
 from .period_moments import Reading, pick_moments
@@ -111,7 +112,7 @@ class TimelinePeriodReviewBuilder:
             reading = Reading([], None)
             if history and cutoff > query.start:
                 summaries = await history.derivatives(
-                    summaries, accept=lambda row: query.start <= row["timestamp"] < cutoff,
+                    summaries, accept=lambda row: query.start <= row["timestamp"] < cutoff and not private_preview(row),
                 )
                 async with history.memory.memory_operation_guard():
                     facts, reading = await pick_moments(

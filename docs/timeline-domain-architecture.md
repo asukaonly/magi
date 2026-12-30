@@ -12,6 +12,13 @@ coverage. Sample counts, candidate coverage and selection are separate measures.
 The model shortlist has its own cap and eligibility checks including the current
 manual-entry projection. An owner-readable note can remain outside the model.
 
+Passive reading has its own disclosure rules. A browser title alone, including
+an unlabeled title or a member of a saved experience, cannot become an album
+excerpt or a selector input. Calendar previews and summary lineage also check
+private flags, sensitive browser labels and configured source restrictions.
+These checks do not remove originals from intentional history lookups.
+Unmarked short history queries are excluded from automatic chat selection.
+
 ### Sealed originals
 
 The shared memory database owns reversible `timeline_seals` handles.

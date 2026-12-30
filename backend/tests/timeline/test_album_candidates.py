@@ -55,6 +55,23 @@ def test_do_not_promote_commands_code_or_private_venting(text):
     assert _pick(text) is None
 
 
+@pytest.mark.parametrize("question", ["我最近在听什么歌？", "What did I listen to recently?"])
+def test_lookup_is_not_a_memory_unless_deliberately_kept(question):
+    assert _pick(question) is None
+    assert _pick(question, saved=True).lane == "saved"
+    assert _pick("我最近在听什么歌？想起了那次去海边的路。")
+
+
+def test_private_snapshot_is_not_a_candidate_even_when_saved():
+    assert _pick("a trip", saved=True, metadata_json={
+        "activity_snapshot": {"provenance": {"privacy_level": "private"}},
+    }) is None
+    assert _pick("a trip", source="browser") is None
+    assert _pick("a trip", source="custom", metadata_json={
+        "source_facets": [{"name": "browser.title", "text": "a trip"}]
+    }) is None
+
+
 def test_authorship_is_independent_from_permission_and_marks():
     for changes in (
         {"author_type": "assistant"},
@@ -162,7 +179,7 @@ async def test_source_budget_does_not_sacrifice_first_utterance_or_leak_partial(
 
 def test_shortlist_is_diverse_even_when_logs_outnumber_originals():
     words = [_pick(f"wrote something {i}", event_id=f"w{i}") for i in range(70)]
-    logs = [_pick(f"news {i}", source="browser", event_id=f"n{i}") for i in range(150)]
+    logs = [_pick(f"news {i}", source="calendar", event_id=f"n{i}") for i in range(150)]
     chosen = for_model(words + logs)
     assert len(chosen) == 80 and sum(row.source == "chat" for row in chosen) >= 60
     assert ranked([words[0], words[0]], limit=4) == [words[0]]

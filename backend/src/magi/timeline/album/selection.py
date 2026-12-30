@@ -23,6 +23,7 @@ from ...memory.privacy_filter import (
     should_exclude_event_from_llm,
 )
 from ...memory.statements import private_statement
+from ..passive import is_browser
 from ..period_moments import personal_record
 from ..period_text import moment_title, preview_text
 
@@ -69,19 +70,13 @@ def owner_words(event: Event, owner: str) -> bool:
     return bool(statement and statement.author_role == "owner" and not statement.confidential_hint)
 
 
-def _unsafe(event: Event) -> bool:
-    metadata = event.get("metadata_json") or {}
-    snapshot = metadata.get("activity_snapshot") or {}
-    for layer in (event, metadata, event.get("metadata") or {}, snapshot):
-        if not isinstance(layer, dict):
-            return True
-        if (
-            layer.get("confidential_hint")
-            or layer.get("privacy_labels")
-            or layer.get("privacy_level") == "private"
-        ):
-            return True
-    return False
+_LOOKUP = re.compile(
+    r"^(?:我(?:最近|这几天|上个月|昨天|今天|之前)?(?:在|都|曾经)?(?:听|看|浏览|搜|查)(?:了|过)?"
+    r"(?:哪些|什么|啥)(?:歌|音乐|网页|网站|电影|视频|书|东西)?(?:曲|呢)?|"
+    r"what (?:did i|have i|am i|was i) (?:listen(?:ing|ed)? to|watch(?:ing|ed)?|"
+    r"read(?:ing)?|brows(?:e|ing))(?: lately| recently| yesterday| last month)?)[？?。!！]*$",
+    re.I,
+)
 
 
 def _operational(text: str) -> bool:
@@ -90,6 +85,7 @@ def _operational(text: str) -> bool:
         return True
     return (
         len(text) > 800
+        or bool(_LOOKUP.fullmatch(text))
         or bool(_COMMAND.match(text) and len(lines) == 1)
         or sum(bool(_CODE.match(line)) for line in lines) * 2 >= len(lines)
     )
@@ -118,7 +114,7 @@ def candidate(
     experience_id: str | None,
 ) -> Pick | None:
     """Decide display and model eligibility independently on a governed original."""
-    if not personal_record(event) or _unsafe(event):
+    if not personal_record(event) or is_browser(event):
         return None
     source = event["source"]
     image = source_photo(event)

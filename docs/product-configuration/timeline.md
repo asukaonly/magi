@@ -142,6 +142,12 @@ partial sample. Additional conversation excerpts require a choice for this
 month. Only the owner's verified words qualify. Reading photos and running
 selection are separate choices. No image bytes go to the selector.
 
+Single browser titles stay out of both monthly reading and selection requests.
+Open history to look up a page deliberately. Short requests to retrieve
+recent listening or browsing history are skipped unless explicitly kept.
+Sensitive source labels and private browsing flags also suppress passive
+previews, without changing the original record.
+
 `POST /api/timeline/album` accepts a calendar month, IANA time zone and
 explicit scope. A preview lists the configured recipient name and model,
 locality and eligible count. The auxiliary selection can resolve to the
