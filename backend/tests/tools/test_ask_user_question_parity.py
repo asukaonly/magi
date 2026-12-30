@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from _shared.capability_tools import invoke_tool
-from magi.control.common import InteractionTimeoutError
+from magi.control.common import InteractionBroker, InteractionTimeoutError
 from magi.control.session_store import ControlSessionStore
 from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
 from magi.core.tool_context import ToolExecutionContext
@@ -29,39 +29,13 @@ class _Trace:
 
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
+        self.requested: asyncio.Future[str] = asyncio.get_running_loop().create_future()
 
     def record(self, name: str, **fields: Any) -> None:
         self.events.append((name, fields))
 
     def names(self) -> list[str]:
         return [name for name, _ in self.events]
-
-
-class _ImmediateAnswerBroker:
-    """Broker stub that returns a fixed answer once a waiter enters."""
-
-    def __init__(self, answer: str) -> None:
-        self._answer = answer
-
-    def user_content_generation(self) -> int:
-        return 0
-
-    async def wait(
-        self,
-        *,
-        interaction_id: str,
-        kind: str,
-        timeout_seconds: float,
-        metadata: dict[str, Any] | None = None,
-        expected_generation: int | None = None,
-        before_resolve=None,
-    ) -> Any:
-        # Yield once so the rest of the open/suspend flow runs before we
-        # resolve, mirroring a real out-of-band resolution.
-        await asyncio.sleep(0)
-        assert before_resolve is not None
-        assert await before_resolve(self._answer)
-        return self._answer
 
 
 class _TimeoutBroker:
@@ -182,6 +156,8 @@ def _install_spies(
 
     async def _spy_control_event(channel, payload, *, session_id=None, user_id=None, turn_id=None):
         trace.record("control_event", channel=channel)
+        if channel == "control.ask.requested":
+            trace.requested.set_result(payload["request_id"])
 
     # Canonical module surface (post-migration: reached by the host adapter).
     monkeypatch.setattr(
@@ -235,12 +211,16 @@ def _make_ctx(trace: _Trace, *, background: bool) -> ToolExecutionContext:
 async def test_parity_answered_foreground(monkeypatch: pytest.MonkeyPatch) -> None:
     trace = _Trace()
     store = ControlSessionStore()
-    _install_spies(monkeypatch, trace, store, _ImmediateAnswerBroker("the answer"))
+    broker = InteractionBroker()
+    _install_spies(monkeypatch, trace, store, broker)
 
-    result = await invoke_tool(AskUserQuestionTool(),
+    call = asyncio.create_task(invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "options": ["yes", "no"], "timeout_seconds": 30},
         _make_ctx(trace, background=False),
-    )
+    ))
+    request_id = await asyncio.wait_for(trace.requested, timeout=2)
+    assert await broker.resolve(interaction_id=request_id, kind="ask", response="the answer")
+    result = await call
 
     assert result.success is True
     assert result.data == {"answer": "the answer"}
@@ -314,19 +294,13 @@ async def test_parity_cancelled_foreground(monkeypatch: pytest.MonkeyPatch) -> N
     ctx = _make_ctx(trace, background=False)
     ctx.cancellation = cancellation
 
-    async def cancel_soon() -> None:
-        # Let the tool open the ask and enter the wait first.
-        for _ in range(50):
-            if store.ask_state("sess") is not None:
-                cancellation.cancel("test_cancel")
-                return
-            await asyncio.sleep(0.005)
-
-    asyncio.create_task(cancel_soon())
-    result = await invoke_tool(AskUserQuestionTool(),
+    call = asyncio.create_task(invoke_tool(AskUserQuestionTool(),
         {"question": "Proceed?", "timeout_seconds": 30},
         ctx,
-    )
+    ))
+    await asyncio.wait_for(trace.requested, timeout=2)
+    cancellation.cancel("test_cancel")
+    result = await call
 
     assert result.success is False
     assert result.error_code == "CANCELLED"
@@ -352,12 +326,16 @@ async def test_parity_cancelled_foreground(monkeypatch: pytest.MonkeyPatch) -> N
 async def test_parity_answered_background(monkeypatch: pytest.MonkeyPatch) -> None:
     trace = _Trace()
     store = ControlSessionStore()
-    _install_spies(monkeypatch, trace, store, _ImmediateAnswerBroker("bg-answer"))
+    broker = InteractionBroker()
+    _install_spies(monkeypatch, trace, store, broker)
 
-    result = await invoke_tool(AskUserQuestionTool(),
+    call = asyncio.create_task(invoke_tool(AskUserQuestionTool(),
         {"question": "Continue?", "timeout_seconds": 30},
         _make_ctx(trace, background=True),
-    )
+    ))
+    request_id = await asyncio.wait_for(trace.requested, timeout=2)
+    assert await broker.resolve(interaction_id=request_id, kind="ask", response="bg-answer")
+    result = await call
 
     assert result.success is True
     assert result.data == {"answer": "bg-answer"}
