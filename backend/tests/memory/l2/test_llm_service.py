@@ -112,15 +112,6 @@ class _ScenarioAwarePool:
         return self.adapters[scenario]
 
 
-class _SelectionAwarePool(_ScenarioAwarePool):
-    def __init__(self, adapters: dict[object, _FakeAdapter], selections: dict[object, object]) -> None:
-        super().__init__(adapters)
-        self._selections = selections
-
-    def get_selection(self, scenario):  # type: ignore[no-untyped-def]
-        return self._selections.get(scenario)
-
-
 class _RecordingLimiter:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -10,11 +11,11 @@ import aiosqlite
 import httpx
 import pytest
 
-from magi.config.models import ThinkingDepth
+from magi.config.models import AppConfig, ThinkingDepth
 from magi.llm.background_budget import BackgroundBudgetDecision, BackgroundBudgetExceededError
 
 from magi.core.model_priority import LLMRequestPriority
-from magi.llm import LLMScenario
+from magi.llm import LLMScenario, ScenarioLLMPool, create_llm_adapter
 from magi.memory.l2.llm_json_client import (
     L2InvalidJsonResponseError,
     L2LLMBudgetExceededError,
@@ -42,7 +43,6 @@ async def _provider_failure(monkeypatch, cause: Exception) -> L2LLMCallError:
     service = L2LLMService(None)
     provider_call = AsyncMock(side_effect=cause)
     monkeypatch.setattr(service, "_call_json_once", provider_call)
-    monkeypatch.setattr(service, "_resolve_max_output_tokens", lambda **kwargs: 100)
     monkeypatch.setattr("magi.memory.l2.llm_json_client._RATE_LIMIT_BACKOFF_SECONDS", (0, 0, 0))
     with pytest.raises(L2LLMCallError) as caught:
         await service._call_json_with_retries(
@@ -312,10 +312,47 @@ async def test_permanent_model_errors_still_end_on_first_attempt(
     assert (row["status"], row["attempt_count"], row["next_retry_at"]) == ("failed", 1, None)
 
 
-@pytest.mark.parametrize("capacity,expected", [(None, 32_768), (4_096, 4_096), (384_000, 32_768)])
-def test_extraction_budget_is_purpose_bound_and_clamped_by_model(capacity, expected):
-    service = L2LLMService(None)
-    service._scenario_llm_pool = SimpleNamespace(_config=SimpleNamespace(llm=SimpleNamespace(
-        selections={LLMScenario.AUXILIARY.value: SimpleNamespace(limits=SimpleNamespace(max_output_tokens=capacity))},
-    )))
-    assert service._resolve_max_output_tokens(scenario=LLMScenario.AUXILIARY) == expected
+@pytest.mark.parametrize(
+    "capacity,auxiliary_model,expected",
+    [(None, "", 32_768), (4_096, "", 4_096), (384_000, "", 32_768), (4_096, "gpt-4o-mini", 1_024)],
+)
+async def test_extraction_uses_selected_model_output_budget(monkeypatch, capacity, auxiliary_model, expected):
+    config = AppConfig(llm={
+        "providers": {"openai": {
+            "enabled": True,
+            "provider_type": "openai",
+            "display_name": "Test",
+            "services": {"chat": {"api_key": "test", "base_url": "https://provider.invalid/v1"}},
+        }},
+        "selections": {
+            "core": {
+                "provider_id": "openai", "model": "gpt-4o",
+                "limits": {"max_output_tokens": capacity},
+            },
+            "auxiliary": {
+                "provider_id": "openai", "model": auxiliary_model,
+                "limits": {"max_output_tokens": 1_024},
+            },
+        },
+    })
+    requests = []
+
+    async def receive(_transport, request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "completion", "object": "chat.completion", "created": 1, "model": requests[-1]["model"],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "{}"}, "finish_reason": "stop"}],
+        })
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", receive)
+    pool = ScenarioLLMPool(config=config, adapter_factory=create_llm_adapter)
+    adapter = pool.get(LLMScenario.AUXILIARY)
+    try:
+        await L2LLMService(pool)._generate_json(
+            system_prompt="Extract claims.", prompt="Test", request_kind="memory:l2_phase1_extract",
+        )
+    finally:
+        await adapter._client.close()
+    assert len(requests) == 1
+    assert requests[0]["model"] == (auxiliary_model or "gpt-4o")
+    assert requests[0]["max_tokens"] == expected

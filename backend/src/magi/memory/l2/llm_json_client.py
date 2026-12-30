@@ -16,6 +16,7 @@ from ...core.model_priority import LLMRequestPriority
 from ...llm import (
     LLMProviderBridge,
     LLMScenario,
+    ModelContextProfile,
     ProviderResponse,
     ScenarioLLMPool,
 )
@@ -26,6 +27,7 @@ from .model_egress import RecipientSnapshot, bound_recipient
 from .pipeline.model_window import ProjectionDispatchContended, check_projection_dispatch
 
 logger = get_logger("magi.memory.l2.llm_service")
+_JSON_OUTPUT_LIMIT = 32_768
 _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0)
 _JSON_FORMAT_RETRY_SUFFIX = """
 
@@ -100,6 +102,14 @@ class _L2JsonCall:
 class _L2JsonTarget:
     adapter: Any
     provider_bridge: LLMProviderBridge
+
+    @property
+    def max_output_tokens(self) -> int:
+        """Apply the extraction budget to the model bound to this request."""
+        profile: ModelContextProfile | None = getattr(self.adapter, "model_context", None)
+        if profile is None or profile.max_output_tokens is None:
+            return _JSON_OUTPUT_LIMIT
+        return min(_JSON_OUTPUT_LIMIT, profile.max_output_tokens)
 
 
 class _L2LLMJsonClientHostProtocol(Protocol):
@@ -288,7 +298,7 @@ class L2LLMJsonClientMixin:
         context: dict[str, Any],
         started_at: float,
     ) -> ProviderResponse:
-        max_output_tokens = self._resolve_max_output_tokens(scenario=call.scenario)
+        max_output_tokens = target.max_output_tokens
         attempt_index = 0
         while True:
             try:
@@ -498,37 +508,6 @@ class L2LLMJsonClientMixin:
         if adapter is None:
             return None
         return adapter, LLMProviderBridge(adapter)
-
-    def _resolve_max_output_tokens(self, *, scenario: LLMScenario) -> int:
-        default_limit = 32_768
-        host = self._llm_json_client_host()
-        pool = host._scenario_llm_pool
-        if pool is None:
-            return default_limit
-
-        selection = None
-        get_selection = getattr(pool, "get_selection", None)
-        if callable(get_selection):
-            try:
-                selection = get_selection(scenario)
-            except Exception:
-                selection = None
-        if selection is None:
-            config = getattr(pool, "_config", None)
-            llm_config = getattr(config, "llm", None)
-            selections = getattr(llm_config, "selections", None)
-            if isinstance(selections, dict):
-                selection = selections.get(scenario.value)
-
-        limits = getattr(selection, "limits", None)
-        max_output_tokens = getattr(limits, "max_output_tokens", None)
-        if max_output_tokens is None:
-            return default_limit
-        try:
-            resolved = int(max_output_tokens)
-        except (TypeError, ValueError):
-            return default_limit
-        return min(default_limit, resolved) if resolved > 0 else default_limit
 
     def _usage_log_fields(self, response: ProviderResponse) -> dict[str, Any]:
         usage = response.usage
