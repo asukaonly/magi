@@ -831,6 +831,9 @@ disabled-layer, empty-prose, quarantine, policy, or forget disposition. Publishi
 to the process-local bus alone is not a receipt. Startup and periodic recovery
 also inspect queued and terminal turns with pending memory; they retry only the
 memory projection for already executed turns and never rerun the agent.
+Retries, including a repeated submission of an accepted turn, check the
+durable receipt before publishing. A late commit by the memory subscriber
+therefore closes the pending obligation without a second publication.
 Confirmation uses the original accepted timestamp and stable business identity,
 so a forget rule terminates the obligation without resurrecting the message.
 For chat user and assistant projections, event translation also preserves the

@@ -701,9 +701,9 @@ async def test_startup_hands_projection_confirmation_to_delivery_scheduler(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    confirmation = AsyncMock(return_value=True)
+    confirmation = AsyncMock(side_effect=[False, True])
     monkeypatch.setattr(
-        "magi.chat.user_turn_delivery.recovery.wait_for_chat_memory_projection", confirmation
+        "magi.chat.user_turn_delivery.projection.wait_for_chat_memory_projection", confirmation
     )
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     record = await _create_delivery(
@@ -725,7 +725,7 @@ async def test_startup_hands_projection_confirmation_to_delivery_scheduler(
         ).recover_startup()
 
         current = await store.get_user_turn_delivery(turn_id=record.turn_id)
-        confirmation.assert_awaited_once()
+        assert confirmation.await_count == 2
         assert stats.projected == 1
         assert stats.scheduled == 1
         assert current is not None
@@ -744,8 +744,6 @@ async def test_startup_hands_projection_confirmation_to_delivery_scheduler(
 async def test_read_recovery_cannot_repopulate_l1_after_full_clear(
     runtime_paths_with_schema, monkeypatch,
 ) -> None:
-    from unittest.mock import AsyncMock
-    monkeypatch.setattr("magi.chat.user_turn_delivery.recovery.wait_for_chat_memory_projection", AsyncMock(return_value=True))
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await _create_delivery(
         store,
@@ -759,6 +757,11 @@ async def test_read_recovery_cannot_repopulate_l1_after_full_clear(
     read_service = _PausingReadService(runtime_paths_with_schema.chat_db_path)
     chat_clear = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     projector = _L1RecordingProjector()
+
+    async def confirmed(*, message_id: str, **_: object) -> bool:
+        return message_id in projector.message_ids
+
+    monkeypatch.setattr("magi.chat.user_turn_delivery.projection.wait_for_chat_memory_projection", confirmed)
     generation = _ClearGenerationState()
     clear_lifecycle = _clear_lifecycle(generation)
     recovery = _recovery_service(
@@ -1133,6 +1136,70 @@ async def test_explicit_non_prose_skip_completes_memory_delivery(runtime_paths_w
         queue.schedule_user_message.assert_not_awaited()
     finally:
         read_service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["ingress_retry", "startup", "periodic"])
+async def test_late_memory_receipt_completes_delivery_without_republishing(
+    runtime_paths_with_schema, monkeypatch, path,
+):
+    from magi.chat import first_context_projection, ingress_delivery
+    from magi.chat.projector import ChatProjector
+    from magi.events.events import EventTypes
+    from magi.memory.event_translation import translate
+
+    paths = runtime_paths_with_schema
+    memory = build_memory_store(
+        l1_db_path=str(paths.l1_memory_db_path), memory_db_path=str(paths.memory_db_path),
+        persist_dir=str(paths.memory_dir), enable_l0=False, enable_l3=False, enable_l4=False,
+        scenario_llm_pool=None,
+    )
+    await memory.initialize(start_projection_workers=False)
+    monkeypatch.setattr(first_context_projection, "_resolve_projection_memory", lambda: memory)
+    monkeypatch.setattr(first_context_projection, "_memory_layer_enabled", lambda _: True)
+    store = ChatStore(db_path=str(paths.chat_db_path))
+    record = await _create_delivery(store, turn_id="late-receipt", created_at_ms=100, projected=False)
+    publications = []
+
+    class RecordingBus:
+        async def publish(self, event):
+            publications.append(event)
+            return True
+
+    projector = ChatProjector(event_bus=RecordingBus())
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
+    read_service = _read_service(paths.chat_db_path)
+    try:
+        # The subscriber commits after the foreground zero-wait probe returned.
+        envelope = parse_user_turn_runtime_envelope(record)
+        receipt = await store.load_user_turn_once(
+            turn_id=record.turn_id, request_fingerprint=record.request_fingerprint,
+        )
+        assert receipt is not None and not receipt.created
+        await projector.project_user_message(
+            message_id=record.message_id, user_id=record.user_id, session_id=record.session_id,
+            turn_id=record.turn_id, content=envelope.message, created_at_ms=record.created_at_ms,
+        )
+        await memory.ingest_event(translate(publications[0]))
+        event_id = await memory.l1.find_event_id_by_idempotency(
+            source="chat", event_type=EventTypes.USER_MESSAGE, idempotency_key=record.message_id,
+        )
+        assert event_id is not None
+        assert await memory.l2.has_projection_job(event_id=event_id)
+        if path == "ingress_retry":
+            assert await ingress_delivery._project_user_message(envelope, receipt) == (True, None)
+        else:
+            service = _recovery_service(
+                store=store, read_service=read_service, projector=projector,
+                queue=_FastAdmittingQueue(store=store, command_id=91),
+            )
+            stats = await (service.recover_startup() if path == "startup" else service.retry_ready())
+            assert stats.projected == 1
+            assert (await store.get_user_turn_delivery(turn_id=record.turn_id)).projection_completed
+        assert len(publications) == 1
+    finally:
+        read_service.close()
+        await memory.shutdown()
 
 
 @pytest.mark.asyncio

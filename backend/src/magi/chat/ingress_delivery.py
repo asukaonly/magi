@@ -8,13 +8,7 @@ from magi.chat.provider import get_chat_message_notifier
 
 from ..core.logger import get_logger
 from ..events.explicit_memory import explicit_memory_request
-from ..events.first_context import (
-    FIRST_CONTEXT_STORY_INTERACTION_KIND,
-)
-from ..events.recall_feedback import (
-    RECALL_FEEDBACK_INTERACTION_KIND,
-    RecallFeedbackRequest,
-)
+from ..events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ..events.user_message_dispatch import (
     BOOTSTRAP_STATE_UPDATE_FAILED,
     CHAT_PROJECTION_FAILED,
@@ -23,15 +17,12 @@ from ..events.user_message_dispatch import (
 )
 from ..i18n import t
 from .contracts import CreateUserTurnResult
+from .first_context_projection import GUIDED_PROJECTION_TIMEOUT_SECONDS
 from .ingress_models import ChatIngressQueue
-from .first_context_projection import (
-    GUIDED_PROJECTION_TIMEOUT_SECONDS,
-    extract_chat_projection_metadata,
-    wait_for_chat_memory_projection,
-)
 from .ports import ChatRepository
-from .user_turn_delivery.envelope import UserTurnRuntimeEnvelope
 from .provider import get_chat_projector
+from .user_turn_delivery.envelope import UserTurnRuntimeEnvelope
+from .user_turn_delivery.projection import UserTurnProjection
 
 logger = get_logger(__name__)
 
@@ -84,51 +75,19 @@ async def _project_user_message(
     submission: UserTurnRuntimeEnvelope,
     persisted: CreateUserTurnResult,
 ) -> tuple[bool, MessageDispatchOutcome | None]:
-    if not submission.message.strip():
+    projection = UserTurnProjection(submission, persisted.message.message_id, persisted.message.created_at_ms)
+    if not projection.required:
         return True, None
-    recall_feedback = RecallFeedbackRequest.from_value(submission.metadata.get("recall_feedback"))
     try:
-        chat_projector = get_chat_projector()
-    except RuntimeError as exc:
-        logger.warning("Chat projector is unavailable: %s", exc)
+        if not persisted.created and await projection.confirmed():
+            return True, None
+        await projection.publish(get_chat_projector())
         if submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:
-            return False, _chat_projection_failed_outcome(submission, persisted)
-        return False, None
-    try:
-        await chat_projector.project_user_message(
-            message_id=persisted.message.message_id,
-            user_id=submission.user_id,
-            session_id=submission.session_id,
-            turn_id=submission.turn_id,
-            content=submission.message,
-            created_at_ms=persisted.message.created_at_ms,
-            interaction_kind=(
-                RECALL_FEEDBACK_INTERACTION_KIND
-                if recall_feedback is not None
-                else submission.interaction_kind
-            ),
-            standalone_text=not (submission.attachments or submission.metadata.get("skill_invocation")),
-            metadata=extract_chat_projection_metadata(submission.metadata),
-        )
-        if submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:
-            confirmed = await wait_for_chat_memory_projection(
-                message_id=persisted.message.message_id,
-                user_id=submission.user_id, session_id=submission.session_id,
-                turn_id=submission.turn_id, accepted_at=persisted.message.created_at_ms / 1000.0,
-                timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS,
-            )
-            if not confirmed:
+            if not await projection.confirmed(timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS):
                 return False, _chat_projection_failed_outcome(submission, persisted)
-        else:
-            confirmed = await wait_for_chat_memory_projection(
-                message_id=persisted.message.message_id,
-                user_id=submission.user_id, session_id=submission.session_id,
-                turn_id=submission.turn_id, accepted_at=persisted.message.created_at_ms / 1000.0,
-                timeout_seconds=(
-                    None if explicit_memory_request(submission.message) is not None else 0.0
-                ),
-            )
-        return confirmed, None
+            return True, None
+        timeout = None if explicit_memory_request(submission.message) is not None else 0.0
+        return await projection.confirmed(timeout_seconds=timeout), None
     except Exception as exc:
         logger.warning("Failed to project chat user message into L1: %s", exc)
         if submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:

@@ -6,19 +6,11 @@ import time
 
 from ...core.logger import get_logger
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
-from ...events.recall_feedback import (
-    RECALL_FEEDBACK_INTERACTION_KIND,
-    RecallFeedbackRequest,
-)
 from ...i18n import t
 from ..contracts import (
     CHAT_DELIVERY_STATE_READY,
     CHAT_DELIVERY_STATE_TERMINAL,
     ChatUserTurnDeliveryRecord,
-)
-from ..first_context_projection import (
-    extract_chat_projection_metadata,
-    wait_for_chat_memory_projection,
 )
 from ..memory_projection_clear import (
     ChatMemoryProjectionAdmission,
@@ -35,6 +27,7 @@ from .envelope import (
     InvalidUserTurnDeliveryEnvelopeError,
     parse_user_turn_runtime_envelope,
 )
+from .projection import UserTurnProjection
 from .scheduler import ChatUserTurnDeliveryScheduler
 
 logger = get_logger(__name__)
@@ -279,33 +272,14 @@ class ChatUserTurnDeliveryRecoveryService:
         if record.projection_completed:
             return record
         envelope = parse_user_turn_runtime_envelope(record)
-        # Empty attachment-only turns and quarantine diagnostics have no user prose to project.
-        if envelope.message.strip() and envelope.metadata.get("quarantined") is not True:
-            recall_feedback = RecallFeedbackRequest.from_value(envelope.metadata.get("recall_feedback"))
-            await self._chat_projector.project_user_message(
-                message_id=record.message_id,
-                user_id=envelope.user_id,
-                session_id=envelope.session_id,
-                turn_id=envelope.turn_id,
-                content=envelope.message,
-                created_at_ms=record.created_at_ms,
-                interaction_kind=(
-                    RECALL_FEEDBACK_INTERACTION_KIND
-                    if recall_feedback is not None
-                    else envelope.interaction_kind
-                ),
-                standalone_text=not (envelope.attachments or envelope.metadata.get("skill_invocation")),
-                metadata=extract_chat_projection_metadata(envelope.metadata),
-            )
+        projection = UserTurnProjection(envelope, record.message_id, record.created_at_ms)
+        # The subscriber may have committed after the ingress receipt probe.
+        if projection.required and not await projection.confirmed():
             await self._clear_lifecycle.ensure_current(admission)
-            if not await wait_for_chat_memory_projection(
-                message_id=record.message_id, user_id=record.user_id,
-                session_id=record.session_id, turn_id=record.turn_id,
-                accepted_at=record.created_at_ms / 1000.0,
-                timeout_seconds=(
-                    1.0 if envelope.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND else 0.0
-                ),
-            ):
+            await projection.publish(self._chat_projector)
+            await self._clear_lifecycle.ensure_current(admission)
+            guided = envelope.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND
+            if not await projection.confirmed(timeout_seconds=1.0 if guided else 0.0):
                 raise RuntimeError("Chat memory projection was not durably confirmed")
         await self._clear_lifecycle.ensure_current(admission)
         await self._chat_store.mark_user_turn_projection_completed(

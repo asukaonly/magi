@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from magi.chat import ingress_delivery, ingress_interactions, ingress_receipts
+from magi.chat.user_turn_delivery import projection as turn_projection
 from magi.events import user_message_dispatch as dispatch_errors
 from magi.events.runtime_queue import UserMessageScheduleOutcome, UserMessageScheduleResult
 from magi.chat import ingress as service
@@ -1168,7 +1169,7 @@ async def test_same_turn_retry_completes_enqueue_without_duplicate_delivery(
     monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
     monkeypatch.setattr(ingress_delivery, "get_chat_message_notifier", lambda: notifier)
     monkeypatch.setattr(
-        ingress_delivery,
+        turn_projection,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
@@ -1625,7 +1626,7 @@ async def test_concurrent_same_first_context_turn_records_one_bootstrap_start(
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
     monkeypatch.setattr(ingress_delivery, "get_chat_message_notifier", lambda: notifier)
     monkeypatch.setattr(
-        ingress_delivery,
+        turn_projection,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
@@ -1711,12 +1712,11 @@ async def test_projection_failure_is_retried_before_runtime_enqueue(
         return None
 
     async def _projection_confirmed(*, message_id: str, **context: object) -> bool:
-        _ = message_id, context
-        return True
+        return any(row["message_id"] == message_id for row in projector.user_messages)
 
     monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", _skip_bootstrap_mark)
     monkeypatch.setattr(
-        ingress_delivery,
+        turn_projection,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
@@ -1781,7 +1781,7 @@ async def test_ordinary_chat_remains_available_without_chat_projector(
 
 
 @pytest.mark.asyncio
-async def test_republished_projection_keeps_one_l1_event_when_stage_mark_retries(
+async def test_stage_mark_retry_uses_the_l1_receipt_without_republishing(
     monkeypatch: pytest.MonkeyPatch,
     runtime_paths_with_schema,
 ) -> None:
@@ -1838,26 +1838,14 @@ async def test_republished_projection_keeps_one_l1_event_when_stage_mark_retries
     assert first.error_code == dispatch_errors.CHAT_STORE_PERSIST_FAILED
     assert second.success is True
     assert third.success is True
-    assert len(bus.events) == 2
-    idempotency_keys = {
-        event.data.message_id  # type: ignore[union-attr]
-        for event in bus.events
-    }
-    assert len(idempotency_keys) == 1
-
-    l1 = build_l1_store(
-        db_path=str(runtime_paths_with_schema.l1_memory_db_path),
-        vector_enabled=False,
-    )
-    await l1.initialize()
-    translated = [translate(event) for event in bus.events]
-    assert all(item is not None for item in translated)
-    stored_ids = [await l1.store(item) for item in translated if item is not None]
-    assert stored_ids == [stored_ids[0], stored_ids[0]]
+    assert mark_attempts == 2
+    assert len(queue.commands) == 1
+    assert len(bus.events) == 1
+    assert first.message_id == second.message_id == third.message_id
     with sqlite3.connect(runtime_paths_with_schema.l1_memory_db_path) as db:
         assert db.execute(
             "SELECT COUNT(*) FROM fact_events WHERE idempotency_key = ?",
-            (next(iter(idempotency_keys)),),
+            (second.message_id,),
         ).fetchone() == (1,)
 
 
@@ -2403,7 +2391,7 @@ def test_guided_answer_rechecks_context_only_for_new_turns(monkeypatch, tmp_path
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
     monkeypatch.setattr(service, "_apply_user_prompt_submit_hook", hook)
     monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", active)
-    monkeypatch.setattr(ingress_delivery, "wait_for_chat_memory_projection", AsyncMock(return_value=True))
+    monkeypatch.setattr(turn_projection, "wait_for_chat_memory_projection", AsyncMock(return_value=True))
     monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", AsyncMock(return_value=None))
     app = FastAPI()
     app.include_router(_build_public_router(messages.user_messages_router, _PUBLIC_ROUTE_METHODS["messages"]),
