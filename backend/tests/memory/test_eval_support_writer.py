@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.events.events import EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.memory.event_contracts import MemoryEvent
 from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
 from magi.memory.eval_support.contracts import EvalMemoryWriteRecord
 from magi.memory.eval_support.writer import EvalMemoryWriter
@@ -27,6 +27,10 @@ async def test_writer_maps_user_and_assistant_roles_into_ingest_events() -> None
         timestamp=100.0,
         role="user",
         content="hello",
+        metadata={
+            "user_id": "other", "session_id": "other", "turn_id": "other", "task_id": "other",
+            "media_path": "/other", "idempotency_key": "reused", "source_item_id": "forged",
+        },
     )
     assistant_record = EvalMemoryWriteRecord(
         namespace="benchmark/longmemeval/run-1/q-1",
@@ -40,28 +44,31 @@ async def test_writer_maps_user_and_assistant_roles_into_ingest_events() -> None
     await writer.write_record(user_record)
     await writer.write_record(assistant_record)
 
-    first_event = unified_memory.ingest_event.await_args_list[0].args[0]
-    second_event = unified_memory.ingest_event.await_args_list[1].args[0]
+    user_event = unified_memory.ingest_event.await_args_list[0].args[0]
+    assistant_event = unified_memory.ingest_event.await_args_list[1].args[0]
 
-    assert first_event.type == EventTypes.USER_MESSAGE
-    assert first_event.data["user_id"] == user_record.namespace
-    assert first_event.data["session_id"] == "session-1"
-    assert first_event.data["content"] == "hello"
-    assert first_event.data["turn_id"] == "turn-1"
-    user_event = normalize_runtime_event(first_event)
+    assert isinstance(user_event, MemoryEvent)
+    assert user_event.event_type == EventTypes.USER_MESSAGE
+    assert user_event.user_id == user_record.namespace
+    assert user_event.session_id == "session-1"
+    assert user_event.content == "hello"
+    assert user_event.turn_id == "turn-1"
     assert user_event.source == "chat"
     assert user_event.author_type == "user"
-    assert first_event.metadata["eval_namespace"] == user_record.namespace
+    assert user_event.correlation_id == "turn-1"
+    assert (user_event.media_path, user_event.task_id, user_event.source_item_id, user_event.idempotency_key) == (
+        None, None, None, None,
+    )
     profile = resolve_extraction_profile(user_event)
     assert profile.profile_id == "chat.user_message"
     assert profile.allow_assertion
 
-    assert second_event.type == EventTypes.AI_RESPONSE
-    assert second_event.data["user_id"] == assistant_record.namespace
-    assert second_event.data["session_id"] == "session-1"
-    assert second_event.data["content"] == "hi"
-    assert second_event.data["turn_id"] == "turn-2"
-    assistant_event = normalize_runtime_event(second_event)
+    assert isinstance(assistant_event, MemoryEvent)
+    assert assistant_event.event_type == EventTypes.AI_RESPONSE
+    assert assistant_event.user_id == assistant_record.namespace
+    assert assistant_event.session_id == "session-1"
+    assert assistant_event.content == "hi"
+    assert assistant_event.turn_id == "turn-2"
     assert assistant_event.source == "chat"
     assert assistant_event.author_type == "assistant"
     assistant_policy = resolve_l2_policy(classify_event_evidence(assistant_event))
@@ -87,20 +94,19 @@ async def test_writer_maps_external_role_into_observation_event() -> None:
 
     event = unified_memory.ingest_event.await_args.args[0]
 
-    assert event.type == "BenchmarkExternalObservation"
-    assert event.data["author_type"] == "external"
-    assert event.data["user_id"] == record.namespace
-    assert event.data["session_id"] == "session-1"
-    assert event.data["content"] == 'Caroline said, "I like counseling."'
+    assert isinstance(event, MemoryEvent)
+    assert event.event_type == "BenchmarkExternalObservation"
+    assert event.user_id == record.namespace
+    assert event.session_id == "session-1"
+    assert event.content == 'Caroline said, "I like counseling."'
 
-    memory_event = normalize_runtime_event(event)
-    assert memory_event.source == "benchmark.eval_support"
-    assert resolve_extraction_profile(memory_event).profile_id == "source.default"
-    classification = classify_event_evidence(memory_event)
+    assert event.source == "benchmark.eval_support"
+    assert resolve_extraction_profile(event).profile_id == "source.default"
+    classification = classify_event_evidence(event)
     policy = resolve_l2_policy(classification)
 
-    assert memory_event.author_type == "external"
-    assert memory_event.memory_domain.label == "external_activity"
+    assert event.author_type == "external"
+    assert event.memory_domain.label == "external_activity"
     assert classification.evidence_class == "external_observation"
     assert policy.l1_retrieval_scope == "fact_authoritative"
     assert policy.allow_graph_write is True
@@ -126,5 +132,5 @@ async def test_writer_preserves_input_order_when_writing_multiple_records() -> N
 
     await writer.write_records(records)
 
-    written_turn_ids = [call.args[0].data["turn_id"] for call in unified_memory.ingest_event.await_args_list]
+    written_turn_ids = [call.args[0].turn_id for call in unified_memory.ingest_event.await_args_list]
     assert written_turn_ids == ["turn-1", "turn-2", "turn-3"]

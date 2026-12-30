@@ -1123,7 +1123,10 @@ async def test_eval_replay_persists_namespace_role_and_content(monkeypatch, tmp_
                         "timestamp": 100.0 + index + offset,
                         "role": role,
                         "content": f"{namespace}:{role}:private",
-                        "metadata": {"source_dataset": "replay-test"},
+                        "metadata": {
+                            "source_dataset": "replay-test", "idempotency_key": "shared",
+                            "source_item_id": "external", "media_path": "untrusted",
+                        },
                     }
                     for offset, role in enumerate(["user", "assistant"])
                 ]

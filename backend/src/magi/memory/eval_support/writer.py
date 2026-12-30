@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...events.events import Event, EventLevel, EventTypes
+from ...events.domain_payloads import TaskContext
+from ...events.events import Event, EventTypes
+from ..event_contracts import project_memory_event
+from ..reply_feedback import chat_feedback_metadata
 from .contracts import EvalMemoryWriteRecord
 
 
@@ -19,29 +22,20 @@ class EvalMemoryWriter:
 
     async def write_record(self, record: EvalMemoryWriteRecord) -> dict[str, Any]:
         event_type, author_type = self._resolve_role_mapping(record.role)
-        payload = {
-            "user_id": record.namespace,
-            "session_id": record.session_id,
-            "turn_id": record.turn_id,
-            "content": record.content,
-            "author_type": author_type,
-            "content_type": "text",
-            "runtime_namespace": "benchmark",
-        }
-        metadata = {
-            "eval_namespace": record.namespace,
-        }
-        if record.metadata:
-            metadata.update(record.metadata)
-
-        event = Event(
+        occurrence = Event(
             type=event_type,
-            data=payload,
-            timestamp=float(record.timestamp),
+            data=record,
+            timestamp=record.timestamp,
             source="benchmark.eval_support" if author_type == "external" else "chat",
-            level=EventLevel.INFO,
-            metadata=metadata,
-            correlation_id=str(record.turn_id or f"{record.session_id}:{record.timestamp}"),
+            correlation_id=record.turn_id or f"{record.session_id}:{record.timestamp}",
+        )
+        context = TaskContext(
+            session_id=record.session_id, turn_id=record.turn_id, task_id=None, user_id=record.namespace,
+        )
+        event = project_memory_event(
+            occurrence, context, event_type=event_type, content=record.content,
+            author_type=author_type, content_type="text",
+            metadata_json=chat_feedback_metadata({"content": record.content}) if author_type == "user" else None,
         )
         return await self._memory.ingest_event(event)
 

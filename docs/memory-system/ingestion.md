@@ -164,6 +164,11 @@ The worker always binds the message bus before starting memory subscriptions.
 Pending full-clear recovery holds ingestion and projection workers until recovery
 completes; there is no separate API-only memory lifecycle.
 
+Benchmark replay derives ownership, role and content from the typed replay
+record. Dataset metadata cannot supply a task, source item, media reference,
+or idempotency key. Reusing dataset labels across conversations and namespaces
+must leave each occurrence distinct.
+
 ### Chat Projection
 
 Chat truth is first written to `chat.db`. A subset is then projected as `L1` canonical facts. This projection is intentionally lossy: it retains what memory needs, not a full transcript copy.
