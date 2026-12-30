@@ -9,7 +9,7 @@ from _shared.chat_delivery import reply_port
 
 
 from agent.test_chat_postprocess_service import (
-    ChatPostProcessService, _FakeContextAssembler, _FakeEventEmitter, _chat_sse_seam,
+    ChatPostProcessService, _FakeEventEmitter, _chat_sse_seam,
     _create_admitted_user_turn, _plain_non_streamed_context_and_result,
     chat_store as chat_store, runtime_trace_store as runtime_trace_store,
     trace_event_bus as trace_event_bus,
@@ -61,7 +61,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
 
     deliver = AsyncMock(wraps=_chat_sse_seam(runtime_trace_store))
     post = agent._postprocess_service = ChatPostProcessService(
-        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(), get_event_emitter=_FakeEventEmitter,
+        get_event_emitter=_FakeEventEmitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store, event_bus=trace_event_bus, delivery=reply_port(deliver),
         session_runs=sessions, release_pending_inputs=release,

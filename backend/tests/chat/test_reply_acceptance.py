@@ -76,7 +76,6 @@ async def replies(runtime_paths_with_schema):
         emitter = AsyncMock()
         send = AsyncMock(return_value=DeliveryFanoutResult())
         service = ChatPostProcessService(
-            agent_id="chat:owner", context_assembler=SimpleNamespace(tool_state_view=None),
             chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
         )
         yield store, service, context, emitter, send
@@ -420,7 +419,6 @@ async def traced_reply(replies, runtime_paths_with_schema):
     subscriber = RuntimeTraceSubscriber(event_bus=bus, trace_store=traces)
     bus.publish.side_effect = subscriber._on_span_completed
     service = ChatPostProcessService(
-        agent_id="chat:owner", context_assembler=SimpleNamespace(tool_state_view=None),
         chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
         runtime_trace_store=traces, event_bus=bus,
         chat_read_service_factory=lambda: SimpleNamespace(aget_display_message=AsyncMock(return_value=None)),

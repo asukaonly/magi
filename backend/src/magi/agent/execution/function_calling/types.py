@@ -43,6 +43,25 @@ class ToolCallResult:
     delegated_reads: tuple[ActionReceipt, ...] = field(default=(), repr=False)
     dispatched_arguments: dict[str, Any] | None = field(default=None, repr=False)
 
+    @property
+    def execution_time_ms(self) -> int:
+        return max(0, round(self.execution_time * 1000))
+
+
+@dataclass(frozen=True, slots=True)
+class ToolObservation:
+    """Transient result for the caller's prompt projection, without instruction or arguments."""
+
+    user_id: str
+    session_id: str
+    turn_id: str | None
+    tool_name: str
+    success: bool
+    execution_time_ms: int
+    error_code: str | None = None
+    error: str | None = field(default=None, repr=False)
+    data: dict[str, Any] = field(default_factory=dict, repr=False)
+
 
 DeliveryStatus = Literal["unknown", "completed", "partial", "uncertain", "none", "pending"]
 

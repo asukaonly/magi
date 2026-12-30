@@ -62,22 +62,3 @@ class RuntimeEventEmitter:
             correlation_id=correlation_id or None,
             response_chars=len(response),
         )
-
-    async def emit_runtime_event(
-        self,
-        *,
-        event_type: str,
-        payload: dict[str, object],
-        correlation_id: str | None = None,
-        success: bool = True,
-    ) -> None:
-        await self._message_bus.publish(
-            Event(
-                type=event_type,
-                data=payload,
-                source="runtime_event_emitter",
-                level=EventLevel.INFO if success else EventLevel.ERROR,
-                correlation_id=correlation_id,
-                metadata=_critical_delivery_metadata(),
-            )
-        )

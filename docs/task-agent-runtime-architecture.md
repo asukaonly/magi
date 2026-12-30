@@ -2705,8 +2705,12 @@ observations and compactions. The chat adapter marks their lifetime in item
 metadata, never in user or model text. Both recovery and promotion drop them
 and any incomplete protocol groups. Earlier ordinary tools, original user
 messages and the separately committed visible answer retain their existing
-semantics. The recent tool cache can carry status after a read, without result
-text, errors or handles. Exact call snapshots remain available for governed
+semantics. The chat context assembler owns a bounded projection keyed by the
+user and session pair. It copies short summary and error fields, reusable
+identifiers and timing directly from the execution observation. It never
+retains the result object, request or arguments, or publishes a separate tool
+interaction event. While a live memory use is required, it retains only tool
+name, status, turn and duration. Exact call snapshots remain available for governed
 audit. A restored execution must repeat any required private lookup.
 
 Agent-run terminal status is preserved across the chat turn, delivery control,

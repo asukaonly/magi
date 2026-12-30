@@ -255,16 +255,6 @@ class FunctionCallingToolBatchJournal:
                         "evidence": evidence.to_ref().to_dict(),
                     },
                 )
-        await self._driver._emit_tool_result(
-            user_id=ctx.user_id,
-            session_id=ctx.session_id,
-            turn_id=ctx.turn_id,
-            user_message=ctx.instructions.text,
-            execution_preset=ctx.execution_preset,
-            iteration=iteration,
-            tool_call=record.observed_call,
-            result=result,
-        )
         await self._driver._persist_tool_trace(
             span_id=span_id,
             run_id=ctx.run_id,
@@ -272,6 +262,12 @@ class FunctionCallingToolBatchJournal:
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
             tool_call=record.observed_call,
+            result=result,
+        )
+        self._driver._observe_tool_result(
+            user_id=ctx.user_id,
+            session_id=ctx.session_id,
+            turn_id=ctx.turn_id,
             result=result,
         )
         await self._driver._emit_loop_event(

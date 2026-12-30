@@ -21,7 +21,6 @@ from magi.agent.task_agents.handlers.contracts import (
 )
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
-from magi.chat.task_agent.context_assembler import ChatContextAssembler
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.delivery.contracts import DeliveryFanoutResult
@@ -146,7 +145,7 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
     assert (await _coordinator(dispatcher).admit_context(context)).requires_memory_evidence
     prefs.return_value = external
     service = ChatPostProcessService(
-        agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
+        get_event_emitter=lambda: None,
         delivery=dispatcher,
     )
     assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
@@ -221,7 +220,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         assert "Any connection is tentative" in package.working_context
         prefs.return_value = external
         service = ChatPostProcessService(
-            agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
+            get_event_emitter=lambda: None,
             delivery=dispatcher,
         )
         assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")

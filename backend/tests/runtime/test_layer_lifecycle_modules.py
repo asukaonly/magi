@@ -141,13 +141,15 @@ async def test_source_lifecycle_owns_isolated_queues_and_emission_bindings():
         assert await contexts[0].agent_runtime.source_hub.get_batch(timeout_seconds=0.01) == [event]
         assert await contexts[1].agent_runtime.source_hub.get_batch(timeout_seconds=0.01) == []
         for index, context in enumerate(contexts):
-            await context.agent_runtime.event_emitter.emit_runtime_event(
-                event_type="completed", payload={"owner": index}
+            await context.agent_runtime.event_emitter.emit_chat_response_event(
+                user_id=f"user-{index}", session_id=f"session-{index}", response="completed",
             )
-            context.message_bus.message_bus.publish.assert_awaited_once()
-            assert context.message_bus.message_bus.publish.await_args.args[0].data == {
-                "owner": index
-            }
+            publish = context.message_bus.message_bus.publish
+            publish.assert_awaited_once()
+            event = publish.await_args.args[0]
+            assert event.data["content"] == "completed"
+            assert event.data["user_id"] == f"user-{index}"
+            assert event.data["session_id"] == f"session-{index}"
         await modules[0].shutdown()
         assert contexts[0].agent_runtime.source_hub is None
         assert contexts[0].agent_runtime.event_emitter is None

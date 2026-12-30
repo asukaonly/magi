@@ -598,13 +598,14 @@ async def test_watch_quotes_require_current_originals_for_the_whole_turn(watches
         assert not requires_live_memory()
         result = await query.execute(params, context)
         assert result.success and h.matched["summary"] in str(result.data)
+        from magi.agent.execution.function_calling.types import ToolObservation
         from magi.chat.task_agent.tool_state_view import ChatToolStateView
 
         cache = ChatToolStateView()
-        cache.record(("local_user", "session"), {
-            "tool_name": "attention_watch_query", "status": "success", "turn_id": "turn",
-            "result_summary": h.matched["summary"], "result_data": result.data,
-        })
+        cache.record(ToolObservation(
+            "local_user", "session", "turn", "attention_watch_query", True, 12,
+            data={**result.data, "summary": h.matched["summary"]},
+        ))
         assert h.matched["summary"] not in str(cache.recent_state(("local_user", "session")))
         assert requires_live_memory()
         await use.recheck()

@@ -30,13 +30,11 @@ from magi.agent.task_agents.common import (
 )
 from magi.agent.task_agents.handlers.contracts import AssistantSurfaceMode, ChatParseOutcome, ChatRuntimeContext
 from .run_ownership import current_owner
-from .context_assembler import ChatContextAssembler
 from .postprocess.outcome_writer import ChatOutcomeWriter
 from .postprocess.notifications import ChatRuntimeNotifier
 from .delivery_dispatch import ChatReplyPort
 from .postprocess.delivery import ChatPostprocessDeliveryMixin, PreparedChatReply
 from .postprocess.session import ChatPostprocessSessionMixin, ReleaseInputs, SessionFinalization
-from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace_runtime import ChatPostprocessRuntimeTraceMixin
 from .postprocess.trace_notifications import ChatPostprocessTraceNotificationMixin, TraceSummaryReader
 from .postprocess.message_payloads import resolve_reaction_text
@@ -64,15 +62,12 @@ class ChatPostProcessService(
     ChatPostprocessRuntimeTraceMixin,
     ChatPostprocessTraceNotificationMixin,
     ChatPostprocessSessionMixin,
-    ChatPostprocessToolEventMixin,
 ):
     """Applies side effects for chat execution results."""
 
     def __init__(
         self,
         *,
-        agent_id: str,
-        context_assembler: ChatContextAssembler,
         get_event_emitter: Callable[[], Any],
         unified_memory=None,
         post_turn_understanding_service: PostTurnUnderstandingService | None = None,
@@ -86,13 +81,9 @@ class ChatPostProcessService(
         event_bus: Any | None = None,
         delivery: ChatReplyPort | None = None,
     ) -> None:
-        self._wire_core_dependencies(
-            agent_id=agent_id,
-            context_assembler=context_assembler,
-            get_event_emitter=get_event_emitter,
-            unified_memory=unified_memory,
-            post_turn_understanding_service=post_turn_understanding_service,
-        )
+        self._get_event_emitter = get_event_emitter
+        self._unified_memory = unified_memory
+        self._post_turn_understanding_service = post_turn_understanding_service
         self._wire_output_components(
             trace_read_service=trace_read_service,
             runtime_trace_store=runtime_trace_store,
@@ -208,22 +199,6 @@ class ChatPostProcessService(
                     exc_info=True,
                 )
         return True
-
-    def _wire_core_dependencies(
-        self,
-        *,
-        agent_id: str,
-        context_assembler: ChatContextAssembler,
-        get_event_emitter: Callable[[], Any],
-        unified_memory: Any,
-        post_turn_understanding_service: PostTurnUnderstandingService | None,
-    ) -> None:
-        self._agent_id = agent_id
-        self._context_assembler = context_assembler
-        self._tool_state_view = context_assembler.tool_state_view
-        self._get_event_emitter = get_event_emitter
-        self._unified_memory = unified_memory
-        self._post_turn_understanding_service = post_turn_understanding_service
 
     def _wire_output_components(
         self,

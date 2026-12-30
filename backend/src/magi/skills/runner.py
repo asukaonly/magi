@@ -221,7 +221,6 @@ class SkillRunner:
                 llm_adapter=self.llm,
                 tool_registry=self._tool_registry,
                 skill_runner=None,
-                tool_result_callback=None,
                 permission_gateway_provider=self.permission_gateway_provider,
                 active_model_provider=self._active_model_provider,
                 scenario_llm_pool=self._scenario_llm_pool,

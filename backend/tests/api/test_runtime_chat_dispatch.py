@@ -58,16 +58,12 @@ class _FakeChatTaskAgent(
         assert self._event_emitter is not None
         latest = context.latest_fact
         assert isinstance(latest, FactRecord)
-        await self._event_emitter.emit_runtime_event(
-            event_type=EventTypes.AI_RESPONSE,
-            payload={
-                "content": result["response"],
-                "user_id": self.last_user_id,
-                "session_id": self.last_session_id,
-                "turn_id": self.last_turn_id,
-            },
+        await self._event_emitter.emit_chat_response_event(
+            response=result["response"],
+            user_id=self.last_user_id,
+            session_id=self.last_session_id,
+            turn_id=self.last_turn_id,
             correlation_id=latest.correlation_id,
-            success=True,
         )
 
 
@@ -124,7 +120,11 @@ async def test_runtime_chat_dispatch_consumes_one_user_event_and_emits_one_respo
     )
     assert len(responses) == 1
     assert responses[0].type == EventTypes.AI_RESPONSE
+    assert isinstance(responses[0].data["timestamp"], float)
     assert responses[0].data == {
+        "timestamp": responses[0].data["timestamp"],
+        "author_type": "assistant",
+        "content_type": "text",
         "content": "ok",
         "user_id": "u-chat",
         "session_id": "s-chat",

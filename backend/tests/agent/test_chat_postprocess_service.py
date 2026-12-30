@@ -126,41 +126,9 @@ def _chat_sse_seam(runtime_trace_store: RuntimeTraceStore):
     return _seam
 
 
-class _FakeToolStateView:
-    """Test stand-in for ChatToolStateView; only ``record`` is needed
-    because the postprocess service forwards through ``host._tool_state_view.record``."""
-
-    def __init__(self) -> None:
-        self.records: list[dict] = []
-
-    def record(self, history_key: str, record: dict) -> None:
-        self.records.append({"history_key": history_key, **record})
-
-
-class _FakeContextAssembler:
-    def __init__(self) -> None:
-        self.history: list[dict] = []
-        self.tool_state_view = _FakeToolStateView()
-
-    def require_session_id(self, user_id: str, session_id: str | None = None) -> str:
-        return session_id or "generated-session"
-
-    def history_key(self, user_id: str, session_id: str) -> str:
-        return f"{user_id}::{session_id}"
-
-    def append_user_message(self, history_key: str, user_message: str) -> None:
-        self.history.append({"history_key": history_key, "role": "user", "content": user_message})
-
-    def append_assistant_message(self, history_key: str, response_text: str) -> None:
-        self.history.append(
-            {"history_key": history_key, "role": "assistant", "content": response_text}
-        )
-
-
 class _FakeEventEmitter:
     def __init__(self) -> None:
         self.chat_response_events: list[dict] = []
-        self.runtime_events: list[dict] = []
 
     async def emit_chat_response_event(
         self,
@@ -178,23 +146,6 @@ class _FakeEventEmitter:
                 "response": response,
                 "correlation_id": correlation_id,
                 "turn_id": turn_id,
-            }
-        )
-
-    async def emit_runtime_event(
-        self,
-        *,
-        event_type: str,
-        payload: dict[str, object],
-        correlation_id: str | None = None,
-        success: bool = True,
-    ) -> None:
-        self.runtime_events.append(
-            {
-                "event_type": event_type,
-                "payload": payload,
-                "correlation_id": correlation_id,
-                "success": success,
             }
         )
 
@@ -764,8 +715,6 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         _fake_analyze_interaction_batch,
     )
     service = ChatPostProcessService(
-        agent_id="session-1",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         unified_memory=unified_memory,
         post_turn_understanding_service=understanding_service,
@@ -1067,8 +1016,6 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
             self_memory=None,
         )
         service = ChatPostProcessService(
-            agent_id="session-1",
-            context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
             get_event_emitter=lambda: _FakeEventEmitter(),
             unified_memory=unified,
             post_turn_understanding_service=understanding,
@@ -1666,145 +1613,12 @@ async def chat_store(runtime_paths_with_schema):
 
 
 @pytest.mark.asyncio
-async def test_record_tool_interaction_preserves_trace_identity() -> None:
-    event_emitter = _FakeEventEmitter()
-    service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: event_emitter,
-    )
-
-    await service.record_tool_interaction(
-        {
-            "user_id": "local_user",
-            "session_id": "session-1",
-            "turn_id": "turn-1",
-            "tool_call_id": "call-1",
-            "iteration": 3,
-            "tool_name": "web-search",
-            "arguments": {"query": "Hangzhou news"},
-            "execution_time": 0.25,
-            "success": True,
-            "error": None,
-            "error_code": None,
-            "data": {"provider": "duckduckgo"},
-            "intent": "news_query",
-        }
-    )
-
-    assert len(event_emitter.runtime_events) == 1
-    runtime_payload = event_emitter.runtime_events[0]["payload"]
-    assert runtime_payload["turn_id"] == "turn-1"
-    assert runtime_payload["tool_call_id"] == "call-1"
-    assert runtime_payload["iteration"] == 3
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "entry_point,payload",
-    [
-        (
-            "record_tool_interaction",
-            {
-                "user_id": "local_user",
-                "session_id": "session-1",
-                "turn_id": "turn-1",
-                "tool_call_id": "call-memory-1",
-                "iteration": 1,
-                "tool_name": "memory_query",
-                "arguments": {"query": "我喜欢什么天气"},
-                "execution_time": 0.18,
-                "success": True,
-                "data": {"events": [{"event_id": "evt-1"}]},
-                "intent": "preference_recall",
-            },
-        ),
-        (
-            "notify_loop_progress",
-            {
-                "stage": "iteration_all_tools_failed",
-                "iteration": 2,
-                "replan_allowed": True,
-                "unchanged_batches": 1,
-                "tool_names": ["web-search", "file_read"],
-                "user_id": "local_user",
-                "session_id": "session-1",
-                "turn_id": "turn-1",
-                "execution_agent_id": "chat:local_user",
-            },
-        ),
-    ],
-)
-async def test_tool_runtime_facts_do_not_become_l0_attention(
-    tmp_path,
-    entry_point,
-    payload,
-) -> None:
-    from magi.memory.l0.working_memory import L0WorkingMemoryStore
-
-    l0_store = L0WorkingMemoryStore(
-        checkpoint_db_path=str(tmp_path / "l0_memory_query_tactics.db"),
-        restore_on_restart=False,
-    )
-    await l0_store.initialize()
-    service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
-        get_event_emitter=lambda: _FakeEventEmitter(),
-        unified_memory=_FakeUnifiedMemory(l0=l0_store),
-    )
-
-    try:
-        await getattr(service, entry_point)(payload)
-        workbench = await l0_store.get_workbench("session-1")
-        assert workbench["attention_items"] == []
-    finally:
-        await l0_store.shutdown()
-
-
-@pytest.mark.asyncio
-async def test_record_tool_interaction_uses_historical_recall_summary_for_recent_tool_state() -> (
-    None
-):
-    context_assembler = _FakeContextAssembler()
-    service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=context_assembler,  # type: ignore[arg-type]
-        get_event_emitter=lambda: _FakeEventEmitter(),
-    )
-
-    await service.record_tool_interaction(
-        {
-            "user_id": "local_user",
-            "session_id": "session-1",
-            "turn_id": "turn-1",
-            "tool_name": "memory_query",
-            "execution_time": 0.18,
-            "success": True,
-            "data": {
-                "recall": {
-                    "summary": "2022年9月2号傍晚在杭州拍了一张照片。",
-                    "asset_refs": [{"asset_ref_id": "asset-1", "event_id": "evt-1"}],
-                }
-            },
-            "intent": "episode_recall",
-        }
-    )
-
-    assert (
-        context_assembler.tool_state_view.records[0]["result_summary"]
-        == "2022年9月2号傍晚在杭州拍了一张照片。"
-    )
-
-
-@pytest.mark.asyncio
 async def test_loop_wakeup_carries_only_the_turn_identity(runtime_trace_store) -> None:
     from unittest.mock import AsyncMock
 
     event_emitter = _FakeEventEmitter()
     summary = AsyncMock(return_value={"turn_id": "turn-1", "detail": "private"})
     service = ChatPostProcessService(
-        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: event_emitter, runtime_trace_store=runtime_trace_store,
         trace_read_service=SimpleNamespace(aget_trace_summary=summary),
     )
@@ -1821,13 +1635,12 @@ async def test_loop_wakeup_carries_only_the_turn_identity(runtime_trace_store) -
         ("trace_update", {**scope, "refresh_trace": True}),
     ]
     assert not event_emitter.chat_response_events
-    assert not event_emitter.runtime_events
+    assert not event_emitter.chat_response_events
 
 
 @pytest.mark.asyncio
 async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_store, chat_store, trace_event_bus):
     service = ChatPostProcessService(
-        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(), runtime_trace_store=runtime_trace_store,
         chat_store=chat_store, event_bus=trace_event_bus,
     )
@@ -1856,8 +1669,6 @@ async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, m
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
@@ -1908,7 +1719,6 @@ async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, m
 
     assert outcome.emitted is True
     assert len(event_emitter.chat_response_events) == 1
-    assert event_emitter.runtime_events == []
 
 
 @pytest.mark.asyncio
@@ -1923,8 +1733,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         session_runs=sessions,
@@ -2049,7 +1857,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     )
     await trace_event_bus.drain()
     assert await llm_rows() == (before_calls, before_spans)
-    event_emitter.runtime_events.clear()
     await service.handle(context, result)
     await trace_event_bus.drain()
 
@@ -2062,7 +1869,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert turn.status == "completed"
     assert turn.response_preview == "final answer"
     assert await llm_rows() == (before_calls, before_spans)
-    assert event_emitter.runtime_events == []
+    assert len(event_emitter.chat_response_events) == 1
     assert response_span is not None
     assert response_span.node_type == "response_emit"
     assert root_span is None
@@ -2079,8 +1886,6 @@ async def test_handle_commits_final_chat_message_before_notification(
 ) -> None:
     event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2193,8 +1998,6 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2322,8 +2125,6 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
         fail_fallback=fallback_commit_fails,
     )
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=flaky_store,  # type: ignore[arg-type]
@@ -2425,14 +2226,11 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
 @pytest.mark.asyncio
 async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatStore) -> None:
     event_emitter = _FakeEventEmitter()
-    context_assembler = _FakeContextAssembler()
     await _create_running_user_turn(
         chat_store, turn_id="turn-sentinel", message_text="tell me something", session_id="session-sentinel",
     )
     service = ChatPostProcessService(
         chat_store=chat_store,
-        agent_id="chat:local_user",
-        context_assembler=context_assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
@@ -2482,7 +2280,6 @@ async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatSt
     outcome = await service.handle(context, result)
 
     assert outcome.emitted is True
-    assert context_assembler.history == []
     assert "‖" not in event_emitter.chat_response_events[0]["response"]
     assert event_emitter.chat_response_events[0]["response"] == "alpha beta"
 
@@ -2508,8 +2305,6 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     if not stop_status:
         sessions.request_cancel(sessions.get_active_run("session-1"), requested_by="user")
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2602,8 +2397,6 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
 ) -> None:
     event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2698,8 +2491,6 @@ async def test_handle_completes_none_surface_turn_without_final_message(
 ) -> None:
     event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2788,8 +2579,6 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
 ) -> None:
     event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -2879,8 +2668,6 @@ async def test_handle_does_not_record_task_reflection_for_plain_chat_reply(chat_
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         unified_memory=unified_memory,
     )
@@ -2940,8 +2727,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
 
     read_service = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -3009,8 +2794,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
 @pytest.mark.asyncio
 async def test_missing_release_callback_reports_failure_for_pending_input():
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
     )
     assert (
@@ -3095,8 +2878,6 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 
     sessions = _admitted_sessions("turn-completion-failure")
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         session_runs=SimpleNamespace(
@@ -3128,7 +2909,6 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 async def test_finalization_only_releases_its_own_live_revision() -> None:
     sessions = _admitted_sessions("turn-1")
     service = ChatPostProcessService(
-        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
         get_event_emitter=_FakeEventEmitter, session_runs=sessions,
     )
     context, _ = _plain_non_streamed_context_and_result()
@@ -3145,8 +2925,6 @@ async def test_final_surface_marks_exact_delivery_attempt_terminal(
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
@@ -3172,8 +2950,6 @@ async def test_final_surface_without_command_identity_cannot_claim_current_attem
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
@@ -3201,10 +2977,7 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
         seam_calls.append(content.text)
         return DeliveryFanoutResult()
 
-    assembler = _FakeContextAssembler()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         delivery=reply_port(_fake_seam),
@@ -3248,7 +3021,6 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
     assert delivery.current_command_id == 202
     assert [message.message_kind for message in visible_messages] == ["user_text"]
     assert seam_calls == []
-    assert assembler.history == []
     assert await chat_store.list_ready_post_turn_outcomes() == []
 
 
@@ -3290,7 +3062,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     if not result_has_turn_id:
         result.turn_id = None
     event_emitter = _FakeEventEmitter()
-    assembler = _FakeContextAssembler()
     seam_calls: list[str] = []
 
     async def _fake_seam(*, content, **scope):
@@ -3310,8 +3081,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
 
     service = ChatPostProcessService(
         delivery=reply_port(_fake_seam, plan=cancel_during_delivery_planning),
-        agent_id="chat:local_user",
-        context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
@@ -3334,7 +3103,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     assert [message.message_kind for message in visible_messages] == ["user_text"]
     assert seam_calls == []
     assert event_emitter.chat_response_events == []
-    assert assembler.history == []
     assert await chat_store.list_ready_post_turn_outcomes() == []
 
 
@@ -3353,8 +3121,6 @@ async def test_durable_outcome_wins_before_late_cancel(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         delivery=reply_port(_fake_seam),
@@ -3425,8 +3191,6 @@ async def test_durable_cancel_blocks_no_message_completion(
     result.ux_plan = {"assistant_surface_mode": response_mode}
     sessions = _admitted_sessions(turn_id)
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         session_runs=sessions,
@@ -3498,8 +3262,6 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
 
     service = ChatPostProcessService(
         delivery=reply_port(None, plan=cancel_during_delivery_planning),
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -3550,8 +3312,6 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
         assert decision.root_turn_id == "turn-pending"
 
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         session_runs=SimpleNamespace(
             get_active_run=coordinator.get_active_run, complete_run_with_pending_inputs=_complete,
@@ -3608,8 +3368,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         released.set()
 
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         session_runs=coordinator, release_pending_inputs=_release,
     )
@@ -3636,8 +3394,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
 @pytest.mark.asyncio
 async def test_completed_run_without_pending_inputs_finishes_immediately() -> None:
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
     )
 
@@ -3658,8 +3414,6 @@ async def test_completed_run_without_pending_inputs_finishes_immediately() -> No
 @pytest.mark.asyncio
 async def test_noncritical_background_work_does_not_pin_chat_session() -> None:
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
     )
     release = asyncio.Event()
@@ -3739,8 +3493,6 @@ def test_complete_visible_rhythm_requires_exact_bounded_index_set(
 @pytest.mark.asyncio
 async def test_first_context_story_persists_final_chat_without_relationship_updates(chat_store):
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
@@ -3789,8 +3541,6 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
 
     event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         event_bus=trace_event_bus,
@@ -3839,10 +3589,7 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
         seam_calls.append({"scope": scope, "content": content})
         return DeliveryFanoutResult()
 
-    assembler = _FakeContextAssembler()
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=assembler,  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         delivery=reply_port(_fake_seam),
@@ -3853,7 +3600,6 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
         await service.handle(context, result)
 
     assert seam_calls == []
-    assert assembler.history == []
 
 
 @pytest.mark.asyncio
@@ -3870,8 +3616,6 @@ async def test_handle_writes_no_agent_response_without_delivery_seam(
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         event_bus=trace_event_bus,
@@ -3907,8 +3651,6 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
 
     reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -3954,8 +3696,6 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         delivery=reply_port(_fake_seam),
@@ -4079,8 +3819,6 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         return DeliveryFanoutResult(receipts=(receipt,))
 
     service = ChatPostProcessService(
-        agent_id="chat:local_user",
-        context_assembler=_FakeContextAssembler(),  # type: ignore[arg-type]
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
@@ -4157,7 +3895,6 @@ async def test_sticker_reply_persists_and_delivers_an_image_without_control_text
                                           content="发个开心的表情包", turn_id="turn-sticker"),
     )
     service = ChatPostProcessService(
-        agent_id="chat:local_user", context_assembler=_FakeContextAssembler(),
         get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store, chat_store=chat_store,
         delivery=reply_port(_chat_sse_seam(runtime_trace_store)),

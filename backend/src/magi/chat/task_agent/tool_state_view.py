@@ -1,23 +1,20 @@
-"""Bounded per-session tool context updated by chat postprocessing.
-
-Durable execution evidence remains owned by runtime_trace. This cache only
-contains interactions observed by the current chat runtime and never opens
-another domain's storage.
-"""
+"""Bounded session-local prompt projection. Runtime traces own execution evidence."""
 
 from __future__ import annotations
 
-from typing import Any
+from collections import deque
+from dataclasses import dataclass
+from itertools import islice
+from typing import TYPE_CHECKING, Any
 
 from magi.memory.use_context import requires_live_memory
 
+if TYPE_CHECKING:
+    from magi.agent.execution.function_calling.types import ToolObservation
+
 HistoryKey = tuple[str, str]
 
-
-# Fields harvested out of ``result_data`` for the LLM to reuse as
-# handles in the next turn (e.g. "I just stored attachment_id=foo,
-# you can reference it"). Probed recursively up to depth 3.
-_TOOL_STATE_HANDLE_FIELDS = (
+_HANDLE_FIELDS = (
     "attachment_id",
     "asset_ref_id",
     "event_id",
@@ -27,164 +24,148 @@ _TOOL_STATE_HANDLE_FIELDS = (
     "source_item_id",
     "message_id",
 )
-
-# Per-session record retention. Bounded so a long session does not
-# grow memory unbounded; the LLM only ever asks for the most recent
-# few via :py:meth:`recent_errors` / :py:meth:`recent_state`.
 _MAX_RECORDS_PER_SESSION = 100
-
-class ChatToolStateView:
-    """Per-session recent-tool-call view used by chat prompt assembly.
-
-    User and session identifiers are independent opaque components.
-    """
-
-    def __init__(self) -> None:
-        self._records: dict[HistoryKey, list[dict[str, Any]]] = {}
-
-    # === writes ===
-
-    def record(self, history_key: HistoryKey, record: dict[str, Any]) -> None:
-        """Append one tool interaction; trim to the rolling window."""
-        records = self._records.setdefault(history_key, [])
-        if requires_live_memory():
-            record = {key: record[key] for key in ("tool_name", "status", "turn_id", "execution_time_ms") if key in record}
-        records.append(record)
-        if len(records) > _MAX_RECORDS_PER_SESSION:
-            self._records[history_key] = records[-_MAX_RECORDS_PER_SESSION:]
-
-    def clear(self, history_key: HistoryKey) -> None:
-        """Drop all records for a session (used on conversation reset)."""
-        self._records[history_key] = []
-
-    def evict(self, history_key: HistoryKey) -> None:
-        """Remove a session entirely (used by the LRU eviction path)."""
-        self._records.pop(history_key, None)
-
-    # === reads (prompt-shaped) ===
-
-    def recent_errors(self, history_key: HistoryKey, limit: int = 3) -> list[dict[str, Any]]:
-        """Most recent error tool calls, newest first, shaped for prompt use."""
-        records = self._records.get(history_key, [])
-        results: list[dict[str, Any]] = []
-        for item in reversed(records):
-            if str(item.get("status") or "") != "error":
-                continue
-            result_data = item.get("result_data")
-            config_path: str | None = None
-            next_action: str | None = None
-            if isinstance(result_data, dict):
-                raw_path = result_data.get("config_path")
-                if raw_path is not None:
-                    config_path = str(raw_path).strip() or None
-                raw_action = result_data.get("next_action")
-                if raw_action is not None:
-                    next_action = str(raw_action).strip() or None
-            results.append(
-                {
-                    "tool_name": str(item.get("tool_name") or "unknown"),
-                    "error_code": str(item.get("error_code") or "UNKNOWN"),
-                    "error_message": str(item.get("error_message") or ""),
-                    "config_path": config_path,
-                    "next_action": next_action,
-                }
-            )
-            if len(results) >= max(1, limit):
-                break
-        return results
-
-    def recent_state(self, history_key: HistoryKey, limit: int = 4) -> list[dict[str, Any]]:
-        """Most recent tool calls, newest first, shaped for prompt use.
-
-        Returns one dict per call summarising tool, status, optional
-        error code/message, outcome summary, execution time, and any
-        reusable handles harvested from the tool's result_data.
-        """
-        records = self._records.get(history_key, [])
-        results: list[dict[str, Any]] = []
-        for item in reversed(records):
-            if not isinstance(item, dict):
-                continue
-            tool_name = str(item.get("tool_name") or "").strip()
-            if not tool_name:
-                continue
-            status = str(item.get("status") or "unknown").strip() or "unknown"
-            result_summary = str(item.get("result_summary") or "").strip()
-            result = item.get("result_data")
-            result_data = result if isinstance(result, dict) else {}
-            state: dict[str, Any] = {
-                "tool_name": tool_name,
-                "status": status,
-            }
-            turn_id = str(item.get("turn_id") or "").strip()
-            if turn_id:
-                state["turn_id"] = turn_id
-            execution_time_ms = _normalize_execution_time_ms(item.get("execution_time_ms"))
-            if execution_time_ms is not None:
-                state["execution_time_ms"] = execution_time_ms
-            if result_summary:
-                state["outcome"] = result_summary[:160]
-            if status != "success":
-                error_code = str(item.get("error_code") or "").strip()
-                error_message = str(item.get("error_message") or "").strip()
-                if error_code:
-                    state["error_code"] = error_code
-                if error_message:
-                    state["error_message"] = error_message[:160]
-            handles = _extract_reusable_handles(result_data)
-            if handles:
-                state["handles"] = handles
-            results.append(state)
-            if len(results) >= max(1, limit):
-                break
-        return results
-
-def _normalize_execution_time_ms(value: Any) -> int | None:
-    try:
-        if value is None or value == "":
-            return None
-        normalized = int(round(float(value)))
-    except (TypeError, ValueError):
-        return None
-    return max(0, normalized)
+_MAX_FIELD_CHARS = 160
 
 
-def _extract_reusable_handles(result_data: dict[str, Any]) -> list[str]:
-    """Walk ``result_data`` up to depth 3 and pull out reusable handles.
+def _preview(value: object) -> str:
+    return value.strip()[:_MAX_FIELD_CHARS] if isinstance(value, str) else ""
 
-    Handles are short ``field:value`` strings the LLM can reference in
-    the next turn ("you have task_id:abc123 active"). Capped at 6 per
-    call to keep prompt size bounded.
-    """
+
+def _summary(data: dict[str, Any]) -> str:
+    if summary := _preview(data.get("summary")):
+        return summary
+    recall = data.get("recall")
+    if isinstance(recall, dict):
+        if summary := _preview(recall.get("summary")):
+            return summary
+        if status := _preview(recall.get("status")):
+            return _preview(f"historical_recall status={status}")
+    count = data.get("resolved_count")
+    if type(count) is int and 0 <= count <= 2**63 - 1:
+        return f"Resolved {count} asset(s)."
+    attachments = data.get("chat_attachments")
+    if isinstance(attachments, list):
+        return f"Prepared {len(attachments)} chat attachment(s)."
+    references = data.get("asset_refs")
+    if isinstance(references, list):
+        return f"Returned {len(references)} asset ref(s)."
+    return ""
+
+
+def _handles(data: dict[str, Any]) -> tuple[str, ...]:
+    """Copy distinct short identifiers without truncating or serializing containers."""
     handles: list[str] = []
 
-    def _visit(value: Any, *, depth: int) -> None:
-        if depth > 3:
+    def visit(value: Any, depth: int) -> None:
+        if depth > 3 or len(handles) == 6:
             return
         if isinstance(value, dict):
-            for field_name in _TOOL_STATE_HANDLE_FIELDS:
-                nested_value = value.get(field_name)
-                if nested_value is None:
+            for field in _HANDLE_FIELDS:
+                candidate = value.get(field)
+                if type(candidate) is int and candidate.bit_length() <= 64:
+                    candidate = str(candidate)
+                if not isinstance(candidate, str) or not 0 < len(candidate.strip()) <= _MAX_FIELD_CHARS:
                     continue
-                text = str(nested_value).strip()
-                if text:
-                    handles.append(f"{field_name}:{text}")
-            for nested in value.values():
-                _visit(nested, depth=depth + 1)
-            return
-        if isinstance(value, list):
+                handle = f"{field}:{candidate.strip()}"
+                if handle not in handles:
+                    handles.append(handle)
+                    if len(handles) == 6:
+                        return
+            if depth < 3:
+                for nested in value.values():
+                    visit(nested, depth + 1)
+                    if len(handles) == 6:
+                        return
+        elif isinstance(value, list):
             for item in value[:3]:
-                _visit(item, depth=depth + 1)
+                visit(item, depth + 1)
 
-    _visit(result_data, depth=0)
+    visit(data, 0)
+    return tuple(handles)
 
-    deduped: list[str] = []
-    seen: set[str] = set()
-    for handle in handles:
-        if handle in seen:
-            continue
-        seen.add(handle)
-        deduped.append(handle)
-        if len(deduped) >= 6:
-            break
-    return deduped
+
+@dataclass(frozen=True, slots=True)
+class _ToolState:
+    tool_name: str
+    success: bool
+    turn_id: str | None
+    execution_time_ms: int
+    outcome: str = ""
+    handles: tuple[str, ...] = ()
+    error_code: str = ""
+    error_message: str = ""
+    config_path: str | None = None
+    next_action: str | None = None
+
+    @classmethod
+    def from_observation(cls, observation: ToolObservation) -> _ToolState:
+        identity = (observation.tool_name, observation.success, observation.turn_id, observation.execution_time_ms)
+        if requires_live_memory():
+            return cls(*identity)
+        data = observation.data
+        outcome, handles = _summary(data), _handles(data)
+        if observation.success:
+            return cls(*identity, outcome=outcome, handles=handles)
+        return cls(
+            *identity,
+            outcome=outcome,
+            handles=handles,
+            error_code=_preview(observation.error_code),
+            error_message=_preview(observation.error),
+            config_path=_preview(data.get("config_path")) or None,
+            next_action=_preview(data.get("next_action")) or None,
+        )
+
+    def state(self) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "tool_name": self.tool_name,
+            "status": "success" if self.success else "error",
+            "execution_time_ms": self.execution_time_ms,
+        }
+        if self.turn_id:
+            row["turn_id"] = self.turn_id
+        if self.outcome:
+            row["outcome"] = self.outcome
+        if self.error_code:
+            row["error_code"] = self.error_code
+        if self.error_message:
+            row["error_message"] = self.error_message
+        if self.handles:
+            row["handles"] = list(self.handles)
+        return row
+
+
+class ChatToolStateView:
+    """Project at observation time, while the turn's memory-use scope is active."""
+
+    def __init__(self) -> None:
+        self._records: dict[HistoryKey, deque[_ToolState]] = {}
+
+    def record(self, observation: ToolObservation) -> None:
+        key = observation.user_id, observation.session_id
+        records = self._records.setdefault(key, deque(maxlen=_MAX_RECORDS_PER_SESSION))
+        records.append(_ToolState.from_observation(observation))
+
+    def evict(self, history_key: HistoryKey) -> None:
+        self._records.pop(history_key, None)
+
+    def recent_errors(self, history_key: HistoryKey, limit: int = 3) -> list[dict[str, Any]]:
+        errors: list[dict[str, Any]] = []
+        for item in reversed(self._records.get(history_key, ())):
+            if item.success:
+                continue
+            errors.append({
+                "tool_name": item.tool_name,
+                "error_code": item.error_code or "UNKNOWN",
+                "error_message": item.error_message,
+                "config_path": item.config_path,
+                "next_action": item.next_action,
+            })
+            if len(errors) >= limit:
+                break
+        return errors
+
+    def recent_state(self, history_key: HistoryKey, limit: int = 4) -> list[dict[str, Any]]:
+        records = self._records.get(history_key, ())
+        return [item.state() for item in islice(reversed(records), limit)]

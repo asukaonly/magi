@@ -102,8 +102,6 @@ def _build_postprocess_service(
     delivery_dispatcher: ChatDeliveryDispatchPort | None,
 ) -> ChatPostProcessService:
     return ChatPostProcessService(
-        agent_id=config.agent_id,
-        context_assembler=context_parts.context_assembler,
         get_event_emitter=callbacks.get_event_emitter,
         unified_memory=config.unified_memory,
         post_turn_understanding_service=config.post_turn_understanding_service,
@@ -135,7 +133,7 @@ def _build_function_calling_orchestrator(
         ),
         tool_registry=tool_registry,
         skill_runner=config.skill_runner,
-        tool_result_callback=postprocess_service.record_tool_interaction,
+        tool_observer=context_parts.context_assembler.tool_state_view.record,
         loop_event_callback=postprocess_service.notify_loop_progress,
         runtime_trace_store=config.runtime_trace_store,
         scenario_llm_pool=config.llm_pool,

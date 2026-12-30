@@ -63,7 +63,7 @@ from .tool_expansion import apply_tool_expansion_from_results
 from .tool_execution import FunctionCallingToolExecutionMixin
 from .tools import build_tools_parameter
 from .tracing import FunctionCallingTracingMixin
-from .types import ExecutionOutcome
+from .types import ExecutionOutcome, ToolObservation
 
 if TYPE_CHECKING:
     from ....tools.registry import ToolRegistry
@@ -125,7 +125,7 @@ class FunctionCallingOrchestrator:
         llm_adapter: Optional[LLMAdapter] = None,
         active_model_provider: Callable[[], ResolvedModel] | None = None,
         skill_runner=None,
-        tool_result_callback=None,
+        tool_observer: Callable[[ToolObservation], None] | None = None,
         loop_event_callback=None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         scenario_llm_pool=None,
@@ -149,7 +149,7 @@ class FunctionCallingOrchestrator:
         self.tool_registry = tool_registry
         self._tool_invocation_service = ToolInvocationService(tool_registry)
         self.skill_runner = skill_runner
-        self.tool_result_callback = tool_result_callback
+        self.tool_observer = tool_observer
         self.loop_event_callback = loop_event_callback
         self.runtime_trace_store = runtime_trace_store
         self.permission_gateway = permission_gateway

@@ -16,7 +16,7 @@ from ....runtime_trace import (
     TraceToolRecord,
 )
 from ....runtime_trace.ids import build_root_span_id, build_trace_id, iteration_span_id
-from .types import ToolCall, ToolCallResult
+from .types import ToolCall, ToolCallResult, ToolObservation
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ async def _write_diagnostic_trace(write: Awaitable[None]) -> None:
 
 
 class _TracingHostProtocol(Protocol):
-    tool_result_callback: Callable[[dict[str, Any]], Any] | None
+    tool_observer: Callable[[ToolObservation], None] | None
     loop_event_callback: Callable[[Dict[str, Any]], Any] | None
     runtime_trace_store: RuntimeTraceStore | None
 
@@ -44,45 +44,32 @@ class FunctionCallingTracingMixin:
             return None
         return RuntimeTraceWriter(host.runtime_trace_store)
 
-    async def _emit_tool_result(
+    def _observe_tool_result(
         self,
+        *,
         user_id: str,
         session_id: str | None,
         turn_id: str | None,
-        user_message: str,
-        execution_preset: str,
-        iteration: int,
-        tool_call: ToolCall,
         result: ToolCallResult,
     ) -> None:
-        """Emit tool execution result to external callback if provided."""
-        host = cast(_TracingHostProtocol, self)
-        if not host.tool_result_callback:
+        """Project only attributed observations into the caller's transient context."""
+        observer = cast(_TracingHostProtocol, self).tool_observer
+        if observer is None or not user_id or not session_id:
             return
-
-        payload = {
-            "user_id": user_id,
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "user_message": user_message,
-            "execution_preset": execution_preset,
-            "iteration": iteration,
-            "tool_name": tool_call.name,
-            "tool_call_id": tool_call.id,
-            "arguments": tool_call.arguments,
-            "success": result.success,
-            "data": result.data,
-            "error": result.error,
-            "error_code": result.error_code,
-            "execution_time": result.execution_time,
-        }
-
         try:
-            callback_result = host.tool_result_callback(payload)
-            if inspect.isawaitable(callback_result):
-                await callback_result
+            observer(ToolObservation(
+                user_id=user_id,
+                session_id=session_id,
+                turn_id=turn_id,
+                tool_name=result.tool_name,
+                success=result.success,
+                execution_time_ms=result.execution_time_ms,
+                error_code=result.error_code,
+                error=result.error,
+                data=result.data if isinstance(result.data, dict) else {},
+            ))
         except Exception as exc:
-            logger.warning("[FunctionCalling] Tool result callback failed | error_type=%s", type(exc).__name__)
+            logger.warning("Tool context projection failed | error_type=%s", type(exc).__name__)
 
     async def _emit_loop_event(self, payload: Dict[str, Any]) -> None:
         """Emit function-calling loop stage event to external callback if provided."""
@@ -183,7 +170,7 @@ class FunctionCallingTracingMixin:
         if writer is None or not normalized_turn_id:
             return
         ended_at_ms = int(time.time() * 1000)
-        duration_ms = max(0, int(round(float(result.execution_time or 0.0) * 1000)))
+        duration_ms = result.execution_time_ms
         started_at_ms = max(0, ended_at_ms - duration_ms)
         result_preview = str(result.data or result.error or "")[:240] or None
         result_json_str: str | None = None

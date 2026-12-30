@@ -88,11 +88,6 @@ class ChatContextAssembler:
         self._history_cache_max_sessions = history_cache_max_sessions
         self._conversation_history: dict[HistoryKey, CachedConversationHistory] = {}
         self._history_cache_order: list[HistoryKey] = []
-        # Recent tool interaction view used during prompt assembly.
-        # Source of truth lives in ``runtime_trace``; this is a per-session
-        # in-memory read view. Exposed as ``tool_state_view`` so the
-        # chat task agent can pass it directly to postprocess + prompt
-        # assembly without going through this class.
         self._tool_state_view = ChatToolStateView()
         self._chat_store = chat_store
         self._chat_read_service_factory = chat_read_service_factory
@@ -202,9 +197,7 @@ class ChatContextAssembler:
 
     @property
     def tool_state_view(self) -> ChatToolStateView:
-        """Per-session recent-tool-call view shared with postprocess + prompt
-        assembly. Callers should depend on this directly rather than going
-        through ChatContextAssembler."""
+        """Prompt projection owned and evicted with session history."""
         return self._tool_state_view
 
     def _update_lru_cache(self, history_key: HistoryKey) -> None:
