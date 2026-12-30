@@ -8,8 +8,11 @@ The local event subscriber queues up to 128 translated events and processes them
 in admission order. When full, it waits for capacity before accepting the next
 event. Each queued event carries its publication epoch through ingestion.
 The memory store owns the epoch binding and L0 checkpoints. One subscriber owns domain-event
-ingestion. Chat reaches it through the committed
-message projector. Raw chat and execution notifications cannot write a second
+ingestion. It accepts only typed UserMessageReceived and AssistantResponseProduced
+from committed chat and SpanCompleted from execution. Only dispatched tool
+and skill spans become procedural attempts. They preserve the event ID and
+require both successful completion and an explicit successful result. Source
+items use the source gateway directly. Raw chat and execution notifications cannot write a second
 copy. Startup recovery leaves this subscriber absent. Shutdown drains admitted
 work before closing the stores.
 
@@ -154,8 +157,8 @@ Producers are diverse, but all converge on the same memory contract.
 ### Runtime ingestion ownership
 
 `UnifiedMemoryStore.ingest_event()` is the single event-ingestion entry point.
-Layer switches belong to the store configuration; `MemoryIntegrationConfig`
-only selects message-bus subscriptions. Integration statistics report processing
+Layer switches belong to the store configuration. The event translator owns
+the set of accepted subscriptions. Integration statistics report processing
 counters and subscription count without duplicating layer configuration.
 The worker always binds the message bus before starting memory subscriptions.
 Pending full-clear recovery holds ingestion and projection workers until recovery

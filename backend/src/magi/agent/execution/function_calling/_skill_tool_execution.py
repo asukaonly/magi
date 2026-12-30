@@ -8,6 +8,7 @@ from typing import Any
 
 from magi.events.tracing import Span, current_trace_context, start_async_span
 from magi.runtime_trace.ids import build_root_span_id, build_trace_id, normalize_turn_id, tool_span_id
+from magi.skills.schema import SkillResult
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from ._tool_execution_contracts import (
@@ -21,126 +22,11 @@ from .types import ToolCallResult
 logger = logging.getLogger(__name__)
 
 
-class _SkillInvocationEventPublisher:
-    """Publish skill invocation facts for downstream memory ingestion."""
-
-    async def publish(
-        self,
-        *,
-        skill_name: str,
-        success: bool,
-        duration_ms: float,
-        started_at: float,
-        finished_at: float,
-        fork_mode: bool,
-        args_summary: str | None,
-        result_summary: str | None,
-        allowed_tools: tuple[str, ...] | None,
-        error_message: str | None,
-        session_id: str | None,
-        turn_id: str | None,
-        user_id: str | None,
-    ) -> None:
-        try:
-            from ....core.container import get_container
-            from ....events.events import Event, EventTypes
-
-            bus = get_container().message_bus()
-            if bus is None or not hasattr(bus, "publish"):
-                return
-            payload = self._build_payload(
-                skill_name=skill_name,
-                success=success,
-                duration_ms=duration_ms,
-                started_at=started_at,
-                finished_at=finished_at,
-                fork_mode=fork_mode,
-                args_summary=args_summary,
-                result_summary=result_summary,
-                allowed_tools=allowed_tools,
-                error_message=error_message,
-                session_id=session_id,
-                turn_id=turn_id,
-                user_id=user_id,
-            )
-            await bus.publish(
-                Event(
-                    type=EventTypes.SKILL_INVOCATION_COMPLETED,
-                    data=payload,
-                    source="skill_runner",
-                )
-            )
-        except Exception as exc:
-            if full_content_logging_enabled():
-                logger.exception(
-                    "publish SkillInvocationCompleted failed (skill=%s)",
-                    skill_name,
-                )
-            else:
-                logger.warning(
-                    "publish SkillInvocationCompleted failed "
-                    "(skill=%s error_type=%s)",
-                    skill_name,
-                    type(exc).__name__,
-                )
-
-    @staticmethod
-    def _build_payload(
-        *,
-        skill_name: str,
-        success: bool,
-        duration_ms: float,
-        started_at: float,
-        finished_at: float,
-        fork_mode: bool,
-        args_summary: str | None,
-        result_summary: str | None,
-        allowed_tools: tuple[str, ...] | None,
-        error_message: str | None,
-        session_id: str | None,
-        turn_id: str | None,
-        user_id: str | None,
-    ) -> Any:
-        from ....events.domain_payloads import (
-            SkillInvocationCompleted,
-            TaskContext,
-            ToolError,
-        )
-
-        return SkillInvocationCompleted(
-            skill_name=skill_name,
-            success=success,
-            duration_ms=duration_ms,
-            started_at=started_at,
-            finished_at=finished_at,
-            fork_mode=fork_mode,
-            args_summary=args_summary,
-            result_summary=result_summary,
-            allowed_tools=allowed_tools,
-            error=(
-                ToolError(type="SkillFailure", message=error_message[:1000])
-                if error_message
-                else None
-            ),
-            context=TaskContext(
-                session_id=session_id,
-                turn_id=turn_id,
-                task_id=None,
-                user_id=user_id,
-            ),
-        )
-
-
 class _SkillToolExecutor:
-    """Execute skill-backed tool calls and publish skill invocation facts."""
+    """Invoke the authorized skill and complete its single operation span."""
 
-    def __init__(
-        self,
-        host: _FunctionCallingToolExecutionHostProtocol,
-        event_publisher: _SkillInvocationEventPublisher | None = None,
-    ) -> None:
+    def __init__(self, host: _FunctionCallingToolExecutionHostProtocol) -> None:
         self._host = host
-        self._event_publisher = event_publisher or _SkillInvocationEventPublisher()
 
     async def execute(self, request: _RegisteredToolExecutionRequest) -> ToolCallResult:
         metadata = self._host.tool_registry.get_skill_metadata(request.skill_name)
@@ -300,11 +186,10 @@ class _SkillToolExecutor:
                 )
                 snapshot = self._snapshot_result(result, trace)
                 self._record_result_span(span, snapshot)
-                await self._publish_skill_event(request, trace, snapshot)
                 await self._dispatch_post_hook(request, workspace_root, arguments, snapshot)
                 return self._to_tool_call_result(request, snapshot)
             except Exception as exc:
-                return await self._handle_exception(span, request, trace, exc)
+                return self._handle_exception(span, request, trace, exc)
 
     @staticmethod
     def _set_initial_span_attributes(
@@ -324,10 +209,10 @@ class _SkillToolExecutor:
         )
 
     @staticmethod
-    def _snapshot_result(result: Any, trace: _SkillTraceContext) -> _SkillResultSnapshot:
+    def _snapshot_result(result: SkillResult, trace: _SkillTraceContext) -> _SkillResultSnapshot:
         duration_ms = (time.monotonic() - trace.started_mono) * 1000
-        content = getattr(result, "content", None)
-        metadata = getattr(result, "metadata", {}) or {}
+        content = result.content
+        metadata = result.metadata
         allowed_tools = metadata.get("allowed_tools")
         allowed_tools_tuple = (
             tuple(str(tool) for tool in allowed_tools)
@@ -337,11 +222,11 @@ class _SkillToolExecutor:
         return _SkillResultSnapshot(
             duration_ms=duration_ms,
             finished_at=time.time(),
-            success=bool(getattr(result, "success", False)),
+            success=result.success is True,
             content=content,
-            error=getattr(result, "error", None),
-            result_summary=str(content)[:500] if content is not None else None,
-            fork_mode=bool(metadata.get("fork_mode") or metadata.get("context") == "fork"),
+            error=result.error,
+            result_summary=content[:500] if content is not None else None,
+            fork_mode=metadata.get("fork_mode") is True,
             allowed_tools=allowed_tools_tuple,
         )
 
@@ -354,37 +239,13 @@ class _SkillToolExecutor:
                 "finished_at": snapshot.finished_at,
                 "result_summary": snapshot.result_summary,
                 "fork_mode": snapshot.fork_mode,
-                "allowed_tools": (list(snapshot.allowed_tools) if snapshot.allowed_tools else None),
+                "allowed_tools": (list(snapshot.allowed_tools) if snapshot.allowed_tools is not None else None),
             }
         )
         span.set_result_preview(snapshot.result_summary)
         if snapshot.success:
             return
         span.record_error("SkillFailure", str(snapshot.error or ""))
-
-    async def _publish_skill_event(
-        self,
-        request: _RegisteredToolExecutionRequest,
-        trace: _SkillTraceContext,
-        snapshot: _SkillResultSnapshot,
-    ) -> None:
-        await self._event_publisher.publish(
-            skill_name=request.skill_name,
-            success=snapshot.success,
-            duration_ms=snapshot.duration_ms,
-            started_at=trace.started_at,
-            finished_at=snapshot.finished_at,
-            fork_mode=snapshot.fork_mode,
-            args_summary=trace.args_summary,
-            result_summary=snapshot.result_summary,
-            allowed_tools=snapshot.allowed_tools,
-            error_message=(
-                str(snapshot.error) if (not snapshot.success and snapshot.error) else None
-            ),
-            session_id=request.session_id,
-            turn_id=request.turn_id,
-            user_id=request.user_id,
-        )
 
     async def _dispatch_post_hook(
         self,
@@ -424,12 +285,13 @@ class _SkillToolExecutor:
             tool_call_id=request.tool_call.id or "",
             tool_name=request.tool_name,
             success=snapshot.success,
+            execution_time=snapshot.duration_ms / 1000,
             data=snapshot.content,
             error=snapshot.error,
         )
 
-    async def _handle_exception(
-        self,
+    @staticmethod
+    def _handle_exception(
         span: Span,
         request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
@@ -453,24 +315,10 @@ class _SkillToolExecutor:
             }
         )
         span.record_error(type(exc).__name__, str(exc))
-        await self._event_publisher.publish(
-            skill_name=request.skill_name,
-            success=False,
-            duration_ms=duration_ms,
-            started_at=trace.started_at,
-            finished_at=finished_at,
-            fork_mode=False,
-            args_summary=trace.args_summary,
-            result_summary=None,
-            allowed_tools=None,
-            error_message=str(exc),
-            session_id=request.session_id,
-            turn_id=request.turn_id,
-            user_id=request.user_id,
-        )
         return ToolCallResult(
             tool_call_id=request.tool_call.id or "",
             tool_name=request.tool_name,
             success=False,
             error=str(exc),
+            execution_time=duration_ms / 1000,
         )

@@ -2321,7 +2321,9 @@ Postprocessing publishes
 delivery facts and workers publish child lifecycles and context snapshots.
 The loop records a `tool_call` observation for the model request, including
 refusals. Only the invocation service emits a `tool_invocation` for a dispatch.
-A child callback cannot turn an unexecuted request into a memory event or
+Each dispatched skill publishes one completed `skill_call` span. The trace
+and procedural memory consume that same event, including on failure or
+cancellation. A child callback cannot turn an unexecuted request into a memory event or
 publish a second invocation for a dispatched request. Tool inspection and
 child lifecycle projection use the dispatcher's frozen arguments after hooks,
 scope checks and permission. Unexecuted requests retain the proposal. The

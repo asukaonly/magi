@@ -192,12 +192,10 @@ class EventTypes:
     CONTEXT_COMPACTED = "ContextCompacted"
 
     # Domain events introduced in 2026-05 refactor
-    TOOL_INVOCATION_COMPLETED = "ToolInvocationCompleted"
     USER_MESSAGE_RECEIVED = "UserMessageReceived"
     ASSISTANT_RESPONSE_PRODUCED = "AssistantResponseProduced"
     SOURCE_EVENT_EMITTED = "SourceEventEmitted"
     SPAN_COMPLETED = "SpanCompleted"
-    SKILL_INVOCATION_COMPLETED = "SkillInvocationCompleted"
 
     # Control-plane state-change events (Control-Plane Extraction Phase 1).
     # Emitted by user-facing control tools; consumed by a chat-side subscriber

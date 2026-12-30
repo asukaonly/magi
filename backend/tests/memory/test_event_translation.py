@@ -4,7 +4,7 @@ import pytest
 
 from magi.events.events import Event, EventTypes, EventLevel
 from magi.events.domain_payloads import (
-    ToolInvocationCompleted,
+    SpanCompleted,
     TaskContext,
     ToolError,
     UserMessageReceived,
@@ -23,39 +23,23 @@ from magi.memory.event_contracts import MemoryDomain
 def test_tool_invocation_translation_preserves_outcome_and_provenance(
     success, level, error, invocation
 ):
-    payload = ToolInvocationCompleted(
-        tool_name="shell",
-        tool_category="external_tool",
-        success=success,
-        duration_ms=12.5,
-        started_at=1.0,
-        finished_at=2.0,
-        args_summary="ls -la",
-        result_summary="ok" if success else None,
-        error=ToolError(type="ValueError", message=error) if error else None,
-        context=TaskContext("sess-1", "turn-1", "task-1", "user-1"),
-    )
     from magi.events.tracing import TraceContext
-    from magi.events.domain_payloads import SkillInvocationCompleted
 
-    event_type = EventTypes.TOOL_INVOCATION_COMPLETED
-    if invocation == "skill":
-        payload = SkillInvocationCompleted(
-            skill_name="shell",
-            success=success,
-            duration_ms=12.5,
-            started_at=1.0,
-            finished_at=2.0,
-            fork_mode=False,
-            args_summary="ls -la",
-            result_summary="ok" if success else None,
-            allowed_tools=None,
-            error=ToolError(type="ValueError", message=error) if error else None,
-            context=TaskContext("sess-1", "turn-1", "task-1", "user-1"),
-        )
-        event_type = EventTypes.SKILL_INVOCATION_COMPLETED
+    payload = SpanCompleted(
+        span_id="span", trace_id="trace", parent_span_id="parent",
+        node_type="tool_invocation" if invocation == "tool" else "skill_call", name="shell",
+        status="ok" if success else "error", started_at_ms=1000, ended_at_ms=2000, duration_ms=1000,
+        error=ToolError(type="ValueError", message=error) if error else None,
+        result_preview=None, turn_id="turn-1",
+        attributes={
+            "user_id": "user-1", "session_id": "sess-1", "task_id": "task-1",
+            "execution_time_ms": 12.5, "success": success,
+            "tool_category": "external_tool", "args_summary": "ls -la",
+            "result_summary": "ok" if success else None,
+        },
+    )
     ev = Event(
-        type=event_type,
+        type=EventTypes.SPAN_COMPLETED,
         data=payload,
         correlation_id="c1",
         event_id="invocation-event",
@@ -200,22 +184,15 @@ def test_unknown_event_type_returns_none():
     assert me is None
 
 
-def test_legacy_event_passthrough():
-    """If a legacy-type Event with dict data is passed in, translate should
-    delegate to normalize_runtime_event directly (no double-translation)."""
-    ev = Event(
-        type=EventTypes.USER_MESSAGE,
-        data={"content": "hi", "session_id": "s", "user_id": "u"},
-    )
-    me = translate(ev)
-    assert me is not None
-    assert me.event_type == EventTypes.USER_MESSAGE
-    assert me.content == "hi"
+@pytest.mark.parametrize("name", [
+    EventTypes.USER_MESSAGE, EventTypes.AI_RESPONSE, EventTypes.ACTION_EXECUTED, EventTypes.TASK_COMPLETED,
+    "ToolInvocationCompleted", "SkillInvocationCompleted", "Unknown",
+])
+def test_unsubscribed_events_cannot_bypass_domain_projection(name):
+    assert translate(Event(type=name, data={"content": "raw", "user_id": "u"})) is None
 
 
-def test_span_completed_tool_invocation_translates_like_legacy():
-    from magi.events.domain_payloads import SpanCompleted
-
+def test_completed_tool_span_retains_admitted_payload_and_provenance():
     sp = SpanCompleted(
         span_id="s1",
         trace_id="t1",
@@ -271,9 +248,7 @@ def test_span_completed_tool_invocation_translates_like_legacy():
 
 
 def test_span_completed_other_node_types_skip():
-    from magi.events.domain_payloads import SpanCompleted
-
-    for node_type in ("span", "llm_call", "capability_resolution", "turn"):
+    for node_type in ("span", "llm_call", "capability_resolution", "turn", "task_lifecycle", "tool_call"):
         sp = SpanCompleted(
             span_id="s",
             trace_id="t",
@@ -292,68 +267,28 @@ def test_span_completed_other_node_types_skip():
         assert translate(ev) is None
 
 
-@pytest.mark.parametrize(
-    "status,event_type,content,level",
-    [
-        ("ok", EventTypes.TASK_COMPLETED, "done", EventLevel.INFO),
-        ("error", EventTypes.TASK_FAILED, "boom", EventLevel.ERROR),
-    ],
-)
-def test_task_lifecycle_span_preserves_outcome_and_task_identity(
-    status, event_type, content, level
-):
-    from magi.events.domain_payloads import SpanCompleted
+@pytest.mark.parametrize("node", ["skill_call", "tool_invocation"])
+@pytest.mark.parametrize("status,attributes", [
+    ("cancelled", {"success": True}),
+    ("error", {"success": True}),
+    ("ok", {}),
+    ("ok", {"success": "false"}),
+])
+def test_only_an_explicit_success_in_a_completed_invocation_counts(node, status, attributes):
+    from magi.memory.l4.storage.serialization import extract_skill_identity
 
     span = SpanCompleted(
-        span_id="span-1",
-        trace_id="trace-1",
-        parent_span_id=None,
-        node_type="task_lifecycle",
-        name="chat",
-        status=status,
-        started_at_ms=1000,
-        ended_at_ms=2000,
-        duration_ms=1000,
-        error=ToolError(type="LaunchError", message="boom") if status == "error" else None,
-        result_preview="preview",
-        turn_id="turn-1",
-        attributes={
-            "task_id": "task-1",
-            "task_type": "chat",
-            "summary": "done",
-            "user_id": "user-1",
-            "session_id": "session-1",
-            "started_at": 1.0,
-            "finished_at": 2.0,
-        },
+        span_id="span", trace_id="trace", parent_span_id=None, node_type=node, name="demo",
+        status=status, started_at_ms=1000, ended_at_ms=1001, duration_ms=1, turn_id="t",
+        error=None, result_preview=None, attributes=attributes,
     )
-    me = translate(
-        Event(
-            type=EventTypes.SPAN_COMPLETED,
-            data=span,
-            event_id="event-1",
-            correlation_id="corr-1",
-            timestamp=2.5,
-            source="task_orchestrator",
-        )
-    )
-    assert me is not None
-    assert (me.event_type, me.content, me.level) == (event_type, content, int(level))
-    assert (me.event_id, me.correlation_id, me.task_id, me.user_id, me.session_id, me.turn_id) == (
-        "event-1",
-        "corr-1",
-        "task-1",
-        "user-1",
-        "session-1",
-        "turn-1",
-    )
-    assert me.timestamp == 2.5
-    assert me.memory_domain == MemoryDomain.RUNTIME_TELEMETRY
-    assert me.source == "task_orchestrator"
+    projected = translate(Event(type=EventTypes.SPAN_COMPLETED, data=span))
+    assert projected.level == EventLevel.ERROR
+    assert extract_skill_identity(projected)["success"] is False
 
 
 def test_source_main_path_uses_build_source_memory_event():
-    """C producer (with policy_dict) goes through build_source_memory_event."""
+    """Only the source gateway projects source-owned records."""
     from magi_plugin_sdk.sources import SourceMemoryPolicy
 
     payload = SourceEventEmitted(
@@ -386,13 +321,10 @@ def test_source_main_path_uses_build_source_memory_event():
         owner_user_id="user-1",
         idempotency_key="ik-1",
     )
-    ev = Event(
-        type=EventTypes.SOURCE_EVENT_EMITTED,
-        data=payload,
-        event_id="evt-X",
-        correlation_id="corr-X",
-    )
-    me = translate(ev)
+    from magi.memory.source_event_projection import build_source_memory_event
+
+    me = build_source_memory_event(payload, event_id="evt-X", correlation_id="corr-X")
+    assert translate(Event(type=EventTypes.SOURCE_EVENT_EMITTED, data=payload)) is None
     assert me is not None
     assert me.event_id == "evt-X"
     assert me.correlation_id == "corr-X"

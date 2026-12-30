@@ -294,19 +294,14 @@ async def test_memory_ingestion_subscriber_module_init_and_shutdown() -> None:
     await module.init()
     assert context.memory.ingestion_subscriber is not None
     assert [kind for kind, _ in bus.subscriptions] == [
-        EventTypes.TOOL_INVOCATION_COMPLETED,
         EventTypes.SPAN_COMPLETED,
         EventTypes.USER_MESSAGE_RECEIVED,
         EventTypes.ASSISTANT_RESPONSE_PRODUCED,
-        EventTypes.TASK_STARTED,
-        EventTypes.TASK_COMPLETED,
-        EventTypes.TASK_FAILED,
-        EventTypes.SKILL_INVOCATION_COMPLETED,
     ]
 
     await module.shutdown()
     assert context.memory.ingestion_subscriber is None
-    assert bus.unsubscribed == [f"sub-{index}" for index in range(1, 9)]
+    assert bus.unsubscribed == [f"sub-{index}" for index in range(1, 4)]
 
 
 @pytest.mark.asyncio

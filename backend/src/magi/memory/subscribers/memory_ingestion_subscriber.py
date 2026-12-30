@@ -8,26 +8,14 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from magi.events.backend import MessageBusBackend
-from magi.events.events import Event, EventTypes, published_memory_epoch
+from magi.events.events import Event, published_memory_epoch
 from magi.memory.event_contracts import MemoryEvent
-from magi.memory.event_translation import translate
+from magi.memory.event_translation import MEMORY_DOMAIN_EVENTS, translate
 
 if TYPE_CHECKING:
     from magi.memory import UnifiedMemoryStore
 
 logger = logging.getLogger(__name__)
-
-
-_SUBSCRIBED_EVENT_TYPES = (
-    EventTypes.TOOL_INVOCATION_COMPLETED,
-    EventTypes.SPAN_COMPLETED,
-    EventTypes.USER_MESSAGE_RECEIVED,
-    EventTypes.ASSISTANT_RESPONSE_PRODUCED,
-    EventTypes.TASK_STARTED,
-    EventTypes.TASK_COMPLETED,
-    EventTypes.TASK_FAILED,
-    EventTypes.SKILL_INVOCATION_COMPLETED,
-)
 
 
 @dataclass(slots=True)
@@ -61,7 +49,7 @@ class MemoryIngestionSubscriber:
             return
         self._stopped = False
         try:
-            for event_type in _SUBSCRIBED_EVENT_TYPES:
+            for event_type in MEMORY_DOMAIN_EVENTS:
                 sid = await self._bus.subscribe(event_type, self._on_event, allow_backpressure=True)
                 self._sub_ids.append(sid)
         except (Exception, asyncio.CancelledError):

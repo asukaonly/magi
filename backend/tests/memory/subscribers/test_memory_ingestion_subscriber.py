@@ -12,7 +12,7 @@ from magi.events.events import (
 )
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.events.domain_payloads import (
-    ToolInvocationCompleted,
+    SpanCompleted,
     TaskContext,
     UserMessageReceived,
 )
@@ -50,14 +50,9 @@ async def test_subscribes_to_all_canonical_event_types(fake_bus):
     await sub.start()
     types_subscribed = [c.args[0] for c in fake_bus.subscribe.await_args_list]
     expected = {
-        EventTypes.TOOL_INVOCATION_COMPLETED,
         EventTypes.SPAN_COMPLETED,
         EventTypes.USER_MESSAGE_RECEIVED,
         EventTypes.ASSISTANT_RESPONSE_PRODUCED,
-        EventTypes.TASK_STARTED,
-        EventTypes.TASK_COMPLETED,
-        EventTypes.TASK_FAILED,
-        EventTypes.SKILL_INVOCATION_COMPLETED,
     }
     assert set(types_subscribed) == expected
 
@@ -70,21 +65,14 @@ async def test_translates_and_calls_ingest(fake_bus):
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
 
-    payload = ToolInvocationCompleted(
-        tool_name="x",
-        tool_category="external_tool",
-        success=True,
-        duration_ms=1.0,
-        started_at=1.0,
-        finished_at=2.0,
-        args_summary=None,
-        result_summary=None,
-        error=None,
-        context=TaskContext("s", "t", None, "u"),
+    payload = SpanCompleted(
+        span_id="span", trace_id="trace", parent_span_id=None, node_type="tool_invocation",
+        name="x", status="ok", started_at_ms=1000, ended_at_ms=1001, duration_ms=1, turn_id="t",
+        result_preview=None, error=None, attributes={"user_id": "u", "session_id": "s", "success": True},
     )
     await sub._on_event(
         _published_event(
-            event_type=EventTypes.TOOL_INVOCATION_COMPLETED,
+            event_type=EventTypes.SPAN_COMPLETED,
             data=payload,
             correlation_id="c",
         )
@@ -100,7 +88,7 @@ async def test_translates_and_calls_ingest(fake_bus):
 @pytest.mark.asyncio
 async def test_ingestion_runs_in_background_and_stop_drains_active_work(fake_bus):
     entered, release, finished, drain_entered = (asyncio.Event() for _ in range(4))
-    handles = [f"subscription-{index}" for index in range(8)]
+    handles = [f"subscription-{index}" for index in range(3)]
     fake_bus.subscribe.side_effect = handles
     unified = MagicMock()
 

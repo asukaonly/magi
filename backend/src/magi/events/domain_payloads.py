@@ -25,48 +25,6 @@ class TaskContext:
 
 
 @dataclass(frozen=True)
-class ToolInvocationCompleted:
-    tool_name: str
-    tool_category: str
-    success: bool
-    duration_ms: float
-    started_at: float
-    finished_at: float
-    args_summary: Optional[str]
-    result_summary: Optional[str]
-    error: Optional[ToolError]
-    context: TaskContext
-
-
-@dataclass(frozen=True)
-class TaskStarted:
-    task_id: str
-    task_type: str
-    started_at: float
-    context: TaskContext
-
-
-@dataclass(frozen=True)
-class TaskCompleted:
-    task_id: str
-    task_type: str
-    started_at: float
-    finished_at: float
-    summary: Optional[str]
-    context: TaskContext
-
-
-@dataclass(frozen=True)
-class TaskFailed:
-    task_id: str
-    task_type: str
-    started_at: float
-    finished_at: float
-    error: ToolError
-    context: TaskContext
-
-
-@dataclass(frozen=True)
 class UserMessageReceived:
     message_id: str
     content: str
@@ -120,21 +78,6 @@ class SpanCompleted:
     result_preview: Optional[str]
     turn_id: Optional[str]
     attributes: Mapping[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class SkillInvocationCompleted:
-    skill_name: str
-    success: bool
-    duration_ms: float
-    started_at: float
-    finished_at: float
-    fork_mode: bool
-    args_summary: Optional[str]
-    result_summary: Optional[str]
-    allowed_tools: Optional[tuple[str, ...]]
-    error: Optional[ToolError]
-    context: TaskContext
 
 
 # ---------------------------------------------------------------------------

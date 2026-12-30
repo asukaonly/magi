@@ -119,8 +119,8 @@ class _SkillResultSnapshot:
     duration_ms: float
     finished_at: float
     success: bool
-    content: Any
-    error: Any
+    content: str | None
+    error: str | None
     result_summary: str | None
     fork_mode: bool
     allowed_tools: tuple[str, ...] | None
