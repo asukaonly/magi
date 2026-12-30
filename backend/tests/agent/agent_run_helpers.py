@@ -28,8 +28,8 @@ class StubToolNames:
         return name
 
     @staticmethod
-    def exported_tool_name(name: str, *, skill: bool = False) -> str:
-        return f"skill_{name}" if skill else name
+    def exported_tool_name(name: str) -> str:
+        return name
 
 
 async def run_agent(orchestrator: Any, **kwargs: Any) -> Any:

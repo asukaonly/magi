@@ -16,6 +16,7 @@ from .types import ToolCall, ToolCallResult
 from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
+from magi.tools.registry_index import SKILL_TOOL_PREFIX
 from magi.utils.workspace_access import WorkspaceViolation
 
 
@@ -101,7 +102,7 @@ class _RegisteredToolExecutionRequest:
 
     @property
     def skill_name(self) -> str:
-        return self.tool_name.removeprefix("skill_")
+        return self.tool_name.removeprefix(SKILL_TOOL_PREFIX)
 
 
 @dataclass(slots=True)

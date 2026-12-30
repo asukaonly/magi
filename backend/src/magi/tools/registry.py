@@ -19,7 +19,7 @@ from magi.core.tool_context import ToolExecutionContext
 
 from .effect_ledger import ToolEffectLedger
 from .registry_execution import ToolRegistryExecutionMixin
-from .registry_index import ToolRegistration
+from .registry_index import SKILL_TOOL_PREFIX, ToolRegistration
 from .registry_lookup import ToolRegistryLookup
 
 if TYPE_CHECKING:
@@ -80,6 +80,8 @@ class ToolRegistry(
         schema = tool.get_schema()
         name = registered_name if registered_name is not None else schema.name
 
+        if name.startswith(SKILL_TOOL_PREFIX):
+            raise ValueError(f"Tool name uses the reserved skill prefix: {name}")
         with self._registration_lock:
             if name in self._registrations or name in self._model_names:
                 raise ValueError(f"Tool already registered: {name}")

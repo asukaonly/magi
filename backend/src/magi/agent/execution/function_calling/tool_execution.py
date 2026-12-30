@@ -25,6 +25,7 @@ from ._tool_execution_contracts import (
 )
 from .types import ToolCall, ToolCallResult
 from magi.skills.allowed_tools_rules import ToolRule
+from magi.tools.registry_index import SKILL_TOOL_PREFIX
 from magi.utils.model_context_messages import is_dialogue_message
 
 logger = logging.getLogger(__name__)
@@ -234,7 +235,7 @@ class FunctionCallingToolExecutionMixin:
                     error_code="ROLE_NOT_ALLOWED",
                     execution_time=time.time() - request.start_time,
                 )
-            if request.tool_name.startswith("skill_"):
+            if request.tool_name.startswith(SKILL_TOOL_PREFIX):
                 return await _SkillToolExecutor(host).execute(request)
 
             return await _RegisteredToolExecutor(host).execute(request)

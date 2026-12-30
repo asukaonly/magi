@@ -876,8 +876,13 @@ cannot supply future instructions or
 argument defaults. Only an explicit, scoped user instruction can do so.
 The model sees the tool's description, optional author-supplied usage hint
 and the SDK's complete input schema. The registry alone binds provider
-function names, including aliases for skills and connected tools. Registry
-labels for intents, domains, operations and query shapes inform discovery
+function names, including aliases for skills and connected tools.
+A skill named `verify` and a tool named `verify` are independent capabilities.
+Selection, discovery, permissions, schema admission and dispatch identify
+the skill by `skill_verify` and the tool by `verify`. The registry reserves
+the `skill_` prefix for this purpose. User commands and authored skill
+metadata keep the skill's original name.
+Registry labels for intents, domains, operations and query shapes inform discovery
 only. They imply no ordering, prerequisites
 or additional tools. Side effects, authorization and required verification
 come from the host's capability and execution contracts.

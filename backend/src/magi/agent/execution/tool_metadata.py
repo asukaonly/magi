@@ -12,6 +12,7 @@ from magi_plugin_sdk.tools import Tool
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, runs_project_code
 
 from magi.tools.effect_ledger import ToolEffectReplayPolicy
+from magi.tools.registry_index import SKILL_TOOL_PREFIX
 
 
 class ToolEffectClass(str, Enum):
@@ -46,8 +47,8 @@ def resolve_tool_capability_metadata(
 ) -> ToolCapabilityMetadata:
     """Resolve declared tool effects, narrowing only for explicit read actions."""
 
-    if tool_name.startswith("skill_"):
-        metadata = tool_registry.get_skill_metadata(tool_name.removeprefix("skill_"))
+    if tool_name.startswith(SKILL_TOOL_PREFIX):
+        metadata = tool_registry.get_skill_metadata(tool_name.removeprefix(SKILL_TOOL_PREFIX))
         if metadata is not None:
             fork = metadata.context == "fork"
             return ToolCapabilityMetadata(

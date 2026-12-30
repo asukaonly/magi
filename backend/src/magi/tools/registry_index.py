@@ -35,7 +35,14 @@ class ToolRegistration:
 class _ModelName:
     canonical: str
     owner: ToolRegistration | SkillMetadata
-    skill: bool
+
+
+SKILL_TOOL_PREFIX = "skill_"
+
+
+def skill_tool_name(name: str) -> str:
+    """Use a distinct runtime name for a skill even when a tool has the same slug."""
+    return f"{SKILL_TOOL_PREFIX}{name}"
 
 
 _SAFE_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
@@ -95,32 +102,34 @@ class RegistryIndex:
             record = self._model_names.get(name)
             if record is None:
                 return name
-            owner = (
-                self._skills.get(record.canonical.removeprefix("skill_"))
-                if record.skill else self._registrations.get(record.canonical)
-            )
+            owner = self._model_owner(record.canonical)
             if owner is record.owner:
                 return record.canonical
             del self._model_names[name]
             return name
 
-    def exported_tool_name(self, name: str, *, skill: bool = False) -> str:
+    def _model_owner(self, canonical: str) -> ToolRegistration | SkillMetadata | None:
+        if canonical.startswith(SKILL_TOOL_PREFIX):
+            return self._skills.get(canonical.removeprefix(SKILL_TOOL_PREFIX))
+        return self._registrations.get(canonical)
+
+    def exported_tool_name(self, name: str) -> str:
         """Bind a deterministic provider-safe name to its current owner."""
         with self._registration_lock:
-            canonical = f"skill_{name}" if skill else self.resolve_tool_name(name)
-            owner = self._skills.get(name) if skill else self._registrations.get(canonical)
-            if owner is None or (not skill and not self._is_tool_enabled(canonical)):
+            canonical = self.resolve_tool_name(name)
+            owner = self._model_owner(canonical)
+            if owner is None or (isinstance(owner, ToolRegistration) and not self._is_tool_enabled(canonical)):
                 raise KeyError(name)
-            if _SAFE_NAME.fullmatch(canonical) and (not skill or canonical not in self._registrations):
+            if _SAFE_NAME.fullmatch(canonical):
                 return canonical
             for alias, record in self._model_names.items():
-                if record.owner is owner and record.canonical == canonical and record.skill == skill:
+                if record.owner is owner and record.canonical == canonical:
                     return alias
             for index in range(1000):
                 material = canonical if index == 0 else f"{canonical}\0{index}"
                 alias = "magi_" + hashlib.sha256(material.encode()).hexdigest()[:59]
                 if alias not in self._registrations and alias not in self._model_names:
-                    self._model_names[alias] = _ModelName(canonical, owner, skill)
+                    self._model_names[alias] = _ModelName(canonical, owner)
                     return alias
             raise ValueError("No unoccupied model function name is available")
 

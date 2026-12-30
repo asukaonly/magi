@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from magi.tools.registry_index import SKILL_TOOL_PREFIX
+
+if TYPE_CHECKING:
+    from magi.tools.registry import ToolRegistry
 
 
-def build_tools_parameter(tool_registry: Any, selected_tools: list[str]) -> list[dict[str, Any]]:
+def build_tools_parameter(tool_registry: ToolRegistry, selected_tools: list[str]) -> list[dict[str, Any]]:
     """Build the OpenAI-style tools parameter for selected tools and skills."""
     tools: list[dict[str, Any]] = []
 
     for tool_name in selected_tools:
-        if _is_skill_tool(tool_registry, tool_name):
+        if tool_name.startswith(SKILL_TOOL_PREFIX):
             tool_def = _skill_tool_definition(tool_registry, tool_name)
             if tool_def is not None:
                 tools.append(tool_def)
@@ -32,19 +37,15 @@ def build_tools_parameter(tool_registry: Any, selected_tools: list[str]) -> list
     return tools
 
 
-def _is_skill_tool(tool_registry: Any, tool_name: str) -> bool:
-    return tool_name.startswith("/") or tool_registry.is_skill(tool_name.lstrip("/"))
-
-
-def _skill_tool_definition(tool_registry: Any, tool_name: str) -> dict[str, Any] | None:
-    skill_name = tool_name.lstrip("/")
+def _skill_tool_definition(tool_registry: ToolRegistry, tool_name: str) -> dict[str, Any] | None:
+    skill_name = tool_name.removeprefix(SKILL_TOOL_PREFIX)
     skill = tool_registry.get_skill_metadata(skill_name)
     if skill is None:
         return None
     return {
         "type": "function",
         "function": {
-            "name": tool_registry.exported_tool_name(skill_name, skill=True),
+            "name": tool_registry.exported_tool_name(tool_name),
             "description": skill.description,
             "parameters": {
                 "type": "object",

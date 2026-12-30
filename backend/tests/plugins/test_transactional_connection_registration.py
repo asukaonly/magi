@@ -570,11 +570,11 @@ def test_skill_contribution_is_unique_even_when_metadata_is_reused(tmp_path):
     tools = ToolRegistry()
     skill = SkillMetadata(name="pkg:inspect", description="A test skill", directory=tmp_path)
     dispose = tools.register_skill(skill)
-    exported = tools.exported_tool_name(skill.name, skill=True)
+    exported = tools.exported_tool_name("skill_pkg:inspect")
     dispose()
     assert tools.resolve_tool_name(exported) == exported
     replacement = tools.register_skill(skill)
-    assert tools.exported_tool_name(skill.name, skill=True) == exported
+    assert tools.exported_tool_name("skill_pkg:inspect") == exported
     dispose()
     assert tools.get_skill_metadata(skill.name) is skill
     assert tools.resolve_tool_name(exported) == "skill_pkg:inspect"

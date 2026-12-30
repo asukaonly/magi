@@ -72,9 +72,6 @@ class _Registry(StubToolNames):
         )
         return SimpleNamespace(get_schema=lambda: schema)
 
-    def is_skill(self, name: str) -> bool:
-        return name == "calendar-review"
-
 
 def test_default_web_tools_are_exposed_without_discovery_or_task_classification() -> None:
     resolution = CapabilityResolver(_Registry()).resolve()
@@ -89,7 +86,7 @@ def test_default_web_tools_are_exposed_without_discovery_or_task_classification(
     assert set(resolution.default_tools).isdisjoint(resolution.resident_tools)
     assert resolution.to_event_payload()["default_tools"] == ["web-search", "web-fetch"]
     assert resolution.required_tools == ()
-    assert "calendar-review" not in resolution.candidate_tools
+    assert "skill_calendar-review" not in resolution.candidate_tools
     assert "weather" not in resolution.candidate_tools
 
 

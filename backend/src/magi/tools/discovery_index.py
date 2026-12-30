@@ -5,7 +5,12 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from .registry_index import skill_tool_name
+
+if TYPE_CHECKING:
+    from magi.tools.registry import ToolRegistry
 
 
 _DISCOVERY_SYNONYMS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -61,6 +66,10 @@ class ToolDiscoveryCandidate:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
+    def runtime_name(self) -> str:
+        return skill_tool_name(self.name) if self.kind == "skill" else self.name
+
+    @property
     def search_terms(self) -> list[str]:
         """Index author-provided vocabulary literally, separate from expanded descriptions."""
         terms = self.metadata.get("search_terms")
@@ -105,7 +114,7 @@ class ToolDiscoveryCandidate:
     def recommendation(self, score: float) -> dict[str, Any]:
         """Expose only the selected candidate and its score to the registry."""
         return {
-            "name": self.name,
+            "name": self.runtime_name,
             "type": self.kind,
             "source": self.source,
             "reason": self.description or f"{self.kind.title()} metadata matched the requested capability.",
@@ -123,7 +132,7 @@ class ToolDiscoveryIndex:
     @classmethod
     def from_registry(
         cls,
-        registry: Any,
+        registry: ToolRegistry,
         *,
         enabled_features: list[str] | None = None,
     ) -> "ToolDiscoveryIndex":
@@ -148,15 +157,8 @@ class ToolDiscoveryIndex:
                 )
             )
 
-        get_skill_names = getattr(registry, "get_skill_names", None)
-        get_skill_metadata = getattr(registry, "get_skill_metadata", None)
-        skill_names = get_skill_names() if callable(get_skill_names) else []
-        for skill_name in skill_names:
-            metadata = (
-                get_skill_metadata(skill_name)
-                if callable(get_skill_metadata)
-                else None
-            )
+        for skill_name in registry.get_skill_names():
+            metadata = registry.get_skill_metadata(skill_name)
             if metadata is None:
                 continue
             candidates.append(
@@ -190,10 +192,11 @@ class ToolDiscoveryIndex:
         excluded = excluded_names or set()
         eligible = [
             candidate for candidate in self._candidates
-            if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
+            if candidate.runtime_name not in excluded
+            and (include_names is None or candidate.runtime_name in include_names)
         ]
         # Exact resolution follows the same visibility rules even for single-character names.
-        exact = [candidate for candidate in eligible if candidate.name == query_text]
+        exact = [candidate for candidate in eligible if query_text in (candidate.name, candidate.runtime_name)]
         if exact:
             return [candidate.recommendation(1.0) for candidate in exact[:limit]]
 

@@ -7,7 +7,7 @@ from typing import Any
 from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_scope import run_allows_tool
 
-from .registry_index import RegistryIndex
+from .registry_index import RegistryIndex, skill_tool_name
 
 
 class ToolRegistryLookup(RegistryIndex):
@@ -60,9 +60,9 @@ class ToolRegistryLookup(RegistryIndex):
             if in_scope(name) and (permitted is None or permitted(name)):
                 names.add(name)
         for skill in self._skills:
-            canonical = f"skill_{skill}"
+            canonical = skill_tool_name(skill)
             if in_scope(canonical) and (permitted is None or permitted(canonical)):
-                names.add(skill)
+                names.add(canonical)
         return names
 
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None:

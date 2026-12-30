@@ -80,9 +80,9 @@ class TestFindRelevantToolsTool:
         )
 
         assert result.success is True
-        assert set(result.data["recommended_tools"]) == {"calendar-availability", "weather"}
+        assert set(result.data["recommended_tools"]) == {"skill_calendar-availability", "weather"}
         assert {row["name"]: row["type"] for row in result.data["recommendations"]} == {
-            "calendar-availability": "skill",
+            "skill_calendar-availability": "skill",
             "weather": "tool",
         }
 
@@ -93,7 +93,7 @@ class TestFindRelevantToolsTool:
         assert metrics["recommended_source_counts"] == {"builtin": 1, "skill": 1}
 
     @pytest.mark.asyncio
-    async def test_tool_ranks_matching_skill_ahead_of_generic_tool(self, monkeypatch, tmp_path) -> None:
+    async def test_tool_ranks_matching_skill_ahead_of_generic_tool(self, tmp_path) -> None:
         from magi.skills.schema import SkillMetadata
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.builtin.web_search_tool import WebSearchTool
@@ -113,38 +113,12 @@ class TestFindRelevantToolsTool:
                 )
             }
         )
-        tool = registry.get_tool("find-relevant-tools")
-
-        assert tool is not None
-
-        from unittest.mock import patch
-        from magi.tools.discovery_index import ToolDiscoveryIndex
-
-        candidates = [
-            {
-                "name": "web-search",
-                "tool": "web-search",
-                "type": "tool",
-                "source": "builtin",
-                "reason": "generic search",
-                "score": 0.2,
-            },
-            {
-                "name": "calendar-availability",
-                "type": "skill",
-                "source": "skill",
-                "reason": "calendar slots",
-                "score": 0.8,
-            },
-        ]
-        with patch.object(ToolDiscoveryIndex, "search", return_value=candidates) as search:
-            result = await dispatch_registered(registry, "find-relevant-tools",
-                {"query": "calendar slots", "limit": 2}, _make_context_with_memory_query()
-            )
-        assert search.call_count == 1
-        assert search.call_args.kwargs["query"] == "calendar slots"
+        result = await dispatch_registered(
+            registry, "find-relevant-tools",
+            {"query": "calendar slots search", "limit": 2}, _make_context_with_memory_query(),
+        )
         assert result.success
-        assert result.data["recommended_tools"] == ["calendar-availability", "web-search"]
+        assert result.data["recommended_tools"] == ["skill_calendar-availability", "web-search"]
         assert json.loads(result.model_text) == {
             "recommended_tools": ["skill_calendar-availability", "web-search"],
         }
@@ -417,8 +391,8 @@ async def test_finder_exposes_only_current_provider_names(tmp_path):
     })
     result = await dispatch_registered(registry, "find-relevant-tools", {"query": name}, _make_context_with_memory_query())
 
-    assert result.data["recommended_tools"] == [name]
-    schema, = build_tools_parameter(registry, [name])
+    assert result.data["recommended_tools"] == [f"skill_{name}"]
+    schema, = build_tools_parameter(registry, result.data["recommended_tools"])
     public_name = schema["function"]["name"]
     assert public_name != name
     assert json.loads(result.model_text) == {"recommended_tools": [public_name]}

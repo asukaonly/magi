@@ -9,6 +9,7 @@ from magi_plugin_sdk.capability_tools import CapabilityListing, DiscoveryResult
 
 from magi.core.tool_context import ToolExecutionContext
 from .discovery_index import ToolDiscoveryIndex
+from .registry_index import skill_tool_name
 from .system_tools import STATE_MANAGED_TOOLS
 from .tool_advisory_reranker import ToolAdvisoryReranker
 
@@ -66,7 +67,7 @@ class DiscoveryService:
         return DiscoveryResult(
             recommendations=tuple(recommendations),
             exported_names=tuple(
-                registry.exported_tool_name(item["name"], skill=item["type"] == "skill")
+                registry.exported_tool_name(item["name"])
                 for item in recommendations
             ),
             metrics=self._build_discovery_metrics(
@@ -178,7 +179,7 @@ def list_capabilities(
 
     if filter_type in ["all", "skills"]:
         for skill_name in registry.get_skill_names():
-            if skill_name not in requestable:
+            if skill_tool_name(skill_name) not in requestable:
                 continue
             metadata = registry.get_skill_metadata(skill_name)
             if metadata:

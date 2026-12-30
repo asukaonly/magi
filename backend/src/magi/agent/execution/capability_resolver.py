@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 
+from ...tools.registry_index import skill_tool_name
 from ...tools.system_tools import resolve_resident_system_tools
 from .tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
+
+if TYPE_CHECKING:
+    from magi.tools.registry import ToolRegistry
 
 
 _DEFAULT_CAPABILITY_TOOLS = ("web-search", "web-fetch")
@@ -52,7 +56,7 @@ class CapabilityResolution:
 class CapabilityResolver:
     """Build a bounded, message-independent initial tool catalog for chat."""
 
-    def __init__(self, tool_registry: Any) -> None:
+    def __init__(self, tool_registry: ToolRegistry) -> None:
         self._registry = tool_registry
 
     def resolve(
@@ -67,12 +71,7 @@ class CapabilityResolver:
         registered_tools = set(
             self._registry.list_tools(enabled_features=enabled_features)
         )
-        get_skill_names = getattr(self._registry, "get_skill_names", None)
-        registered_skills = (
-            {str(name) for name in get_skill_names()}
-            if callable(get_skill_names)
-            else set()
-        )
+        registered_skills = {skill_tool_name(name) for name in self._registry.get_skill_names()}
         registered = registered_tools | registered_skills
         resident = _ordered_registered(
             resolve_resident_system_tools(self._registry),
@@ -129,14 +128,11 @@ class CapabilityResolver:
         )
 
 
-def tool_dependencies(registry: Any, name: str) -> tuple[str, ...]:
+def tool_dependencies(registry: ToolRegistry, name: str) -> tuple[str, ...]:
     """An editable or unknown effect needs a path to verify its result."""
-    is_skill = getattr(registry, "is_skill", None)
-    skill = name.lstrip("/")
-    canonical = f"skill_{skill}" if callable(is_skill) and is_skill(skill) else name
-    if canonical == "verify":
+    if name == "verify":
         return ()
-    metadata = resolve_tool_capability_metadata(registry, canonical)
+    metadata = resolve_tool_capability_metadata(registry, name)
     if metadata.effect_class in {ToolEffectClass.LOCAL_WRITE, ToolEffectClass.UNKNOWN}:
         return ("verify",)
     return ()

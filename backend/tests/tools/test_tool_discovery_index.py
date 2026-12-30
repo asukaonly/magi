@@ -146,7 +146,7 @@ def test_discovery_index_searches_tools_and_skills_together(tmp_path) -> None:
     )
 
     names = [item["name"] for item in results]
-    assert "calendar-availability" in names
+    assert "skill_calendar-availability" in names
     assert "weather" in names
     assert {item["type"] for item in results} == {"tool", "skill"}
 
@@ -170,7 +170,7 @@ def test_discovery_index_excludes_current_and_internal_tools(tmp_path) -> None:
     results = index.search(
         query="weather forecast",
         limit=4,
-        excluded_names={"weather", "weather-planning"},
+        excluded_names={"weather", "skill_weather-planning"},
     )
 
     assert results == []
@@ -214,7 +214,7 @@ def test_discovery_index_covers_external_plugin_mcp_and_skill_sources(tmp_path) 
     by_name = {item["name"]: item for item in results}
     assert by_name["external-calendar-freebusy"]["source"] == "external"
     assert by_name["mcp__calendar__list_events"]["source"] == "mcp"
-    assert by_name["calendar-availability"]["source"] == "skill"
+    assert by_name["skill_calendar-availability"]["source"] == "skill"
 
 
 def test_parameter_description_alone_changes_candidate_retrievability():
@@ -302,7 +302,7 @@ def test_unsegmented_search_uses_local_terms_without_changing_provider_schemas(t
         ("杭州气温", "weather"), ("明天的降水概率", "weather"),
         ("定时执行任务", "schedule"), ("每周重复提醒", "schedule"),
         ("生成一张插图", "image-generation"), ("绘制水彩插画", "image-generation"),
-        ("审核这笔报销凭证", "reconcile"),
+        ("审核这笔报销凭证", "skill_reconcile"),
     ):
         hits = index.search(query=query, limit=1)
         assert hits and hits[0]["name"] == expected, (query, hits)
@@ -376,7 +376,7 @@ def test_name_scores_are_independent_of_tool_description_length() -> None:
         return [(hit["name"], hit["score"]) for hit in hits]
 
     initial = scores(lookup)
-    assert [name for name, _ in initial] == ["tax_lookup", "tax_policy"]
+    assert [name for name, _ in initial] == ["tax_lookup", "skill_tax_policy"]
     assert scores(replace(lookup, description="More detail about the operation. " * 30)) == initial
 
 
@@ -397,6 +397,6 @@ def test_short_exact_names_still_require_live_visibility() -> None:
         ToolDiscoveryCandidate("xx", "skill", "skill", "Collect regulations."),
     ])
     assert [r["name"] for r in index.search(query="x", limit=2)] == ["x"]
-    assert not index.search(query="x", limit=2, include_names={"xx"})
+    assert not index.search(query="x", limit=2, include_names={"skill_xx"})
     assert not index.search(query="x", limit=2, excluded_names={"x"})
     assert not index.search(query="x", limit=0)
