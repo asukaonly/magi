@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
+from .retained_governance import authorized_active_ids
 from .sealed_originals import snapshot
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .statements import annotate_statements, scope_chat_originals
@@ -96,11 +97,7 @@ async def govern_summary_evidence(
         try:
             active = await l1.fetch_events(batch) if l1 is not None else []
             active_ids = {row["event_id"] for row in active}
-            active_allowed = [row["event_id"] for row in active if accept(row)]
-            if active_allowed:
-                decision = await decide_l1_correction_evidence(memory, active_allowed)
-                if not decision.drop_all:
-                    allowed.update(set(active_allowed) - decision.blocked_event_ids)
+            allowed.update(await authorized_active_ids(memory, [row for row in active if eligible(row)]))
             missing = tuple(ref for ref in batch if ref not in active_ids)
             if missing and archives is not None:
                 retained = await archives.search(layer="l1", event_ids=missing, limit=len(missing), accept_l1=accept)

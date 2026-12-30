@@ -5,32 +5,22 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-import json
 import math
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..memory.use_context import OWNER_PRIVATE, UseContext, current_use, private_original
-
-from ..core.logger import get_logger
-from ..core.sqlite import sqlite_connection_async
-from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
-from ..memory.l2.corrections.repository import (
-    MemoryCorrectionRepository,
-    get_subject_revision_generation,
-)
-from ..memory.hybrid_retrieval.models import RetrievalQuery
-from ..memory.recall_events import govern_summary_evidence
+from ..memory.hybrid_retrieval.retained_scope import bind_retained_scope, current_retained_scope
 from ..memory.privacy_filter import (
     is_active_chat_llm_local,
     redact_cloud_egress_text,
     resolve_privacy_filter_settings,
-    should_exclude_event_from_llm,
 )
-from ..memory.source_event_governance import source_event_derivation_block_ids
+from ..memory.recent_activity import activity_revision, read_recent_activity
+from ..memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    from ..memory.unified_store import UnifiedMemoryStore
 
 RECENT_LIFE_BRIEF_WINDOW_SECONDS = 72 * 3600
 RECENT_LIFE_CUE_WINDOW_SECONDS = 24 * 3600
@@ -44,8 +34,6 @@ RECENT_LIFE_BRIEF_HEADER_LINES: tuple[str, ...] = (
     "surveillance log, and never claim details beyond the listed items.]",
 )
 
-_EXCLUDED_SOURCES = frozenset({"chat", "system", "runtime"})
-_EXCLUDED_DOMAINS = frozenset({"runtime_telemetry", "system_control"})
 _MANUAL_SOURCES = frozenset({"manual", "manual_entry", "journal", "mood"})
 _MANUAL_EVENT_TYPES = frozenset({"manual_entry", "mood_entry", "journal_entry"})
 
@@ -147,19 +135,6 @@ def _truncate_text(text: str, max_chars: int) -> str:
     if len(cleaned) <= max_chars:
         return cleaned
     return f"{cleaned[: max(1, max_chars - 1)].rstrip()}…"
-
-
-def _parse_metadata(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, dict):
-        return raw
-    if isinstance(raw, str) and raw.strip():
-        try:
-            decoded = json.loads(raw)
-        except json.JSONDecodeError:
-            return {}
-        if isinstance(decoded, dict):
-            return decoded
-    return {}
 
 
 def _extract_event_highlight(event: dict[str, Any], metadata: dict[str, Any]) -> str:
@@ -276,7 +251,7 @@ class RecentLifeBrief:
 
 @dataclass(slots=True)
 class _CacheEntry:
-    token: tuple[int, int, int, int]
+    token: tuple[Any, ...]
     created_at: float
     brief: RecentLifeBrief
 
@@ -286,7 +261,7 @@ class RecentLifeBriefService:
 
     def __init__(
         self,
-        unified_memory: Any,
+        unified_memory: UnifiedMemoryStore | None,
         *,
         ttl_seconds: float = RECENT_LIFE_BRIEF_DEFAULT_TTL_SECONDS,
         window_seconds: float = RECENT_LIFE_BRIEF_WINDOW_SECONDS,
@@ -296,7 +271,7 @@ class RecentLifeBriefService:
         self._ttl_seconds = max(0.0, float(ttl_seconds))
         self._window_seconds = max(3600.0, float(window_seconds))
         self._max_tokens = max(80, int(max_tokens))
-        self._cache: dict[tuple[str, bool, str], _CacheEntry] = {}
+        self._cache: dict[tuple[str, bool, str, tuple[str, ...] | None], _CacheEntry] = {}
 
     def invalidate(self, user_id: str | None = None) -> None:
         """Clear cached briefs for one user or all users."""
@@ -304,16 +279,6 @@ class RecentLifeBriefService:
             self._cache.clear()
         else:
             self._cache = {key: item for key, item in self._cache.items() if key[0] != user_id}
-
-    def _invalidation_token(self) -> tuple[int, int, int, int]:
-        if self._memory is None:
-            return (0, 0, 0, 0)
-        epoch_fn = getattr(self._memory, "memory_operation_epoch", None)
-        epoch = int(epoch_fn()) if callable(epoch_fn) else 0
-        l1_ver = int(getattr(getattr(self._memory, "l1", None), "mutation_version", 0) or 0)
-        l3_ver = int(getattr(getattr(self._memory, "l3", None), "mutation_version", 0) or 0)
-        rev_gen = get_subject_revision_generation()
-        return (epoch, l1_ver, l3_ver, rev_gen)
 
     async def build_brief(
         self,
@@ -324,10 +289,8 @@ class RecentLifeBriefService:
     ) -> RecentLifeBrief:
         """Return cached or freshly built 72h brief with zero LLM calls."""
         normalized_user_id = str(user_id or "").strip()
-        if not normalized_user_id or self._memory is None:
-            return RecentLifeBrief()
-        l1 = getattr(self._memory, "l1", None)
-        if l1 is None:
+        memory = self._memory
+        if not normalized_user_id or memory is None or memory.l1 is None:
             return RecentLifeBrief()
 
         use = current_use() or UseContext.capture(
@@ -342,22 +305,32 @@ class RecentLifeBriefService:
             else is_active_chat_llm_local()
         )
         current_time = float(now if now is not None else time.time())
-        token = self._invalidation_token()
-        cache_key = (normalized_user_id, effective_local, use.cache_partition)
+        scope = current_retained_scope()
+        scope_key = scope.key if scope else None
+        cache_key = (normalized_user_id, effective_local, use.cache_partition, scope_key)
+        token = await activity_revision(memory)
+
         def checked(value: RecentLifeBrief, as_of: float) -> RecentLifeBrief:
             if not value.entries and not value.recent_user_context_cue:
                 return value
 
             async def verify() -> None:
                 await use.recheck()
-                revision = self._invalidation_token()
-                if revision != token:
-                    refreshed = await self._compute_brief(
-                        user_id=normalized_user_id, now=as_of, is_local_provider=effective_local,
-                    )
-                    if refreshed != value or revision != self._invalidation_token():
-                        raise RuntimeError("Recent activity evidence changed before dispatch")
-                    await use.recheck()
+                active = current_retained_scope()
+                if active is not None and active.key != scope_key:
+                    raise RuntimeError("Recent activity evidence scope changed before dispatch")
+                try:
+                    with bind_retained_scope(active or scope), bind_use(use):
+                        revision = await activity_revision(memory)
+                        if revision != token:
+                            refreshed = await self._compute_brief(
+                                memory, use, now=as_of, is_local_provider=effective_local,
+                            )
+                            if refreshed != value or revision != await activity_revision(memory):
+                                raise RuntimeError("Activity changed")
+                except Exception:
+                    raise RuntimeError("Recent activity evidence could not be verified") from None
+                await use.recheck()
 
             return replace(value, before_dispatch=verify)
 
@@ -370,13 +343,9 @@ class RecentLifeBriefService:
         ):
             return checked(cached.brief, cached.created_at)
 
-        brief = await self._compute_brief(
-            user_id=normalized_user_id,
-            now=current_time,
-            is_local_provider=effective_local,
-        )
-        # Re-read token so concurrent mutations during read don't poison cache.
-        post_token = self._invalidation_token()
+        with bind_use(use):
+            brief = await self._compute_brief(memory, use, now=current_time, is_local_provider=effective_local)
+        post_token = await activity_revision(memory)
         if post_token != token or not use.current():
             return RecentLifeBrief()
         if len(self._cache) >= 64:
@@ -386,43 +355,19 @@ class RecentLifeBriefService:
 
     async def _compute_brief(
         self,
+        memory: UnifiedMemoryStore,
+        use: UseContext,
         *,
-        user_id: str,
         now: float,
         is_local_provider: bool,
     ) -> RecentLifeBrief:
-        start_time = now - self._window_seconds
-        l1 = getattr(self._memory, "l1", None)
-        if l1 is None:
-            return RecentLifeBrief()
-
-        raw_events = await l1.query_events(
-            user_id=user_id,
-            start_time=start_time,
-            end_time=now,
-            l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-            limit=80,
-            include_metadata_json=True,
-            include_embedding_fields=False,
-            order_by="timestamp_desc",
+        activity = await read_recent_activity(
+            memory, use, start=now - self._window_seconds, end=now, is_local=is_local_provider,
         )
-        events, excluded_local_only_count = await self._filter_governed_events(
-            [row for row in raw_events if row.get("user_id", user_id) == user_id and private_original(row, user_id)],
-            is_local_provider=is_local_provider,
-        )
-
-        day_summaries = await self._fetch_recent_day_summaries(
-            start_time=start_time,
-            end_time=now,
-        )
-
-        day_summaries = await govern_summary_evidence(
-            self._memory, day_summaries, RetrievalQuery(
-                query="", user_id=user_id, is_local_llm=is_local_provider,
-            ), USER_VISIBLE_L1_RETRIEVAL_SCOPES,
-        )
+        events = activity.events
+        excluded_local_only_count = activity.excluded_local_only_count
         candidate_lines: list[str] = []
-        for summary in day_summaries[:2]:
+        for summary in activity.summaries:
             summary_id = str(summary.get("summary_id") or "").strip()
             snippet = _first_sentence(
                 str(summary.get("essence_prose") or summary.get("content") or "")
@@ -499,96 +444,6 @@ class RecentLifeBriefService:
             excluded_local_only_count=excluded_local_only_count,
             redacted=any_redacted,
         )
-
-    async def _filter_governed_events(
-        self,
-        raw_events: list[dict[str, Any]],
-        *,
-        is_local_provider: bool,
-    ) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], int]:
-        candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        excluded_local_only_count = 0
-        for event in raw_events or []:
-            if not isinstance(event, dict):
-                continue
-            if event.get("deleted_at") is not None:
-                continue
-            source = str(event.get("source") or "").strip().lower()
-            domain = str(event.get("memory_domain") or "").strip().lower()
-            if not source or source in _EXCLUDED_SOURCES or domain in _EXCLUDED_DOMAINS:
-                continue
-            metadata = _parse_metadata(event.get("metadata_json"))
-            if should_exclude_event_from_llm(
-                {**event, "metadata_json": metadata},
-                is_local_provider=is_local_provider,
-            ):
-                excluded_local_only_count += 1
-                continue
-            content = _clean_single_line(event.get("content"))
-            if not content and not metadata:
-                continue
-            candidates.append((event, metadata))
-
-        if not candidates:
-            return [], excluded_local_only_count
-
-        memory_db_path = getattr(self._memory, "memory_db_path", None)
-        if not memory_db_path:
-            return candidates, excluded_local_only_count
-
-        event_ids = [
-            str(event.get("event_id") or "").strip()
-            for event, _ in candidates
-            if str(event.get("event_id") or "").strip()
-        ]
-        if not event_ids:
-            return [], excluded_local_only_count
-
-        blocked: set[str] = set()
-        try:
-            async with sqlite_connection_async(memory_db_path) as db:
-                blocked.update(await source_event_derivation_block_ids(db, event_ids))
-            correction_repo = MemoryCorrectionRepository(memory_db_path)
-            blocked.update(
-                await correction_repo.active_correction_evidence_event_ids(event_ids)
-            )
-        except Exception as exc:
-            logger.debug(
-                "RecentLifeBrief governance check skipped due to unavailable schema",
-                error=str(exc),
-            )
-            return candidates, excluded_local_only_count
-
-        return (
-            [
-                (event, metadata)
-                for event, metadata in candidates
-                if str(event.get("event_id") or "").strip() not in blocked
-            ],
-            excluded_local_only_count,
-        )
-
-    async def _fetch_recent_day_summaries(
-        self,
-        *,
-        start_time: float,
-        end_time: float,
-    ) -> list[dict[str, Any]]:
-        l3 = getattr(self._memory, "l3", None)
-        if l3 is None or not hasattr(l3, "list_summaries"):
-            return []
-        try:
-            rows = await l3.list_summaries(
-                summary_type="temporal",
-                summary_category="day",
-                start_time=start_time,
-                end_time=end_time,
-                limit=2,
-            )
-        except Exception as exc:
-            logger.debug("RecentLifeBrief L3 summary fetch failed", error=str(exc))
-            return []
-        return [row for row in (rows or []) if isinstance(row, dict)]
 
     @staticmethod
     def _group_events_by_source(

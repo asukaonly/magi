@@ -22,13 +22,13 @@ def test_correction_survives_tool_window_without_narrative_confidence():
 
 
 @pytest.mark.asyncio
-async def test_full_governance_checks_every_leaf_even_beyond_page(monkeypatch):
-    from magi.memory import recall_events
-    monkeypatch.setattr(recall_events, "decide_l1_correction_evidence", AsyncMock(
-        return_value=SimpleNamespace(drop_all=False, blocked_event_ids=set())))
+async def test_full_governance_checks_every_leaf_even_beyond_page(runtime_paths_with_schema):
     events = {str(i): dict(event_id=str(i), account="A", user_id="u",
-                           l1_retrieval_scope="fact_authoritative") for i in range(501)}
-    memory = SimpleNamespace(l1=SimpleNamespace(fetch_events=AsyncMock(side_effect=lambda ids: [events[k] for k in ids])))
+                           source="manual", event_type="note", timestamp=1, l1_retrieval_scope="fact_authoritative") for i in range(501)}
+    memory = SimpleNamespace(
+        memory_db_path=str(runtime_paths_with_schema.memory_db_path),
+        l1=SimpleNamespace(fetch_events=AsyncMock(side_effect=lambda ids: [events[k] for k in ids])),
+    )
     payload = RetrievalPayload(l1_events=list(events.values())[:5], l3_reflections=[{"source_event_ids":list(events)}])
     request = RetrievalQuery(query="demo", user_id="u", is_local_llm=True)
     scope = RetainedSourceScope(("A",), lambda row: row["account"]=="A")

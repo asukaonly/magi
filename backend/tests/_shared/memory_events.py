@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import time
 from typing import Any
+
+import aiosqlite
 
 from magi.events.domain_payloads import TaskContext
 from magi.events.events import Event, EventLevel
@@ -39,3 +42,17 @@ def projected_event(
         content=content, author_type=author_type, content_type=content_type,
         source_item_id=source_item_id, idempotency_key=idempotency_key, metadata_json=metadata_json,
     )
+
+
+async def correct_original(db_path: str | Path, event_id: str) -> None:
+    """Persist the current correction and its evidence relation in the shared schema."""
+    async with aiosqlite.connect(db_path) as db:
+        await db.execute("""INSERT INTO memory_corrections(
+            correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+            correction_kind,before_json,source_event_id,created_at
+        ) VALUES(?,?,'u','assertion','target','slot','fp','record_error','{}','new',1)""",
+                         ("fix-" + event_id, "req-" + event_id))
+        await db.execute("""INSERT INTO memory_correction_evidence_events(
+            correction_id,event_id,target_kind,created_at) VALUES(?,?,'assertion',1)""",
+                         ("fix-" + event_id, event_id))
+        await db.commit()

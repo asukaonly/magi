@@ -15,8 +15,7 @@ from .archives.models import ArchivedL1Evidence
 from .clear_generation import memory_clear_generation_on_connection
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .privacy_filter import should_exclude_event_from_llm
-from .retained_governance import blocked_source_references, history_references, source_forget_ranges
-from .sealed_originals import read_seals
+from .retained_governance import governed_original_ids
 
 Row = dict[str, Any]
 Pair = tuple[Row, Row]
@@ -90,23 +89,6 @@ def chat_turn_pairs(
         ):
             pairs[turn_id] = (user, assistant)
     return pairs
-
-
-async def governed_chat_ids(db: aiosqlite.Connection, rows: Sequence[Row]) -> set[str]:
-    """Check full lineage, including message replay identities and pending range barriers."""
-    if not rows:
-        return set()
-    references = {row["event_id"]: history_references(row) for row in rows}
-    blocked = await blocked_source_references(db, tuple(ref for refs in references.values() for ref in refs))
-    if "*" in blocked:
-        return set()
-    ranges = await source_forget_ranges(db)
-    seals = await read_seals(db)
-    return {
-        row["event_id"] for row in rows
-        if seals.allows(row) and blocked.isdisjoint(references[row["event_id"]])
-        and not any(start <= row["timestamp"] <= end for start, end in ranges)
-    }
 
 
 def _ordered(source: Pair, target: Pair) -> bool:
@@ -197,7 +179,7 @@ async def read_active_dialogue(
                 or source[0]["session_seq"] != link["source_seq"] or target[0]["session_seq"] != link["target_seq"]
             ):
                 return None
-        if not (await governed_chat_ids(db, rows)).issuperset(ids):
+        if not (await governed_original_ids(db, rows)).issuperset(ids):
             return None
         return ActiveDialogue(
             turns, tuple(link["relation"] for link in links), await memory_clear_generation_on_connection(db),
@@ -242,7 +224,7 @@ class ChatTurnLinkMixin:
                 return 0
             async with sqlite_connection_async(self.memory_db_path) as db:
                 await db.execute("BEGIN IMMEDIATE")
-                allowed = await governed_chat_ids(db, [row for pair in pairs.values() for row in pair])
+                allowed = await governed_original_ids(db, [row for pair in pairs.values() for row in pair])
                 inserted = 0
                 for link in candidates:
                     source = pairs.get(link.source_turn_id)
@@ -281,7 +263,7 @@ class ChatTurnLinkMixin:
             originals = await self._chat_link_originals(ids, user_id=user_id, is_local_llm=is_local_llm)
             async with sqlite_connection_async(self.memory_db_path, profile="readonly") as db:
                 await db.execute("BEGIN")
-                allowed = await governed_chat_ids(db, list(originals.values()))
+                allowed = await governed_original_ids(db, list(originals.values()))
             result_rows: dict[str, list[Row]] = {}
             for anchor, link in links:
                 endpoints = tuple(link[key] for key in _ENDPOINTS)

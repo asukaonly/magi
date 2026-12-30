@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from _shared.chat_inputs import accept_chat_input
+from _shared.memory_events import correct_original
 from magi.agent.task_agents.handlers.recall_feedback import build_recall_feedback_prompt
 
 import pytest
@@ -16,17 +18,18 @@ from magi.events.recall_feedback import RecallFeedbackKind, RecallFeedbackReques
 
 
 class _Resolver(ChatRecallFeedbackContextMixin):
-    def __init__(self, chat_store: ChatStore) -> None:
+    def __init__(self, chat_store: ChatStore, db_path: Path) -> None:
         self._chat_store = chat_store
         self._llm_pool = None
         self.llm = None
         self.rows = [
-            {"event_id": key, "user_id": "user-1", "l1_retrieval_scope": "fact_authoritative"}
+            {"event_id": key, "user_id": "user-1", "l1_retrieval_scope": "fact_authoritative",
+             "source": "browser", "event_type": "visit", "timestamp": 1}
             for key in ("event-1", "event-2")
         ]
         self.unified_memory = SimpleNamespace(
             l1=SimpleNamespace(fetch_events=AsyncMock(return_value=self.rows)),
-            l2=SimpleNamespace(db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set())),
+            memory_db_path=str(db_path),
         )
 
 
@@ -90,7 +93,7 @@ async def test_item_feedback_removes_only_the_targeted_snapshot_record(
     await store.initialize()
     await _seed_memory_answer(store)
 
-    context = await _Resolver(store)._resolve_recall_feedback_context(
+    context = await _Resolver(store, runtime_paths_with_schema.memory_db_path)._resolve_recall_feedback_context(
         SimpleNamespace(
             user_id="user-1",
             session_id="session-1",
@@ -117,7 +120,7 @@ async def test_answer_feedback_keeps_the_exact_displayed_evidence_snapshot(
     await store.initialize()
     await _seed_memory_answer(store)
 
-    context = await _Resolver(store)._resolve_recall_feedback_context(
+    context = await _Resolver(store, runtime_paths_with_schema.memory_db_path)._resolve_recall_feedback_context(
         SimpleNamespace(
             user_id="user-1",
             session_id="session-1",
@@ -184,7 +187,7 @@ async def test_feedback_on_a_correction_keeps_the_original_question(
         )
     )
 
-    context = await _Resolver(store)._resolve_recall_feedback_context(
+    context = await _Resolver(store, runtime_paths_with_schema.memory_db_path)._resolve_recall_feedback_context(
         SimpleNamespace(
             user_id="user-1",
             session_id="session-1",
@@ -209,7 +212,7 @@ async def test_feedback_cannot_target_another_session(
     await store.initialize()
     await _seed_memory_answer(store)
 
-    context = await _Resolver(store)._resolve_recall_feedback_context(
+    context = await _Resolver(store, runtime_paths_with_schema.memory_db_path)._resolve_recall_feedback_context(
         SimpleNamespace(
             user_id="user-1",
             session_id="session-2",
@@ -233,7 +236,7 @@ async def test_feedback_strips_unavailable_sources_summary_and_answer(
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
     await _seed_memory_answer(store)
-    resolver = _Resolver(store)
+    resolver = _Resolver(store, runtime_paths_with_schema.memory_db_path)
     if condition == "removed":
         resolver.rows.pop(0)
     elif condition == "other_user":
@@ -241,7 +244,7 @@ async def test_feedback_strips_unavailable_sources_summary_and_answer(
     elif condition == "private":
         resolver.rows[0]["metadata_json"] = {"exclude_from_llm": True}
     else:
-        resolver.unified_memory.l2.active_correction_evidence_event_ids.return_value = {"event-1"}
+        await correct_original(runtime_paths_with_schema.memory_db_path, "event-1")
     request = SimpleNamespace(
         user_id="user-1", session_id="session-1",
         recall_feedback=RecallFeedbackRequest(
@@ -273,7 +276,7 @@ async def test_history_only_displays_current_citations(runtime_paths_with_schema
     store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
     await store.initialize()
     await _seed_memory_answer(store)
-    resolver = _Resolver(store)
+    resolver = _Resolver(store, runtime_paths_with_schema.memory_db_path)
     resolver.rows.pop(0)
     target = await store.get_message("assistant-1")
     page = {"messages": [{"payload": json.loads(target.payload_json), "content": target.content_text}]}
@@ -288,15 +291,16 @@ async def test_history_only_displays_current_citations(runtime_paths_with_schema
 
 
 @pytest.mark.asyncio
-async def test_derived_citations_require_the_same_revision_and_every_visible_original() -> None:
+async def test_derived_citations_require_the_same_revision_and_every_visible_original(runtime_paths_with_schema) -> None:
     from magi.memory.recall_citations import visible_citations
 
-    rows = [{"event_id": "safe", "user_id": "user", "l1_retrieval_scope": "fact_authoritative"}]
+    rows = [{"event_id": "safe", "user_id": "user", "l1_retrieval_scope": "fact_authoritative",
+             "source": "manual", "event_type": "note", "timestamp": 1}]
     relationship = {"triple_id": "edge", "updated_at": 3, "evidence_event_ids": ["safe"]}
     memory = SimpleNamespace(
         l1=SimpleNamespace(fetch_events=AsyncMock(return_value=rows)),
+        memory_db_path=str(runtime_paths_with_schema.memory_db_path),
         l2=SimpleNamespace(
-            db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set()),
             list_current_relationships=AsyncMock(return_value=[relationship]),
         ),
     )
@@ -315,7 +319,7 @@ async def test_derived_citations_require_the_same_revision_and_every_visible_ori
 
 
 @pytest.mark.asyncio
-async def test_source_withdrawal_preserves_unrelated_citations_and_transfer_digest(tmp_path):
+async def test_source_withdrawal_preserves_unrelated_citations_and_transfer_digest(tmp_path, runtime_paths_with_schema):
     from _shared.db_schema import apply_chain_schema
     from _shared.storage_plugins import start, stop
     from magi_chat_storage.snapshots import RelationalChatStateTransfer
@@ -340,7 +344,7 @@ async def test_source_withdrawal_preserves_unrelated_citations_and_transfer_dige
         await transfer.import_state(snapshot)
         assert snapshot_digest(await transfer.export_state()) == snapshot_digest(snapshot)
         assert (await restored.get_message("assistant-1")).content_text == "You browsed two pages."
-        context = await _Resolver(restored)._resolve_recall_feedback_context(
+        context = await _Resolver(restored, runtime_paths_with_schema.memory_db_path)._resolve_recall_feedback_context(
             SimpleNamespace(
                 user_id="user-1", session_id="session-1",
                 recall_feedback=RecallFeedbackRequest(

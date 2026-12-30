@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import json
 from typing import Any
 
 import aiosqlite
 
+from ..core.sqlite import sqlite_connection_async
+from .sealed_originals import read_seals
 from .source_event_governance import (
     business_source_references, chat_session_source_reference,
     plugin_object_identity, plugin_revision_identity,
@@ -71,3 +74,29 @@ def history_references(payload: dict[str, Any]) -> tuple[str, ...]:
         source_item_id=payload.get("source_item_id"), idempotency_key=payload.get("idempotency_key"),
     ))
     return tuple(references)
+
+
+async def governed_original_ids(db: aiosqlite.Connection, rows: Sequence[dict[str, Any]]) -> set[str]:
+    """Check full lineage, including message replay identities and pending range barriers."""
+    if not rows:
+        return set()
+    references = {row["event_id"]: history_references(row) for row in rows}
+    blocked = await blocked_source_references(db, tuple(ref for refs in references.values() for ref in refs))
+    if "*" in blocked:
+        return set()
+    ranges = await source_forget_ranges(db)
+    seals = await read_seals(db)
+    return {
+        row["event_id"] for row in rows
+        if seals.allows(row) and blocked.isdisjoint(references[row["event_id"]])
+        and not any(start <= row["timestamp"] <= end for start, end in ranges)
+    }
+
+
+async def authorized_active_ids(memory: Any, rows: Sequence[dict[str, Any]]) -> set[str]:
+    """Recheck live originals in one read transaction before deriving any model input."""
+    if not rows:
+        return set()
+    async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
+        await db.execute("BEGIN")
+        return await governed_original_ids(db, rows)

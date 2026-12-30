@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.memory_events import correct_original
 from _shared.memory_stores import build_memory_store
 from magi.config.models import PersonalitySettings
 from magi.context.assembler import PromptContextAssembler
@@ -310,6 +311,89 @@ async def test_recent_life_brief_strictly_enforces_350_token_cap_under_heavy_loa
         assert brief.estimated_tokens <= RECENT_LIFE_BRIEF_MAX_TOKENS
     finally:
         await store.shutdown()
+
+
+@pytest.fixture
+async def activity_store(tmp_path, monkeypatch):
+    from magi.config import get_config
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
+    store = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), enable_l0=False, enable_l1=True,
+        enable_l2=False, enable_l3=True, enable_l4=False,
+    )
+    await store.initialize()
+    try:
+        now = time.time()
+        for index, content in enumerate(("Private rehearsal", "Public concert")):
+            await store.l1.store(_make_external_event(
+                event_id=f"activity-{index}", user_id="u", source="calendar",
+                event_type="calendar.event", content=content, timestamp=now - 200 - index,
+            ))
+        await store.l3.upsert_candidate(
+            candidate=L3Candidate(
+                summary_type="temporal", summary_category="day", content="Rehearsal review.",
+                source_event_ids=["activity-0", "activity-1"], insight_key="day-review",
+            ),
+            summary_overrides={"period_start": now - 600, "period_end": now - 100},
+        )
+        yield store
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.parametrize("change", ["seal", "correct", "withdraw"])
+async def test_activity_rechecks_originals_and_summary_lineage_with_a_warm_cache(activity_store, change):
+    import aiosqlite
+
+    from magi.memory.personal_history import PersonalHistory
+    from magi.memory.seal_store import SealStore
+    from magi.memory.source_event_governance import tombstone_source_event_ids
+
+    service = RecentLifeBriefService(activity_store)
+    first = await service.build_brief(user_id="u")
+    assert "Private rehearsal" in str(first.entries)
+    assert "Rehearsal review." in str(first.entries)
+
+    if change == "seal":
+        await SealStore(PersonalHistory(activity_store, user_id="u", client_id="local-owner")).seal("activity-0")
+    elif change == "correct":
+        await correct_original(activity_store.memory_db_path, "activity-0")
+    else:
+        async with aiosqlite.connect(activity_store.memory_db_path) as db:
+            await tombstone_source_event_ids(db, event_ids=["activity-0"], reason="test", created_at=30)
+            await db.commit()
+    with pytest.raises(RuntimeError, match="Recent activity evidence"):
+        await first.before_dispatch()
+    second = await service.build_brief(user_id="u")
+    assert "rehearsal" not in str(second.entries).casefold()
+    assert "Public concert" in str(second.entries)
+
+
+async def test_activity_never_bypasses_unavailable_governance(activity_store, monkeypatch, tmp_path):
+    service = _build_context_service(activity_store)
+    monkeypatch.setattr(activity_store, "l3", None)
+    monkeypatch.setattr(activity_store, "memory_db_path", str(tmp_path / "missing.db"))
+    pkg = await service.build_prompt_package(user_id="u", user_message="hi", task_category="chat")
+    assert "Private rehearsal" not in pkg.working_context
+    assert "# Recent Authorized Activity" not in pkg.working_context
+
+
+async def test_activity_and_cache_obey_retained_source_scope(activity_store):
+    from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+
+    service = RecentLifeBriefService(activity_store)
+    first = await service.build_brief(user_id="u")
+    assert "Private rehearsal" in str(first.entries)
+    scope = RetainedSourceScope(("concert",), lambda row: row["event_id"] == "activity-1")
+    with bind_retained_scope(scope):
+        scoped = await service.build_brief(user_id="u")
+        assert "rehearsal" not in str(scoped.entries).casefold()
+        assert "Public concert" in str(scoped.entries)
+        with pytest.raises(RuntimeError, match="Recent activity evidence"):
+            await first.before_dispatch()
+    await scoped.before_dispatch()
+    assert (await service.build_brief(user_id="u")).entries == first.entries
 
 
 @pytest.mark.asyncio

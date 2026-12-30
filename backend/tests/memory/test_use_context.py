@@ -145,7 +145,8 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
 
 
 @pytest.mark.asyncio
-async def test_profile_checks_every_original_before_mixing_assertions(monkeypatch):
+async def test_profile_checks_every_original_before_mixing_assertions(monkeypatch, runtime_paths_with_schema):
+    from _shared.memory_events import correct_original
     from magi.memory.portrait.authorized import authorized_assertions
 
     def item(*ids):
@@ -153,14 +154,14 @@ async def test_profile_checks_every_original_before_mixing_assertions(monkeypatc
 
     rows = [item("chat"), item("chat", "external"), item("removed"), item("corrected"), item(),
             {**item("chat"), "entity_id": "user:v"}, {**item(), "source_domain": "settings_profile"}]
-    events = [dict(user_id="u", source=source, event_id=key, content="checked", l1_retrieval_scope="fact_authoritative")
+    await correct_original(runtime_paths_with_schema.memory_db_path, "corrected")
+    events = [dict(user_id="u", source=source, event_id=key, content="checked", timestamp=1,
+                   event_type="message", l1_retrieval_scope="fact_authoritative")
               for key, source in (("chat", "chat"), ("external", "diary"), ("corrected", "chat"))]
     memory = SimpleNamespace(
         l1=SimpleNamespace(fetch_events=AsyncMock(return_value=events)),
-        l2=SimpleNamespace(
-            db_path="test", list_current_assertions=AsyncMock(return_value=rows),
-            active_correction_evidence_event_ids=AsyncMock(return_value={"corrected"}),
-        ),
+        memory_db_path=str(runtime_paths_with_schema.memory_db_path),
+        l2=SimpleNamespace(list_current_assertions=AsyncMock(return_value=rows)),
     )
     for mode, indexes in [("query_only", [6, 0]), ("chat_association", [6, 0, 1])]:
         monkeypatch.setattr(get_config().agent.memory, "external_memory_use", mode)

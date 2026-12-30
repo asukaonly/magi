@@ -211,7 +211,9 @@ async def test_intent_and_expansion_use_their_adapter(endpoint):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restricted", [False, True])
-async def test_cross_layer_cloud_ranker_checks_summary_originals_for_its_own_endpoint(restricted):
+async def test_cross_layer_cloud_ranker_checks_summary_originals_for_its_own_endpoint(
+    restricted, runtime_paths_with_schema,
+):
     from magi.memory.hybrid_retrieval.manifest_selector import ManifestSelector
     from magi.memory.hybrid_retrieval.service_postprocessing import (
         HybridRetrievalPostProcessingMixin,
@@ -224,7 +226,7 @@ async def test_cross_layer_cloud_ranker_checks_summary_originals_for_its_own_end
         "event_id": "e",
         "user_id": "owner",
         "l1_retrieval_scope": "fact_authoritative",
-        "content": "rehearsal",
+        "content": "rehearsal", "source": "manual", "event_type": "note", "timestamp": 1,
         "metadata_json": {"exclude_from_llm": restricted},
     }
     host = SimpleNamespace(
@@ -233,10 +235,7 @@ async def test_cross_layer_cloud_ranker_checks_summary_originals_for_its_own_end
         _manifest_selector=ManifestSelector(config),
         _memory=SimpleNamespace(
             l1=SimpleNamespace(fetch_events=AsyncMock(return_value=[original])),
-            l2=SimpleNamespace(
-                db_path="synthetic",
-                active_correction_evidence_event_ids=AsyncMock(return_value=set()),
-            ),
+            memory_db_path=str(runtime_paths_with_schema.memory_db_path),
         ),
     )
     summary = {"summary_id": "s", "content": PRIVATE, "source_event_ids": ["e"]}

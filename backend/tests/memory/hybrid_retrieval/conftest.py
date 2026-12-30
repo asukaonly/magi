@@ -96,6 +96,8 @@ async def historical_memory(tmp_path):
         "external-name",
     }
     try:
-        yield SimpleNamespace(l0=None, l1=l1, l2=l2, l2_entity_catalog=None, l3=None, l4=None)
+        yield SimpleNamespace(
+            l0=None, l1=l1, l2=l2, l2_entity_catalog=None, l3=None, l4=None, memory_db_path=l2.db_path,
+        )
     finally:
         await l1.shutdown()

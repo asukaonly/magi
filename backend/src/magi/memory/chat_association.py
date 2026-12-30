@@ -10,13 +10,14 @@ import math
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
-from .chat_turn_links import ExchangeVerifier, OriginalVerifier, governed_chat_ids, is_chat_original, read_active_dialogue
+from .chat_turn_links import ExchangeVerifier, OriginalVerifier, is_chat_original, read_active_dialogue
 from .clear_generation import memory_clear_generation_on_connection
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope
 from .model_egress import MemoryModelEgress
 from .privacy_filter import resolve_privacy_filter_settings
+from .retained_governance import governed_original_ids
 from .statements import private_statement
 from .use_context import UseContext, current_use, native_chat, private_original
 
@@ -116,7 +117,7 @@ def _sources(rows: list[_Row], egress: MemoryModelEgress) -> tuple[_QuoteSource,
 async def _authorization(memory: Any, rows: list[_Row]) -> tuple[set[str], int]:
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
         await db.execute("BEGIN")
-        return await governed_chat_ids(db, rows), await memory_clear_generation_on_connection(db)
+        return await governed_original_ids(db, rows), await memory_clear_generation_on_connection(db)
 
 
 def _corroborated(query: str, original: str, rivals: tuple[str, ...] = ()) -> bool:

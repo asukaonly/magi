@@ -94,7 +94,13 @@ is rebuilt from direct settings and current assertions whose entire evidence
 passes the original, correction and model-egress checks. The sidebar can
 use directly relevant authorized assertions without consulting a mixed
 summary index. A recent external activity brief requires `chat_association`.
-A change to its underlying records triggers revalidation before dispatch.
+Memory checks current originals against seals, withdrawn source and revision
+identities, pending forget ranges and active corrections in one read transaction.
+A daily summary requires all of its cited originals. Cache entries are scoped to
+the owner, audience, retained source selection and model privacy policy. Durable
+visibility changes and local projection changes trigger a fresh check before
+dispatch. If verification fails, a new prompt omits the activity and an
+already assembled prompt cannot be dispatched.
 The background persona journal accepts only proven native interactions in
 both modes. The source policy never grants participation in an interaction.
 
