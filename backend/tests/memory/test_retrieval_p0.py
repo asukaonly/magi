@@ -10,6 +10,7 @@ Covers:
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store, l1_database_path
 
 import logging
@@ -47,20 +48,11 @@ async def _insert_event(store: L1EventStore, event_id: str, content: str, ts: fl
     old hand-rolled INSERT (``correlation_id``/``ingest_target`` are no
     longer columns), so go through the normal write path instead.
     """
-    from magi.events.events import Event, EventLevel, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
-    event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": user_id, "session_id": "s1", "content": content},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=event_id,
-            metadata={"user_id": user_id},
-            timestamp=ts,
-            event_id=event_id,
-        )
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=content,
+        user_id=user_id, session_id='s1', event_id=event_id, correlation_id=event_id, timestamp=ts,
     )
     await store.store(event)
 

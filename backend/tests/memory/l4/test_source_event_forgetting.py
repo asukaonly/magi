@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import sqlite3
 
 import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.embedding.embedding_service import EmbeddingResult
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
 
@@ -19,22 +19,10 @@ def _task_event(
     task_id: str = "research-workflow",
     turn_id: str | None = None,
 ):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.TASK_COMPLETED,
-            data={
-                "task_id": task_id,
-                "content": content,
-                "session_id": "session-1",
-                "user_id": "user-1",
-                "turn_id": turn_id,
-            },
-            source="worker",
-            level=EventLevel.INFO,
-            event_id=event_id,
-            correlation_id=event_id,
-            timestamp=1_710_000_000.0,
-        )
+    return projected_event(
+        event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system", content=content,
+        user_id='user-1', session_id='session-1', turn_id=turn_id, task_id=task_id, event_id=event_id,
+        correlation_id=event_id, timestamp=1710000000.0,
     )
 
 

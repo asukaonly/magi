@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import json
 import os
 import time
@@ -16,8 +17,6 @@ from _shared.memory_stores import build_memory_store
 from _shared.personal_retrieval import personal_port
 from _shared.capability_tools import invoke_tool
 from magi.core.tool_capabilities import ToolCapabilities
-from magi.events.events import Event, EventLevel
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.hybrid_retrieval.models import RetrievalConfig
 from magi.memory.hybrid_retrieval.router import build_query
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
@@ -105,16 +104,10 @@ async def query_memory(tmp_path, question, observations, bridge, *, source="fiel
         for position, content in enumerate(observations):
             event_id = f"observation-{position}"
             await memory.l1.store(
-                normalize_runtime_event(
-                    Event(
-                        type="SOURCE_EVENT",
-                        source=source,
-                        event_id=event_id,
-                        timestamp=now - (4 - position) * 86400,
-                        correlation_id=event_id,
-                        data={"content": content, "user_id": "local_user"},
-                        level=EventLevel.INFO,
-                    )
+                projected_event(
+                    event_type='SOURCE_EVENT', source=source, author_type="external", content=content,
+                    user_id='local_user', event_id=event_id, correlation_id=event_id,
+                    timestamp=now - (4 - position) * 86400,
                 )
             )
 

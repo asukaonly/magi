@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from magi.events.events import Event, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.l2.claim_text import persisted_claim_to_phase1
 from magi.user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
 from .test_claim_text_pipeline import APPLE_ID, _ingest, _open_store, _response
@@ -35,12 +35,10 @@ async def test_calendar_meaning_uses_frozen_source_time_and_survives_restart(tmp
         raw_time_expression=raw, calendar_expression=meaning,
     ))
     try:
-        event = normalize_runtime_event(Event(
-            event_id="evt-calendar", type=EventTypes.USER_MESSAGE, timestamp=anchor,
-            source="chat", data={
-                "user_id": "u1", "session_id": "calendar-session", "content": evidence,
-            },
-        ))
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=evidence,
+            user_id='u1', session_id='calendar-session', event_id='evt-calendar', timestamp=anchor,
+        )
         event.metadata_json = {"_temporal": {"calendar_timezone_id": "Asia/Shanghai"}}
         await store.ingest_event(event)
         for _ in range(600):
@@ -146,10 +144,10 @@ async def test_bounded_preference_reaches_current_reads_only_inside_its_day(tmp_
     ))
     try:
         await store.l2_entity_catalog.upsert_entity(entity_id=APPLE_ID, canonical_name="苹果", entity_type="other")
-        event = normalize_runtime_event(Event(
-            event_id="evt-bounded-preference", type=EventTypes.USER_MESSAGE, timestamp=anchor,
-            source="chat", data={"user_id": "u1", "session_id": "bounded-day", "content": text},
-        ))
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text,
+            user_id='u1', session_id='bounded-day', event_id='evt-bounded-preference', timestamp=anchor,
+        )
         event.metadata_json = {"_temporal": {"calendar_timezone_id": "Asia/Shanghai"}}
         await store.ingest_event(event)
         for _ in range(600):

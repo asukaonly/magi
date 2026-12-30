@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import asyncio
@@ -15,8 +16,7 @@ import pytest
 from magi.core.persistence_errors import PersistenceConflictError
 
 from magi.db.runner import run_upgrade_database
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.evidence import EvidenceClass, EvidenceStatus, L1RetrievalScope
 from magi.memory.l1.ports import EventAppend, EventAppendResult, EventEvidence, EventQuery
 from magi.memory.l1.source_facets import SourceFacet
@@ -31,11 +31,10 @@ def repository(tmp_path):
 
 
 def command(event_id: str, *, key: str | None = None, sequence: int | None = None) -> EventAppend:
-    event = normalize_runtime_event(Event(
-        type=EventTypes.USER_MESSAGE, source="chat", level=EventLevel.INFO,
-        event_id=event_id, correlation_id=event_id,
-        data={"user_id": "local_user", "session_id": "session", "content": "喜欢爵士乐"},
-    ))
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='喜欢爵士乐',
+        user_id='local_user', session_id='session', event_id=event_id, correlation_id=event_id,
+    )
     event.idempotency_key = key
     event.session_seq = sequence
     event.pinned_payload = "capture-time full content"

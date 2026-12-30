@@ -6,6 +6,7 @@ MAGI_LIVE_REPORT_DIR to keep raw synthetic responses. Normal CI makes no paid ca
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 from dataclasses import asdict
 import hashlib
@@ -304,17 +305,11 @@ async def test_live_claims_and_portrait_use_only_user_self_reports(case_id, live
     memory.l2_pipeline.state.llm_service = service
     try:
         ingest = await memory.ingest_event(
-            {
-                "id": f"evt-{case_id}",
-                "type": EventTypes.USER_MESSAGE,
-                "source": "chat",
-                "timestamp": 1_790_000_000.0,
-                "data": {
-                    "user_id": "local_user",
-                    "session_id": case_id,
-                    "content": case["content"],
-                },
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content=case['content'], user_id='local_user', session_id=case_id,
+                event_id=f'evt-{case_id}', timestamp=1790000000.0,
+            )
         )
         assert ingest["l2_job_enqueued"]
         deadline = asyncio.get_running_loop().time() + 120

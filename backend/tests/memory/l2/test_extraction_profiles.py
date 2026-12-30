@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import pytest
 from dataclasses import replace
 
 import time
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi_plugin_sdk import ExtractionProfileSpec
 
 
@@ -92,20 +92,10 @@ def _plugin_profile_specs() -> list[ExtractionProfileSpec]:
 
 
 def _make_event(*, source: str, content: str = "hello"):
-    event = Event(
-        type=EventTypes.USER_MESSAGE,
-        data={
-            "user_id": "u1",
-            "session_id": "s1",
-            "content": content,
-            "author_type": "user",
-            "content_type": "text",
-        },
-        source=source,
-        level=EventLevel.INFO,
-        timestamp=time.time(),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source=source, author_type='user', content=content,
+        user_id='u1', session_id='s1', timestamp=time.time(),
     )
-    return normalize_runtime_event(event)
 
 
 def _make_history_import_event(*, event_type: str = "history_import.document"):

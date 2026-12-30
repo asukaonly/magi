@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -12,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from magi.events.events import EventLevel
 from magi.memory.l2.assertions.interest_aggregation import aggregate_interests
 
 from .test_pipeline import _FakeAdapter, _FakeScenarioPool
@@ -85,20 +85,12 @@ async def test_external_interest_surfaces_via_recent_interest_in_snapshot():
         try:
             now = time.time()
             ingest_result = await store.ingest_event(
-                {
-                    "id": "evt-ext-interest-1",
-                    "type": "SOURCE_EVENT",
-                    "timestamp": now - 2 * 86_400,
-                    "source": "chrome_history",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "content": "browsed rock climbing gear reviews",
-                        "author_type": "external",
-                        "content_type": "observation",
-                        "source_item_id": "web:evt-ext-interest-1",
-                    },
-                }
+                projected_event(
+                    event_type='SOURCE_EVENT', source='chrome_history', author_type='external',
+                    content_type='observation', content='browsed rock climbing gear reviews',
+                    user_id='u1', source_item_id='web:evt-ext-interest-1', event_id='evt-ext-interest-1',
+                    timestamp=now - 2 * 86400,
+                )
             )
             assert ingest_result["l1_written"] is True
             assert ingest_result["l2_job_enqueued"] is True
@@ -111,20 +103,13 @@ async def test_external_interest_surfaces_via_recent_interest_in_snapshot():
             for index in range(2):
                 event_id = f"evt-ext-interest-extra-{index + 1}"
                 observed_at = now - (1 - index) * 86_400
-                await store.l1.store(store._normalize_event({
-                    "id": event_id,
-                    "type": "SOURCE_EVENT",
-                    "timestamp": observed_at,
-                    "source": "chrome_history",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "content": ["read rock climbing route guides", "read rock climbing technique tutorials"][index],
-                        "author_type": "external",
-                        "content_type": "observation",
-                        "source_item_id": f"web:{event_id}",
-                    },
-                }))
+                await store.l1.store(projected_event(
+                    event_type='SOURCE_EVENT', source='chrome_history', author_type='external',
+                    content_type='observation',
+                    content=['read rock climbing route guides', 'read rock climbing technique tutorials'][index],
+                    user_id='u1', source_item_id=f'web:{event_id}', event_id=event_id,
+                    timestamp=observed_at,
+                ))
                 await store.l2.upsert_knowledge_edge(
                     subject_id="user:u1",
                     subject_type="user",

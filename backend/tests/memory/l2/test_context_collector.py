@@ -1,25 +1,14 @@
 from __future__ import annotations
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from _shared.memory_events import projected_event
+from magi.events.events import EventTypes
 
 
 def _build_user_message(text: str):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "local_user",
-                "session_id": "s1",
-                "content": text,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="corr-context",
-        event_id="evt-context"),
-        )
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=text,
+        user_id='local_user', session_id='s1', event_id='evt-context', correlation_id='corr-context',
+    )
 
 
 def test_collect_context_bundle_binds_single_weather_slot_for_zhezhong_tianqi():

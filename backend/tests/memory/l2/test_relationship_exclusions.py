@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import json
 import time
@@ -53,10 +54,10 @@ async def _say_relation(
         payload["fact_claims"].append({**payload["fact_claims"][0], "polarity": "negative"})
     adapter._responses = [json.dumps(payload, ensure_ascii=False)]
     before = store.get_l2_pipeline_stats()["extract_completed"]
-    result = await store.ingest_event({
-        "id": event_id, "type": "UserMessage", "timestamp": at, "source": "chat", "level": 1,
-        "data": {"user_id": "u1", "session_id": event_id, "content": content},
-    })
+    result = await store.ingest_event(projected_event(
+        event_type='UserMessage', source='chat', author_type="user", content=content, user_id='u1',
+        session_id=event_id, event_id=event_id, timestamp=at,
+    ))
     assert result["l2_job_enqueued"]
     for _ in range(800):
         stats = store.get_l2_pipeline_stats()

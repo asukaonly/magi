@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import time
@@ -61,8 +62,7 @@ async def seeded_l2_store(tmp_path: Path) -> L2CognitionStore:
 @pytest_asyncio.fixture
 async def historical_memory(tmp_path):
     from types import SimpleNamespace
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
     l1 = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
     l2 = L2CognitionStore(db_path=str(tmp_path / "l2.db"))
@@ -85,20 +85,10 @@ async def historical_memory(tmp_path):
         ),
     ]:
         await l1.store(
-            normalize_runtime_event(
-                Event(
-                    type=event_type,
-                    event_id=event_id,
-                    source=source,
-                    timestamp=timestamp,
-                    data={
-                        "content": content,
-                        "author_type": "user" if source == "chat" else "external",
-                        "content_type": "text",
-                        "user_id": "u1",
-                        "session_id": "history",
-                    },
-                )
+            projected_event(
+                event_type=event_type, source=source,
+                author_type='user' if source == 'chat' else 'external', content=content, user_id='u1',
+                session_id='history', event_id=event_id, timestamp=timestamp,
             )
         )
     assert {row[0] for row in await l1.bm25_search("codename", limit=10)} == {

@@ -1,15 +1,14 @@
-"""Normalized contracts for the next-generation memory system."""
+"""Project typed occurrences into the memory routing contract."""
 
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from ..events.domain_payloads import TaskContext
 from ..events.events import Event, EventLevel, EventTypes
 from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
-from .reply_feedback import chat_feedback_metadata
 
 from magi_plugin_sdk.storage_models.events import (
     IngestTarget,
@@ -27,48 +26,6 @@ from magi_plugin_sdk.storage_models.events import (
     MemoryEvent,
 )
 
-def normalize_runtime_event(
-    event: Event,
-    *,
-    idempotency_key: Optional[str] = None,
-) -> MemoryEvent:
-    """Normalize runtime events into the canonical memory contract."""
-
-    payload = event.data if isinstance(event.data, dict) else {"value": event.data}
-    metadata = event.metadata if isinstance(event.metadata, dict) else {}
-    feedback = (
-        chat_feedback_metadata(payload)
-        if event.source == "chat" and event.type == EventTypes.USER_MESSAGE else None
-    )
-
-    task_id = _first_non_empty(payload.get("task_id"), metadata.get("task_id"))
-    raw_tags = payload.get("tags")
-    payload_tags = raw_tags if isinstance(raw_tags, dict) else {}
-    session_id = _first_non_empty(
-        payload.get("session_id"), payload_tags.get("session_id"), metadata.get("session_id")
-    )
-    turn_id = _first_non_empty(payload.get("turn_id"), metadata.get("turn_id"))
-    user_id = _first_non_empty(
-        payload.get("user_id"), payload_tags.get("user_id"), metadata.get("user_id")
-    )
-    source_item_id = _resolve_source_item_id(event, payload=payload, metadata=metadata)
-    normalized_idempotency_key = _first_non_empty(
-        idempotency_key,
-        payload.get("idempotency_key"),
-        metadata.get("idempotency_key"),
-    )
-
-    return project_memory_event(
-        event, TaskContext(session_id, turn_id, task_id, user_id),
-        event_type=event.type, content=_extract_content(event, payload=payload, metadata=metadata),
-        author_type=_resolve_author_type(event, payload=payload, metadata=metadata),
-        content_type=_resolve_content_type(event, payload=payload, metadata=metadata),
-        source_item_id=source_item_id, idempotency_key=normalized_idempotency_key,
-        interaction_kind=_first_non_empty(payload.get("interaction_kind")),
-        metadata_json=feedback,
-        media_path=_first_non_empty(payload.get("media_path"), metadata.get("media_path")),
-    )
-
 
 def project_memory_event(
     event: Event,
@@ -84,7 +41,6 @@ def project_memory_event(
     metadata_json: dict[str, Any] | None = None,
     created_at: float | None = None,
     level: EventLevel | None = None,
-    media_path: str | None = None,
 ) -> MemoryEvent:
     """Apply memory routing once without recreating the domain event or its trace context."""
     rule = _classify_event(event_type, interaction_kind=interaction_kind, metadata=metadata_json)
@@ -115,89 +71,11 @@ def project_memory_event(
         level=int(event.level if level is None else level),
         metadata_json=metadata_json,
         idempotency_key=idempotency_key,
-        media_path=media_path,
         causation_id=event.causation_id,
         trace_id=tc.trace_id if tc else None,
         span_id=tc.span_id if tc else None,
         parent_span_id=tc.parent_span_id if tc else None,
     )
-
-
-def _first_non_empty(*values: Any) -> Optional[str]:
-    for value in values:
-        if value is None:
-            continue
-        text = str(value).strip()
-        if text:
-            return text
-    return None
-
-
-def _extract_content(event: Event, *, payload: dict[str, Any], metadata: dict[str, Any]) -> str:
-    event_type = str(event.type)
-    content = _first_non_empty(payload.get("content"))
-    if content is not None:
-        return content
-    if event_type == EventTypes.ACTION_EXECUTED:
-        return _first_non_empty(payload.get("optimized_prompt"), payload.get("action_type")) or ""
-    if event_type in TRACE_RUNTIME_EVENT_TYPES:
-        return (
-            _first_non_empty(
-                payload.get("message"), payload.get("status"), payload.get("node_type")
-            )
-            or ""
-        )
-    return (
-        _first_non_empty(payload.get("summary"), payload.get("title"), payload.get("value")) or ""
-    )
-
-
-def _resolve_source_item_id(
-    event: Event, *, payload: dict[str, Any], metadata: dict[str, Any]
-) -> Optional[str]:
-    if str(event.type) == EventTypes.ACTION_EXECUTED:
-        return _first_non_empty(
-            payload.get("action_type"),
-            payload.get("source_item_id"),
-            metadata.get("source_item_id"),
-        )
-    return _first_non_empty(payload.get("source_item_id"), metadata.get("source_item_id"))
-
-
-def _resolve_author_type(event: Event, *, payload: dict[str, Any], metadata: dict[str, Any]) -> str:
-    if event.type == EventTypes.ACTION_EXECUTED:
-        return AuthorType.TOOL.label
-    author_type = _first_non_empty(payload.get("author_type"), metadata.get("author_type"))
-    if author_type is not None:
-        return author_type_label(author_type)
-    event_type = str(event.type)
-    source = str(event.source or "").strip().lower()
-    rule = _classify_event(event_type)
-    if event_type == EventTypes.USER_MESSAGE:
-        return AuthorType.USER.label
-    if event_type == EventTypes.AI_RESPONSE:
-        return AuthorType.ASSISTANT.label
-    if rule["memory_domain"] == MemoryDomain.RUNTIME_TELEMETRY or source == "system":
-        return AuthorType.SYSTEM.label
-    if source in {"source", "location"}:
-        return AuthorType.SOURCE.label
-    return AuthorType.EXTERNAL.label
-
-
-def _resolve_content_type(
-    event: Event, *, payload: dict[str, Any], metadata: dict[str, Any]
-) -> str:
-    if event.type == EventTypes.ACTION_EXECUTED:
-        return ContentType.TOOL_RESULT.label
-    content_type = _first_non_empty(payload.get("content_type"), metadata.get("content_type"))
-    if content_type is not None:
-        return content_type_label(content_type)
-    event_type = str(event.type)
-    if event_type in {EventTypes.USER_MESSAGE, EventTypes.AI_RESPONSE}:
-        return ContentType.TEXT.label
-    if event_type in TRACE_RUNTIME_EVENT_TYPES:
-        return ContentType.OBSERVATION.label
-    return ContentType.TEXT.label
 
 
 def _classify_event(
@@ -347,7 +225,6 @@ __all__ = [
     "MemoryEvent",
     "RetentionClass",
     "TomDepth",
-    "normalize_runtime_event",
     "project_memory_event",
     "generate_event_id",
 ]

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.i18n import language_context
 
 
@@ -39,12 +40,10 @@ async def test_exact_fact_mode_prefers_l0_and_l1(tmp_path):
             last_processed_turn_id="turn-1",
         )
         await store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "I feel stressed about work."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-2",
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I feel stressed about work.', user_id='u1', session_id='s1',
+                correlation_id='corr-2',
             )
         )
 
@@ -82,30 +81,18 @@ async def test_summary_and_strategy_modes_hit_l3_and_l4(tmp_path):
     await store.initialize()
     try:
         await store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "I want to switch jobs this year."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=1710000000.0,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I want to switch jobs this year.', user_id='u1', session_id='s1',
+                correlation_id='evt-1', timestamp=1710000000.0,
             )
         )
         await store.ingest_event(
-            Event(
-                type=EventTypes.ACTION_EXECUTED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "action_type": "browser.open",
-                    "params": {"url": "https://example.com"},
-                    "success": True,
-                    "execution_time": 0.4,
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=1710000600.0,
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='worker', author_type="tool",
+                content_type="tool_result", content='browser.open', user_id='u1', session_id='s1',
+                source_item_id='browser.open', correlation_id='evt-2', timestamp=1710000600.0,
+                metadata_json={"input": {'url': 'https://example.com'}, "duration_ms": 400.0},
             )
         )
         with language_context("en"):

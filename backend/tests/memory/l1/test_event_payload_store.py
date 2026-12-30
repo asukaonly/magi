@@ -6,28 +6,17 @@ L1.content stays a lean summary; L2 reads the full body from here at extraction.
 """
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.l1.storage.event_payloads import SqliteEventPayloadRepository
 
 
 def _event(event_id: str, *, content: str, pinned: str | None = None):
-    me = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "user-1",
-                "content": content,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="obsidian_vault",
-            level=EventLevel.INFO,
-            correlation_id=f"corr-{event_id}",
-            event_id=event_id,
-        )
+    me = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='obsidian_vault', author_type='user', content=content,
+        user_id='user-1', event_id=event_id, correlation_id=f'corr-{event_id}',
     )
     me.pinned_payload = pinned
     return me

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import json
 import time
@@ -9,7 +10,7 @@ import time
 import aiosqlite
 import pytest
 
-from magi.events.events import EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.l2.claims.identity import projection_outcome_id
 from magi.memory.l2.claims.reprojection_write import reproject_claim_route
 from magi.memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION
@@ -53,19 +54,12 @@ async def _ingest_response(store, adapter, event_id, text, response, *, observed
     adapter._fallback_response = "{}"
     before = store.get_l2_pipeline_stats()["extract_completed"]
     await store.ingest_event(
-        {
-            "id": event_id,
-            "type": EventTypes.USER_MESSAGE,
-            "timestamp": time.time() if observed_at is None else observed_at,
-            "source": "chat",
-            "level": EventLevel.INFO.value,
-            "data": {
-                "user_id": "u1",
-                "session_id": f"s-{event_id}",
-                "content": text,
-                "metadata": {"_temporal": {"calendar_timezone_id": "Asia/Shanghai"}},
-            },
-        }
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text,
+            user_id='u1', session_id=f's-{event_id}', event_id=event_id,
+            timestamp=time.time() if observed_at is None else observed_at,
+            metadata_json={'_temporal': {'calendar_timezone_id': 'Asia/Shanghai'}},
+        )
     )
     for _ in range(800):
         stats = store.get_l2_pipeline_stats()
@@ -347,19 +341,11 @@ async def test_later_same_value_reaffirmation_does_not_fill_withdrawn_interval(t
             for row in await _read(store, "SELECT assertion_id FROM tom_trait_assertions")
         }
         duplicate = await store.ingest_event(
-            {
-                "id": "reaffirmed",
-                "type": EventTypes.USER_MESSAGE,
-                "timestamp": now - 100,
-                "source": "chat",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "session-reaffirmed",
-                    "content": "我一直喜欢苹果",
-                    "metadata": {"_temporal": {"calendar_timezone_id": "Asia/Shanghai"}},
-                },
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='我一直喜欢苹果',
+                user_id='u1', session_id='session-reaffirmed', event_id='reaffirmed', timestamp=now - 100,
+                metadata_json={'_temporal': {'calendar_timezone_id': 'Asia/Shanghai'}},
+            )
         )
         assert duplicate["l1_confirmed"]
         jobs = await _read(

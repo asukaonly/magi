@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -25,11 +26,10 @@ def _memory(paths):
 
 
 def _event(event_id="handoff-event"):
-    return {
-        "id": event_id, "type": "USER_MESSAGE", "source": "chat",
-        "timestamp": time.time(),
-        "data": {"user_id": "local_user", "session_id": "handoff-session", "content": "I love jazz."},
-    }
+    return projected_event(
+        event_type="UserMessage", source='chat', author_type="user", content='I love jazz.',
+        user_id='local_user', session_id='handoff-session', event_id=event_id, timestamp=time.time(),
+    )
 
 
 def _ready(paths):

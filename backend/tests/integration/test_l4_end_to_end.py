@@ -1,6 +1,7 @@
 """End-to-end: a tool invocation should land L4 procedural memory rows."""
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.capability_tools import bind_fake_registry
 from _shared.memory_stores import build_memory_store
 import asyncio
@@ -184,8 +185,7 @@ async def test_failed_tool_invocation_also_lands_with_failure_flag():
 
 @pytest.mark.asyncio
 async def test_normalized_task_completion_lands_in_l4(tmp_path):
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
     store = build_memory_store(
         l1_db_path=str(tmp_path / "l1_events.db"),
@@ -195,11 +195,10 @@ async def test_normalized_task_completion_lands_in_l4(tmp_path):
     )
     await store.initialize()
     try:
-        event = normalize_runtime_event(Event(
-            type=EventTypes.TASK_COMPLETED,
-            data={"task_id": "orch-1", "content": "ok", "user_id": "u", "session_id": "s", "turn_id": "t"},
-            source="worker",
-        ))
+        event = projected_event(
+            event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system", content='ok',
+            user_id='u', session_id='s', turn_id='t', task_id='orch-1',
+        )
         await store.ingest_event(event)
         with closing(sqlite3.connect(tmp_path / "memory.db")) as conn:
             rows = conn.execute(

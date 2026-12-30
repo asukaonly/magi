@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
@@ -266,18 +265,20 @@ async def test_direct_ingest_captures_epoch_before_waiting_for_clear() -> None:
             self._clear_epoch = 0
             self.written: list[str] = []
 
-        def _normalize_event(self, event):
-            return event
-
         async def _ingest_memory_event(self, event):
             self.written.append(event.event_id)
             return {"event_id": event.event_id}
 
     host = IngestionHost()
-    event = SimpleNamespace(
-        event_id="old",
-        ingest_target=SimpleNamespace(label="l1_only"),
-    )
+    from _shared.memory_events import projected_event
+    from magi.events.events import EventTypes
+
+    def occurrence(identity: str):
+        return projected_event(
+            event_type=EventTypes.USER_MESSAGE, event_id=identity, source="chat", author_type="user", content="entry",
+        )
+
+    event = occurrence("old")
     clear_task, release_blocker = await _start_clear_behind_active_operation(
         host._clear_barrier,
         lambda: setattr(host, "_clear_epoch", host._clear_epoch + 1),
@@ -290,12 +291,7 @@ async def test_direct_ingest_captures_epoch_before_waiting_for_clear() -> None:
     assert host.written == []
     assert (await ingest_task)["skip_reason"] == "memory_clear_epoch_changed"
 
-    await host.ingest_event(
-        SimpleNamespace(
-            event_id="new",
-            ingest_target=SimpleNamespace(label="l1_only"),
-        )
-    )
+    await host.ingest_event(occurrence("new"))
     assert host.written == ["new"]
 
 

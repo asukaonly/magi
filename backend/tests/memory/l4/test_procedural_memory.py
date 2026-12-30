@@ -1,51 +1,29 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import sqlite3
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventLevel, EventTypes
 
 
 def _tool_event(*, event_id: str, success: bool, timestamp: float, error: str | None = None):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.ACTION_EXECUTED,
-            data={
-                "action_type": "browser.open",
-                "params": {"url": "https://example.com"},
-                "success": success,
-                "execution_time": 0.5,
-                "error": error,
-                "session_id": "s1",
-                "user_id": "u1",
-            },
-            source="worker",
-            level=EventLevel.INFO if success else EventLevel.ERROR,
-            correlation_id=event_id,
-            timestamp=timestamp,
-            event_id=event_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.ACTION_EXECUTED, source='worker', author_type="tool",
+        content_type="tool_result", content='browser.open', user_id='u1', session_id='s1',
+        source_item_id='browser.open', event_id=event_id, correlation_id=event_id, timestamp=timestamp,
+        level=EventLevel.INFO if success else EventLevel.ERROR,
+        metadata_json={"input": {'url': 'https://example.com'}, "error": error, "duration_ms": 500.0},
     )
 
 
 def _task_event(*, event_id: str, task_id: str, success: bool, timestamp: float, content: str):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.TASK_COMPLETED if success else EventTypes.TASK_FAILED,
-            data={
-                "task_id": task_id,
-                "content": content,
-                "session_id": "s1",
-                "user_id": "u1",
-            },
-            source="worker",
-            level=EventLevel.INFO if success else EventLevel.ERROR,
-            correlation_id=event_id,
-            timestamp=timestamp,
-            event_id=event_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.TASK_COMPLETED if success else EventTypes.TASK_FAILED, source='worker',
+        author_type="system", content=content, user_id='u1', session_id='s1', task_id=task_id,
+        event_id=event_id, correlation_id=event_id, timestamp=timestamp,
+        level=EventLevel.INFO if success else EventLevel.ERROR,
     )
 
 

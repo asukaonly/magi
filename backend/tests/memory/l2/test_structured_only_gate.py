@@ -4,6 +4,7 @@ When a source sets ``allow_llm_extraction=False`` (carried in ``metadata_json``)
 L2 still does deterministic direct-writes but must NOT call the LLM extractor.
 """
 
+from _shared.memory_events import projected_event
 import pytest
 
 from magi.memory.l2.pipeline.extraction import event_allows_llm_extraction
@@ -33,8 +34,6 @@ def test_source_extraction_flag_defaults_to_allowed_and_honors_explicit_restrict
 async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_path):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock
-    from magi.events.events import Event
-    from magi.memory.event_contracts import normalize_runtime_event
     from magi.memory.l2.pipeline import L2Pipeline
     from magi.memory.l2.pipeline.state import L2PipelineStats
     from magi.memory.l2.pipeline.extraction_contracts import L2ExtractionEventDecision, L2ExtractionPlan
@@ -55,10 +54,10 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
         ("a1", "a", ""), ("b1", "b", ""), ("a2", "a", ""),
         ("a3", "a", ""), ("forced", "a", "force_structured_only"),
     ]:
-        event = normalize_runtime_event(Event(
-            event_id=event_id, type="UserMessage", source="browser",
-            data={"content": event_id, "user_id": "u1"},
-        ))
+        event = projected_event(
+            event_type='UserMessage', source='browser', author_type="user", content=event_id,
+            user_id='u1', event_id=event_id,
+        )
         event.metadata_json = {
             "promotion_key": key, "promotion_threshold": 3, "promotion_override": override,
         }

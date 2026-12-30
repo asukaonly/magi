@@ -1,13 +1,13 @@
 """Linked turns reach the actual personal retrieval surface only as governed context."""
 
+from _shared.memory_events import projected_event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from _shared.personal_retrieval import personal_port
-from magi.events.events import Event, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload, RetrievalQuery
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
@@ -37,10 +37,10 @@ def _memory():
 @pytest.mark.parametrize("read", [False, True])
 async def test_personal_retrieval_and_rendering_follow_one_link(historical_memory, read):
     memory = historical_memory
-    await memory.l1.store(normalize_runtime_event(Event(
-        type=EventTypes.USER_MESSAGE, source="chat", event_id="seed", timestamp=1700000400.0,
-        data={"user_id": "u1", "session_id": "history", "turn_id": "after", "content": "我挑了孔雀蓝。"},
-    )))
+    await memory.l1.store(projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='我挑了孔雀蓝。',
+        user_id='u1', session_id='history', turn_id='after', event_id='seed', timestamp=1700000400.0,
+    ))
     memory.linked_chat_events = _memory().linked_chat_events
     service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
     personal = personal_port(SimpleNamespace(query=service.query, get_canonical_names=AsyncMock(return_value={})))

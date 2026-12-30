@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 from unittest.mock import AsyncMock
 
@@ -86,9 +87,9 @@ async def test_internal_tool_runtime_events_cannot_enter_l1_even_at_direct_ingre
     )
     await memory.initialize(start_workers=False)
     try:
-        result = await memory.ingest_event(Event(
-            type=event_type, data={"user_id": "u", "session_id": "s", "tool_name": "web_search"},
-            source="runtime",
+        result = await memory.ingest_event(projected_event(
+            event_type=event_type, source='runtime', author_type="system", content_type="observation",
+            content="", user_id='u', session_id='s',
         ))
         assert not result["l1_written"]
         assert await memory.l1.count_events() == 0

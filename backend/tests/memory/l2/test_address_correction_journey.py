@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import hashlib
 import json
@@ -18,16 +19,12 @@ from .test_preference_exclusions import _read
 
 async def _send(memory, index: int, content: str, *, assistant: bool = False):
     before = memory.get_l2_pipeline_stats()["extract_completed"]
-    receipt = await memory.ingest_event({
-        "id": f"address-{index}",
-        "type": EventTypes.AI_RESPONSE if assistant else EventTypes.USER_MESSAGE,
-        "source": "chat",
-        "timestamp": 1_797_560_501.0 + index * 4,
-        "data": {
-            "session_id": "address", "user_id": "local_user", "content": content,
-            "turn_id": f"turn-{index // 2}", "idempotency_key": f"msg-{index}",
-        },
-    })
+    receipt = await memory.ingest_event(projected_event(
+        event_type=EventTypes.AI_RESPONSE if assistant else EventTypes.USER_MESSAGE, source='chat',
+        author_type="assistant" if assistant else "user", content=content, user_id='local_user',
+        session_id='address', turn_id=f'turn-{index // 2}', idempotency_key=f'msg-{index}',
+        event_id=f'address-{index}', timestamp=1797560501.0 + index * 4,
+    ))
     if assistant:
         assert not receipt["l2_job_enqueued"]
         return

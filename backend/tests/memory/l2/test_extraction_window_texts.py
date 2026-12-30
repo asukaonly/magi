@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.events.events import Event
-from magi.memory.event_contracts import MemoryEvent, normalize_runtime_event
+from magi.memory.event_contracts import MemoryEvent
 from magi.memory.l2.models import L2EventWindow, L2Phase1Result
 from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
 from magi.memory.l2.pipeline.claim_persistence import _evidence_locator
@@ -21,14 +21,9 @@ from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _event(event_id: str, content: str) -> MemoryEvent:
-    return normalize_runtime_event(
-        Event(
-            event_id=event_id,
-            type="UserMessage",
-            source="chat",
-            timestamp=1.0,
-            data={"content": content, "user_id": "local_user"},
-        )
+    return projected_event(
+        event_type='UserMessage', source='chat', author_type="user", content=content,
+        user_id='local_user', event_id=event_id, timestamp=1.0,
     )
 
 

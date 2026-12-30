@@ -1,5 +1,6 @@
 """Source identity and classification evidence survive replay without silent retagging."""
 
+from _shared.memory_events import projected_event
 import json
 
 import aiosqlite
@@ -182,19 +183,13 @@ def test_v52_migration_recovers_exact_source_binding_without_renaming(tmp_path):
 @pytest.mark.asyncio
 async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(catalog):
     from magi.memory.l2.pipeline import L2Pipeline
-    from magi.memory.event_contracts import normalize_runtime_event
-    from magi.events.events import Event, EventTypes
+    from magi.events.events import EventTypes
 
     pipeline = L2Pipeline(None)
     pipeline.state.entity_catalog = catalog
-    event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            source="calendar",
-            event_id="e-source",
-            timestamp=1,
-            data={"content": "Apple", "author_type": "user"},
-        )
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='calendar', author_type='user', content='Apple',
+        event_id='e-source', timestamp=1,
     )
     event.metadata_json = {
         "structured_entity_hints": [

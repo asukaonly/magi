@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import sqlite3
@@ -37,8 +38,7 @@ class _FakeEmbeddingService:
 
 @pytest.mark.asyncio
 async def test_memory_layers_create_sqlite_vec_virtual_tables_on_insert(tmp_path):
-    from magi.events.events import Event, EventLevel, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
     from magi.memory.l3.summary_store import L3SummaryStore
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
@@ -61,15 +61,10 @@ async def test_memory_layers_create_sqlite_vec_virtual_tables_on_insert(tmp_path
         await l3_store.initialize()
         await l4_store.initialize()
 
-        event = normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "stress journal"},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-1",
-                event_id="evt-1",
-            ),
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+            content='stress journal', user_id='u1', session_id='s1', event_id='evt-1',
+            correlation_id='corr-1',
         )
         await l1_store.store(event)
         await l3_store._store_summary(
@@ -95,20 +90,10 @@ async def test_memory_layers_create_sqlite_vec_virtual_tables_on_insert(tmp_path
             }
         )
         await l4_store.record_memory_event(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.ACTION_EXECUTED,
-                    data={
-                        "action_type": "browser.open",
-                        "success": True,
-                        "execution_time": 0.2,
-                        "optimized_prompt": "browser playbook",
-                    },
-                    source="runtime",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-2",
-                    event_id="evt-2",
-                ),
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='runtime', author_type="tool",
+                content_type="tool_result", content='browser playbook', source_item_id='browser.open',
+                event_id='evt-2', correlation_id='corr-2', metadata_json={"duration_ms": 200.0},
             )
         )
 

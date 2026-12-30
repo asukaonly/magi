@@ -1,9 +1,9 @@
 """Dialogue is evidence of the exchange, not proof of its premise."""
+from _shared.memory_events import projected_event
 import pytest
 
-from magi.events.events import Event, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.evidence.recall import is_conversation_only, requests_conversation, select_evidence
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.core.recall_dialogue import ConversationTurn
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
@@ -14,11 +14,11 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 async def test_fact_recall_and_question_history_have_distinct_authority(historical_memory, mode):
     question = "我记得南栖岛改线了，冬季从哪里坐船？"
     for index, text in enumerate(["南栖岛冬季轮渡从青鹭码头出发。", question, "请查一下我记录里的南栖岛冬季轮渡信息"]):
-        event = normalize_runtime_event(Event(
-            type=EventTypes.USER_MESSAGE, source="chat", event_id=f"island-{index}",
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text,
+            user_id='u1', session_id='history', event_id=f'island-{index}',
             timestamp=1700000200.0 + index,
-            data={"user_id": "u1", "content": text, "session_id": "history"},
-        ))
+        )
         await historical_memory.l1.store(event)
     service = HybridRetrievalService(historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
 

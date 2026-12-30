@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import time
@@ -7,28 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 
 
 def _make_memory_event(*, event_id: str, content: str = "visited page"):
     timestamp = time.time()
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": None,
-                "session_id": None,
-                "content": content,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chrome_history",
-            level=EventLevel.INFO,
-            correlation_id=f"corr-{event_id}",
-            timestamp=timestamp,
-        event_id=event_id),
-        )
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type='user', content=content,
+        user_id=None, session_id=None, event_id=event_id, correlation_id=f'corr-{event_id}',
+        timestamp=timestamp,
+    )
 
 
 @pytest.mark.asyncio

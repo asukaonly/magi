@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any, Dict
 
 from ..core.sqlite import sqlite_connection_async
-from ..events.events import Event, EventLevel, EventTypes
-from ..utils.diagnostic_logging import full_content_logging_enabled
-from .event_contracts import MemoryEvent, normalize_runtime_event
+from ..events.events import EventTypes
+from .event_contracts import MemoryEvent
 from .l2.projection.chat_schedule import chat_owner, live_chat_owner
 from .layer_protocol import FanOutContext, MemoryLayer, WILDCARD_EVENT_TYPES
 from .layers import L1Layer, L2ProjectionLayer, L4Layer
@@ -46,18 +44,19 @@ class MemoryIngestionMixin:
 
     async def ingest_event(
         self,
-        event: Dict[str, Any] | Event | MemoryEvent,
+        event: MemoryEvent,
         *,
         expected_epoch: int | None = None,
     ) -> Dict[str, Any]:
-        """Ingest an event through the durable-memory pipeline."""
-        memory_event = self._normalize_event(event)
+        """Admit only projected occurrences with producer-owned identity."""
+        if not isinstance(event, MemoryEvent):
+            raise TypeError("Memory ingestion requires a projected MemoryEvent")
         captured_epoch = int(self._clear_epoch) if expected_epoch is None else int(expected_epoch)
         async with self._clear_barrier.operation():
             if captured_epoch != int(self._clear_epoch):
                 return {
-                    "event_id": memory_event.event_id,
-                    "ingest_target": memory_event.ingest_target.label,
+                    "event_id": event.event_id,
+                    "ingest_target": event.ingest_target.label,
                     "l1_written": False,
                     "l1_confirmed": False,
                     "l2_job_enqueued": False,
@@ -67,7 +66,7 @@ class MemoryIngestionMixin:
                     "skipped": True,
                     "skip_reason": "memory_clear_epoch_changed",
                 }
-            return await self._ingest_memory_event(memory_event)
+            return await self._ingest_memory_event(event)
 
     async def _previous_chat_messages(self, event: MemoryEvent) -> list[dict[str, Any]]:
         """Read just the preceding user/assistant window in the same session."""
@@ -375,68 +374,6 @@ class MemoryIngestionMixin:
             ),
             L4Layer(self.l4),
         ]
-
-    def _normalize_event(self, event: Dict[str, Any] | Event | MemoryEvent) -> MemoryEvent:
-        if isinstance(event, MemoryEvent):
-            if str(getattr(event, "source", "")) == "calendar":
-                if full_content_logging_enabled():
-                    logger.info(
-                        "Calendar memory normalization used canonical "
-                        "MemoryEvent path | event_id=%s event_type=%s "
-                        "source_item_id=%s content=%s",
-                        event.event_id,
-                        event.event_type,
-                        event.source_item_id,
-                        event.content,
-                    )
-                else:
-                    logger.info(
-                        "Calendar memory normalization used canonical "
-                        "MemoryEvent path | event_id=%s event_type=%s "
-                        "content_chars=%d",
-                        event.event_id,
-                        event.event_type,
-                        len(event.content),
-                    )
-            return event
-        if isinstance(event, Event):
-            if str(getattr(event, "source", "")) == "calendar":
-                logger.warning(
-                    "Calendar memory normalization fell back to runtime Event path | "
-                    "event_type=%s correlation_id=%s",
-                    event.type,
-                    event.correlation_id,
-                )
-            return normalize_runtime_event(event)
-
-        payload = dict(event)
-        if str(payload.get("source", "")) == "calendar":
-            logger.warning(
-                "Calendar memory normalization fell back to dict path | "
-                "payload_keys=%s payload_event_id=%s payload_type=%s payload_source=%s",
-                sorted(payload.keys()),
-                payload.get("event_id"),
-                payload.get("type"),
-                payload.get("source"),
-            )
-        legacy_event_id = payload.get("id")
-        if not isinstance(legacy_event_id, str):
-            legacy_event_id = None
-        envelope_event_id = payload.get("event_id") or legacy_event_id
-        raw_event = Event(
-            type=str(payload.get("type", "unknown")),
-            data=payload.get("data", {}),
-            timestamp=float(payload.get("timestamp", time.time())),
-            source=str(payload.get("source", "memory")),
-            level=EventLevel(int(payload.get("level", EventLevel.INFO.value))),
-            correlation_id=payload.get("correlation_id"),
-            event_id=envelope_event_id,
-            metadata=dict(payload.get("metadata", {})),
-        )
-        return normalize_runtime_event(
-            raw_event,
-            idempotency_key=payload.get("idempotency_key"),
-        )
 
 
 __all__ = ["MEMORY_INGEST_DIAGNOSTIC_EVENT_TYPES", "MemoryIngestionMixin"]

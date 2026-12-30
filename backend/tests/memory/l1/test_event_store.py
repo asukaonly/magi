@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store, l1_database_path
 
 import asyncio
@@ -8,7 +9,7 @@ import time
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventLevel, EventTypes
 from magi.memory.evidence import (
     EVIDENCE_RULE_VERSION,
     EvidenceClass,
@@ -24,7 +25,7 @@ from magi.memory.event_contracts import (
     TomDepth,
     author_type_code,
     content_type_code,
-    normalize_runtime_event,
+
 )
 from magi.memory.l1.storage.chat_projections import CHAT_SESSIONS_TABLE
 from magi.memory.l1.embeddings.common import embedding_status_code
@@ -92,39 +93,17 @@ def test_l1_migration_adds_event_evidence_defaults(tmp_path):
 
 async def _store_polluted_oolong_events(store) -> None:
     for index in range(12):
-        assistant_event = normalize_runtime_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "user-1",
-                    "session_id": "session-1",
-                    "content": "You like oolong tea.",
-                    "author_type": "assistant",
-                    "content_type": "text",
-                },
-                source="assistant",
-                level=EventLevel.INFO,
-                correlation_id=f"corr-assistant-{index}",
-                event_id=f"evt-assistant-{index}",
-            )
+        assistant_event = projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='assistant', author_type='assistant',
+            content='You like oolong tea.', user_id='user-1', session_id='session-1',
+            event_id=f'evt-assistant-{index}', correlation_id=f'corr-assistant-{index}',
         )
         await store.store(assistant_event)
 
-    user_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "user-1",
-                "session_id": "session-1",
-                "content": "I like oolong tea.",
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="corr-user-scope",
-            event_id="evt-user-scope",
-        )
+    user_event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+        content='I like oolong tea.', user_id='user-1', session_id='session-1', event_id='evt-user-scope',
+        correlation_id='corr-user-scope',
     )
     await store.store(user_event)
 
@@ -451,37 +430,15 @@ async def test_l1_event_store_persists_evidence_annotation(tmp_path):
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
     try:
-        user_event = normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "user-1",
-                    "session_id": "session-1",
-                    "content": "I like oolong tea.",
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-evidence-user",
-                event_id="evt-evidence-user",
-            )
+        user_event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+            content='I like oolong tea.', user_id='user-1', session_id='session-1',
+            event_id='evt-evidence-user', correlation_id='corr-evidence-user',
         )
-        assistant_event = normalize_runtime_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "user-1",
-                    "session_id": "session-1",
-                    "content": "You like oolong tea.",
-                    "author_type": "assistant",
-                    "content_type": "text",
-                },
-                source="assistant",
-                level=EventLevel.INFO,
-                correlation_id="corr-evidence-assistant",
-                event_id="evt-evidence-assistant",
-            )
+        assistant_event = projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='assistant', author_type='assistant',
+            content='You like oolong tea.', user_id='user-1', session_id='session-1',
+            event_id='evt-evidence-assistant', correlation_id='corr-evidence-assistant',
         )
 
         await store.store(user_event)
@@ -521,21 +478,10 @@ async def test_l1_event_store_keeps_raw_event_when_evidence_classification_fails
     monkeypatch.setattr(writes, "classify_event_evidence", _raise_classifier)
     await store.initialize()
     try:
-        event = normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "user-1",
-                    "session_id": "session-1",
-                    "content": "I like jasmine tea.",
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-evidence-error",
-                event_id="evt-evidence-error",
-            )
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+            content='I like jasmine tea.', user_id='user-1', session_id='session-1',
+            event_id='evt-evidence-error', correlation_id='corr-evidence-error',
         )
 
         await store.store(event)
@@ -739,22 +685,12 @@ async def test_l1_event_store_query_events_resolves_active_profile_once(tmp_path
     await store.initialize()
     try:
         for index in range(3):
-            event = Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": f"user-{index}",
-                    "session_id": "session-1",
-                    "turn_id": f"turn-{index}",
-                    "content": f"Remember this {index}",
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id=f"corr-{index}",
-                event_id=f"evt-{index}",
+            event = projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content=f'Remember this {index}', user_id=f'user-{index}', session_id='session-1',
+                turn_id=f'turn-{index}', event_id=f'evt-{index}', correlation_id=f'corr-{index}',
             )
-            await store.store(normalize_runtime_event(event))
+            await store.store(event)
 
         call_count = 0
         original_resolver = store._resolve_active_embedding_profile_id
@@ -847,24 +783,11 @@ def _stored_test_event(
     event_type=EventTypes.USER_MESSAGE,
 ):
     is_action = event_type == EventTypes.ACTION_EXECUTED
-    return normalize_runtime_event(
-        Event(
-            type=event_type,
-            source=source,
-            level=EventLevel.INFO,
-            timestamp=timestamp,
-            event_id=event_id,
-            correlation_id=f"corr-{event_id}",
-            data={
-                "user_id": user,
-                "session_id": session,
-                "turn_id": f"turn-{event_id}",
-                "content": content,
-                "author_type": "tool" if is_action else "user",
-                "content_type": "tool_result" if is_action else "text",
-                **({"action_type": "bash", "success": True} if is_action else {}),
-            },
-        )
+    return projected_event(
+        event_type=event_type, source=source, author_type='tool' if is_action else 'user',
+        content_type='tool_result' if is_action else 'text', content=content, user_id=user,
+        session_id=session, turn_id=f'turn-{event_id}', source_item_id="bash" if is_action else None,
+        event_id=event_id, correlation_id=f'corr-{event_id}', timestamp=timestamp,
     )
 
 
@@ -1261,22 +1184,13 @@ async def test_l1_event_store_projects_user_message_into_chat_session_row(tmp_pa
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
     try:
-        event = Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "user-1",
-                "session_id": "session-1",
-                "content": "First message preview",
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="corr-chat-session-user",
-            event_id="evt-chat-session-user",
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+            content='First message preview', user_id='user-1', session_id='session-1',
+            event_id='evt-chat-session-user', correlation_id='corr-chat-session-user',
         )
 
-        await store.store(normalize_runtime_event(event))
+        await store.store(event)
 
         conn = sqlite3.connect(str(db_path))
         row = conn.execute(
@@ -1310,39 +1224,17 @@ async def test_l1_event_store_projects_ai_response_into_existing_chat_session_ro
     await store.initialize()
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "content": "User preview",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-chat-session-seed",
-                    event_id="evt-chat-session-seed",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='User preview', user_id='user-1', session_id='session-1',
+                event_id='evt-chat-session-seed', correlation_id='corr-chat-session-seed',
             )
         )
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.AI_RESPONSE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "content": "Assistant preview",
-                        "author_type": "assistant",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-chat-session-ai",
-                    event_id="evt-chat-session-ai",
-                ),
+            projected_event(
+                event_type=EventTypes.AI_RESPONSE, source='chat', author_type='assistant',
+                content='Assistant preview', user_id='user-1', session_id='session-1',
+                event_id='evt-chat-session-ai', correlation_id='corr-chat-session-ai',
             )
         )
 
@@ -1372,21 +1264,10 @@ async def test_l1_event_store_store_is_idempotent_for_existing_event_ids(tmp_pat
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
     try:
-        memory_event = normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "user-1",
-                    "session_id": "session-1",
-                    "content": "Repeated message",
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-idempotent",
-                event_id="evt-idempotent",
-            ),
+        memory_event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+            content='Repeated message', user_id='user-1', session_id='session-1',
+            event_id='evt-idempotent', correlation_id='corr-idempotent',
         )
 
         await store.store(memory_event)
@@ -1422,21 +1303,10 @@ async def test_l1_search_events_falls_back_when_semantic_hits_filter_to_empty(tm
     await store.initialize()
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "content": "I love sushi in tokyo",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-search-fallback",
-                    event_id="evt-search-fallback",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='I love sushi in tokyo', user_id='user-1', session_id='session-1',
+                event_id='evt-search-fallback', correlation_id='corr-search-fallback',
             )
         )
 
@@ -1542,21 +1412,10 @@ async def test_l1_async_embeddings_flush_full_batches_via_batch_api(tmp_path):
     try:
         for idx in range(5):
             await store.store(
-                normalize_runtime_event(
-                    Event(
-                        type=EventTypes.USER_MESSAGE,
-                        data={
-                            "user_id": "u1",
-                            "session_id": "s1",
-                            "content": f"career note {idx}",
-                            "author_type": "user",
-                            "content_type": "text",
-                        },
-                        source="chat",
-                        level=EventLevel.INFO,
-                        correlation_id=f"corr-batch-{idx}",
-                        event_id=f"evt-batch-{idx}",
-                    ),
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                    content=f'career note {idx}', user_id='u1', session_id='s1',
+                    event_id=f'evt-batch-{idx}', correlation_id=f'corr-batch-{idx}',
                 )
             )
 
@@ -1693,39 +1552,17 @@ async def test_l1_async_embeddings_can_use_multiple_workers(tmp_path):
 
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "career note a",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-worker-a",
-                    event_id="evt-worker-a",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='career note a', user_id='u1', session_id='s1', event_id='evt-worker-a',
+                correlation_id='corr-worker-a',
             )
         )
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "career note b",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-worker-b",
-                    event_id="evt-worker-b",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='career note b', user_id='u1', session_id='s1', event_id='evt-worker-b',
+                correlation_id='corr-worker-b',
             )
         )
 
@@ -1757,21 +1594,10 @@ async def test_l1_batch_embedding_flush_uses_vector_index_upsert_many(tmp_path):
     await store.initialize()
 
     events = [
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": f"career note {idx}",
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id=f"corr-many-{idx}",
-                event_id=f"evt-many-{idx}",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+            content=f'career note {idx}', user_id='u1', session_id='s1', event_id=f'evt-many-{idx}',
+            correlation_id=f'corr-many-{idx}',
         )
         for idx in range(3)
     ]
@@ -1857,21 +1683,9 @@ async def test_l1_fetch_ranked_events_folds_chunk_hits_to_parent_event(tmp_path)
             "I planned my career goals for next quarter and set clear milestones. " * 5
             + "After work I practiced calm breathing exercises for stress relief. " * 5
         )
-        event = normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": long_content,
-                    "author_type": "user",
-                    "content_type": "text",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-ranked",
-                event_id="evt-ranked",
-            ),
+        event = projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=long_content,
+            user_id='u1', session_id='s1', event_id='evt-ranked', correlation_id='corr-ranked',
         )
         await store.store(event)
         await store._maybe_upsert_event_embeddings([event])
@@ -1914,21 +1728,10 @@ async def test_l1_event_store_marks_embedding_ready_with_profile_row(tmp_path):
     await store.initialize()
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "career note",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-ready",
-                    event_id="evt-ready",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='career note', user_id='u1', session_id='s1', event_id='evt-ready',
+                correlation_id='corr-ready',
             )
         )
 
@@ -2134,21 +1937,10 @@ async def test_l1_event_store_marks_unreturned_batch_embeddings_failed(tmp_path)
 
     try:
         events = [
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": f"career note {idx}",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id=f"corr-short-{idx}",
-                    event_id=f"evt-short-{idx}",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content=f'career note {idx}', user_id='u1', session_id='s1', event_id=f'evt-short-{idx}',
+                correlation_id=f'corr-short-{idx}',
             )
             for idx in range(2)
         ]
@@ -2177,23 +1969,11 @@ async def test_l1_rebuild_embeddings_reindexes_disabled_events(tmp_path):
     await disabled_store.initialize()
     try:
         await disabled_store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "turn_id": "turn-1",
-                        "content": "Career planning note that should be rebuilt",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="evt-rebuild",
-                    timestamp=1710000000.0,
-                    event_id="evt-rebuild",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='Career planning note that should be rebuilt', user_id='user-1',
+                session_id='session-1', turn_id='turn-1', event_id='evt-rebuild',
+                correlation_id='evt-rebuild', timestamp=1710000000.0,
             )
         )
     finally:
@@ -2244,21 +2024,10 @@ async def test_l1_rebuild_keyset_does_not_skip_after_first_event_is_deleted(tmp_
     try:
         for index in range(2):
             await store.store(
-                normalize_runtime_event(
-                    Event(
-                        type=EventTypes.USER_MESSAGE,
-                        data={
-                            "user_id": "user-1",
-                            "session_id": "session-1",
-                            "content": f"rebuild page {index}",
-                            "author_type": "user",
-                            "content_type": "text",
-                        },
-                        source="chat",
-                        level=EventLevel.INFO,
-                        correlation_id=f"corr-page-{index}",
-                        event_id=f"evt-page-{index}",
-                    )
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                    content=f'rebuild page {index}', user_id='user-1', session_id='session-1',
+                    event_id=f'evt-page-{index}', correlation_id=f'corr-page-{index}',
                 )
             )
 
@@ -2291,19 +2060,10 @@ async def test_l1_rebuild_prunes_vectors_that_are_no_longer_embedding_eligible(t
     chunk_id = "evt-domain-change::chunk-0"
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "content": "a user-authored event that was initially searchable",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-domain-change",
-                    event_id="evt-domain-change",
-                )
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='a user-authored event that was initially searchable', user_id='user-1',
+                session_id='session-1', event_id='evt-domain-change', correlation_id='corr-domain-change',
             )
         )
         assert chunk_id in await store._vector_index.get_vectors(  # type: ignore[union-attr]
@@ -2339,21 +2099,10 @@ async def test_l1_rebuild_removes_old_embedding_when_current_event_has_no_text(t
     chunk_id = "evt-empty-text::chunk-0"
     try:
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "user-1",
-                        "session_id": "session-1",
-                        "content": "career note that was initially searchable",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-empty-text",
-                    event_id="evt-empty-text",
-                )
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='career note that was initially searchable', user_id='user-1',
+                session_id='session-1', event_id='evt-empty-text', correlation_id='corr-empty-text',
             )
         )
         with sqlite3.connect(db_path) as db:

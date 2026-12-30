@@ -11,32 +11,20 @@ even after Tasks 2-3 added the column and write-path kwarg.
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import time
 from types import SimpleNamespace
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.evidence import EvidenceClass
 
 
 def _make_user_event(event_id: str = "evt-user-1", content: str = "I like ramen"):
     """Build a MemoryEvent whose classification is USER_SELF_REPORT."""
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": content,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=f"corr-{event_id}",
-            timestamp=time.time(),
-            event_id=event_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
+        user_id='u1', session_id='s1', event_id=event_id, correlation_id=f'corr-{event_id}',
+        timestamp=time.time(),
     )
 
 

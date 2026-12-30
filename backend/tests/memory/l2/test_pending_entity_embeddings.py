@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import sqlite3
 from contextlib import closing
@@ -13,9 +14,8 @@ import pytest
 
 from _shared.memory_stores import build_memory_store
 from magi.llm.embeddings import EmbeddingBatch
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.unified_store import MemoryStoreTuning
 
@@ -48,10 +48,10 @@ class Encoder:
     async def read(self, ids):
         events = []
         for key in ids:
-            event = normalize_runtime_event(Event(
-                type=EventTypes.USER_MESSAGE, source="chat", level=EventLevel.INFO,
-                correlation_id=key, event_id=key, data={"content": "example", "user_id": "u", "session_id": "s"},
-            ))
+            event = projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='example',
+                user_id='u', session_id='s', event_id=key, correlation_id=key,
+            )
             event.metadata_json = {"exclude_from_llm": key in self.restricted}
             events.append(event)
         return events

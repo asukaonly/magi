@@ -1,5 +1,6 @@
 """Conversation self-reports retain source roles and authored evidence end to end."""
 
+from _shared.memory_events import projected_event
 import json
 
 import pytest
@@ -156,17 +157,14 @@ async def test_explicit_user_facts_reach_portrait_but_other_roles_and_quotes_do_
                 for line in adapter.calls[0]["prompt"].splitlines()
             )
         elif ingress == "chat":
-            from magi.events.events import EventLevel, EventTypes
+            from magi.events.events import EventTypes
 
             await memory.ingest_event(
-                {
-                    "id": "chat-user",
-                    "type": EventTypes.USER_MESSAGE,
-                    "source": "chat",
-                    "timestamp": 1_790_000_000.0,
-                    "level": EventLevel.INFO.value,
-                    "data": {"user_id": "local_user", "session_id": "chat", "content": content},
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content=content, user_id='local_user', session_id='chat', event_id='chat-user',
+                    timestamp=1790000000.0,
+                )
             )
             await documents._wait(memory)
         else:

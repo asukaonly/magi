@@ -1,4 +1,5 @@
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 import asyncio
 import tempfile
@@ -440,8 +441,7 @@ def test_source_day_summary_aggregates_real_events_inside_exact_day(
 ):
     from datetime import date, datetime, time as daytime, timedelta
     from math import nextafter, inf
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
     class FixedDate(date):
         @classmethod
@@ -467,19 +467,9 @@ def test_source_day_summary_aggregates_real_events_inside_exact_day(
             ]
         ):
             await l1.store(
-                normalize_runtime_event(
-                    Event(
-                        type=EventTypes.USER_MESSAGE,
-                        source=source,
-                        timestamp=stamp,
-                        event_id=f"daily-{i}",
-                        data={
-                            "user_id": "user-1",
-                            "content": f"Event {i}",
-                            "author_type": "user",
-                            "content_type": "text",
-                        },
-                    )
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source=source, author_type='user',
+                    content=f'Event {i}', user_id='user-1', event_id=f'daily-{i}', timestamp=stamp,
                 )
             )
 
@@ -610,8 +600,7 @@ def test_memory_readiness_reports_real_connection_outcomes(monkeypatch, tmp_path
     from magi.awareness.source_readiness import source_projection_backlog
     from magi.memory.l2.store import L2CognitionStore
     from magi.memory.l2.models import L2ProjectionLease
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
     client, _, _ = _build_client(monkeypatch)
     l1 = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
@@ -627,18 +616,9 @@ def test_memory_readiness_reports_real_connection_outcomes(monkeypatch, tmp_path
     async def seed():
         for event_id in [*event_ids, "another-connection"]:
             await l1.store(
-                normalize_runtime_event(
-                    Event(
-                        type=EventTypes.USER_MESSAGE,
-                        source="screen_time",
-                        event_id=event_id,
-                        data={
-                            "user_id": "user-1",
-                            "content": event_id,
-                            "author_type": "user",
-                            "content_type": "text",
-                        },
-                    )
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='screen_time', author_type='user',
+                    content=event_id, user_id='user-1', event_id=event_id,
                 )
             )
             await l2.enqueue_projection_job(

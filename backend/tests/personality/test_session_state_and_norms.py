@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import json
 import time
 
@@ -505,8 +506,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     from magi.awareness.source_store import SourceStore
     from magi.chat.storage.sqlite_store import SqliteChatRepository
     from magi.config.models import AppConfig
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
     from magi.memory.l1.storage.events import SqliteMemoryEventRepository
 
     paths = RuntimePaths(base_dir=tmp_path)
@@ -586,11 +586,10 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     try:
         runtime_memory = context.memory.unified_memory
         for key, quote in (("forget", secret_quote), ("keep", kept_quote)):
-            await runtime_memory.l1.store(normalize_runtime_event(Event(
-                type=EventTypes.USER_MESSAGE, source="chat", event_id=f"evt-{key}-1",
-                data={"user_id": "u1", "session_id": f"sess-{key}", "turn_id": f"turn-{key}-1",
-                      "content": quote},
-            )))
+            await runtime_memory.l1.store(projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=quote,
+                user_id='u1', session_id=f'sess-{key}', turn_id=f'turn-{key}-1', event_id=f'evt-{key}-1',
+            ))
         assert await runtime_memory.forget_source_event("evt-forget-1")
         remaining = await memory.list_relationship_norms("u1")
         assert [item["content"] for item in remaining] == [kept_quote]

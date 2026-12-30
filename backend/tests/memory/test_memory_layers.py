@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -161,54 +162,28 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
     async def test_memory_pipeline_does_not_implicitly_write_l0(self):
         now = time.time()
         await self.store.ingest_event(
-            {
-                "id": "evt-1",
-                "type": EventTypes.USER_MESSAGE,
-                "timestamp": now,
-                "source": "chat",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I have been really stressed about work lately.",
-                },
-                "metadata": {"user_id": "u1"},
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I have been really stressed about work lately.', user_id='u1', session_id='s1',
+                event_id='evt-1', timestamp=now,
+            )
         )
         await self.store.ingest_event(
-            {
-                "id": "evt-2",
-                "type": EventTypes.ACTION_EXECUTED,
-                "timestamp": now + 5,
-                "source": "worker",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "action_type": "browser.open",
-                    "params": {"url": "https://example.com"},
-                    "success": True,
-                    "execution_time": 0.5,
-                },
-            }
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='worker', author_type="tool",
+                content_type="tool_result", content='browser.open', user_id='u1', session_id='s1',
+                source_item_id='browser.open', event_id='evt-2', timestamp=now + 5,
+                metadata_json={"input": {'url': 'https://example.com'}, "duration_ms": 500.0},
+            )
         )
         await self.store.ingest_event(
-            {
-                "id": "evt-3",
-                "type": EventTypes.ACTION_EXECUTED,
-                "timestamp": now + 10,
-                "source": "worker",
-                "level": EventLevel.ERROR.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "action_type": "browser.open",
-                    "params": {"url": "https://example.com"},
-                    "success": False,
-                    "execution_time": 0.5,
-                    "error": "timeout",
-                },
-            }
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='worker', author_type="tool",
+                content_type="tool_result", content='browser.open', user_id='u1', session_id='s1',
+                source_item_id='browser.open', event_id='evt-3', timestamp=now + 10,
+                level=EventLevel.ERROR,
+                metadata_json={"input": {'url': 'https://example.com'}, "error": 'timeout', "duration_ms": 500.0},
+            )
         )
 
         workbench = await self.store.l0.get_workbench("s1")
@@ -231,14 +206,10 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
 
     async def test_l1_ingest_enqueues_durable_l2_projection_job(self):
         result = await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "I have been really stressed about work lately."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-proj-1",
-                metadata={"user_id": "u1"},
-                timestamp=time.time(),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I have been really stressed about work lately.', user_id='u1', session_id='s1',
+                correlation_id='corr-proj-1', timestamp=time.time(),
             )
         )
 
@@ -302,14 +273,10 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
 
     async def test_l2_pipeline_claims_and_completes_durable_projection_jobs(self):
         result = await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "I have been really stressed about work lately."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-proj-2",
-                metadata={"user_id": "u1"},
-                timestamp=time.time(),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I have been really stressed about work lately.', user_id='u1', session_id='s1',
+                correlation_id='corr-proj-2', timestamp=time.time(),
             )
         )
 
@@ -335,21 +302,12 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
         now = time.time()
 
         await self.store.ingest_event(
-            {
-                "id": "evt-action-only-1",
-                "type": EventTypes.ACTION_EXECUTED,
-                "timestamp": now,
-                "source": "runtime_event_emitter",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "action_type": "browser.open",
-                    "params": {"url": "https://example.com"},
-                    "success": True,
-                    "execution_time": 0.5,
-                },
-            }
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='runtime_event_emitter', author_type="tool",
+                content_type="tool_result", content='browser.open', user_id='u1', session_id='s1',
+                source_item_id='browser.open', event_id='evt-action-only-1', timestamp=now,
+                metadata_json={"input": {'url': 'https://example.com'}, "duration_ms": 500.0},
+            )
         )
 
         l1_events = await self.store.l1.query_events(limit=10)
@@ -384,18 +342,11 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
             )
 
             await local_store.ingest_event(
-                {
-                    "id": "evt-place-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "我好喜欢魔都",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='我好喜欢魔都', user_id='u1', session_id='s1', event_id='evt-place-1',
+                    timestamp=time.time(),
+                )
             )
 
             mentions = await _wait_for_async_condition(
@@ -536,50 +487,26 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
     async def test_generate_thematic_summary_returns_topic_summary(self):
         now = time.time()
         await self.store.ingest_event(
-            {
-                "id": "evt-topic-1",
-                "type": EventTypes.USER_MESSAGE,
-                "timestamp": now,
-                "source": "chat",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I want to switch jobs this year.",
-                },
-                "metadata": {"user_id": "u1"},
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I want to switch jobs this year.', user_id='u1', session_id='s1',
+                event_id='evt-topic-1', timestamp=now,
+            )
         )
         await self.store.ingest_event(
-            {
-                "id": "evt-topic-2",
-                "type": EventTypes.AI_RESPONSE,
-                "timestamp": now + 5,
-                "source": "chat",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "The job market looks stronger for remote roles.",
-                },
-                "metadata": {"user_id": "u1"},
-            }
+            projected_event(
+                event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+                content='The job market looks stronger for remote roles.', user_id='u1', session_id='s1',
+                event_id='evt-topic-2', timestamp=now + 5,
+            )
         )
 
         await self.store.ingest_event(
-            {
-                "id": "evt-topic-control",
-                "type": EventTypes.USER_MESSAGE,
-                "timestamp": now + 6,
-                "source": "chat",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "The garden has yellow flowers.",
-                },
-                "metadata": {"user_id": "u1"},
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='The garden has yellow flowers.', user_id='u1', session_id='s1',
+                event_id='evt-topic-control', timestamp=now + 6,
+            )
         )
         from unittest.mock import AsyncMock
 
@@ -684,31 +611,17 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
     async def test_persist_l3_candidate_writes_validated_task_reflection(self):
         now = time.time()
         await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I care more about growth than salary.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=now,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I care more about growth than salary.', user_id='u1', session_id='s1',
+                correlation_id='evt-1', timestamp=now,
             )
         )
         await self.store.ingest_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "You should finish your portfolio homepage first.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=now + 1,
+            projected_event(
+                event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+                content='You should finish your portfolio homepage first.', user_id='u1', session_id='s1',
+                correlation_id='evt-2', timestamp=now + 1,
             )
         )
 
@@ -758,23 +671,17 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
     async def test_persist_task_outcome_reflection_builds_and_writes_summary(self):
         now = time.time()
         await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "I care more about growth than salary."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=now,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I care more about growth than salary.', user_id='u1', session_id='s1',
+                correlation_id='evt-1', timestamp=now,
             )
         )
         await self.store.ingest_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={"user_id": "u1", "session_id": "s1", "content": "You should finish your portfolio homepage first."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=now + 1,
+            projected_event(
+                event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+                content='You should finish your portfolio homepage first.', user_id='u1', session_id='s1',
+                correlation_id='evt-2', timestamp=now + 1,
             )
         )
 
@@ -802,31 +709,17 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
     async def test_persist_state_change_insight_builds_and_writes_summary(self):
         now = time.time()
         first_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I have been stressed about work lately.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-state-1",
-                timestamp=now,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I have been stressed about work lately.', user_id='u1', session_id='s1',
+                correlation_id='evt-state-1', timestamp=now,
             )
         ))["event_id"]
         second_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I still feel anxious and under pressure.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-state-2",
-                timestamp=now + 1,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='I still feel anxious and under pressure.', user_id='u1', session_id='s1',
+                correlation_id='evt-state-2', timestamp=now + 1,
             )
         ))["event_id"]
 
@@ -902,45 +795,24 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_old_data_soft_deletes_only_l3_covered_compressible_events(self):
         old_timestamp = time.time() - (40 * 86400)
         linked_compressible_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "success": True,
-                    "task_id": "task-docs-open",
-                    "content": "Opened the reference docs successfully.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-gc-1",
-                timestamp=old_timestamp,
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='Opened the reference docs successfully.', user_id='u1', session_id='s1',
+                task_id='task-docs-open', correlation_id='evt-gc-1', timestamp=old_timestamp,
             )
         ))["event_id"]
         permanent_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "This note should remain durable."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-gc-2",
-                timestamp=old_timestamp + 1,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='This note should remain durable.', user_id='u1', session_id='s1',
+                correlation_id='evt-gc-2', timestamp=old_timestamp + 1,
             )
         ))["event_id"]
         uncovered_compressible_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "success": True,
-                    "task_id": "task-search-rules",
-                    "content": "Searched for memory retention rules.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-gc-3",
-                timestamp=old_timestamp + 2,
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='Searched for memory retention rules.', user_id='u1', session_id='s1',
+                task_id='task-search-rules', correlation_id='evt-gc-3', timestamp=old_timestamp + 2,
             )
         ))["event_id"]
 
@@ -968,18 +840,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_l1_cleanup_keeps_l2_referenced_events(self) -> None:
         old_timestamp = time.time() - (40 * 86400)
         linked_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "success": True,
-                    "task_id": "task-protected-episode",
-                    "content": "A source event that still backs an active episode.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-l2-protected-1",
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='A source event that still backs an active episode.', user_id='u1',
+                session_id='s1', task_id='task-protected-episode', correlation_id='evt-l2-protected-1',
                 timestamp=old_timestamp,
             )
         ))["event_id"]
@@ -1018,19 +882,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_old_data_can_archive_linked_events(self) -> None:
         old_timestamp = time.time() - (45 * 86400)
         linked_compressible_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "task_id": "task-archive-history",
-                    "success": True,
-                    "content": "Archived a completed historical task.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-archive-1",
-                timestamp=old_timestamp,
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='Archived a completed historical task.', user_id='u1', session_id='s1',
+                task_id='task-archive-history', correlation_id='evt-archive-1', timestamp=old_timestamp,
             )
         ))["event_id"]
 
@@ -1089,18 +944,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_l1_archive_does_not_restore_an_event_forgotten_after_selection(self) -> None:
         old_timestamp = time.time() - (45 * 86400)
         event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "task_id": "task-late-l1-archive",
-                    "success": True,
-                    "content": "Forget this event before archival resumes.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-late-l1-archive",
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='Forget this event before archival resumes.', user_id='u1', session_id='s1',
+                task_id='task-late-l1-archive', correlation_id='evt-late-l1-archive',
                 timestamp=old_timestamp,
             )
         ))["event_id"]
@@ -1171,17 +1018,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_l3_archive_does_not_restore_a_summary_forgotten_after_selection(self) -> None:
         old_timestamp = time.time() - (45 * 86400)
         event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "Forget the evidence before summary archival resumes.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-late-l3-archive",
-                timestamp=old_timestamp,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='Forget the evidence before summary archival resumes.', user_id='u1',
+                session_id='s1', correlation_id='evt-late-l3-archive', timestamp=old_timestamp,
             )
         ))["event_id"]
         summary = await self.store.l3.upsert_candidate(
@@ -1272,18 +1112,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
         try:
             old_timestamp = time.time() - (45 * 86400)
             linked_event_id = (await local_store.ingest_event(
-                Event(
-                    type=EventTypes.TASK_COMPLETED,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "task_id": "task-custom-archive",
-                        "success": True,
-                        "content": "Archived through a configured archive directory.",
-                    },
-                    source="worker",
-                    level=EventLevel.INFO,
-                    correlation_id="evt-custom-archive",
+                projected_event(
+                    event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                    content='Archived through a configured archive directory.', user_id='u1',
+                    session_id='s1', task_id='task-custom-archive', correlation_id='evt-custom-archive',
                     timestamp=old_timestamp,
                 )
             ))["event_id"]
@@ -1321,17 +1153,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_old_data_deletes_expired_l3_summaries_without_touching_durable_events(self) -> None:
         old_timestamp = time.time() - (50 * 86400)
         durable_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "Keep the durable fact but age out the hot reflection.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-summary-retention-1",
-                timestamp=old_timestamp,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='Keep the durable fact but age out the hot reflection.', user_id='u1',
+                session_id='s1', correlation_id='evt-summary-retention-1', timestamp=old_timestamp,
             )
         ))["event_id"]
 
@@ -1360,13 +1185,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_l3_cleanup_keeps_reviewable_and_experience_summaries(self) -> None:
         old_timestamp = time.time() - (50 * 86400)
         event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "Keep important review summaries."},
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-summary-protected-1",
-                timestamp=old_timestamp,
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content='Keep important review summaries.', user_id='u1', session_id='s1',
+                correlation_id='evt-summary-protected-1', timestamp=old_timestamp,
             )
         ))["event_id"]
 
@@ -1410,18 +1232,10 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
     async def test_run_maintenance_leaves_l1_and_l3_cleanup_to_layer_schedules(self) -> None:
         old_timestamp = time.time() - (50 * 86400)
         linked_compressible_event_id = (await self.store.ingest_event(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "task_id": "task-layer-split",
-                    "success": True,
-                    "content": "A compressible event covered by an old summary.",
-                },
-                source="worker",
-                level=EventLevel.INFO,
-                correlation_id="evt-layer-maintenance-split",
+            projected_event(
+                event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system",
+                content='A compressible event covered by an old summary.', user_id='u1', session_id='s1',
+                task_id='task-layer-split', correlation_id='evt-layer-maintenance-split',
                 timestamp=old_timestamp,
             )
         ))["event_id"]

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from types import SimpleNamespace
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.hybrid_retrieval.entity_semantic_builder import EntityScopedSemanticBuilder
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.models import (
@@ -58,22 +58,9 @@ def _stale(lease: L2ProjectionLease) -> L2ProjectionLease:
 
 
 def _event(event_id: str, content: str, *, metadata: dict | None = None):  # type: ignore[no-untyped-def]
-    event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": content,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            metadata=metadata or {},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=f"corr-{event_id}",
-            event_id=event_id,
-        )
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
+        user_id='u1', session_id='s1', event_id=event_id, correlation_id=f'corr-{event_id}',
     )
     event.metadata_json = dict(metadata or {})
     return event

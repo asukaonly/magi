@@ -1,5 +1,6 @@
 """Identity decisions must not follow names or stale type prefixes."""
 
+from _shared.memory_events import projected_event
 from types import SimpleNamespace
 
 import pytest
@@ -152,8 +153,7 @@ async def test_two_new_homonyms_in_one_event_never_share_an_allocated_id(pipelin
 async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
     pipeline, monkeypatch
 ):
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
     from magi.memory.l2.models import L2Phase1Result
 
     pipeline.state.entity_resolution_cache = {}
@@ -171,13 +171,9 @@ async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
         }
 
     pipeline.state.llm_service = SimpleNamespace(resolve_entities_batch=resolve)
-    event = normalize_runtime_event(
-        Event(
-            event_id="same-event",
-            type=EventTypes.USER_MESSAGE,
-            data={"content": "Apple and Apple", "author_type": "user"},
-            source="chat",
-        )
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content='Apple and Apple',
+        event_id='same-event',
     )
 
     def fresh_result():

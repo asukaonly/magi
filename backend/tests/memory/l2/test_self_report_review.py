@@ -1,5 +1,6 @@
 """Semantic-review composition and fail-closed contracts, with live failure replays."""
 
+from _shared.memory_events import projected_event
 import asyncio
 import json
 from pathlib import Path
@@ -285,10 +286,10 @@ async def test_an_episode_cannot_become_a_user_preference_or_displace_an_indepen
     adapter = _FakeAdapter(json.dumps(response), review_responses=[json.dumps(decisions)])
     memory = await documents._memory(tmp_path, adapter)
     try:
-        ingest = await memory.ingest_event({
-            "id": "evt", "type": EventTypes.USER_MESSAGE, "source": "chat", "timestamp": 1_790_000_000.0,
-            "data": {"user_id": "local_user", "session_id": "review", "content": text},
-        })
+        ingest = await memory.ingest_event(projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text,
+            user_id='local_user', session_id='review', event_id='evt', timestamp=1790000000.0,
+        ))
         assert ingest["l2_job_enqueued"]
         for _ in range(500):
             stats = memory.get_l2_pipeline_stats()
@@ -355,17 +356,11 @@ async def test_rejected_or_failed_review_cannot_write_claims_or_portrait(tmp_pat
     memory = await documents._memory(tmp_path, adapter)
     try:
         ingest = await memory.ingest_event(
-            {
-                "id": "evt",
-                "type": EventTypes.USER_MESSAGE,
-                "source": "chat",
-                "timestamp": 1_790_000_000.0,
-                "data": {
-                    "user_id": "local_user",
-                    "session_id": "review",
-                    "content": case["content"],
-                },
-            }
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                content=case['content'], user_id='local_user', session_id='review', event_id='evt',
+                timestamp=1790000000.0,
+            )
         )
         assert ingest["l2_job_enqueued"]
         for _ in range(500):

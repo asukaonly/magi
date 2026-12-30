@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import asyncio
@@ -7,8 +8,7 @@ import sqlite3
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.l3.models import EpisodicGenerationResult, L3Candidate, ValidationDecision
 
 
@@ -213,31 +213,15 @@ async def test_l3_summary_excludes_runtime_telemetry_and_keeps_sources(tmp_path)
     await l1_store.initialize()
     await l3_store.initialize()
 
-    chat_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "I want to switch jobs this year.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-1",
-            timestamp=1710000000.0,
-            event_id="evt-1",
-        ),
+    chat_event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+        content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+        correlation_id='evt-1', timestamp=1710000000.0,
     )
-    telemetry_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.TASK_COMPLETED,
-            data={"user_id": "u1", "session_id": "s1", "task_id": "orchestrate"},
-            source="runtime",
-            level=EventLevel.INFO,
-            correlation_id="evt-2",
-            timestamp=1710000300.0,
-            event_id="evt-2",
-        ),
+    telemetry_event = projected_event(
+        event_type=EventTypes.TASK_COMPLETED, source='runtime', author_type="system", content="",
+        user_id='u1', session_id='s1', task_id='orchestrate', event_id='evt-2', correlation_id='evt-2',
+        timestamp=1710000300.0,
     )
 
     await l1_store.store(chat_event)
@@ -270,16 +254,10 @@ async def test_episode_summary_does_not_resurface_after_episode_forget(
 
     l1_store = build_l1_store(db_path=str(tmp_path / "l1-episode-race.db"), vector_enabled=False)
     await l1_store.initialize()
-    event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": "u1", "session_id": "s1", "content": "Private episode"},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-episode-race",
-            timestamp=1710000000.0,
-            event_id="evt-episode-race",
-        )
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='Private episode',
+        user_id='u1', session_id='s1', event_id='evt-episode-race', correlation_id='evt-episode-race',
+        timestamp=1710000000.0,
     )
     await l1_store.store(event)
     l2_store = L2CognitionStore(db_path=l3_store_with_schema.db_path)
@@ -625,35 +603,15 @@ async def test_generate_temporal_summary_uses_llm_candidate_when_available(
     await l1_store.initialize()
     await l3_store.initialize()
 
-    chat_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "I want to switch jobs this year.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-1",
-            timestamp=1710000000.0,
-            event_id="evt-1",
-        ),
+    chat_event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+        content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+        correlation_id='evt-1', timestamp=1710000000.0,
     )
-    ai_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.AI_RESPONSE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "You should compare growth and salary tradeoffs.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-2",
-            timestamp=1710000300.0,
-            event_id="evt-2",
-        ),
+    ai_event = projected_event(
+        event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+        content='You should compare growth and salary tradeoffs.', user_id='u1', session_id='s1',
+        event_id='evt-2', correlation_id='evt-2', timestamp=1710000300.0,
     )
     await l1_store.store(chat_event)
     await l1_store.store(ai_event)
@@ -767,37 +725,17 @@ async def test_generate_temporal_summary_includes_period_context(
         )
 
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "This month I started building the portfolio.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-current-1",
-                timestamp=320.0,
-                event_id="evt-current-1",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+            content='This month I started building the portfolio.', user_id='u1', session_id='s1',
+            event_id='evt-current-1', correlation_id='evt-current-1', timestamp=320.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "The work moved from exploration into execution.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-current-2",
-                timestamp=325.0,
-                event_id="evt-current-2",
-            ),
+        projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+            content='The work moved from exploration into execution.', user_id='u1', session_id='s1',
+            event_id='evt-current-2', correlation_id='evt-current-2', timestamp=325.0,
         )
     )
     captured: dict[str, object] = {}
@@ -855,35 +793,15 @@ async def test_generate_temporal_summary_falls_back_when_llm_disabled(
     await l1_store.initialize()
     await l3_store.initialize()
 
-    chat_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "I want to switch jobs this year.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-1",
-            timestamp=1710000000.0,
-            event_id="evt-1",
-        ),
+    chat_event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+        content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+        correlation_id='evt-1', timestamp=1710000000.0,
     )
-    ai_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.AI_RESPONSE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "You should compare growth and salary tradeoffs.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-2",
-            timestamp=1710000300.0,
-            event_id="evt-2",
-        ),
+    ai_event = projected_event(
+        event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+        content='You should compare growth and salary tradeoffs.', user_id='u1', session_id='s1',
+        event_id='evt-2', correlation_id='evt-2', timestamp=1710000300.0,
     )
     await l1_store.store(chat_event)
     await l1_store.store(ai_event)
@@ -943,33 +861,17 @@ async def test_generate_temporal_summary_includes_plugin_summary_features(
     await l3_store.initialize()
 
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "openai.com docs and github.com issues",
-                },
-                source="chrome_history",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=1710000000.0,
-                event_id="evt-1",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type="user",
+            content='openai.com docs and github.com issues', user_id='u1', session_id='s1',
+            event_id='evt-1', correlation_id='evt-1', timestamp=1710000000.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "Another openai.com visit"},
-                source="chrome_history",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=1710000300.0,
-                event_id="evt-2",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type="user",
+            content='Another openai.com visit', user_id='u1', session_id='s1', event_id='evt-2',
+            correlation_id='evt-2', timestamp=1710000300.0,
         )
     )
 
@@ -1044,33 +946,17 @@ async def test_generate_temporal_summary_uses_plugin_summary_lines_in_fallback(t
     await l3_store.initialize()
 
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "openai.com docs and github.com issues",
-                },
-                source="chrome_history",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=1710000000.0,
-                event_id="evt-1",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type="user",
+            content='openai.com docs and github.com issues', user_id='u1', session_id='s1',
+            event_id='evt-1', correlation_id='evt-1', timestamp=1710000000.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={"user_id": "u1", "session_id": "s1", "content": "Another openai.com visit"},
-                source="chrome_history",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=1710000300.0,
-                event_id="evt-2",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type="user",
+            content='Another openai.com visit', user_id='u1', session_id='s1', event_id='evt-2',
+            correlation_id='evt-2', timestamp=1710000300.0,
         )
     )
 
@@ -1098,30 +984,20 @@ async def test_generate_temporal_summary_uses_source_aware_compaction(
 
     for index in range(160):
         await l1_store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={"user_id": "u1", "session_id": "s1", "content": f"Chrome visit {index}"},
-                    source="chrome_history",
-                    level=EventLevel.INFO,
-                    correlation_id=f"chrome-{index}",
-                    timestamp=1710001000.0 + index,
-                    event_id=f"chrome-{index}",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chrome_history', author_type="user",
+                content=f'Chrome visit {index}', user_id='u1', session_id='s1',
+                event_id=f'chrome-{index}', correlation_id=f'chrome-{index}',
+                timestamp=1710001000.0 + index,
             )
         )
     for index in range(2):
         await l1_store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={"user_id": "u1", "session_id": "s1", "content": f"Netease track {index}"},
-                    source="netease_music",
-                    level=EventLevel.INFO,
-                    correlation_id=f"music-{index}",
-                    timestamp=1710000000.0 + index,
-                    event_id=f"music-{index}",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='netease_music', author_type="user",
+                content=f'Netease track {index}', user_id='u1', session_id='s1',
+                event_id=f'music-{index}', correlation_id=f'music-{index}',
+                timestamp=1710000000.0 + index,
             )
         )
 
@@ -1177,35 +1053,15 @@ async def test_generate_temporal_summary_falls_back_when_llm_candidate_is_reject
     await l1_store.initialize()
     await l3_store.initialize()
 
-    chat_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "I want to switch jobs this year.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-1",
-            timestamp=1710000000.0,
-            event_id="evt-1",
-        ),
+    chat_event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+        content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+        correlation_id='evt-1', timestamp=1710000000.0,
     )
-    ai_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.AI_RESPONSE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "You should compare growth and salary tradeoffs.",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-2",
-            timestamp=1710000300.0,
-            event_id="evt-2",
-        ),
+    ai_event = projected_event(
+        event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+        content='You should compare growth and salary tradeoffs.', user_id='u1', session_id='s1',
+        event_id='evt-2', correlation_id='evt-2', timestamp=1710000300.0,
     )
     await l1_store.store(chat_event)
     await l1_store.store(ai_event)
@@ -1256,54 +1112,24 @@ async def test_generate_thematic_summary_groups_topic_events_and_links_sources(t
     await l3_store.initialize()
 
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I want to switch jobs this year.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=1710000000.0,
-                event_id="evt-1",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+            content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+            correlation_id='evt-1', timestamp=1710000000.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "The job market looks stronger for remote roles.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=1710000300.0,
-                event_id="evt-2",
-            ),
+        projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+            content='The job market looks stronger for remote roles.', user_id='u1', session_id='s1',
+            event_id='evt-2', correlation_id='evt-2', timestamp=1710000300.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I should finish my portfolio first.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-3",
-                timestamp=1710000600.0,
-                event_id="evt-3",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+            content='I should finish my portfolio first.', user_id='u1', session_id='s1',
+            event_id='evt-3', correlation_id='evt-3', timestamp=1710000600.0,
         )
     )
 
@@ -1335,37 +1161,17 @@ async def test_generate_thematic_summary_uses_llm_candidate_when_available(
     await l3_store.initialize()
 
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I want to switch jobs this year.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-1",
-                timestamp=1710000000.0,
-                event_id="evt-1",
-            ),
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+            content='I want to switch jobs this year.', user_id='u1', session_id='s1', event_id='evt-1',
+            correlation_id='evt-1', timestamp=1710000000.0,
         )
     )
     await l1_store.store(
-        normalize_runtime_event(
-            Event(
-                type=EventTypes.AI_RESPONSE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "The job market looks stronger for remote roles.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="evt-2",
-                timestamp=1710000300.0,
-                event_id="evt-2",
-            ),
+        projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='chat', author_type="assistant",
+            content='The job market looks stronger for remote roles.', user_id='u1', session_id='s1',
+            event_id='evt-2', correlation_id='evt-2', timestamp=1710000300.0,
         )
     )
 

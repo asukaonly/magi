@@ -1,6 +1,7 @@
 """Answer-bearing objects survive ingestion, governance and final recall."""
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 from dataclasses import asdict
 import time
@@ -10,7 +11,7 @@ import pytest
 
 from _shared.capability_tools import invoke_tool
 from magi.core.sqlite import sqlite_connection_async
-from magi.events.events import EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
 from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
@@ -26,11 +27,10 @@ async def _say_literal(store, adapter, event_id, target, *, negative=False):
     )]
     adapter._fallback_response = "{}"
     before = store.get_l2_pipeline_stats()["extract_completed"]
-    await store.ingest_event({
-        "id": event_id, "type": EventTypes.USER_MESSAGE, "source": "chat",
-        "timestamp": time.time(), "level": EventLevel.INFO.value,
-        "data": {"user_id": "u1", "session_id": f"session-{event_id}", "content": content},
-    })
+    await store.ingest_event(projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=content,
+        user_id='u1', session_id=f'session-{event_id}', event_id=event_id, timestamp=time.time(),
+    ))
     for _ in range(800):
         stats = store.get_l2_pipeline_stats()
         if stats["extract_completed"] > before or stats["extract_failed"]:

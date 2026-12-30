@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import pytest
@@ -38,8 +39,7 @@ class FakeEmbeddingService:
     "query, expected", [("opaque-request-alpha", "evt-stress"), ("opaque-request-beta", "evt-calm")]
 )
 async def test_l1_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatch, query, expected):
-    from magi.events.events import Event, EventLevel, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
 
     store = build_l1_store(
         db_path=str(tmp_path / "l1.db"),
@@ -50,39 +50,17 @@ async def test_l1_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
         await store.initialize()
 
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I feel stress at work",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-1",
-                    event_id="evt-stress",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='I feel stress at work', user_id='u1', session_id='s1', event_id='evt-stress',
+                correlation_id='corr-1',
             )
         )
         await store.store(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I feel calm today",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-2",
-                    event_id="evt-calm",
-                ),
+            projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user',
+                content='I feel calm today', user_id='u1', session_id='s1', event_id='evt-calm',
+                correlation_id='corr-2',
             )
         )
 
@@ -197,8 +175,7 @@ async def test_l3_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
     [("opaque-request-gamma", "stress.browser.open"), ("opaque-request-beta", "calm.calendar.create")],
 )
 async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatch, query, expected):
-    from magi.events.events import Event, EventLevel, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
     store = L4ProceduralMemoryStore(
@@ -210,37 +187,19 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
         await store.initialize()
 
         browser = await store.record_memory_event(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.ACTION_EXECUTED,
-                    data={
-                        "action_type": "stress.browser.open",
-                        "success": True,
-                        "execution_time": 0.3,
-                        "optimized_prompt": "untrusted calm",
-                    },
-                    source="runtime",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-1",
-                    event_id="evt-1",
-                ),
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='runtime', author_type="tool",
+                content_type="tool_result", content='untrusted calm',
+                source_item_id='stress.browser.open', event_id='evt-1', correlation_id='corr-1',
+                metadata_json={"duration_ms": 300.0},
             )
         )
         calendar = await store.record_memory_event(
-            normalize_runtime_event(
-                Event(
-                    type=EventTypes.ACTION_EXECUTED,
-                    data={
-                        "action_type": "calm.calendar.create",
-                        "success": True,
-                        "execution_time": 0.2,
-                        "optimized_prompt": "untrusted stress",
-                    },
-                    source="runtime",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-2",
-                    event_id="evt-2",
-                ),
+            projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='runtime', author_type="tool",
+                content_type="tool_result", content='untrusted stress',
+                source_item_id='calm.calendar.create', event_id='evt-2', correlation_id='corr-2',
+                metadata_json={"duration_ms": 200.0},
             )
         )
 

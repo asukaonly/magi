@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import asyncio
@@ -7,8 +8,7 @@ import asyncio
 import aiosqlite
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.l2.embedding_worker import L2EmbeddingWorker
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.l3.models import L3Candidate
@@ -64,32 +64,20 @@ class _BlockingNextEmbeddingService(_DeterministicEmbeddingService):
 
 
 async def _record_workflow(store, *, name, advice):
-    event = normalize_runtime_event(Event(
-        type=EventTypes.TASK_COMPLETED,
-        data={"task_id": name, "content": advice, "user_id": "user:u1", "session_id": "session-1"},
-        source="worker", level=EventLevel.INFO, event_id=f"event-{name}-{advice}", timestamp=10.0,
-    ))
+    event = projected_event(
+        event_type=EventTypes.TASK_COMPLETED, source='worker', author_type="system", content=advice,
+        user_id='user:u1', session_id='session-1', task_id=name, event_id=f'event-{name}-{advice}',
+        timestamp=10.0,
+    )
     skill_id = await store.record_memory_event(event)
     assert skill_id
     return skill_id
 
 
 def _user_message(*, event_id: str, content: str):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "content": content,
-                "user_id": "user:u1",
-                "session_id": "session-1",
-                "author_type": "user",
-                "content_type": "text",
-            },
-            timestamp=1.0,
-            source="chat",
-            level=EventLevel.INFO,
-            event_id=event_id,
-        )
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
+        user_id='user:u1', session_id='session-1', event_id=event_id, timestamp=1.0,
     )
 
 

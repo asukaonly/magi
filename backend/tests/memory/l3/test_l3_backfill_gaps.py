@@ -16,6 +16,7 @@ candidate with no network call.
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import asyncio
@@ -25,8 +26,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.store_summaries import UnifiedMemorySummaryMixin
 
 
@@ -52,16 +52,9 @@ class _MixinHost(UnifiedMemorySummaryMixin):
 
 
 def _event(*, ts: float, source: str, content: str, event_id: str):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": "u1", "session_id": "s1", "content": content},
-            source=source,
-            level=EventLevel.INFO,
-            correlation_id=event_id,
-            timestamp=ts,
-            event_id=event_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source=source, author_type="user", content=content,
+        user_id='u1', session_id='s1', event_id=event_id, correlation_id=event_id, timestamp=ts,
     )
 
 

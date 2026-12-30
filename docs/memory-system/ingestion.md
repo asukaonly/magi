@@ -156,7 +156,10 @@ Producers are diverse, but all converge on the same memory contract.
 
 ### Runtime ingestion ownership
 
-`UnifiedMemoryStore.ingest_event()` is the single event-ingestion entry point.
+`UnifiedMemoryStore.ingest_event()` accepts only `MemoryEvent`. Each producer
+projects its owned fields before entering the store. An unprojected envelope
+or dictionary cannot bypass the translator or provide a storage ID as an
+occurrence ID.
 Layer switches belong to the store configuration. The event translator owns
 the set of accepted subscriptions. Integration statistics report processing
 counters and subscription count without duplicating layer configuration.

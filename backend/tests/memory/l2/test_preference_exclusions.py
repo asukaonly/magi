@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import aiosqlite
 import pytest
 
-from magi.events.events import EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.l2.claims.preference_exclusions import (
     reconcile_preference_exclusions_on_connection,
 )
@@ -74,19 +75,11 @@ async def _say(
     before = store.get_l2_pipeline_stats()["extract_completed"]
     observed_at = time.time() if observed_at is None else observed_at
     result = await store.ingest_event(
-        {
-            "id": event_id,
-            "type": EventTypes.USER_MESSAGE,
-            "timestamp": observed_at,
-            "source": "chat",
-            "level": EventLevel.INFO.value,
-            "data": {
-                "user_id": "u1",
-                "session_id": f"session-{event_id}",
-                "content": content,
-                "metadata": {"_temporal": {"calendar_timezone_id": "Asia/Shanghai"}},
-            },
-        }
+        projected_event(
+            event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=content,
+            user_id='u1', session_id=f'session-{event_id}', event_id=event_id, timestamp=observed_at,
+            metadata_json={'_temporal': {'calendar_timezone_id': 'Asia/Shanghai'}},
+        )
     )
     assert result["l2_job_enqueued"]
     for _ in range(800):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.events.events import EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.core.sqlite import sqlite_connection_async
 from magi.i18n import language_context
 from magi.memory.l2.assertion_display import decorate_assertion_display
@@ -107,14 +108,10 @@ async def _open_store(base: Path, response: str) -> tuple[UnifiedMemoryStore, _F
 
 
 async def _ingest(store: UnifiedMemoryStore, *, event_id: str, content: str) -> None:
-    result = await store.ingest_event({
-        "id": event_id,
-        "type": EventTypes.USER_MESSAGE,
-        "timestamp": time.time(),
-        "source": "chat",
-        "level": EventLevel.INFO.value,
-        "data": {"user_id": "u1", "session_id": f"session-{event_id}", "content": content},
-    })
+    result = await store.ingest_event(projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=content,
+        user_id='u1', session_id=f'session-{event_id}', event_id=event_id, timestamp=time.time(),
+    ))
     assert result["l2_job_enqueued"] is True
     for _ in range(600):
         stats = store.get_l2_pipeline_stats()
@@ -690,14 +687,11 @@ async def test_contextual_confirmation_resolves_catalog_without_new_mention_evid
         await store.l2_entity_catalog.upsert_entity(
             entity_id=APPLE_ID, canonical_name="苹果", entity_type="other",
         )
-        await store.ingest_event({
-            "id": antecedent_id, "type": EventTypes.AI_RESPONSE,
-            "timestamp": time.time() - 1, "source": "assistant", "level": EventLevel.INFO.value,
-            "data": {
-                "user_id": "u1", "session_id": f"session-{event_id}",
-                "content": "你喜欢苹果，对吗？",
-            },
-        })
+        await store.ingest_event(projected_event(
+            event_type=EventTypes.AI_RESPONSE, source='assistant', author_type="assistant",
+            content='你喜欢苹果，对吗？', user_id='u1', session_id=f'session-{event_id}', event_id=antecedent_id,
+            timestamp=time.time() - 1,
+        ))
         await _ingest(store, event_id=event_id, content=confirmation)
         claims = await store.l2.list_grounded_claims()
         assert len(claims) == 1

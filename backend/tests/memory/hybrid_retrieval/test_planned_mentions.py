@@ -1,5 +1,6 @@
 """Exercise temporal scope and original ownership with scripted semantic judgments."""
 
+from _shared.memory_events import projected_event
 from datetime import datetime
 import json
 from types import SimpleNamespace
@@ -9,8 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from _shared.personal_retrieval import personal_port
-from magi.events.events import Event, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.hybrid_retrieval import combined_intent_decider
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
@@ -28,10 +28,10 @@ def frozen_query_context(monkeypatch):
 
 
 async def _store(memory, key, text, *, at=_NOW - 86400, user="u1", session="history"):
-    await memory.l1.store(normalize_runtime_event(Event(
-        type=EventTypes.USER_MESSAGE, source="chat", event_id=key, timestamp=at,
-        data={"user_id": user, "content": text, "session_id": session, "author_type": "user"},
-    )))
+    await memory.l1.store(projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=text, user_id=user,
+        session_id=session, event_id=key, timestamp=at,
+    ))
 
 
 def _service(memory, *, basis="planned_for", keep=(1,), enabled=True, domain="unknown", raw="明天", mode="exact_fact"):
@@ -168,10 +168,10 @@ async def test_connected_calendar_scope_does_not_send_chat_to_grounding(historic
 async def test_private_earlier_message_never_reaches_cloud_reviewer(historical_memory):
     from dataclasses import replace
 
-    event = normalize_runtime_event(Event(
-        type=EventTypes.USER_MESSAGE, source="chat", event_id="hidden", timestamp=_NOW,
-        data={"user_id": "u1", "content": _STATEMENT, "session_id": "history"},
-    ))
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=_STATEMENT,
+        user_id='u1', session_id='history', event_id='hidden', timestamp=_NOW,
+    )
     await historical_memory.l1.store(replace(event, metadata_json={"exclude_from_llm": True}))
     service, calls = _service(historical_memory)
     result = await service.query(RetrievalQuery(query=_QUERY, user_id="u1", is_local_llm=False))

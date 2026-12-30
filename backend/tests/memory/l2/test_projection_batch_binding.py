@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import json
@@ -11,8 +12,7 @@ from pathlib import Path
 import aiosqlite
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import normalize_runtime_event
+from magi.events.events import EventTypes
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.pipeline import L2Pipeline
@@ -21,20 +21,9 @@ from magi.memory.l2.store import L2CognitionStore
 
 def _event(event_id: str):  # type: ignore[no-untyped-def]
     timestamp = time.time()
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "content": event_id,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="history",
-            level=EventLevel.INFO,
-            correlation_id=f"corr:{event_id}",
-            timestamp=timestamp,
-            event_id=event_id,
-        )
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='history', author_type='user', content=event_id,
+        event_id=event_id, correlation_id=f'corr:{event_id}', timestamp=timestamp,
     )
 
 

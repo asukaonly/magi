@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import json
 import time
 from dataclasses import replace
@@ -795,8 +796,7 @@ async def test_real_service_hides_corrected_event_from_fact_but_keeps_history(
 async def test_l1_recall_honors_persisted_corrections_after_restarting_without_l2(tmp_path):
     from _shared.memory_schema import apply_memory_shared_schema
     from _shared.memory_stores import build_memory_store
-    from magi.events.events import Event, EventTypes
-    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.events.events import EventTypes
     from magi.memory.unified_store import MemoryStoreTuning
 
     shared_path = str(tmp_path / "memory.db")
@@ -812,11 +812,10 @@ async def test_l1_recall_honors_persisted_corrections_after_restarting_without_l
     await memory.initialize()
     try:
         for event_id, statement in (("old-address", old), ("current-address", current)):
-            await memory.l1.store(normalize_runtime_event(Event(
-                type=EventTypes.USER_MESSAGE, source="chat", event_id=event_id,
-                data={"user_id": "u1", "session_id": "addresses", "content": statement,
-                      "author_type": "user", "content_type": "text"},
-            )))
+            await memory.l1.store(projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=statement,
+                user_id='u1', session_id='addresses', event_id=event_id,
+            ))
         triple_id = await _seed_location_relationship(
             memory.l2, object_id="place:copper-pier", evidence_event="old-address",
         )

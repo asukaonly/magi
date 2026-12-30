@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import asyncio
 import sqlite3
 from types import SimpleNamespace
@@ -13,11 +14,10 @@ from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_l1_store
 from magi.llm.embeddings import EmbeddingBatch
 from magi.config.memory_models import EmbeddingMode, MemorySettings, PrivacyFilterSettings
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
 from magi.memory.embedding.sqlite_vec_index import SqliteVecIndex
 from magi.memory.embedding.vector_admin import rebuild_l2_edge_embeddings
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.store import L2CognitionStore
@@ -55,11 +55,10 @@ def embedding(monkeypatch):
 
 
 def _event(key, *, restricted=False, source="browser"):
-    event = normalize_runtime_event(Event(
-        type=EventTypes.USER_MESSAGE, source=source, level=EventLevel.INFO,
-        correlation_id=f"corr-{key}", event_id=key,
-        data={"user_id": "u", "session_id": "s", "content": f"original {key}"},
-    ))
+    event = projected_event(
+        event_type=EventTypes.USER_MESSAGE, source=source, author_type="user", content=f'original {key}',
+        user_id='u', session_id='s', event_id=key, correlation_id=f'corr-{key}',
+    )
     event.metadata_json = {"exclude_from_llm": restricted}
     event.cognition_eligible = not restricted
     return event
@@ -252,12 +251,11 @@ async def test_l3_and_l4_revalidate_each_original_including_rebuild(tmp_path, em
                 "generated_by_model": "rule-summary", "generation_prompt": None,
                 "generation_reason": "temporal:day", "created_at": 1.0, "updated_at": 1.0,
             })
-            await l4.record_memory_event(normalize_runtime_event(Event(
-                type=EventTypes.ACTION_EXECUTED, source="runtime", level=EventLevel.INFO,
-                correlation_id=f"corr-{key}", event_id=key,
-                data={"action_type": f"browser.{key}", "success": True, "execution_time": 0.2,
-                      "optimized_prompt": f"skill {key}"},
-            )))
+            await l4.record_memory_event(projected_event(
+                event_type=EventTypes.ACTION_EXECUTED, source='runtime', author_type="tool",
+                content_type="tool_result", content=f'skill {key}', source_item_id=f'browser.{key}',
+                event_id=key, correlation_id=f'corr-{key}', metadata_json={"duration_ms": 200.0},
+            ))
         assert len(adapter.received) == 2 and all("allowed" in text for text in adapter.received)
         adapter.received.clear()
         await l3.rebuild_embeddings()

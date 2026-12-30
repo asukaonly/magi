@@ -9,6 +9,7 @@ Vector indexing, batching latency, and ChatTaskAgent remain outside this fixture
 
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.memory_stores import build_memory_store
 
 import asyncio
@@ -179,14 +180,11 @@ async def wait_for_projection(memory, *, timeout: float, poll_interval: float):
 
 
 def event_for(case, timestamp):
-    return {
-        "id": "journey-" + case["id"],
-        "type": "UserMessage",
-        "timestamp": timestamp,
-        "source": "chat",
-        "level": 1,
-        "data": {"user_id": "local_user", "session_id": "first-session", "content": case["text"]},
-    }
+    return projected_event(
+        event_type='UserMessage', source='chat', author_type="user", content=case['text'],
+        user_id='local_user', session_id='first-session', event_id='journey-' + case['id'],
+        timestamp=timestamp,
+    )
 
 
 async def recalled(memory, query, *, adapter):
@@ -391,7 +389,7 @@ async def run_journey(tmp_path, monkeypatch, adapter, *, projection_timeout=20, 
         await memory.initialize()
         for event in events:
             replay_result = await memory.ingest_event(event)
-            if event["id"] in forgotten:
+            if event.event_id in forgotten:
                 assert replay_result["skip_reason"] == "source_event_forgotten"
         await wait_for_projection(memory, timeout=projection_timeout, poll_interval=poll_interval)
         assert await memory.l1.get_user_visible_event("journey-stable_preference") is None

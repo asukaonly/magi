@@ -1,13 +1,14 @@
 """Arrival order cannot change an assertion's factual timeline or evidence."""
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import json
 from itertools import permutations
 import time
 
 import pytest
 
-from magi.events.events import EventLevel, EventTypes
+from magi.events.events import EventTypes
 from magi.memory.l2.corrections.models import CorrectionKind
 from .test_preference_exclusions import _open, _read, _say
 
@@ -45,11 +46,10 @@ async def test_late_observation_matches_chronological_timeline(tmp_path, arrival
                 assert row["valid_to"] is None or row["valid_from"] < row["valid_to"], row
                 assert all(expected_predicates[event] == ("LIKES" if row["trait_value"] == "like" else "DISLIKES")
                            for event in json.loads(row["evidence_events"])), row
-            duplicate = await store.ingest_event({
-                "id": "t2", "type": EventTypes.USER_MESSAGE, "timestamp": start + 100,
-                "source": "chat", "level": EventLevel.INFO.value,
-                "data": {"user_id": "u1", "session_id": "session-t2", "content": "重复源事件"},
-            })
+            duplicate = await store.ingest_event(projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='重复源事件',
+                user_id='u1', session_id='session-t2', event_id='t2', timestamp=start + 100,
+            ))
             assert duplicate["l1_confirmed"]
             assert await _read(store, "SELECT assertion_id, trait_value, valid_from, valid_to, evidence_events FROM tom_trait_assertions") == rows
             assert await _timeline(store, start) == timelines[-1]

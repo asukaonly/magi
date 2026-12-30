@@ -1,15 +1,13 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 import time
 import aiosqlite
 
 import pytest
 
 from _shared.db_schema import apply_chain_schema
-from magi.events.events import Event, EventLevel, EventTypes
-from magi.memory.event_contracts import (
-    normalize_runtime_event,
-)
+from magi.events.events import EventTypes
 from magi.memory.l2.models import L2ProjectionLease
 
 
@@ -22,32 +20,16 @@ def _projection_lease(row: dict[str, object]) -> L2ProjectionLease:
 
 
 async def _build_user_message(text: str, *, correlation_id: str, timestamp: float):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": "u1", "session_id": "s1", "content": text},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=correlation_id,
-            metadata={"user_id": "u1"},
-            timestamp=timestamp,
-            event_id=correlation_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text, user_id='u1',
+        session_id='s1', event_id=correlation_id, correlation_id=correlation_id, timestamp=timestamp,
     )
 
 
 async def _build_contradiction(text: str, *, correlation_id: str, timestamp: float):
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": "u1", "session_id": "s1", "content": text},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=correlation_id,
-            metadata={"user_id": "u1"},
-            timestamp=timestamp,
-            event_id=correlation_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content=text, user_id='u1',
+        session_id='s1', event_id=correlation_id, correlation_id=correlation_id, timestamp=timestamp,
     )
 
 

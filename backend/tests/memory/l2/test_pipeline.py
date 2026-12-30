@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_events import projected_event
 from _shared.db_schema import apply_chain_schema
 from _shared.memory_stores import build_l1_store, build_memory_store
 
@@ -15,9 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.events.events import Event, EventLevel, EventTypes
+from magi.events.events import EventLevel, EventTypes
 from magi.memory import MemoryStoreTuning
-from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION
 from magi_plugin_sdk import ExtractionProfileSpec
 from _shared.self_report_review import supported_review_response
@@ -166,22 +166,10 @@ def _make_memory_event(
     timestamp: float | None = None,
 ):
     resolved_timestamp = time.time() if timestamp is None else timestamp
-    return normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": user_id,
-                "session_id": session_id,
-                "content": content,
-                "author_type": "user",
-                "content_type": "text",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id=f"corr-{event_id}",
-            timestamp=resolved_timestamp,
-            event_id=event_id,
-        ),
+    return projected_event(
+        event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
+        user_id=user_id, session_id=session_id, event_id=event_id, correlation_id=f'corr-{event_id}',
+        timestamp=resolved_timestamp,
     )
 
 
@@ -448,21 +436,6 @@ def test_microbatch_bucket_key_scopes_source_owner_to_user():
     ) == "source:chrome_history|owner:Default:github.com|user:u1"
 
 
-@pytest.mark.parametrize(
-    ("text", "user_id"),
-    [
-        ("", "u1"),
-        ("   ", "u1"),
-        ("hello", ""),
-    ],
-)
-def test_manual_l2_event_request_rejects_blank_text_or_user(text: str, user_id: str):
-    from magi.memory.l2.models import ManualL2EventRequest
-
-    with pytest.raises(ValueError):
-        ManualL2EventRequest(text=text, user_id=user_id)
-
-
 @pytest.mark.asyncio
 async def test_typed_contradiction_is_applied_and_reconciled_from_storage(tmp_path):
     from magi.memory.l2.models import ContradictionHint, L2TomAssertionWrite
@@ -534,21 +507,10 @@ async def test_l1_round_trip_preserves_canonical_text_fields():
         store = build_l1_store(db_path=str(Path(temp_dir) / "l1_events.db"), vector_enabled=False)
         await store.initialize()
         try:
-            normalized = normalize_runtime_event(
-                Event(
-                    type=EventTypes.USER_MESSAGE,
-                    data={
-                        "user_id": "local_user",
-                        "session_id": "s1",
-                        "turn_id": "turn-1",
-                        "content": "hello",
-                        "author_type": "user",
-                        "content_type": "text",
-                    },
-                    source="chat",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-canonical-roundtrip",
-                )
+            normalized = projected_event(
+                event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content='hello',
+                user_id='local_user', session_id='s1', turn_id='turn-1',
+                correlation_id='corr-canonical-roundtrip',
             )
 
             await store.store(normalized)
@@ -685,19 +647,11 @@ async def test_cognition_ineligible_event_is_not_enqueued_for_l2():
         await store.initialize()
         try:
             result = await store.ingest_event(
-                {
-                    "id": "evt-queue-2",
-                    "type": EventTypes.TASK_COMPLETED,
-                    "timestamp": time.time(),
-                    "source": "runtime",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "task_id": "task-1",
-                        "success": True,
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.TASK_COMPLETED, source='runtime', author_type="system",
+                    content="", user_id='u1', session_id='s1', task_id='task-1', event_id='evt-queue-2',
+                    timestamp=time.time(),
+                )
             )
 
             assert result["l2_job_enqueued"] is False
@@ -1057,18 +1011,11 @@ async def test_extract_worker_records_mentions_and_resolved_graph_edge():
             )
 
             await store.ingest_event(
-                {
-                    "id": "evt-graph-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "我好喜欢魔都",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='我好喜欢魔都', user_id='u1', session_id='s1', event_id='evt-graph-1',
+                    timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -1181,18 +1128,11 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
             await store.l2_pipeline.start()
 
             await store.ingest_event(
-                {
-                    "id": "evt-current-short-reply",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": 102.0,
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s-short-reply",
-                        "content": "是新专",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user", content='是新专',
+                    user_id='u1', session_id='s-short-reply', event_id='evt-current-short-reply',
+                    timestamp=102.0,
+                )
             )
 
             for _ in range(400):
@@ -1280,18 +1220,11 @@ async def test_graph_projection_needs_no_wording_model_call(
             )
             with caplog.at_level(logging.INFO, logger="magi.memory.l2.pipeline"):
                 await store.ingest_event(
-                    {
-                        "id": "evt-phase2-degraded",
-                        "type": EventTypes.USER_MESSAGE,
-                        "timestamp": time.time(),
-                        "source": "chat",
-                        "level": EventLevel.INFO.value,
-                        "data": {
-                            "user_id": "u1",
-                            "session_id": "s-phase2-degraded",
-                            "content": "我好喜欢魔都",
-                        },
-                    }
+                    projected_event(
+                        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                        content='我好喜欢魔都', user_id='u1', session_id='s-phase2-degraded',
+                        event_id='evt-phase2-degraded', timestamp=time.time(),
+                    )
                 )
 
                 for _ in range(400):
@@ -1386,18 +1319,11 @@ async def test_goal_materialization_needs_no_wording_model_call():
             )
 
             await store.ingest_event(
-                {
-                    "id": "evt-goal-phase2-degraded",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": event_time,
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s-goal-phase2-degraded",
-                        "content": "我计划去海边",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='我计划去海边', user_id='u1', session_id='s-goal-phase2-degraded',
+                    event_id='evt-goal-phase2-degraded', timestamp=event_time,
+                )
             )
 
             for _ in range(400):
@@ -1489,18 +1415,11 @@ async def test_goal_text_is_materialized_without_creating_an_activity_entity():
             assert store.l2_entity_catalog is not None
 
             await store.ingest_event(
-                {
-                    "id": "evt-materialized-goal",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": event_time,
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s-materialized-goal",
-                        "content": "我计划去海边",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='我计划去海边', user_id='u1', session_id='s-materialized-goal',
+                    event_id='evt-materialized-goal', timestamp=event_time,
+                )
             )
 
             for _ in range(400):
@@ -1615,18 +1534,11 @@ async def test_extract_worker_plumbs_place_and_type_hints_into_episode():
             )
 
             await store.ingest_event(
-                {
-                    "id": "evt-episode-hint-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "我好喜欢魔都",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='我好喜欢魔都', user_id='u1', session_id='s1', event_id='evt-episode-hint-1',
+                    timestamp=time.time(),
+                )
             )
 
             assert store.l2 is not None
@@ -1869,18 +1781,11 @@ async def test_extract_worker_uses_recent_session_context_in_mention_prompt():
         await store.initialize()
         try:
             await store.ingest_event(
-                {
-                    "id": "evt-context-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time() - 30,
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I call Shanghai Modu sometimes.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I call Shanghai Modu sometimes.', user_id='u1', session_id='s1',
+                    event_id='evt-context-1', timestamp=time.time() - 30,
+                )
             )
             for _ in range(400):
                 if store.get_l2_pipeline_stats()["extract_completed"] >= 1:
@@ -1888,18 +1793,11 @@ async def test_extract_worker_uses_recent_session_context_in_mention_prompt():
                 await asyncio.sleep(0.01)
 
             await store.ingest_event(
-                {
-                    "id": "evt-context-2",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I like Shanghai.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I like Shanghai.', user_id='u1', session_id='s1', event_id='evt-context-2',
+                    timestamp=time.time(),
+                )
             )
             for _ in range(400):
                 if store.get_l2_pipeline_stats()["extract_completed"] >= 2:
@@ -1971,18 +1869,11 @@ async def test_extract_worker_uses_related_cross_session_history_in_unified_prom
             await store.l2_pipeline.start()
 
             await store.ingest_event(
-                {
-                    "id": "evt-history-2",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s-new",
-                        "content": "I still like Modu.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I still like Modu.', user_id='u1', session_id='s-new',
+                    event_id='evt-history-2', timestamp=time.time(),
+                )
             )
             for _ in range(400):
                 if store.get_l2_pipeline_stats()["extract_completed"] >= 1:
@@ -2064,18 +1955,11 @@ async def test_extract_worker_orders_history_contexts_chronologically_in_prompt(
             await store.l2_pipeline.start()
 
             await store.ingest_event(
-                {
-                    "id": "evt-history-anchor",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": 300.0,
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s-new",
-                        "content": "Modu is still my favorite city.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='Modu is still my favorite city.', user_id='u1', session_id='s-new',
+                    event_id='evt-history-anchor', timestamp=300.0,
+                )
             )
             for _ in range(400):
                 if store.get_l2_pipeline_stats()["extract_completed"] >= 1:
@@ -2118,22 +2002,11 @@ async def test_source_events_without_session_do_not_use_user_recent_context():
                     content="This chat sentence must not leak into source context.",
                 )
             )
-            source_event = normalize_runtime_event(
-                Event(
-                    type="SOURCE_EVENT",
-                    data={
-                        "user_id": "u1",
-                        "session_id": None,
-                        "content": "Visited a page about DIIV",
-                        "author_type": "source",
-                        "content_type": "text",
-                    },
-                    source="chrome_history",
-                    level=EventLevel.INFO,
-                    correlation_id="corr-source-no-session",
-                    timestamp=300.0,
-                    event_id="evt-source-no-session",
-                )
+            source_event = projected_event(
+                event_type='SOURCE_EVENT', source='chrome_history', author_type='source',
+                content='Visited a page about DIIV', user_id='u1', session_id=None,
+                event_id='evt-source-no-session', correlation_id='corr-source-no-session',
+                timestamp=300.0,
             )
 
             messages = await store.l2_pipeline.context.load_context_messages(source_event)
@@ -2184,18 +2057,11 @@ async def test_extract_worker_materializes_routed_assertions():
         await store.initialize()
         try:
             await store.ingest_event(
-                {
-                    "id": "evt-stress-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I am stressed about work today.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I am stressed about work today.', user_id='u1', session_id='s1',
+                    event_id='evt-stress-1', timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -2258,16 +2124,11 @@ async def test_projection_preserves_unrelated_existing_assertions():
                 ("evt-old-3", 1710185000.0),
             ):
                 await store.l1.store(
-                    normalize_runtime_event(
-                        Event(
-                            type=EventTypes.USER_MESSAGE,
-                            data={"user_id": "u1", "session_id": "s1", "content": f"Historical stress evidence {event_id}"},
-                            source="chat",
-                            level=EventLevel.INFO,
-                            correlation_id=event_id,
-                            timestamp=ts,
-                        event_id=event_id),
-                        )
+                    projected_event(
+                        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                        content=f'Historical stress evidence {event_id}', user_id='u1', session_id='s1',
+                        event_id=event_id, correlation_id=event_id, timestamp=ts,
+                    )
                 )
                 await store.l1.complete_cognition_handoff(event_id)
             await store.l2.upsert_assertion_candidate(
@@ -2318,18 +2179,11 @@ async def test_projection_preserves_unrelated_existing_assertions():
             await store.l2_pipeline.start()
 
             await store.ingest_event(
-                {
-                    "id": "evt-calm-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I feel calm and relaxed now.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I feel calm and relaxed now.', user_id='u1', session_id='s1',
+                    event_id='evt-calm-1', timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -2375,22 +2229,11 @@ async def test_chat_response_action_runtime_event_does_not_enter_l2_pipeline():
         await store.initialize()
         try:
             await store.ingest_event(
-                Event(
-                    type="ActionExecuted",
-                    data={
-                        "agent_id": "chat:local_user",
-                        "event_type": "UserMessage",
-                        "action_type": "ChatResponseAction",
-                        "content": "懂你，这种天气确实烦。",
-                        "user_id": "local_user",
-                        "session_id": "s1",
-                        "turn_id": "turn-1",
-                        "success": True,
-                    },
-                    source="runtime_event_emitter",
-                    level=EventLevel.INFO,
-                    correlation_id="evt-runtime-chat-1",
-                    timestamp=time.time(),
+                projected_event(
+                    event_type='ActionExecuted', source='runtime_event_emitter', author_type="tool",
+                    content_type="tool_result", content='懂你，这种天气确实烦。', user_id='local_user',
+                    session_id='s1', turn_id='turn-1', source_item_id='ChatResponseAction',
+                    correlation_id='evt-runtime-chat-1', timestamp=time.time(),
                 )
             )
 
@@ -2419,20 +2262,11 @@ async def test_assistant_freeform_event_is_skipped_before_llm_extraction():
         await store.initialize()
         try:
             result = await store.ingest_event(
-                {
-                    "id": "evt-ai-freeform-1",
-                    "type": EventTypes.AI_RESPONSE,
-                    "timestamp": time.time(),
-                    "source": "assistant",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "You might enjoy Hangzhou weather this week.",
-                        "author_type": "assistant",
-                        "content_type": "text",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.AI_RESPONSE, source='assistant', author_type='assistant',
+                    content='You might enjoy Hangzhou weather this week.', user_id='u1', session_id='s1',
+                    event_id='evt-ai-freeform-1', timestamp=time.time(),
+                )
             )
 
             stats = store.get_l2_pipeline_stats()
@@ -2479,20 +2313,11 @@ async def test_ingestion_extracts_user_evidence_and_blocks_assistant_evidence(
             _make_memory_event(event_id="evt-user", content="Hello.")
         )
         assistant_result = await store.ingest_event(
-            {
-                "id": "evt-assistant",
-                "type": EventTypes.AI_RESPONSE,
-                "timestamp": time.time(),
-                "source": "assistant",
-                "level": EventLevel.INFO.value,
-                "data": {
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "Hello back.",
-                    "author_type": "assistant",
-                    "content_type": assistant_content_type,
-                },
-            }
+            projected_event(
+                event_type=EventTypes.AI_RESPONSE, source='assistant', author_type='assistant',
+                content_type=assistant_content_type, content='Hello back.', user_id='u1', session_id='s1',
+                event_id='evt-assistant', timestamp=time.time(),
+            )
         )
         assert user_result["l1_written"] and user_result["l2_job_enqueued"]
         assert assistant_result["l1_written"] and not assistant_result["l2_job_enqueued"]
@@ -2553,18 +2378,11 @@ async def test_assistant_quote_does_not_add_new_evidence_weight():
         await store.initialize()
         try:
             await store.ingest_event(
-                {
-                    "id": "evt-user-stress-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "I am stressed about work today.",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='I am stressed about work today.', user_id='u1', session_id='s1',
+                    event_id='evt-user-stress-1', timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -2577,20 +2395,11 @@ async def test_assistant_quote_does_not_add_new_evidence_weight():
             before_call_count = len(adapter.calls)
 
             quote_result = await store.ingest_event(
-                {
-                    "id": "evt-ai-quote-1",
-                    "type": EventTypes.AI_RESPONSE,
-                    "timestamp": time.time() + 1,
-                    "source": "assistant",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "You mentioned earlier that you feel stressed about work today.",
-                        "author_type": "assistant",
-                        "content_type": "text",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.AI_RESPONSE, source='assistant', author_type='assistant',
+                    content='You mentioned earlier that you feel stressed about work today.',
+                    user_id='u1', session_id='s1', event_id='evt-ai-quote-1', timestamp=time.time() + 1,
+                )
             )
 
             after_assertions = await store.l2.list_tom_assertions(entity_id="user:u1") if store.l2 is not None else []
@@ -2664,18 +2473,11 @@ async def test_unified_extraction_normalizes_food_and_persists_dislikes_edge():
         await store.initialize()
         try:
             await store.ingest_event(
-                {
-                    "id": "evt-unified-food-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "但我讨厌吃西湖醋鱼",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='但我讨厌吃西湖醋鱼', user_id='u1', session_id='s1', event_id='evt-unified-food-1',
+                    timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -2750,18 +2552,11 @@ async def test_preference_claim_projects_graph_and_assertion_without_special_sup
         await store.initialize()
         try:
             await store.ingest_event(
-                {
-                    "id": "evt-unified-food-dup-1",
-                    "type": EventTypes.USER_MESSAGE,
-                    "timestamp": time.time(),
-                    "source": "chat",
-                    "level": EventLevel.INFO.value,
-                    "data": {
-                        "user_id": "u1",
-                        "session_id": "s1",
-                        "content": "但我讨厌吃西湖醋鱼",
-                    },
-                }
+                projected_event(
+                    event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                    content='但我讨厌吃西湖醋鱼', user_id='u1', session_id='s1', event_id='evt-unified-food-dup-1',
+                    timestamp=time.time(),
+                )
             )
 
             for _ in range(400):
@@ -2926,17 +2721,12 @@ async def test_reconcile_worker_promotes_assertions_and_refreshes_snapshots(capl
                 logging.INFO, logger="magi.memory.l2.store"
             ):
                 for index, ts in enumerate(timestamps, start=1):
-                    memory_event = normalize_runtime_event(
-                        Event(
-                            type=EventTypes.USER_MESSAGE,
-                            data={"user_id": "u1", "session_id": "s1", "content": f"Stress signal {index}"},
-                            source="chat",
-                            level=EventLevel.INFO,
-                            correlation_id=f"evt-reconcile-{index}",
-                            timestamp=ts,
-                            metadata={"user_id": "u1"},
-                        event_id=f"evt-reconcile-{index}"),
-                        )
+                    memory_event = projected_event(
+                        event_type=EventTypes.USER_MESSAGE, source='chat', author_type="user",
+                        content=f'Stress signal {index}', user_id='u1', session_id='s1',
+                        event_id=f'evt-reconcile-{index}', correlation_id=f'evt-reconcile-{index}',
+                        timestamp=ts,
+                    )
                     await store.l1.store(memory_event)
 
                 await store.l2.upsert_assertion_candidate(
