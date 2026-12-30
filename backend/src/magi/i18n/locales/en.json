@@ -393,13 +393,6 @@
       "reflection_generated": "Journal reflection generated"
     },
     "config": {
-      "current": {
-        "retrieved": "Successfully retrieved current personality",
-        "missing_name": "Missing personality name",
-        "not_found": "Personality '{name}' not found",
-        "setting_failed": "Setting failed",
-        "switched": "Switched to personality: {name}"
-      },
       "greeting": {
         "retrieved": "Successfully retrieved greeting"
       },

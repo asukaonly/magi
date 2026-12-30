@@ -484,21 +484,8 @@ async def test_persona_intent_resolver_uses_one_core_json_call() -> None:
     assert adapter.calls[0]["max_tokens"] == 800
 
 
-@pytest.mark.parametrize(
-    "operation,argument,expected_status,expected_detail",
-    [
-        ("api_set_current_personality", {}, 400, "缺少人格名称"),
-        ("get_personality_generation_status", "missing-job", 404, "未找到人格生成任务"),
-    ],
-)
 @pytest.mark.asyncio
-async def test_personality_operations_report_localized_input_errors(
-    monkeypatch,
-    operation,
-    argument,
-    expected_status,
-    expected_detail,
-) -> None:
+async def test_missing_persona_generation_job_reports_localized_error(monkeypatch) -> None:
     from magi.api.routers import personality_config
 
     async def missing_job(job_id):
@@ -507,9 +494,9 @@ async def test_personality_operations_report_localized_input_errors(
 
     monkeypatch.setattr(personality_config, "ai_get_personality_generation_job", missing_job)
     with language_context("zh-CN"), pytest.raises(HTTPException) as exc:
-        await getattr(personality_config, operation)(argument)
-    assert exc.value.status_code == expected_status
-    assert exc.value.detail == expected_detail
+        await personality_config.get_personality_generation_status("missing-job")
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "未找到人格生成任务"
 
 
 @pytest.mark.parametrize(

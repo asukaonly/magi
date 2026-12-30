@@ -6,7 +6,6 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 
-from ...agent.runtime import TaskAgentType
 from ... import i18n as core_i18n
 from ...config import get_config
 from ...llm.streaming_events import stream_scope
@@ -70,100 +69,6 @@ def _field_labels() -> Dict[str, str]:
         field: core_i18n.t(key, fallback=legacy.FIELD_LABELS.get(field, field))
         for field, key in FIELD_LABEL_I18N_KEYS.items()
     }
-
-
-@personality_config_core_router.get(
-    "/current",
-    response_model=PersonalityResponse,
-    summary="Get current personality",
-    description="Return the current active personality name used by the runtime.",
-)
-async def api_get_current_personality():
-    legacy = legacy_personality_config_module()
-    try:
-        return PersonalityResponse(
-            success=True,
-            message=core_i18n.t(
-                "personality.config.current.retrieved",
-                fallback="Successfully retrieved current personality",
-            ),
-            data={"current": legacy.get_current_personality_name()},
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@personality_config_core_router.put(
-    "/current",
-    response_model=PersonalityResponse,
-    summary="Set current personality",
-    description="Switch the current active personality and reload agent memory if available.",
-)
-async def api_set_current_personality(request: Dict[str, str]):
-    legacy = legacy_personality_config_module()
-    try:
-        name = request.get("name")
-        if not name:
-            raise HTTPException(
-                status_code=400,
-                detail=core_i18n.t(
-                    "personality.config.current.missing_name",
-                    fallback="Missing personality name",
-                ),
-            )
-
-        config = None
-        try:
-            repo = legacy.PersonaRepository(str(legacy.get_runtime_paths().persona_registry_db_path))
-            await repo.init()
-            record = await repo.get_by_slug(name)
-            config = record.config
-        except (KeyError, Exception) as exc:
-            raise HTTPException(
-                status_code=404,
-                detail=core_i18n.t(
-                    "personality.config.current.not_found",
-                    fallback="Personality '{name}' not found",
-                    name=name,
-                ),
-            ) from exc
-
-        if not legacy.set_current_personality_name(name, config=config):
-            raise HTTPException(
-                status_code=500,
-                detail=core_i18n.t(
-                    "personality.config.current.setting_failed",
-                    fallback="Setting failed",
-                ),
-            )
-
-        try:
-            runtime = legacy.require_agent_runtime()
-            manager = runtime.get_task_agent_manager()
-            chat_agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
-            memory = getattr(chat_agent, "memory", None)
-            if memory:
-                await memory.reload_personality(
-                    name,
-                    personality_config=config,
-                    persona_id=record.persona_id,
-                )
-        except Exception as exc:
-            legacy.logger.warning("Failed to reload agent personality: %s", exc)
-
-        return PersonalityResponse(
-            success=True,
-            message=core_i18n.t(
-                "personality.config.current.switched",
-                fallback="Switched to personality: {name}",
-                name=name,
-            ),
-            data={"current": name},
-        )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @personality_config_core_router.get(
@@ -687,9 +592,7 @@ async def compare_personalities(from_name: str, to_name: str):
 
 
 __all__ = [
-    "api_get_current_personality",
     "api_get_greeting",
-    "api_set_current_personality",
     "compare_personalities",
     "create_personality",
     "delete_personality",

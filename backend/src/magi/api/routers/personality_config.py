@@ -7,11 +7,9 @@ from typing import Dict
 
 from fastapi import APIRouter, HTTPException
 
-from ...agent.runtime import TaskAgentType
 from ...config import get_config
 from ...config.models import LLMSettings
 from ...core.logger import get_logger
-from magi.core.runtime_bindings import require_agent_runtime
 from ...llm import create_llm_adapter
 from ...llm.draft import resolve_adapter_for_scenario
 from ...personality.active_persona import (
@@ -67,9 +65,7 @@ from .personality_config_common import (
     save_personality_to_registry,
 )
 from .personality_config_routes import (
-    api_get_current_personality,
     api_get_greeting,
-    api_set_current_personality,
     compare_personalities,
     create_personality,
     adjust_personality,
@@ -169,7 +165,6 @@ __all__ = [
     "PersonalityResponse",
     "RegisterModel",
     "SituationalShiftModel",
-    "TaskAgentType",
     "_build_diffs",
     "_flatten_dict",
     "_get_bootstrap_service",
@@ -190,9 +185,7 @@ __all__ = [
     "ai_verify_persona_reference_identity",
     "ai_start_personality_generation_job",
     "api_bootstrap_init",
-    "api_get_current_personality",
     "api_get_greeting",
-    "api_set_current_personality",
     "asyncio",
     "build_personality_diffs",
     "compare_personalities",
@@ -214,7 +207,6 @@ __all__ = [
     "logger",
     "normalize_generated_personality_payload",
     "personality_config_router",
-    "require_agent_runtime",
     "resolve_adapter_for_scenario",
     "resolve_persona_generation_intent",
     "resolve_personality_generation_intent",

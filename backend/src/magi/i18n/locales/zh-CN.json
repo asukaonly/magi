@@ -393,13 +393,6 @@
       "reflection_generated": "日记反思已生成"
     },
     "config": {
-      "current": {
-        "retrieved": "当前人格已获取",
-        "missing_name": "缺少人格名称",
-        "not_found": "未找到人格：{name}",
-        "setting_failed": "设置失败",
-        "switched": "已切换到人格：{name}"
-      },
       "greeting": {
         "retrieved": "人格问候已获取"
       },
