@@ -104,7 +104,6 @@ async def observation_stores(runtime_paths_with_schema, tmp_path):
 @pytest.mark.parametrize("boundary", ["cache", "duration", "bus", "evidence"])
 async def test_chat_observation_keeps_only_prompt_fields(boundary, observation_stores):
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
 
     from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
     from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
@@ -119,7 +118,6 @@ async def test_chat_observation_keeps_only_prompt_fields(boundary, observation_s
         agent_id="u", llm_adapter=SimpleNamespace(), chat_read_service_factory=SimpleNamespace,
         unified_memory=SimpleNamespace(l0=memory), runtime_trace_store=trace,
     )
-    agent._event_emitter = AsyncMock()
     host = agent.function_calling_orchestrator
     instructions = RunInstructions("A private instruction")
     state = FunctionCallingStepState(
@@ -149,7 +147,6 @@ async def test_chat_observation_keeps_only_prompt_fields(boundary, observation_s
     elif boundary == "duration":
         assert recent["execution_time_ms"] == 250
     elif boundary == "bus":
-        assert agent._event_emitter.mock_calls == []
         assert (await memory.get_workbench("s"))["attention_items"] == []
     else:
         saved = await trace.get_tool_call(tool_span_id("r", 1, "call"))

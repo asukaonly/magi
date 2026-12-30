@@ -134,7 +134,7 @@ async def test_late_worker_start_does_not_stop_persistent_task_agent() -> None:
     registry, tool = _configured_registry()
     await _add_tombstone(tool)
     agent = _RegistryCallingTaskAgent(registry)
-    await agent.start(event_emitter=None)
+    await agent.start()
 
     try:
         assert await agent.add_fact(

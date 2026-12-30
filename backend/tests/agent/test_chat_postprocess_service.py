@@ -126,30 +126,6 @@ def _chat_sse_seam(runtime_trace_store: RuntimeTraceStore):
     return _seam
 
 
-class _FakeEventEmitter:
-    def __init__(self) -> None:
-        self.chat_response_events: list[dict] = []
-
-    async def emit_chat_response_event(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        response: str,
-        correlation_id: str | None = None,
-        turn_id: str | None = None,
-    ) -> None:
-        self.chat_response_events.append(
-            {
-                "user_id": user_id,
-                "session_id": session_id,
-                "response": response,
-                "correlation_id": correlation_id,
-                "turn_id": turn_id,
-            }
-        )
-
-
 async def _admitted_reply(store: ChatStore, turn_id: str) -> AdmittedReply:
     turn = await store.get_turn(turn_id)
     assert turn is not None
@@ -715,7 +691,6 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         _fake_analyze_interaction_batch,
     )
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         unified_memory=unified_memory,
         post_turn_understanding_service=understanding_service,
         chat_store=chat_store,
@@ -1017,7 +992,6 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
             self_memory=None,
         )
         service = ChatPostProcessService(
-            get_event_emitter=lambda: _FakeEventEmitter(),
             unified_memory=unified,
             post_turn_understanding_service=understanding,
         )
@@ -1617,10 +1591,9 @@ async def chat_store(runtime_paths_with_schema):
 async def test_loop_wakeup_carries_only_the_turn_identity(runtime_trace_store) -> None:
     from unittest.mock import AsyncMock
 
-    event_emitter = _FakeEventEmitter()
     summary = AsyncMock(return_value={"turn_id": "turn-1", "detail": "private"})
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter, runtime_trace_store=runtime_trace_store,
+        runtime_trace_store=runtime_trace_store,
         trace_read_service=SimpleNamespace(aget_trace_summary=summary),
     )
     scope = dict(user_id="local_user", session_id="session-1", turn_id="turn-1")
@@ -1635,14 +1608,12 @@ async def test_loop_wakeup_carries_only_the_turn_identity(runtime_trace_store) -
     assert [(row.channel, json.loads(row.payload_json)) for row in rows] == [
         ("trace_update", {**scope, "refresh_trace": True}),
     ]
-    assert not event_emitter.chat_response_events
-    assert not event_emitter.chat_response_events
 
 
 @pytest.mark.asyncio
 async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_store, chat_store, trace_event_bus):
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(), runtime_trace_store=runtime_trace_store,
+        runtime_trace_store=runtime_trace_store,
         chat_store=chat_store, event_bus=trace_event_bus,
     )
     await _create_admitted_user_turn(chat_store, turn_id="root")
@@ -1665,12 +1636,10 @@ async def test_admitted_input_closes_one_trace_and_links_the_root(runtime_trace_
 
 
 @pytest.mark.asyncio
-async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    event_emitter = _FakeEventEmitter()
+async def test_handle_enqueues_one_assistant_memory_projection(chat_store: ChatStore) -> None:
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -1719,7 +1688,7 @@ async def test_handle_does_not_emit_chat_timeline_event(chat_store: ChatStore, m
     outcome = await service.handle(context, result)
 
     assert outcome.emitted is True
-    assert len(event_emitter.chat_response_events) == 1
+    assert await chat_store.count_assistant_memory_projections() == 1
 
 
 @pytest.mark.asyncio
@@ -1729,12 +1698,10 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     trace_event_bus,
     monkeypatch,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     sessions = _admitted_sessions("turn-1")
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         session_runs=sessions,
         event_bus=trace_event_bus,
@@ -1869,7 +1836,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
     assert turn.status == "completed"
     assert turn.response_preview == "final answer"
     assert await llm_rows() == (before_calls, before_spans)
-    assert len(event_emitter.chat_response_events) == 1
     assert response_span is not None
     assert response_span.node_type == "response_emit"
     assert root_span is None
@@ -1884,9 +1850,7 @@ async def test_handle_commits_final_chat_message_before_notification(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
@@ -1998,7 +1962,6 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         event_bus=trace_event_bus,
@@ -2119,13 +2082,11 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
                 ],
             )
 
-    event_emitter = _FakeEventEmitter()
     flaky_store = _AtomicOutcomeFails(
         chat_store,
         fail_fallback=fallback_commit_fails,
     )
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=flaky_store,  # type: ignore[arg-type]
         response_rhythm_planner=_StaticRhythmPlanner(),
@@ -2224,14 +2185,12 @@ async def test_atomic_segment_commit_failure_falls_back_without_partial_transcri
 
 
 @pytest.mark.asyncio
-async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatStore) -> None:
-    event_emitter = _FakeEventEmitter()
+async def test_handle_strips_sentinel_from_history_and_memory(chat_store: ChatStore) -> None:
     await _create_running_user_turn(
         chat_store, turn_id="turn-sentinel", message_text="tell me something", session_id="session-sentinel",
     )
     service = ChatPostProcessService(
         chat_store=chat_store,
-        get_event_emitter=lambda: event_emitter,
     )
     latest_fact = FactRecord(
         delivery_attempt_no=0, runtime_command_id=101,
@@ -2280,8 +2239,11 @@ async def test_handle_strips_sentinel_from_history_and_events(chat_store: ChatSt
     outcome = await service.handle(context, result)
 
     assert outcome.emitted is True
-    assert "‖" not in event_emitter.chat_response_events[0]["response"]
-    assert event_emitter.chat_response_events[0]["response"] == "alpha beta"
+    messages = await chat_store.list_messages(session_id="session-sentinel")
+    assert messages[-1].content_text == "alpha beta"
+    projection = await chat_store.get_assistant_memory_projection(messages[-1].message_id)
+    assert projection is not None
+    assert projection.content == "alpha beta"
 
 
 @pytest.mark.asyncio
@@ -2300,12 +2262,10 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     response_text: str,
     stop_status: str | None,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     sessions = _admitted_sessions("turn-cancelled", "run-cancelled")
     if not stop_status:
         sessions.request_cancel(sessions.get_active_run("session-1"), requested_by="user")
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         session_runs=sessions,
@@ -2380,7 +2340,6 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     assert delivery is not None
     assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL
     assert [message.message_kind for message in messages] == ["user_text"]
-    assert event_emitter.chat_response_events == []
     assert [notification.channel for notification in notifications] == ["execution_control"]
     assert json.loads(notifications[0].payload_json)["state"] == "cancelled"
     remaining = sessions.get_active_run("session-1")
@@ -2395,9 +2354,7 @@ async def test_handle_maps_reaction_only_turn_to_user_label(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
@@ -2489,9 +2446,7 @@ async def test_handle_completes_none_surface_turn_without_final_message(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
     )
@@ -2577,9 +2532,7 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
     runtime_trace_store: RuntimeTraceStore,
     chat_store: ChatStore,
 ) -> None:
-    event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
     )
@@ -2663,12 +2616,10 @@ async def test_handle_completes_reaction_only_turn_without_final_text(
 
 @pytest.mark.asyncio
 async def test_handle_does_not_record_task_reflection_for_plain_chat_reply(chat_store: ChatStore) -> None:
-    event_emitter = _FakeEventEmitter()
     unified_memory = _FakeUnifiedMemory(events=[{"event_id": "evt-1"}])
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        get_event_emitter=lambda: event_emitter,
         unified_memory=unified_memory,
     )
     latest_fact = FactRecord(
@@ -2727,7 +2678,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
 
     read_service = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         chat_read_service_factory=lambda: read_service,
@@ -2794,7 +2744,6 @@ async def test_streamed_completion_notifies_the_persisted_attachment_and_unlocks
 @pytest.mark.asyncio
 async def test_missing_release_callback_reports_failure_for_pending_input():
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
     )
     assert (
         await service._release_pending_user_inputs(
@@ -2878,7 +2827,6 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 
     sessions = _admitted_sessions("turn-completion-failure")
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         session_runs=SimpleNamespace(
             get_active_run=sessions.get_active_run, complete_run_with_pending_inputs=_fail_completion,
@@ -2909,7 +2857,7 @@ async def test_run_completion_failure_stops_delivery_after_durable_reply(
 async def test_finalization_only_releases_its_own_live_revision() -> None:
     sessions = _admitted_sessions("turn-1")
     service = ChatPostProcessService(
-        get_event_emitter=_FakeEventEmitter, session_runs=sessions,
+        session_runs=sessions,
     )
     context, _ = _plain_non_streamed_context_and_result()
     context.active_run.revision = 1
@@ -2925,7 +2873,6 @@ async def test_final_surface_marks_exact_delivery_attempt_terminal(
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-terminal-exact")
@@ -2950,7 +2897,6 @@ async def test_final_surface_without_command_identity_cannot_claim_current_attem
     chat_store: ChatStore,
 ) -> None:
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
     context, result = _plain_non_streamed_context_and_result(turn_id="turn-terminal-recovered")
@@ -2978,7 +2924,6 @@ async def test_old_attempt_cannot_close_newer_delivery_after_final_surface(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         delivery=reply_port(_fake_seam),
     )
@@ -3061,7 +3006,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     assert isinstance(context.latest_fact, FactRecord)
     if not result_has_turn_id:
         result.turn_id = None
-    event_emitter = _FakeEventEmitter()
     seam_calls: list[str] = []
 
     async def _fake_seam(*, content, **scope):
@@ -3081,7 +3025,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
 
     service = ChatPostProcessService(
         delivery=reply_port(_fake_seam, plan=cancel_during_delivery_planning),
-        get_event_emitter=lambda: event_emitter,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
     )
@@ -3102,7 +3045,6 @@ async def test_durable_cancel_wins_after_postprocess_preflight(
     assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL
     assert [message.message_kind for message in visible_messages] == ["user_text"]
     assert seam_calls == []
-    assert event_emitter.chat_response_events == []
     assert await chat_store.list_ready_post_turn_outcomes() == []
 
 
@@ -3121,7 +3063,6 @@ async def test_durable_outcome_wins_before_late_cancel(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         delivery=reply_port(_fake_seam),
     )
@@ -3191,7 +3132,6 @@ async def test_durable_cancel_blocks_no_message_completion(
     result.ux_plan = {"assistant_surface_mode": response_mode}
     sessions = _admitted_sessions(turn_id)
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
         session_runs=sessions,
     )
@@ -3262,7 +3202,6 @@ async def test_cancelled_outcome_does_not_leak_response_trace(
 
     service = ChatPostProcessService(
         delivery=reply_port(None, plan=cancel_during_delivery_planning),
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
@@ -3312,7 +3251,6 @@ async def test_pending_input_is_released_after_old_run_completion() -> None:
         assert decision.root_turn_id == "turn-pending"
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         session_runs=SimpleNamespace(
             get_active_run=coordinator.get_active_run, complete_run_with_pending_inputs=_complete,
         ),
@@ -3368,7 +3306,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
         released.set()
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         session_runs=coordinator, release_pending_inputs=_release,
     )
     context, _ = _plain_non_streamed_context_and_result(turn_id="turn-root")
@@ -3394,7 +3331,6 @@ async def test_pending_input_retries_failed_release_and_releases_once(
 @pytest.mark.asyncio
 async def test_completed_run_without_pending_inputs_finishes_immediately() -> None:
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
     )
 
     try:
@@ -3414,7 +3350,6 @@ async def test_completed_run_without_pending_inputs_finishes_immediately() -> No
 @pytest.mark.asyncio
 async def test_noncritical_background_work_does_not_pin_chat_session() -> None:
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
     )
     release = asyncio.Event()
     task = asyncio.create_task(release.wait())
@@ -3493,7 +3428,6 @@ def test_complete_visible_rhythm_requires_exact_bounded_index_set(
 @pytest.mark.asyncio
 async def test_first_context_story_persists_final_chat_without_relationship_updates(chat_store):
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         chat_store=chat_store,
     )
     turn_id = "turn-first-context"
@@ -3539,9 +3473,7 @@ async def test_handle_routes_plain_non_streamed_agent_response_through_delivery_
         seam_calls.append({"scope": scope, "content": content, "persisted": persisted})
         return DeliveryFanoutResult()
 
-    event_emitter = _FakeEventEmitter()
     service = ChatPostProcessService(
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         event_bus=trace_event_bus,
         delivery=reply_port(_fake_seam),
@@ -3590,7 +3522,6 @@ async def test_handle_does_not_deliver_when_final_persistence_fails(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         delivery=reply_port(_fake_seam),
     )
@@ -3612,11 +3543,9 @@ async def test_handle_writes_no_agent_response_without_delivery_seam(
     ChatSseChannel.deliver (the seam) is the sole writer. With no seam wired,
     a plain non-streamed turn writes NO agent_response row (and does not crash);
     in production the seam is always wired when chat_sse is registered."""
-    event_emitter = _FakeEventEmitter()
     await _create_running_user_turn(chat_store, turn_id="turn-1")
     service = ChatPostProcessService(
         chat_store=chat_store,
-        get_event_emitter=lambda: event_emitter,
         runtime_trace_store=runtime_trace_store,
         event_bus=trace_event_bus,
     )
@@ -3651,7 +3580,6 @@ async def test_handle_streamed_delivers_final_to_external_channels_only(
 
     reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         chat_read_service_factory=lambda: reader,
@@ -3696,7 +3624,6 @@ async def test_segmented_agent_response_routes_each_segment_through_seam(
         return DeliveryFanoutResult()
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         delivery=reply_port(_fake_seam),
     )
@@ -3819,7 +3746,6 @@ async def test_segmented_notification_failure_keeps_rhythm_without_duplicate_fin
         return DeliveryFanoutResult(receipts=(receipt,))
 
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store,
         chat_store=chat_store,
         response_rhythm_planner=_StaticRhythmPlanner(),
@@ -3895,7 +3821,6 @@ async def test_sticker_reply_persists_and_delivers_an_image_without_control_text
                                           content="发个开心的表情包", turn_id="turn-sticker"),
     )
     service = ChatPostProcessService(
-        get_event_emitter=lambda: _FakeEventEmitter(),
         runtime_trace_store=runtime_trace_store, chat_store=chat_store,
         delivery=reply_port(_chat_sse_seam(runtime_trace_store)),
     )

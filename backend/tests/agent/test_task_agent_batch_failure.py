@@ -43,11 +43,6 @@ class _FakeLLMAdapter:
     model_name = "fake-model"
 
 
-class _FakeEventEmitter:
-    async def emit_chat_response_event(self, **_kwargs) -> None:  # type: ignore[no-untyped-def]
-        return None
-
-
 def _start_user_run(
     agent: ChatTaskAgent, session_id: str, turn_id: str, run_id: str, *, attempt: ChatInputAttempt | None = None,
 ) -> None:
@@ -292,7 +287,7 @@ async def test_two_admitted_user_turns_with_source_both_reach_terminal(
     for fact in (first_fact, source_fact, second_fact):
         assert await agent.add_fact(fact)
 
-    await agent.start(event_emitter=_FakeEventEmitter())
+    await agent.start()
     try:
         await _wait_for_terminal(store, turn_id=first_turn_id)
         await _wait_for_terminal(store, turn_id=second_turn_id)
@@ -336,7 +331,7 @@ async def test_empty_visible_response_uses_retryable_failure_finalizer_once(
         chat_store=store,
     )
 
-    await agent.start(event_emitter=_FakeEventEmitter())
+    await agent.start()
     try:
         assert await agent.add_fact(fact)
         await _wait_for_terminal(store, turn_id=turn_id)
@@ -397,7 +392,7 @@ async def test_chat_pipeline_failure_writes_retryable_terminal_surface(
     )
     fact = _fact(session_id="session-failure", turn_id=turn_id)
 
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         assert await agent.add_fact(fact)
         await _wait_for_terminal(store, turn_id=turn_id)
@@ -611,7 +606,7 @@ async def test_pipeline_failure_finalization_retries_without_rerunning_pipeline(
         raise RuntimeError("pipeline failed")
 
     monkeypatch.setattr(agent, "execute_request", execute_once)
-    await agent.start(event_emitter=_FakeEventEmitter())
+    await agent.start()
 
     try:
         assert await agent.add_fact(fact)
@@ -909,7 +904,7 @@ async def test_generic_task_agent_does_not_replay_failed_batch() -> None:
         payload={"content": "succeed"},
     )
 
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         assert await agent.add_fact(failed_fact)
         assert await agent.add_fact(succeeding_fact)
@@ -949,7 +944,7 @@ async def test_filtered_batch_is_counted_exactly_once() -> None:
         for index in range(2)
     ]
 
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         for fact in facts:
             assert await agent.add_fact(fact)

@@ -9,7 +9,6 @@ from ..core.logger import get_logger
 from ..memory.source_ingestion import SourceEventCommitter
 from .ingestion_gateway import SourceIngestionGateway
 from .source_hub import SourceHub
-from .event_emitter import RuntimeEventEmitter
 from .scheduler_contrib import SourceSchedulerContrib
 from .source_sync_executor import SourceSyncExecutor, SourceSyncExecutorState
 
@@ -17,7 +16,7 @@ logger = get_logger(__name__)
 
 
 class SourceModule(LifecycleModule):
-    """Initialize SourceHub and RuntimeEventEmitter (L9 - Sources layer)."""
+    """Initialize SourceHub (L9 - Sources layer)."""
 
     def __init__(self, context: RuntimeBootstrapContext):
         super().__init__(
@@ -31,17 +30,15 @@ class SourceModule(LifecycleModule):
         unified_memory = require_initialized(self._context.memory.unified_memory, "unified memory")
 
         self._context.agent_runtime.source_hub = SourceHub(message_bus=message_bus)
-        self._context.agent_runtime.event_emitter = RuntimeEventEmitter(message_bus=message_bus)
         self._context.agent_runtime.source_ingestion_gateway = SourceIngestionGateway(
             event_bus=message_bus,
             memory_committer=SourceEventCommitter(unified_memory=unified_memory),
         )
-        logger.info("SourceHub and RuntimeEventEmitter initialized (L9)")
+        logger.info("SourceHub initialized (L9)")
 
     async def shutdown(self) -> None:
         self._context.agent_runtime.source_ingestion_gateway = None
         self._context.agent_runtime.source_hub = None
-        self._context.agent_runtime.event_emitter = None
 
 
 class SourceScheduleRegistrationModule(LifecycleModule):

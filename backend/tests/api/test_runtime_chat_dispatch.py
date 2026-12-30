@@ -2,7 +2,6 @@ import asyncio
 
 import pytest
 
-from magi.awareness.event_emitter import RuntimeEventEmitter
 from magi.awareness.source_hub import SourceHub
 from magi.agent.runtime import (
     AgentRuntime,
@@ -32,6 +31,8 @@ class _FakeChatTaskAgent(
     def __init__(self):
         super().__init__(agent_type=TaskAgentType.CHAT, agent_id="default")
         self.called = 0
+        self.completed = asyncio.Event()
+        self.finalized = []
         self.last_user_id = None
         self.last_session_id = None
         self.last_turn_id = None
@@ -55,33 +56,16 @@ class _FakeChatTaskAgent(
         return {"response": "ok"}
 
     async def finalize_result(self, context, result):
-        assert self._event_emitter is not None
-        latest = context.latest_fact
-        assert isinstance(latest, FactRecord)
-        await self._event_emitter.emit_chat_response_event(
-            response=result["response"],
-            user_id=self.last_user_id,
-            session_id=self.last_session_id,
-            turn_id=self.last_turn_id,
-            correlation_id=latest.correlation_id,
-        )
+        self.finalized.append((context.latest_fact.correlation_id, result))
+        self.completed.set()
 
 
 @pytest.mark.asyncio
-async def test_runtime_chat_dispatch_consumes_one_user_event_and_emits_one_response():
+async def test_runtime_chat_dispatch_finalizes_once_with_the_input_correlation():
     bus = InMemoryMessageBusBackend(num_workers=1)
     await bus.start()
-    responses = []
-    completed = asyncio.Event()
-
-    async def receive_response(event):
-        responses.append(event)
-        completed.set()
-
-    await bus.subscribe(EventTypes.AI_RESPONSE, receive_response)
     fake_chat = _FakeChatTaskAgent()
     hub = SourceHub(message_bus=bus)
-    emitter = RuntimeEventEmitter(message_bus=bus)
     manager = TaskAgentManager(
         create_chat_agent=lambda agent_id: (
             fake_chat if agent_id == "s-chat" else _FakeChatTaskAgent()
@@ -89,7 +73,7 @@ async def test_runtime_chat_dispatch_consumes_one_user_event_and_emits_one_respo
     )
     router = RouterAgent(source_hub=hub, task_agent_manager=manager)
     runtime = AgentRuntime(
-        source_hub=hub, router_agent=router, task_agent_manager=manager, event_emitter=emitter
+        source_hub=hub, router_agent=router, task_agent_manager=manager
     )
     await runtime.start()
     try:
@@ -107,7 +91,7 @@ async def test_runtime_chat_dispatch_consumes_one_user_event_and_emits_one_respo
                 correlation_id="input-canary",
             )
         )
-        await asyncio.wait_for(completed.wait(), timeout=2)
+        await asyncio.wait_for(fake_chat.completed.wait(), timeout=2)
         await asyncio.wait_for(bus._queue.join(), timeout=2)
     finally:
         await runtime.stop()
@@ -118,19 +102,7 @@ async def test_runtime_chat_dispatch_consumes_one_user_event_and_emits_one_respo
         "s-chat",
         "turn_1",
     )
-    assert len(responses) == 1
-    assert responses[0].type == EventTypes.AI_RESPONSE
-    assert isinstance(responses[0].data["timestamp"], float)
-    assert responses[0].data == {
-        "timestamp": responses[0].data["timestamp"],
-        "author_type": "assistant",
-        "content_type": "text",
-        "content": "ok",
-        "user_id": "u-chat",
-        "session_id": "s-chat",
-        "turn_id": "turn_1",
-    }
-    assert responses[0].correlation_id == "input-canary"
+    assert fake_chat.finalized == [("input-canary", {"response": "ok"})]
 
 
 @pytest.mark.asyncio

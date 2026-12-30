@@ -57,7 +57,6 @@ class ChatTaskAgentRuntimeConfig:
 
 @dataclass(slots=True)
 class ChatTaskAgentRuntimeCallbacks:
-    get_event_emitter: Callable[[], Any]
     release_pending_inputs: ReleaseInputs
     session_workspace_provider: Callable[..., Any]
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...awareness.event_emitter import RuntimeEventEmitter
 from ...awareness.source_hub import SourceHub
 from ...core.logger import get_logger
 from .router_agent import RouterAgent
@@ -20,13 +19,11 @@ class AgentRuntime:
         source_hub: SourceHub,
         router_agent: RouterAgent,
         task_agent_manager: TaskAgentManager,
-        event_emitter: RuntimeEventEmitter,
         post_turn_understanding_service: Any | None = None,
     ) -> None:
         self._source_hub = source_hub
         self._router_agent = router_agent
         self._task_agent_manager = task_agent_manager
-        self._event_emitter = event_emitter
         self._post_turn_understanding_service = post_turn_understanding_service
         self._running = False
 
@@ -34,10 +31,7 @@ class AgentRuntime:
         if self._running:
             return
         await self._source_hub.start()
-        await self._task_agent_manager.start_all(
-            event_emitter=self._event_emitter,
-            source_hub=self._source_hub,
-        )
+        await self._task_agent_manager.start_all()
         await self._router_agent.start()
         self._running = True
         logger.info("AgentRuntime started")

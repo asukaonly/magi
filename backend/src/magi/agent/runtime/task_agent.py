@@ -162,7 +162,6 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
         self._fact_queue = FactQueue(maxsize=settings.task_agent_queue_maxsize)
         self._task: Optional[asyncio.Task] = None
         self._running = False
-        self._event_emitter = None
         self._processed = 0
         self._failed = 0
         self._enqueue_rejected = 0
@@ -174,15 +173,10 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
         self._fact_memory: list[FactRecord] = []
         self._max_fact_memory = 200
         self._batch_size = 16
-        self._task_agent_manager = None
-        self._source_hub = None
 
-    async def start(self, event_emitter, task_agent_manager=None, source_hub=None) -> None:
+    async def start(self) -> None:
         if self._running:
             return
-        self._event_emitter = event_emitter
-        self._task_agent_manager = task_agent_manager
-        self._source_hub = source_hub
         self._running = True
         if not self._fact_queue.empty():
             self._facts_available.set()
@@ -199,8 +193,6 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
             except asyncio.CancelledError:
                 pass
             self._task = None
-        self._task_agent_manager = None
-        self._source_hub = None
         logger.info(f"TaskAgent stopped | key={self.runtime_key}")
 
     async def add_fact(self, fact: FactRecord) -> bool:

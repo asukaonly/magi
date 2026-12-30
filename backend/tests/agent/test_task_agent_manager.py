@@ -42,7 +42,7 @@ async def test_task_agent_manager_hybrid_creation_and_dispatch():
     manager = TaskAgentManager(
         create_chat_agent=lambda agent_id: _CollectTaskAgent(TaskAgentType.CHAT, agent_id),
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     # Core instances should exist.
     assert manager.get_agent(TaskAgentType.CHAT, "default") is not None
@@ -132,7 +132,7 @@ async def test_task_agent_manager_supports_default_agent_type():
         create_chat_agent=lambda agent_id: _CollectTaskAgent(TaskAgentType.CHAT, agent_id),
         create_default_agent=make_default,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     fact = FactRecord(
         agent_id="analytics:tenant-a",
         agent_type="analytics",
@@ -169,7 +169,7 @@ async def test_evicts_oldest_idle_instance_instead_of_silently_rejecting():
         create_chat_agent=lambda agent_id: _CollectTaskAgent(TaskAgentType.CHAT, agent_id),
         max_dynamic_instances=2,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     # Two idle dynamic instances fill capacity (empty fact queues).
     await manager.ensure_agent(TaskAgentType.CHAT, "s-old")
@@ -209,7 +209,7 @@ async def test_does_not_evict_busy_instance_and_rejects_explicitly_when_full():
         ),
         max_dynamic_instances=1,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     # Occupy the only dynamic slot with a BUSY instance (non-empty queue).
     busy = await manager.ensure_agent(TaskAgentType.CHAT, "busy")
@@ -252,7 +252,7 @@ async def test_does_not_evict_instance_while_response_is_in_progress():
         ),
         max_dynamic_instances=1,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     try:
         accepted = await manager.add_fact_to_agent(
@@ -317,7 +317,7 @@ async def test_does_not_evict_agent_during_durable_admission() -> None:
         user_message_delivery_admitter=admit,
         runtime_command_acknowledger=acknowledge,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     fact = FactRecord(
         agent_id="chat:admission-race",
         agent_type=TaskAgentType.CHAT.value,
@@ -500,7 +500,7 @@ async def test_memory_clear_pause_cancels_old_chat_work_and_admits_new_work_afte
         )
 
     manager = TaskAgentManager(create_chat_agent=create_agent)
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     before = FactRecord(
         agent_id="chat:session-clear",
         agent_type=TaskAgentType.CHAT.value,
@@ -579,7 +579,7 @@ async def test_deleted_chat_scope_stops_active_work_and_rejects_replayed_turn():
         ),
         user_message_scope_blocker=is_blocked,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     active_fact = FactRecord(
         agent_id="chat:session-delete",
         agent_type=TaskAgentType.CHAT.value,
@@ -644,7 +644,7 @@ async def test_old_message_delete_does_not_cancel_a_newer_active_run():
             memory_rows=[],
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     fact = FactRecord(
         agent_id="chat:session-new-run",
         agent_type=TaskAgentType.CHAT.value,
@@ -732,7 +732,7 @@ async def test_failed_stop_restores_agent_and_queued_follow_up_once() -> None:
         create_chat_agent=lambda agent_id: _StopFailsBeforeCancelAgent(agent_id),
         user_message_scope_blocker=lambda **_scope: asyncio.sleep(0, result=False),
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     assert await manager.add_fact_to_agent(
         TaskAgentType.CHAT,
         "stop-failure",
@@ -773,23 +773,14 @@ async def test_privacy_delete_does_not_restart_batch_completed_before_stop() -> 
     class _CompletionWindowAgent(TaskAgent):
         def __init__(self, agent_id: str) -> None:
             super().__init__(TaskAgentType.CHAT, agent_id)
-            self._saved_start: tuple[object, object, object] | None = None
+            self._start_requested = False
 
-        async def start(  # type: ignore[no-untyped-def]
-            self,
-            event_emitter,
-            task_agent_manager=None,
-            source_hub=None,
-        ) -> None:
-            self._saved_start = (
-                event_emitter,
-                task_agent_manager,
-                source_hub,
-            )
+        async def start(self) -> None:
+            self._start_requested = True
 
         async def begin_processing(self) -> None:
-            assert self._saved_start is not None
-            await TaskAgent.start(self, *self._saved_start)
+            assert self._start_requested
+            await super().start()
 
         async def execute_request(self, context, request):  # type: ignore[no-untyped-def]
             processing_started.set()
@@ -837,7 +828,7 @@ async def test_privacy_delete_does_not_restart_batch_completed_before_stop() -> 
         create_chat_agent=create_agent,
         user_message_scope_blocker=is_blocked,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     assert await manager.add_fact_to_agent(
         TaskAgentType.CHAT,
         "completion-window",
@@ -883,7 +874,7 @@ async def test_cancelled_batch_is_not_counted_as_processed() -> None:
             return request
 
     agent = _CancelledBatchAgent(TaskAgentType.CHAT, "processed-counter")
-    await agent.start(event_emitter=None)
+    await agent.start()
     assert await agent.add_fact(_user_fact("processed-counter"))
     await asyncio.wait_for(started.wait(), timeout=1)
 
@@ -910,7 +901,7 @@ async def test_memory_clear_resume_can_retry_default_agent_after_start_failure()
             agent_id,
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     await manager.pause_chat_work_and_cancel_all()
 
     with pytest.raises(RuntimeError, match="restart failed"):
@@ -944,7 +935,7 @@ async def test_chat_admission_recovers_after_quiesce_failure():
         return StopFailsOnceAgent(agent_id, fail_stop=creation_count == 1)
 
     manager = TaskAgentManager(create_chat_agent=create_agent)
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     with pytest.raises(RuntimeError, match="Failed to stop 1 user-content agent"):
         await manager.pause_chat_work_and_cancel_all()
@@ -975,7 +966,7 @@ async def test_source_fact_waiting_at_clear_boundary_is_rejected_after_generatio
         ),
         user_message_generation_getter=lambda: generation,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     await manager.pause_chat_work_and_cancel_all()
 
     stale_fact = FactRecord(
@@ -1010,7 +1001,7 @@ async def test_router_fact_without_generation_is_fail_closed_when_generation_is_
         ),
         user_message_generation_getter=lambda: 1,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     router_fact_missing_generation = FactRecord(
         agent_id="chat:legacy-session",
         agent_type=TaskAgentType.CHAT.value,
@@ -1042,7 +1033,7 @@ async def test_reinjected_fact_uses_current_generation_and_old_reinject_is_rejec
         ),
         user_message_generation_getter=lambda: generation,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     current_reinject = FactRecord(
         agent_id="chat:reinject-session",
         agent_type=TaskAgentType.CHAT.value,
@@ -1145,15 +1136,8 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
     acknowledgements: list[int] = []
 
     class _NoDrainChatTaskAgent(ChatTaskAgent):
-        async def start(  # type: ignore[no-untyped-def]
-            self,
-            event_emitter,
-            task_agent_manager=None,
-            source_hub=None,
-        ) -> None:
-            self._event_emitter = event_emitter
-            self._task_agent_manager = task_agent_manager
-            self._source_hub = source_hub
+        async def start(self) -> None:
+            pass
 
     async def admit(**identity) -> bool:  # type: ignore[no-untyped-def]
         return await chat_store.mark_user_turn_delivery_admitted(
@@ -1179,7 +1163,7 @@ async def test_managed_strict_cancel_cancels_before_queue_drain(
         user_message_delivery_admitter=admit,
         runtime_command_acknowledger=acknowledge,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     try:
         agent = await manager.ensure_agent(
             TaskAgentType.CHAT,
@@ -1261,7 +1245,7 @@ async def test_managed_user_message_is_admitted_once_and_duplicate_is_acked() ->
         user_message_delivery_admitter=admit,
         runtime_command_acknowledger=ack,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     fact = _managed_user_fact(
         session_id="managed-session",
         turn_id="turn-1",
@@ -1321,7 +1305,7 @@ async def test_old_delivery_attempt_is_acked_without_overwriting_current_attempt
         user_message_delivery_admitter=admit,
         runtime_command_acknowledger=ack,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     assert await manager.add_fact_to_agent(
         TaskAgentType.CHAT,
@@ -1385,7 +1369,7 @@ async def test_ack_failure_retries_without_duplicate_agent_admission() -> None:
         user_message_delivery_admitter=admit,
         runtime_command_acknowledger=ack,
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     fact = _managed_user_fact(
         session_id="ack-retry",
         turn_id="turn-ack",
@@ -1453,7 +1437,7 @@ async def test_message_delete_hold_blocks_only_its_session() -> None:
             agent_id,
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
 
     async with manager.hold_chat_session_for_message_delete(
         session_id="session-a",
@@ -1541,7 +1525,7 @@ async def test_message_delete_stops_newer_run_that_may_hold_deleted_context() ->
             agent_id,
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     original = await manager.ensure_agent(
         TaskAgentType.CHAT,
         "session-context",
@@ -1640,7 +1624,7 @@ async def test_message_delete_replays_batch_that_creates_root_after_plan() -> No
             agent_id,
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     agent = await manager.ensure_agent(
         TaskAgentType.CHAT,
         "session-race",

@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from ..awareness.source_hub import SourceHub
     from ..awareness.source_objects import SourceObjects
     from ..agent.runtime import AgentRuntime, TaskAgentManager
-    from ..awareness.event_emitter import RuntimeEventEmitter
     from ..timeline.service import TimelineService
     from ..scheduler import SchedulerService
     from ..runtime_trace import RuntimeTraceStore
@@ -231,7 +230,6 @@ class AgentRuntimeBootstrapState:
     """L11 Agent Runtime state slice."""
 
     source_hub: SourceHub | None = None
-    event_emitter: RuntimeEventEmitter | None = None
     source_ingestion_gateway: Any = None
     source_scheduler_contrib: SourceSchedulerContrib | None = None
     source_sync_executor: Any = None

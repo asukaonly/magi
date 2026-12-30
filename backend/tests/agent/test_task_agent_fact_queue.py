@@ -72,7 +72,7 @@ async def test_agent_factories_apply_queue_settings_at_runtime_start():
 
     chat, other = _factories()
     manager = TaskAgentManager(create_chat_agent=chat, create_default_agent=other)
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     try:
         for kind, name in (
             (TaskAgentType.CHAT, "default"), (TaskAgentType.CHAT, "dynamic"),

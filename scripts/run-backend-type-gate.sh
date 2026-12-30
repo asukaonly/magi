@@ -265,7 +265,7 @@ BOUNDARY_TARGETS=(
   magi/api/services/personality_reference_tools.py magi/api/services/personality_registry.py
   magi/api/services/revisions.py
   # awareness
-  magi/awareness/contracts.py magi/awareness/event_emitter.py magi/awareness/kg_write_queue.py
+  magi/awareness/contracts.py magi/awareness/kg_write_queue.py
   magi/awareness/lifecycle.py magi/awareness/remote_collection.py magi/awareness/source_base.py
   magi/awareness/source_output.py magi/awareness/source_sync.py
   magi/awareness/retrieval/service.py

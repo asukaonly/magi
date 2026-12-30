@@ -26,7 +26,7 @@ async def test_manager_created_timeline_agent_delivers_exact_source_fact():
             else DefaultTaskAgent(agent_type, agent_id)
         ),
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     try:
         agent = await manager.ensure_agent(TaskAgentType.TIMELINE, "timeline-main")
         assert agent.agent_type == TaskAgentType.TIMELINE

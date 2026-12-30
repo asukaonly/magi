@@ -351,7 +351,7 @@ async def test_chat_task_agent_routes_each_queued_user_message_independently() -
             )
     assert agent._fact_queue.qsize() == 5
 
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         for _ in range(100):
             if agent.get_stats()["processed"] == 5:
@@ -576,10 +576,6 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     )
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=chat_store)
 
-    class _FakeEmitter:
-        async def emit_chat_response_event(self, **kwargs):  # type: ignore[no-untyped-def]
-            return None
-
     class _FakeCoordinator:
         async def execute_request(self, _request):
             raise error
@@ -587,7 +583,6 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     from unittest.mock import AsyncMock
     emitted = AsyncMock()
     monkeypatch.setattr(agent, "_streaming_enabled", lambda _: True)
-    agent._event_emitter = _FakeEmitter()  # type: ignore[assignment]
     agent._coordinator = _FakeCoordinator()
     agent._preview_publisher = SimpleNamespace(dispatch_stream_chunk=emitted)
 
@@ -1351,7 +1346,7 @@ async def test_cancelled_active_batch_stops_before_any_execution_stage(
         delivery_attempt_no=0,
         runtime_command_id=command_id,
     )
-    await agent.start(event_emitter=None)
+    await agent.start()
     agent.release_batch.clear()
     try:
         assert await agent.add_fact(fact)
@@ -1466,7 +1461,7 @@ async def test_cancelled_active_batch_keeps_sibling_fact_executable(
     )
     assert await agent.add_fact(target_fact)
     assert await agent.add_fact(kept_fact)
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         await asyncio.wait_for(agent.batch_taken.wait(), timeout=1.0)
         result = await agent.request_session_cancel(
@@ -1542,7 +1537,7 @@ async def test_stop_after_preliminary_delivery_check_wins_before_run_creation(
     fact.runtime_command_id = 921
 
     assert await agent.add_fact(fact)
-    await agent.start(event_emitter=None)
+    await agent.start()
     try:
         await asyncio.wait_for(
             agent.preliminary_check_passed.wait(),
@@ -1644,7 +1639,7 @@ async def test_admitted_root_is_cancelled_before_tools_or_model(
     fact.runtime_command_id = 922
 
     assert await agent.add_fact(fact)
-    await agent.start(event_emitter=None)
+    await agent.start()
     cancel_task: asyncio.Task[dict[str, object] | None] | None = None
     try:
         await asyncio.wait_for(agent.final_check_passed.wait(), timeout=1.0)

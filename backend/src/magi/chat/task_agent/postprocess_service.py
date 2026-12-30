@@ -68,7 +68,6 @@ class ChatPostProcessService(
     def __init__(
         self,
         *,
-        get_event_emitter: Callable[[], Any],
         unified_memory=None,
         post_turn_understanding_service: PostTurnUnderstandingService | None = None,
         trace_read_service: TraceSummaryReader | None = None,
@@ -81,7 +80,6 @@ class ChatPostProcessService(
         event_bus: Any | None = None,
         delivery: ChatReplyPort | None = None,
     ) -> None:
-        self._get_event_emitter = get_event_emitter
         self._unified_memory = unified_memory
         self._post_turn_understanding_service = post_turn_understanding_service
         self._wire_output_components(
@@ -182,22 +180,6 @@ class ChatPostProcessService(
                 turn_id=turn_id,
                 exc_info=True,
             )
-        event_emitter = self._get_event_emitter()
-        if event_emitter is not None:
-            try:
-                await event_emitter.emit_chat_response_event(
-                    user_id=user_id,
-                    session_id=session_id,
-                    response=failure_message,
-                    correlation_id=source_fact.correlation_id,
-                    turn_id=turn_id,
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to publish chat pipeline failure response",
-                    turn_id=turn_id,
-                    exc_info=True,
-                )
         return True
 
     def _wire_output_components(
@@ -297,14 +279,10 @@ class ChatPostProcessService(
             return ChatParseOutcome(False, False, False, False)
         plan = await self._resolve_surface(admission.turn, result, status)
         reply = terminal_reply(result, user_input=context.latest_user_message)
-        emitter = self._get_event_emitter()
-        if plan["assistant_surface_mode"] == "final_only":
-            if not reply.text and not result.attachments:
-                raise _MissingVisibleChatResponseError(
-                    "A visible chat response was expected but no content was produced"
-                )
-            if emitter is None:
-                raise RuntimeError("A visible chat response requires an event emitter")
+        if plan["assistant_surface_mode"] == "final_only" and not reply.text and not result.attachments:
+            raise _MissingVisibleChatResponseError(
+                "A visible chat response was expected but no content was produced"
+            )
 
         rhythm_started_at_ms = now_wall_ms()
         response_plan = (
@@ -315,8 +293,8 @@ class ChatPostProcessService(
         if response_plan is not None:
             response_text = response_plan.aggregate_text.strip() or response_text
         return PreparedChatReply(
-            event_emitter=emitter, ux_plan=plan, admission=admission,
-            response_text=response_text, correlation_id=result.correlation_id or source.correlation_id,
+            ux_plan=plan, admission=admission,
+            response_text=response_text,
             started_at_ms=max(0, int(source.timestamp * 1000)) if source.timestamp else now_wall_ms(),
             execution_mode=result.mode.value if result.mode is not None else "agent_run",
             response_plan=response_plan,

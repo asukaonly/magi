@@ -42,7 +42,7 @@ async def test_router_agent_loop_delivers_each_fact_to_its_session():
             agent_type=TaskAgentType.CHAT, agent_id=agent_id
         )
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     router = RouterAgent(
         source_hub=hub, task_agent_manager=manager, batch_size=8, poll_timeout_seconds=0.01
     )
@@ -101,7 +101,7 @@ async def test_router_agent_loop_routes_targeted_timeline_events(tmp_path):
         create_chat_agent=lambda agent_id: _NoopTaskAgent(TaskAgentType.CHAT, agent_id),
         create_default_agent=lambda agent_type, agent_id: _NoopTaskAgent(agent_type, agent_id),
     )
-    await manager.start_all(event_emitter=None)
+    await manager.start_all()
     router_agent = RouterAgent(
         source_hub=source_hub,
         task_agent_manager=manager,

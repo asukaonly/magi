@@ -30,10 +30,8 @@ class _DeliveryPostprocessHostProtocol(Protocol):
 
 @dataclass(slots=True)
 class PreparedChatReply:
-    event_emitter: Any
     ux_plan: dict[str, Any]
     response_text: str
-    correlation_id: str | None
     admission: AdmittedReply
     execution_mode: str
     started_at_ms: int
@@ -97,10 +95,6 @@ class ChatPostprocessDeliveryMixin:
                 ux_plan=prepared.ux_plan, message_id=message.message_id, message_kind=message.message_kind,
                 persona_id=message.persona_id, exclude_chat_sse=result.streamed,
             )
-        await prepared.event_emitter.emit_chat_response_event(
-            user_id=claim.owner.user_id, session_id=claim.owner.session_id, response=prepared.response_text,
-            correlation_id=prepared.correlation_id, turn_id=prepared.turn_id,
-        )
         return ChatParseOutcome(True, prepared.history_stored, prepared.memory_updated, False)
 
     async def _deliver_agent_response(

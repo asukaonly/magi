@@ -53,7 +53,6 @@ class _AgentRuntimeDependencies:
     message_bus: Any
     runtime_command_queue: Any
     source_hub: Any
-    event_emitter: Any
     plugin_manager: Any
     source_registry: Any
     skill_runner: Any
@@ -140,7 +139,6 @@ class AgentRuntimeModule(LifecycleModule):
             source_hub=deps.source_hub,
             router_agent=router_agent,
             task_agent_manager=task_agent_manager,
-            event_emitter=deps.event_emitter,
             post_turn_understanding_service=post_turn_understanding_service,
         )
         self._publish_agent_runtime(task_agent_manager, agent_runtime)
@@ -455,10 +453,6 @@ def _load_agent_runtime_dependencies(
             "runtime command queue",
         ),
         source_hub=require_initialized(context.agent_runtime.source_hub, "source hub"),
-        event_emitter=require_initialized(
-            context.agent_runtime.event_emitter,
-            "event emitter",
-        ),
         plugin_manager=require_initialized(
             context.plugins.plugin_manager,
             "plugin manager",

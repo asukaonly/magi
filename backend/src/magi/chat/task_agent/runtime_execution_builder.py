@@ -102,7 +102,6 @@ def _build_postprocess_service(
     delivery_dispatcher: ChatDeliveryDispatchPort | None,
 ) -> ChatPostProcessService:
     return ChatPostProcessService(
-        get_event_emitter=callbacks.get_event_emitter,
         unified_memory=config.unified_memory,
         post_turn_understanding_service=config.post_turn_understanding_service,
         trace_read_service=get_chat_trace_read_service(),

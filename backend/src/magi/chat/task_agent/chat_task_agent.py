@@ -163,7 +163,6 @@ class ChatTaskAgent(
 
     def _build_runtime_callbacks(self) -> ChatTaskAgentRuntimeCallbacks:
         return ChatTaskAgentRuntimeCallbacks(
-            get_event_emitter=lambda: self._event_emitter,
             release_pending_inputs=self._release_pending_inputs,
             session_workspace_provider=self._resolve_session_workspace_path,
         )

@@ -145,7 +145,6 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
     assert (await _coordinator(dispatcher).admit_context(context)).requires_memory_evidence
     prefs.return_value = external
     service = ChatPostProcessService(
-        get_event_emitter=lambda: None,
         delivery=dispatcher,
     )
     assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
@@ -220,7 +219,6 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         assert "Any connection is tentative" in package.working_context
         prefs.return_value = external
         service = ChatPostProcessService(
-            get_event_emitter=lambda: None,
             delivery=dispatcher,
         )
         assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")

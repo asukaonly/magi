@@ -71,7 +71,6 @@ class TaskAgentManager:
         self._agents: dict[str, TaskAgent] = {}
         self._instance_metadata: dict[str, InstanceMetadata] = {}
         self._running = False
-        self._event_emitter = None
         self._core_instances = ((TaskAgentType.CHAT, "default"),)
         self._idle_ttl_seconds = idle_ttl_seconds
         self._max_dynamic_instances = max_dynamic_instances
@@ -85,7 +84,6 @@ class TaskAgentManager:
         self._user_message_delivery_admitter = user_message_delivery_admitter
         self._runtime_command_acknowledger = runtime_command_acknowledger
         self._superseded_user_message_count = 0
-        self._source_hub = None
         self._user_content_clear_lock = asyncio.Lock()
         self._user_content_work_resumed = asyncio.Event()
         self._user_content_work_resumed.set()
@@ -100,12 +98,10 @@ class TaskAgentManager:
             cancel_and_stop=self._cancel_and_stop_user_content_agent,
         )
 
-    async def start_all(self, event_emitter, source_hub=None) -> None:
+    async def start_all(self) -> None:
         if self._running:
             return
         self._running = True
-        self._event_emitter = event_emitter
-        self._source_hub = source_hub
         for agent_type, agent_id in self._core_instances:
             await self.ensure_agent(agent_type, agent_id)
         self._janitor_task = asyncio.create_task(self._janitor_loop())
@@ -126,8 +122,6 @@ class TaskAgentManager:
         self._agents.clear()
         self._instance_metadata.clear()
         self._running = False
-        self._event_emitter = None
-        self._source_hub = None
 
     async def pause_chat_work_and_cancel_all(self) -> int:
         """Pause and quiesce every task agent carrying user-message content."""
@@ -375,11 +369,7 @@ class TaskAgentManager:
         )
         if self._running:
             try:
-                await agent.start(
-                    self._event_emitter,
-                    task_agent_manager=self,
-                    source_hub=self._source_hub,
-                )
+                await agent.start()
             except BaseException:
                 self._agents.pop(key, None)
                 self._instance_metadata.pop(key, None)

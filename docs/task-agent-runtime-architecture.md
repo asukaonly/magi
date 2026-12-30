@@ -2199,6 +2199,11 @@ presentation, including plain, streamed, segmented, reaction-only and
 silent results. Failure settlement returns the exact row closed by its
 transaction. A replay can acknowledge an existing terminal command without
 publishing another outcome. A transport error cannot undo local acceptance.
+The committed messages drive destination delivery. The [assistant-memory
+outbox](persistence-and-migrations.md) sends the accepted text through
+`ChatProjector` as `AssistantResponseProduced`. The L1 record uses
+`AIResponse` as its event type. Chat finalization does not publish a second
+raw response on the runtime bus.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its

@@ -138,7 +138,7 @@ async def test_cancel_queued_turn_before_runtime_admission_converges_without_exe
         user_message_delivery_admitter=chat_store.mark_user_turn_delivery_admitted,
         runtime_command_acknowledger=queue.ack,
     )
-    await manager.start_all(event_emitter=None, source_hub=source_hub)
+    await manager.start_all()
     router = RouterAgent(
         source_hub=source_hub,
         task_agent_manager=manager,
@@ -236,7 +236,7 @@ async def test_ack_failure_replays_same_command_without_double_admission(
         user_message_delivery_admitter=_admit,
         runtime_command_acknowledger=_ack_with_one_failure,
     )
-    await manager.start_all(event_emitter=None, source_hub=source_hub)
+    await manager.start_all()
     router = RouterAgent(
         source_hub=source_hub,
         task_agent_manager=manager,

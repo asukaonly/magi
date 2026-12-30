@@ -24,7 +24,6 @@ async def test_source_lifecycle_rejects_missing_dependencies_before_publishing_b
     with pytest.raises(RuntimeError, match=f"{expected_error} is not initialized"):
         await SourceModule(context).init()
     assert context.agent_runtime.source_hub is None
-    assert context.agent_runtime.event_emitter is None
     assert context.agent_runtime.source_ingestion_gateway is None
 
 
@@ -121,16 +120,16 @@ def test_phase_manifest_logs_and_architecture_guide_describe_built_modules():
 
 
 @pytest.mark.asyncio
-async def test_source_lifecycle_owns_isolated_queues_and_emission_bindings():
-    from unittest.mock import AsyncMock
+async def test_source_lifecycle_owns_isolated_queues_and_ingestion_gateways():
     from magi.awareness.contracts import SourceEvent
     from magi.awareness.lifecycle import SourceModule
     from magi.bootstrap.context import RuntimeBootstrapContext
+    from magi.events.in_memory_backend import InMemoryMessageBusBackend
 
     contexts = [RuntimeBootstrapContext(), RuntimeBootstrapContext()]
     modules = [SourceModule(context) for context in contexts]
     for context, module in zip(contexts, modules, strict=True):
-        context.message_bus.message_bus = AsyncMock()
+        context.message_bus.message_bus = InMemoryMessageBusBackend(num_workers=1)
         context.memory.unified_memory = object()
         await module.init()
     try:
@@ -140,20 +139,10 @@ async def test_source_lifecycle_owns_isolated_queues_and_emission_bindings():
         await contexts[0].agent_runtime.source_hub.push_source_event(event)
         assert await contexts[0].agent_runtime.source_hub.get_batch(timeout_seconds=0.01) == [event]
         assert await contexts[1].agent_runtime.source_hub.get_batch(timeout_seconds=0.01) == []
-        for index, context in enumerate(contexts):
-            await context.agent_runtime.event_emitter.emit_chat_response_event(
-                user_id=f"user-{index}", session_id=f"session-{index}", response="completed",
-            )
-            publish = context.message_bus.message_bus.publish
-            publish.assert_awaited_once()
-            event = publish.await_args.args[0]
-            assert event.data["content"] == "completed"
-            assert event.data["user_id"] == f"user-{index}"
-            assert event.data["session_id"] == f"session-{index}"
         await modules[0].shutdown()
         assert contexts[0].agent_runtime.source_hub is None
-        assert contexts[0].agent_runtime.event_emitter is None
         assert contexts[0].agent_runtime.source_ingestion_gateway is None
+        assert contexts[1].agent_runtime.source_ingestion_gateway is not None
         await contexts[1].agent_runtime.source_hub.push_source_event(event)
         assert await contexts[1].agent_runtime.source_hub.get_batch(timeout_seconds=0.01) == [event]
     finally:

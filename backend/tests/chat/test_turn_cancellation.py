@@ -279,8 +279,6 @@ async def test_replaced_session_owner_rejects_late_reply_before_delivery(
     agent, context = running
     sessions = agent._session_run_coordinator
     post = agent._postprocess_service
-    emitter = AsyncMock()
-    monkeypatch.setattr(post, "_get_event_emitter", lambda: emitter)
     _, result = _plain_non_streamed_context_and_result()
     before = await chat_store.get_turn("turn-1")
 
@@ -302,7 +300,6 @@ async def test_replaced_session_owner_rejects_late_reply_before_delivery(
     assert await chat_store.get_turn("turn-1") == before
     assert (await chat_store.get_user_turn_delivery(turn_id="turn-1")).delivery_state == "admitted"
     assert sessions.get_active_run("session-1").root_attempt == ChatInputAttempt("turn-1", 1, 202)
-    emitter.emit_chat_response_event.assert_not_awaited()
 
 
 @pytest.mark.parametrize("status", ["redriven", "terminal", "partial", "active"])

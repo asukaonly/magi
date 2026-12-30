@@ -73,12 +73,11 @@ async def replies(runtime_paths_with_schema):
             incoming_fact_kind=IncomingFactKind.USER_MESSAGE, latest_user_message="hello",
             latest_payload=UserMessagePayload(user_id="owner", session_id="s", content="hello", turn_id="first"),
         )
-        emitter = AsyncMock()
         send = AsyncMock(return_value=DeliveryFanoutResult())
         service = ChatPostProcessService(
-            chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
+            chat_store=store, delivery=reply_port(send),
         )
-        yield store, service, context, emitter, send
+        yield store, service, context, send
     finally:
         await store.shutdown()
 
@@ -86,7 +85,7 @@ async def replies(runtime_paths_with_schema):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", ["private", "[[SILENT]]", "[[REACT:👌]]", "[[STICKER:st_" + "1" * 24 + "]]"])
 async def test_result_cannot_redirect_reply_or_create_an_asset(replies, text, monkeypatch):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     mutation = AsyncMock(return_value=({}, {}))
     monkeypatch.setattr("magi.chat.task_agent.postprocess_service.run_chat_asset_mutation", mutation)
     result = ExecutionResult(mode=None, response_text=text, turn_id="second")
@@ -94,7 +93,6 @@ async def test_result_cannot_redirect_reply_or_create_an_asset(replies, text, mo
         await service.handle(context, result)
     send.assert_not_awaited()
     mutation.assert_not_awaited()
-    emitter.emit_chat_response_event.assert_not_awaited()
     assert all(message.role == "user" for message in await store.list_messages(session_id="s"))
     assert (await store.get_turn("second")).status != "completed"
 
@@ -102,7 +100,7 @@ async def test_result_cannot_redirect_reply_or_create_an_asset(replies, text, mo
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["missing", "session", "owner", "source", "stored"])
 async def test_typed_owner_and_turn_must_match_source_and_store(replies, changed):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     if changed == "missing":
         context.latest_payload.turn_id = None
     elif changed == "session":
@@ -116,34 +114,31 @@ async def test_typed_owner_and_turn_must_match_source_and_store(replies, changed
     with pytest.raises(ValueError, match="admitted user turn"):
         await service.handle(context, ExecutionResult(mode=None, response_text="secret", turn_id="first"))
     send.assert_not_awaited()
-    emitter.emit_chat_response_event.assert_not_awaited()
     assert (await store.get_turn("first")).status != "completed"
 
 
 @pytest.mark.asyncio
 async def test_delivery_uses_the_selected_command_after_a_late_observation(replies):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     context.batch_facts.append(FactRecord(agent_id="chat:local_user", event_type="ToolResult", payload={}))
     await service.handle(context, ExecutionResult(mode=None, response_text="yes", turn_id="first"))
     assert (await store.get_turn("first")).status == "completed"
     assert (await store.get_turn("second")).status != "completed"
     assert send.await_args.kwargs["content"].turn_id == "first"
-    assert emitter.emit_chat_response_event.await_args.kwargs["correlation_id"] == "corr-first"
 
 
 @pytest.mark.asyncio
 async def test_fact_only_cannot_create_an_assistant_reply(replies):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     await service.handle(context, ExecutionResult(mode=ExecutionMode.FACT_ONLY, response_text="ignored", turn_id="first"))
     assert (await store.get_turn("first")).status != "completed"
-    emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["none", "reaction_only"])
 async def test_receipt_cannot_be_hidden_by_a_presentation_hint(replies, mode):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     result = AgentRunExecutionResult(
         mode=None, response_text="Part one", turn_id="first", ux_plan={"assistant_surface_mode": mode},
         execution_outcome={"status": "completed", "delivery_status": "partial"},
@@ -154,27 +149,25 @@ async def test_receipt_cannot_be_hidden_by_a_presentation_hint(replies, mode):
     messages = [m for m in await store.list_messages(session_id="s") if m.role == "assistant"]
     assert len(messages) == 1 and "Part one" in messages[0].content_text
     assert send.await_args.kwargs["content"].text == messages[0].content_text
-    emitter.emit_chat_response_event.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("attempt", "command"), [(0, None), (None, 101), (1, 101), (0, 102), (False, 101), (0, 101.0)])
 async def test_invalid_admission_identity_cannot_fall_back_to_an_unmanaged_turn(replies, attempt, command):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     context.latest_fact.delivery_attempt_no = attempt
     context.latest_fact.runtime_command_id = command
     result = ExecutionResult(mode=None, response_text="late", turn_id="first")
     outcome = await service.handle(context, result)
     assert not outcome.emitted
     assert (await store.get_turn("first")).status != "completed"
-    emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", ["done", "[[SILENT]]", "[[REACT:👌]]"])
 async def test_acceptance_closes_the_turn_without_session_scans_or_a_second_update(replies, text, monkeypatch):
-    store, service, context, _, _ = replies
+    store, service, context, _ = replies
     calls = []
     for name in ("list_messages", "reconcile_user_turn_terminal_surface"):
         spy = AsyncMock(wraps=getattr(store, name))
@@ -188,7 +181,7 @@ async def test_acceptance_closes_the_turn_without_session_scans_or_a_second_upda
 
 @pytest.mark.asyncio
 async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_schema, monkeypatch):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     present = AsyncMock()
     monkeypatch.setattr(service._runtime_notifier, "emit_turn_ux_plan", present)
     db_path = runtime_paths_with_schema.chat_db_path
@@ -209,7 +202,6 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     assert await store.get_history_version("s") == version
     assert all(row.label is None for row in await store.list_messages(session_id="s"))
-    emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
     present.assert_not_awaited()
 
@@ -226,7 +218,6 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
         "created_at_ms": messages["first"].created_at_ms,
     }
     assert messages["second"].label is None
-    emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
     present.assert_awaited_once()
     assert present.await_args.kwargs["turn_id"] == "first"
@@ -235,7 +226,7 @@ async def test_reaction_and_delivery_are_one_commit(replies, runtime_paths_with_
 
 @pytest.mark.asyncio
 async def test_reaction_cannot_silently_skip_the_original_message(replies, runtime_paths_with_schema):
-    store, service, context, _, send = replies
+    store, service, context, send = replies
     with sqlite3.connect(runtime_paths_with_schema.chat_db_path) as db:
         db.execute("UPDATE chat_messages SET is_visible = 0 WHERE turn_id = 'first' AND role = 'user'")
     with pytest.raises(ValueError, match="visible user input"):
@@ -354,7 +345,7 @@ async def test_outbound_intent_prevents_rewriting_an_incomplete_reply(replies):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["valid", "stale", "missing", "unavailable"])
 async def test_notification_reads_only_the_accepted_turn_summary(replies, mode):
-    store, service, context, _, send = replies
+    store, service, context, send = replies
     full_reads = []
     observed = []
     summary = {"turn_id": "first", "trace_available": True, "headline": "Done"}
@@ -380,14 +371,13 @@ async def test_notification_reads_only_the_accepted_turn_summary(replies, mode):
     assert content.trace_available is (mode == "valid")
     assert not hasattr(content, "trace_summary")
     assert "trace_summary" not in content.to_dict()
-    assert "trace_summary" not in service._get_event_emitter().emit_chat_response_event.await_args.kwargs
 
 
 @pytest.mark.asyncio
 async def test_admitted_reply_forwards_only_surface_inputs_to_the_rhythm_planner(replies, monkeypatch):
     from magi.agent import response_rhythm
 
-    store, service, context, _, send = replies
+    store, service, context, send = replies
     planner = response_rhythm.ResponseRhythmPlanner()
     monkeypatch.setattr(planner, "_is_enabled", lambda: True)
     monkeypatch.setattr(response_rhythm, "_compute_delay_ms", lambda *args, **kwargs: 0)
@@ -412,14 +402,14 @@ async def traced_reply(replies, runtime_paths_with_schema):
     from magi.runtime_trace.store import RuntimeTraceStore
     from magi.runtime_trace.subscribers.runtime_trace_subscriber import RuntimeTraceSubscriber
 
-    store, _, context, emitter, send = replies
+    store, _, context, send = replies
     traces = RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path))
     await traces.initialize()
     bus = SimpleNamespace(publish=AsyncMock())
     subscriber = RuntimeTraceSubscriber(event_bus=bus, trace_store=traces)
     bus.publish.side_effect = subscriber._on_span_completed
     service = ChatPostProcessService(
-        chat_store=store, get_event_emitter=lambda: emitter, delivery=reply_port(send),
+        chat_store=store, delivery=reply_port(send),
         runtime_trace_store=traces, event_bus=bus,
         chat_read_service_factory=lambda: SimpleNamespace(aget_display_message=AsyncMock(return_value=None)),
     )
@@ -524,7 +514,7 @@ async def test_direct_domain_receipt_records_one_closed_trace_without_synthetic_
 async def test_admitted_reply_rejects_cross_turn_attempt_even_with_same_command(replies):
     from magi.chat.task_agent.postprocess.outcome_writer import AdmittedReply
 
-    store, _, context, _, _ = replies
+    store, _, context, _ = replies
     with pytest.raises(ValueError, match="admitted user turn"):
         AdmittedReply(await store.get_turn("second"), context.active_run.claim)
 
@@ -544,7 +534,7 @@ async def test_an_unbound_reply_cannot_finish_a_live_owner(replies):
 @pytest.mark.parametrize("when", ["prepare", "commit"])
 @pytest.mark.parametrize("change", ["revision", "run", "not_root"])
 async def test_changed_run_cannot_publish_a_prepared_reply(replies, monkeypatch, when, change):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     first = await store.get_turn("first")
     changed = {
         "revision": replace(first, run_revision=2),
@@ -570,7 +560,6 @@ async def test_changed_run_cannot_publish_a_prepared_reply(replies, monkeypatch,
     assert (await store.get_user_turn_delivery(turn_id="first")).delivery_state == "admitted"
     assert all(message.role == "user" for message in await store.list_messages(session_id="s"))
     assert await store.list_ready_post_turn_outcomes() == []
-    emitter.emit_chat_response_event.assert_not_awaited()
     send.assert_not_awaited()
 
 
@@ -600,20 +589,19 @@ async def test_control_closes_with_the_accepted_outcome_for_every_delivery(trace
 
 @pytest.mark.asyncio
 async def test_completion_hint_error_cannot_change_an_accepted_reply(replies, monkeypatch):
-    store, service, context, emitter, send = replies
+    store, service, context, send = replies
     publish = AsyncMock(side_effect=OSError("offline"))
     monkeypatch.setattr(service._runtime_notifier, "emit_execution_control", publish)
     result = ExecutionResult(mode=None, response_text="Visible", turn_id="first")
     assert (await service.handle(context, result)).emitted
     assert (await store.get_turn("first")).status == "completed"
     publish.assert_awaited_once()
-    emitter.emit_chat_response_event.assert_awaited_once()
     send.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_accepted_status_is_announced_even_when_channel_delivery_raises(replies, monkeypatch):
-    store, service, context, _, send = replies
+    store, service, context, send = replies
     publish = AsyncMock()
     monkeypatch.setattr(service._runtime_notifier, "emit_execution_control", publish)
     send.side_effect = OSError("offline")
