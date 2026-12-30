@@ -19,6 +19,22 @@ private flags, sensitive browser labels and configured source restrictions.
 These checks do not remove originals from intentional history lookups.
 Unmarked short history queries are excluded from automatic chat selection.
 
+The album's observation reducer consumes only governed, model-eligible
+originals with typed source facts. It partitions by source, connection and
+browser profile before deriving any signal. It keeps the complete member
+identities and revision in memory, including records outside the two dates
+chosen for display. Repeated track IDs, directed exploration of several
+tracks and explicitly declared genres can supply a musical thread. A radio
+queue alone, aliases, the apparent duration of a cache update and a liked
+flag alone do not establish a deliberate listen. Count records rather than
+claiming playback, preference or attention.
+
+Browser reduction recognizes repeated project activity on GitHub, GitLab
+and Gitee and a bounded set of documentation sites. Only a checked project
+slug, a fixed documentation label and version-shaped release tags can
+surface. It never quotes a page title, owner, URL or query. Visits are
+evidence of a page being recorded, not authorship or publication.
+
 ### Sealed originals
 
 The shared memory database owns reversible `timeline_seals` handles.
