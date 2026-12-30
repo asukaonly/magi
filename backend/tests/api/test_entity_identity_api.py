@@ -33,7 +33,15 @@ def test_public_identity_preview_apply_and_validation(tmp_path, monkeypatch, bat
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory
     )
-    app = FastAPI()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            await catalog.close()
+
+    app = FastAPI(lifespan=lifespan)
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
