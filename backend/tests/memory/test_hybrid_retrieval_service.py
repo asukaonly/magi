@@ -33,6 +33,7 @@ from magi.memory.hybrid_retrieval.service import (
 def _make_memory(**stores):
     """Build a mock unified memory with optional layer stores."""
     mem = MagicMock()
+    mem.memory_db_path = stores.get("memory_db_path")
     mem.l0 = stores.get("l0")
     mem.l1 = stores.get("l1")
     mem.l2 = stores.get("l2")
@@ -125,6 +126,14 @@ def _make_governance_l2_store(l2=None):
     store.batch_list_tom_assertions.return_value = {}
     store.batch_get_relationships.return_value = {}
     return store
+
+
+def _summary_original(event_id, user_id="u1", **fields):
+    return {
+        "event_id": event_id, "user_id": user_id, "session_id": "s1",
+        "source": "chat", "event_type": "UserMessage", "timestamp": 1,
+        "l1_retrieval_scope": "fact_authoritative", **fields,
+    }
 
 
 def _make_l3_store(tmp_path, summaries=None):
@@ -726,10 +735,12 @@ class TestServiceLayerRouting:
         assert result.l1_events[0]["evidence_semantics"] == "historical_record"
 
     @pytest.mark.asyncio
-    async def test_summary_mode_queries_l3(self, tmp_path):
+    async def test_summary_mode_queries_l3(self, tmp_path, runtime_paths_with_schema):
         l3 = _make_l3_store(tmp_path, [{"summary_id": "s1", "content": "summary", "source_event_ids": ["e1"]}])
-        evidence = {"event_id": "e1", "user_id": "u1", "session_id": "s1", "l1_retrieval_scope": "fact_authoritative"}
-        mem = _make_memory(l3=l3, l1=_make_l1_store([evidence]), l2=_make_governance_l2_store())
+        mem = _make_memory(
+            l3=l3, l1=_make_l1_store([_summary_original("e1")]), l2=_make_governance_l2_store(),
+            memory_db_path=runtime_paths_with_schema.memory_db_path,
+        )
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         result = await svc.query(_make_request(query="summary", query_mode="summary"))
         l3.bm25_search.assert_awaited_once()
@@ -742,22 +753,26 @@ class TestServiceLayerRouting:
     @pytest.mark.parametrize("local,budget,expected", [
         (True, 16384, {"public", "private"}), (False, 16384, {"public"}), (True, 10, set()),
     ])
-    async def test_eval_reflections_follow_retrieval_scope_egress_and_budget(self, tmp_path, local, budget, expected):
+    async def test_eval_reflections_follow_retrieval_scope_egress_and_budget(
+        self, tmp_path, runtime_paths_with_schema, local, budget, expected,
+    ):
         from magi.memory.eval_support.contracts import EvalMemoryQuery
         from magi.memory.eval_support.reader import EvalMemoryReader
 
-        sources = [
-            {"event_id": "allowed", "user_id": "user1"},
-            {"event_id": "device", "user_id": "user1", "metadata_json": {"exclude_from_llm": True}},
-            {"event_id": "foreign", "user_id": "someone-else"},
-        ]
-        l1 = _make_l1_store([event | {"l1_retrieval_scope": "fact_authoritative"} for event in sources])
+        l1 = _make_l1_store([
+            _summary_original("allowed", "user1"),
+            _summary_original("device", "user1", metadata_json={"exclude_from_llm": True}),
+            _summary_original("foreign", "someone-else"),
+        ])
         l3 = _make_l3_store(tmp_path, [
             {"summary_id": text, "content": text, "source_event_ids": [source]}
             for text, source in [("public", "allowed"), ("private", "device"), ("foreign", "foreign")]
         ])
         service = HybridRetrievalService(
-            _make_memory(l1=l1, l2=_make_governance_l2_store(), l3=l3),
+            _make_memory(
+                l1=l1, l2=_make_governance_l2_store(), l3=l3,
+                memory_db_path=runtime_paths_with_schema.memory_db_path,
+            ),
             config=RetrievalConfig(intent_decider_llm_enabled=False, default_max_tokens=budget),
         )
         reader = EvalMemoryReader(service)
@@ -1234,17 +1249,18 @@ class TestServiceLayerRouting:
 
 class TestServiceFallback:
     @pytest.mark.asyncio
-    async def test_empty_l1_primary_recovers_exact_summary_evidence(self, tmp_path):
+    async def test_empty_l1_primary_recovers_exact_summary_evidence(self, tmp_path, runtime_paths_with_schema):
         from magi.memory.hybrid_retrieval.models import L3Conditions
 
         summary = {"summary_id": "recovered", "content": "My workstation has 32GB RAM.", "source_event_ids": ["e1"]}
         l1 = _make_l1_store([])
-        l1.fetch_events.return_value = [
-            {"event_id": "e1", "user_id": "u1", "session_id": "s1", "l1_retrieval_scope": "fact_authoritative"}
-        ]
+        l1.fetch_events.return_value = [_summary_original("e1")]
         l3 = _make_l3_store(tmp_path, [summary])
         svc = HybridRetrievalService(
-            _make_memory(l1=l1, l3=l3, l2=_make_governance_l2_store()),
+            _make_memory(
+                l1=l1, l3=l3, l2=_make_governance_l2_store(),
+                memory_db_path=runtime_paths_with_schema.memory_db_path,
+            ),
             config=RetrievalConfig(intent_decider_llm_enabled=False),
         )
         svc._intent_decider.decide = AsyncMock(
