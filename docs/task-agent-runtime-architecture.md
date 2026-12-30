@@ -2305,7 +2305,12 @@ chunk separately and reuses the active dispatch authorization. Empty or failed
 summaries emit a fallback event and keep active constraints verbatim.
 Runtime timing belongs to `runtime_trace.timing`. Lifecycle publishers use
 typed `SpanCompleted` events or the run journal. The agent layer has no
-separate node event protocol or independent trace emitter.
+separate node event protocol or independent trace emitter. The event
+envelope identifies the span that completed, including when its publisher is
+inside a different operation. A child task inherits only immutable trace
+identity and turn scope. An explicit different trace starts a new scope.
+Span completion awaits local bus admission. Subscriber processing remains
+asynchronous and diagnostics cannot turn an accepted result into failure.
 A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The

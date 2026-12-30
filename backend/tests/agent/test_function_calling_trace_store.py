@@ -257,7 +257,7 @@ async def test_only_the_returned_attempt_enriches_a_durable_model_step(
     bus = SimpleNamespace(publish=AsyncMock())
     subscriber = RuntimeTraceSubscriber(event_bus=bus, trace_store=runtime_trace_store)
     bus.publish.side_effect = subscriber._on_span_completed
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     attempts = []
 
     async def respond(self, request):

@@ -12,7 +12,6 @@ from magi.agent.execution.tool_invocation_service import (
 )
 from magi.events.events import EventTypes
 from magi.events.domain_payloads import SpanCompleted, TaskContext
-from magi.events.tracing import drain_pending
 from magi_plugin_sdk.hooks import HookDecision
 
 
@@ -58,11 +57,10 @@ async def test_invocation_result_and_trace_identity_survive_observer_failure(
     fake_registry.execute = AsyncMock(return_value=expected)
     if publish_fails:
         fake_bus.publish.side_effect = RuntimeError("bus dead")
-    with patch("magi.events.tracing._resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         result = await ToolInvocationService(fake_registry).invoke(
             ToolCall(name="probe", args={"path": "a.txt"}), ctx
         )
-        await drain_pending()
     assert result is expected
     fake_registry.execute.assert_awaited_once_with(
         ToolDispatch(fake_registry.lookup_registration("probe"), None), {"path": "a.txt"}, ctx.execution_context
@@ -91,10 +89,9 @@ async def test_publishes_and_reraises_when_execute_throws(fake_bus, fake_registr
     fake_registry.execute = AsyncMock(side_effect=ValueError("kaboom"))
 
     svc = ToolInvocationService(fake_registry)
-    with patch("magi.events.tracing._resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         with pytest.raises(ValueError):
             await svc.invoke(ToolCall(name="x", args={}), ctx)
-        await drain_pending()
 
     payload: SpanCompleted = fake_bus.publish.await_args.args[0].data
     assert payload.status == "error"
@@ -138,9 +135,8 @@ async def test_late_stop_never_publishes_an_invocation(fake_bus, fake_registry, 
         is_cancelled=AsyncMock(side_effect=[False, reason == "CANCELLED"]),
     )
     fake_registry.execute = AsyncMock()
-    with patch("magi.events.tracing._resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         result = await ToolInvocationService(fake_registry).invoke(ToolCall("x", {"a": 1}), ctx)
-        await drain_pending()
     assert not result.success and result.error_code == reason
     fake_registry.execute.assert_not_awaited()
     fake_bus.publish.assert_not_called()

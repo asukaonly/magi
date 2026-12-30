@@ -1790,7 +1790,6 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
 
     from magi.core.sqlite import sqlite_connection_async
     from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
-    from magi.runtime_trace import span_publisher
 
     from magi.llm.provider_bridge import ProviderUsage
 
@@ -1800,7 +1799,7 @@ async def test_postprocess_preserves_single_provider_owned_llm_trace(
         def _provider_name(self):
             return "openai"
 
-    monkeypatch.setattr(span_publisher, "resolve_event_bus", lambda **_kwargs: trace_event_bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: trace_event_bus)
     await Provider()._emit_usage_event(
         success=True,
         latency_ms=920,

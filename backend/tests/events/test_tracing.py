@@ -4,12 +4,14 @@ import pytest
 from magi.events.tracing import (
     TraceContext,
     current_trace_context,
-    start_span,
+    start_async_span,
 )
 
 
-def test_start_span_root():
-    with start_span() as ctx:
+@pytest.mark.asyncio
+async def test_start_span_root():
+    async with start_async_span() as ctx_span:
+        ctx = ctx_span.context
         assert isinstance(ctx, TraceContext)
         assert ctx.trace_id is not None
         assert ctx.span_id is not None
@@ -17,10 +19,13 @@ def test_start_span_root():
         assert current_trace_context() is ctx
 
 
-def test_start_span_nested_inherits_trace_id():
+@pytest.mark.asyncio
+async def test_start_span_nested_inherits_trace_id():
     assert current_trace_context() is None
-    with start_span() as parent:
-        with start_span() as child:
+    async with start_async_span() as parent_span:
+        parent = parent_span.context
+        async with start_async_span() as child_span:
+            child = child_span.context
             assert current_trace_context() is child
             assert child.trace_id == parent.trace_id
             assert child.parent_span_id == parent.span_id
@@ -40,7 +45,8 @@ async def test_create_task_inherits_context():
     async def child():
         captured.append(sync_helper())
 
-    with start_span() as ctx:
+    async with start_async_span() as ctx_span:
+        ctx = ctx_span.context
         task = asyncio.create_task(child())
         await task
 
@@ -54,10 +60,12 @@ async def test_gather_siblings_same_trace_distinct_spans():
     captured: list[TraceContext | None] = []
 
     async def sibling():
-        with start_span() as s:
+        async with start_async_span() as s_span:
+            s = s_span.context
             captured.append(s)
 
-    with start_span() as parent:
+    async with start_async_span() as parent_span:
+        parent = parent_span.context
         await asyncio.gather(sibling(), sibling(), sibling())
 
     assert all(c is not None for c in captured)
@@ -72,7 +80,8 @@ async def test_overlapping_tasks_read_their_own_context_until_and_after_sibling_
     contexts = {}
 
     async def task_a():
-        with start_span() as ctx:
+        async with start_async_span() as ctx_span:
+            ctx = ctx_span.context
             contexts["a"] = ctx
             assert current_trace_context() is ctx
             a_entered.set()
@@ -83,7 +92,8 @@ async def test_overlapping_tasks_read_their_own_context_until_and_after_sibling_
 
     async def task_b():
         await a_entered.wait()
-        with start_span() as ctx:
+        async with start_async_span() as ctx_span:
+            ctx = ctx_span.context
             contexts["b"] = ctx
             assert current_trace_context() is ctx
             b_entered.set()
@@ -96,7 +106,9 @@ async def test_overlapping_tasks_read_their_own_context_until_and_after_sibling_
     assert current_trace_context() is None
 
 
-def test_explicit_trace_id_creates_root_with_that_id():
-    with start_span(trace_id="custom-trace-id") as ctx:
+@pytest.mark.asyncio
+async def test_explicit_trace_id_creates_root_with_that_id():
+    async with start_async_span(trace_id="custom-trace-id") as ctx_span:
+        ctx = ctx_span.context
         assert ctx.trace_id == "custom-trace-id"
         assert ctx.parent_span_id is None

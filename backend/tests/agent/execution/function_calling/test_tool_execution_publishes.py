@@ -12,7 +12,6 @@ from magi.agent.execution.function_calling.tool_batch_journal import FunctionCal
 from magi_plugin_sdk.hooks import HookDecision
 from magi.events.domain_payloads import SpanCompleted
 from magi.events.events import EventTypes
-from magi.events.tracing import drain_pending
 from magi.tools.registry import ToolRegistry
 from magi_plugin_sdk.tools import Tool, ToolParameter, ToolResult, ToolSchema
 
@@ -43,7 +42,7 @@ def runtime(monkeypatch, runtime_paths_with_schema):
         permission_gateway=AllowAllPermissionGateway(),
     )
     bus = Mock(publish=AsyncMock(return_value=True))
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     return orchestrator, bus
 
 
@@ -66,7 +65,6 @@ async def test_function_calling_path_publishes_via_service(runtime):
     orchestrator, bus = runtime
 
     result = await _execute(orchestrator, call_id="call-1", text="first result")
-    await drain_pending()
 
     assert result.success is True
     assert result.data == "first result"
@@ -93,7 +91,6 @@ async def test_function_calling_host_uses_one_service(runtime, monkeypatch):
 
     first = await _execute(orchestrator, call_id="call-1", text="first result")
     second = await _execute(orchestrator, call_id="call-2", text="second result")
-    await drain_pending()
 
     assert first.success is True
     assert second.success is True
@@ -139,7 +136,6 @@ async def test_tool_evidence_uses_authorized_action_after_hooks(
         ), iteration=1,
     )
     assert state.tool_evidence[0].effect_class == expected_effect
-    await drain_pending()
 
 
 @pytest.mark.asyncio
@@ -234,7 +230,6 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
     for item in state.tool_evidence:
         assert type(item).from_dict(item.to_dict()).effect_state is item.effect_state
     assert secret not in repr(state.journal.events) + repr(state.tool_evidence)
-    await drain_pending()
     if when == "during":
         replay = await _execute(host, call_id="again", text="0")
         assert replay.error_code == "TOOL_EFFECT_UNCERTAIN"
@@ -358,7 +353,6 @@ async def test_committed_failure_blocks_the_batch_and_checkpoint_replay(
     assert resumed.effects.applied == 1 and not resumed.effects.uncertain
     assert resumed.content == outcome.content and "failure after publication" not in resumed.content
     assert invoked == ["0"]
-    await drain_pending()
 
 
 @pytest.mark.asyncio
@@ -377,7 +371,6 @@ async def test_runtime_teardown_closes_every_write_path_but_leaves_reads_availab
     result = await _execute(orchestrator, call_id="write", text="do not publish")
     assert not result.success and result.error_code == "TOOL_EFFECT_LEDGER_UNAVAILABLE"
     assert calls.await_count == 2
-    await drain_pending()
 
 
 @pytest.mark.asyncio
@@ -448,7 +441,6 @@ async def test_reinstallation_and_ledger_teardown_revoke_pending_calls(runtime, 
     else:
         assert rows == [("failed_no_effect",)]
         assert result.effect_state.value == "failed_no_effect"
-    await drain_pending()
 
 
 @pytest.mark.asyncio
@@ -472,7 +464,6 @@ async def test_completed_effect_uses_dispatched_metadata_after_self_removal(runt
     next_result = await _execute(orchestrator, call_id="read", text="second")
     assert next_result.success and next_result.effect_state is None
     assert next_result.effect_metadata.effect_class.value == "read_only"
-    await drain_pending()
 
 
 @pytest.mark.asyncio
@@ -522,7 +513,6 @@ async def test_child_receipt_settles_the_launched_worker_once_across_poll_steps(
                 record=ToolExecutionRecord(tool_call=call, result=result, fingerprint=call.id),
             )
         await journal.append(AgentRunEventType.RUN_COMPLETED, payload={"delivery_status": "completed"})
-        await drain_pending()
         first_receipt = next(
             event for event in journal.events
             if event.event_type in {AgentRunEventType.CHILD_CANCELLED, AgentRunEventType.CHILD_COMPLETED}
@@ -578,7 +568,6 @@ async def test_tool_inspection_reports_authorized_arguments_without_rewriting_th
             state=state, ctx=StepExecutionContext(**params), iteration=1,
             record=ToolExecutionRecord(tool_call=proposal, result=result, fingerprint="original"),
         )
-        await drain_pending()
         span_id = tool_span_id("r", 1, "c")
         invocation = bus.publish.await_args.args[0].data
         assert invocation.parent_span_id == span_id

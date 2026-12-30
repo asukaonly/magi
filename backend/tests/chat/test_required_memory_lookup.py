@@ -104,7 +104,7 @@ def chat_runtime(monkeypatch):
     monkeypatch.setattr(
         "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
     )
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: None)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: None)
     gateway = AllowAllPermissionGateway()
     gateway.gate = AsyncMock(wraps=gateway.gate)
     host = FunctionCallingOrchestrator(

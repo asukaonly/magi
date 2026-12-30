@@ -31,7 +31,7 @@ def fake_bus():
 @pytest.mark.asyncio
 async def test_publishes_span_completed_with_llm_call_node_type(fake_bus):
     handler = _build_handler()
-    with patch("magi.runtime_trace.span_publisher.resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         await handler._emit_usage_event(
             success=True,
             latency_ms=1500,
@@ -76,7 +76,7 @@ async def test_publishes_span_completed_with_llm_call_node_type(fake_bus):
 @pytest.mark.asyncio
 async def test_publishes_error_status_on_failure(fake_bus):
     handler = _build_handler()
-    with patch("magi.runtime_trace.span_publisher.resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         await handler._emit_usage_event(
             success=False,
             latency_ms=500,
@@ -98,12 +98,10 @@ async def test_inherits_trace_context_from_parent_span(fake_bus):
     """When called inside a parent span, LLM SpanCompleted gets parent's trace_id."""
     from magi.events.tracing import start_async_span
     handler = _build_handler()
-    # Patch both resolve helpers so parent span and llm span both publish to fake_bus
-    with patch("magi.runtime_trace.span_publisher.resolve_event_bus", return_value=fake_bus), \
-         patch("magi.events.tracing._resolve_event_bus", return_value=fake_bus):
+    with patch("magi.events.tracing.resolve_event_bus", return_value=fake_bus):
         async with start_async_span(node_type="span", name="parent") as parent_span:
-            parent_trace_id = parent_span.trace_id
-            parent_span_id = parent_span.span_id
+            parent_trace_id = parent_span.context.trace_id
+            parent_span_id = parent_span.context.span_id
             await handler._emit_usage_event(
                 success=True,
                 latency_ms=100,

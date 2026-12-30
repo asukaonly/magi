@@ -18,8 +18,8 @@ from magi.tools.registry import ToolRegistry
 from magi.tools.registry_execution import ToolDispatch
 from magi.core.async_cleanup import finish_cleanup
 from magi.core.tool_context import ToolExecutionContext
-from magi.events.domain_payloads import TaskContext, ToolError
-from magi.events.tracing import current_trace_context, start_async_span
+from magi.events.domain_payloads import TaskContext
+from magi.events.tracing import Span, current_trace_context, start_async_span
 from magi.runtime_trace import build_root_span_id, build_trace_id, normalize_turn_id
 
 from magi.tools.effect_ledger import ToolEffectIntent, ToolEffectLedger, ToolEffectState
@@ -205,8 +205,8 @@ class ToolInvocationService:
                 name=call.name,
                 trace_id=runtime.trace_id,
                 parent_span_id=runtime.parent_span_id,
+                turn_id=runtime.turn_id,
             ) as span:
-                span.set_turn_id(runtime.turn_id)
                 span.set_attributes(_initial_span_attributes(call, ctx, runtime))
                 try:
                     authorized = deepcopy(dict(call.args))
@@ -474,7 +474,7 @@ def _build_tool_execution_snapshot(
     )
 
 
-def _apply_tool_result_to_span(span: Any, snapshot: _ToolExecutionSnapshot) -> None:
+def _apply_tool_result_to_span(span: Span, snapshot: _ToolExecutionSnapshot) -> None:
     span.set_attributes(
         {
             "success": snapshot.success,
@@ -488,18 +488,13 @@ def _apply_tool_result_to_span(span: Any, snapshot: _ToolExecutionSnapshot) -> N
     if snapshot.success:
         return
 
-    span.set_status("error")
     span.set_attributes(
         {
             "error_code": snapshot.error_code,
             "error_message": snapshot.error_message,
         }
     )
-    # Keep SpanCompleted.error populated for subscribers that read sp.error.
-    span._error = ToolError(
-        type=snapshot.error_code or "ToolFailure",
-        message=snapshot.error_message or "",
-    )
+    span.record_error(snapshot.error_code or "ToolFailure", snapshot.error_message or "")
 
 
 async def _dispatch_post_tool_hook(
@@ -529,7 +524,7 @@ async def _dispatch_post_tool_hook(
 
 
 def _apply_tool_exception_to_span(
-    span: Any,
+    span: Span,
     runtime: _InvocationRuntime,
     exc: BaseException,
 ) -> None:

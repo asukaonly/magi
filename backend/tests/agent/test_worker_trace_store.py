@@ -233,7 +233,6 @@ async def test_child_has_one_invocation_per_admitted_call(
     from magi.agent.execution.function_calling.tool_batch_journal import FunctionCallingToolBatchJournal, ToolExecutionRecord
     from magi.agent.execution.instructions import RunInstructions
     from magi.events.events import EventTypes
-    from magi.events.tracing import drain_pending
     from magi.memory.event_translation import translate
     from magi.runtime_trace.ids import tool_span_id
     from magi.tools.builtin.file_read_tool import FileReadTool
@@ -241,7 +240,7 @@ async def test_child_has_one_invocation_per_admitted_call(
     from magi_plugin_sdk.hooks import HookDecision
 
     bus, _, flush = trace_bus_and_subscriber
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     invoked = []
 
     async def observe(event):
@@ -280,7 +279,6 @@ async def test_child_has_one_invocation_per_admitted_call(
         state=state, record=ToolExecutionRecord(tool_call=call, result=result, fingerprint="one"),
         ctx=StepExecutionContext(**params), iteration=1,
     )
-    await drain_pending()
     await flush()
     assert len(invoked) == int(not denied)
     assert all(translate(event) is not None for event in invoked)

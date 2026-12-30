@@ -472,7 +472,7 @@ async def test_closing_answer_after_one_delta_closes_nested_provider_stream(prov
 @pytest.mark.parametrize(("close_on", "status"), [("text_delta", "error"), ("done", "ok")])
 async def test_stream_close_publishes_exactly_one_model_span(monkeypatch, close_on, status):
     bus = AsyncMock()
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     payload = [_openai_chunk({"content": "answer"}), _openai_chunk({}, "stop")]
     async with _client("openai", payload) as client:
         bridge = _bridge(client, "openai", publish_usage=True)
@@ -495,7 +495,7 @@ async def test_stream_close_publishes_exactly_one_model_span(monkeypatch, close_
 @pytest.mark.asyncio
 async def test_revoked_recipient_produces_no_provider_span(monkeypatch):
     bus = AsyncMock()
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     async with _client("openai", []) as client:
         bridge = _bridge(client, "openai", publish_usage=True)
         with pytest.raises(PermissionError, match="revoked"):
@@ -525,7 +525,7 @@ async def test_answer_only_assembly_uses_the_same_prose_boundary(content, expect
         attribution={"decision_id": "decision"},
     )
     bus = AsyncMock()
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     async with client, stream_scope(AsyncMock()):
         result = await call_provider_without_tools(
             SimpleNamespace(provider_bridge=_bridge(client, "openai", publish_usage=True)), request, json_mode=False,
@@ -585,7 +585,7 @@ async def test_model_span_has_one_bounded_visible_preview(monkeypatch, streaming
     from magi.utils.diagnostic_logging import usage_only_diagnostics
 
     bus = SimpleNamespace(publish=AsyncMock())
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     answer = "Ready    now " + "w" * 300
     payload = [
         _openai_chunk({"content": "Ready  "}),

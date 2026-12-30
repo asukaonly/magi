@@ -6,7 +6,7 @@ from contextlib import nullcontext
 import pytest
 
 from magi.events.events import Event, EventLevel
-from magi.events.tracing import TraceContext, start_span
+from magi.events.tracing import TraceContext, start_async_span
 
 
 @pytest.mark.parametrize(
@@ -27,12 +27,13 @@ def test_generated_event_identity_is_unique_and_stable_across_json_roundtrip(env
         assert restored.trace_context is None
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize("trace_source", ["outside", "ambient", "explicit"])
-def test_envelope_json_preserves_correlation_causation_and_selected_trace(trace_source):
+async def test_envelope_json_preserves_correlation_causation_and_selected_trace(trace_source):
     explicit = TraceContext(
         trace_id="explicit-trace", span_id="explicit-span", parent_span_id="parent"
     )
-    with start_span() if trace_source != "outside" else nullcontext() as ambient:
+    async with start_async_span() if trace_source != "outside" else nullcontext() as ambient:
         event = Event(
             type="X",
             data={"k": "v"},
@@ -45,7 +46,7 @@ def test_envelope_json_preserves_correlation_causation_and_selected_trace(trace_
             trace_context=explicit if trace_source == "explicit" else None,
             metadata={"attempt": 2},
         )
-    expected_trace = explicit if trace_source == "explicit" else ambient
+    expected_trace = explicit if trace_source == "explicit" else (ambient.context if ambient else None)
     assert event.trace_context is expected_trace
     wire = json.loads(json.dumps(event.to_dict()))
     assert wire == {

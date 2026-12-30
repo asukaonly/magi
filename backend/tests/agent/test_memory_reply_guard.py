@@ -30,7 +30,7 @@ def chat(monkeypatch):
     host = FunctionCallingOrchestrator(
         tool_registry=registry, llm_adapter=SimpleNamespace(model_name="fake", provider_name="fake"),
     )
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: None)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: None)
     host._call_llm_with_tools = AsyncMock()
     host._call_llm_without_tools = AsyncMock()
     host._execute_tool_call = AsyncMock()

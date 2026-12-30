@@ -37,7 +37,7 @@ def query_runtime(monkeypatch):
         "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities",
         lambda: ToolCapabilities(memory_query=mq, personal_retrieval=personal_port(mq)),
     )
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: None)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: None)
     runtime = FunctionCallingOrchestrator(
         tool_registry=registry, permission_gateway=AllowAllPermissionGateway()
     )
@@ -47,7 +47,6 @@ def query_runtime(monkeypatch):
 async def _dispatch_query(query_runtime, tmp_path, recent):
     from copy import deepcopy
     from magi.agent.execution.function_calling import ToolCall
-    from magi.events.tracing import drain_pending
 
     runtime, mq = query_runtime
     arguments = {"query": "当时我说了什么", "query_mode": "exact_fact"}
@@ -65,7 +64,6 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
         recent_messages=recent,
         allow_memory_lookup=True,
     )
-    await drain_pending()
     assert result.success is True, result.error
     mq.query.assert_awaited_once()
     assert arguments == {"query": "当时我说了什么", "query_mode": "exact_fact"}

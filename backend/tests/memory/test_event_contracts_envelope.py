@@ -1,7 +1,7 @@
 from __future__ import annotations
 import pytest
 from magi.events.events import Event
-from magi.events.tracing import TraceContext, start_span
+from magi.events.tracing import TraceContext, start_async_span
 from magi.memory.event_contracts import normalize_runtime_event
 
 
@@ -44,8 +44,10 @@ def test_normalized_envelope_preserves_causation_and_optional_trace(has_trace):
     )
 
 
-def test_inside_span_event_normalize_picks_up_trace_columns():
-    with start_span() as ctx:
+@pytest.mark.asyncio
+async def test_inside_span_event_normalize_picks_up_trace_columns():
+    async with start_async_span() as span:
+        ctx = span.context
         e = _basic_event()
     me = normalize_runtime_event(e)
     assert me.trace_id == ctx.trace_id

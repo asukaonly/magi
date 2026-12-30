@@ -18,7 +18,6 @@ from magi.agent.execution.tool_invocation_service import (
 from magi.core.container import get_container
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.events.domain_payloads import TaskContext
-from magi.events.tracing import drain_pending
 from magi.memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
 from magi_plugin_sdk.tools import ToolResult
 
@@ -77,7 +76,6 @@ async def test_tool_invocation_lands_in_l4():
         )
 
         # Wait for publication, bus consumption, then subscriber-owned persistence.
-        await drain_pending()
         await asyncio.wait_for(bus._queue.join(), timeout=2)
         await subscriber.drain()
 
@@ -160,7 +158,6 @@ async def test_failed_tool_invocation_also_lands_with_failure_flag():
         ),
     )
 
-    await drain_pending()
     await asyncio.wait_for(bus._queue.join(), timeout=2)
     await subscriber.drain()
 

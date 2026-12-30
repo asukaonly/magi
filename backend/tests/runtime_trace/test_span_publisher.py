@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, MagicMock
 from magi.core.container import Container, init_container
 from magi.events.events import EventTypes
 from magi.events.domain_payloads import SpanCompleted
-from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
+from magi.runtime_trace.span_publisher import publish_trace_span
+from magi.events.tracing import resolve_event_bus
 
 
 def test_resolve_event_bus_uses_global_container_instance():

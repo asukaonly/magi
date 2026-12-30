@@ -1,117 +1,87 @@
-"""Contextvars-driven trace span tracking for the event envelope.
-
-Producers wrap business code:
-
-    with start_span(node_type="tool_invocation", name=tool_name) as span:
-        span.set_attribute("tool_name", tool_name)
-        ...
-
-On with-exit, a SpanCompleted event is published fire-and-forget to the
-configured EventBus (resolved from magi.core.container.Container.message_bus).
-RuntimeTraceSubscriber consumes these events and projects them into 5
-runtime_trace tables.
-
-For async business code use start_async_span. For critical spans where the
-caller must observe publish completion before returning, pass delivery="sync"
-on the async variant; it will await the publish.
-
-Event.__post_init__ also reads current_trace_context() to fill the envelope
-trace_context field for events constructed inside a span.
-
-Span subclasses TraceContext so that A-era code that treats the yielded
-object as a TraceContext (isinstance / .trace_id / .span_id /
-.parent_span_id) keeps working unchanged.
-"""
+"""Immutable event trace context and operation-owned span completion."""
 
 from __future__ import annotations
+
 import asyncio
 import contextvars
 import logging
 import time
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Iterator, Mapping, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Mapping
 
 from ulid import ULID
 
 from .domain_payloads import SpanCompleted, ToolError
 
+if TYPE_CHECKING:
+    from .backend import MessageBusBackend
+
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TraceContext:
     trace_id: str
     span_id: str
-    parent_span_id: Optional[str]
+    parent_span_id: str | None
 
 
-class Span(TraceContext):
+@dataclass(frozen=True, slots=True)
+class _TraceScope:
+    context: TraceContext
+    turn_id: str | None
+
+
+_scope: contextvars.ContextVar[_TraceScope | None] = contextvars.ContextVar("magi_trace", default=None)
+
+
+def current_trace_context() -> TraceContext | None:
+    scope = _scope.get()
+    return scope.context if scope else None
+
+
+class Span:
+    """Mutable operation state local to the producer. Only identity flows to child tasks."""
+
     def __init__(
-        self,
-        *,
-        node_type: str,
-        name: str,
-        context: TraceContext,
-        started_at_ms: int,
+        self, *, node_type: str, name: str, context: TraceContext, started_at_ms: int, turn_id: str | None,
     ) -> None:
-        super().__init__(context.trace_id, context.span_id, context.parent_span_id)
+        self._context = context
         self._node_type = node_type
         self._name = name
+        self._turn_id = turn_id
         self._started_at_ms = started_at_ms
         self._attributes: dict[str, Any] = {}
         self._status = "ok"
         self._error: ToolError | None = None
         self._result_preview: str | None = None
-        self._turn_id: str | None = None
-
-    def __setattr__(self, key: str, value: Any) -> None:
-        object.__setattr__(self, key, value)
 
     @property
-    def context(self) -> "Span":
-        return self
-
-    @property
-    def node_type(self) -> str:
-        return self._node_type
-
-    def set_name(self, name: str) -> None:
-        self._name = name
-
-    def set_attribute(self, key: str, value: Any) -> None:
-        self._attributes[key] = value
+    def context(self) -> TraceContext:
+        return self._context
 
     def set_attributes(self, attrs: Mapping[str, Any]) -> None:
         self._attributes.update(attrs)
 
-    def set_status(self, status: str) -> None:
-        self._status = status
-
-    def record_exception(self, exc: BaseException) -> None:
+    def record_error(self, kind: str, message: str) -> None:
         self._status = "error"
-        message = str(exc)
-        self._error = ToolError(
-            type=type(exc).__name__, message=message[:1000], truncated=len(message) > 1000
-        )
+        self._error = ToolError(type=kind, message=message[:1000], truncated=len(message) > 1000)
 
-    def set_result_preview(self, preview: Optional[str]) -> None:
+    def set_result_preview(self, preview: str | None) -> None:
         self._result_preview = preview
 
-    def set_turn_id(self, turn_id: Optional[str]) -> None:
-        self._turn_id = turn_id
-
-    def _to_completed_payload(self, ended_at_ms: int) -> SpanCompleted:
+    def complete(self, ended_at_ms: int, *, cancelled: bool = False) -> SpanCompleted:
         return SpanCompleted(
-            span_id=self.span_id,
-            trace_id=self.trace_id,
-            parent_span_id=self.parent_span_id,
+            span_id=self.context.span_id,
+            trace_id=self.context.trace_id,
+            parent_span_id=self.context.parent_span_id,
             node_type=self._node_type,
             name=self._name,
-            status=self._status,
+            status="cancelled" if cancelled else self._status,
             started_at_ms=self._started_at_ms,
             ended_at_ms=ended_at_ms,
-            duration_ms=ended_at_ms - self._started_at_ms,
+            duration_ms=max(0, ended_at_ms - self._started_at_ms),
             error=self._error,
             result_preview=self._result_preview,
             turn_id=self._turn_id,
@@ -119,112 +89,33 @@ class Span(TraceContext):
         )
 
 
-_current_trace_context: contextvars.ContextVar[Optional[TraceContext]] = contextvars.ContextVar(
-    "magi_trace_context",
-    default=None,
-)
-_current_span: contextvars.ContextVar[Optional[Span]] = contextvars.ContextVar(
-    "magi_current_span",
-    default=None,
-)
+def resolve_event_bus() -> MessageBusBackend | None:
+    from ..core.container import optional_binding
 
-
-def current_trace_context() -> Optional[TraceContext]:
-    return _current_trace_context.get()
-
-
-def current_span() -> Optional[Span]:
-    return _current_span.get()
-
-
-_PENDING: set[asyncio.Task] = set()
-
-
-def _track_pending(task: asyncio.Task) -> None:
-    _PENDING.add(task)
-    task.add_done_callback(_PENDING.discard)
-
-
-async def drain_pending() -> None:
-    if not _PENDING:
-        return
-    await asyncio.gather(*list(_PENDING), return_exceptions=True)
-
-
-def _resolve_event_bus() -> Any:
-    try:
-        from ..core.container import get_container
-
-        bus = get_container().message_bus()
-    except Exception:
-        return None
-    if bus is None or not hasattr(bus, "publish"):
-        return None
+    bus: MessageBusBackend | None = optional_binding("message_bus")
     return bus
 
 
-def _new_context(
-    trace_id: Optional[str],
-    parent_ctx: Optional[TraceContext],
-    parent_span_id: Optional[str] = None,
-) -> TraceContext:
-    return TraceContext(
-        trace_id=trace_id or (parent_ctx.trace_id if parent_ctx else str(ULID())),
-        span_id=str(ULID()),
-        parent_span_id=parent_ctx.span_id if parent_ctx else parent_span_id,
-    )
+async def publish_completed_span(
+    payload: SpanCompleted, *, source: str, event_bus: MessageBusBackend | None = None,
+) -> None:
+    """Await admission to the local bus, independent of subscriber completion."""
+    from .events import Event, EventTypes
 
-
-def _build_span(
-    *,
-    node_type: str,
-    name: str,
-    trace_id: Optional[str],
-    parent_span_id: Optional[str] = None,
-) -> Span:
-    parent_ctx = _current_trace_context.get()
-    ctx = _new_context(trace_id, parent_ctx, parent_span_id)
-    started_at_ms = int(time.time() * 1000)
-    span = Span(node_type=node_type, name=name, context=ctx, started_at_ms=started_at_ms)
-    parent_span = _current_span.get()
-    if parent_span is not None and parent_span._turn_id is not None:
-        span._turn_id = parent_span._turn_id
-    return span
-
-
-@contextmanager
-def start_span(
-    *,
-    node_type: str = "span",
-    name: str = "",
-    trace_id: Optional[str] = None,
-    parent_span_id: Optional[str] = None,
-    delivery: str = "async",
-) -> Iterator[Span]:
-    span = _build_span(
-        node_type=node_type,
-        name=name,
-        trace_id=trace_id,
-        parent_span_id=parent_span_id,
-    )
-    span_token = _current_span.set(span)
-    ctx_token = _current_trace_context.set(span)
     try:
-        yield span
-    except asyncio.CancelledError:
-        span.set_status("cancelled")
-        raise
-    except BaseException as exc:
-        span.record_exception(exc)
-        raise
-    finally:
-        _current_span.reset(span_token)
-        _current_trace_context.reset(ctx_token)
-        ended_at_ms = int(time.time() * 1000)
-        try:
-            _publish_span_completed_sync(span, ended_at_ms, delivery=delivery)
-        except Exception:
-            logger.exception("publish SpanCompleted failed (span=%s)", span.span_id)
+        bus = event_bus if event_bus is not None else resolve_event_bus()
+        if bus is None:
+            return
+        accepted = await bus.publish(Event(
+            type=EventTypes.SPAN_COMPLETED,
+            data=payload,
+            source=source,
+            trace_context=TraceContext(payload.trace_id, payload.span_id, payload.parent_span_id),
+        ))
+        if accepted is False:
+            logger.warning("Span publication rejected (span=%s)", payload.span_id)
+    except Exception:
+        logger.exception("Span publication failed (span=%s)", payload.span_id)
 
 
 @asynccontextmanager
@@ -232,68 +123,34 @@ async def start_async_span(
     *,
     node_type: str = "span",
     name: str = "",
-    trace_id: Optional[str] = None,
-    parent_span_id: Optional[str] = None,
-    delivery: str = "async",
+    trace_id: str | None = None,
+    parent_span_id: str | None = None,
+    turn_id: str | None = None,
 ) -> AsyncIterator[Span]:
-    span = _build_span(
-        node_type=node_type,
-        name=name,
-        trace_id=trace_id,
-        parent_span_id=parent_span_id,
+    parent = _scope.get()
+    if parent is not None and trace_id is not None and trace_id != parent.context.trace_id:
+        parent = None
+    context = TraceContext(
+        trace_id=trace_id or (parent.context.trace_id if parent else str(ULID())),
+        span_id=str(ULID()),
+        parent_span_id=parent.context.span_id if parent else parent_span_id,
     )
-    span_token = _current_span.set(span)
-    ctx_token = _current_trace_context.set(span)
+    if turn_id is None and parent is not None:
+        turn_id = parent.turn_id
+    span = Span(
+        node_type=node_type, name=name, context=context, turn_id=turn_id,
+        started_at_ms=int(time.time() * 1000),
+    )
+    token = _scope.set(_TraceScope(context, turn_id))
+    cancelled = False
     try:
         yield span
     except asyncio.CancelledError:
-        span.set_status("cancelled")
+        cancelled = True
         raise
     except BaseException as exc:
-        span.record_exception(exc)
+        span.record_error(type(exc).__name__, str(exc))
         raise
     finally:
-        _current_span.reset(span_token)
-        _current_trace_context.reset(ctx_token)
-        ended_at_ms = int(time.time() * 1000)
-        try:
-            await _publish_span_completed_async(span, ended_at_ms, delivery=delivery)
-        except Exception:
-            logger.exception("publish SpanCompleted failed (span=%s)", span.span_id)
-
-
-def _publish_span_completed_sync(span: Span, ended_at_ms: int, *, delivery: str) -> None:
-    payload = span._to_completed_payload(ended_at_ms)
-    bus = _resolve_event_bus()
-    if bus is None:
-        return
-    from .events import Event, EventTypes
-
-    event = Event(type=EventTypes.SPAN_COMPLETED, data=payload, source="tracing")
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    if delivery == "sync":
-        logger.debug("delivery=sync requested in sync start_span; degrading to async")
-    task = loop.create_task(bus.publish(event))
-    _track_pending(task)
-
-
-async def _publish_span_completed_async(span: Span, ended_at_ms: int, *, delivery: str) -> None:
-    payload = span._to_completed_payload(ended_at_ms)
-    bus = _resolve_event_bus()
-    if bus is None:
-        return
-    from .events import Event, EventTypes
-
-    event = Event(type=EventTypes.SPAN_COMPLETED, data=payload, source="tracing")
-    if delivery == "sync":
-        try:
-            await bus.publish(event)
-        except Exception:
-            logger.exception("sync publish failed")
-        return
-    loop = asyncio.get_running_loop()
-    task = loop.create_task(bus.publish(event))
-    _track_pending(task)
+        _scope.reset(token)
+        await publish_completed_span(span.complete(int(time.time() * 1000), cancelled=cancelled), source="tracing")

@@ -19,7 +19,6 @@ from magi.commands.resolver import UserInvocableResolver
 from magi.commands.runner import CommandRunner
 from magi.control.permission import PermissionDecision, PermissionOutcome
 from magi.events.domain_payloads import SpanCompleted
-from magi.events.tracing import drain_pending
 from magi.tools.registry import ToolRegistry
 
 
@@ -75,7 +74,7 @@ async def test_final_arguments_permissions_effects_and_spans_match(surface, monk
     import sqlite3
 
     bus = SimpleNamespace(publish=AsyncMock(return_value=True))
-    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     hooks = []
 
     async def hook(event, **kwargs):
@@ -98,7 +97,6 @@ async def test_final_arguments_permissions_effects_and_spans_match(surface, monk
         execution_agent_id="owner", execution_workspace=surface.command["workspace"], run_id="run",
     )
     assert other.success, other
-    await drain_pending()
     assert surface.record.writes == [("final", "owner", "session")] * 2
     assert hooks == [HookEventType.PRE_TOOL_USE, HookEventType.POST_TOOL_USE] * 2
     first, last = await surface.store.list_messages(session_id="session")

@@ -41,14 +41,6 @@ class RuntimeTraceSubscriberModule(LifecycleModule):
         logger.info("RuntimeTraceSubscriber started")
 
     async def shutdown(self) -> None:
-        # Drain producer-side first to ensure events reach the bus
-        if not self._context.runtime_commands.full_clear_recovery_pending:
-            try:
-                from magi.events.tracing import drain_pending
-
-                await drain_pending()
-            except Exception:
-                logger.exception("drain_pending failed during shutdown")
         if self._subscriber is not None:
             await self._subscriber.stop()
             self._subscriber = None

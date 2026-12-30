@@ -12,7 +12,7 @@ from magi.chat.contracts import ChatTurnRecord
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
 from magi.runtime_trace.ids import build_root_span_id, build_trace_id, turn_span_id
-from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
+from magi.runtime_trace.span_publisher import publish_trace_span
 from magi.runtime_trace.store import RuntimeTraceStore
 
 from .delivery import PreparedChatReply
@@ -52,7 +52,7 @@ class ChatPostprocessRuntimeTraceMixin:
             else {"initial_exposed_tools": list(capabilities.tools)}
         )
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._event_bus),
+            event_bus=self._event_bus,
             node_type="capability_resolution", name="Capability resolution",
             span_id=turn_span_id(turn_id, "capability_resolution"),
             trace_id=build_trace_id(turn_id), parent_span_id=build_root_span_id(turn_id),
@@ -101,7 +101,7 @@ class ChatPostprocessRuntimeTraceMixin:
             except Exception:
                 logger.warning("Unable to read trace continuation", turn_id=turn_id, exc_info=True)
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._event_bus),
+            event_bus=self._event_bus,
             node_type="turn", name="Chat turn", span_id=build_root_span_id(turn_id),
             trace_id=build_trace_id(turn_id), turn_id=turn_id, status=status,
             started_at_ms=started_at_ms, ended_at_ms=ended_at_ms if ended_at_ms is not None else started_at_ms,
@@ -135,7 +135,7 @@ class ChatPostprocessRuntimeTraceMixin:
         )
         if not reply.has_message:
             return
-        bus = resolve_event_bus(fallback=self._event_bus)
+        bus = self._event_bus
         trace_id = build_trace_id(turn.turn_id)
         parent = build_root_span_id(turn.turn_id)
         plan = reply.response_plan

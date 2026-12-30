@@ -30,7 +30,7 @@ async def publish_llm_usage_span(
     from magi.events.domain_payloads import ToolError
     from magi.events.tracing import current_trace_context
     from magi.runtime_trace import enrich_event_context_with_turn_trace
-    from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
+    from magi.runtime_trace.span_publisher import publish_trace_span
 
     context = enrich_event_context_with_turn_trace(event_context)
     ended_at = time.time()
@@ -55,7 +55,7 @@ async def publish_llm_usage_span(
     error_obj = ToolError(type="LLMError", message=str(error)[:1000]) if error else None
 
     await publish_trace_span(
-        event_bus=resolve_event_bus(fallback=None),
+
         node_type="llm_call",
         name=normalized_model,
         trace_id=trace_id,

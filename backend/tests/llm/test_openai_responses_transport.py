@@ -329,7 +329,7 @@ async def test_span_depth_matches_sent_effort(monkeypatch, stream, tools):
     from magi.runtime_trace.writer import RuntimeTraceWriter
 
     bus = SimpleNamespace(publish=AsyncMock())
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     requests = []
     payload = list(events(tools=tools)) if stream else response(tools=tools)
     async with client_for([payload], requests) as client:

@@ -429,7 +429,7 @@ class ProviderBridgeResponseMixin:
         error: str | None = None,
     ) -> None:
         """Publish a SpanCompleted(node_type='llm_call') event for this LLM call."""
-        from magi.runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
+        from magi.runtime_trace.span_publisher import publish_trace_span
         from magi.runtime_trace import enrich_event_context_with_turn_trace
         from magi.runtime_trace.ids import model_span_id
         from magi.events.tracing import current_trace_context
@@ -452,7 +452,7 @@ class ProviderBridgeResponseMixin:
 
         try:
             await publish_trace_span(
-                event_bus=resolve_event_bus(fallback=None),
+
                 node_type="llm_call",
                 span_id=model_span_id(context),
                 name=model,

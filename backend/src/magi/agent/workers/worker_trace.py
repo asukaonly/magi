@@ -11,7 +11,7 @@ from ...events.domain_payloads import ToolError
 from ...runtime_trace import RuntimeNotificationRecord
 from ...runtime_trace.notification_payloads import trace_update_record
 from ...runtime_trace.ids import build_root_span_id, build_trace_id
-from ...runtime_trace.span_publisher import publish_trace_span, resolve_event_bus
+from ...runtime_trace.span_publisher import publish_trace_span
 from .worker_state import WorkerRunState
 
 WORKER_CONTEXT_USAGE_CHANNEL = "worker_context_usage"
@@ -82,7 +82,7 @@ class WorkerTraceMixin:
             trace_turn_id, self._worker_trace_key(run_state)
         )
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
+            event_bus=self._message_bus,
             node_type="worker_dispatch",
             name="Worker dispatch",
             span_id=dispatch_span_id,
@@ -107,7 +107,7 @@ class WorkerTraceMixin:
         trace_key = self._worker_trace_key(run_state)
         attempt_index = 1
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
+            event_bus=self._message_bus,
             node_type="worker_attempt",
             name=f"Attempt {attempt_index}",
             span_id=self._build_worker_attempt_span_id(trace_turn_id, trace_key, attempt_index),
@@ -131,7 +131,7 @@ class WorkerTraceMixin:
         trace_key = self._worker_trace_key(run_state)
         attempt_index = 1
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
+            event_bus=self._message_bus,
             node_type="worker",
             name=f"{run_state.preset.value} child",
             span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),
@@ -173,7 +173,7 @@ class WorkerTraceMixin:
         attempt_index = 1
         timing = _worker_terminal_timing(run_state)
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
+            event_bus=self._message_bus,
             node_type="worker_attempt",
             name=f"Attempt {attempt_index}",
             span_id=self._build_worker_attempt_span_id(trace_turn_id, trace_key, attempt_index),
@@ -202,7 +202,7 @@ class WorkerTraceMixin:
         attempt_index = 1
         timing = _worker_terminal_timing(run_state)
         await publish_trace_span(
-            event_bus=resolve_event_bus(fallback=self._message_bus),
+            event_bus=self._message_bus,
             node_type="worker",
             name=f"{run_state.preset.value} child",
             span_id=self._build_worker_span_id(trace_turn_id, trace_key, attempt_index),

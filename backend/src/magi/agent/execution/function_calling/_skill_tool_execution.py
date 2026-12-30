@@ -6,6 +6,7 @@ import logging
 import time
 from typing import Any
 
+from magi.events.tracing import Span, current_trace_context, start_async_span
 from magi.runtime_trace.ids import build_root_span_id, build_trace_id, normalize_turn_id, tool_span_id
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
@@ -231,8 +232,6 @@ class _SkillToolExecutor:
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
     ) -> _SkillTraceContext:
-        from ....events.tracing import current_trace_context
-
         normalized_turn_id = normalize_turn_id(request.turn_id)
         trace_id = (
             build_trace_id(normalized_turn_id)
@@ -285,15 +284,13 @@ class _SkillToolExecutor:
         skill_context: dict[str, Any],
         trace: _SkillTraceContext,
     ) -> ToolCallResult:
-        from ....events.tracing import start_async_span
-
         async with start_async_span(
             node_type="skill_call",
             name=request.skill_name,
             trace_id=trace.trace_id,
             parent_span_id=trace.parent_span_id,
+            turn_id=request.turn_id,
         ) as span:
-            span.set_turn_id(request.turn_id)
             self._set_initial_span_attributes(span, request, trace)
             try:
                 result = await self._host.skill_runner.execute(
@@ -311,7 +308,7 @@ class _SkillToolExecutor:
 
     @staticmethod
     def _set_initial_span_attributes(
-        span: Any,
+        span: Span,
         request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
     ) -> None:
@@ -349,7 +346,7 @@ class _SkillToolExecutor:
         )
 
     @staticmethod
-    def _record_result_span(span: Any, snapshot: _SkillResultSnapshot) -> None:
+    def _record_result_span(span: Span, snapshot: _SkillResultSnapshot) -> None:
         span.set_attributes(
             {
                 "success": snapshot.success,
@@ -363,13 +360,7 @@ class _SkillToolExecutor:
         span.set_result_preview(snapshot.result_summary)
         if snapshot.success:
             return
-        span.set_status("error")
-        from ....events.domain_payloads import ToolError as _ToolError
-
-        span._error = _ToolError(
-            type="SkillFailure",
-            message=str(snapshot.error or "")[:1000],
-        )
+        span.record_error("SkillFailure", str(snapshot.error or ""))
 
     async def _publish_skill_event(
         self,
@@ -439,7 +430,7 @@ class _SkillToolExecutor:
 
     async def _handle_exception(
         self,
-        span: Any,
+        span: Span,
         request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
         exc: Exception,
@@ -461,6 +452,7 @@ class _SkillToolExecutor:
                 "error_message": str(exc)[:1000],
             }
         )
+        span.record_error(type(exc).__name__, str(exc))
         await self._event_publisher.publish(
             skill_name=request.skill_name,
             success=False,

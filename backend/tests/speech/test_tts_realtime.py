@@ -60,7 +60,7 @@ async def test_realtime_speech_returns_complete_wav_and_closes(tmp_path, monkeyp
 @pytest.mark.parametrize("status", ["completed", "incomplete"])
 async def test_realtime_usage_reaches_trace_bus_on_success_and_failure(tmp_path, monkeypatch, status):
     bus = MagicMock(publish=AsyncMock(return_value=True))
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda **_: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda **_: bus)
     connection(monkeypatch, [
         {"type": "response.output_audio.delta", "delta": base64.b64encode(b"\x01\x00" * 100).decode()},
         {"type": "response.done", "response": {"status": status, "usage": {

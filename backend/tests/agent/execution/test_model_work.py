@@ -38,7 +38,7 @@ def ledger(monkeypatch, tmp_path, ensure_db_schema):
     bus = SimpleNamespace(publish=AsyncMock())
     subscriber = LLMUsageSubscriber(event_bus=bus, llm_usage_store=store)
     bus.publish.side_effect = subscriber._on_event
-    monkeypatch.setattr("magi.runtime_trace.span_publisher.resolve_event_bus", lambda fallback: bus)
+    monkeypatch.setattr("magi.events.tracing.resolve_event_bus", lambda: bus)
     return path, bus, subscriber
 
 

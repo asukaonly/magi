@@ -4,41 +4,17 @@ Callers such as the provider bridge and worker lifecycle already own their
 start and end times. They publish one terminal span for each operation.
 """
 from __future__ import annotations
-import logging
 import uuid
 from typing import Any, Mapping, Optional
 
-from magi.events.events import Event, EventTypes
+from magi.events.backend import MessageBusBackend
 from magi.events.domain_payloads import SpanCompleted, ToolError
-
-logger = logging.getLogger(__name__)
-
-
-def resolve_event_bus(*, fallback: Any = None) -> Any | None:
-    """Resolve a message bus for trace publishing.
-
-    Prefer the explicit fallback (e.g. ``self._message_bus``); otherwise pull
-    from the global container instance; otherwise return None. The returned value is
-    guaranteed to expose a ``publish`` attribute when non-None.
-    """
-    if fallback is not None and hasattr(fallback, "publish"):
-        return fallback
-    try:
-        from magi.core.container import get_container
-
-        bus = get_container().message_bus()
-    except Exception:
-        return None
-    if bus is None or type(bus).__name__ == "object":
-        return None
-    if not hasattr(bus, "publish"):
-        return None
-    return bus
+from magi.events.tracing import publish_completed_span
 
 
 async def publish_trace_span(
     *,
-    event_bus,
+    event_bus: MessageBusBackend | None = None,
     node_type: str,
     name: str,
     span_id: Optional[str] = None,
@@ -52,10 +28,7 @@ async def publish_trace_span(
     turn_id: Optional[str] = None,
     attributes: Optional[Mapping[str, Any]] = None,
 ) -> None:
-    """Construct + publish SpanCompleted. Errors are swallowed; trace is best-effort."""
-    if event_bus is None:
-        logger.debug("publish_trace_span: event_bus is None; skipping (node_type=%s)", node_type)
-        return
+    """Complete an operation whose caller already owns its start and end times."""
     payload = SpanCompleted(
         span_id=span_id or str(uuid.uuid4()),
         trace_id=trace_id,
@@ -71,11 +44,4 @@ async def publish_trace_span(
         turn_id=turn_id,
         attributes=dict(attributes or {}),
     )
-    try:
-        await event_bus.publish(Event(
-            type=EventTypes.SPAN_COMPLETED,
-            data=payload,
-            source="trace_publisher",
-        ))
-    except Exception:
-        logger.exception("publish SpanCompleted failed (span=%s)", payload.span_id)
+    await publish_completed_span(payload, source="trace_publisher", event_bus=event_bus)
