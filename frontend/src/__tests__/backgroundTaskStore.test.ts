@@ -6,7 +6,6 @@ import {
   useBackgroundTaskStore,
 } from '@/stores/background-tasks';
 import type { BackgroundTaskDTO, BackgroundTaskSpecDTO } from '@/api';
-import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 
 const DEFAULT_SPEC: BackgroundTaskSpecDTO = {
   ...eventExamples.task.spec,
@@ -60,14 +59,14 @@ describe('useBackgroundTaskStore', () => {
     expect(selectOrderedBackgroundTasks(state).map((t) => t.task_id)).toEqual(['a', 'b']);
   });
 
-  it('rejects snapshots started before a live update and ignores older task events', () => {
+  it('rejects snapshots started before a mutation and ignores older responses', () => {
     const running = buildTask({ task_id: 'a', status: 'running', updated_at: 1 });
     hydrate([running], 1);
     const snapshotVersion = useBackgroundTaskStore.getState().mutationVersion;
     const finished = { ...running, status: 'succeeded' as const, updated_at: 2 };
-    useBackgroundTaskStore.getState().upsert(finished);
+    useBackgroundTaskStore.getState().applyMutation(finished);
     expect(useBackgroundTaskStore.getState().hydrate([running], 1, snapshotVersion)).toBe(false);
-    expect(useBackgroundTaskStore.getState().upsert(running)).toBe(false);
+    expect(useBackgroundTaskStore.getState().applyMutation(running)).toBe(false);
     expect(useBackgroundTaskStore.getState().tasksById.a).toEqual(finished);
     expect(useBackgroundTaskStore.getState().activeCount).toBe(0);
     hydrate([running], 1);
@@ -75,11 +74,11 @@ describe('useBackgroundTaskStore', () => {
     expect(useBackgroundTaskStore.getState().activeCount).toBe(0);
   });
 
-  it('does not resurrect dismissed tasks from late events or snapshots', () => {
+  it('does not resurrect dismissed tasks from late responses or snapshots', () => {
     const task = buildTask({ task_id: 'dismissed', status: 'succeeded' });
     hydrate([task], 0);
     useBackgroundTaskStore.getState().remove(task.task_id);
-    expect(useBackgroundTaskStore.getState().upsert(task)).toBe(false);
+    expect(useBackgroundTaskStore.getState().applyMutation(task)).toBe(false);
     hydrate([task], 0);
     expect(useBackgroundTaskStore.getState().orderedIds).toEqual([]);
     const beforeReset = useBackgroundTaskStore.getState().mutationVersion;
@@ -87,15 +86,15 @@ describe('useBackgroundTaskStore', () => {
     expect(useBackgroundTaskStore.getState().hydrate([task], 0, beforeReset)).toBe(false);
   });
 
-  it('upserts a new task to the front and recomputes active count', () => {
+  it('does not insert off-page tasks or double count them after a mutation', () => {
     const existing = buildTask({ task_id: 'a', status: 'running' });
-    hydrate([existing], 1);
+    hydrate([existing], 2);
 
     const incoming = buildTask({ task_id: 'b', status: 'pending' });
-    useBackgroundTaskStore.getState().upsert(incoming);
+    useBackgroundTaskStore.getState().applyMutation(incoming);
 
     const state = useBackgroundTaskStore.getState();
-    expect(state.orderedIds).toEqual(['b', 'a']);
+    expect(state.orderedIds).toEqual(['a']);
     expect(state.activeCount).toBe(2);
   });
 
@@ -103,7 +102,7 @@ describe('useBackgroundTaskStore', () => {
     const running = buildTask({ task_id: 'a', status: 'running' });
     hydrate([running], 1);
 
-    useBackgroundTaskStore.getState().upsert({ ...running, status: 'succeeded' });
+    useBackgroundTaskStore.getState().applyMutation({ ...running, status: 'succeeded' });
 
     expect(useBackgroundTaskStore.getState().activeCount).toBe(0);
   });
@@ -111,9 +110,9 @@ describe('useBackgroundTaskStore', () => {
   it('keeps waiting tasks active until they reach a terminal state', () => {
     const running = buildTask();
     hydrate([running], 1);
-    useBackgroundTaskStore.getState().upsert({ ...running, status: 'suspended_waiting_user' });
+    useBackgroundTaskStore.getState().applyMutation({ ...running, status: 'suspended_waiting_user' });
     expect(useBackgroundTaskStore.getState().activeCount).toBe(1);
-    useBackgroundTaskStore.getState().upsert({ ...running, status: 'cancelled' });
+    useBackgroundTaskStore.getState().applyMutation({ ...running, status: 'cancelled' });
     expect(useBackgroundTaskStore.getState().activeCount).toBe(0);
   });
 
@@ -129,41 +128,17 @@ describe('useBackgroundTaskStore', () => {
     expect(state.activeCount).toBe(0);
   });
 
-  it('blocks retired task events after a full clear but accepts new tasks', () => {
-    const oldTask = buildTask({
-      task_id: 'old-task',
-      created_at: 100,
-      updated_at: 100,
-    });
+  it('rejects pre-clear mutation responses and keeps the cross-page count after a clear', () => {
+    const oldTask = buildTask({ task_id: 'old-task', created_at: 100 });
     hydrate([oldTask], 1);
-
     useBackgroundTaskStore.getState().retireForMemoryClear(200);
-
-    expect(applyRealtimeStoreProjection({
-      event: 'background_task_state_changed',
-      data: {
-        ...oldTask,
-        status: 'succeeded',
-        updated_at: 300,
-      },
-    })).toBe(false);
-    expect(applyRealtimeStoreProjection({
-      event: 'background_task_state_changed',
-      data: buildTask({
-        task_id: 'unknown-old-task',
-        created_at: 150,
-        updated_at: 300,
-      }),
-    })).toBe(false);
-    expect(applyRealtimeStoreProjection({
-      event: 'background_task_state_changed',
-      data: buildTask({
-        task_id: 'new-task',
-        created_at: 201,
-        updated_at: 201,
-      }),
-    })).toBe(true);
+    const state = useBackgroundTaskStore.getState();
+    expect(state.applyMutation({ ...oldTask, updated_at: 300 })).toBe(false);
+    expect(state.applyMutation({ ...oldTask, task_id: 'unseen-old', updated_at: 300 })).toBe(false);
+    const newTask = buildTask({ task_id: 'new-task', created_at: 201, updated_at: 201 });
+    hydrate([newTask], 8);
     expect(useBackgroundTaskStore.getState().orderedIds).toEqual(['new-task']);
+    expect(useBackgroundTaskStore.getState().activeCount).toBe(8);
   });
 
   it('does not resurrect cleared tasks through a later hydration response', () => {

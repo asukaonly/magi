@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import {
   backgroundTasksApi,
+  type BackgroundTaskDTO,
   type BackgroundTaskEventDTO,
   type BackgroundTaskStatus,
 } from '@/api';
@@ -15,7 +16,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
 import { TaskDetailSheet } from './TaskDetailSheet';
 import { SheetBody, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { useBackgroundTaskStore } from '@/stores/background-tasks';
+import { isTaskAllowedAfterClear, useBackgroundTaskStore } from '@/stores/background-tasks';
 import { cn } from '@/lib/utils';
 import { formatUnixSeconds } from '../utils/scheduleFormatters';
 import { statusToneClass } from './BackgroundTaskRow';
@@ -49,12 +50,14 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
   onMutated,
 }) => {
   const { t } = useTranslation('app');
-  const cachedTask = useBackgroundTaskStore((state) =>
-    state.tasksById[taskId],
-  );
+  const [detail, setDetail] = useState<BackgroundTaskDTO | null>(null);
+  const task = useBackgroundTaskStore((state) => {
+    const listed = state.tasksById[taskId];
+    if (!detail || !isTaskAllowedAfterClear(state, detail)) return listed;
+    return listed && listed.updated_at > detail.updated_at ? listed : detail;
+  });
   const removeTask = useBackgroundTaskStore((state) => state.remove);
-  const upsertTask = useBackgroundTaskStore((state) => state.upsert);
-
+  const applyMutation = useBackgroundTaskStore((state) => state.applyMutation);
   const [events, setEvents] = useState<BackgroundTaskEventDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionPending, setActionPending] = useState<
@@ -68,12 +71,12 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
     try {
       const response = await backgroundTasksApi.get(taskId);
       if (!isCurrent()) return;
-      upsertTask(response.task);
+      setDetail((previous) => previous && previous.updated_at > response.task.updated_at ? previous : response.task);
       setEvents(response.events);
     } catch {
       if (isCurrent() && !silent) toast.error(t('tasks.feedback.loadFailed'));
     } finally { if (isCurrent()) setLoading(false); }
-  }, [taskId, t, upsertTask, beginRead]);
+  }, [taskId, t, beginRead]);
   useEffect(() => { setEvents([]); void load(); }, [load]);
   useCenterRefresh(() => load(true), ['tasks', 'background-tasks']);
 
@@ -83,7 +86,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
     try {
       const response = await backgroundTasksApi.cancel(taskId);
       if (!current()) return;
-      if (response.task) upsertTask(response.task);
+      if (response.task && applyMutation(response.task)) setDetail(response.task);
       toast.success(t('tasks.feedback.cancelSuccess'));
       onMutated();
     } catch {
@@ -91,7 +94,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
     } finally {
       if (current()) setActionPending(null);
     }
-  }, [taskId, t, upsertTask, onMutated, beginRead]);
+  }, [taskId, t, applyMutation, onMutated, beginRead]);
 
   const handleRetry = useCallback(async () => {
     const current = beginRead('mutation');
@@ -99,7 +102,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
     try {
       const response = await backgroundTasksApi.retry(taskId);
       if (!current()) return;
-      upsertTask(response.task);
+      if (applyMutation(response.task)) setDetail(response.task);
       toast.success(t('tasks.feedback.retrySuccess'));
       onMutated();
     } catch {
@@ -107,7 +110,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
     } finally {
       if (current()) setActionPending(null);
     }
-  }, [taskId, t, upsertTask, onMutated, beginRead]);
+  }, [taskId, t, applyMutation, onMutated, beginRead]);
 
   const handleDismiss = useCallback(async () => {
     const current = beginRead('mutation');
@@ -125,8 +128,6 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
       if (current()) setActionPending(null);
     }
   }, [taskId, t, removeTask, onClose, onMutated, beginRead]);
-
-  const task = cachedTask;
 
   return (
     <TaskDetailSheet size="lg" onClose={onClose} described={false}>

@@ -79,7 +79,9 @@ The task list and sidebar count all unfinished tasks, including pending,
 running, cancelling and waiting for user input. The list API computes
 `active_count` and `total` across all pages matching the same user, session
 and status filters. A task waiting for input releases its execution slot
-and stays visible in the count.
+and stays visible in the count. The gateway sends a `state.changed` hint for
+`background-tasks`. The list and any open detail drawer refresh independently.
+Opening a task on another page leaves the page membership and count unchanged.
 
 For background agent attempts, `agent.background_tasks.default_task_timeout_seconds`
 sets the default duration in whole seconds (minimum 1, default 1,800). A task or

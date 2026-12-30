@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import type { BackgroundTaskDTO, BackgroundTaskStatus } from '@/api';
 
-/** Live cache of background-task state for the Tasks page and sidebar badge. */
+/** Current page and server-wide count for the Tasks page and sidebar badge. */
 interface BackgroundTaskState {
-  /** Tasks indexed by ``task_id`` for O(1) upserts. */
+  /** The current page indexed by task ID. */
   tasksById: Record<string, BackgroundTaskDTO>;
-  /** Insertion/update order so the UI can render newest-first without re-sorting. */
+  /** Task IDs in the order provided by the list endpoint. */
   orderedIds: string[];
-  /** ``active_count`` reported by the last list-refresh; kept in sync with upserts. */
+  /** ``active_count`` reported by the last list-refresh; includes tasks outside this page. */
   activeCount: number;
   /** Timestamp of the last successful refresh; ``0`` means never loaded. */
   lastRefreshedAt: number;
@@ -18,8 +18,8 @@ interface BackgroundTaskState {
   /** Replace the entire cache with a fresh snapshot from the list endpoint. */
   hydrate: (tasks: BackgroundTaskDTO[], activeCount: number, expectedMutationVersion: number) => boolean;
   receiveActiveCount: (activeCount: number, expectedMutationVersion: number) => void;
-  /** Apply a realtime state update (always the authoritative task record). */
-  upsert: (task: BackgroundTaskDTO) => boolean;
+  /** Apply a mutation to a listed task without inserting an off-page detail. */
+  applyMutation: (task: BackgroundTaskDTO) => boolean;
   /** Drop a task after a successful dismiss. */
   remove: (taskId: string) => void;
   /** Reset to an empty state (used on sign-out / session change). */
@@ -35,7 +35,7 @@ const ACTIVE_STATUSES: ReadonlyArray<BackgroundTaskStatus> = [
   'suspended_waiting_user',
 ];
 
-const isTaskAllowedAfterClear = (
+export const isTaskAllowedAfterClear = (
   state: Pick<BackgroundTaskState, 'clearBoundaryAt' | 'retiredTaskIds'>,
   task: BackgroundTaskDTO,
 ): boolean => {
@@ -65,11 +65,14 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set) => ({
     set((state) => {
       if (state.mutationVersion !== expectedMutationVersion) return state;
       accepted = true;
-      const acceptedTasks = tasks.filter((task) => isTaskAllowedAfterClear(state, task));
       const tasksById: Record<string, BackgroundTaskDTO> = {};
       const orderedIds: string[] = [];
       let activeAdjustment = 0;
-      for (const task of acceptedTasks) {
+      for (const task of tasks) {
+        if (!isTaskAllowedAfterClear(state, task)) {
+          activeAdjustment -= Number(ACTIVE_STATUSES.includes(task.status));
+          continue;
+        }
         const previous = state.tasksById[task.task_id];
         const latest = previous && previous.updated_at > task.updated_at ? previous : task;
         tasksById[task.task_id] = latest;
@@ -79,16 +82,14 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set) => ({
       return {
         tasksById,
         orderedIds,
-        activeCount: state.clearBoundaryAt === null
-          ? Math.max(0, activeCount + activeAdjustment)
-          : acceptedTasks.filter((task) => ACTIVE_STATUSES.includes(task.status)).length,
+        activeCount: Math.max(0, activeCount + activeAdjustment),
         lastRefreshedAt: Date.now(),
       };
     });
     return accepted;
   },
 
-  upsert: (task) => {
+  applyMutation: (task) => {
     let accepted = false;
     set((state) => {
       if (!isTaskAllowedAfterClear(state, task)) {
@@ -97,24 +98,13 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set) => ({
       const previous = state.tasksById[task.task_id];
       if (previous && task.updated_at < previous.updated_at) return state;
       accepted = true;
-      const wasActive = previous ? ACTIVE_STATUSES.includes(previous.status) : false;
-      const isActive = ACTIVE_STATUSES.includes(task.status);
-      const tasksById = { ...state.tasksById, [task.task_id]: task };
-      const existing = state.orderedIds.includes(task.task_id);
-      const orderedIds = existing
-        ? state.orderedIds
-        : [task.task_id, ...state.orderedIds];
-      let activeCount = state.activeCount;
-      if (!wasActive && isActive) {
-        activeCount += 1;
-      } else if (wasActive && !isActive) {
-        activeCount = Math.max(0, activeCount - 1);
-      }
+      const mutationVersion = state.mutationVersion + 1;
+      if (!previous) return { mutationVersion };
+      const delta = Number(ACTIVE_STATUSES.includes(task.status)) - Number(ACTIVE_STATUSES.includes(previous.status));
       return {
-        tasksById,
-        orderedIds,
-        activeCount,
-        mutationVersion: state.mutationVersion + 1,
+        tasksById: { ...state.tasksById, [task.task_id]: task },
+        activeCount: Math.max(0, state.activeCount + delta),
+        mutationVersion,
       };
     });
     return accepted;

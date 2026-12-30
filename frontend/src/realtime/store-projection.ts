@@ -2,7 +2,7 @@ import { isDelegateResult } from '@/api/code-agent-contract';
 import {
   isCurrentTurnControl, isCurrentHide, isCurrentPresentation, isCurrentPreview,
   readCurrentUpsert, readCurrentResponse, readCurrentContextUsage,
-  parseBackgroundTask, validateRunEvent, delegationStateSchema,
+  validateRunEvent, delegationStateSchema,
 } from '@/api/event-contract';
 import { isRecord } from '@/utils/value-guards';
 import {
@@ -10,7 +10,6 @@ import {
   normalizeTurnPresentation,
 } from '@/domain/chat/state';
 import { invalidateChatHistorySession } from '@/hooks/chatRetryInvalidation';
-import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { useNotificationStore } from '@/stores/notifications';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useContextUsageStore } from '@/stores/context-usage';
@@ -100,14 +99,6 @@ export const applyRealtimeStoreProjection = (
       ...payload, updated_at_ms: payload.updated_at_ms ?? undefined,
     });
     return true;
-  }
-
-  if (eventName === 'background_task_state_changed') {
-    try {
-      return useBackgroundTaskStore.getState().upsert(parseBackgroundTask(message.data));
-    } catch {
-      return false;
-    }
   }
 
   if (eventName === 'user_notification_added') {

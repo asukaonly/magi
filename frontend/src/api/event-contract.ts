@@ -9,10 +9,9 @@ import type { components as ProductEvents } from './generated/product-events-typ
 import { executionTraceSummarySchema } from './trace-contract';
 import { ApiContractError } from './config-contract';
 import type { ChatHistoryMessage, ChatSessionListItem, ChatAttachment, ConversationHistory, SessionListResponse } from './modules/messages';
-import type { BackgroundTaskDTO } from './modules/backgroundTasks';
 import {
   validateChatDisplayMessage, validateChatSessionSummary,
-  validateBackgroundTaskView, validateRunEvent, validateHistoryPageResponse, validateSessionPageResponse,
+  validateRunEvent, validateHistoryPageResponse, validateSessionPageResponse,
 } from './generated/events-validators';
 
 const record = z.record(z.string(), z.unknown());
@@ -63,11 +62,6 @@ export function parseChatMessage(value: unknown): ChatHistoryMessage {
 
 export function parseChatSession(value: unknown): ChatSessionListItem {
   if (!validateChatSessionSummary(value)) throw new ApiContractError('Invalid chat session response');
-  return value;
-}
-
-export function parseBackgroundTask(value: unknown): BackgroundTaskDTO {
-  if (!validateBackgroundTaskView(value)) throw new ApiContractError('Invalid background task response');
   return value;
 }
 
