@@ -19,30 +19,11 @@ def _canonicalize_user_entity_ref(value: Any) -> str:
 
 
 class UnifiedMemoryL2OperationsMixin:
-    """Expose L2 replay, reconcile, snapshot, and graph-write controls."""
+    """Coordinate pending projections, failure recovery, and graph writes."""
 
-    l1: Any
     l2: Any
     l2_pipeline: Any
     _edge_embedding_drainer: Any
-
-    async def replay_l2_extraction(self, event_id: str) -> bool:
-        """Replay L2 extraction for an already stored L1 event."""
-        async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            if self.l1 is None or self.l2 is None or self.l2_pipeline is None:
-                return False
-            event = await self.l1.get_memory_event(event_id)
-            if event is None:
-                return False
-            inserted = await self.l2.enqueue_projection_job(
-                event_id=event.event_id,
-                source=event.source,
-                event_type=event.event_type,
-            )
-            accepted = inserted or await self.l2.request_projection_replay(event.event_id)
-            if accepted:
-                await self.l2_pipeline.flush_pending_projection_jobs()
-            return accepted
 
     async def retry_failed_l2_extractions(
         self, *, limit: int = 100, event_ids: list[str] | None = None
@@ -64,20 +45,6 @@ class UnifiedMemoryL2OperationsMixin:
             if self.l2 is None:
                 raise RuntimeError("Memory extraction is unavailable")
             return await self.l2.set_projection_failure_disposition(action=action, selections=selections)
-
-    async def reconcile_entities(self, entity_ids: list[str]) -> bool:
-        """Trigger entity-level reconcile for one or more entities."""
-        async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            if self.l2_pipeline is None:
-                return False
-            return await self.l2_pipeline.enqueue_entities(entity_ids)
-
-    async def refresh_l2_snapshots(self, entity_ids: list[str]) -> bool:
-        """Trigger snapshot materialization for one or more entities."""
-        async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            if self.l2_pipeline is None:
-                return False
-            return await self.l2_pipeline.enqueue_snapshot_refresh(entity_ids)
 
     async def flush_l2_projection_jobs(self) -> int:
         """Claim all pending durable L2 projection jobs for extraction."""

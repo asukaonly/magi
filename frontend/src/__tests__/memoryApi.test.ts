@@ -12,6 +12,24 @@ import {
 const MAGI_CONTEXT_ID = `ctx_project_${'a'.repeat(64)}`;
 
 describe('memoryApi endpoints', () => {
+  it('accepts only consistent projection flush receipts', async () => {
+    const response = (data: unknown) => ({ success: true, message: 'ok', data });
+    const post = vi.spyOn(api, 'post');
+    for (const batch_count of [0, 2]) {
+      const data = { queued: batch_count > 0, batch_count };
+      post.mockResolvedValueOnce(response(data));
+      expect(await memoryApi.flushL2ProjectionJobs()).toEqual(data);
+      expect(post).toHaveBeenLastCalledWith('/memory/l2/projection-flush');
+    }
+    for (const invalid of [
+      { queued: true }, { queued: true, batch_count: 0 }, { queued: false, batch_count: 7 },
+      { queued: true, batch_count: '1' }, { queued: false, batch_count: -1 },
+    ]) {
+      post.mockResolvedValueOnce(response(invalid));
+      await expect(memoryApi.flushL2ProjectionJobs()).rejects.toThrow();
+    }
+  });
+
   it('rejects ambiguous vector activation settings', async () => {
     const configuration = { mode: 'off', l1_enabled: true, remote_model: 'text-embedding-3-small' };
     const get = vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: 'ok', data: { configuration } });

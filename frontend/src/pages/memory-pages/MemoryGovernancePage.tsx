@@ -290,17 +290,6 @@ export const MemoryGovernancePage = () => {
     }
   };
 
-  const handleReplaySelected = async () => {
-    if (!selectedRecord) return;
-    if (selectedRecord.categoryId === 'events') {
-      await memory.replayL2Extraction(selectedRecord.id);
-      return;
-    }
-    if (selectedRecord.categoryId === 'entities') {
-      await memory.runL2Reconcile([selectedRecord.id]);
-    }
-  };
-
   const refreshSelectedCorrectionTarget = async () => {
     if (!selectedRecord) return;
     if (selectedRecord.categoryId === 'assertions' || selectedRecord.categoryId === 'relations') {
@@ -552,7 +541,6 @@ export const MemoryGovernancePage = () => {
             const entity = memory.l2Entities.find((item) => item.entity_id === selectedRecord.id);
             if (entity) setIdentityTarget({ entity });
           } : undefined}
-          onReplay={() => void handleReplaySelected()}
           onCorrect={() => {
             setCorrectionSaved(false);
             setCorrectionConflict(false);

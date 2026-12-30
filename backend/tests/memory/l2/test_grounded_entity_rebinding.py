@@ -108,7 +108,12 @@ async def test_manual_denial_uses_resolved_source_identity(
                 }}))
             before = store.get_l2_pipeline_stats()["extract_completed"]
             assert await projector.project_current(entry, predecessor_event_id=None) == event_id
-            assert await store.replay_l2_extraction(event_id)
+            original = await store.l1.get_memory_event(event_id)
+            assert original is not None
+            assert await store.l2.enqueue_projection_job(
+                event_id=original.event_id, source=original.source, event_type=original.event_type,
+            )
+            await store.flush_l2_projection_jobs()
             for _ in range(800):
                 stats = store.get_l2_pipeline_stats()
                 if stats["extract_completed"] > before or stats["extract_failed"]:

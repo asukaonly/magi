@@ -31,7 +31,6 @@ import type {
   L2Statistics,
   L2Mention,
   L2Snapshot,
-  ManualL2EventPayload,
   L3Summary,
   L4Skill,
   MemoryStatistics,
@@ -82,11 +81,7 @@ export interface UseMemoryReturn extends ReturnType<typeof useMemorySearch> {
   l2SnapshotsTotal: number;
   l2ConflictRules: L2GraphConflictRule[];
   l2ActionLoading: boolean;
-  submitManualL2Event: (payload: ManualL2EventPayload) => Promise<void>;
-  replayL2Extraction: (eventId: string) => Promise<void>;
   flushL2ProjectionJobs: () => Promise<void>;
-  runL2Reconcile: (entityIds: string[]) => Promise<void>;
-  runL2SnapshotRefresh: (entityIds: string[]) => Promise<void>;
   upsertL2GraphConflictRule: (payload: L2GraphConflictRulePayload) => Promise<void>;
   submitAssertionFeedback: (assertionId: string, feedback: 'confirmed') => Promise<void>;
   loadL2Relations: (params?: MemoryListQueryParams) => Promise<MemoryLoadResult>;
@@ -404,98 +399,27 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     return results.every(result => result === true) ? true : undefined;
   }, [loadL2Metadata, loadL2Relations, loadL2Assertions, loadL2Entities, loadL2Mentions, loadL2Snapshots]);
 
-  const refreshL2Lab = useCallback(async () => {
+  const refreshKnowledge = useCallback(async () => {
     await Promise.all([loadStatistics(), loadL1Events(), loadL2Data()]);
   }, [loadStatistics, loadL1Events, loadL2Data]);
-
-  const submitManualL2Event = useCallback(
-    async (payload: ManualL2EventPayload) => {
-      setL2ActionLoading(true);
-      try {
-        await memoryApi.createManualL2Event(payload);
-        await refreshL2Lab();
-        toast.success(t('memory.l2.lab.manualEventQueued'));
-      } catch (error) {
-        console.error('Failed to queue manual L2 event:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
-      } finally {
-        setL2ActionLoading(false);
-      }
-    },
-    [refreshL2Lab, t]
-  );
-
-  const replayL2Extraction = useCallback(
-    async (eventId: string) => {
-      if (!eventId) return;
-      setL2ActionLoading(true);
-      try {
-        await memoryApi.replayL2Extraction(eventId);
-        await refreshL2Lab();
-        toast.success(t('memory.l2.lab.replayQueued'));
-      } catch (error) {
-        console.error('Failed to replay L2 extraction:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
-      } finally {
-        setL2ActionLoading(false);
-      }
-    },
-    [refreshL2Lab, t]
-  );
 
   const flushL2ProjectionJobs = useCallback(async () => {
     setL2ActionLoading(true);
     try {
       const response = await memoryApi.flushL2ProjectionJobs();
-      await refreshL2Lab();
+      await refreshKnowledge();
       if ((response.batch_count ?? 0) > 0 || response.queued) {
-        toast.success(t('memory.l2.lab.projectionFlushQueued'));
+        toast.success(t('memory.l2.inspection.projectionFlushQueued'));
       } else {
-        toast.warning(t('memory.l2.lab.projectionFlushIdle'));
+        toast.warning(t('memory.l2.inspection.projectionFlushIdle'));
       }
     } catch (error) {
       console.error('Failed to flush L2 projection jobs:', error);
-      toast.error(t('memory.l2.lab.actionFailed'));
+      toast.error(t('memory.l2.inspection.actionFailed'));
     } finally {
       setL2ActionLoading(false);
     }
-  }, [refreshL2Lab, t]);
-
-  const runL2Reconcile = useCallback(
-    async (entityIds: string[]) => {
-      if (entityIds.length === 0) return;
-      setL2ActionLoading(true);
-      try {
-        await memoryApi.reconcileL2Entities(entityIds);
-        await refreshL2Lab();
-        toast.success(t('memory.l2.lab.reconcileQueued'));
-      } catch (error) {
-        console.error('Failed to queue L2 reconcile:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
-      } finally {
-        setL2ActionLoading(false);
-      }
-    },
-    [refreshL2Lab, t]
-  );
-
-  const runL2SnapshotRefresh = useCallback(
-    async (entityIds: string[]) => {
-      if (entityIds.length === 0) return;
-      setL2ActionLoading(true);
-      try {
-        await memoryApi.refreshL2Snapshots(entityIds);
-        await refreshL2Lab();
-        toast.success(t('memory.l2.lab.snapshotQueued'));
-      } catch (error) {
-        console.error('Failed to queue L2 snapshot refresh:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
-      } finally {
-        setL2ActionLoading(false);
-      }
-    },
-    [refreshL2Lab, t]
-  );
+  }, [refreshKnowledge, t]);
 
   const upsertL2GraphConflictRule = useCallback(
     async (payload: L2GraphConflictRulePayload) => {
@@ -507,16 +431,16 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
           predicate: payload.predicate.trim(),
           exclusive_group: payload.exclusive_group?.trim() || null,
         });
-        await refreshL2Lab();
-        toast.success(t('memory.l2.lab.ruleSaved'));
+        await refreshKnowledge();
+        toast.success(t('memory.l2.inspection.ruleSaved'));
       } catch (error) {
         console.error('Failed to update graph conflict rule:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
+        toast.error(t('memory.l2.inspection.actionFailed'));
       } finally {
         setL2ActionLoading(false);
       }
     },
-    [refreshL2Lab, t]
+    [refreshKnowledge, t]
   );
 
   const submitAssertionFeedback = useCallback(
@@ -524,16 +448,16 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
       setL2ActionLoading(true);
       try {
         await memoryApi.submitAssertionFeedback(assertionId, feedback);
-        await refreshL2Lab();
+        await refreshKnowledge();
         toast.success(t('memory.l2.feedbackConfirmed'));
       } catch (error) {
         console.error('Failed to submit assertion feedback:', error);
-        toast.error(t('memory.l2.lab.actionFailed'));
+        toast.error(t('memory.l2.inspection.actionFailed'));
       } finally {
         setL2ActionLoading(false);
       }
     },
-    [refreshL2Lab, t]
+    [refreshKnowledge, t]
   );
 
   const loadL3Summaries = useCallback(async (params?: MemoryListQueryParams) => {
@@ -819,11 +743,7 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     l2SnapshotsTotal,
     l2ConflictRules,
     l2ActionLoading,
-    submitManualL2Event,
-    replayL2Extraction,
     flushL2ProjectionJobs,
-    runL2Reconcile,
-    runL2SnapshotRefresh,
     upsertL2GraphConflictRule,
     submitAssertionFeedback,
     loadL2Relations,

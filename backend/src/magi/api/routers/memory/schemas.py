@@ -40,14 +40,6 @@ class ProcedureResponse(BaseModel):
     circuit_breaker_state: str
 
 
-class ManualL2EventBody(BaseModel):
-    text: str = Field(..., description="Manual event text")
-    user_id: str = Field(..., description="User id for the synthetic event")
-    session_id: Optional[str] = Field(default=None, description="Optional session id")
-    source: str = Field(default="l2_lab", description="Synthetic event source label")
-    entity_focus_hint: Optional[str] = Field(default=None, description="Optional focus entity id")
-
-
 class EvalReplayRecordBody(BaseModel):
     namespace: str = Field(..., description="Benchmark namespace")
     session_id: str = Field(..., description="Replay session id")
@@ -112,10 +104,6 @@ class EvalFinalizeReplayRequest(BaseModel):
         default=True,
         description="Whether to synchronously drain pending L2 edge embeddings.",
     )
-
-
-class L2EntityActionBody(BaseModel):
-    entity_ids: List[str] = Field(..., description="Canonical entity ids")
 
 
 class GraphConflictRuleBody(BaseModel):

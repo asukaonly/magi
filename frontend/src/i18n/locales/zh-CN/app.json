@@ -5512,16 +5512,7 @@
         "safeActions": "维护操作",
         "noActions": "这个类型目前只能查看。",
         "historicalMemoryHint": "这是历史记录，可查看修正历史或撤销最新修正。",
-        "reprocessEventHint": "把这条原始事件重新送入结构抽取，更新实体、断言和关系。",
-        "reprocessEntityHint": "重新核对这个实体的合并、关系和冲突状态。",
-        "reprocessUnavailableHint": "这类记录目前只能查看，不能从这里重新生成。",
         "actions": {
-          "reprocess": "重新处理",
-          "reprocessEvent": "重新抽取结构",
-          "reprocessEntity": "重新校准实体",
-          "reprocessEventReadable": "重新提取",
-          "reprocessEntityReadable": "重新核对",
-          "reprocessUnavailable": "不可重新处理",
           "invalidate": "标记无效",
           "correctMemory": "修正这条记忆",
           "delete": "删除",
@@ -5607,7 +5598,6 @@
           "knowledgeGraph": "知识图谱",
           "theoryOfMind": "心智理论",
           "mindSnapshots": "心智快照",
-          "lab": "实验台",
           "canonicalEntities": "规范实体",
           "recentMentions": "最近提及",
           "conflictRules": "冲突规则"
@@ -5814,7 +5804,7 @@
         "emptyKnowledge": "当前筛选下没有知识条目。",
         "evidenceLoading": "正在加载证据事件...",
         "evidenceMissing": "没有找到这条证据事件的内容。",
-        "advancedHint": "这里保留 L2 生成、重放、实体维护和冲突规则等操作，日常阅读知识时可以忽略。",
+        "advancedHint": "处理待提取的记录，查看实体和提及，或编辑冲突规则。",
         "graphFilters": {
           "status": "关系状态筛选",
           "entity": "实体筛选",
@@ -5940,7 +5930,6 @@
       "runtime_event_emitter": "运行时事件发射器",
       "timeline_importer": "时间线导入",
       "manual_journal": "手动日志",
-      "l2_lab": "L2 实验台",
       "chrome_history": "Chrome 浏览器历史",
       "edge_history": "Microsoft Edge 浏览器历史",
       "firefox_history": "Firefox 浏览器历史",
@@ -6198,26 +6187,12 @@
       "confirmed": "已确认",
       "rejected": "已否认",
       "feedbackConfirmed": "断言已确认",
-      "lab": {
-        "title": "L2 实验台",
+      "inspection": {
         "skippedCount": "策略拦截数",
         "evidenceBreakdown": "证据类别分布",
         "skipReasonBreakdown": "拦截原因分布",
         "entityCount": "规范实体数",
         "snapshotCount": "快照数量",
-        "manualEventLabel": "手动事件注入",
-        "manualEventPlaceholder": "输入一段事实、偏好或关系变化，让它走完整的 L1 -> L2 链路...",
-        "userIdPlaceholder": "接入层用户 ID",
-        "sessionIdPlaceholder": "会话 ID",
-        "entityFocusPlaceholder": "实体焦点提示（可选）",
-        "injectEvent": "注入事件",
-        "eventReplayLabel": "重放已有事件的抽取",
-        "selectEvent": "选择一个 L1 事件",
-        "replayExtraction": "重放抽取",
-        "entityActionLabel": "实体级动作",
-        "selectEntity": "选择一个实体",
-        "runReconcile": "触发合并",
-        "refreshSnapshot": "刷新快照",
         "relationStatusFilter": "关系状态筛选",
         "relationStatusOptions": {
           "all": "全部状态",
@@ -6251,14 +6226,10 @@
           "mark_conflicted": "将旧边标为冲突"
         },
         "saveRule": "保存规则",
-        "manualEventQueued": "手动事件已入队",
-        "replayQueued": "抽取重放已入队",
         "projectionFlushQueued": "已触发 L2 投影处理",
         "projectionFlushIdle": "当前没有待处理的 L2 投影任务",
-        "reconcileQueued": "实体合并已入队",
-        "snapshotQueued": "快照刷新已入队",
         "ruleSaved": "冲突规则已保存",
-        "actionFailed": "L2 实验台操作失败"
+        "actionFailed": "知识更新失败"
       }
     },
     "l3": {

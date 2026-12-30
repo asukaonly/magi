@@ -10,7 +10,6 @@ from ..core.sqlite import sqlite_connection_async
 from ..events.events import Event, EventLevel, EventTypes
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from .event_contracts import MemoryEvent, normalize_runtime_event
-from .l2.models import ManualL2EventRequest
 from .l2.projection.chat_schedule import chat_owner, live_chat_owner
 from .layer_protocol import FanOutContext, MemoryLayer, WILDCARD_EVENT_TYPES
 from .layers import L1Layer, L2ProjectionLayer, L4Layer
@@ -376,30 +375,6 @@ class MemoryIngestionMixin:
             ),
             L4Layer(self.l4),
         ]
-
-    async def ingest_manual_l2_event(self, request: ManualL2EventRequest) -> Dict[str, Any]:
-        """Inject a manual event into the normal L1 -> L2 path for testing."""
-        payload = {
-            "user_id": request.user_id,
-            "session_id": request.session_id or f"manual-{request.user_id}",
-            "content": request.text,
-            "author_type": "user",
-            "content_type": "text",
-        }
-        metadata = {
-            "manual_l2_lab": True,
-        }
-        return await self.ingest_event(
-            Event(
-                type="USER_MESSAGE",
-                data=payload,
-                timestamp=time.time(),
-                source=request.source,
-                level=EventLevel.INFO,
-                metadata=metadata,
-                correlation_id=f"manual_{int(time.time() * 1000)}",
-            )
-        )
 
     def _normalize_event(self, event: Dict[str, Any] | Event | MemoryEvent) -> MemoryEvent:
         if isinstance(event, MemoryEvent):

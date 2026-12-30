@@ -40,11 +40,7 @@ export const MemoryKnowledgePage = () => {
     l2Snapshots,
     l2ConflictRules,
     l2ActionLoading,
-    submitManualL2Event,
-    replayL2Extraction,
     flushL2ProjectionJobs,
-    runL2Reconcile,
-    runL2SnapshotRefresh,
     upsertL2GraphConflictRule,
     submitAssertionFeedback,
     refresh,
@@ -215,10 +211,6 @@ export const MemoryKnowledgePage = () => {
                 knowledgePages={knowledgePages}
                 actionLoading={l2ActionLoading}
                 onFlushProjectionJobs={flushL2ProjectionJobs}
-                onSubmitManualEvent={submitManualL2Event}
-                onReplayExtraction={replayL2Extraction}
-                onRunReconcile={runL2Reconcile}
-                onRunSnapshotRefresh={runL2SnapshotRefresh}
                 onUpsertGraphConflictRule={upsertL2GraphConflictRule}
                 onSubmitAssertionFeedback={async (assertionId, feedback) => {
                   await submitAssertionFeedback(assertionId, feedback);

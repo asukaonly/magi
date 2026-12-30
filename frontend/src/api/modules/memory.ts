@@ -157,20 +157,10 @@ export interface L2GraphConflictRulePayload {
   exclusive_resolution: string;
 }
 
-export interface ManualL2EventPayload {
-  text: string;
-  user_id: string;
-  session_id?: string;
-  source?: string;
-  entity_focus_hint?: string;
-}
-
-export interface L2QueuedActionResponse {
-  queued: boolean;
-  event_id?: string;
-  entity_ids?: string[];
-  batch_count?: number;
-}
+const projectionFlush = z.object({
+  queued: z.boolean(),
+  batch_count: z.number().int().nonnegative(),
+}).strict().refine(result => result.queued === (result.batch_count > 0));
 
 export interface L2Statistics {
   canonical_self_id?: string;
@@ -627,10 +617,6 @@ export const memoryApi = {
     unwrapMemoryResponse(await api.get<PaginatedResponse<L2Snapshot>>('/memory/l2/snapshots', { params })),
   getL2ConflictRules: async (): Promise<L2GraphConflictRule[]> =>
     unwrapMemoryResponse(await api.get<L2GraphConflictRule[]>('/memory/l2/conflict-rules')),
-  createManualL2Event: async (payload: ManualL2EventPayload): Promise<L2QueuedActionResponse> =>
-    unwrapMemoryResponse(await api.post<L2QueuedActionResponse>('/memory/l2/manual-event', payload)),
-  replayL2Extraction: async (eventId: string): Promise<L2QueuedActionResponse> =>
-    unwrapMemoryResponse(await api.post<L2QueuedActionResponse>(`/memory/l2/extract/${eventId}`)),
   retryFailedL2Extractions: async (selection?: { limit?: number; event_ids?: string[] }): Promise<{ queued_count: number; remaining_count: number }> => {
     const response = unwrapMemoryResponse(await api.post<unknown>('/memory/l2/retry-failed', { limit: 100, ...selection }));
     return z.object({ queued_count: z.number().int().nonnegative(), remaining_count: z.number().int().nonnegative() }).parse(response);
@@ -649,12 +635,8 @@ export const memoryApi = {
     const response = unwrapMemoryResponse(await api.post<unknown>('/memory/post-turn/retry-failed', { limit: 100 }));
     return z.object({ queued_count: z.number().int().nonnegative(), remaining_count: z.number().int().nonnegative() }).parse(response);
   },
-  flushL2ProjectionJobs: async (): Promise<L2QueuedActionResponse> =>
-    unwrapMemoryResponse(await api.post<L2QueuedActionResponse>('/memory/l2/projection-flush')),
-  reconcileL2Entities: async (entityIds: string[]): Promise<L2QueuedActionResponse> =>
-    unwrapMemoryResponse(await api.post<L2QueuedActionResponse>('/memory/l2/reconcile', { entity_ids: entityIds })),
-  refreshL2Snapshots: async (entityIds: string[]): Promise<L2QueuedActionResponse> =>
-    unwrapMemoryResponse(await api.post<L2QueuedActionResponse>('/memory/l2/snapshot-refresh', { entity_ids: entityIds })),
+  flushL2ProjectionJobs: async () =>
+    projectionFlush.parse(unwrapMemoryResponse(await api.post<unknown>('/memory/l2/projection-flush'))),
   getConsolidationStatus: async (): Promise<MemoryConsolidationStatus> =>
     unwrapMemoryResponse(await api.get<MemoryConsolidationStatus>('/memory/l2/consolidation')),
   requestConsolidation: async (): Promise<{ scheduled: boolean }> =>

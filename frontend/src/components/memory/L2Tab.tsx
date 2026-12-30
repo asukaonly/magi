@@ -18,7 +18,6 @@ import {
   type L2Relation,
   type L2Snapshot,
   type L2Statistics,
-  type ManualL2EventPayload,
 } from '@/api/modules/memory';
 import {
   buildEntityOverviewItems,
@@ -41,7 +40,6 @@ import {
   L2TheoryOfMindSection,
 } from './l2/L2InspectorSections';
 import { EntityOverviewPanel, KnowledgeBaseBrowser, KnowledgeListPanel } from './l2/L2KnowledgePanels';
-import { L2LabSection } from './l2/L2LabSection';
 import { BreakdownCard } from './l2/L2Primitives';
 import { L2PagedKnowledgeBrowser } from './l2/L2PagedKnowledgeBrowser';
 import type { MemoryKnowledgePages } from '@/hooks/useMemoryKnowledge';
@@ -53,13 +51,12 @@ export type L2KnowledgeSection =
   | 'knowledgeGraph'
   | 'theoryOfMind'
   | 'mindSnapshots'
-  | 'lab'
   | 'canonicalEntities'
   | 'recentMentions'
   | 'conflictRules';
 
 interface L2TabProps {
-  section?: L2KnowledgeSection;
+  section: L2KnowledgeSection;
   stats: L2Statistics;
   relations: L2Relation[];
   assertions: L2Assertion[];
@@ -76,10 +73,6 @@ interface L2TabProps {
   knowledgePages?: MemoryKnowledgePages;
   actionLoading: boolean;
   onFlushProjectionJobs?: () => Promise<void>;
-  onSubmitManualEvent: (payload: ManualL2EventPayload) => Promise<void>;
-  onReplayExtraction: (eventId: string) => Promise<void>;
-  onRunReconcile: (entityIds: string[]) => Promise<void>;
-  onRunSnapshotRefresh: (entityIds: string[]) => Promise<void>;
   onUpsertGraphConflictRule: (payload: L2GraphConflictRulePayload) => Promise<void>;
   onSubmitAssertionFeedback?: (assertionId: string, feedback: 'confirmed') => Promise<void>;
   onRequestAssertionCorrection?: (item: KnowledgeItem, action: KnowledgeCorrectionAction) => void;
@@ -87,7 +80,7 @@ interface L2TabProps {
 
 
 export const L2Tab: React.FC<L2TabProps> = ({
-  section = 'lab',
+  section,
   stats,
   relations,
   assertions,
@@ -104,10 +97,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
   knowledgePages,
   actionLoading,
   onFlushProjectionJobs,
-  onSubmitManualEvent,
-  onReplayExtraction,
-  onRunReconcile,
-  onRunSnapshotRefresh,
   onUpsertGraphConflictRule,
   onSubmitAssertionFeedback,
   onRequestAssertionCorrection,
@@ -348,23 +337,18 @@ export const L2Tab: React.FC<L2TabProps> = ({
         </div>
       </section>
 
-      <details className="rounded-sm border border-[hsl(var(--memory-border)/0.64)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3" open>
-        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.lab.title')}</summary>
-        <div className="mt-4">{renderLab()}</div>
-      </details>
-
       <details className="rounded-sm border border-[hsl(var(--memory-border)/0.64)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3">
-        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.lab.entities')}</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.inspection.entities')}</summary>
         <div className="mt-4">{renderCanonicalEntities()}</div>
       </details>
 
       <details className="rounded-sm border border-[hsl(var(--memory-border)/0.64)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3">
-        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.lab.mentions')}</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.inspection.mentions')}</summary>
         <div className="mt-4">{renderRecentMentions()}</div>
       </details>
 
       <details className="rounded-sm border border-[hsl(var(--memory-border)/0.64)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3">
-        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.lab.conflictRules')}</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.l2.inspection.conflictRules')}</summary>
         <div className="mt-4">{renderConflictRules()}</div>
       </details>
 
@@ -382,13 +366,13 @@ export const L2Tab: React.FC<L2TabProps> = ({
             entries={dominantPredicates.slice(0, 8)}
           />
           <BreakdownCard
-            title={t('memory.l2.lab.evidenceBreakdown')}
-            emptyText={t('memory.l2.lab.noEvidenceBreakdown')}
+            title={t('memory.l2.inspection.evidenceBreakdown')}
+            emptyText={t('memory.l2.inspection.noEvidenceBreakdown')}
             entries={evidenceBreakdownEntries}
           />
           <BreakdownCard
-            title={t('memory.l2.lab.skipReasonBreakdown')}
-            emptyText={t('memory.l2.lab.noSkipReasons')}
+            title={t('memory.l2.inspection.skipReasonBreakdown')}
+            emptyText={t('memory.l2.inspection.noSkipReasons')}
             entries={skipReasonEntries}
           />
         </div>
@@ -418,19 +402,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
 
   const renderMindSnapshots = () => (
     <L2MindSnapshotsSection snapshots={snapshots} t={t} />
-  );
-
-  const renderLab = () => (
-    <L2LabSection
-      actionLoading={actionLoading}
-      entities={entities}
-      events={events}
-      onSubmitManualEvent={onSubmitManualEvent}
-      onReplayExtraction={onReplayExtraction}
-      onRunReconcile={onRunReconcile}
-      onRunSnapshotRefresh={onRunSnapshotRefresh}
-      t={t}
-    />
   );
 
   const renderCanonicalEntities = () => (
@@ -467,8 +438,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
       return renderTheoryOfMind();
     case 'mindSnapshots':
       return renderMindSnapshots();
-    case 'lab':
-      return renderLab();
     case 'canonicalEntities':
       return renderCanonicalEntities();
     case 'recentMentions':

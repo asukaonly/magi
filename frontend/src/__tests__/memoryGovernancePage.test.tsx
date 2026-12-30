@@ -160,11 +160,7 @@ const baseMemoryState = {
   l2SnapshotsTotal: 0,
   l2ConflictRules: [],
   l2ActionLoading: false,
-  submitManualL2Event: vi.fn(),
-  replayL2Extraction: vi.fn(),
   flushL2ProjectionJobs: vi.fn(),
-  runL2Reconcile: vi.fn(),
-  runL2SnapshotRefresh: vi.fn(),
   upsertL2GraphConflictRule: vi.fn(),
   submitAssertionFeedback: vi.fn(),
   loadL2Relations: vi.fn().mockResolvedValue(true),
@@ -766,13 +762,12 @@ describe('MemoryGovernancePage', () => {
     expect(within(drawer).queryByText(/^自己$/)).not.toBeInTheDocument();
     expect(within(drawer).getByText('当前可见关联')).toBeInTheDocument();
     expect(within(drawer).getByText('这里只反映当前已读取的数据，不代表删除或遗忘的完整影响范围。')).toBeInTheDocument();
-    expect(within(drawer).getByText('重新核对这个实体的合并、关系和冲突状态。')).toBeInTheDocument();
-    expect(within(drawer).getByRole('button', { name: '重新核对' })).toBeEnabled();
+    expect(within(drawer).queryByRole('button', { name: '重新核对' })).not.toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '遗忘实体及相关知识' })).toBeEnabled();
     expect(within(drawer).queryByRole('button', { name: '删除原始事件' })).not.toBeInTheDocument();
   });
 
-  it('opens a wider drawer and explains raw event re-extraction', async () => {
+  it('omits the retired replay control from the full event drawer', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -782,13 +777,7 @@ describe('MemoryGovernancePage', () => {
     const drawer = await screen.findByRole('dialog', { name: '记录详情' });
     expect(drawer).toHaveClass('magi-sheet', 'w-[800px]');
 
-    const action = within(drawer).getByRole('button', { name: '重新提取' });
-    expect(action).toBeEnabled();
-    expect(within(drawer).getByText('把这条原始事件重新送入结构抽取，更新实体、断言和关系。')).toBeInTheDocument();
-
-    await user.click(action);
-
-    expect(baseMemoryState.replayL2Extraction).toHaveBeenCalledWith('evt_1');
+    expect(within(drawer).queryByRole('button', { name: '重新提取' })).not.toBeInTheDocument();
   });
 
   it('enables supported maintenance actions from the drawer', async () => {

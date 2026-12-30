@@ -3959,14 +3959,16 @@ def test_memory_governance_action_routes_are_publicly_allowlisted():
     assert "POST" in route_methods["/forget/entity"]
     assert "POST" in route_methods["/forget/time-range"]
     assert "POST" in route_methods["/forget/episode"]
-    assert not set(route_methods).intersection(
-        {
-            "/l2/manual-event",
-            "/l2/extract/{event_id}",
-            "/l2/reconcile",
-            "/l2/snapshot-refresh",
-        }
-    )
+    retired = {
+        "/l2/manual-event",
+        "/l2/extract/{event_id}",
+        "/l2/reconcile",
+        "/l2/snapshot-refresh",
+    }
+    assert not retired.intersection(route_methods)
+    assert not retired.intersection(route.path for route in memory_router.routes)
+    assert route_methods["/l2/projection-flush"] == {"POST"}
+    assert route_methods["/l2/retry-failed"] == {"POST"}
 
 
 @pytest.mark.parametrize(

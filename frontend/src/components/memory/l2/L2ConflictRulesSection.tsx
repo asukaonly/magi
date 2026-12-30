@@ -39,7 +39,7 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
   const [ruleOppositesText, setRuleOppositesText] = useState('');
 
   const resolutionOptions = ['mark_deprecated', 'mark_conflicted'].map(value => ({
-    value, label: t(`memory.l2.lab.ruleResolutionOptions.${value}`),
+    value, label: t(`memory.l2.inspection.ruleResolutionOptions.${value}`),
   }));
 
   const handleRuleSave = async () => {
@@ -65,19 +65,19 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
     <div className="grid gap-4 xl:grid-cols-[0.96fr_1.04fr]">
       <InfoCard
         icon={<GitMerge className="h-5 w-5" />}
-        title={t('memory.l2.lab.conflictRules')}
-        emptyText={t('memory.l2.lab.noConflictRules')}
+        title={t('memory.l2.inspection.conflictRules')}
+        emptyText={t('memory.l2.inspection.noConflictRules')}
       >
         {conflictRules.map((rule) => (
           <div key={rule.predicate} className={SOFT_PANEL_CLASS}>
             <div className="flex items-center justify-between gap-3">
               <span className="font-medium text-[hsl(var(--memory-title))]">{rule.predicate}</span>
-              <Badge variant="outline">{rule.exclusive_group || t('memory.l2.lab.noExclusiveGroup')}</Badge>
+              <Badge variant="outline">{rule.exclusive_group || t('memory.l2.inspection.noExclusiveGroup')}</Badge>
             </div>
             <div className="mt-2 text-[hsl(var(--memory-body))]">
               {rule.opposite_predicates.length > 0
                 ? rule.opposite_predicates.join(', ')
-                : t('memory.l2.lab.noOpposites')}
+                : t('memory.l2.inspection.noOpposites')}
             </div>
           </div>
         ))}
@@ -85,32 +85,32 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
 
       <Card className={PANEL_CARD_CLASS}>
         <CardHeader>
-          <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.lab.ruleEditorTitle')}</CardTitle>
+          <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.inspection.ruleEditorTitle')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <Input
             value={ruleForm.predicate}
             onChange={(event) => setRuleForm((current) => ({ ...current, predicate: event.target.value }))}
-            placeholder={t('memory.l2.lab.rulePredicatePlaceholder')}
+            placeholder={t('memory.l2.inspection.rulePredicatePlaceholder')}
           />
           <Input
             value={ruleOppositesText}
             onChange={(event) => setRuleOppositesText(event.target.value)}
-            placeholder={t('memory.l2.lab.ruleOppositesPlaceholder')}
+            placeholder={t('memory.l2.inspection.ruleOppositesPlaceholder')}
           />
           <Input
             value={ruleForm.exclusive_group || ''}
             onChange={(event) => setRuleForm((current) => ({ ...current, exclusive_group: event.target.value }))}
-            placeholder={t('memory.l2.lab.ruleExclusiveGroupPlaceholder')}
+            placeholder={t('memory.l2.inspection.ruleExclusiveGroupPlaceholder')}
           />
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="l2-rule-opposite-resolution" className="text-sm font-medium text-[hsl(var(--memory-title))]">
-                {t('memory.l2.lab.ruleOppositeResolution')}
+                {t('memory.l2.inspection.ruleOppositeResolution')}
               </label>
               <ChoiceField
                 id="l2-rule-opposite-resolution"
-                ariaLabel={t('memory.l2.lab.ruleOppositeResolution')}
+                ariaLabel={t('memory.l2.inspection.ruleOppositeResolution')}
                 value={ruleForm.opposite_resolution}
                 options={resolutionOptions}
                 onChange={value => setRuleForm(current => ({...current, opposite_resolution: value}))}
@@ -118,11 +118,11 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
             </div>
             <div className="space-y-2">
               <label htmlFor="l2-rule-exclusive-resolution" className="text-sm font-medium text-[hsl(var(--memory-title))]">
-                {t('memory.l2.lab.ruleExclusiveResolution')}
+                {t('memory.l2.inspection.ruleExclusiveResolution')}
               </label>
               <ChoiceField
                 id="l2-rule-exclusive-resolution"
-                ariaLabel={t('memory.l2.lab.ruleExclusiveResolution')}
+                ariaLabel={t('memory.l2.inspection.ruleExclusiveResolution')}
                 value={ruleForm.exclusive_resolution}
                 options={resolutionOptions}
                 onChange={value => setRuleForm(current => ({...current, exclusive_resolution: value}))}
@@ -131,7 +131,7 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
           </div>
           <Button onClick={asEventHandler(handleRuleSave)} disabled={actionLoading || !ruleForm.predicate.trim()}>
             <GitMerge className="mr-2 h-4 w-4" />
-            {t('memory.l2.lab.saveRule')}
+            {t('memory.l2.inspection.saveRule')}
           </Button>
         </CardContent>
       </Card>

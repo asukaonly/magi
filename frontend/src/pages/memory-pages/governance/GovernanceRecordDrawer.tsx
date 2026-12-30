@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, Loader2, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MemoryCorrectionHistory from '@/components/memory/correction/MemoryCorrectionHistory';
 import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/memoryCorrectionModel';
@@ -26,7 +26,6 @@ export function RecordDrawer({
   label,
   actionLoading,
   correctionTarget,
-  onReplay,
   onChangeEntityIdentity,
   onCorrect,
   onCorrectionReverted,
@@ -40,7 +39,6 @@ export function RecordDrawer({
   label: (key: string, defaultValue: string, values?: Record<string, unknown>) => string;
   actionLoading: boolean;
   correctionTarget: MemoryCorrectionUiTarget | null;
-  onReplay: () => void;
   onChangeEntityIdentity?: () => void;
   onCorrect: () => void;
   onCorrectionReverted: () => void | Promise<void>;
@@ -49,11 +47,10 @@ export function RecordDrawer({
   onCascadeForget: () => void;
 }) {
   const exit = useSheetExit();
-  const replayAction = getReplayActionCopy(record, label);
   const canCorrect = Boolean(correctionTarget && record.correction?.correctable);
   const canDelete = record.categoryId === 'events';
   const canCascadeForget = record.categoryId === 'entities';
-  const hasMaintenanceActions = Boolean(replayAction || canCorrect || canDelete || canCascadeForget);
+  const hasMaintenanceActions = canCorrect || canDelete || canCascadeForget;
 
   return (
     <Sheet open={exit.open && !handoff} onOpenChange={(open) => { if (!open) exit.close(onClose); }}>
@@ -167,15 +164,8 @@ export function RecordDrawer({
 
           <div className="mt-auto border-t border-[hsl(var(--memory-divider)/0.58)] pt-5">
             <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{label('drawer.safeActions', '维护操作')}</div>
-            {replayAction ? <p className="mt-1.5 text-xs leading-5 text-[hsl(var(--memory-muted))]">{replayAction.hint}</p> : null}
             {hasMaintenanceActions ? (
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {replayAction ? (
-                  <Button variant="outline" className="h-9 rounded-lg" onClick={onReplay} disabled={actionLoading}>
-                    {actionLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-                    {replayAction.buttonLabel}
-                  </Button>
-                ) : null}
                 {onChangeEntityIdentity ? <Button variant="outline" onClick={onChangeEntityIdentity} disabled={actionLoading}>{label('drawer.actions.changeIdentity', '纠正分类或合并')}</Button> : null}
                 {canCorrect ? (
                   <Button variant="outline" className="min-h-11 rounded-lg" onClick={onCorrect} disabled={actionLoading}>
@@ -208,27 +198,6 @@ export function RecordDrawer({
       </SheetContent>
     </Sheet>
   );
-}
-
-function getReplayActionCopy(
-  record: LayerRecord,
-  label: (key: string, defaultValue: string, values?: Record<string, unknown>) => string
-) {
-  if (record.categoryId === 'events') {
-    return {
-      buttonLabel: label('drawer.actions.reprocessEventReadable', '重新提取'),
-      hint: label('drawer.reprocessEventHint', '把这条原始事件重新送入结构抽取，更新实体、断言和关系。'),
-    };
-  }
-
-  if (record.categoryId === 'entities') {
-    return {
-      buttonLabel: label('drawer.actions.reprocessEntityReadable', '重新核对'),
-      hint: label('drawer.reprocessEntityHint', '重新核对这个实体的合并、关系和冲突状态。'),
-    };
-  }
-
-  return null;
 }
 
 function DrawerSection({ title, children }: { title?: string; children: ReactNode }) {

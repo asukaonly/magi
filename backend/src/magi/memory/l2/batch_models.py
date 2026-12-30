@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from ..privacy_filter import evaluate_source_privacy, is_excluded_from_llm, parse_event_metadata
 
@@ -591,30 +591,6 @@ class L2SnapshotRefreshJob:
         return asdict(self)
 
 
-@dataclass(slots=True)
-class ManualL2EventRequest:
-    """User-supplied manual event used by the L2 lab."""
-
-    text: str
-    user_id: str
-    session_id: Optional[str] = None
-    source: str = "l2_lab"
-    cognition_eligible: bool = True
-    entity_focus_hint: Optional[str] = None
-
-    def __post_init__(self) -> None:
-        self.text = _non_empty_text(self.text, field_name="text")
-        self.user_id = _non_empty_text(self.user_id, field_name="user_id")
-        if self.session_id is not None:
-            self.session_id = self.session_id.strip() or None
-        if self.entity_focus_hint is not None:
-            self.entity_focus_hint = self.entity_focus_hint.strip() or None
-        self.source = self.source.strip() or "l2_lab"
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
 __all__ = [
     "PROJECTION_ATTEMPT_DESCRIPTOR_VERSION",
     "build_l2_batch_bucket_key",
@@ -629,5 +605,4 @@ __all__ = [
     "L2PendingBatchBucket",
     "L2ProjectionLease",
     "L2SnapshotRefreshJob",
-    "ManualL2EventRequest",
 ]

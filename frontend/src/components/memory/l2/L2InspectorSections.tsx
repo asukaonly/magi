@@ -168,7 +168,7 @@ export const L2TheoryOfMindSection: React.FC<L2TheoryOfMindSectionProps> = ({
 export const L2MindSnapshotsSection: React.FC<L2MindSnapshotsSectionProps> = ({ snapshots, t }) => (
   <div className="space-y-4">
     <div className="grid gap-4 lg:grid-cols-3">
-      <MetricCard label={t('memory.l2.lab.snapshotCount')} value={snapshots.length} />
+      <MetricCard label={t('memory.l2.inspection.snapshotCount')} value={snapshots.length} />
       <MetricCard
         label={t('memory.pages.knowledge.sections.snapshotMood')}
         value={snapshots.filter((snapshot) => snapshot.current_mood).length}
@@ -181,8 +181,8 @@ export const L2MindSnapshotsSection: React.FC<L2MindSnapshotsSectionProps> = ({ 
 
     <InfoCard
       icon={<Orbit className="h-5 w-5" />}
-      title={t('memory.l2.lab.snapshots')}
-      emptyText={t('memory.l2.lab.noSnapshots')}
+      title={t('memory.l2.inspection.snapshots')}
+      emptyText={t('memory.l2.inspection.noSnapshots')}
     >
       {snapshots.slice(0, 60).map((snapshot) => (
         <div key={snapshot.snapshot_id} className={SOFT_PANEL_CLASS}>
@@ -197,7 +197,7 @@ export const L2MindSnapshotsSection: React.FC<L2MindSnapshotsSectionProps> = ({ 
               </SummaryPill>
             ))}
             {Object.keys(snapshot.core_traits || {}).length === 0 ? (
-              <span className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.l2.lab.noCoreTraits')}</span>
+              <span className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.l2.inspection.noCoreTraits')}</span>
             ) : null}
           </div>
         </div>
@@ -215,10 +215,10 @@ export const L2CanonicalEntitiesSection: React.FC<L2CanonicalEntitiesSectionProp
     <div className="grid gap-4 xl:grid-cols-[0.78fr_1.22fr]">
       <Card className={PANEL_CARD_CLASS}>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.lab.entities')}</CardTitle>
+          <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.inspection.entities')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <StatLine label={t('memory.l2.lab.entityCount')} value={String(entities.length)} />
+          <StatLine label={t('memory.l2.inspection.entityCount')} value={String(entities.length)} />
           <div className="flex flex-wrap gap-2">
             {entityTypeBreakdown.map(([entityType, count]) => (
               <SummaryPill key={entityType}>
@@ -231,8 +231,8 @@ export const L2CanonicalEntitiesSection: React.FC<L2CanonicalEntitiesSectionProp
 
       <InfoCard
         icon={<GitMerge className="h-5 w-5" />}
-        title={t('memory.l2.lab.entities')}
-        emptyText={t('memory.l2.lab.noEntities')}
+        title={t('memory.l2.inspection.entities')}
+        emptyText={t('memory.l2.inspection.noEntities')}
       >
         {entities.slice(0, 60).map((entity) => (
           <div key={entity.entity_id} className={SOFT_PANEL_CLASS}>
@@ -244,7 +244,7 @@ export const L2CanonicalEntitiesSection: React.FC<L2CanonicalEntitiesSectionProp
                   <SummaryPill key={`${entity.entity_id}-${alias}`}>{alias}</SummaryPill>
                 ))
               ) : (
-                <span className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.l2.lab.noAliases')}</span>
+                <span className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.l2.inspection.noAliases')}</span>
               )}
             </div>
           </div>
@@ -259,8 +259,8 @@ export const L2RecentMentionsSection: React.FC<L2RecentMentionsSectionProps> = (
     <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
       <InfoCard
         icon={<RefreshCcw className="h-5 w-5" />}
-        title={t('memory.l2.lab.mentions')}
-        emptyText={t('memory.l2.lab.noMentions')}
+        title={t('memory.l2.inspection.mentions')}
+        emptyText={t('memory.l2.inspection.noMentions')}
       >
         {mentions.slice(0, 60).map((mention) => (
           <div key={String(mention.mention_id)} className={SOFT_PANEL_CLASS}>
@@ -269,7 +269,7 @@ export const L2RecentMentionsSection: React.FC<L2RecentMentionsSectionProps> = (
               {mention.resolved_entity_id ? (
                 <Badge variant="secondary">{mention.resolved_entity_id}</Badge>
               ) : (
-                <Badge variant="outline">{t('memory.l2.lab.unresolved')}</Badge>
+                <Badge variant="outline">{t('memory.l2.inspection.unresolved')}</Badge>
               )}
             </div>
             <div className="mt-2 text-[hsl(var(--memory-body))]">{mention.evidence_text || '-'}</div>

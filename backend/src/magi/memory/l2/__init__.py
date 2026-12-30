@@ -5,7 +5,6 @@ from .entities.catalog import L2EntityCatalog
 from ..evidence import EvidenceClassification, PolicyDecision, classify_event_evidence, resolve_l2_policy
 from .extraction_profiles import ExtractionProfile, resolve_extraction_profile
 from .llm_service import L2LLMService
-from .models import ManualL2EventRequest
 from .pipeline import L2Pipeline
 from .store import L2CognitionStore
 
@@ -18,7 +17,6 @@ __all__ = [
     "L2EntityCatalog",
     "L2LLMService",
     "L2Pipeline",
-    "ManualL2EventRequest",
     "PolicyDecision",
     "ResolvedContextRef",
     "classify_event_evidence",

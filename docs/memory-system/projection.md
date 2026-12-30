@@ -212,6 +212,12 @@ L2 call failures also retain a diagnostic request ID. Provider response details
 are logged once at the shared LLM bridge, subject to the diagnostics content
 setting; L2 extraction logs link the request to its batch and preserve retry decisions
 without duplicating the provider traceback.
+The knowledge page can flush pending projections. Recovery operates on eligible
+failed jobs through their dedicated retry actions. Neither the inspection drawer
+nor the public API can inject a synthetic event, replay an arbitrary original,
+reconcile an arbitrary entity or force snapshot regeneration. Manual entries
+use their own writer and governed L1 projection.
+
 Terminal extraction failures keep background status non-idle in both the native
 gateway and Python API, even when no job is currently running. The bounded
 `POST /api/memory/l2/retry-failed` recovery action resets at most 100

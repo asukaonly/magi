@@ -7,7 +7,6 @@ export const KNOWN_MEMORY_EVENT_SOURCES = [
   'manual_journal',
   'manual_entry',
   'history_import',
-  'l2_lab',
   'chat',
   'chrome_history',
   'photo_library',

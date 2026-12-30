@@ -70,13 +70,13 @@ vi.mock('@/hooks/useMemory', () => ({
   useMemory: vi.fn(),
 }));
 
-describe('L2Tab lab', () => {
-  it('queues a manual event from the lab composer', async () => {
+describe('knowledge panels', () => {
+  it('only offers active projection controls in advanced settings', async () => {
     const user = userEvent.setup();
-    const onSubmitManualEvent = vi.fn().mockResolvedValue(undefined);
-
+    const flush = vi.fn().mockResolvedValue(undefined);
     render(
       <L2Tab
+        section="advanced"
         stats={{ relation_count: 1, assertion_count: 2 }}
         relations={[]}
         assertions={[]}
@@ -87,73 +87,15 @@ describe('L2Tab lab', () => {
         conflictRules={[]}
         events={[]}
         actionLoading={false}
-        onSubmitManualEvent={onSubmitManualEvent}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
+        onFlushProjectionJobs={flush}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
       />
     );
-
-    await user.type(
-      screen.getByPlaceholderText('memory.l2.lab.manualEventPlaceholder'),
-      'I like Shanghai and call it Modu.'
-    );
-    await user.clear(screen.getByPlaceholderText('memory.l2.lab.userIdPlaceholder'));
-    await user.type(screen.getByPlaceholderText('memory.l2.lab.userIdPlaceholder'), 'u7');
-    await user.type(screen.getByPlaceholderText('memory.l2.lab.entityFocusPlaceholder'), 'place:shanghai');
-    await user.click(screen.getByRole('button', { name: 'memory.l2.lab.injectEvent' }));
-
-    expect(onSubmitManualEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        text: 'I like Shanghai and call it Modu.',
-        user_id: 'u7',
-        entity_focus_hint: 'place:shanghai',
-      })
-    );
-  });
-
-  it('triggers reconcile for the selected entity', async () => {
-    const user = userEvent.setup();
-    const onRunReconcile = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <L2Tab
-        stats={{ relation_count: 1, assertion_count: 2 }}
-        relations={[]}
-        assertions={[]}
-        identityLinks={[]}
-        entities={[
-          {
-            entity_id: 'user:u1',
-            canonical_name: 'User U1',
-            entity_type: 'user',
-            aliases: ['me'],
-          },
-        ]}
-        mentions={[]}
-        snapshots={[]}
-        conflictRules={[]}
-        events={[]}
-        actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={onRunReconcile}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
-        onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
-      />
-    );
-
-    await user.click(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' }));
-
-    expect(onRunReconcile).toHaveBeenCalledWith(['user:u1']);
-    await user.click(screen.getByRole('combobox', { name: 'memory.l2.lab.selectEntity' }));
-    await user.click(screen.getByRole('option', { name: 'memory.l2.lab.selectEntity' }));
-    expect(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'memory.l2.lab.refreshSnapshot' })).toBeDisabled();
-    await user.click(screen.getByRole('combobox', { name: 'memory.l2.lab.selectEntity' }));
-    await user.click(screen.getByRole('option', { name: 'user:u1 · User U1' }));
-    expect(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' })).toBeEnabled();
+    for (const retired of ['injectEvent', 'replayExtraction', 'runReconcile', 'refreshSnapshot']) {
+      expect(screen.queryByText(new RegExp(`\\.${retired}$`))).not.toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: 'memory.pages.knowledge.actions.flushMicrobatches' }));
+    expect(flush).toHaveBeenCalledOnce();
   });
 
   it('renders the provided knowledge-graph relations', () => {
@@ -195,10 +137,6 @@ describe('L2Tab lab', () => {
         conflictRules={[]}
         events={[]}
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
       />
     );
@@ -233,10 +171,6 @@ describe('L2Tab lab', () => {
         ]}
         events={[]}
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={onUpsertGraphConflictRule}
       />
     );
@@ -244,14 +178,14 @@ describe('L2Tab lab', () => {
     expect(screen.getByText('LIKES')).toBeInTheDocument();
     expect(screen.getByText('DISLIKES')).toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText('memory.l2.lab.rulePredicatePlaceholder'), 'ENDORSES');
-    await user.type(screen.getByPlaceholderText('memory.l2.lab.ruleOppositesPlaceholder'), 'REJECTS, AVOIDS');
-    await user.type(screen.getByPlaceholderText('memory.l2.lab.ruleExclusiveGroupPlaceholder'), 'stance');
-    for (const name of ['memory.l2.lab.ruleOppositeResolution', 'memory.l2.lab.ruleExclusiveResolution']) {
+    await user.type(screen.getByPlaceholderText('memory.l2.inspection.rulePredicatePlaceholder'), 'ENDORSES');
+    await user.type(screen.getByPlaceholderText('memory.l2.inspection.ruleOppositesPlaceholder'), 'REJECTS, AVOIDS');
+    await user.type(screen.getByPlaceholderText('memory.l2.inspection.ruleExclusiveGroupPlaceholder'), 'stance');
+    for (const name of ['memory.l2.inspection.ruleOppositeResolution', 'memory.l2.inspection.ruleExclusiveResolution']) {
       await user.click(screen.getByRole('combobox', {name}));
-      await user.click(screen.getByRole('option', {name: 'memory.l2.lab.ruleResolutionOptions.mark_conflicted'}));
+      await user.click(screen.getByRole('option', {name: 'memory.l2.inspection.ruleResolutionOptions.mark_conflicted'}));
     }
-    await user.click(screen.getByRole('button', { name: 'memory.l2.lab.saveRule' }));
+    await user.click(screen.getByRole('button', { name: 'memory.l2.inspection.saveRule' }));
 
     expect(onUpsertGraphConflictRule).toHaveBeenCalledWith({
       predicate: 'ENDORSES',
@@ -341,10 +275,6 @@ describe('L2Tab lab', () => {
         conflictRules={[]}
         events={[]}
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
       />
     );
@@ -356,8 +286,8 @@ describe('L2Tab lab', () => {
     expect(screen.getAllByText('User U1 likes jazz.').length).toBeGreaterThan(0);
     expect(screen.queryByText('memory.pages.knowledge.sections.recentKnowledge')).not.toBeInTheDocument();
     expect(screen.queryByText('memory.pages.knowledge.metrics.knowledgeItems')).not.toBeInTheDocument();
-    expect(screen.queryByText('memory.l2.lab.evidenceBreakdown')).not.toBeInTheDocument();
-    expect(screen.queryByText('memory.l2.lab.skipReasonBreakdown')).not.toBeInTheDocument();
+    expect(screen.queryByText('memory.l2.inspection.evidenceBreakdown')).not.toBeInTheDocument();
+    expect(screen.queryByText('memory.l2.inspection.skipReasonBreakdown')).not.toBeInTheDocument();
     expect(screen.queryByText('user_self_report')).not.toBeInTheDocument();
   });
 
@@ -400,10 +330,6 @@ describe('L2Tab lab', () => {
         conflictRules={[]}
         events={[]}
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
       />
     );
@@ -481,10 +407,6 @@ describe('L2Tab lab', () => {
         events={[]}
         knowledgeStatusFilter="needsReview"
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
         onSubmitAssertionFeedback={onSubmitAssertionFeedback}
         onRequestAssertionCorrection={onRequestAssertionCorrection}
@@ -565,10 +487,6 @@ describe('L2Tab lab', () => {
         events={[]}
         knowledgeStatusFilter="needsReview"
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
         onSubmitAssertionFeedback={vi.fn().mockResolvedValue(undefined)}
         onRequestAssertionCorrection={vi.fn()}
@@ -627,10 +545,6 @@ describe('L2Tab lab', () => {
         events={[]}
         knowledgeStatusFilter="needsReview"
         actionLoading={false}
-        onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-        onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-        onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-        onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
         onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
         onSubmitAssertionFeedback={vi.fn().mockResolvedValue(undefined)}
         onRequestAssertionCorrection={onRequestAssertionCorrection}
@@ -686,11 +600,7 @@ describe('MemoryKnowledgePage correction entry', () => {
       l2Snapshots: [],
       l2ConflictRules: [],
       l2ActionLoading: false,
-      submitManualL2Event: vi.fn().mockResolvedValue(undefined),
-      replayL2Extraction: vi.fn().mockResolvedValue(undefined),
       flushL2ProjectionJobs: vi.fn().mockResolvedValue(undefined),
-      runL2Reconcile: vi.fn().mockResolvedValue(undefined),
-      runL2SnapshotRefresh: vi.fn().mockResolvedValue(undefined),
       upsertL2GraphConflictRule: vi.fn().mockResolvedValue(undefined),
       submitAssertionFeedback,
       refresh: vi.fn().mockResolvedValue(undefined),
@@ -773,10 +683,6 @@ const renderFactKnowledge = (assertions: L2Assertion[], options: {
     conflictRules={[]}
     events={[]}
     actionLoading={false}
-    onSubmitManualEvent={vi.fn().mockResolvedValue(undefined)}
-    onReplayExtraction={vi.fn().mockResolvedValue(undefined)}
-    onRunReconcile={vi.fn().mockResolvedValue(undefined)}
-    onRunSnapshotRefresh={vi.fn().mockResolvedValue(undefined)}
     onUpsertGraphConflictRule={vi.fn().mockResolvedValue(undefined)}
     knowledgeQuery={options.knowledgeQuery}
     onRequestAssertionCorrection={options.onCorrect}

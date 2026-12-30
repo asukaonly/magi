@@ -5513,16 +5513,7 @@
         "safeActions": "Maintenance actions",
         "noActions": "This record type can only be inspected for now.",
         "historicalMemoryHint": "This is a historical record. You can review its correction history or revert the latest correction.",
-        "reprocessEventHint": "Send this raw event through structured extraction again to update entities, assertions, and relationships.",
-        "reprocessEntityHint": "Recheck this entity's merges, relationships, and conflict state.",
-        "reprocessUnavailableHint": "This record type can be inspected here, but cannot be regenerated from this drawer yet.",
         "actions": {
-          "reprocess": "Reprocess",
-          "reprocessEvent": "Re-extract structure",
-          "reprocessEntity": "Reconcile entity",
-          "reprocessEventReadable": "Extract again",
-          "reprocessEntityReadable": "Recheck entity",
-          "reprocessUnavailable": "Not reprocessable",
           "invalidate": "Mark invalid",
           "correctMemory": "Correct this memory",
           "delete": "Delete",
@@ -5608,7 +5599,6 @@
           "knowledgeGraph": "Knowledge Graph",
           "theoryOfMind": "Theory of Mind",
           "mindSnapshots": "Mind Snapshots",
-          "lab": "Lab",
           "canonicalEntities": "Canonical Entities",
           "recentMentions": "Recent Mentions",
           "conflictRules": "Conflict Rules"
@@ -5815,7 +5805,7 @@
         "emptyKnowledge": "No knowledge items match the current filters.",
         "evidenceLoading": "Loading evidence event...",
         "evidenceMissing": "This evidence event could not be found.",
-        "advancedHint": "L2 generation, replay, entity maintenance, and conflict-rule tools live here for occasional maintenance.",
+        "advancedHint": "Process pending extractions, inspect entities and mentions, or edit conflict rules.",
         "graphFilters": {
           "status": "Relation Status",
           "entity": "Entity Filter",
@@ -5941,7 +5931,6 @@
       "runtime_event_emitter": "Runtime event emitter",
       "timeline_importer": "Timeline importer",
       "manual_journal": "Manual journal",
-      "l2_lab": "L2 lab",
       "chrome_history": "Chrome history",
       "edge_history": "Microsoft Edge history",
       "firefox_history": "Firefox history",
@@ -6199,26 +6188,12 @@
       "confirmed": "Confirmed",
       "rejected": "Rejected",
       "feedbackConfirmed": "Assertion confirmed",
-      "lab": {
-        "title": "L2 Lab",
+      "inspection": {
         "skippedCount": "Skipped By Policy",
         "evidenceBreakdown": "Evidence Class Breakdown",
         "skipReasonBreakdown": "Skip Reason Breakdown",
         "entityCount": "Canonical Entities",
         "snapshotCount": "Snapshots",
-        "manualEventLabel": "Manual event injection",
-        "manualEventPlaceholder": "Describe a fact or preference to push through the L1 -> L2 pipeline...",
-        "userIdPlaceholder": "Runtime User ID",
-        "sessionIdPlaceholder": "Session ID",
-        "entityFocusPlaceholder": "Entity focus hint (optional)",
-        "injectEvent": "Inject Event",
-        "eventReplayLabel": "Replay extraction for a stored event",
-        "selectEvent": "Select an L1 event",
-        "replayExtraction": "Replay Extraction",
-        "entityActionLabel": "Entity-level actions",
-        "selectEntity": "Select an entity",
-        "runReconcile": "Run Reconcile",
-        "refreshSnapshot": "Refresh Snapshot",
         "relationStatusFilter": "Relation status",
         "relationStatusOptions": {
           "all": "All statuses",
@@ -6252,14 +6227,10 @@
           "mark_conflicted": "Mark existing edge conflicted"
         },
         "saveRule": "Save Rule",
-        "manualEventQueued": "Manual event queued",
-        "replayQueued": "Extraction replay queued",
         "projectionFlushQueued": "L2 projection processing triggered",
         "projectionFlushIdle": "No pending L2 projection jobs",
-        "reconcileQueued": "Reconcile queued",
-        "snapshotQueued": "Snapshot refresh queued",
         "ruleSaved": "Conflict rule saved",
-        "actionFailed": "L2 lab action failed"
+        "actionFailed": "Could not update knowledge"
       }
     },
     "l3": {
