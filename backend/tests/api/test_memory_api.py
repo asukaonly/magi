@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router, register_api_routes
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router, _iter_api_routes, register_api_routes
 from magi.api.routers.memory import memory_router
 from magi.api.routers.memory.overview_routes import _collect_post_clear_diagnostics
 from magi.i18n import language_context
@@ -3982,9 +3982,7 @@ def test_manual_entry_projection_cannot_bypass_source_owned_deletion(
 
 def test_memory_governance_action_routes_are_publicly_allowlisted():
     public = _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"])
-    route_methods = {
-        route.path: route.methods for route in public.routes if hasattr(route, "methods")
-    }
+    route_methods = {route.path: route.methods for route in _iter_api_routes(public)}
 
     assert "DELETE" in route_methods["/l1/events/{event_id}"]
     assert "/l2/edges/{triple_id}/reject" not in route_methods
@@ -3998,7 +3996,7 @@ def test_memory_governance_action_routes_are_publicly_allowlisted():
         "/l2/snapshot-refresh",
     }
     assert not retired.intersection(route_methods)
-    assert not retired.intersection(route.path for route in memory_router.routes)
+    assert not retired.intersection(route.path for route in _iter_api_routes(memory_router))
     assert route_methods["/l2/projection-flush"] == {"POST"}
     assert route_methods["/l2/retry-failed"] == {"POST"}
 
