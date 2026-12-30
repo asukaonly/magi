@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sqlite3
-import tempfile
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -13,7 +12,6 @@ from magi.memory.l4.maintenance_schedule import (
     L4MaintenanceScheduleContrib,
     handle_l4_maintenance,
 )
-from magi.memory.l4.storage.schema import ensure_procedural_memory_schema
 from magi.scheduler.contracts import (
     ScheduleDefinition,
     ScheduledExecutionContext,
@@ -25,17 +23,10 @@ from magi.scheduler.contracts import (
 
 
 @pytest.fixture
-async def tmp_db(ensure_memory_schema):
-    tmp = tempfile.TemporaryDirectory()
-    db_path = str(Path(tmp.name) / "l4.db")
-    # ensure_procedural_memory_schema is an alembic-managed no-op now; the
-    # memory_shared chain owns the procedural_skills schema.
+def tmp_db(tmp_path: Path, ensure_memory_schema) -> str:
+    db_path = str(tmp_path / "l4.db")
     ensure_memory_schema("memory_shared", db_path)
-    async with sqlite_connection_async(db_path) as db:
-        await ensure_procedural_memory_schema(db)
-        await db.commit()
-    yield db_path
-    tmp.cleanup()
+    return db_path
 
 
 async def _seed_skill(

@@ -12,7 +12,7 @@ import aiosqlite
 from ....core.sqlite import sqlite_connection_async
 from ...event_contracts import MemoryEvent
 from magi.config.memory_models import MAX_TRACES_PER_SKILL
-from ..storage.schema import EXECUTION_TRACES_TABLE
+from ..table_names import EXECUTION_TRACES_TABLE
 
 
 async def insert_execution_trace(

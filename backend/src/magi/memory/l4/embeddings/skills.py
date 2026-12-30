@@ -13,7 +13,8 @@ from ...embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingServ
 from ...embedding.embedding_text_builders import build_l4_embedding_text
 from ...embedding.ports import VectorIndex, VectorSearchHit
 from ..source_event_governance import workflow_predicate
-from ..storage.schema import EMBEDDING_TEXT_BUILDER_VERSION, SKILL_CHUNKS_TABLE
+from ..storage.schema import EMBEDDING_TEXT_BUILDER_VERSION
+from ..table_names import SKILL_CHUNKS_TABLE
 
 
 def build_embedding_pipeline(

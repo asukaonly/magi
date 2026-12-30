@@ -6,12 +6,10 @@ import pytest
 from magi.core.sqlite import sqlite_connection_async
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 from magi.memory.l4.storage.records import soft_delete_skill
-from magi.memory.l4.storage.schema import ensure_procedural_memory_schema
 
 
 async def _seed_skill(db_path: str, *, skill_id: str, name: str) -> None:
     async with sqlite_connection_async(db_path) as db:
-        await ensure_procedural_memory_schema(db)
         await db.execute(
             """
             INSERT INTO procedural_skills(

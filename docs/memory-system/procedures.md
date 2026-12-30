@@ -7,6 +7,10 @@ instruction can guide a later task. Execution attempts can show the
 reliability of an operation. Repeated success says nothing about whether a
 user accepted a particular result or wants it repeated.
 
+The shared memory migrations own L4 tables. Open migrated storage before
+calling the skill or trace repositories. All L4 readers and writers use the
+same table names from `memory/l4/table_names.py`.
+
 For auditable attempts, provider challenges, errors and latency, read
 `runtime_trace.trace_tools`. L4 maintains denormalized counters,
 `success_rate`, a bounded `l4_execution_traces` history and breaker state.

@@ -16,8 +16,7 @@ from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
 from ...embedding.embedding_service import MemoryEmbeddingService
 from ..advisory.tools import build_tool_advisory, is_tool_advisory_notable
 from ..source_event_governance import workflow_predicate
-from ..table_names import SKILL_EVENT_LINKS_TABLE
-from ..storage.schema import EXECUTION_TRACES_TABLE, SKILL_CHUNKS_TABLE
+from ..table_names import EXECUTION_TRACES_TABLE, SKILL_CHUNKS_TABLE, SKILL_EVENT_LINKS_TABLE
 from ..storage.serialization import row_to_execution_trace_dict, row_to_skill_dict
 from .search import (
     escaped_skill_like_pattern,

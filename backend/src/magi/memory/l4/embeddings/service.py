@@ -21,13 +21,9 @@ from ...embedding.ports import VectorIndex
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import ranked_semantic_skills
 from ..source_event_governance import workflow_predicate
-from ..table_names import SKILL_EVENT_LINKS_TABLE
-from ..storage.schema import (
-    EMBEDDING_STATUS_READY,
-    SKILL_CHUNKS_TABLE,
-)
+from ..storage.schema import EMBEDDING_STATUS_READY, EMBEDDING_TEXT_BUILDER_VERSION
+from ..table_names import SKILL_CHUNKS_TABLE, SKILL_EVENT_LINKS_TABLE
 from .skills import (
-    EMBEDDING_TEXT_BUILDER_VERSION,
     build_embedding_pipeline,
     build_skill_embedding_chunks,
     build_skill_embedding_text,
