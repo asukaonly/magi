@@ -79,11 +79,12 @@ _REQUESTS: dict[Action, re.Pattern[str]] = {
 }
 
 
-_NAMED_PATH = re.compile(r"[^\n]{1,400}\.[a-zA-Z0-9]{1,12}")
-_PATH = re.compile(
-    rf"(?P<quoted>{QUOTED.pattern})"
-    r"|(?:[a-zA-Z]:)?(?:[~./\\a-zA-Z0-9_-]{1,512}[/\\])?[a-zA-Z0-9_~.-]{1,255}\.[a-zA-Z][a-zA-Z0-9]{0,11}(?![a-zA-Z0-9])"
+# Read the entire operand before validating its suffix. A bounded match
+# starting inside a long path could designate a different file.
+_PATH_TOKEN = re.compile(
+    rf"(?P<quoted>{QUOTED.pattern})|(?:[a-zA-Z]:)?[~./\\a-zA-Z0-9_-]+"
 )
+_EXTENSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
 _RECIPIENT = re.compile(
     r"(?:发送?给了?|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|[了吗](?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
@@ -94,16 +95,20 @@ _TASK_ID = re.compile(r"(?:任务|待办|\btask\b|\bto-?do\b)\s*(?:ID\s*[:：=]?
 
 
 def _path(match: re.Match[str]) -> str:
-    if match["quoted"] is None:
-        return match[0]
-    literal = match[0][1:-1]
-    return literal if _NAMED_PATH.fullmatch(literal) else ""
+    quoted = match["quoted"] is not None
+    literal = match[0][1:-1] if quoted else match[0].rstrip(".")
+    stem, _, extension = literal.rpartition(".")
+    if not stem or "\n" in stem or not _EXTENSION.fullmatch(extension):
+        return ""
+    if not quoted and extension[0].isdigit():
+        return ""
+    return literal
 
 
 def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     """Unquoted names with spaces and ambiguous pronouns stay unspecified."""
     if kind in {"file", "save"}:
-        values = [value for m in _PATH.finditer(_ADDRESS.sub("", text)) if (value := _path(m))]
+        values = [value for m in _PATH_TOKEN.finditer(_ADDRESS.sub("", text)) if (value := _path(m))]
     elif kind == "send":
         outside = QUOTED.sub(" ", text)
         values = _ADDRESS.findall(outside) or [
@@ -135,7 +140,7 @@ class _Phrase:
 def _predicates(masked: str) -> Iterator[_Predicate]:
     """Locate verbs outside file names and quoted contents, preserving source offsets."""
     if "." in masked:
-        masked = _PATH.sub(lambda match: " " * len(match[0]), masked)
+        masked = _PATH_TOKEN.sub(lambda m: " " * len(m[0]) if _path(m) else m[0], masked)
     for kind, pattern in _REQUESTS.items():
         if match := pattern.search(masked):
             yield _Predicate(kind, *match.span())
@@ -166,7 +171,7 @@ def _phrases(clause: str) -> Iterator[_Phrase]:
             referent = _FILE_REFERENT if verb.kind == "file" else _DESTINATION
             if verb.direct:
                 # A single syllable is a request only with a direct file object.
-                if not referent.match(obj) and not ((path := _PATH.match(obj)) and _path(path)):
+                if not referent.match(obj) and not ((path := _PATH_TOKEN.match(obj)) and _path(path)):
                     continue
             elif not targets and not referent.search(masked, verb.end, end):
                 continue

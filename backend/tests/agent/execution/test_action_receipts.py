@@ -1044,3 +1044,42 @@ def test_matching_name_cannot_hide_an_unproved_second_action(question, reply):
 ])
 def test_checking_a_record_does_not_claim_a_read_of_the_destination(reply):
     assert not receipt_gap("Read my notes and save a table to B.txt.", reply, [_saved("B.txt")])
+
+
+@pytest.mark.parametrize("path", [
+    "notes.txt-other",
+    "notes.txt_draft",
+    "a.txt.tmpFileNamedLong",
+    "a" * 258 + ".txt",
+    "folder/" * 80 + "save.txt",
+    r"C:\reports\read.md",
+    "/work/files/archive.tar.gz",
+])
+def test_file_target_preserves_the_whole_unquoted_token(path):
+    for text, kind in [(f"Save {path}.", "save"), (f"读取 {path}。", "file")]:
+        assert [(g.kind, g.target) for g in requested_actions(text)] == [(kind, path)]
+
+
+def test_quoted_long_filename_is_one_object_even_when_it_includes_verbs():
+    path = "files/" * 76 + "read and save.final_draft"
+    goals = requested_actions(f'Save "{path}".')
+    assert [(g.kind, g.target) for g in goals] == [("save", path)]
+    assert not goals[0].content_digest
+
+
+@pytest.mark.parametrize("obj", ["notes.md/", "notes.md/child", "3.14", "2025.01.01"])
+def test_non_file_operand_never_turns_into_a_file_prefix(obj):
+    assert not requested_actions(f"Read {obj}")
+
+
+def test_a_truncated_filename_is_a_conflict_before_approval(tmp_path):
+    from magi.agent.execution.action_proposal import consistent_with_request
+
+    def can_propose(path: str) -> bool:
+        return consistent_with_request(
+            "file_write", {"path": path, "content": "sample"},
+            user_input="Save notes.txt-other.", evidence=[], workspace=str(tmp_path),
+        )
+
+    assert not can_propose("notes.txt")
+    assert can_propose("notes.txt-other")
