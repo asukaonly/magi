@@ -58,6 +58,11 @@ def _bridge() -> LLMProviderBridge:
     return LLMProviderBridge(adapter, LLMConcurrencyLimiter())
 
 
+async def _wait_until_queued(limiter: LLMConcurrencyLimiter, key: str) -> None:
+    while limiter.get_stats(key).waiting != 1:
+        await asyncio.sleep(0)
+
+
 async def test_queue_expiry_skips_provider_and_later_calls_without_billing() -> None:
     bridge = _bridge()
     limiter = bridge._concurrency_limiter
@@ -65,10 +70,13 @@ async def test_queue_expiry_skips_provider_and_later_calls_without_billing() -> 
     bridge._operations._chat_limiter_options = lambda key: {"limit": 1}
     bridge._operations._emit_usage_event = AsyncMock()
     async with limiter.limit(key, limit=1):
-        with interactive_model_budget(seconds=0.05) as budget:
-            for _ in range(2):
-                with pytest.raises(ModelWaitExpired):
-                    await bridge.chat("system", [], timeout_seconds=1)
+        with interactive_model_budget(seconds=1) as budget:
+            first = asyncio.create_task(bridge.chat("system", [], timeout_seconds=1))
+            await asyncio.wait_for(_wait_until_queued(limiter, key), timeout=1)
+            with pytest.raises(ModelWaitExpired):
+                await first
+            with pytest.raises(ModelWaitExpired):
+                await bridge.chat("system", [], timeout_seconds=1)
         assert limiter.get_stats(key).waiting == 0
     trace = budget.trace()
     assert trace["exhausted"] and trace["degraded"]
@@ -89,10 +97,7 @@ async def test_http_timeout_starts_after_admission_and_keeps_guard() -> None:
             call = asyncio.create_task(
                 bridge.chat("system", [], timeout_seconds=0.05, before_dispatch=guard)
             )
-            async def wait_for_queue():
-                while limiter.get_stats(key).waiting != 1:
-                    await asyncio.sleep(0)
-            await asyncio.wait_for(wait_for_queue(), timeout=1)
+            await asyncio.wait_for(_wait_until_queued(limiter, key), timeout=1)
             await asyncio.sleep(0.08)
             guard.assert_not_awaited()
         assert await call == "ok"
