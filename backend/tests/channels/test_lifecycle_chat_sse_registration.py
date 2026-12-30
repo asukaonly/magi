@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.channel_identity import local_channel_resolver
 from _shared.db_schema import apply_chain_schema
 from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.agent.background import (
@@ -103,6 +104,7 @@ def _build_ctx(*, plugins: list[Channel], tmp_path: Path) -> RuntimeBootstrapCon
     ctx = RuntimeBootstrapContext()
     ctx.plugins.plugin_manager = _FakePluginManager(plugins)  # type: ignore[assignment]
     ctx.core.runtime_paths = RuntimePaths(base_dir=tmp_path)
+    ctx.identity.resolver = local_channel_resolver(ctx.core.runtime_paths)
     from magi.channels.ports import ChannelRepositories
     from magi.channels.persistence.session_mappings import SqliteChannelSessionRepository
     from magi.channels.receipts_store import DeliveryReceiptsStore
@@ -201,6 +203,18 @@ class _CursorPluginChannel(_FakePluginChannel):
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_channel_mapping_requires_identity_resolver(tmp_path):
+    ctx = _build_ctx(plugins=[], tmp_path=tmp_path)
+    ctx.identity.resolver = None
+    module = ChannelsModule(ctx, synthesize=AsyncMock())
+    with pytest.raises(RuntimeError, match="identity resolver"):
+        await module._create_session_mapper(
+            session_provisioner=_StubSessionProvisioner(),
+            ingress_boundary=_AllowingBoundary(),
+        )
 
 
 @pytest.mark.asyncio
@@ -577,6 +591,7 @@ async def test_pending_global_clear_recovery_closes_real_chat_and_channel_stores
         channel_connection.commit()
 
     mapper = ChannelSessionMapper(
+        identity_resolver=local_channel_resolver(runtime_paths),
         repository=SqliteChannelSessionRepository(str(runtime_paths.channels_db_path)),
         session_provisioner=_StubSessionProvisioner(),
         ingress_boundary=_AllowingBoundary(),  # type: ignore[arg-type]

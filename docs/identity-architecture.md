@@ -286,20 +286,15 @@ putting it in `channels/` would conflate session and user identity.
 
 ### 6.5 Resolver call sites at ingress
 
-There are exactly four ingress boundaries that must call
-`identity.resolve()` to canonicalize before the value flows
-downstream:
+Channel ingress owns external identity resolution. Internal messages already
+carry a Magi user ID.
 
-| # | Site                                                                                  | Layer | What it receives                              | What it must store |
-| - | ------------------------------------------------------------------------------------- | ----- | --------------------------------------------- | ------------------ |
-| 1 | `channels/dispatcher.py::ChannelMessageDispatcher.dispatch_user_message`              | L13   | `source` (channel scheme) + adapter-provided `external_user_id` via metadata | resolve → `MagiUserID` → pass downstream as `user_id` |
-| 2 | `api/services/message_dispatch_service.py::dispatch_user_message`                     | L13   | `user_id` query arg / form arg (defaults to `DEFAULT_USER_ID`) | canonicalize (today: always equals `local_user`) → continue |
-| 3 | `awareness/source_hub.py::SourceHub._on_user_message`                                 | L9    | `event.data["user_id"]` from the published Event | already-canonical, asserts |
-| 4 | `channels/session_mapper.py::resolve_or_create`                                       | L13   | `(channel_type, external_user_id)`            | resolve → store canonical in `magi_user_id` column |
-
-After Phase 2, no other layer should be the first to see an
-external identifier. Memory, chat, runtime_trace, tools — all see
-already-canonical `MagiUserID` values.
+| Site | Responsibility |
+| --- | --- |
+| `channels/session_mapper.py::resolve_or_create` | Require the identity module. Resolve the sender on creation and reuse under the mapping lock. Reject an empty or changed owner before touching, replacing or opening a session. |
+| `channels/dispatcher.py::ChannelMessageDispatcher.dispatch_user_message` | Verify the private grant against the current canonical owner, recipient, thread and sender before processing commands or messages. |
+| `api/services/message_dispatch_service.py::dispatch_user_message` | Forward the user ID provided by the host ingress. |
+| `awareness/source_hub.py::SourceHub._on_user_message` | Normalize the internal ID from the bus event. |
 
 ### 6.6 Owner verification for external messages
 
@@ -397,7 +392,7 @@ In dependency order:
    `LocalUserResolver`, bootstrap).
 2. Add `IdentityModule` to the bootstrap orchestrator order
    (between `core/` and `config/`).
-3. Wire the resolver at the four ingress sites (table in §6.5).
+3. Enforce the ingress responsibilities in §6.5.
 4. Update `session_mapper.resolve_or_create` to call the resolver
    instead of synthesizing.
 5. Remove the now-unreachable `channel_*` branch in

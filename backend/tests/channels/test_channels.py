@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from magi.channels.persistence.session_mappings import SqliteChannelSessionRepository
-
-import sqlite3
 from contextlib import asynccontextmanager
-from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+
+from _shared.channel_identity import local_channel_resolver
+from magi.channels.persistence.session_mappings import SqliteChannelSessionRepository
+from magi.identity import CANONICAL_LOCAL_USER, ExternalIdentity
 
 from _shared.sqlite_privacy import assert_sqlite_fragment_absent
 from magi.channels.base import Channel
@@ -23,6 +25,7 @@ from magi_plugin_sdk.channels import (
     ChannelInboundClearStrategy,
     ChannelInboundClearRequest,
     ChannelInboundContext,
+    ChannelInboundRejectedError,
     ChannelProviderTimeEvidence,
 )
 
@@ -167,6 +170,11 @@ class TestChannelRegistry:
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
+def resolver(runtime_paths_with_schema):
+    return local_channel_resolver(runtime_paths_with_schema)
+
+
+@pytest.fixture
 def mapper_db(runtime_paths_with_schema) -> str:
     return str(runtime_paths_with_schema.channels_db_path)
 
@@ -199,9 +207,13 @@ def session_provisioner():
 @pytest.mark.asyncio
 class TestChannelSessionMapper:
     async def test_resolve_creates_new_session(
-        self, mapper_db: str, session_provisioner
+        self, mapper_db: str, session_provisioner, resolver
     ) -> None:
-        mapper = ChannelSessionMapper(repository=SqliteChannelSessionRepository(mapper_db), session_provisioner=session_provisioner)
+        mapper = ChannelSessionMapper(
+            repository=SqliteChannelSessionRepository(mapper_db),
+            session_provisioner=session_provisioner,
+            identity_resolver=resolver,
+        )
         await mapper.initialize()
 
         mapping = await mapper.resolve_or_create(
@@ -216,48 +228,13 @@ class TestChannelSessionMapper:
         assert mapping.external_chat_id == "12345"
         assert mapping.magi_session_id.startswith("chsess_")
         assert not mapping.is_group
-        # Phase H+2 identity: with no resolver injected, magi_user_id
-        # falls back to the canonical local user (single-user default).
-        # Pre-identity-layer this column would have held the synthetic
-        # f"channel_{type}_{ext}" string instead.
         assert mapping.magi_user_id == "local_user"
         assert len(session_provisioner.created) == 1
         assert session_provisioner.created[0]["display_name"] == "TG: @testuser"
 
     async def test_resolve_canonicalizes_user_id_via_resolver(
-        self, mapper_db: str, session_provisioner
+        self, mapper_db: str, session_provisioner, resolver
     ) -> None:
-        """Phase H+2 identity layer (I-5): when a resolver is injected,
-        magi_user_id MUST be the resolver's canonical output — not the
-        raw external_user_id, not the synthesized ``channel_*`` string.
-
-        Reproduces the contract that fixes the original
-        cross-channel-memory bug: weixin inbound used to get
-        ``magi_user_id = "channel_weixin_o9cq..."`` which then partitioned
-        all downstream memory away from desktop's ``local_user``."""
-        from magi.identity import (
-            CANONICAL_LOCAL_USER,
-            IdentityBindingsStore,
-            LocalUserResolver,
-        )
-
-        # Build an in-memory-style identity store (separate file in tmp).
-        identity_db = str(Path(mapper_db).parent / "identity.db")
-        sqlite3.connect(identity_db).executescript(
-            """
-            CREATE TABLE user_identity_bindings (
-                channel_type TEXT NOT NULL,
-                external_user_id TEXT NOT NULL,
-                magi_user_id TEXT NOT NULL,
-                created_at_ms INTEGER NOT NULL,
-                last_seen_at_ms INTEGER NOT NULL,
-                UNIQUE(channel_type, external_user_id)
-            );
-            """
-        )
-        resolver = LocalUserResolver(
-            bindings_store=IdentityBindingsStore(db_path=identity_db),
-        )
         mapper = ChannelSessionMapper(
             repository=SqliteChannelSessionRepository(mapper_db),
             session_provisioner=session_provisioner,
@@ -271,20 +248,43 @@ class TestChannelSessionMapper:
             external_user_id="o9cq805VkoHSU8CcaDYe0iaJa-DM@im.wechat",
         )
 
-        # The whole point: magi_user_id is canonical, NOT a synthesized
-        # channel-scoped id.
-        assert mapping.magi_user_id == str(CANONICAL_LOCAL_USER)
-        # external_chat_id semantics unchanged — channels still need
-        # this to route outbound back to the originating chat.
+        assert mapping.magi_user_id == CANONICAL_LOCAL_USER
+        assert await resolver.lookup_externals(CANONICAL_LOCAL_USER) == [
+            ExternalIdentity(channel_type="weixin", external_user_id=mapping.external_chat_id)
+        ]
         assert (
             mapping.external_chat_id
             == "o9cq805VkoHSU8CcaDYe0iaJa-DM@im.wechat"
         )
 
-    async def test_resolve_returns_existing(
-        self, mapper_db: str, session_provisioner
+    @pytest.mark.parametrize("new_owner", ["owner-b", "", None])
+    async def test_existing_session_requires_current_canonical_owner(
+        self, mapper_db, session_provisioner, new_owner,
     ) -> None:
-        mapper = ChannelSessionMapper(repository=SqliteChannelSessionRepository(mapper_db), session_provisioner=session_provisioner)
+        resolver = SimpleNamespace(resolve=AsyncMock(side_effect=["owner-a", new_owner]))
+        mapper = ChannelSessionMapper(
+            repository=SqliteChannelSessionRepository(mapper_db),
+            session_provisioner=session_provisioner,
+            identity_resolver=resolver,
+        )
+        await mapper.initialize()
+        request = dict(channel_type="telegram", external_chat_id="chat", external_user_id="sender")
+        original = await mapper.resolve_or_create(**request)
+        assert original.magi_user_id == "owner-a"
+        with pytest.raises(ChannelInboundRejectedError):
+            await mapper.resolve_or_create(**request)
+        assert await mapper.lookup("telegram", "chat") == original
+        assert len(session_provisioner.created) == 1
+        assert resolver.resolve.await_count == 2
+
+    async def test_resolve_returns_existing(
+        self, mapper_db: str, session_provisioner, resolver
+    ) -> None:
+        mapper = ChannelSessionMapper(
+            repository=SqliteChannelSessionRepository(mapper_db),
+            session_provisioner=session_provisioner,
+            identity_resolver=resolver,
+        )
         await mapper.initialize()
 
         first = await mapper.resolve_or_create(
@@ -303,11 +303,12 @@ class TestChannelSessionMapper:
         assert len(session_provisioner.created) == 1
 
     async def test_resolve_replaces_mapping_to_deleted_chat(
-        self, mapper_db: str, session_provisioner
+        self, mapper_db: str, session_provisioner, resolver
     ) -> None:
         mapper = ChannelSessionMapper(
             repository=SqliteChannelSessionRepository(mapper_db),
             session_provisioner=session_provisioner,
+            identity_resolver=resolver,
         )
         await mapper.initialize()
         first = await mapper.resolve_or_create(
@@ -328,13 +329,14 @@ class TestChannelSessionMapper:
         assert len(session_provisioner.created) == 2
 
     async def test_concurrent_resolve_creates_one_session(
-        self, mapper_db: str, session_provisioner
+        self, mapper_db: str, session_provisioner, resolver
     ) -> None:
         import asyncio
 
         mapper = ChannelSessionMapper(
             repository=SqliteChannelSessionRepository(mapper_db),
             session_provisioner=session_provisioner,
+            identity_resolver=resolver,
         )
         await mapper.initialize()
 
@@ -355,7 +357,7 @@ class TestChannelSessionMapper:
         assert len(session_provisioner.created) == 1
 
     async def test_clear_conversation_state_preserves_channel_preferences(
-        self, mapper_db: str, session_provisioner
+        self, mapper_db: str, session_provisioner, resolver
     ) -> None:
         import aiosqlite
 
@@ -363,6 +365,7 @@ class TestChannelSessionMapper:
         mapper = ChannelSessionMapper(
             repository=SqliteChannelSessionRepository(mapper_db),
             session_provisioner=session_provisioner,
+            identity_resolver=resolver,
         )
         await mapper.initialize()
         await mapper.resolve_or_create(
@@ -404,9 +407,13 @@ class TestChannelSessionMapper:
 
 
     async def test_mapping_and_cursor_operations_are_isolated_by_channel_and_chat(
-        self, mapper_db, session_provisioner
+        self, mapper_db, session_provisioner, resolver
     ):
-        mapper = ChannelSessionMapper(repository=SqliteChannelSessionRepository(mapper_db), session_provisioner=session_provisioner)
+        mapper = ChannelSessionMapper(
+            repository=SqliteChannelSessionRepository(mapper_db),
+            session_provisioner=session_provisioner,
+            identity_resolver=resolver,
+        )
         await mapper.initialize()
         assert await mapper.lookup("telegram", "shared") is None
         keys = [("telegram", "shared", True), ("telegram", "other", False), ("weixin", "shared", False)]
@@ -429,7 +436,11 @@ class TestChannelSessionMapper:
         for cursor, (channel, chat, _) in zip([10, 20, 30], keys, strict=True):
             await mapper.update_notification_cursor(channel, chat, cursor)
         await mapper.update_notification_cursor("telegram", "shared", 42)
-        reopened = ChannelSessionMapper(repository=SqliteChannelSessionRepository(mapper_db), session_provisioner=session_provisioner)
+        reopened = ChannelSessionMapper(
+            repository=SqliteChannelSessionRepository(mapper_db),
+            session_provisioner=session_provisioner,
+            identity_resolver=resolver,
+        )
         await reopened.initialize()
         assert [await reopened.get_notification_cursor(channel, chat) for channel, chat, _ in keys] == [
             42,
@@ -449,9 +460,11 @@ class TestChannelSessionMapper:
 
 
 @pytest.mark.asyncio
-async def test_threads_and_connections_have_independent_sessions(mapper_db, session_provisioner):
+async def test_threads_and_connections_have_independent_sessions(mapper_db, session_provisioner, resolver):
     mapper = ChannelSessionMapper(
-        repository=SqliteChannelSessionRepository(mapper_db), session_provisioner=session_provisioner
+        repository=SqliteChannelSessionRepository(mapper_db),
+        session_provisioner=session_provisioner,
+        identity_resolver=resolver,
     )
     await mapper.initialize()
     async def resolve(connection, thread):

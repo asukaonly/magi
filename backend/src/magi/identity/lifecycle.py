@@ -1,21 +1,4 @@
-"""Lifecycle module for the identity layer.
-
-Initializes the ``IdentityBindingsStore`` and constructs the active
-``IdentityResolver`` implementation, parking both on the bootstrap
-context's ``identity`` slice so the four ingress sites can pull them
-during their own init.
-
-Lifecycle ordering: identity sits in the infrastructure phase right
-after ``CoreDependenciesModule`` (which provides ``runtime_paths``).
-It is itself a dependency of any module that touches user identity
-on the inbound path — channels, awareness, agent runtime — though
-those modules pick the resolver up via the bootstrap context rather
-than via a hard dependency edge, since identity is L1 substrate.
-
-Today the resolver is always ``LocalUserResolver`` (single-user
-mode). When multi-user lands, this module becomes the seam where
-the config picks ``BindingTableResolver`` instead.
-"""
+"""Build the identity resolver after migrations and before channel ingress."""
 from __future__ import annotations
 
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized

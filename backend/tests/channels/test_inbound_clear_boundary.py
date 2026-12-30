@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.channel_identity import local_channel_resolver
+
 from magi.channels.attachment_store import GuardedChannelAttachmentStore
 from magi.channels.control_commands import HostControlPort
 from magi.channels.dispatcher import ChannelMessageDispatcher
@@ -101,6 +103,7 @@ async def test_stale_context_cannot_create_mapping_attachment_or_message(
     )
     provisioner = _SessionProvisioner()
     mapper = ChannelSessionMapper(
+        identity_resolver=local_channel_resolver(runtime_paths_with_schema),
         repository=SqliteChannelSessionRepository(str(runtime_paths_with_schema.channels_db_path)),
         session_provisioner=provisioner,
         ingress_boundary=boundary,
@@ -203,6 +206,7 @@ async def test_clear_waits_for_mapping_then_removes_it_without_empty_session_tai
     )
     provisioner = _BlockingProvisioner()
     mapper = ChannelSessionMapper(
+        identity_resolver=local_channel_resolver(runtime_paths_with_schema),
         repository=SqliteChannelSessionRepository(str(runtime_paths_with_schema.channels_db_path)),
         session_provisioner=provisioner,
         ingress_boundary=boundary,
@@ -293,6 +297,7 @@ async def test_dispatcher_persists_host_controlled_clear_metadata(
         occurred_at_ms=1_700_000_000_123,
     )
     mapper = ChannelSessionMapper(
+        identity_resolver=local_channel_resolver(runtime_paths_with_schema),
         repository=SqliteChannelSessionRepository(str(runtime_paths_with_schema.channels_db_path)),
         session_provisioner=_SessionProvisioner(), ingress_boundary=boundary,
     )
@@ -351,6 +356,7 @@ async def test_cursor_proof_flows_through_every_host_mutation(
     boundary = ChannelIngressBoundary(runtime_command_queue=queue)
     provisioner = _SessionProvisioner()
     mapper = ChannelSessionMapper(
+        identity_resolver=local_channel_resolver(runtime_paths_with_schema),
         repository=SqliteChannelSessionRepository(str(runtime_paths_with_schema.channels_db_path)),
         session_provisioner=provisioner,
         ingress_boundary=boundary,

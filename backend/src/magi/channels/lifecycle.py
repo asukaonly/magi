@@ -133,6 +133,7 @@ class ChannelsModule(LifecycleModule):
         super().__init__(
             name="runtime_channels",
             dependencies=(
+                "runtime_identity",
                 "runtime_chat_store",
                 "runtime_trace",
                 "runtime_command_queue",
@@ -571,12 +572,11 @@ class ChannelsModule(LifecycleModule):
     ):
         from .session_mapper import ChannelSessionMapper
 
-        identity_resolver = getattr(self._context.identity, "resolver", None)
         session_mapper = ChannelSessionMapper(
             repository=require_initialized(self._context.channels.repositories, "channel repositories").sessions,
             session_provisioner=session_provisioner,
             ingress_boundary=ingress_boundary,
-            identity_resolver=identity_resolver,
+            identity_resolver=require_initialized(self._context.identity.resolver, "identity resolver"),
         )
         await session_mapper.initialize()
         return session_mapper

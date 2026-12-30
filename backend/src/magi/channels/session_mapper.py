@@ -10,7 +10,7 @@ from typing import Protocol
 from magi_plugin_sdk.channels import ChannelInboundContext, ChannelInboundRejectedError, ChannelInboundRejectionReason
 
 from ..core.logger import get_logger
-from ..identity import CANONICAL_LOCAL_USER, ExternalIdentity, IdentityResolver
+from ..identity import ExternalIdentity, IdentityResolver
 from .contracts import ChannelSessionMapping
 from .ingress_boundary import ChannelIngressBoundary
 from .ports import ChannelSessionRepository
@@ -43,18 +43,7 @@ class ChannelChatSessionProvisioner(Protocol):
 
 
 class ChannelSessionMapper:
-    """Maps (channel_type, external_chat_id, external_thread_id) ↔ Magi session_id.
-
-    Ingress site #1 for identity canonicalization
-    (``docs/identity-architecture.md`` §6.5). When ``resolver`` is
-    supplied, ``resolve_or_create`` calls ``resolver.resolve()`` to
-    canonicalize the external user identity into a ``MagiUserID``
-    before stamping it onto ``magi_user_id``. Without a resolver
-    (legacy callers / tests), the synthesized
-    ``channel_{channel_type}_{external_user_id}`` value is replaced
-    with ``CANONICAL_LOCAL_USER`` — the single-user assumption that
-    already holds everywhere else in the codebase.
-    """
+    """Map channel conversations to sessions owned by the resolved identity."""
 
     def __init__(
         self,
@@ -62,7 +51,7 @@ class ChannelSessionMapper:
         repository: ChannelSessionRepository,
         session_provisioner: ChannelChatSessionProvisioner,
         ingress_boundary: ChannelIngressBoundary,
-        identity_resolver: IdentityResolver | None = None,
+        identity_resolver: IdentityResolver,
     ) -> None:
         self._repository = repository
         self._session_provisioner = session_provisioner
@@ -97,25 +86,32 @@ class ChannelSessionMapper:
         ):
             async with self._resolve_lock:
                 existing = await self.lookup(channel_type, external_chat_id, external_thread_id=external_thread_id)
+                if existing is not None and (
+                    existing.is_group != is_group or (not is_group and sender_id(existing) != external_user_id)
+                ):
+                    raise ChannelInboundRejectedError(
+                        ChannelInboundRejectionReason.INVALID_METADATA, "Channel recipient changed",
+                    )
+                magi_user_id = await self._identity_resolver.resolve(
+                    ExternalIdentity(channel_type=channel_type, external_user_id=external_user_id)
+                )
+                if (
+                    not isinstance(magi_user_id, str)
+                    or not magi_user_id.strip()
+                    or (existing is not None and existing.magi_user_id != magi_user_id)
+                ):
+                    raise ChannelInboundRejectedError(
+                        ChannelInboundRejectionReason.INVALID_METADATA, "Channel owner could not be verified",
+                    )
                 if existing is not None:
-                    if existing.is_group != is_group or (not is_group and sender_id(existing) != external_user_id):
-                        raise ChannelInboundRejectedError(
-                            ChannelInboundRejectionReason.INVALID_METADATA, "Channel recipient changed",
-                        )
-                    available = (
-                        await self._session_provisioner.is_channel_session_available(
-                            magi_user_id=existing.magi_user_id,
-                            session_id=existing.magi_session_id,
-                        )
+                    available = await self._session_provisioner.is_channel_session_available(
+                        magi_user_id=magi_user_id,
+                        session_id=existing.magi_session_id,
                     )
                     if available:
                         return await self._touch_existing_mapping(existing)
                     await self.delete_mapping(channel_type, external_chat_id, external_thread_id=external_thread_id)
 
-                magi_user_id = await self._resolve_magi_user_id(
-                    channel_type=channel_type,
-                    external_user_id=external_user_id,
-                )
                 now_ms = int(time.time() * 1000)
                 session_id = await self._session_provisioner.create_channel_session(
                     channel_type=channel_type,
@@ -156,23 +152,6 @@ class ChannelSessionMapper:
             last_active_at_ms=now_ms,
             metadata_json=existing.metadata_json,
             external_thread_id=existing.external_thread_id,
-        )
-
-    async def _resolve_magi_user_id(
-        self,
-        *,
-        channel_type: str,
-        external_user_id: str,
-    ) -> str:
-        if self._identity_resolver is None:
-            return str(CANONICAL_LOCAL_USER)
-        return str(
-            await self._identity_resolver.resolve(
-                ExternalIdentity(
-                    channel_type=channel_type,
-                    external_user_id=external_user_id,
-                )
-            )
         )
 
     def _build_new_mapping(
