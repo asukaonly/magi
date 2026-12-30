@@ -1146,6 +1146,13 @@ stop/start cannot silently accept a departing job as a running center.
 data root, refuses to replace an existing installation, and removes its own
 registration while preserving its test data.
 
+For a development checkout with the Python dependencies installed, build
+`magi-server` and run `python scripts/smoke-agent-chat.py --executable target/debug/magi-server`.
+The probe uses a temporary home, a loopback model endpoint and the production
+gateway, worker and storage plugin. It verifies persona activation, tool results,
+chat and L1 receipts, then restarts the service and resubmits the same turn.
+It does not require a model key or change an existing workspace.
+
 Packaged acceptance uses isolated generated data roots. Run
 `scripts/smoke-service-bundle.py --bundle build/service --deny-checkout <repository>`
 on macOS to validate relocation with source and Homebrew access denied. Run
