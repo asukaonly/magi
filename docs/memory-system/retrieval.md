@@ -233,6 +233,26 @@ review new results under the same policy. A timeout leaves primary results
 intact. Fast-path decisions remain model-free for expansion. Merge repeated
 event IDs before selection without replacing original evidence or authority.
 
+### Names in recall
+
+Findings and entity references share the same display rules for local and
+plugin records. A current catalog name takes precedence over a readable
+label on the visible record. Without either, a typed identifier can supply
+a readable slug or the existing unnamed label. The identifier itself remains
+a lookup key. A missing catalog grants no additional source access. Omit an
+unresolved reference or finding when no display label is available.
+
+Rank and summarize relationships from their predicate and resolved endpoints.
+Only a readable slug may receive type-specific wording. Keep literal and
+catalog labels intact, including spaces and punctuation. Use second-person
+summaries only for the requesting user's own relationships. Never combine
+different subjects because their display names match.
+
+A display label cannot establish the target of an assertion. An entity-bound
+assertion requires the target name from the current authorized catalog. A
+cached label, typed slug or unnamed placeholder cannot establish that fact.
+Literal targets keep their own meaning.
+
 ### Verified action inputs
 
 An original can support discussion without proving a current parameter.

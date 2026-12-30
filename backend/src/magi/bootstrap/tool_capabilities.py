@@ -233,7 +233,7 @@ class _HostMemoryQueryPort:
         *,
         payload,
         request,
-        canonical_names=None,
+        canonical_names: dict[str, str],
     ):
         from magi.memory.retrieval_projection import project_historical_recall
         return project_historical_recall(

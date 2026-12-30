@@ -44,7 +44,7 @@ def test_project_historical_recall_prefers_l2_relationships_for_preference_recal
     assert len(projected.findings) == 1
     f = projected.findings[0]
     assert f["kind"] == "relationship"
-    assert f["statement"] == "user:local_user DISLIKES weather_state:humid"
+    assert f["statement"] == "local_user DISLIKES humid"
     assert f["source_layer"] == "L2"
     assert f["confidence"] == 0.97
     assert f["feedback_ref"] == "relationship:triple-1"
@@ -470,10 +470,10 @@ def test_project_historical_recall_prefers_semantic_frame_over_misleading_query_
 
     projected = project_historical_recall(payload=payload, request=request)
 
-    assert projected.findings[0]["statement"] == "user:local_user LIKES topic:anime"
+    assert projected.findings[0]["statement"] == "local_user LIKES anime"
     payload.trace.pop("l2_query_trace")
     without_frame = project_historical_recall(payload=payload, request=request)
-    assert without_frame.findings[0]["statement"] == "user:local_user INTERESTED_IN topic:mystery"
+    assert without_frame.findings[0]["statement"] == "local_user INTERESTED_IN mystery"
     assert {item["statement"] for item in projected.findings} == {
         item["statement"] for item in without_frame.findings
     }
@@ -513,7 +513,7 @@ def test_project_historical_recall_infers_answer_kind_from_findings_before_query
 
     projected = project_historical_recall(payload=payload, request=request)
 
-    assert projected.findings[0]["statement"] == "user:local_user INTERESTED_IN topic:mystery"
+    assert projected.findings[0]["statement"] == "local_user INTERESTED_IN mystery"
 
 
 def test_query_boundary_preserves_retrieval_controls() -> None:

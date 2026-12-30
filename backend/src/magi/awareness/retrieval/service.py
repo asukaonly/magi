@@ -460,7 +460,7 @@ class PersonalRetrievalService:
         if not request.read_event_id:
             page = fit_finding_page(page, payload, request.query)
             if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
-                overflow = project_historical_recall(payload=payload, request=local_request)
+                overflow = project_historical_recall(payload=payload, request=local_request, canonical_names=names)
                 return {"recall": asdict(overflow), "debug": {"retrieval_trace": payload.trace}}
             end = start + len(page)
         # A high similarity score locates an original. It does not establish

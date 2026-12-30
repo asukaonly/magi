@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .entity_display import display_name_for
+from .entity_display import catalog_name_for, parse_entity_id, resolve_entity_label
 from .evidence.policy import is_profile_audit_source
 from .evidence.recall import requests_conversation
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
@@ -19,7 +19,6 @@ from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
 from .l2.assertion_display import assertion_target_text, assertion_value_options
 from .recall_rendering import is_echo_finding
-from .retrieval_projection_summary import split_relationship_statement
 
 # Every nonempty layer competes with positive weight, subject to the total finding limit.
 _LAYER_QUOTA_FLOOR = 1
@@ -75,17 +74,14 @@ def build_findings(
 
     Layer preference is a soft bonus after evidence selection.
 
-    Returns ``(findings, dropped_count)``. ``dropped_count > 0`` when
-    ``canonical_names`` is supplied and some L2 findings were filtered
-    because their referenced entity_ids had no canonical name (would
-    otherwise leak raw hashes into the user-facing envelope).
+    The drop count reports L2 rows that could not be projected safely.
     """
     mode = payload.mode_for(request)
     projected = _project_payload_findings(
         payload=payload,
         request=request,
         mode=mode,
-        canonical_names=canonical_names,
+        canonical_names=canonical_names or {},
     )
     _score_projected_findings(projected.candidates, payload=payload, request=request, mode=mode)
     candidates = projected.candidates if request.read_event_id else _drop_echo_findings(projected.candidates, request=request)
@@ -140,7 +136,7 @@ def _project_payload_findings(
     payload: RetrievalPayload,
     request: RetrievalQuery,
     mode: str,
-    canonical_names: dict[str, str] | None,
+    canonical_names: dict[str, str],
 ) -> _ProjectedFindings:
     projection_dropped: list[dict[str, Any]] = []
     candidates = _project_events(
@@ -149,7 +145,9 @@ def _project_payload_findings(
         explicit_chat_source=_chat_requested(request),
         dropped_sink=projection_dropped,
     )
-    rel_findings, rel_dropped = _project_relationships(payload.l2_relationships, canonical_names)
+    rel_findings, rel_dropped = _project_relationships(
+        payload.l2_relationships, canonical_names, user_id=request.user_id,
+    )
     asrt_findings, asrt_dropped = _project_assertions(payload.l2_assertions, canonical_names)
     candidates.extend(rel_findings)
     candidates.extend(asrt_findings)
@@ -263,9 +261,9 @@ def _derive_finding_topic(finding: dict[str, Any]) -> str:
     """
     kind = str(finding.get("kind") or "").strip()
     if kind == "relationship":
-        candidate = _extract_relationship_topic(finding)
+        candidate = str(finding["target"])
     elif kind == "assertion":
-        candidate = _extract_assertion_topic(finding)
+        candidate = str(finding["target"] or finding["value"])
     elif kind == "experience":
         candidate = _extract_experience_topic(finding)
     elif kind == "procedure":
@@ -273,32 +271,6 @@ def _derive_finding_topic(finding: dict[str, Any]) -> str:
     else:
         candidate = str(finding.get("statement") or "").strip()
     return _truncate_topic(candidate)
-
-
-def _extract_relationship_topic(finding: dict[str, Any]) -> str:
-    statement = str(finding.get("statement") or "").strip()
-    if not statement:
-        return ""
-    subject, _predicate, obj = split_relationship_statement(statement)
-    # Strip the optional "type:" prefix injected by L2 entity ids
-    # (e.g. "topic:hachi-mi" → "hachi-mi") so users see plain labels.
-    obj_label = obj.split(":", 1)[1] if ":" in obj else obj
-    if obj_label.strip():
-        return obj_label.strip()
-    if subject.strip():
-        return subject.strip()
-    return statement
-
-
-def _extract_assertion_topic(finding: dict[str, Any]) -> str:
-    statement = str(finding.get("statement") or "").strip()
-    if not statement:
-        return ""
-    # Assertions are formatted as "subject predicate: value"; keep the value
-    # on the right of the last colon since it's the concrete answer.
-    if ": " in statement:
-        return statement.rsplit(": ", 1)[1].strip() or statement
-    return statement
 
 
 def _extract_experience_topic(finding: dict[str, Any]) -> str:
@@ -354,9 +326,7 @@ def _attach_score(
 
     predicate_bonus = 0.0
     if kind == "relationship":
-        statement = str(finding.get("statement") or "")
-        _, predicate, _ = split_relationship_statement(statement)
-        predicate_upper = predicate.upper()
+        predicate_upper = str(finding["predicate"]).upper()
         if polarity == "negative":
             predicate_bonus = (
                 _PREDICATE_BONUS["negative"].get("_default", {}).get(predicate_upper, 0.0)
@@ -390,22 +360,11 @@ def _feedback_ref(
 
 def _project_relationships(
     items: list[dict[str, Any]],
-    canonical_names: dict[str, str] | None = None,
+    canonical_names: dict[str, str],
+    *,
+    user_id: str | None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Project L2 relationships into findings.
-
-    Returns ``(findings, dropped_count)``.
-
-    When ``canonical_names`` is provided, subject/object are resolved via
-    :func:`magi.memory.entity_display.display_name_for` — catalog name wins;
-    else the slug part of ``type:slug``; else ``(未命名 {type})`` for
-    hash-like slugs; else dropped when the id is not even a ``type:slug``.
-    A pre-resolved ``subject``/``object`` string on the item is used as a
-    last-resort fallback when the id resolution returns None.
-
-    When ``canonical_names`` is None, behavior matches the legacy fallback
-    chain (``subject`` then ``subject_id``) for backward compatibility.
-    """
+    """Project only relationships with two readable endpoints."""
     findings: list[dict[str, Any]] = []
     dropped = 0
     for item in items:
@@ -413,31 +372,20 @@ def _project_relationships(
             continue
         subject_id = str(item.get("subject_id") or "").strip()
         object_id = str(item.get("object_id") or "").strip()
-        pre_subject = str(item.get("subject") or "").strip()
-        pre_object = str(item.get("object") or "").strip()
-
-        if canonical_names is not None:
-            # Round 4: try catalog → slug → '(未命名 {type})' → fall through
-            # to pre-resolved upstream value → drop.
-            resolved_subject = display_name_for(subject_id, canonical_names) if subject_id else None
-            resolved_object = display_name_for(object_id, canonical_names) if object_id else None
-            subject = (resolved_subject or pre_subject).strip()
-            object_value = (resolved_object or pre_object).strip()
-            if not subject or not object_value:
-                dropped += 1
-                continue
-        else:
-            subject = (pre_subject or subject_id).strip()
-            object_value = (pre_object or object_id).strip()
-
+        subject = resolve_entity_label(subject_id, canonical_names, item.get("subject"))
+        object_value = resolve_entity_label(object_id, canonical_names, item.get("object"))
         predicate = str(item.get("predicate") or "").strip()
         if not subject or not predicate or not object_value:
-            if canonical_names is not None:
-                dropped += 1
+            dropped += 1
             continue
         finding: dict[str, Any] = {
             "kind": "relationship",
-            "statement": f"{subject} {predicate} {object_value}",
+            "statement": f"{subject.text} {predicate} {object_value.text}",
+            "subject": subject.text,
+            "subject_is_owner": bool(user_id) and subject_id == f"user:{user_id}",
+            "predicate": predicate,
+            "target": object_value.text,
+            "target_slug_type": object_value.slug_type,
             "source_layer": "L2",
             "confidence": item.get("confidence"),
             "status": item.get("status"),
@@ -459,7 +407,7 @@ def _project_relationships(
 
 def _project_assertions(
     items: list[dict[str, Any]],
-    canonical_names: dict[str, str] | None = None,
+    canonical_names: dict[str, str],
 ) -> tuple[list[dict[str, Any]], int]:
     """Project L2 assertions into findings.
 
@@ -473,11 +421,9 @@ def _project_assertions(
     for item in items:
         if not isinstance(item, dict):
             continue
-        subject = _assertion_subject(item, canonical_names)
-        if canonical_names is not None and not subject:
-            dropped += 1
-            continue
-
+        subject = resolve_entity_label(
+            str(item.get("entity_id") or "").strip(), canonical_names, item.get("subject"),
+        )
         predicate = _assertion_predicate(item)
         target = _assertion_target(item, canonical_names)
         choices = assertion_value_options(item)
@@ -486,25 +432,12 @@ def _project_assertions(
             dropped += 1
             continue
         if not subject or not predicate or not value:
-            if canonical_names is not None:
-                dropped += 1
+            dropped += 1
             continue
         findings.append(_assertion_finding(
-            item, subject=subject, predicate=predicate, value=value, target=target,
+            item, subject=subject.text, predicate=predicate, value=value, target=target,
         ))
     return findings, dropped
-
-
-def _assertion_subject(
-    item: dict[str, Any],
-    canonical_names: dict[str, str] | None,
-) -> str:
-    entity_id = str(item.get("entity_id") or "").strip()
-    pre_subject = str(item.get("subject") or "").strip()
-    if canonical_names is None:
-        return (pre_subject or entity_id).strip()
-    resolved_subject = display_name_for(entity_id, canonical_names) if entity_id else None
-    return (resolved_subject or pre_subject).strip()
 
 
 def _assertion_predicate(item: dict[str, Any]) -> str:
@@ -524,12 +457,11 @@ def _assertion_value(item: dict[str, Any], target: str) -> str:
 
 def _assertion_target(
     item: dict[str, Any],
-    canonical_names: dict[str, str] | None,
+    canonical_names: dict[str, str],
 ) -> str:
     """Resolve the fact object independently of its scalar or polarity value."""
-    target_id = str(item.get("target_entity_id") or "").strip()
-    if target_id and canonical_names is not None:
-        item = {**item, "target_entity_name": canonical_names.get(target_id)}
+    if target_id := item.get("target_entity_id"):
+        return catalog_name_for(str(target_id).strip(), canonical_names) or ""
     return assertion_target_text(item)
 
 
@@ -950,10 +882,12 @@ def _infer_answer_kind_from_relationships(items: list[dict[str, Any]]) -> str | 
     for item in items:
         if not isinstance(item, dict):
             continue
-        object_value = str(item.get("object") or item.get("object_id") or "").strip()
-        if ":" not in object_value:
-            continue
-        entity_type, _, _ = object_value.partition(":")
+        entity_type = str(item.get("object_type") or "").strip()
+        if not entity_type:
+            parsed = parse_entity_id(str(item.get("object_id") or "").strip())
+            if parsed is None:
+                continue
+            entity_type = parsed[0]
         answer_kind = kind_by_entity_type.get(entity_type)
         if answer_kind:
             inferred_kinds.append(answer_kind)

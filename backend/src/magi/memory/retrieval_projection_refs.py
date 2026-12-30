@@ -6,7 +6,7 @@ from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 
-from .entity_display import display_name_for
+from .entity_display import resolve_entity_label
 from .hybrid_retrieval.models import RetrievalPayload
 
 
@@ -14,44 +14,19 @@ def build_entity_refs(
     payload: RetrievalPayload,
     *,
     plugin_entity_refs: list[dict[str, Any]] | None = None,
-    canonical_names: dict[str, str] | None = None,
+    canonical_names: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """Build the ``entity_refs`` array for the recall envelope.
-
-    When ``canonical_names`` is provided, each candidate ref's ``entity_id``
-    is resolved via the map. If the map has no entry AND the source row has
-    no pre-resolved ``canonical_name``/``name``/``label`` field of its own,
-    the ref is DROPPED — never rendered with the raw id as a chip label,
-    which would otherwise leak entity hashes into the UI surface (the
-    original "关系 74f953b57f75" bug).
-
-    When ``canonical_names`` is ``None``, behavior is identical to the
-    legacy projection — callers that pre-resolve names on the cards keep
-    working unchanged.
-    """
+    """Project catalog, card and plugin references through one label policy."""
     refs: list[dict[str, Any]] = []
-    trace = payload.trace if isinstance(payload.trace, dict) else {}
-    l2_trace = trace.get("l2_query_trace") if isinstance(trace.get("l2_query_trace"), dict) else {}
-    resolved_entities = l2_trace.get("resolved_entities") if isinstance(l2_trace.get("resolved_entities"), list) else []
-
-    for item in [*resolved_entities, *payload.l2_entity_cards]:
-        normalized = normalize_entity_ref(item, canonical_names=canonical_names)
-        if normalized is not None:
-            refs.append(normalized)
-
-    if isinstance(plugin_entity_refs, list):
-        for item in plugin_entity_refs:
-            if not isinstance(item, dict):
-                continue
-            if canonical_names is not None:
-                # Apply the same resolve-or-drop policy to plugin-supplied
-                # refs so a misbehaving plugin cannot reintroduce the leak.
-                normalized = normalize_entity_ref(item, canonical_names=canonical_names)
-                if normalized is None:
-                    continue
+    trace = payload.trace.get("l2_query_trace")
+    resolved_entities = trace.get("resolved_entities") if isinstance(trace, dict) else None
+    for group in (resolved_entities, payload.l2_entity_cards, plugin_entity_refs):
+        if not isinstance(group, list):
+            continue
+        for item in group:
+            normalized = normalize_entity_ref(item, canonical_names=canonical_names)
+            if normalized is not None:
                 refs.append(normalized)
-            else:
-                refs.append(item)
 
     return dedupe_records(refs, primary_key="entity_id")
 
@@ -69,48 +44,26 @@ def build_asset_refs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def normalize_entity_ref(
     item: Any,
     *,
-    canonical_names: dict[str, str] | None = None,
+    canonical_names: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Normalize a single entity ref candidate into the rendered shape.
-
-    When ``canonical_names`` is provided, the display name is resolved via
-    :func:`magi.memory.entity_display.display_name_for` (catalog → slug →
-    ``(未命名 {type})``) with any pre-resolved upstream name field taking
-    precedence over the slug/未命名 fallbacks. A ref is DROPPED (returns
-    ``None``) only when no source produces any name — preserving Phase 5's
-    safety invariant against rendering raw hashes as chip labels.
-
-    When ``canonical_names`` is ``None`` the legacy fallback chain is
-    preserved for backward compatibility.
-    """
+    """Keep the identifier for lookup only when the reference has a display name."""
     if not isinstance(item, dict):
         return None
     entity_id = str(item.get("entity_id") or item.get("resolved_entity_id") or "").strip()
     if not entity_id:
         return None
     entity_type = str(item.get("entity_type") or _type_from_entity_id(entity_id) or "").strip() or None
-    pre_canonical = str(item.get("canonical_name") or item.get("name") or item.get("label") or "").strip() or None
-
-    if canonical_names is not None:
-        # Round 4: catalog name wins, else pre-resolved upstream name (richer
-        # than slug), else slug / '(未命名 {type})' via display_name_for.
-        # Drop only when none of these produce a usable display string —
-        # which now requires the id to lack a 'type:slug' shape entirely.
-        if entity_id in canonical_names:
-            canonical_name = canonical_names[entity_id]
-        else:
-            canonical_name = pre_canonical or display_name_for(entity_id, canonical_names)
-        if not canonical_name:
-            return None
-    else:
-        canonical_name = pre_canonical
+    label = resolve_entity_label(
+        entity_id, canonical_names, item.get("canonical_name"), item.get("name"), item.get("label"),
+    )
+    if label is None:
+        return None
 
     match_source = str(item.get("match_source") or "").strip() or None
     normalized: dict[str, Any] = {"entity_id": entity_id}
     if entity_type is not None:
         normalized["entity_type"] = entity_type
-    if canonical_name is not None:
-        normalized["canonical_name"] = canonical_name
+    normalized["canonical_name"] = label.text
     if match_source is not None:
         normalized["match_source"] = match_source
     return normalized
@@ -119,13 +72,11 @@ def normalize_entity_ref(
 def normalize_asset_ref(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
-    metadata = item.get("metadata_json") if isinstance(item.get("metadata_json"), dict) else {}
-    activity_snapshot = activity_snapshot_from_metadata(metadata)
-    provenance = (
-        activity_snapshot.get("provenance")
-        if isinstance(activity_snapshot.get("provenance"), dict)
-        else {}
-    )
+    metadata = item.get("metadata_json")
+    activity_snapshot = activity_snapshot_from_metadata(metadata if isinstance(metadata, dict) else {})
+    provenance = activity_snapshot.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
 
     source_type = str(activity_snapshot.get("source_type") or item.get("source") or "").strip()
     source_item_id = str(

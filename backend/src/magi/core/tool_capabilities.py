@@ -97,7 +97,7 @@ class MemoryQueryPort(Protocol):
         *,
         payload: Any,
         request: Any,
-        canonical_names: Any = None,
+        canonical_names: dict[str, str],
     ) -> Any: ...
     async def get_tool_advisory(self, *, tool_names: list[str]) -> list[dict[str, Any]]:
         """Return advisory data without exposing a writable memory store."""

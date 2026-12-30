@@ -75,7 +75,7 @@ class TestCrossLayerFusion:
                 {
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:python",
+                    "object_id": "topic:python",
                     "confidence": 0.95,
                     "first_observed_at": 1.0,
                 },
@@ -96,14 +96,14 @@ class TestCrossLayerFusion:
                     "triple_id": "rel-low",
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:lo",
+                    "object_id": "topic:lo",
                     "confidence": 0.2,
                 },
                 {
                     "triple_id": "rel-high",
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:hi",
+                    "object_id": "topic:hi",
                     "confidence": 0.9,
                 },
             ],
@@ -112,8 +112,8 @@ class TestCrossLayerFusion:
         assert [(f["source_layer"], f["feedback_ref"], f["statement"]) for f in findings] == [
             ("L1", "event:event-high", "Event Hi"),
             ("L1", "event:event-low", "Event Lo"),
-            ("L2", "relationship:rel-high", "self LIKES topic:hi"),
-            ("L2", "relationship:rel-low", "self LIKES topic:lo"),
+            ("L2", "relationship:rel-high", "self LIKES hi"),
+            ("L2", "relationship:rel-low", "self LIKES lo"),
         ]
         assert payload.trace["layer_quota"]["kept_per_layer"] == {"L1": 2, "L2": 2}
 
@@ -135,7 +135,7 @@ class TestConfidenceFloor:
                     "triple_id": "edge",
                     "subject": "self",
                     "predicate": "USES",
-                    "object": "topic:editor",
+                    "object_id": "topic:editor",
                     "confidence": confidence,
                 }
             ],
@@ -451,14 +451,14 @@ class TestPredicateBonus:
                     "triple_id": "uses",
                     "subject": "self",
                     "predicate": "USES",
-                    "object": "topic:jazz",
+                    "object_id": "topic:jazz",
                     "confidence": 0.7,
                 },
                 {
                     "triple_id": "likes",
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:rock",
+                    "object_id": "topic:rock",
                     "confidence": 0.7,
                 },
             ],
@@ -481,14 +481,14 @@ class TestPredicateBonus:
                     "triple_id": "likes",
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:pop",
+                    "object_id": "topic:pop",
                     "confidence": 0.75,
                 },
                 {
                     "triple_id": "dislikes",
                     "subject": "self",
                     "predicate": "DISLIKES",
-                    "object": "topic:country",
+                    "object_id": "topic:country",
                     "confidence": 0.75,
                 },
             ]
@@ -639,7 +639,7 @@ class TestFindingTopic:
                 {
                     "subject": "self",
                     "predicate": "LIKES",
-                    "object": "topic:hachi-mi",
+                    "object_id": "topic:hachi-mi",
                     "confidence": 0.9,
                     "first_observed_at": 1.0,
                 }
@@ -657,7 +657,7 @@ class TestFindingTopic:
                 {
                     "subject": "罗永浩",
                     "predicate": "FOLLOWS",
-                    "object": object_value,
+                    "object_id": object_value,
                     "confidence": 0.9,
                     "first_observed_at": 1.0,
                 }
@@ -666,7 +666,7 @@ class TestFindingTopic:
         findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert [f["topic"] for f in findings] == expected
 
-    def test_assertion_topic_uses_value_after_colon(self):
+    def test_assertion_topic_uses_value(self):
         payload = _make_payload(
             l2_assertions=[
                 {

@@ -1,23 +1,8 @@
-"""Human-readable display fallback for entity_id when canonical_name is missing.
-
-Round 4 (C2 fix): Phase 5's drop-if-unresolved policy was too aggressive on
-fresh / partial entity_catalog deployments. This helper provides a graceful
-middle ground:
-
-1. canonical_name from catalog → best display
-2. else parse entity_id slug (the part after 'type:'):
-   - human-readable slug → use it
-   - hash-like slug → '(未命名 {type})'
-3. else (no 'type:slug' shape at all) → None (caller drops the finding/ref)
-
-This preserves Phase 5's safety invariant ('never render raw hash as the
-primary display field') while keeping the system usable when the
-entity_catalog hasn't been fully backfilled.
-"""
+"""Resolve readable entity labels separately from governed assertion targets."""
 
 from __future__ import annotations
 
-from typing import Optional
+from dataclasses import dataclass
 
 # Hash-likeness threshold: a slug is treated as a hash when length >= 8 AND
 # >= 80% of characters are lowercase hex (0-9, a-f). Empirical: matches the
@@ -28,7 +13,7 @@ _HASH_RATIO_THRESHOLD = 0.8
 _HEX_CHARS = frozenset("0123456789abcdef")
 
 
-def parse_entity_id(entity_id: str) -> Optional[tuple[str, str]]:
+def parse_entity_id(entity_id: str) -> tuple[str, str] | None:
     """Parse 'type:slug' into (type, slug). Only splits on the first colon
     so slugs containing ':' are preserved (e.g. 'preference:address_form:子涵'
     → ('preference', 'address_form:子涵')). Returns None when the format
@@ -55,24 +40,47 @@ def is_hash_like_slug(slug: str) -> bool:
     return (hex_count / len(slug)) >= _HASH_RATIO_THRESHOLD
 
 
-def display_name_for(
-    entity_id: str,
-    canonical_names: Optional[dict[str, str]],
-) -> Optional[str]:
-    """Resolve entity_id to a human-readable display string.
+def _name(entity_id: str, value: object) -> str | None:
+    """Identifiers and their opaque slugs cannot also serve as display labels."""
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    if not name or name == entity_id:
+        return None
+    parsed = parse_entity_id(entity_id)
+    if parsed and name == parsed[1] and is_hash_like_slug(name):
+        return None
+    return name
 
-    Priority:
-    1. canonical_names[entity_id] if present
-    2. slug part of 'type:slug' if slug looks human-readable
-    3. '(未命名 {type})' if slug looks like a hash
-    4. None if entity_id isn't 'type:slug' shape (caller drops)
-    """
-    if canonical_names and entity_id in canonical_names:
-        return canonical_names[entity_id]
+
+def catalog_name_for(entity_id: str, canonical_names: dict[str, str]) -> str | None:
+    """Return the authorized catalog name without deriving a target from a display hint."""
+    return _name(entity_id, canonical_names.get(entity_id)) if entity_id else None
+
+
+@dataclass(frozen=True, slots=True)
+class EntityLabel:
+    """Only a label derived from a readable slug carries a type for localization."""
+
+    text: str
+    slug_type: str | None = None
+
+
+def resolve_entity_label(
+    entity_id: str,
+    canonical_names: dict[str, str],
+    *labels: object,
+) -> EntityLabel | None:
+    """Prefer a catalog name, then a supplied label, then a readable typed identifier."""
+    if catalog_name := catalog_name_for(entity_id, canonical_names):
+        return EntityLabel(catalog_name)
+    for label in labels:
+        if name := _name(entity_id, label):
+            return EntityLabel(name)
     parsed = parse_entity_id(entity_id)
     if parsed is None:
         return None
     entity_type, slug = parsed
     if is_hash_like_slug(slug):
-        return f"(未命名 {entity_type})"
-    return slug
+        return EntityLabel(f"(未命名 {entity_type})")
+    return EntityLabel(slug, entity_type)

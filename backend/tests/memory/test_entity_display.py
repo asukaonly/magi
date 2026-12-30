@@ -1,19 +1,12 @@
-"""Unit tests for entity_id → human-readable display fallback (Round 4 / C2).
-
-Phase 5's drop-if-unresolved policy was too aggressive on fresh/partial
-entity_catalog deployments. This helper provides a middle ground:
-- canonical_name from catalog wins (best display)
-- else parse entity_id slug (good display when slug is human-readable)
-- else show '(unnamed {type})' (passable when slug is hash-like)
-- else drop (safe Phase 5 invariant when entity_id format is broken)
-"""
+"""Entity label provenance and typed identifier parsing."""
 
 from __future__ import annotations
 
 import pytest
 
 from magi.memory.entity_display import (
-    display_name_for,
+    EntityLabel,
+    resolve_entity_label,
     is_hash_like_slug,
     parse_entity_id,
 )
@@ -85,25 +78,24 @@ def test_hash_like_long_hex_with_some_non_hex():
     assert is_hash_like_slug("74f953b57f75gh01") is True  # 14/16 = 87.5% hex
 
 
-# ---- display_name_for ----
+# ---- resolve_entity_label ----
 
 def test_display_canonical_name_wins():
     """When canonical_name is present, use it regardless of entity_id."""
     canonical = {"74f953b57f75": "字节跳动"}
-    assert display_name_for("74f953b57f75", canonical) == "字节跳动"
+    assert resolve_entity_label("74f953b57f75", canonical) == EntityLabel("字节跳动")
 
 
-@pytest.mark.parametrize("canonical", [None, {}])
 @pytest.mark.parametrize(
     ("entity_id", "expected"),
     [
-        ("user:local_user", "local_user"),
-        ("topic:rust", "rust"),
-        ("organization:74f953b57f75", "(未命名 organization)"),
+        ("user:local_user", EntityLabel("local_user", "user")),
+        ("topic:rust", EntityLabel("rust", "topic")),
+        ("organization:74f953b57f75", EntityLabel("(未命名 organization)")),
         ("bare_hash_no_type", None),
         ("", None),
-        ("presence:account_a1b2c3d4", "account_a1b2c3d4"),
+        ("presence:account_a1b2c3d4", EntityLabel("account_a1b2c3d4", "presence")),
     ],
 )
-def test_display_without_catalog_uses_slug_or_unnamed_fallback(canonical, entity_id, expected):
-    assert display_name_for(entity_id, canonical) == expected
+def test_display_without_catalog_uses_slug_or_unnamed_fallback(entity_id, expected):
+    assert resolve_entity_label(entity_id, {}) == expected

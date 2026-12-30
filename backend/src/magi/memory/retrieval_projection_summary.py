@@ -29,29 +29,9 @@ def build_summary(
     if status == "not_found":
         return "未检索到可确认的历史记忆。"
 
-    if is_list_like_query(query):
-        grouped_summary = _build_grouped_preference_summary(findings)
-        if grouped_summary:
-            return grouped_summary
-
-    relationship_findings = [f for f in findings if f.get("kind") == "relationship"]
-    if relationship_findings:
-        primary = relationship_findings[0]
-        statement = str(primary.get("statement") or "").strip()
-        subject, predicate, object_value = split_relationship_statement(statement)
-        object_label = humanize_object(object_value)
-        if predicate == "LIKES":
-            return f"你喜欢{object_label}。"
-        if predicate == "DISLIKES":
-            return f"你讨厌{object_label}。"
-        if predicate == "INTERESTED_IN":
-            return f"你对{object_label}感兴趣。"
-        if predicate == "FOLLOWS":
-            return f"你关注{object_label}。"
-        if predicate == "USES":
-            return f"你有使用{object_label}的记录。"
-        if subject and predicate and object_value:
-            return f"{subject} {predicate} {object_value}"
+    relationships = [f for f in findings if f.get("kind") == "relationship"]
+    if relationships:
+        return _relationship_summary(relationships, grouped=is_list_like_query(query))
 
     assertion_findings = [f for f in findings if f.get("kind") == "assertion"]
     if assertion_findings:
@@ -86,68 +66,40 @@ def is_list_like_query(query: str) -> bool:
     return any(token in query_lower for token in ("哪些", "什么", "谁", "哪几个", "which", "what"))
 
 
-def split_relationship_statement(statement: str) -> tuple[str, str, str]:
-    parts = statement.split()
-    if len(parts) < 3:
-        return "", "", ""
-    return parts[0], parts[1], " ".join(parts[2:])
+def _target_label(item: dict[str, Any]) -> str:
+    target = str(item["target"])
+    kind = item["target_slug_type"]
+    if kind == "weather_state":
+        return WEATHER_LABELS_ZH.get(target.lower(), target.replace("-", " "))
+    if kind == "topic":
+        return f"{target.replace('-', ' ')}题材"
+    return target
 
 
-def humanize_object(object_value: str) -> str:
-    normalized = str(object_value or "").strip()
-    if not normalized:
-        return "相关对象"
-    if ":" in normalized:
-        entity_type, _, raw_value = normalized.partition(":")
-        if entity_type == "weather_state":
-            slug = raw_value.split("-", 1)[0].strip().lower()
-            return WEATHER_LABELS_ZH.get(slug, raw_value.replace("-", " "))
-        if entity_type == "topic":
-            topic_label = raw_value.replace("-", " ").strip()
-            return f"{topic_label}题材" if topic_label else "相关题材"
-        return raw_value.replace("-", " ")
-    return normalized
+_PREFERENCE_TEMPLATES = {
+    "LIKES": "你喜欢{}。",
+    "DISLIKES": "你讨厌{}。",
+    "INTERESTED_IN": "你对{}感兴趣。",
+    "FOLLOWS": "你关注{}。",
+    "USES": "你有使用{}的记录。",
+}
 
 
-def _build_grouped_preference_summary(findings: list[dict[str, Any]]) -> str | None:
-    relationship_findings = [
-        item for item in findings
-        if str(item.get("kind") or "").strip() == "relationship"
-    ]
-    if len(relationship_findings) < 2:
-        return None
-
-    subject, predicate, object_value = split_relationship_statement(
-        str(relationship_findings[0].get("statement") or "").strip()
-    )
-    if not subject or not predicate or not object_value:
-        return None
+def _relationship_summary(relationships: list[dict[str, Any]], *, grouped: bool) -> str:
+    """Apply second-person wording only to relationships bound to the requester."""
+    first = relationships[0]
+    predicate = first["predicate"]
+    template = _PREFERENCE_TEMPLATES.get(predicate)
+    if not first["subject_is_owner"] or template is None:
+        return str(first["statement"])
 
     labels: list[str] = []
-    for item in relationship_findings:
-        item_subject, item_predicate, item_object_value = split_relationship_statement(
-            str(item.get("statement") or "").strip()
-        )
-        if item_subject != subject or item_predicate != predicate or not item_object_value:
+    for item in relationships:
+        if not item["subject_is_owner"] or item["predicate"] != predicate:
             break
-        label = humanize_object(item_object_value)
-        if label and label not in labels:
+        label = _target_label(item)
+        if label not in labels:
             labels.append(label)
-        if len(labels) >= 3:
+        if not grouped or len(labels) == 3:
             break
-
-    if len(labels) < 2:
-        return None
-
-    joined_labels = "、".join(labels)
-    if predicate == "LIKES":
-        return f"你喜欢{joined_labels}。"
-    if predicate == "DISLIKES":
-        return f"你讨厌{joined_labels}。"
-    if predicate == "INTERESTED_IN":
-        return f"你对{joined_labels}感兴趣。"
-    if predicate == "FOLLOWS":
-        return f"你关注{joined_labels}。"
-    if predicate == "USES":
-        return f"你有使用{joined_labels}的记录。"
-    return None
+    return template.format("、".join(labels))

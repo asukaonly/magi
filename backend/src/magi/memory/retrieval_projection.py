@@ -41,10 +41,8 @@ def project_historical_recall(
 ) -> HistoricalRecallPayload:
     """Project a raw retrieval payload into an answer-facing recall contract.
 
-    When ``canonical_names`` is supplied, findings whose subject/object
-    ``entity_id`` has no entry in the map are DROPPED rather than rendered
-    with the raw id. The drop count is recorded in ``payload.trace`` as
-    ``dropped_unresolved_entity_count`` (only when greater than zero).
+    A missing catalog has no authorized names. The same projection rules
+    apply to an empty or partially populated catalog.
 
     Callers resolve untrusted query fields at intake. Projection reads the
     original controls, including exact reads and conversation constraints.
@@ -86,7 +84,7 @@ def project_historical_recall(
     parts = _build_projection_parts(
         payload=payload,
         request=request,
-        canonical_names=canonical_names,
+        canonical_names=canonical_names or {},
     )
 
     rejection = None
@@ -182,7 +180,7 @@ def _build_projection_parts(
     *,
     payload: RetrievalPayload,
     request: RetrievalQuery,
-    canonical_names: dict[str, str] | None,
+    canonical_names: dict[str, str],
 ) -> _ProjectionParts:
     findings, dropped_unresolved = _build_findings(
         payload, request, canonical_names
