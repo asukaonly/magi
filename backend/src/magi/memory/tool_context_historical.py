@@ -69,7 +69,6 @@ def _render_historical_recall(
     provenance = historical_recall.get("provenance") or {}
     coverage = historical_recall.get("coverage") or {}
     source_layers = provenance.get("source_layers") or []
-    primary_count = provenance.get("primary_count") or 0
 
     sections: list[str] = []
 
@@ -79,8 +78,6 @@ def _render_historical_recall(
         header_parts.append(f"mode={mode}")
     if source_layers:
         header_parts.append(f"sources={','.join(str(layer) for layer in source_layers)}")
-    if primary_count:
-        header_parts.append(f"items={primary_count}")
     if coverage:
         header_parts.append(f"coverage={coverage.get('kind') or 'unknown'}")
     sections.append(f"[Memory Recall] {' | '.join(header_parts)}")

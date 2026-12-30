@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import pytest
 
 from _shared.context_scope import context_scope
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
+from magi.memory.tool_context_historical import pack_historical_recall
 
 
 def test_project_historical_recall_prefers_l2_relationships_for_preference_recall() -> None:
@@ -69,6 +72,23 @@ def test_project_historical_recall_returns_not_found_when_no_results_exist() -> 
     assert projected.findings == []
     assert projected.insufficient_evidence is True
     assert projected.provenance["source_layers"] == []
+
+
+def test_pre_filter_hit_count_cannot_appear_as_delivered_evidence() -> None:
+    projected = project_historical_recall(
+        payload=RetrievalPayload(trace={"primary_count": 3}),
+        request=RetrievalQuery(
+            query="Find the earlier conversation", user_id="local_user",
+            session_id="session-1", time_range={}, query_mode="episode_recall",
+        ),
+    )
+    assert projected.provenance["primary_count"] == 3
+    text, selected = pack_historical_recall(
+        asdict(projected), max_items=10, max_text_chars=1000, max_encoded_chars=4096,
+    )
+    assert "status=not_found" in text
+    assert selected["findings"] == []
+    assert "items=" not in text
 
 
 def test_project_historical_recall_keeps_l1_evidence_for_temporal_exact_fact_queries() -> None:

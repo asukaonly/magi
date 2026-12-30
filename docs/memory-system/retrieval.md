@@ -1164,7 +1164,9 @@ finding projection. Keep the original rows through source verification,
 grounding, and ranking. Their provider metadata and diagnostic fields do not
 consume the answering model's finding budget. After source revision merging
 and visibility checks, charge the question and a contiguous page of projected
-findings to the selected model's input capacity. Continue from the first
+findings to the selected model's input capacity. The tool reports counts
+from the delivered page. The pre-filter `primary_count` stays in retrieval
+diagnostics and cannot represent the evidence the model received. Continue from the first
 unreturned candidate. An oversized leading finding reports partial coverage
 without silently substituting another fact. Explicit original reads retain
 their own offset contract. Raw answer/eval consumers still pack the enriched

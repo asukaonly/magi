@@ -505,14 +505,6 @@ def test_build_tool_message_payload_keeps_only_projected_historical_recall_for_m
 
     payload = postprocessor.build_tool_message_payload("memory_query", result)
 
-    # The compactor (memory/tool_context_historical.py) now renders the
-    # historical_recall block as prose instead of returning a trimmed
-    # dict. The original purpose of this test was to verify that
-    # internal-only fields (updated_at, evidence_ref_ids, retrieval
-    # debug trace) do not leak into the LLM-visible payload. The prose
-    # format achieves that by construction — they were never going to
-    # be rendered — so we now assert the prose carries the necessary
-    # surface info and excludes everything internal.
     historical = payload["data"]["recall"]
     assert isinstance(historical, str)
 
@@ -520,7 +512,9 @@ def test_build_tool_message_payload_keeps_only_projected_historical_recall_for_m
     assert "status=found" in historical
     assert "mode=exact_fact" in historical
     assert "sources=L2" in historical
-    assert "items=1" in historical
+    delivery = next(line for line in historical.splitlines() if line.startswith("delivery: "))
+    assert json.loads(delivery.removeprefix("delivery: "))["returned"]["findings"] == 1
+    assert "items=" not in historical
     assert "You like rainy weather." in historical
     assert "user:u1 LIKES weather_state:rainy" in historical
     assert "conf=0.94" in historical
