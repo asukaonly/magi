@@ -9,7 +9,10 @@ from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..answer_support import requested_fact
 from .evidence_selection import is_single_fact
-from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
+from .l1_handler import L1Handler
+from .l2_handler import L2Handler
+from .l3_handler import L3Handler
+from .l4_handler import L4Handler
 from .grounding_filter import GroundingFilter
 from .retained_scope import current_retained_scope
 from .models import (
@@ -17,13 +20,10 @@ from .models import (
 )
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
-from .service_plan_execution import execute_layer_plan
 from .service_policy import count_payload_results, intent_purpose, needs_question_expansion, rule_backstop_reason
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
-
-_execute_plan = execute_layer_plan
 
 
 def _can_omit_redundant_expansion(

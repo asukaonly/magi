@@ -1,8 +1,4 @@
-"""L2 knowledge graph handler for hybrid memory retrieval.
-
-Extracted from handlers.py for maintainability — L2Handler contains
-complex semantic relationship planning that warrants its own module.
-"""
+"""L2 knowledge graph handler for hybrid memory retrieval."""
 
 from __future__ import annotations
 

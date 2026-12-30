@@ -12,7 +12,7 @@ from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_se
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
 from .archive_semantics import ArchivedOriginalRanker
-from .handlers import L1Handler
+from .l1_handler import L1Handler
 from .intent_time import event_bounds
 from .retained_scope import current_retained_scope
 from .models import (

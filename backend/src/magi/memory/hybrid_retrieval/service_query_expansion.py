@@ -9,7 +9,7 @@ import logging
 from typing import Optional, cast, Any
 
 from ..answer_support import FactSupport
-from .handlers import L1Handler
+from .l1_handler import L1Handler
 from .models import L1Conditions, LayerQueryPlan, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_plan_execution import execute_layer_plan
 
@@ -160,9 +160,6 @@ class HybridRetrievalQueryExpansionMixin:
                 execute_layer_plan(
                     plan,
                     l1=effective_l1,
-                    l2=host._l2,
-                    l3=host._l3,
-                    l4=host._l4,
                     session_id=request.session_id,
                     user_id=request.user_id,
                 )

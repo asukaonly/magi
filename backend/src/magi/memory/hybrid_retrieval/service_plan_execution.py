@@ -8,17 +8,49 @@ from dataclasses import asdict, is_dataclass, replace
 from typing import Any, Optional, cast
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from .handlers import L1Handler, execute_plan
+from .l1_handler import L1Handler
+from .l2_handler import L2Handler
+from .l3_handler import L3Handler
+from .l4_handler import L4Handler
 from .debug_detail import log_detail
 from .retained_scope import current_retained_scope
 from .seal_scope import verify_l2
-from .models import L2Conditions, LayerQueryPlan, RetrievalPayload, RetrievalQuery
+from .models import (
+    L1Conditions, L2Conditions, L3Conditions, L4Conditions, LayerQueryPlan, RetrievalPayload, RetrievalQuery,
+)
 
 logger = logging.getLogger(__name__)
 
 
-async def execute_layer_plan(plan: LayerQueryPlan, **kwargs: Any) -> Any:
-    return await execute_plan(plan, **kwargs)
+async def execute_layer_plan(
+    plan: LayerQueryPlan,
+    *,
+    l1: L1Handler | None = None,
+    l2: L2Handler | None = None,
+    l3: L3Handler | None = None,
+    l4: L4Handler | None = None,
+    session_id: str | None = None,
+    user_id: str | None = None,
+) -> list[dict[str, Any]] | dict[str, Any]:
+    """Validate the layer contract before considering store availability."""
+    match plan.layer, plan.conditions:
+        case "L1", L1Conditions() as original:
+            if l1 is not None:
+                return await l1.execute(original, plan.time_range, session_id=session_id, user_id=user_id)
+        case "L2", L2Conditions() as knowledge:
+            if l2 is not None:
+                return await l2.execute(knowledge, plan.time_range, user_id=user_id)
+        case "L3", L3Conditions() as reflection:
+            if l3 is not None:
+                return await l3.execute(reflection, plan.time_range)
+        case "L4", L4Conditions() as procedural:
+            if l4 is not None:
+                return await l4.execute(procedural, plan.time_range)
+        case _:
+            raise ValueError("Layer and conditions do not match")
+
+    logger.warning("No handler available for layer %s", plan.layer)
+    return {"entity_cards": [], "relationships": []} if plan.layer == "L2" else []
 
 
 class HybridRetrievalPlanExecutionMixin:
@@ -135,8 +167,11 @@ class HybridRetrievalPlanExecutionMixin:
             session_id=request.session_id,
             user_id=request.user_id,
         )
-        if plan.layer == "L2" and scope and scope.verify_derivatives:
-            return await verify_l2(scope, result, memory=host._memory, request=request)
+        if plan.layer == "L2":
+            if not isinstance(result, dict):
+                raise TypeError("L2 retrieval must return a knowledge payload")
+            if scope and scope.verify_derivatives:
+                return await verify_l2(scope, result, memory=host._memory, request=request)
         return result
 
     def _record_plan_result(

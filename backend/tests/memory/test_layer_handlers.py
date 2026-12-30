@@ -8,14 +8,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import pytest_asyncio
 
-from magi.memory.hybrid_retrieval.handlers import (
-    L1Handler,
-    L2Handler,
-    L3Handler,
-    L4Handler,
-    execute_plan,
-)
-from magi.memory.hybrid_retrieval.service_plan_execution import execute_layer_plan
+from magi.memory.hybrid_retrieval.l1_handler import L1Handler
+from magi.memory.hybrid_retrieval.l2_handler import L2Handler
+from magi.memory.hybrid_retrieval.l3_handler import L3Handler
+from magi.memory.hybrid_retrieval.l4_handler import L4Handler
+from magi.memory.hybrid_retrieval.service_plan_execution import HybridRetrievalPlanExecutionMixin, execute_layer_plan
 from magi.memory.hybrid_retrieval.models import (
     L1Conditions,
     L2Conditions,
@@ -23,6 +20,7 @@ from magi.memory.hybrid_retrieval.models import (
     L3Conditions,
     L4Conditions,
     LayerQueryPlan,
+    RetrievalQuery,
     SemanticConstraint,
     TimeRange,
 )
@@ -922,21 +920,18 @@ class TestL4Handler:
 
 
 # -----------------------------------------------------------------------
-# execute_plan dispatch
+# Layer plan dispatch
 # -----------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "dispatch", [execute_plan, execute_layer_plan], ids=["direct", "service-wrapper"]
-)
 @pytest.mark.parametrize(
     "layer,condition_type",
     [("L1", L1Conditions), ("L2", L2Conditions), ("L3", L3Conditions), ("L4", L4Conditions)],
 )
 @pytest.mark.parametrize("available", [False, True])
 async def test_layer_dispatch_preserves_context_and_result_shape(
-    dispatch, layer, condition_type, available
+    layer, condition_type, available
 ):
     conditions = condition_type(content_query="specific evidence", limit=7)
     time_range = TimeRange(start=1234.0, end=5678.0)
@@ -959,7 +954,7 @@ async def test_layer_dispatch_preserves_context_and_result_shape(
     selected.execute.return_value = expected
     if not available:
         handlers[layer.lower()] = None
-    result = await dispatch(plan, **handlers, user_id="owner-7", session_id="session-9")
+    result = await execute_layer_plan(plan, **handlers, user_id="owner-7", session_id="session-9")
     if available:
         assert result is expected
         kwargs = {"user_id": "owner-7"} if layer in {"L1", "L2"} else {}
@@ -972,6 +967,32 @@ async def test_layer_dispatch_preserves_context_and_result_shape(
     for name, handler in handlers.items():
         if handler is not None and name != layer.lower():
             handler.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "layer,condition_type",
+    [("L1", L2Conditions), ("L2", L3Conditions), ("L3", L4Conditions), ("L4", L1Conditions)],
+)
+@pytest.mark.parametrize("available", [False, True])
+async def test_layer_mismatch_cannot_become_an_empty_result(layer, condition_type, available):
+    handler = AsyncMock()
+    plan = LayerQueryPlan(layer=layer, conditions=condition_type())
+    with pytest.raises(ValueError, match="Layer and conditions do not match"):
+        await execute_layer_plan(plan, **{layer.lower(): handler if available else None})
+    handler.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_l2_handler_cannot_return_an_event_list_for_knowledge():
+    host = SimpleNamespace(_l2=AsyncMock(spec=L2Handler), _l3=None, _l4=None)
+    host._l2.execute.return_value = []
+    plan = LayerQueryPlan(layer="L2", conditions=L2Conditions())
+    executor = HybridRetrievalPlanExecutionMixin()
+    with pytest.raises(TypeError, match="L2 retrieval must return a knowledge payload"):
+        await executor._execute_single_layer_plan(
+            plan=plan, l1=None, request=RetrievalQuery(query="evidence"), host=host,
+        )
 
 
 class TestL2HandlerEdgeVectorSupplement:

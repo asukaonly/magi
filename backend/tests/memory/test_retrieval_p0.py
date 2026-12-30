@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from magi.memory.l1.event_store import L1EventStore
-from magi.memory.hybrid_retrieval.handlers import L1Handler
+from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 from magi.memory.hybrid_retrieval.models import (
     L1Conditions,
     L2Conditions,

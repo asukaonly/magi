@@ -12,7 +12,8 @@ import time
 import aiosqlite
 import pytest
 
-from magi.memory.hybrid_retrieval.handlers import L3Handler, L4Handler
+from magi.memory.hybrid_retrieval.l3_handler import L3Handler
+from magi.memory.hybrid_retrieval.l4_handler import L4Handler
 from magi.memory.hybrid_retrieval.models import (
     L3Conditions,
     L4Conditions,

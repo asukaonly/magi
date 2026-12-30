@@ -256,7 +256,7 @@ class TestL1HandlerGraphSpreading:
         store.filter_ids_by_user = AsyncMock(return_value=[])
         store.fetch_events = AsyncMock(return_value=[{"event_id": "evt1"}])
 
-        from magi.memory.hybrid_retrieval.handlers import L1Handler
+        from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 
         config = RetrievalConfig()
         l2_store = _mock_l2_store(
@@ -309,7 +309,7 @@ class TestL1HandlerGraphSpreading:
         )
 
         config = RetrievalConfig(graph_spreading_enabled=True)
-        from magi.memory.hybrid_retrieval.handlers import L1Handler
+        from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 
         handler = L1Handler(store, config, l2_store=l2_store)
 

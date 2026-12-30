@@ -487,6 +487,13 @@ time budgets still apply. An incomplete scan can supply examples but cannot
 support totals or an assertion of absence. Source coverage checks remain
 independent of local aggregate completeness.
 
+**Layer dispatch.** The plan executor owns the mapping from a layer to its
+condition type and handler. A mismatched plan is an execution error even if the
+store is unavailable. A well-formed plan without an installed handler returns
+the layer's empty result. L2 returns a knowledge payload, never an L1 event
+list. Query expansion receives only the scoped L1 handler
+and the requesting user and session. It cannot request a derived layer.
+
 **L1 candidate scope.** The hybrid handler builds the same event filters for
 initial candidate selection and final hydration. The vector branch selects
 published children for the current profile, covering all eligible dates, and

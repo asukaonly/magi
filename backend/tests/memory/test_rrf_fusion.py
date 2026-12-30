@@ -8,7 +8,8 @@ import time
 
 import pytest
 
-from magi.memory.hybrid_retrieval.handlers import L1Handler, rrf_fuse
+from magi.memory.hybrid_retrieval.handler_base import rrf_fuse
+from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 from magi.memory.hybrid_retrieval.models import (
     L1Conditions,
     TimeRange,

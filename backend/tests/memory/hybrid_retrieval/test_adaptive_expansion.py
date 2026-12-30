@@ -117,6 +117,7 @@ async def test_missing_detail_retries_even_with_many_hits_and_rechecks_authority
         content_query="piano booking venue", source_filters=["calendar"], domain_filters=["personal"],
         context_scope={"workspace": "a"}, event_types=["booking"], importance_min=0.1,
     )
+    assert set(execute.await_args.kwargs) == {"l1", "user_id", "session_id"}
     assert execute.await_args.kwargs["user_id"] == "owner"
     assert execute.await_args.kwargs["session_id"] == "session"
     assert result.trace["query_expansion_eligible"] == 1

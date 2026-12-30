@@ -19,7 +19,10 @@ from ..context_scope import (
     normalize_context_scope,
 )
 from .correction_evidence_governance import decide_l1_correction_evidence
-from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
+from .l1_handler import L1Handler
+from .l2_handler import L2Handler
+from .l3_handler import L3Handler
+from .l4_handler import L4Handler
 from .grounding import mentions_fact_subject, named_fact_subject
 from .evidence.session_bundles import EvidenceBundleMixin
 from .indexical_resolver import IndexicalResolution, resolve as resolve_indexical

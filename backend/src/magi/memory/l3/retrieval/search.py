@@ -7,7 +7,7 @@ from typing import Any
 
 from ...embedding.embedding_text_builders import build_l3_embedding_text
 from ...hybrid_retrieval.fts_utils import tokenize_for_fts
-from ...hybrid_retrieval.handlers import rrf_fuse
+from ...hybrid_retrieval.handler_base import rrf_fuse
 from ..source_event_governance import active_summary_predicate
 from ..storage.serialization import row_to_summary_dict
 
