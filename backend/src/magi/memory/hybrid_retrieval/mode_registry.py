@@ -27,6 +27,7 @@ class QueryModePlan:
     l1_retrieval_scopes: list[str] | None = None
     allow_query_expansion: bool = True
     time_decay_enabled: bool = True
+    historical_events: bool = False
 
 
 # Relative answer-slot weights, calibrated against real recall data, not hard per-layer caps.
@@ -39,6 +40,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     # new mode here, include L1 in primary or fallback.
     "event_stream": QueryModePlan(
         mode="event_stream",
+        historical_events=True,
         l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L1"],
         fallback_layers=[],
@@ -100,6 +102,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     ),
     "episode_recall": QueryModePlan(
         mode="episode_recall",
+        historical_events=True,
         l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],
@@ -121,6 +124,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     ),
     "experience_recall": QueryModePlan(
         mode="experience_recall",
+        historical_events=True,
         l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],

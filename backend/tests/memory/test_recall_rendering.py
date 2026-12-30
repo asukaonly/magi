@@ -11,7 +11,6 @@ from magi.memory.recall_rendering import (
     format_relative,
     format_time_range,
     format_timestamp,
-    is_echo_finding,
     truncate_statement,
 )
 
@@ -128,39 +127,6 @@ class TestAggregateByStatement:
             for row in result
         ] == ([] if empty else [("B", 1, 150.0, 150.0, 0.7), ("A", 3, 100.0, 300.0, 0.9)])
         assert findings == before
-
-
-class TestIsEchoFinding:
-    @pytest.mark.parametrize(
-        "case_finding_text",
-        [
-            pytest.param("我喜欢什么音乐", id="exact_match"),
-            pytest.param("我喜欢什么音乐呢", id="high_overlap"),
-        ],
-    )
-    def test_query_echo_detection_handles_exact_and_high_overlap(self, case_finding_text):
-        assert is_echo_finding(
-            {"kind": "event", "source_layer": "L1", "statement": case_finding_text}, "我喜欢什么音乐"
-        )
-
-
-    @pytest.mark.parametrize(
-        "case_query,case_finding_kind,case_layer,case_finding_text",
-        [
-            pytest.param(
-                "我喜欢什么音乐", "event", "L1", "Chrome 浏览了某网站", id="not_echo_different_content"
-            ),
-            pytest.param("我喜欢什么音乐", "relationship", "L2", "我喜欢什么音乐", id="not_echo_l2"),
-            pytest.param("", "event", "L1", "hello", id="empty_query"),
-        ],
-    )
-    def test_non_echo_findings_preserve_layer_and_query_distinctions(
-        self, case_query, case_finding_kind, case_layer, case_finding_text
-    ):
-        assert not is_echo_finding(
-            {"kind": case_finding_kind, "source_layer": case_layer, "statement": case_finding_text},
-            case_query,
-        )
 
 
 class TestBuildAssetManifest:

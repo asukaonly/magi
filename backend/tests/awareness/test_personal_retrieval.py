@@ -26,7 +26,7 @@ def source_result(request, *, items=True, snapshot=True):
 @pytest.mark.asyncio
 async def test_bounded_pages_recheck_memory_and_never_claim_exhaustive(tmp_path):
     payload = RetrievalPayload(l1_events=[
-        {"event_id": f"event-{index}", "content": f"Historical item {index}", "score": 1 - index / 100}
+        {"evidence_class": "external_observation", "event_id": f"event-{index}", "content": f"Historical item {index}", "score": 1 - index / 100}
         for index in range(45)
     ])
     service, _, _ = setup_service(tmp_path, payload)
@@ -48,8 +48,8 @@ async def test_bounded_pages_recheck_memory_and_never_claim_exhaustive(tmp_path)
 
 @pytest.mark.asyncio
 async def test_pending_forget_blocks_local_event_and_neighbor_before_delivery(tmp_path):
-    primary = {"event_id": "primary", "content": "Original plan", "author_type": "user"}
-    neighbor = {"event_id": "forgotten", "content": "Private neighbor", "author_type": "user"}
+    primary = {"evidence_class": "user_self_report", "event_id": "primary", "content": "Original plan", "author_type": "user"}
+    neighbor = {"evidence_class": "user_self_report", "event_id": "forgotten", "content": "Private neighbor", "author_type": "user"}
     payload = RetrievalPayload(l1_events=[primary], l1_evidence_bundles=[{
         "hit_event_ids": ["primary"], "answer_events": [neighbor],
     }], resolved_mode="episode_recall")
@@ -92,8 +92,8 @@ async def test_latest_requires_a_unique_grounded_occurrence_on_this_page(
     tmp_path, second_time, grounding, page_offset,
 ):
     payload = local_payload([
-        {"event_id": "a", "content": "The studio reading was 18.", "timestamp": 100},
-        {"event_id": "b", "content": "The studio reading was 20.", "timestamp": second_time},
+        {"evidence_class": "external_observation", "event_id": "a", "content": "The studio reading was 18.", "timestamp": 100},
+        {"evidence_class": "external_observation", "event_id": "b", "content": "The studio reading was 20.", "timestamp": second_time},
     ], domain_hint="unknown", operation="latest_observation")
     payload.trace["grounding_filter"] = grounding
     service, _, _ = setup_service(tmp_path, payload)
@@ -107,7 +107,7 @@ async def test_latest_requires_a_unique_grounded_occurrence_on_this_page(
 @pytest.mark.asyncio
 async def test_latest_rechecks_visibility_before_returning_an_observation(tmp_path):
     payload = local_payload([
-        {"event_id": "forgotten", "content": "The latest private reading was 20.", "timestamp": 300},
+        {"evidence_class": "external_observation", "event_id": "forgotten", "content": "The latest private reading was 20.", "timestamp": 300},
     ], domain_hint="unknown", operation="latest_observation")
     payload.trace["grounding_filter"] = {"applied": True, "kept_relationships": 0}
     service, _, _ = setup_service(tmp_path, payload)
@@ -355,8 +355,8 @@ async def test_governed_fact_can_answer_alongside_a_context_only_original(tmp_pa
 @pytest.mark.asyncio
 async def test_latest_reading_cannot_borrow_subject_support_from_an_older_page_item(tmp_path):
     payload = local_payload([
-        {"event_id": "nora", "content": "Nora's count was 8.", "timestamp": 100},
-        {"event_id": "mina", "content": "Mina's count was 20.", "timestamp": 200},
+        {"evidence_class": "external_observation", "event_id": "nora", "content": "Nora's count was 8.", "timestamp": 100},
+        {"evidence_class": "external_observation", "event_id": "mina", "content": "Mina's count was 20.", "timestamp": 200},
     ], domain_hint="unknown", operation="latest_observation")
     payload.trace.update(
         grounding_filter={"applied": True, "kept_relationships": 0},
@@ -503,7 +503,7 @@ async def test_timeout_is_not_a_completed_empty_search(tmp_path):
 ])
 async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_path, query, noise, direct):
     for statement, expected in [(noise, "partial"), (direct, "sufficient")]:
-        payload = local_payload([{"event_id": "e", "content": statement, "timestamp": 100}], domain_hint="unknown")
+        payload = local_payload([{"evidence_class": "external_observation", "event_id": "e", "content": statement, "timestamp": 100}], domain_hint="unknown")
         service, _, _ = setup_service(tmp_path, payload)
         result = await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only")
         recall = result["recall"]
@@ -518,8 +518,8 @@ async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_p
 @pytest.mark.asyncio
 async def test_weak_model_cannot_join_the_subject_and_the_location_across_pages(tmp_path):
     payload = local_payload([
-        {"event_id": "a", "content": "我的合同放在抽屉。", "timestamp": 300},
-        {"event_id": "b", "content": "相机放在书房。", "timestamp": 200},
+        {"evidence_class": "user_self_report", "event_id": "a", "content": "我的合同放在抽屉。", "timestamp": 300},
+        {"evidence_class": "user_self_report", "event_id": "b", "content": "相机放在书房。", "timestamp": 200},
     ], domain_hint="unknown")
     payload.trace["grounding_filter"] = {"applied": True, "kept_events": 2}
     service, _, _ = setup_service(tmp_path, payload)
@@ -539,8 +539,8 @@ async def test_weak_model_cannot_join_the_subject_and_the_location_across_pages(
 ])
 async def test_recorded_update_uses_comparable_event_time_not_import_time(tmp_path, timestamp, metadata, expected):
     payload = local_payload([
-        {"event_id": "late-import", "content": "取件柜密码是 8245。", "timestamp": 100, "created_at": 999},
-        {"event_id": "new", "content": "取件柜密码改为 6302。", "timestamp": timestamp, "metadata": metadata},
+        {"evidence_class": "external_observation", "event_id": "late-import", "content": "取件柜密码是 8245。", "timestamp": 100, "created_at": 999},
+        {"evidence_class": "external_observation", "event_id": "new", "content": "取件柜密码改为 6302。", "timestamp": timestamp, "metadata": metadata},
     ], domain_hint="unknown", operation="latest_observation")
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="取件柜密码现在改成多少了？")))["recall"]
@@ -558,7 +558,7 @@ async def test_recorded_update_uses_comparable_event_time_not_import_time(tmp_pa
     ["电表读数可能是 72。"],
 ])
 async def test_unknown_place_or_other_property_needs_clarification(tmp_path, texts):
-    payload = local_payload([{"event_id": str(i), "content": text, "timestamp": 200 + i}
+    payload = local_payload([{"evidence_class": "external_observation", "event_id": str(i), "content": text, "timestamp": 200 + i}
                              for i, text in enumerate(texts)], domain_hint="unknown", operation="latest_observation")
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="电表最新读数是多少？")))["recall"]
@@ -578,7 +578,7 @@ async def test_unknown_place_or_other_property_needs_clarification(tmp_path, tex
     ("我那次住在哪家酒店？", "我取消了西城酒店的预订。"),
 ])
 async def test_related_words_do_not_establish_requested_relation(tmp_path, query, candidate):
-    payload = local_payload([{"event_id": "noise", "content": candidate, "timestamp": 100}], domain_hint="unknown")
+    payload = local_payload([{"evidence_class": "external_observation", "event_id": "noise", "content": candidate, "timestamp": 100}], domain_hint="unknown")
     payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only"))["recall"]
@@ -592,8 +592,8 @@ async def test_related_words_do_not_establish_requested_relation(tmp_path, query
 ])
 async def test_numeric_reading_must_belong_to_the_property_in_its_clause(tmp_path, noise):
     payload = local_payload([
-        {"event_id": "a", "content": "A栋电表读数是 412。", "timestamp": 100},
-        {"event_id": "b", "content": noise, "timestamp": 200},
+        {"evidence_class": "external_observation", "event_id": "a", "content": "A栋电表读数是 412。", "timestamp": 100},
+        {"evidence_class": "external_observation", "event_id": "b", "content": noise, "timestamp": 200},
     ], domain_hint="unknown", operation="latest_observation")
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="上次记录的A栋电表读数是多少？")))["recall"]
@@ -610,7 +610,7 @@ async def test_numeric_reading_must_belong_to_the_property_in_its_clause(tmp_pat
 ])
 async def test_followup_domain_guess_does_not_determine_the_originals_authority(tmp_path, source, fields, expected):
     payload = local_payload([
-        {"event_id": "field", "content": "Recorded list length is 120.", "source": source, "timestamp": 100},
+        {"evidence_class": "external_observation", "event_id": "field", "content": "Recorded list length is 120.", "source": source, "timestamp": 100},
     ], domain_hint="calendar", operation="latest_observation", required_fields=fields)
     payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
     service, _, _ = setup_service(tmp_path, payload)
@@ -776,7 +776,7 @@ async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope
         )
         for number in range(102):
             rows.append({
-                "event_id": f"{account}-{number}", "content": f"Page {number}", "timestamp": number,
+                "evidence_class": "external_observation", "event_id": f"{account}-{number}", "content": f"Page {number}", "timestamp": number,
                 "source": "reader", "l1_retrieval_scope": "fact_authoritative", "user_id": "u1",
                 "metadata_json": {
                     "source_domain": "timeline", "source_provider": "", "source_connection_id": account,
@@ -1061,7 +1061,7 @@ async def test_early_timeout_recovery_honors_changes_and_deadline(tmp_path, caus
 async def test_native_recall_never_discovers_connections_from_semantic_hints(tmp_path, has_match):
     from magi.memory.tool_context_historical import compact_historical_recall
 
-    chat = {"user_id": "u", "event_id": "chat-id", "source": "chat", "content": "Travel by train"}
+    chat = {"user_id": "u", "evidence_class": "user_self_report", "event_id": "chat-id", "source": "chat", "content": "Travel by train"}
     payload = local_payload([chat] if has_match else [], provider_hint="gmail", account_hint="work")
     service, registry, _ = setup_service(tmp_path, payload)
     registry.list_queryable_sources = lambda **kwargs: pytest.fail("Native lookup must not discover connections")
@@ -1197,8 +1197,8 @@ async def test_shared_name_search_keeps_only_introductions_and_no_action_evidenc
     from magi.memory.tool_context_historical import compact_historical_recall
 
     payload = local_payload([
-        {"event_id": "intro", "content": "Chris at work is Ada. Her tag is blue.", "score": 0.9},
-        {"event_id": "other", "content": "A different tag is green.", "score": 1.0},
+        {"evidence_class": "user_self_report", "event_id": "intro", "content": "Chris at work is Ada. Her tag is blue.", "score": 0.9},
+        {"evidence_class": "user_self_report", "event_id": "other", "content": "A different tag is green.", "score": 1.0},
     ], freshness="current")
     payload.trace.update(ambiguous_person_reference=True, person_introduction_event_ids=["intro"])
     service, registry, connections = setup_service(tmp_path, payload)

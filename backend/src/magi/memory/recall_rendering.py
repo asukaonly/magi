@@ -152,43 +152,6 @@ def aggregate_by_statement(
 
 
 # ---------------------------------------------------------------------------
-# Echo detection
-# ---------------------------------------------------------------------------
-
-def is_echo_finding(finding: dict[str, Any], query: str) -> bool:
-    """Return *True* when *finding* is a conversation echo of *query*.
-
-    A conversation echo is an L1 event whose statement is essentially the
-    query text itself (recorded by the event pipeline) or the assistant's
-    previous answer to that same query.
-    """
-    if finding.get("kind") != "event":
-        return False
-    if finding.get("source_layer") != "L1":
-        return False
-
-    statement = str(finding.get("statement") or "").strip()
-    query_normalized = query.strip()
-    if not statement or not query_normalized:
-        return False
-
-    if statement == query_normalized:
-        return True
-
-    shorter, longer = (
-        (query_normalized, statement)
-        if len(query_normalized) <= len(statement)
-        else (statement, query_normalized)
-    )
-    if len(shorter) >= 4 and shorter in longer:
-        ratio = len(shorter) / len(longer)
-        if ratio > 0.85:
-            return True
-
-    return False
-
-
-# ---------------------------------------------------------------------------
 # Asset manifest
 # ---------------------------------------------------------------------------
 

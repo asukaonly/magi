@@ -12,7 +12,10 @@ from magi.memory.tool_context_historical import compact_historical_recall
 
 
 async def _lookup(question, text, *, trace=None, mode="auto", query=None, **fields):
-    row = {"event_id": "early", "content": text, "content_type": "text", "timestamp": 100, **fields}
+    row = {
+        "event_id": "early", "content": text, "content_type": "text", "timestamp": 100,
+        "evidence_class": "user_self_report", **fields,
+    }
     payload = RetrievalPayload(l1_events=[row], trace=trace or {})
     port = personal_port(SimpleNamespace(query=AsyncMock(return_value=payload), get_canonical_names=AsyncMock(return_value={})),
                          owner="owner")

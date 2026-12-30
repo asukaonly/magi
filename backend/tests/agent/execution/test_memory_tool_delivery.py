@@ -253,7 +253,8 @@ async def test_governed_neighbors_reach_chat_with_speaker_correction_and_timelin
     events = [
         {"event_id": key, "content": content, "timestamp": index + 1,
          "user_id": "owner", "session_id": "past", "source": "chat", "author_type": speaker,
-         "l1_retrieval_scope": "fact_authoritative", "evidence_class": "user_self_report" if speaker == "user" else "assistant_freeform"}
+         "l1_retrieval_scope": "fact_authoritative" if speaker == "user" else "conversation_only",
+         "evidence_class": "user_self_report" if speaker == "user" else "assistant_freeform"}
         for index, (key, content, speaker) in enumerate([
             ("old", "Book on Friday.", "assistant"),
             ("hit", "Agreed, but only if the fare is refundable.", "user"),
@@ -298,7 +299,7 @@ async def test_expanded_evidence_obeys_scope_and_fails_closed():
 @pytest.mark.parametrize("limit", [1, 20, 40])
 def test_requested_breadth_reaches_chat_instead_of_fixed_layer_ceiling(limit):
     payload = RetrievalPayload(l1_events=[
-        {"event_id": f"e{i}", "content": f"Recorded item {i:02}", "score": 0.9}
+        {"evidence_class": "external_observation", "event_id": f"e{i}", "content": f"Recorded item {i:02}", "score": 0.9}
         for i in range(50)
     ])
     recall = project_historical_recall(payload=payload, request=RetrievalQuery(
@@ -324,7 +325,7 @@ def test_delivery_continuation_does_not_skip_budget_omissions():
 def test_original_chunk_survives_real_projection_and_tool_message():
     content = "START " + "原文" * 2500 + " END only if refundable."
     recall = project_historical_recall(payload=RetrievalPayload(l1_events=[{
-        "event_id": "original", "content": content, "author_type": "user",
+        "event_id": "original", "evidence_class": "user_self_report", "content": content, "author_type": "user",
         "read": {"offset": 0, "next_offset": 6000, "total_chars": 9000},
     }], resolved_mode="episode_recall"), request=RetrievalQuery(query="read", read_event_id="original"))
     rendered = deliver(asdict(recall))

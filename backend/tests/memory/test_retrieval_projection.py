@@ -76,6 +76,7 @@ def test_project_historical_recall_keeps_l1_evidence_for_temporal_exact_fact_que
         l1_events=[
             {
                 "event_id": "evt-photo-1",
+                "evidence_class": "external_observation",
                 "content": "2022-09-02 周五傍晚用 Apple iPhone 13 Pro Max 在Hangzhou, 浙江省拍摄了1 张照片",
                 "score": 0.93,
                 "timestamp": 1662114600.0,
@@ -119,7 +120,7 @@ def test_project_historical_recall_keeps_l1_evidence_for_temporal_exact_fact_que
 
 @pytest.mark.parametrize("fields", [{}, {"content_type": "text"}, {"source_item_id": "turn"}])
 def test_a_text_original_is_not_its_own_file_attachment(fields: dict) -> None:
-    original = {"event_id": "turn", "content": "Delivery reference X204.", **fields}
+    original = {"evidence_class": "external_observation", "event_id": "turn", "content": "Delivery reference X204.", **fields}
     recall = project_historical_recall(
         payload=RetrievalPayload(l1_events=[original]),
         request=RetrievalQuery(query="Delivery reference"),
@@ -129,7 +130,7 @@ def test_a_text_original_is_not_its_own_file_attachment(fields: dict) -> None:
 
 
 def test_media_path_identifies_a_file_without_a_declared_kind() -> None:
-    original = {"event_id": "sheet", "content": "Order form", "media_path": "form.pdf"}
+    original = {"evidence_class": "external_observation", "event_id": "sheet", "content": "Order form", "media_path": "form.pdf"}
     recall = project_historical_recall(
         payload=RetrievalPayload(l1_events=[original]),
         request=RetrievalQuery(query="Order form"),
@@ -142,6 +143,7 @@ def test_project_historical_recall_emits_generic_entity_and_asset_refs() -> None
         l1_events=[
             {
                 "event_id": "evt-photo-1",
+                "evidence_class": "external_observation",
                 "source": "timeline",
                 "content_type": "image",
                 "timestamp": "2022-09-02T10:30:00Z",
@@ -223,6 +225,7 @@ def test_exact_fact_retains_ranked_l1_quota_alongside_l2() -> None:
         l1_events=[
             {
                 "event_id": f"evt-{i}",
+                "evidence_class": "external_observation",
                 "content": f"Independent recorded activity {i}",
                 "score": i / 10,
                 "timestamp": 1710000000 + i,
@@ -551,3 +554,80 @@ def test_query_boundary_preserves_retrieval_controls() -> None:
         request.time_range,
         request.query_mode,
     ) == ("q", "u", "s", {"start": 1}, "exact_fact")
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"evidence_class": "unknown"},
+        {"evidence_class": "future_kind", "l1_retrieval_scope": "fact_authoritative"},
+        {"evidence_class": "user_self_report", "evidence_status": "classification_error"},
+        {"evidence_class": "external_observation", "l1_retrieval_scope": "audit_only"},
+        {"evidence_class": "assistant_tool_grounded", "l1_retrieval_scope": "fact_authoritative"},
+        {"evidence_class": "user_request"},
+        {"evidence_class": "user_self_report", "l1_retrieval_scope": "conversation_only"},
+        {"evidence_class": "assistant_quote"},
+        {"evidence_class": "system_runtime"},
+    ],
+)
+@pytest.mark.parametrize("mode", ["exact_fact", "cross_session"])
+def test_projection_cannot_infer_fact_authority_or_expose_filtered_assets(metadata, mode):
+    row = {"event_id": "entry", "content": "The delivery is due tomorrow.", "media_path": "order.pdf", **metadata}
+    result = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[row]), request=RetrievalQuery(query="delivery", query_mode=mode),
+    )
+    assert not result.findings
+    assert not result.asset_refs
+    assert result.insufficient_evidence
+
+
+@pytest.mark.parametrize("mode", ["episode_recall", "exact_fact"])
+def test_requesting_dialogue_preserves_the_exchange_without_granting_audit_access(mode):
+    rows = [
+        {"event_id": "reply", "evidence_class": "assistant_tool_grounded", "content": "Check the locator."},
+        {"event_id": "audit", "evidence_class": "system_runtime", "content": "Telemetry", "media_path": "log.txt"},
+        {"event_id": "blocked", "evidence_class": "user_question", "l1_retrieval_scope": "audit_only",
+         "content": "unavailable"},
+    ]
+    result = project_historical_recall(
+        payload=RetrievalPayload(l1_events=rows),
+        request=RetrievalQuery(query="delivery", query_mode=mode, include_conversation=True),
+    )
+    assert [(row["memory_ref"], row["evidence_semantics"]) for row in result.findings] == [
+        ("reply", "historical_record")
+    ]
+    assert not result.asset_refs
+
+
+def test_an_original_with_no_factual_authority_is_visible_only_as_history():
+    row = {
+        "event_id": "entry", "content": "How about tomorrow?", "evidence_class": "unknown",
+        "l1_retrieval_scope": "none", "evidence_semantics": "historical_record",
+    }
+    result = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[row]),
+        request=RetrievalQuery(query="delivery", read_event_id="entry", query_mode="episode_recall"),
+    )
+    assert result.findings[0]["evidence_semantics"] == "historical_record"
+
+
+def test_attachments_belong_to_one_released_original_not_reused_ids():
+    rows = [
+        {"event_id": "shared", "content": "audit", "evidence_class": "system_runtime", "media_path": "hidden.pdf"},
+        {"event_id": "shared", "content": "report", "evidence_class": "external_observation"},
+        {"event_id": "other", "content": "Later", "evidence_class": "external_observation", "media_path": "later.pdf"},
+    ]
+    result = project_historical_recall(
+        payload=RetrievalPayload(l1_events=rows), request=RetrievalQuery(query="reports", limit=1),
+    )
+    assert [r["memory_ref"] for r in result.findings] == ["shared"]
+    assert result.asset_refs == []
+
+
+def test_internal_l1_row_numbers_are_not_external_read_handles():
+    row = {"id": 19, "content": "Title", "evidence_class": "external_observation"}
+    result = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[row]), request=RetrievalQuery(query="What did I see?"),
+    )
+    assert "memory_ref" not in result.findings[0] and "feedback_ref" not in result.findings[0]

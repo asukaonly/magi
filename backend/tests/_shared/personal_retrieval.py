@@ -63,7 +63,8 @@ def make_source(registry, connections, name="work", provider="gmail", query=None
 
 
 def local_event(account="work", text="A travel plan", version="1"):
-    return {"event_id": "event-" + account, "content": text, "source": "mail", "timestamp": 100,
+    return {"evidence_class": "external_observation",
+            "event_id": "event-" + account, "content": text, "source": "mail", "timestamp": 100,
             "metadata": {"source_connection_id": account, "source_id": "mail", "source_object_id": "m1",
                          "source_object_version": version, "source_content_fields": ["content"], "thread_id": "t1"}}
 

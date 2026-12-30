@@ -29,7 +29,7 @@ from ...memory.hybrid_retrieval.retained_scope import (
 )
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
-from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
+from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records, selected_originals
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
     retrieval_access,
@@ -606,9 +606,9 @@ class PersonalRetrievalService:
             recall["summary"] = "Historical coverage is incomplete. Continue or retry the search before inferring absence."
 
         # Only the retained originals on this page can contribute plugin attachments.
-        page_ids = {item["memory_ref"] for item in recall["findings"] if item.get("memory_ref")}
+        page_events = selected_originals(payload.l1_events, recall["findings"])
+        page_ids = {event["event_id"] for event in page_events}
         recall["asset_refs"] = [ref for ref in recall["asset_refs"] if ref.get("event_id") in page_ids]
-        page_events = [event for event in payload.l1_events if event.get("event_id") in page_ids]
         if page_events and not ambiguous_person and self.projection is not None:
             artifacts = await self.projection.build_recall_artifacts(
                 events=page_events, query=request.query, query_mode=request.query_mode,

@@ -11,7 +11,7 @@ from magi.memory.retrieval_projection import project_historical_recall
 
 def original(text: str, *, key: str = "id", rank: int = 1) -> dict:
     return {
-        "event_id": key, "content": text, "timestamp": 100,
+        "evidence_class": "external_observation", "event_id": key, "content": text, "timestamp": 100,
         "retrieval_trace": {"vector_rank": rank, "vector_relevance": 0.11},
     }
 

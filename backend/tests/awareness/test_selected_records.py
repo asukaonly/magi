@@ -112,7 +112,8 @@ async def test_one_turn_intersection_ignores_model_hints_and_never_performs_live
         {**local_event(), "user_id": "u"},
         {**local_event("other", "Hidden mailbox"), "user_id": "u"},
         {**local_event(text="Too late"), "user_id": "u", "timestamp": 200, "event_id": "later"},
-        {"source": "chat", "content": "Travel by train", "user_id": "u", "event_id": "msg", "timestamp": 150},
+        {"source": "chat", "content": "Travel by train", "user_id": "u", "event_id": "msg", "timestamp": 150,
+         "evidence_class": "user_self_report"},
     ]
     service, registry, connections = setup_service(tmp_path, local_payload(rows, account_hint="other"))
     source = make_source(registry, connections)

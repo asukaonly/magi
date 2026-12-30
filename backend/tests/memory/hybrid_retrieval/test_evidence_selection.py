@@ -9,7 +9,7 @@ from magi.memory.retrieval_projection import project_historical_recall
 
 def _ranked(terms, *, mode="exact_fact", operation="search", question="Find the railway overview"):
     rows = [
-        {"event_id": str(i), "source": "browser", "content": text, "retrieval_score": 1 - i * .001,
+        {"evidence_class": "external_observation", "event_id": str(i), "source": "browser", "content": text, "retrieval_score": 1 - i * .001,
          "metadata": {"source_connection_id": owner}, "reranker_backend": "heuristic"}
         for i, (owner, text) in enumerate(terms)
     ]
@@ -39,7 +39,7 @@ def test_preserves_time_order_and_scope_for_occurrence_queries(kwargs):
 
 def test_semantic_field_support_changes_inclusion_without_claiming_certainty():
     rows = [
-        {"event_id": str(i), "source": "photos", "content": text, "retrieval_score": 1 - i * .05,
+        {"evidence_class": "external_observation", "event_id": str(i), "source": "photos", "content": text, "retrieval_score": 1 - i * .05,
          "reranker_backend": "heuristic", "retrieval_trace": {"vector_rank": i+1, "vector_relevance": .05}}
         for i, text in enumerate(["Other objects"] * 6 + ["Cable route passes beneath Cedar Street."])
     ]

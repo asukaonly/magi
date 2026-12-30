@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
@@ -29,6 +30,22 @@ def build_entity_refs(
                 refs.append(normalized)
 
     return dedupe_records(refs, primary_key="entity_id")
+
+
+def selected_originals(
+    events: list[dict[str, Any]], findings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Only one original can own the attachment or plugin input for a released event."""
+    released = {
+        row["memory_ref"] for row in findings
+        if row.get("kind") == "event" and row.get("memory_ref")
+    }
+    selected = [
+        event for event in events
+        if isinstance(event, dict) and isinstance(event.get("event_id"), str) and event["event_id"] in released
+    ]
+    counts = Counter(event["event_id"] for event in selected)
+    return [event for event in selected if counts[event["event_id"]] == 1]
 
 
 def build_asset_refs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:

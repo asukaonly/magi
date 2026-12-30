@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from ..reply_feedback import LOCAL_FEEDBACK_REASON
@@ -185,3 +186,25 @@ __all__ = [
     "policy_allows_l2_projection",
     "resolve_l2_policy",
 ]
+
+
+_L1_SCOPE_BY_CLASS = {
+    kind.label: L1RetrievalScope.from_value(policy.l1_retrieval_scope)
+    for kind, policy in _POLICY_MATRIX.items()
+}
+
+
+def recall_scope(event: Mapping[str, object]) -> L1RetrievalScope:
+    """Intersect the classification policy with any stored restriction on an L1 row."""
+    kind = str(event.get("evidence_class") or "")
+    expected = _L1_SCOPE_BY_CLASS.get(kind, L1RetrievalScope.NONE)
+    stored = event.get("l1_retrieval_scope", expected.label)
+    if expected == L1RetrievalScope.AUDIT_ONLY or stored == L1RetrievalScope.AUDIT_ONLY.label:
+        return L1RetrievalScope.AUDIT_ONLY
+    if "evidence_status" in event and event["evidence_status"] != "classified":
+        return L1RetrievalScope.NONE
+    if stored == expected.label:
+        return expected
+    if stored == L1RetrievalScope.CONVERSATION_ONLY.label and expected == L1RetrievalScope.FACT_AUTHORITATIVE:
+        return L1RetrievalScope.CONVERSATION_ONLY
+    return L1RetrievalScope.NONE

@@ -66,6 +66,7 @@ def memory_port():
                 l1_events=[
                     {
                         "event_id": "event",
+                        "evidence_class": "user_self_report",
                         "content": "The user said: only on Fridays.",
                         "timestamp": 1720000000.0,
                         "score": 0.9,

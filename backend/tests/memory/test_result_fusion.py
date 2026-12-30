@@ -37,7 +37,7 @@ async def test_l1_window_order_survives_token_and_answer_limits():
     assert [item["event_id"] for item in ranked] == ids
     assert tail["retrieval_score"] > head["retrieval_score"]
     supplement = {
-        "event_id": "context", "content": "Additional source context",
+        "evidence_class": "external_observation", "event_id": "context", "content": "Additional source context",
         "retrieval_score": (tail["retrieval_score"] + head["retrieval_score"]) / 2,
     }
     fusion = ResultFusion(config)

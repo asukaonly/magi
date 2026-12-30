@@ -53,6 +53,7 @@ def test_supported_modes_build_reachable_plans_and_cap_ranked_findings(mode):
         l1_events=[
             {
                 "event_id": f"L1-{i}",
+                "evidence_class": "external_observation",
                 "content": f"Record {i}",
                 "score": 0.5 + i / 100,
                 "timestamp": 1.0,

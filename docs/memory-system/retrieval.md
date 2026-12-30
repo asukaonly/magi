@@ -233,6 +233,26 @@ review new results under the same policy. A timeout leaves primary results
 intact. Fast-path decisions remain model-free for expansion. Merge repeated
 event IDs before selection without replacing original evidence or authority.
 
+### Original records in answers
+
+L1 classification and stored retrieval scope bound the use of each original.
+The same policy matrix governs fact and dialogue roles. Failed, unrecognized
+and missing classifications cannot grant factual authority. Repair stale
+annotations at the event store. Projection cannot infer authority from
+punctuation, wording, authorship or the source name.
+
+The query plan owns historical presentation for event, episode and
+experience recall. Explicit dialogue retrieval can show conversational
+records with historical attribution. It cannot promote an assistant's reply
+or a question to a fact or expose runtime audit records. A governed original
+with no independent factual scope stays historical. Check conversational
+echoes only on dialogue, so a search matching an external title exactly
+still retrieves the original.
+
+An event's external read handle is its stable event ID. Internal table keys
+cannot be read handles. Only one retained original per released event ID can
+supply attachments and plugin inputs. Filter these again at the page boundary.
+
 ### Names in recall
 
 Findings and entity references share the same display rules for local and

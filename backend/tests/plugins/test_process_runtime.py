@@ -396,6 +396,7 @@ async def test_recall_page_receives_asset_refs_from_its_source_worker(plugin_set
     events = [
         {
             "source": "process_test", "event_id": event_id, "content": "Travel album",
+            "evidence_class": "external_observation",
             "content_type": "text", "score": score, "timestamp": 100,
             "metadata_json": {
                 "source_plugin_id": manifest.plugin_id, "source_connection_id": connection.connection_id,
@@ -428,6 +429,14 @@ async def test_recall_page_receives_asset_refs_from_its_source_worker(plugin_set
             assert [e["event_id"] for e in ref["projection"]["evidence"]] == [event_id]
             seen.add(event_id)
         assert seen == {"one", "two"}
+
+        # An ambiguous join must not disclose an alternate row to the worker.
+        events.append({**events[0], "content": "Runtime record", "evidence_class": "system_runtime"})
+        request = RetrievalQuery(query="Travel photos", limit=2)
+        recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
+        assert [ref["asset_ref_id"] for ref in recall["asset_refs"]] == ["photo-two"]
+        events.pop()
+
         request = RetrievalQuery(query="Unavailable photos", limit=1)
         recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
         assert recall["findings"][0]["memory_ref"] in seen

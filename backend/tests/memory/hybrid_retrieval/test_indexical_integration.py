@@ -90,7 +90,7 @@ def test_scoped_result_keeps_its_route_even_if_diagnostics_are_removed_or_change
     from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope
 
     page = RetrievalPayload(
-        l1_events=[{"event_id": "e", "content": "A remembered conversation", "timestamp": 1.0}],
+        l1_events=[{"evidence_class": "user_question", "event_id": "e", "content": "A remembered conversation", "timestamp": 1.0}],
         resolved_mode="experience_recall",
     )
     request = RetrievalQuery(query="memory", query_mode="current_state")

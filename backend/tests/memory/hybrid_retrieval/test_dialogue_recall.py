@@ -3,7 +3,7 @@ from _shared.memory_events import projected_event
 import pytest
 
 from magi.events.events import EventTypes
-from magi.memory.evidence.recall import is_conversation_only, requests_conversation, select_evidence
+from magi.memory.evidence.recall import is_conversation_only, is_echo_finding, requests_conversation, select_evidence
 from magi.core.recall_dialogue import ConversationTurn
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
@@ -68,3 +68,36 @@ async def test_retrieval_timing_is_scoped_and_never_includes_terms(historical_me
         assert {"total", "intent", "bm25", "vector", "plans", "archive", "fusion", "grounding"} <= set(timings)
         assert all(value >= 0 for value in timings.values()) and "needle" not in str(timings)
     assert left.trace["timing_ms"] is not right.trace["timing_ms"]
+
+
+class TestIsEchoFinding:
+    @pytest.mark.parametrize(
+        "case_finding_text",
+        [
+            pytest.param("我喜欢什么音乐", id="exact_match"),
+            pytest.param("我喜欢什么音乐呢", id="high_overlap"),
+        ],
+    )
+    def test_query_echo_detection_handles_exact_and_high_overlap(self, case_finding_text):
+        assert is_echo_finding(
+            {"kind": "event", "source_layer": "L1", "evidence_class": "user_question", "statement": case_finding_text}, "我喜欢什么音乐"
+        )
+
+
+    @pytest.mark.parametrize(
+        "case_query,case_finding_kind,case_layer,case_finding_text",
+        [
+            pytest.param(
+                "我喜欢什么音乐", "event", "L1", "Chrome 浏览了某网站", id="not_echo_different_content"
+            ),
+            pytest.param("我喜欢什么音乐", "relationship", "L2", "我喜欢什么音乐", id="not_echo_l2"),
+            pytest.param("", "event", "L1", "hello", id="empty_query"),
+        ],
+    )
+    def test_non_echo_findings_preserve_layer_and_query_distinctions(
+        self, case_query, case_finding_kind, case_layer, case_finding_text
+    ):
+        assert not is_echo_finding(
+            {"evidence_class": "user_question", "kind": case_finding_kind, "source_layer": case_layer, "statement": case_finding_text},
+            case_query,
+        )

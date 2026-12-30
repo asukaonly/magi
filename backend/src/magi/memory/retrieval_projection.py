@@ -17,6 +17,7 @@ from .retrieval_projection_findings import build_findings as _build_findings
 from .retrieval_projection_refs import (
     build_asset_refs as _build_asset_refs,
     build_entity_refs as _build_entity_refs,
+    selected_originals,
 )
 from .retrieval_projection_summary import (
     build_summary as _build_summary,
@@ -190,7 +191,7 @@ def _build_projection_parts(
         payload,
         canonical_names=canonical_names,
     )
-    asset_refs = _build_asset_refs(payload.l1_events)
+    asset_refs = _build_asset_refs(selected_originals(payload.l1_events, findings))
     structured_results = list(payload.structured_results or [])
     source_layers = _unique_in_order(item["source_layer"] for item in findings)
 

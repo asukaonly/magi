@@ -11,6 +11,7 @@ def test_projection_marks_plain_recall_as_non_exhaustive() -> None:
             l1_events=[
                 {
                     "event_id": "evt-1",
+                    "evidence_class": "external_observation",
                     "content": "照片记录：拍摄了 3 张照片。",
                     "source": "photo_library_apple_photos",
                     "timestamp": 1_702_000_000.0,
@@ -70,6 +71,7 @@ def test_event_stream_is_rendered_as_historical_record_not_current_fact() -> Non
             l1_events=[
                 {
                     "event_id": "evt-old-location",
+                    "evidence_class": "user_self_report",
                     "content": "I live in Hangzhou.",
                     "timestamp": 1_702_000_000.0,
                     "correction_status": "later_corrected",

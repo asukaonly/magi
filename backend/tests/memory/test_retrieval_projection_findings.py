@@ -88,8 +88,8 @@ class TestCrossLayerFusion:
     def test_each_nonempty_layer_preserves_exact_candidates_and_internal_score_order(self):
         payload = _make_payload(
             l1_events=[
-                {"event_id": "event-low", "content": "Event Lo", "score": 0.3, "timestamp": 1.0},
-                {"event_id": "event-high", "content": "Event Hi", "score": 0.9, "timestamp": 2.0},
+                {"evidence_class": "external_observation", "event_id": "event-low", "content": "Event Lo", "score": 0.3, "timestamp": 1.0},
+                {"evidence_class": "external_observation", "event_id": "event-high", "content": "Event Hi", "score": 0.9, "timestamp": 2.0},
             ],
             l2_relationships=[
                 {
@@ -159,11 +159,11 @@ class TestEchoFiltering:
     def test_echo_removed(self):
         payload = _make_payload(
             l1_events=[
-                {"content": "我喜欢什么音乐", "score": 0.9, "timestamp": 1.0},
-                {"content": "Chrome browsed Spotify", "score": 0.7, "timestamp": 2.0},
+                {"evidence_class": "user_question", "content": "我喜欢什么音乐", "score": 0.9, "timestamp": 1.0},
+                {"evidence_class": "external_observation", "content": "Chrome browsed Spotify", "score": 0.7, "timestamp": 2.0},
             ],
         )
-        findings, _ = build_findings(payload, _make_query(query="我喜欢什么音乐"))
+        findings, _ = build_findings(payload, RetrievalQuery(query="我喜欢什么音乐", include_conversation=True))
         statements = [f["statement"] for f in findings]
         assert "我喜欢什么音乐" not in statements
         assert "Chrome browsed Spotify" in statements
@@ -173,8 +173,8 @@ class TestEchoFiltering:
         text (passed via exclude_user_text) should still be filtered out."""
         payload = _make_payload(
             l1_events=[
-                {"content": "5月14我听了什么歌", "score": 0.9, "timestamp": 1.0},
-                {"content": "Primal Scream - Movin' on Up", "score": 0.7, "timestamp": 2.0},
+                {"evidence_class": "user_question", "content": "5月14我听了什么歌", "score": 0.9, "timestamp": 1.0},
+                {"evidence_class": "external_observation", "content": "Primal Scream - Movin' on Up", "score": 0.7, "timestamp": 2.0},
             ],
         )
         query = RetrievalQuery(
@@ -185,6 +185,7 @@ class TestEchoFiltering:
             query_mode="exact_fact",
             limit=10,
             exclude_user_text="5月14我听了什么歌",
+            include_conversation=True,
         )
         findings, _ = build_findings(payload, query)
         statements = [f["statement"] for f in findings]
@@ -196,6 +197,7 @@ class TestEchoFiltering:
             l1_events=[
                 {
                     "event_id": "evt-assistant-answer",
+                    "evidence_class": "assistant_freeform",
                     "event_type": "AIResponse",
                     "source": "chat_projector",
                     "author_type": "assistant",
@@ -206,6 +208,7 @@ class TestEchoFiltering:
                 },
                 {
                     "event_id": "evt-user-question",
+                    "evidence_class": "user_question",
                     "event_type": "UserMessage",
                     "source": "chat_projector",
                     "author_type": "user",
@@ -216,6 +219,7 @@ class TestEchoFiltering:
                 },
                 {
                     "event_id": "evt-chrome-history",
+                    "evidence_class": "external_observation",
                     "event_type": "SOURCE_EVENT",
                     "source": "chrome_history",
                     "author_type": "external",
@@ -240,6 +244,7 @@ class TestEchoFiltering:
             l1_events=[
                 {
                     "event_id": "evt-assistant-answer",
+                    "evidence_class": "assistant_freeform",
                     "event_type": "AIResponse",
                     "source": "chat_projector",
                     "author_type": "assistant",
@@ -264,6 +269,7 @@ class TestEchoFiltering:
             l1_events=[
                 {
                     "event_id": "evt-user-self-report",
+                    "evidence_class": "user_self_report",
                     "event_type": "UserMessage",
                     "source": "chat_projector",
                     "author_type": "user",
@@ -283,8 +289,7 @@ class TestEchoFiltering:
 
 
 class TestEvidenceClassDrivenFiltering:
-    """``evidence_class`` is the source of truth, with the legacy heuristic
-    kept strictly as a fallback for rows without a usable annotation."""
+    """L1 policy governs projection regardless of surface wording."""
 
     def test_evidence_class_user_question_filtered_regardless_of_content(self):
         """Sentences that lack a question mark but are marked as user_question
@@ -330,15 +335,13 @@ class TestEvidenceClassDrivenFiltering:
                 {
                     "event_id": "evt-question-no-mark",
                     "evidence_class": "user_question",
-                    "reason": "answer_facing_chat_artifact",
+                    "reason": "evidence_scope",
                 }
             ],
         }
 
     def test_evidence_class_user_self_report_kept_even_when_string_looks_like_question(self):
-        """When evidence_class is trusted, the legacy string heuristic must
-        not fire — a user_self_report that incidentally ends with a question
-        mark stays as factual evidence."""
+        """Projection must respect the existing classification of a self-report."""
         payload = _make_payload(
             l1_events=[
                 {
@@ -405,40 +408,13 @@ class TestEvidenceClassDrivenFiltering:
         assert question["evidence_semantics"] == "historical_record"
 
 
-    def test_evidence_class_unknown_falls_back_to_legacy_heuristic(self):
-        """Rows without a usable evidence_class must still be filtered by the
-        legacy author/source/content shape, otherwise unbackfilled data leaks
-        into fact-like recall."""
-        payload = _make_payload(
-            l1_events=[
-                {
-                    "event_id": "evt-legacy-assistant",
-                    "event_type": "AIResponse",
-                    "source": "chat_projector",
-                    "author_type": "assistant",
-                    "content_type": "text",
-                    "evidence_class": "unknown",
-                    "content": "根据浏览记录，你访问该直播间主要集中在下午时段。",
-                    "score": 0.95,
-                    "timestamp": 2.0,
-                },
-                {
-                    "event_id": "evt-legacy-chrome",
-                    "event_type": "SOURCE_EVENT",
-                    "source": "chrome_history",
-                    "author_type": "external",
-                    "content_type": "observation",
-                    "content": "Chrome 浏览 该直播间（访问 11 次）",
-                    "score": 0.7,
-                    "timestamp": 1.0,
-                },
-            ],
-        )
-
-        findings, _ = build_findings(payload, _make_query(query="什么时候看", mode="exact_fact"))
-
-        statements = [finding["statement"] for finding in findings]
-        assert statements == ["Chrome 浏览 该直播间（访问 11 次）"]
+    @pytest.mark.parametrize("author,source", [("assistant", "chat"), ("external", "chrome_history"), ("user", "chat")])
+    def test_unclassified_events_do_not_gain_authority_from_author_or_source(self, author, source):
+        payload = _make_payload(l1_events=[{
+            "author_type": author, "source": source, "evidence_class": "unknown", "content": "A plain statement.",
+        }])
+        findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
+        assert not findings
 
 
 class TestPredicateBonus:
@@ -573,7 +549,7 @@ class TestPerLayerQuota:
     def test_exact_fact_weights_preserve_results_from_all_layers(self):
         payload = _make_payload(
             l1_events=[
-                {"event_id": f"e{i}", "content": f"Event {i}", "score": 0.8, "timestamp": float(i)}
+                {"evidence_class": "external_observation", "event_id": f"e{i}", "content": f"Event {i}", "score": 0.8, "timestamp": float(i)}
                 for i in range(10)
             ],
             l2_relationships=[
@@ -610,7 +586,7 @@ class TestActivitySummaryMode:
     def test_activity_summary_keeps_events_with_or_without_reflections(self, include_summary):
         payload = _make_payload(
             l1_events=[
-                {"event_id": "visit", "content": "Browsed site X", "score": 0.5, "timestamp": 1.0}
+                {"evidence_class": "external_observation", "event_id": "visit", "content": "Browsed site X", "score": 0.5, "timestamp": 1.0}
             ],
             l3_reflections=(
                 [
@@ -683,7 +659,7 @@ class TestFindingTopic:
 
     def test_event_topic_preserves_meaningful_prefix_while_bounding_display_length(self):
         content = "锤子手机情怀加上罗永浩个人IP的混合体导致了直播带货成功"
-        payload = _make_payload(l1_events=[{"content": content, "score": 0.8, "timestamp": 1.0}])
+        payload = _make_payload(l1_events=[{"evidence_class": "external_observation", "content": content, "score": 0.8, "timestamp": 1.0}])
         findings, _ = build_findings(payload, _make_query(mode="exact_fact"))
         assert len(findings) == 1
         assert findings[0]["topic"] == "锤子手机情怀加上罗永浩个人…"

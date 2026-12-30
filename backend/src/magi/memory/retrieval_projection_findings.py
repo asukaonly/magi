@@ -12,19 +12,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from .entity_display import catalog_name_for, parse_entity_id, resolve_entity_label
-from .evidence.policy import is_profile_audit_source
-from .evidence.recall import requests_conversation
+from .evidence.recall import event_role, is_echo_finding, requests_conversation
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
 from .l2.assertion_display import assertion_target_text, assertion_value_options
-from .recall_rendering import is_echo_finding
 
 # Every nonempty layer competes with positive weight, subject to the total finding limit.
 _LAYER_QUOTA_FLOOR = 1
-_HISTORICAL_EVENT_MODES = frozenset(
-    {"event_stream", "episode_recall", "experience_recall"}
-)
 
 
 _CONFIDENCE_FLOOR = 0.35
@@ -62,7 +57,7 @@ class _ProjectedFindings:
 
 
 def _chat_requested(request: RetrievalQuery) -> bool:
-    return request.include_conversation or requests_conversation(request.query) or _has_explicit_chat_source(request.source_filters)
+    return request.include_conversation or requests_conversation(request.query)
 
 
 def build_findings(
@@ -122,7 +117,7 @@ def _attach_conversation_evidence(
                       for row in bundle.get("answer_events", []) if row.get("event_id")}
             rows = sorted(unique.values(), key=lambda row: float(row.get("timestamp") or 0))
         context = _drop_echo_findings(_project_events(
-            rows, mode=mode, explicit_chat_source=_chat_requested(request),
+            rows, mode=mode, include_conversation=_chat_requested(request),
         ), request=request)
         if context:
             finding["conversation_context"] = context
@@ -142,7 +137,7 @@ def _project_payload_findings(
     candidates = _project_events(
         payload.l1_events,
         mode=mode,
-        explicit_chat_source=_chat_requested(request),
+        include_conversation=_chat_requested(request),
         dropped_sink=projection_dropped,
     )
     rel_findings, rel_dropped = _project_relationships(
@@ -547,129 +542,29 @@ def _project_experiences(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return findings
 
 
-_FACT_LIKE_QUERY_MODES = frozenset(
-    {
-        "exact_fact",
-        "current_state",
-        "activity_summary",
-        "summary",
-        "temporal_compare",
-        "strategy",
-    }
-)
-
-_CHAT_PROJECTION_SOURCES = frozenset(
-    {
-        "assistant",
-        "chat_projector",
-        "runtime_event_emitter",
-    }
-)
-
-_CHAT_SOURCE_FILTERS = frozenset({"chat", "chat_projector"})
-
-# Evidence classes whose events are conversational artifacts rather than
-# durable factual evidence. The L1 evidence governance contract already pins
-# their ``l1_retrieval_scope`` to ``conversation_only``, so they would not
-# reach this projection in fact-like modes; this set is the explicit answer
-# to "which evidence classes must we drop if they slip through". Keep this
-# in sync with ``backend/src/magi/memory/evidence/policy.py``.
-_CONVERSATIONAL_EVIDENCE_CLASSES = frozenset(
-    {
-        "assistant_freeform",
-        "assistant_runtime_derivation",
-        "user_question",
-        "user_request",
-    }
-)
-
-# Evidence classes treated as factual evidence even in chat sources. Listed
-# explicitly so that adding a new class fails loud here instead of silently
-# falling through the conversational filter.
-_FACTUAL_EVIDENCE_CLASSES = frozenset(
-    {
-        "user_self_report",
-        "assistant_tool_grounded",
-        "external_observation",
-    }
-)
-
-# Evidence classes that are conservatively treated as non-factual (filtered)
-# whenever they slip into a fact-like projection. ``assistant_quote`` is a
-# verbatim restatement; ``system_runtime`` is runtime telemetry; both are
-# never new factual evidence for the user profile.
-_NON_FACTUAL_EVIDENCE_CLASSES = frozenset(
-    {
-        "assistant_quote",
-        "system_runtime",
-    }
-)
-
-_CHINESE_QUESTION_MARKERS = (
-    "什么时候",
-    "什么时间",
-    "几点",
-    "哪天",
-    "哪次",
-    "哪里",
-    "在哪",
-    "哪个",
-    "哪些",
-    "是谁",
-    "谁",
-    "什么",
-    "多少",
-    "几次",
-    "多久",
-    "有没有",
-    "是不是",
-    "吗",
-)
-
-_ENGLISH_QUESTION_MARKERS = (
-    "what ",
-    "when ",
-    "where ",
-    "which ",
-    "who ",
-    "how often",
-    "how many",
-    "do i ",
-    "did i ",
-    "have i ",
-    "am i ",
-    "was i ",
-    "remember ",
-    "recall ",
-)
-
-
 def _project_events(
     items: list[dict[str, Any]],
     *,
-    mode: str = "exact_fact",
-    explicit_chat_source: bool = False,
+    mode: str,
+    include_conversation: bool,
     dropped_sink: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    historical = MODE_REGISTRY[mode].historical_events
     for item in items:
-        if not isinstance(item, dict) or is_profile_audit_source(item.get("source")):
+        if not isinstance(item, dict):
             continue
         content = str(item.get("content") or item.get("summary") or "").strip()
         if not content:
             continue
-        if _is_answer_facing_chat_artifact(
-            item,
-            content=content,
-            mode=mode,
-            explicit_chat_source=explicit_chat_source,
-        ):
+        role = event_role(item, historical=historical, include_conversation=include_conversation)
+        if role is None:
             if dropped_sink is not None:
                 dropped_sink.append(
                     {
                         "event_id": item.get("event_id"),
                         "evidence_class": _normalized(item.get("evidence_class")) or "unknown",
-                        "reason": "answer_facing_chat_artifact",
+                        "reason": "evidence_scope",
                     }
                 )
             continue
@@ -694,87 +589,21 @@ def _project_events(
         evidence_semantics = str(item.get("evidence_semantics") or "").strip()
         if item.get("retrieval_source") == "archive_lead":
             finding["evidence_semantics"] = "archive_lead"
+        elif role == "history":
+            finding["evidence_semantics"] = "historical_record"
         elif evidence_semantics:
             finding["evidence_semantics"] = evidence_semantics
-        elif mode in _HISTORICAL_EVENT_MODES:
-            finding["evidence_semantics"] = "historical_record"
         correction_status = str(item.get("correction_status") or "").strip()
         if correction_status:
             finding["correction_status"] = correction_status
-        feedback_ref = _feedback_ref("event", item, "event_id", "id")
-        if feedback_ref is not None:
-            finding["feedback_ref"] = feedback_ref
-            finding["memory_ref"] = str(item.get("event_id") or item.get("id"))
+        event_id = item.get("event_id")
+        if isinstance(event_id, str) and event_id.strip():
+            finding["feedback_ref"] = f"event:{event_id}"
+            finding["memory_ref"] = event_id
         if item.get("read"):
             finding["read"] = item["read"]
         findings.append(finding)
     return findings
-
-
-def _is_answer_facing_chat_artifact(
-    item: dict[str, Any],
-    *,
-    content: str,
-    mode: str,
-    explicit_chat_source: bool,
-) -> bool:
-    """Return True for chat artifacts that are not factual recall evidence.
-
-    Source of truth is the ``evidence_class`` column written by L1 evidence
-    governance: when present and recognized, it is trusted verbatim and no
-    string heuristic runs. The legacy author/source/content-string heuristic
-    is kept strictly as a fallback for rows whose ``evidence_class`` is
-    missing or ``unknown`` (older data not yet swept by the L1 evidence
-    backfill, or events ingested through a path that bypasses the classifier).
-    """
-    if explicit_chat_source:
-        return False
-
-    # Conversation recall needs what both speakers actually said, including
-    # proposals that the user accepted in a later turn. Keep their provenance
-    # as historical records without granting them factual authority.
-    evidence_class = _normalized(item.get("evidence_class"))
-    if evidence_class and evidence_class != "unknown":
-        if evidence_class in _CONVERSATIONAL_EVIDENCE_CLASSES:
-            return mode not in _HISTORICAL_EVENT_MODES
-        if evidence_class in _NON_FACTUAL_EVIDENCE_CLASSES:
-            return True
-        return False
-
-    # Fallback heuristic for un-annotated (missing/unknown) rows stays
-    # conservative: only fire in fact-like modes, where chat noise is most
-    # harmful and a false positive is least costly.
-    if mode not in _FACT_LIKE_QUERY_MODES:
-        return False
-
-    author_type = _normalized(item.get("author_type"))
-    source = _normalized(item.get("source"))
-    event_type = _normalized(item.get("event_type"))
-    content_type = _normalized(item.get("content_type"))
-
-    if author_type == "assistant" and content_type != "tool_result":
-        return event_type == "airesponse" or source in _CHAT_PROJECTION_SOURCES
-
-    if author_type == "user" and source in _CHAT_PROJECTION_SOURCES:
-        return _looks_like_question(content)
-
-    return False
-
-
-def _has_explicit_chat_source(source_filters: list[str]) -> bool:
-    return any(_normalized(value) in _CHAT_SOURCE_FILTERS for value in source_filters or [])
-
-
-def _looks_like_question(text: str) -> bool:
-    normalized = str(text or "").strip()
-    if not normalized:
-        return False
-    if "?" in normalized or "？" in normalized:
-        return True
-    lowered = normalized.lower()
-    return any(marker in normalized for marker in _CHINESE_QUESTION_MARKERS) or any(
-        marker in lowered for marker in _ENGLISH_QUESTION_MARKERS
-    )
 
 
 def _normalized(value: Any) -> str:

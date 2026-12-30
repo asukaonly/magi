@@ -13,16 +13,13 @@ from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from
 from .correction_evidence_governance import decide_l1_correction_evidence
 from .debug_detail import DETAIL_LIMIT, event_records, log_detail
 from .manifest_selector import ManifestSelector
+from .mode_registry import MODE_REGISTRY, QueryModePlan
 from .model_egress import is_local_retrieval_model
 from .models import RetrievalPayload, RetrievalQuery
 from .service_policy import count_payload_results
 from .timeline_condense import build_timeline_summary
 
 logger = logging.getLogger(__name__)
-
-_HISTORICAL_L1_EVENT_MODES = frozenset(
-    {"event_stream", "episode_recall", "experience_recall"}
-)
 
 
 @dataclass(frozen=True)
@@ -138,7 +135,7 @@ class HybridRetrievalPostProcessingMixin:
             payload.l3_reflections.append(summary)
 
     async def _govern_l1_candidates(
-        self, payload: RetrievalPayload, *, request: RetrievalQuery, mode_plan: Any,
+        self, payload: RetrievalPayload, *, request: RetrievalQuery, mode_plan: QueryModePlan,
     ) -> None:
         """Run the same authority checks on primary and corrective search results."""
         from ..evidence.policy import is_profile_audit_source
@@ -220,12 +217,11 @@ class HybridRetrievalPostProcessingMixin:
         self,
         payload: RetrievalPayload,
         *,
-        mode_plan: Any,
+        mode_plan: QueryModePlan,
         host: _HybridRetrievalPostProcessingHostProtocol,
     ) -> None:
         """Mark narrative L1 evidence as a historical record, not a current fact."""
-        mode = str(getattr(mode_plan, "mode", "") or "")
-        if mode not in _HISTORICAL_L1_EVENT_MODES or not payload.l1_events:
+        if not mode_plan.historical_events or not payload.l1_events:
             return
         decision = await decide_l1_correction_evidence(
             host._memory,
@@ -257,14 +253,14 @@ class HybridRetrievalPostProcessingMixin:
         self,
         payload: RetrievalPayload,
         *,
-        mode_plan: Any,
+        mode_plan: QueryModePlan,
         host: _HybridRetrievalPostProcessingHostProtocol,
     ) -> None:
         """Defer corrected fact evidence to the governed L2 interpretation."""
         # Historical modes already annotated the original and its correction above.
-        if getattr(mode_plan, "mode", None) in _HISTORICAL_L1_EVENT_MODES:
+        if mode_plan.historical_events:
             return
-        retrieval_scopes = set(getattr(mode_plan, "l1_retrieval_scopes", None) or [])
+        retrieval_scopes = set(mode_plan.l1_retrieval_scopes or [])
         if "fact_authoritative" not in retrieval_scopes or not payload.l1_events:
             return
         original_count = len(payload.l1_events)
@@ -421,7 +417,7 @@ class HybridRetrievalPostProcessingMixin:
         )
         from ..recall_events import govern_recall_events
 
-        historical = payload.mode_for(request) in _HISTORICAL_L1_EVENT_MODES
+        historical = MODE_REGISTRY[payload.mode_for(request)].historical_events
         for bundle in payload.l1_evidence_bundles:
             bundle["events"] = [row for row in bundle["events"] if not is_profile_audit_source(row.get("source"))]
             bundle["answer_events"] = await govern_recall_events(

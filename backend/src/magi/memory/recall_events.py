@@ -15,6 +15,7 @@ from .evidence.policy import is_profile_audit_source
 from .evidence.recall import requests_prior_reply, select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
+from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
 from .privacy_filter import (
@@ -209,7 +210,7 @@ async def _expand_chat_hits(
     )
     permitted = {row["event_id"]: row for row in governed if row.get("correction_status") != "later_corrected"}
     mode = payload.mode_for(request)
-    historical = mode in {"episode_recall", "experience_recall", "event_stream"}
+    historical = MODE_REGISTRY[mode].historical_events
     for key, pair in valid:
         if key not in permitted or not all(row["event_id"] in permitted for row in pair):
             continue
@@ -288,7 +289,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     if use is not None and not use.permits_private(request.user_id):
         return RetrievalPayload()
     mode = request.query_mode or "episode_recall"
-    historical = mode in {"episode_recall", "experience_recall", "event_stream"}
+    historical = MODE_REGISTRY[mode].historical_events
     parsed = parse_raw_time_range(request.time_range)
     if request.time_range and parsed is None:
         raise ValueError("Invalid time constraint for an original memory read")
