@@ -149,35 +149,30 @@ async def _collect_dashboard_snapshot(
         if hasattr(unified_memory, "get_l2_pipeline_stats")
         else {}
     )
-    (
-        l1_count,
-        l2_rel_count,
-        l2_assertion_count,
-        l3_count,
-        l4_count,
-        projection_backlog,
-        source_counts,
-        pending_count,
-        pending_items,
-        l1_today_count,
-        l2_today_assertion_count,
-        l3_today_count,
-        l2_edge_backlog,
-    ) = await asyncio.gather(
-        l1.count_events() if l1 else _zero(),
-        l2.count_relationships() if l2 else _zero(),
-        l2.count_tom_assertions() if l2 else _zero(),
-        l3.count_summaries() if l3 else _zero(),
-        l4.count_skills() if l4 else _zero(),
-        _projection_backlog_coro(unified_memory),
+    totals, today, backlogs, source_counts, pending_count, pending_items = await asyncio.gather(
+        asyncio.gather(
+            l1.count_events() if l1 else _zero(),
+            l2.count_relationships() if l2 else _zero(),
+            l2.count_tom_assertions() if l2 else _zero(),
+            l3.count_summaries() if l3 else _zero(),
+            l4.count_skills() if l4 else _zero(),
+        ),
+        asyncio.gather(
+            l1.count_events(start_time=today_start) if l1 else _zero(),
+            _l2_today_assertion_count_coro(l2, today_start),
+            l3.count_summaries(start_time=today_start) if l3 else _zero(),
+        ),
+        asyncio.gather(
+            _projection_backlog_coro(unified_memory),
+            _l2_edge_backlog_coro(unified_memory),
+        ),
         _source_counts_coro(l1),
         _pending_assertion_count_coro(l2, subject_id=subject_id),
         _pending_assertion_items_coro(l2, pending_limit, pending_offset, subject_id=subject_id),
-        l1.count_events(start_time=today_start) if l1 else _zero(),
-        _l2_today_assertion_count_coro(l2, today_start),
-        l3.count_summaries(start_time=today_start) if l3 else _zero(),
-        _l2_edge_backlog_coro(unified_memory),
     )
+    l1_count, l2_rel_count, l2_assertion_count, l3_count, l4_count = totals
+    l1_today_count, l2_today_assertion_count, l3_today_count = today
+    projection_backlog, l2_edge_backlog = backlogs
     if l2:
         # Keep the privacy boundary even if an external store returns an unexpected row.
         pending_items = await decorate_assertion_display(

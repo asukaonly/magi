@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import heapq
 import os
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Literal
@@ -57,7 +58,7 @@ def _browse(value: str | None, directories_only: bool, after: str | None,
             value = str(candidate.parent)
     path = _directory(value)
 
-    def candidates():
+    def candidates() -> Iterator[CenterFileEntry]:
         with os.scandir(path) as iterator:
             for index, entry in enumerate(iterator):
                 if index >= _MAX_SCANNED_ENTRIES:
@@ -80,7 +81,7 @@ def _browse(value: str | None, directories_only: bool, after: str | None,
                            selected_file=selected, entries=entries[:limit], next_after=entries[limit - 1].name if len(entries) > limit else None)
 
 
-def _guarded(operation):
+def _guarded(operation: Callable[[], CenterDirectory]) -> CenterDirectory:
     # A timed-out filesystem call retains its slot until its actual thread exits.
     if not _SLOTS.acquire(blocking=False):
         raise CenterPathError("center_files_busy", 503)

@@ -93,7 +93,7 @@ def normalize_generated_personality_payload(
     require_minimum: bool = False,
 ) -> Dict[str, Any]:
     """Normalize common scalar mismatches and complete required runtime fields."""
-    payload = _clean_generated_text_tree(payload)
+    payload = {key: _clean_generated_text_tree(value) for key, value in payload.items()}
     for field in ("name", "avatar", "description", "appearance_prompt"):
         value = payload.get(field)
         if value is None:

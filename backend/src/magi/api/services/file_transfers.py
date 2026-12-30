@@ -7,10 +7,10 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,6 +22,7 @@ _MAX_TOTAL_BYTES = 8 * 1024**3
 _MAX_RESOURCES = 1000
 _TTL_SECONDS = 24 * 3600
 _LOCK = threading.Lock()
+_T = TypeVar("_T")
 
 
 class TransferError(Exception):
@@ -158,7 +159,7 @@ def _append(resource_id: str, offset: int, data: bytes, digest: str) -> UploadSt
     return state
 
 
-def _run(operation):
+def _run(operation: Callable[[], _T]) -> _T:
     # Reject saturation instead of accumulating filesystem work in the executor.
     if not _LOCK.acquire(blocking=False):
         raise TransferError("resource_busy", 503)

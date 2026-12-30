@@ -10,6 +10,7 @@ from typing import Any
 
 from magi_plugin_sdk.providers import ModelEvent, ModelRequest, ModelResult
 from magi_plugin_sdk.runtime import PluginConnection
+from pydantic import JsonValue
 
 from .base import LLMAdapter
 from .output_limit import OutputLimitReached
@@ -74,9 +75,10 @@ class PluginModelAdapter(LLMAdapter):
             task_id=trace.get("task_id"),
             session_id=trace.get("session_id"),
         )
-        full_messages = (
-            [{"role": "system", "content": system_prompt}] if system_prompt else []
-        ) + messages
+        full_messages: list[dict[str, JsonValue]] = []
+        if system_prompt:
+            full_messages.append({"role": "system", "content": system_prompt})
+        full_messages.extend(messages)
         request = ModelRequest(
             identity=identity,
             model=self._model,
