@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from functools import partial
+import json
 import secrets
 import time
 from typing import Any
@@ -54,7 +56,19 @@ def _public_name(value: object) -> bool:
     )
 
 
-def _resolve(raw: dict[str, Any], choices: dict[str, Pick]) -> list[Pick]:
+def _instructions(choices: dict[str, Pick]) -> str:
+    # This list is generated from the temporary slots, never from source text.
+    labels = json.dumps(list(choices), separators=(",", ":"))
+    return (
+        _SYSTEM
+        + "\nThe ONLY allowed values inside picks are these exact ref strings: "
+        + labels
+        + "\nCopy only the short R-prefixed IDs, not titles, artists, dates or descriptions. "
+        'Use {"picks":[]} if nothing qualifies.'
+    )
+
+
+def _issues(raw: dict[str, Any], *, choices: dict[str, Pick]) -> list[str]:
     refs = raw.get("picks")
     if (
         set(raw) != {"picks"}
@@ -63,8 +77,17 @@ def _resolve(raw: dict[str, Any], choices: dict[str, Pick]) -> list[Pick]:
         or any(not isinstance(ref, str) or ref not in choices for ref in refs)
         or len(set(refs)) != len(refs)
     ):
+        # This correction can be logged and sent to the same recipient. Keep it static.
+        return [
+            "Use only the picks key with zero to four distinct exact R-prefixed IDs from the allowed list."
+        ]
+    return []
+
+
+def _resolve(raw: dict[str, Any], choices: dict[str, Pick]) -> list[Pick]:
+    if _issues(raw, choices=choices):
         raise _unavailable()
-    return [choices[ref] for ref in refs]
+    return [choices[ref] for ref in raw["picks"]]
 
 
 class Curator(L2LLMJsonClientMixin):
@@ -152,8 +175,9 @@ class Curator(L2LLMJsonClientMixin):
                 positions: list[set[str]] = []
                 for current in ballots:
                     raw = await self._generate_json(
-                        system_prompt=_SYSTEM,
+                        system_prompt=_instructions(current.refs),
                         prompt=current.payload,
+                        contract_validator=partial(_issues, choices=current.refs),
                         request_kind="memory:l3_album_pick",
                         check_sources=verify,
                     )

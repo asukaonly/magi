@@ -85,7 +85,10 @@ or multiple focuses for a group trigger a second order with rebound
 references. Reverse the order including alternative pairs, moving the
 center of an odd list. Revalidate the recipient, sources and one-use
 approval before each dispatch and recheck before publication. An empty
-vote can finish early. Invalid or unrecognized IDs reject the request.
+vote can finish early. Enumerate the exact temporary IDs in the instructions.
+Invalid references can trigger a single format correction per round through
+the same recipient and governance checks. Give only a static error message,
+never echo a bad answer. A persistent violation rejects the request.
 Keep only subjects chosen in both orders. Identical slot choices with
 different subjects cause abstention. A tied pair choice keeps the more
 specific of the voted pairs in the original evidence order. Re-anchor its

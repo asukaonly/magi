@@ -282,10 +282,49 @@ async def test_withdrawing_a_group_member_during_first_vote_prevents_second_send
 async def test_invented_pair_in_second_vote_never_leaks_or_falls_back_to_first_vote(album):
     client, memory = album
     await seed(memory)
-    replies = ['{"picks":["R1"]}', '{"picks":["R2c"]}']
+    replies = ['{"picks":["R1"]}', '{"picks":["R2c"]}', '{"picks":["R2c"]}']
     async with summary_transport(replies=replies) as (pool, bodies):
         memory.scenario_llm_pool = pool
         offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
         response = await client.post("album", json=dict(WEB, intent="select", token=offer["token"]))
-        assert response.status_code >= 400 and len(bodies) == 2
+        assert response.status_code >= 400 and len(bodies) == 3
+        assert "R2c" not in bodies[2]
         assert "Harbor" not in response.text
+
+
+async def test_model_can_correct_a_name_once_without_echoing_the_bad_response(album):
+    client, memory = album
+    await seed(memory)
+    replies = ['{"picks":["invented-private-title"]}', '{"picks":["R1"]}', '{"picks":["R2"]}']
+    async with summary_transport(local=True, replies=replies) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        response = await client.post(
+            "album", json=dict(WEB, intent="compare", token=offer["token"])
+        )
+        assert response.status_code == 200, response.text
+        assert len(bodies) == 3 and "ONLY allowed values" in bodies[0]
+        assert "distinct exact R-prefixed IDs" in bodies[1]
+        assert "invented-private-title" not in response.text + "".join(bodies)
+        assert [row["text"] for row in response.json()["items"]] == ["Harbor"]
+
+
+async def test_bad_references_do_not_bypass_revalidation_on_correction(album, monkeypatch):
+    client, memory = album
+    await seed(memory)
+    async with summary_transport(replies=['{"picks":["invalid"]}']) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(WEB, intent="prepare"))).json()["offer"]
+        transport = pool.get("auxiliary")._client._client
+        send = transport.send
+
+        async def change(*args, **kwargs):
+            reply = await send(*args, **kwargs)
+            await OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER).respond(
+                "less", ["track2"], None
+            )
+            return reply
+
+        monkeypatch.setattr(transport, "send", change)
+        result = await client.post("album", json=dict(WEB, intent="compare", token=offer["token"]))
+        assert result.status_code == 409 and len(bodies) == 1
