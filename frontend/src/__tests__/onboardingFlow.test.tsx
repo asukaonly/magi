@@ -784,7 +784,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     const next = screen.getByRole("button", { name: "actions.next" });
     expect(next).toBeEnabled();
     await user.click(screen.getByTestId("llm-setup-provider-change"));
-    expect(await screen.findByTestId("llm-provider-chooser")).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("llm-provider-chooser")).toBeVisible());
     expect(next).toBeDisabled();
     await user.click(next);
     expect(configApi.testLLMProviderConnection).not.toHaveBeenCalled();
