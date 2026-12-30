@@ -6,7 +6,6 @@ import json
 import pytest
 
 from magi.core.sqlite import sqlite_connection_async
-from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.entities.governance import EntityIdentityService
 from magi.memory.l2.entities.governance_models import EntityChangeCommand, EntityChangeApplyRequest
 from magi.memory.l2.entities.governance_read import EntityIdentityConflictError, query_rows
@@ -14,12 +13,11 @@ from magi.memory.l2.store import L2CognitionStore
 
 
 @pytest.fixture
-async def identity(tmp_path):
-    catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    await catalog.upsert_entity(
+async def identity(identity_catalog):
+    await identity_catalog.upsert_entity(
         entity_id="other:apple", canonical_name="Apple", entity_type="other"
     )
-    return EntityIdentityService(catalog)
+    return EntityIdentityService(identity_catalog)
 
 
 async def apply_preview(service, command, request_id="test-operation"):

@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from magi.core.sqlite import sqlite_connection_async
-from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.entities.governance import EntityIdentityService
 from magi.memory.l2.entities.governance_models import (
     EntityChangeCommand, EntityChangeApplyRequest, EntityReviewKeepBatchRequest, EntityReviewKeepRequest,
@@ -25,10 +24,9 @@ async def propose(service, entity_id, kind, event_id="event"):
 
 
 @pytest.fixture
-async def service(tmp_path):
-    catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    await catalog.upsert_entity(entity_id="one", canonical_name="Atlas", entity_type="other")
-    service = EntityIdentityService(catalog)
+async def service(identity_catalog):
+    await identity_catalog.upsert_entity(entity_id="one", canonical_name="Atlas", entity_type="other")
+    service = EntityIdentityService(identity_catalog)
     await propose(service, "one", "software")
     await propose(service, "one", "technology")
     return service

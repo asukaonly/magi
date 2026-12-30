@@ -6,18 +6,12 @@ import json
 import aiosqlite
 import pytest
 
-from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.entities.identity import scoped_entity_id
 
 
-@pytest.fixture
-async def catalog(tmp_path):
-    return L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-
-
 @pytest.mark.asyncio
-async def test_source_key_keeps_id_and_classification_when_model_changes_type(catalog):
-    original = await catalog.upsert_entity(
+async def test_source_key_keeps_id_and_classification_when_model_changes_type(identity_catalog):
+    original = await identity_catalog.upsert_entity(
         entity_id="old:opaque",
         canonical_name="Apple",
         entity_type="organization",
@@ -25,7 +19,7 @@ async def test_source_key_keeps_id_and_classification_when_model_changes_type(ca
         source_key="42",
         source_event_ids=["e1"],
     )
-    repeated = await catalog.upsert_entity(
+    repeated = await identity_catalog.upsert_entity(
         entity_id="group:new",
         canonical_name="Apple",
         entity_type="group",
@@ -34,8 +28,8 @@ async def test_source_key_keeps_id_and_classification_when_model_changes_type(ca
         source_event_ids=["e2"],
     )
     assert repeated == original
-    assert (await catalog.list_entities())[0]["entity_type"] == "organization"
-    async with aiosqlite.connect(catalog.db_path) as db:
+    assert (await identity_catalog.list_entities())[0]["entity_type"] == "organization"
+    async with aiosqlite.connect(identity_catalog.db_path) as db:
         review = await (
             await db.execute(
                 "SELECT proposed_type, evidence_event_ids FROM entity_identity_reviews"
@@ -52,31 +46,31 @@ async def test_source_key_keeps_id_and_classification_when_model_changes_type(ca
 
 
 @pytest.mark.asyncio
-async def test_redirect_is_resolved_and_forgotten_binding_cannot_recreate(catalog):
-    await catalog.upsert_entity(
+async def test_redirect_is_resolved_and_forgotten_binding_cannot_recreate(identity_catalog):
+    await identity_catalog.upsert_entity(
         entity_id="old",
         canonical_name="Apple",
         entity_type="brand",
         source_namespace="store",
         source_key="apple",
     )
-    await catalog.upsert_entity(
+    await identity_catalog.upsert_entity(
         entity_id="winner", canonical_name="Apple Inc.", entity_type="organization"
     )
-    async with aiosqlite.connect(catalog.db_path) as db:
+    async with aiosqlite.connect(identity_catalog.db_path) as db:
         await db.execute(
             "INSERT INTO entity_identity_redirects VALUES ('old','winner','operation')"
         )
         await db.execute("DELETE FROM entity_catalog WHERE entity_id='old'")
         await db.commit()
-    actual = await catalog.upsert_entity(
+    actual = await identity_catalog.upsert_entity(
         entity_id="old", canonical_name="Apple", entity_type="brand", source_event_ids=["e2"]
     )
     assert actual == "winner"
-    assert (await catalog.list_entities(entity_ids=["old"]))[0]["entity_id"] == "winner"
-    await catalog.forget_entity_catalog("winner")
+    assert (await identity_catalog.list_entities(entity_ids=["old"]))[0]["entity_id"] == "winner"
+    await identity_catalog.forget_entity_catalog("winner")
     with pytest.raises(ValueError, match="no longer available"):
-        await catalog.upsert_entity(
+        await identity_catalog.upsert_entity(
             entity_id="new",
             canonical_name="Apple",
             entity_type="brand",
@@ -87,12 +81,12 @@ async def test_redirect_is_resolved_and_forgotten_binding_cannot_recreate(catalo
 
 
 @pytest.mark.asyncio
-async def test_type_proposal_replay_deduplicates_and_keeps_user_rejection(catalog):
-    await catalog.upsert_entity(
+async def test_type_proposal_replay_deduplicates_and_keeps_user_rejection(identity_catalog):
+    await identity_catalog.upsert_entity(
         entity_id="opaque", canonical_name="Apple", entity_type="organization"
     )
     for event_id in ["e1", "e1", "e2"]:
-        await catalog.record_mention(
+        await identity_catalog.record_mention(
             mention_text="Apple",
             normalized_surface="apple",
             entity_type="brand",
@@ -101,7 +95,7 @@ async def test_type_proposal_replay_deduplicates_and_keeps_user_rejection(catalo
             resolved_entity_id="opaque",
             confidence=0.95,
         )
-    async with aiosqlite.connect(catalog.db_path) as db:
+    async with aiosqlite.connect(identity_catalog.db_path) as db:
         review = await (
             await db.execute("SELECT evidence_event_ids, version FROM entity_identity_reviews")
         ).fetchone()
@@ -109,7 +103,7 @@ async def test_type_proposal_replay_deduplicates_and_keeps_user_rejection(catalo
         assert review[1] == 2
         await db.execute("UPDATE entity_identity_reviews SET status='rejected'")
         await db.commit()
-    await catalog.record_mention(
+    await identity_catalog.record_mention(
         mention_text="Apple",
         normalized_surface="apple",
         entity_type="brand",
@@ -118,7 +112,7 @@ async def test_type_proposal_replay_deduplicates_and_keeps_user_rejection(catalo
         resolved_entity_id="opaque",
         confidence=0.95,
     )
-    async with aiosqlite.connect(catalog.db_path) as db:
+    async with aiosqlite.connect(identity_catalog.db_path) as db:
         assert (await (await db.execute("SELECT status FROM entity_identity_reviews")).fetchone())[
             0
         ] == "rejected"
@@ -181,12 +175,12 @@ def test_v52_migration_recovers_exact_source_binding_without_renaming(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(catalog):
+async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(identity_catalog):
     from magi.memory.l2.pipeline import L2Pipeline
     from magi.events.events import EventTypes
 
     pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = catalog
+    pipeline.state.entity_catalog = identity_catalog
     event = projected_event(
         event_type=EventTypes.USER_MESSAGE, source='calendar', author_type='user', content='Apple',
         event_id='e-source', timestamp=1,
@@ -198,7 +192,7 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(c
         ]
     }
     await pipeline.entity_hints.upsert_structured_hint_entities(event)
-    rows = await catalog.list_entities()
+    rows = await identity_catalog.list_entities()
     assert len(rows) == 2
     ids = {row["entity_id"] for row in rows}
     # Re-extraction can change classification but not the occurrence's durable identity.
@@ -207,4 +201,4 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(c
         "entity_type": "brand",
     }
     await pipeline.entity_hints.upsert_structured_hint_entities(event)
-    assert {row["entity_id"] for row in await catalog.list_entities()} == ids
+    assert {row["entity_id"] for row in await identity_catalog.list_entities()} == ids
