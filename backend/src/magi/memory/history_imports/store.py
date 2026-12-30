@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import aiosqlite
+
 from ...core.sqlite import sqlite_connection_async
 from .models import (
     HistoryImportAppendResult,
@@ -165,54 +167,7 @@ class HistoryImportStore:
                         job.deleted_at,
                     ),
                 )
-                await db.executemany(
-                    """
-                    INSERT INTO history_import_source_records(
-                        source_record_key, file_fingerprint, source_id, source_name, source_kind,
-                        parsed_session_key, session_id, session_seq,
-                        speaker_id, speaker_name, message_key, parent_message_key,
-                        speaker_role, source_role, content, event_at,
-                        timestamp_confidence, timestamp_anchor_source,
-                        calendar_timezone_id, meaningful, event_id, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(source_record_key) DO NOTHING
-                    """,
-                    [
-                        (
-                            record.source_record_key,
-                            record.file_fingerprint,
-                            record.source_id,
-                            record.source_name,
-                            record.source_kind,
-                            record.parsed_session_key,
-                            record.session_id,
-                            record.session_seq,
-                            record.speaker_id,
-                            record.speaker_name,
-                            record.message_key,
-                            record.parent_message_key,
-                            record.speaker_role,
-                            record.source_role,
-                            record.content,
-                            record.event_at,
-                            record.timestamp_confidence,
-                            record.timestamp_anchor_source,
-                            record.calendar_timezone_id,
-                            1 if record.meaningful else 0,
-                            record.event_id,
-                            record.created_at,
-                        )
-                        for record in records
-                    ],
-                )
-                stored_identities = await _load_source_identity_rows(
-                    db,
-                    [record.source_record_key for record in records],
-                )
-                for record in records:
-                    stored = stored_identities.get(record.source_record_key)
-                    if stored is None or not _same_source_identity(record, stored):
-                        raise ValueError("history_import_source_identity_conflict")
+                await _store_source_records(db, records)
                 await db.executemany(
                     """
                     INSERT INTO history_import_job_records(
@@ -320,55 +275,7 @@ class HistoryImportStore:
                 included_source_ids = list(json.loads(row["included_source_ids_json"] or "[]"))
                 merged_included_source_ids = [*included_source_ids, *added_source_ids]
 
-                if records:
-                    await db.executemany(
-                        """
-                        INSERT INTO history_import_source_records(
-                            source_record_key, file_fingerprint, source_id, source_name,
-                            source_kind, parsed_session_key, session_id, session_seq,
-                            speaker_id, speaker_name, message_key, parent_message_key,
-                            speaker_role, source_role, content, event_at,
-                            timestamp_confidence, timestamp_anchor_source,
-                            calendar_timezone_id, meaningful, event_id, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(source_record_key) DO NOTHING
-                        """,
-                        [
-                            (
-                                record.source_record_key,
-                                record.file_fingerprint,
-                                record.source_id,
-                                record.source_name,
-                                record.source_kind,
-                                record.parsed_session_key,
-                                record.session_id,
-                                record.session_seq,
-                                record.speaker_id,
-                                record.speaker_name,
-                                record.message_key,
-                                record.parent_message_key,
-                                record.speaker_role,
-                                record.source_role,
-                                record.content,
-                                record.event_at,
-                                record.timestamp_confidence,
-                                record.timestamp_anchor_source,
-                                record.calendar_timezone_id,
-                                1 if record.meaningful else 0,
-                                record.event_id,
-                                record.created_at,
-                            )
-                            for record in records
-                        ],
-                    )
-                    stored_identities = await _load_source_identity_rows(
-                        db,
-                        [record.source_record_key for record in records],
-                    )
-                    for record in records:
-                        stored = stored_identities.get(record.source_record_key)
-                        if stored is None or not _same_source_identity(record, stored):
-                            raise ValueError("history_import_source_identity_conflict")
+                await _store_source_records(db, records)
 
                 if new_records:
                     await db.executemany(
@@ -1489,6 +1396,63 @@ class HistoryImportStore:
             (_record_from_row(row) for row in rows),
             key=lambda item: (item.event_at, item.session_id, item.session_seq),
         )
+
+
+async def _store_source_records(
+    db: aiosqlite.Connection,
+    records: list[HistoryImportRecord],
+) -> None:
+    """Reuse only identical sources inside the caller's preview transaction."""
+    if not records:
+        return
+    await db.executemany(
+        """
+        INSERT INTO history_import_source_records(
+            source_record_key, file_fingerprint, source_id, source_name, source_kind,
+            parsed_session_key, session_id, session_seq,
+            speaker_id, speaker_name, message_key, parent_message_key,
+            speaker_role, source_role, content, event_at,
+            timestamp_confidence, timestamp_anchor_source,
+            calendar_timezone_id, meaningful, event_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source_record_key) DO NOTHING
+        """,
+        [
+            (
+                record.source_record_key,
+                record.file_fingerprint,
+                record.source_id,
+                record.source_name,
+                record.source_kind,
+                record.parsed_session_key,
+                record.session_id,
+                record.session_seq,
+                record.speaker_id,
+                record.speaker_name,
+                record.message_key,
+                record.parent_message_key,
+                record.speaker_role,
+                record.source_role,
+                record.content,
+                record.event_at,
+                record.timestamp_confidence,
+                record.timestamp_anchor_source,
+                record.calendar_timezone_id,
+                1 if record.meaningful else 0,
+                record.event_id,
+                record.created_at,
+            )
+            for record in records
+        ],
+    )
+    stored_identities = await _load_source_identity_rows(
+        db,
+        [record.source_record_key for record in records],
+    )
+    for record in records:
+        stored = stored_identities.get(record.source_record_key)
+        if stored is None or not _same_source_identity(record, stored):
+            raise ValueError("history_import_source_identity_conflict")
 
 
 async def _load_source_identity_rows(

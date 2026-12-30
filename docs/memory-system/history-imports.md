@@ -15,7 +15,10 @@ For platform adapters, source-record identity instead uses the importer package,
 importer format version, stable session key, and stable message key. Re-exporting
 an expanded archive therefore reuses existing event identities and adds only new
 messages; an archive-file fingerprint may deduplicate an identical preview job but
-must never define message identity.
+must never define message identity. Creating and extending a preview use the
+same [source write](../../backend/src/magi/memory/history_imports/store.py)
+inside the job transaction. Every submitted key must match the persisted
+source facts before job membership can be committed.
 
 After a platform session has been confirmed into L1, its imported stable-message
 sequence is append-only. The host rejects an incremental archive that changes the
