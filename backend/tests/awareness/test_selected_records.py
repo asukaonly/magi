@@ -6,13 +6,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.memory_schema import apply_memory_shared_schema
+from _shared.memory_stores import build_memory_store
+from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
 from magi.core.record_selection import RecordAccess, RecordSelection, RecordSource
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+from magi.memory.unified_store import MemoryStoreTuning
 from magi.plugins import provider
-from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
 
 
 def _use(*, chat=False, available=True):
@@ -52,10 +55,25 @@ async def test_revalidate_connection_and_enabled_source_without_live_access(tmp_
     source.query_source.assert_not_awaited()
 
 
+@pytest.fixture
+async def retrieval(tmp_path):
+    path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(path)
+    memory = build_memory_store(
+        persist_dir=str(tmp_path), l1_db_path=str(tmp_path / "l1.db"), memory_db_path=path,
+        enable_l0=False, enable_l2=False, enable_l3=False, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, async_embeddings=False),
+    )
+    await memory.initialize()
+    try:
+        yield HybridRetrievalService(memory)
+    finally:
+        await memory.shutdown()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["search", "read", "page", "archive", "preview", "as_of"])
-async def test_record_boundary_intersects_before_every_search(mode):
-    service = HybridRetrievalService.__new__(HybridRetrievalService)
+async def test_record_boundary_intersects_before_every_search(mode, retrieval):
     requested = RetrievalQuery(
         query="decisions", user_id="u", read_event_id="a" if mode == "read" else None,
         time_range={"as_of": 180} if mode == "as_of" else {"start": 120, "end": 300},
@@ -74,13 +92,16 @@ async def test_record_boundary_intersects_before_every_search(mode):
             assert q.time_range == {"as_of": 180}
         return RetrievalPayload()
 
-    service._query = service._preview = AsyncMock(side_effect=search)
+    retrieval._query = AsyncMock(side_effect=search)
+    retrieval._preview = AsyncMock(side_effect=search)
     with bind_use(_use()):
-        await service._timed_query(requested, preview=mode == "preview")
+        read = retrieval.preview if mode == "preview" else retrieval.query
+        await read(requested)
         for other in [{"start": 210}, {"end": 90}, {"as_of": 210}]:
-            result = await service.query(replace(requested, time_range=other))
+            result = await read(replace(requested, time_range=other))
             assert result.trace["outside_record_selection"]
-        service._query.assert_awaited_once()
+        assert retrieval._preview.await_count == int(mode == "preview")
+        assert retrieval._query.await_count == int(mode != "preview")
     assert current_retained_scope() is None
 
 
