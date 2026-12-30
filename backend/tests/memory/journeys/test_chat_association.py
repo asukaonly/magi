@@ -584,14 +584,21 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
         assert body not in (await prompt(question, "q", False)).working_context
         for unrelated in ["今天我把店铺的库存整理完了。", "我爸今天把店里的东西都收拾完了。"]:
             assert body not in (await prompt(unrelated, "q")).working_context
-        for persona in ("q", "new-identity"):
+
+        async def admitted_note(persona):
             package = await prompt(question, persona)
             ref = package.prompt_context.self_memory
+            record = ref.retrieval_memory.owner_record
+            assert record is not None and record.memory_ref == note_id
             assert package.system_prompt == before.system_prompt
             assert body in package.working_context and note_id in package.working_context
             assert not ref.retrieval_memory.previous_exchange and not ref.retrieval_memory.related_user_quotes
             assert not ref.persona_journal_entries
             await ref.before_dispatch()
+            return ref
+
+        await admitted_note("q")
+        ref = await admitted_note("new-identity")
         verifier.assert_not_awaited()
         assert body not in (await prompt("电脑卡住了，代码跑不起来。", "q")).working_context
         monkeypatch.setattr(cfg, "external_memory_use", "query_only")
@@ -599,9 +606,9 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
             await ref.before_dispatch()
         assert body not in (await prompt(question, "q")).working_context
         monkeypatch.setattr(cfg, "external_memory_use", "chat_association")
-        fresh = (await prompt(question, "q")).prompt_context.self_memory
+        fresh = await admitted_note("q")
         assert await memory.forget_source_event(note_id)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="Owner record authorization expired"):
             await fresh.before_dispatch()
         assert body not in (await prompt(question, "q")).working_context
     finally:
@@ -851,7 +858,12 @@ async def test_verification_timeout_omits_every_quoted_message_and_cancels_the_r
     package = await asyncio.wait_for(_with_persona(memory, previous_chat), timeout=3)
     assert cancelled.is_set()
     assert _FIRST not in package.working_context and "不可靠的助手假设" not in package.working_context
-    assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange
+    state = package.prompt_context.self_memory
+    assert not state.retrieval_memory.previous_exchange
+    assert not state.retrieval_memory.related_user_quotes
+    assert state.retrieval_memory.owner_record is None
+    if state.before_dispatch:
+        await state.before_dispatch()
 
 
 @pytest.mark.parametrize("changed", [{"user_id": "other"}, {"session_id": "elsewhere"}, {"turn_id": "different"}])
