@@ -240,6 +240,7 @@ const renderPage = () => render(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(memoryApi.applyCorrection).mockReset();
   vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 0 });
   vi.mocked(memoryApi.getCorrectionContextOptions).mockResolvedValue({
     items: [{

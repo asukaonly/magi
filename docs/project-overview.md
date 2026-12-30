@@ -122,9 +122,9 @@ installed patch, and regression tests exercise both advisory patterns with a
 process timeout. Skipping or modifying the patch fails validation.
 
 The version-only npm finding is accepted only with that verified patch and the
-exact development-only dependency graph (Vite 8.1.6, Vitest 4.1.12, tinyglobby
-0.2.17 and fdir 6.5.0). The registry version remains vulnerable; this is a local
-restriction of unsupported syntax, not an upstream fix or an expiring waiver.
+exact development-only dependency graph (Vite 8.1.7, Vitest 4.1.12, tinyglobby
+0.2.17 and fdir 6.5.0). The advisory was withdrawn. Magi still restricts
+unsupported syntax in its build tools.
 Any other high/critical advisory, changed version/path, production dependency,
 or malformed audit response fails CI. Production auditing and import boundaries
 remain unchanged. Remove the patch and version-only exception together after

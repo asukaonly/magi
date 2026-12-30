@@ -9,7 +9,7 @@ const PICOMATCH = 'node_modules/picomatch';
 const REVIEWED_CONSUMERS = {
   'node_modules/tinyglobby': '0.2.17',
   'node_modules/tinyglobby/node_modules/fdir': '6.5.0',
-  'node_modules/vite': '8.1.6',
+  'node_modules/vite': '8.1.7',
   'node_modules/vitest': '4.1.12',
 };
 const SEVERITIES = new Set(['info', 'low', 'moderate', 'high', 'critical']);

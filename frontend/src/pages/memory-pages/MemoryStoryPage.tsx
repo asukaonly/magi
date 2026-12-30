@@ -209,7 +209,7 @@ export const MemoryStoryPage = () => {
                     'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-ring',
                     activeFilter === id && 'bg-[hsl(var(--memory-accent-soft)/0.6)] font-medium text-[hsl(var(--memory-title))]',
                   )}>
-                  {t(labelKey)}
+                  {t(labelKey)}{' '}
                   {count > 0 && <span className="text-xs tabular-nums">{count}</span>}
                 </button>
               );

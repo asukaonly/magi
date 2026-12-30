@@ -12,7 +12,7 @@ function fixture() {
     'node_modules/picomatch': { version: '4.0.7', dev: true },
     'node_modules/tinyglobby': { version: '0.2.17', dev: true, dependencies: { picomatch: '^4' } },
     'node_modules/tinyglobby/node_modules/fdir': { version: '6.5.0', dev: true, peerDependencies: { picomatch: '^3 || ^4' } },
-    'node_modules/vite': { version: '8.1.6', dev: true, dependencies: { picomatch: '^4' } },
+    'node_modules/vite': { version: '8.1.7', dev: true, dependencies: { picomatch: '^4' } },
     'node_modules/vitest': { version: '4.1.12', dev: true, dependencies: { picomatch: '^4' } },
   };
   const entries = {
