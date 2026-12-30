@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from dependency_injector import providers
 
+from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.api.routers import skills as skills_router_module
 from magi.core.container import get_container
 from magi.skills import service_access as skills_runtime_service
@@ -85,9 +86,10 @@ def test_build_skills_runtime_registers_only_enabled_skills(isolated_skills_stat
         query="Enabled skill description",
         limit=10,
     )
-    result_names = {str(item.get("name") or "") for item in results}
-    assert "enabled-skill" in result_names
-    assert "disabled-skill" not in result_names
+    discovered = [item["name"] for item in results if item["source"] == "skill"]
+    assert discovered == ["skill_enabled-skill"]
+    schemas = build_tools_parameter(tool_registry, discovered)
+    assert [schema["function"]["name"] for schema in schemas] == discovered
 
 
 @pytest.mark.parametrize(
