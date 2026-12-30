@@ -65,7 +65,9 @@ class Observation:
 
 
 def music_source(event: Event) -> bool:
-    metadata = event.get("metadata_json") or {}
+    metadata = event.get("metadata_json")
+    if not isinstance(metadata, dict):
+        return event["source"] in MUSIC_SOURCES
     if event["source"] in MUSIC_SOURCES or metadata.get("source_domain") == "music":
         return True
     facets = metadata.get("source_facets")

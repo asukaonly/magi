@@ -18,8 +18,8 @@ vi.mock('@/api/modules/sources',()=>({sourcesApi:{getStatus:transport.status}}))
 
 const start = new Date(2024,1,1).getTime()/1000;
 const end = new Date(2024,2,1).getTime()/1000;
-const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,photos:[]};
-const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null};
+const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,include_web:false,photos:[]};
+const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null,cue:null};
 const words:AlbumItem = {...note, event_id:'user',text:'The empty chair',kind:'words',source:'chat',timestamp:start+129600};
 const result:AlbumView = {start,end,items:[note],partial:false,offer:null,comparison:null,photo_accounts:[]};
 const offer = {recipient:'Test model', count:2, local:false,token:'g'.repeat(43)};
@@ -86,6 +86,60 @@ it('opens locally, reaches the original, day and week, and indexes each local le
   expect(props.onMoment).toHaveBeenCalledWith(note.timestamp,note.event_id);
   await userEvent.click(button('Find originals this month'));
   expect(props.onFind).toHaveBeenCalledOnce();
+});
+
+const pair: AlbumItem = {
+  ...note, source:'netease_music', kind:'activity', text:'Sample artist',
+  cue:{kind:'music',count:5,days:3,distinct:2,link:{
+    relation:'return',first:{event_id:note.event_id,timestamp:note.timestamp,label:'Rain'},
+    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'Rain'},
+  }},
+};
+const project: AlbumItem = {
+  ...pair, source:'chrome_history', text:'garden',
+  cue:{kind:'project',count:5,days:3,distinct:2,link:{
+    relation:'change',first:{event_id:note.event_id,timestamp:note.timestamp,label:'v1.2.0'},
+    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'v1.2.1'},
+  }},
+};
+
+it('shows an aggregate as evidence with two separate original links',async()=>{
+  transport.post.mockResolvedValueOnce({...result,items:[pair]});
+  const {props} = setup();
+  expect(await screen.findByText(/“Rain” appears on both/)).toHaveTextContent('Feb 3');
+  expect(screen.getByText('3 days · 5 records · 2 tracks')).toBeVisible();
+  await userEvent.click(button('Open earlier record'));
+  await userEvent.click(button('Open later record'));
+  expect(props.onOriginal.mock.calls).toEqual([['original'],['next']]);
+  await act(async()=>{await i18n.changeLanguage('zh-CN');});
+  expect(screen.getByText('3 天 · 5 条记录 · 2 首歌')).toBeVisible();
+  expect(screen.getByText(/《Rain》/)).toBeVisible();
+});
+
+it('requires an explicit browsing scope and refreshes the offer on scope changes',async()=>{
+  setup();
+  await choose();
+  await userEvent.click(screen.getByLabelText(/Include recurring projects/));
+  expect(button('Send once and select')).toBeDisabled();
+  await waitFor(()=>expect(button('Send once and select')).toBeEnabled());
+  expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({include_web:true,intent:'prepare'});
+  await userEvent.click(screen.getByLabelText('Use a model for this selection'));
+  transport.post.mockResolvedValueOnce({...result,items:[project]});
+  await userEvent.click(button('Use rules'));
+  expect(await screen.findByText(/A page for v1.2.0/)).toHaveTextContent('v1.2.1');
+  expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({include_web:true,intent:'read'});
+});
+
+it('rejects bare music or browser records, hidden web activity and mismatched evidence',async()=>{
+  const link = pair.cue!.link;
+  for (const row of [project,{...pair,cue:null},{...project,cue:null},
+    {...pair,cue:{...pair.cue,days:6}}, {...pair,cue:{...pair.cue,link:{...link,last:link.first}}},
+    {...pair,cue:{...pair.cue,link:{...link,last:{...link.last,timestamp:end}}}},
+    {...pair,cue:{...pair.cue,link:{...link,last:{...link.last,label:'wrong'}}}},
+  ]) {
+    transport.post.mockResolvedValueOnce({...result,items:[row]});
+    await expect(requestAlbum(scope,{intent:'read'},start,end,new AbortController().signal)).rejects.toThrow();
+  }
 });
 
 it('never invokes a model from a preview or cancel, and changing scope discards the preview', async()=>{

@@ -35,6 +35,17 @@ slug, a fixed documentation label and version-shaped release tags can
 surface. It never quotes a page title, owner, URL or query. Visits are
 evidence of a page being recorded, not authorship or publication.
 
+Known music sources and opted-in browser sources are discovered from source
+counts, with additional source aliases recognized from typed originals. Each
+activity source has an independent cursor budget of 48 pages of 100 records
+and the read admits up to 12 such sources. Truncation marks the result
+partial. Calendar quotas and title deduplication never define these counts.
+A grouped clip exposes two governed originals, their local timestamps, the
+checked labels and summary counts. The other members count in coverage and
+in the approval binding, but their identities stay on the service. This
+contract is separate from import-only reading. Single music records do not
+fall back to the generic activity path.
+
 ### Sealed originals
 
 The shared memory database owns reversible `timeline_seals` handles.

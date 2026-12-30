@@ -59,6 +59,8 @@ def is_browser(event: dict[str, Any]) -> bool:
     ):
         return True
     facets = metadata.get("source_facets")
+    if isinstance(facets, dict):
+        facets = [facets]
     return metadata.get("source_domain") == "browser" or (
         isinstance(facets, list)
         and any(

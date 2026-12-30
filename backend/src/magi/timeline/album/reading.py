@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import time
 from typing import Any, Literal
 
@@ -25,6 +25,7 @@ class Scope:
     include_chat: bool
     import_job_id: str | None
     photos: tuple[tuple[str, str], ...]
+    include_web: bool = False
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
@@ -40,6 +41,7 @@ async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
         saved=frozenset(kept[:keep_limit]),
         now=time.time(),
         include_chat=scope.include_chat,
+        include_web=scope.include_web,
     )
     return Pool(pool.items, pool.partial or len(kept) > keep_limit, pool.sampled)
 
@@ -71,6 +73,15 @@ async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> l
             "text": p.text,
             "kind": p.lane,
             "experience_id": p.experience_id,
+            "cue": {
+                "kind": p.cue.kind,
+                "count": p.cue.count,
+                "days": p.cue.days,
+                "distinct": p.cue.distinct,
+                "link": asdict(p.cue.links[0]),
+            }
+            if p.cue
+            else None,
             "photo": images[p.event_id][0] if p.photo_connection else None,
         }
         for p in picks

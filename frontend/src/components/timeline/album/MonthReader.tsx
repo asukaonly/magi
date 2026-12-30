@@ -32,7 +32,8 @@ export function MonthReader(props: Props) {
   const items = view?.items ?? [];
   const comparing = reading?.kind === 'compare';
   const selectedDays = new Set((comparing || arranging ? [] : items)
-    .map(item => getCurrentPeriodStart('day',new Date(item.timestamp * 1000))));
+    .flatMap(item => item.cue ? [item.timestamp,item.cue.link.last.timestamp] : [item.timestamp])
+    .map(stamp => getCurrentPeriodStart('day',new Date(stamp * 1000))));
   const show = (rows:AlbumItem[], bridge:boolean) => <AlbumClips {...props}
     photos={photos} items={rows} less={less} disabled={omitting} allowBridge={bridge}/>;
   const onlyWork = items.length && items.every(row => /^(git|git_activity|github_activity|browser|.*_history|calendar|apple_calendar)$/.test(row.source));

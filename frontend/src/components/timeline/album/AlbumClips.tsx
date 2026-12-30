@@ -11,6 +11,7 @@ import { asEventHandler } from '@/utils/as-event-handler';
 import { sourceKey } from '../experiences/photos/usePhotoAccounts';
 import type { ExperiencePhotos } from '../experiences/photos/useExperiencePhotos';
 import { observationLabel, SourceIcon } from '../immersive/SourceIcon';
+import { AlbumCue } from './AlbumCue';
 import { Reflections } from './Reflections';
 import { SealDialog } from './SealedRecords';
 
@@ -22,6 +23,7 @@ export interface ReadingActions {
 
 type Props = ReadingActions & {
   items: AlbumItem[];
+  timezone: string;
   photos: ExperiencePhotos;
   less: (id:string) => void;
   disabled: boolean;
@@ -79,7 +81,7 @@ function Bridge({item, onExperience}: Pick<Props,'onExperience'> & {item:AlbumIt
   </div>;
 }
 
-export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, less, disabled, allowBridge}: Props) {
+export function AlbumClips({items, timezone, photos, onOriginal, onMoment, onExperience, less, disabled, allowBridge}: Props) {
   const {t, i18n} = useTranslation('app');
   const [reflecting, setReflecting] = useState<Set<string>>(new Set());
   const [sealing, setSealing] = useState<string>();
@@ -91,7 +93,7 @@ export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, l
     {items.map(item => {
       const id = item.event_id;
       const date = new Date(item.timestamp * 1000);
-      const day = date.toLocaleDateString(i18n.language, {month:'short',day:'numeric',weekday:'short'});
+      const day = date.toLocaleDateString(i18n.language, {timeZone:timezone,month:'short',day:'numeric',weekday:'short'});
       const source = item.source === 'history_import' ? t('timeline.album.imported') :
         observationLabel(item.source,item.timestamp,t);
       const image = item.photo;
@@ -120,6 +122,7 @@ export function AlbumClips({items, photos, onOriginal, onMoment, onExperience, l
             </span>
             <span className="sr-only">{t('timeline.album.original')}</span>
           </button>
+          {item.cue && <AlbumCue cue={item.cue} timezone={timezone} onOriginal={onOriginal}/>}
           {item.experience_id && (allowBridge ? <Bridge item={item} onExperience={onExperience}/> :
             <button type="button" className="mt-2 text-[13px] text-muted-foreground hover:underline"
               id={'review-story-'+id} onClick={() => item.experience_id && onExperience(item.experience_id,id)}>

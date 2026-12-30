@@ -29,6 +29,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   const photos = useExperiencePhotos(importsOnly ? undefined : 'settings');
   const month = monthKeyForDate(start);
   const [arranging,setArranging] = useState(blind);
+  const [web,setWeb] = useState(false);
   const [chat,setChat] = useState(importsOnly);
   const [reading,setReading] = useState<Reading>();
   const [accounts,setAccounts] = useState<PhotoAccount[]>([]);
@@ -48,9 +49,9 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   const deviceScope = JSON.stringify([start,end,timezone,eligible,epoch,importJobId]);
   const begin = useRequestOwner(deviceScope);
   const base = useMemo<AlbumScope>(() => ({
-    month, timezone, include_chat:importsOnly, import_job_id:importJobId, photos:eligible,
+    month, timezone, include_chat:importsOnly, include_web:false, import_job_id:importJobId, photos:eligible,
   }), [month,timezone,importsOnly,importJobId,eligible]);
-  const initial = useMemo(() => ({...base, include_chat:chat}), [base,chat]);
+  const initial = useMemo(() => ({...base, include_chat:chat, include_web:web}), [base,chat,web]);
 
   const read = useCallback(async (scope: AlbumScope, action:AlbumAction) => {
     const current = begin('read');
@@ -85,6 +86,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     setOmitting(false);
     setAccounts([]);
     setChat(importsOnly);
+    setWeb(false);
     setEpoch(value => value+1);
   }, {includePlugins:true});
 
@@ -97,6 +99,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
 
   useEffect(() => {
     setChat(base.include_chat);
+    setWeb(false);
     setOmitting(false);
     if (!first.current) void read(base, {intent:'read'});
     return () => request.current?.abort();
@@ -107,6 +110,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     first.current = false;
     setArranging(false);
     setChat(scope.include_chat);
+    setWeb(scope.include_web);
     void read(scope, mode !== 'local' && token ? {intent:mode, token} : {intent:'read'});
   };
   const feedback = async (id:string, undo=false) => {

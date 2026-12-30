@@ -6,7 +6,8 @@ import pytest
 
 from _shared.album_sources import ZONE, instant, page, song
 from magi.timeline.album.groups import group_observations
-from magi.timeline.album.observations import observation
+from magi.timeline.album.observations import music_source, observation
+from magi.timeline.passive import is_browser
 
 
 def project(record, **changes):
@@ -16,6 +17,15 @@ def project(record, **changes):
 
 def grouped(*items):
     return group_observations([p for row in items if (p := project(row))])
+
+
+def test_single_declared_facet_cannot_escape_the_aggregate_only_policy():
+    row = {"source": "thirdparty", "metadata_json": {"source_facets": {"name": "browser.url"}}}
+    assert is_browser(row)
+    assert music_source(
+        {"source": "thirdparty", "metadata_json": {"source_facets": {"name": "music.track_id"}}}
+    )
+    assert music_source({"source": "apple_music", "metadata_json": "unparseable"})
 
 
 def test_two_repeats_and_one_shot_radio_do_not_compete_for_space():

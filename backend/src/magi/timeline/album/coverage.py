@@ -8,6 +8,7 @@ from ...memory.history_governance import governance_revision
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import HistoryChanged, PersonalHistory
 from .candidates import build_pool
+from .observations import observation
 from .reading import Scope
 from .selection import LIMIT, Pick, candidate, for_model, ranked
 
@@ -22,7 +23,9 @@ async def check_coverage(
         revision = await governance_revision(memory)
         now = time.time()
         # Do not inject keeps, requested IDs or search matches into the candidate pool.
-        pool = await build_pool(history, month, now=now, include_chat=scope.include_chat)
+        pool = await build_pool(
+            history, month, now=now, include_chat=scope.include_chat, include_web=scope.include_web
+        )
         originals = await history.originals(sorted(references), include_archived=True)
         in_range = {
             row["event_id"]: row
@@ -46,7 +49,9 @@ async def check_coverage(
                 saved=False,
                 experience_id=None,
             )
-            if item and visible(item) and key not in omitted:
+            if key not in omitted and (
+                (item and visible(item)) or observation(row, month.zone, web=scope.include_web)
+            ):
                 eligible.add(key)
 
         if revision != await governance_revision(memory):
@@ -55,7 +60,7 @@ async def check_coverage(
         allowed = [item for item in local if item.model_allowed]
 
         def matches(items: list[Pick]) -> int:
-            return len(eligible.intersection(item.event_id for item in items))
+            return len(eligible.intersection(key for item in items for key in item.evidence))
 
         total = matches(local)
         return {

@@ -142,6 +142,17 @@ partial sample. Additional conversation excerpts require a choice for this
 month. Only the owner's verified words qualify. Reading photos and running
 selection are separate choices. No image bytes go to the selector.
 
+Recurring music can appear as one item with two dated records. Counts
+describe observations, including songs from a queue, without assuming a
+complete listen or a preference. The two links open the underlying
+originals independently. **Arrange this month** optionally includes
+recurring projects and documentation from recognized sites. Browsing
+is off by default and unavailable in an import-only reading. This grant
+covers a checked project or documentation name and, when available,
+version labels. Unavailable, omitted and model-restricted records cannot
+contribute to a group. Coverage counts the reference originals represented
+by groups, so more than four originals may be represented.
+
 Single browser titles stay out of both monthly reading and selection requests.
 Open history to look up a page deliberately. Short requests to retrieve
 recent listening or browsing history are skipped unless explicitly kept.

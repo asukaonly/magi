@@ -13,9 +13,12 @@ from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.l2.experiences.period import period_experiences
 from ...memory.manual_entries.evidence import current_model_projections
 from ...memory.personal_history import Event, HistoryChanged, PersonalHistory
+from ..passive import WEB_SOURCES, is_browser
 from ..period_moments import personal_record
 from ..period_review import calendar_boundaries
 from ..period_samples import period_samples
+from .activity import activity_groups
+from .observations import MUSIC_SOURCES, music_source
 from .selection import EXPRESSION_SOURCES, Pick, candidate
 
 # Independent budgets. Every source has room even on a month with dense browser traffic.
@@ -45,9 +48,9 @@ class Pool:
 
     def coverage(self, references: set[str]) -> dict[str, int]:
         """Report counts only. Never expose text, identities, or marks to an evaluator."""
-        ids = {item.event_id for item in self.items}
+        ids = {key for item in self.items for key in item.evidence}
         return {
-            "candidates": len(ids),
+            "candidates": len(self.items),
             "sampled_matches": len(self.sampled & references),
             "candidate_matches": len(ids & references),
             "references": len(references),
@@ -86,6 +89,7 @@ async def build_pool(
     *,
     now: float,
     include_chat: bool = False,
+    include_web: bool = False,
     saved: frozenset[str] = frozenset(),
 ) -> Pool:
     """Keep counts separate from selection. Never trust a preview as evidence."""
@@ -104,10 +108,18 @@ async def build_pool(
     ids = set(members) | set(saved) | sampled
     items: dict[str, Pick] = {}
     notes: dict[str, str] = {}
+    sources = {
+        row.source
+        for row in facts.counts
+        if row.source in MUSIC_SOURCES or (include_web and row.source in WEB_SOURCES)
+    }
 
     def add(row: Event) -> None:
         key = row["event_id"]
         if not month.start <= row["timestamp"] < cutoff:
+            return
+        if music_source(row) or (include_web and is_browser(row)):
+            sources.add(row["source"])
             return
         item = candidate(
             row,
@@ -145,6 +157,17 @@ async def build_pool(
             if not cursor:
                 break
         partial |= bool(cursor)
+    groups, incomplete = await activity_groups(
+        history,
+        store,
+        sources,
+        month.zone,
+        month.start,
+        cutoff,
+        web=include_web,
+    )
+    partial |= incomplete
+    items.update((item.event_id, item) for item in groups)
     omitted = await store.omitted_previews(sorted(items))
     current = await current_model_projections(history.memory.memory_db_path, list(notes.values()))
     for key, note in notes.items():

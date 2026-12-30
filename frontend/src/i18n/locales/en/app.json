@@ -590,6 +590,20 @@
       "model": "{{permitted}} pass the model content filters. Up to {{shortlisted}} would fit after deduplication and limits. Nothing was sent."
     },
     "album": {
+      "web": "Include recurring projects and documentation from my browsing, without page titles",
+      "cue": {
+        "return": "“{{track}}” appears on both {{first}} and {{last}}.",
+        "change": "A page for {{from}} appears at {{first}}, followed by {{to}} at {{last}}.",
+        "tracks": "{{first}} · “{{from}}”\n{{last}} · “{{to}}”",
+        "span": "Recorded at {{first}} and again at {{last}}.",
+        "days_one": "{{count}} day",
+        "days_other": "{{count}} days",
+        "records_other": "{{count}} records",
+        "tracks_one": "{{count}} track",
+        "tracks_other": "{{count}} tracks",
+        "first": "Open earlier record",
+        "last": "Open later record"
+      },
       "previous": "Revisit last month",
       "week": "Week {{number}}",
       "arrange": "Arrange this month",

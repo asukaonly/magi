@@ -590,6 +590,20 @@
       "model": "{{permitted}} 条符合模型处理条件，去重并限制数量后最多能送入 {{shortlisted}} 条。本次未发送。"
     },
     "album": {
+      "web": "按反复浏览的项目和文档整理，不展示网页标题",
+      "cue": {
+        "return": "{{first}} 和 {{last}} 的记录里，都有《{{track}}》。",
+        "change": "{{first}} 的页面是 {{from}}，{{last}} 的页面是 {{to}}。",
+        "tracks": "{{first}} · 《{{from}}》\n{{last}} · 《{{to}}》",
+        "span": "{{first}} 和 {{last}}，都出现过这个主题。",
+        "days_one": "{{count}} 天",
+        "days_other": "{{count}} 天",
+        "records_other": "{{count}} 条记录",
+        "tracks_one": "{{count}} 首歌",
+        "tracks_other": "{{count}} 首歌",
+        "first": "查看较早的原件",
+        "last": "查看较晚的原件"
+      },
       "previous": "回看上个月",
       "week": "第 {{number}} 周",
       "arrange": "整理这个月",

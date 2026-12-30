@@ -36,7 +36,9 @@ export function BlindReading({order, rules, model, children}: {
   const [feeling, setFeeling] = useState('');
   const [preference, setPreference] = useState('');
   const firstModel = order.first === 'modelPick';
-  const identical = rules.length === model.length && rules.every((item,i) => item.event_id === model[i]?.event_id);
+  const identical = rules.length === model.length && rules.every((item,i) =>
+    item.event_id === model[i]?.event_id && item.cue?.link.last.event_id === model[i]?.cue?.link.last.event_id
+  );
   const revealed = identical || !!preference;
   const currentModel = firstModel !== other;
   const rows = currentModel ? model : rules;

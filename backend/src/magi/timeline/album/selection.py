@@ -26,6 +26,8 @@ from ...memory.statements import private_statement
 from ..passive import is_browser
 from ..period_moments import personal_record
 from ..period_text import moment_title, preview_text
+from .groups import Cue
+from .observations import music_source
 
 Lane = Literal["saved", "note", "words", "experience", "activity"]
 EXPRESSION_SOURCES = ("manual_entry", "note", "chat", "history_import")
@@ -62,6 +64,11 @@ class Pick:
     model_allowed: bool
     experience_id: str | None = None
     photo_connection: str | None = None
+    cue: Cue | None = None
+
+    @property
+    def evidence(self) -> tuple[str, ...]:
+        return self.cue.members if self.cue else (self.event_id,)
 
 
 def owner_words(event: Event, owner: str) -> bool:
@@ -114,7 +121,7 @@ def candidate(
     experience_id: str | None,
 ) -> Pick | None:
     """Decide display and model eligibility independently on a governed original."""
-    if not personal_record(event) or is_browser(event):
+    if not personal_record(event) or is_browser(event) or music_source(event):
         return None
     source = event["source"]
     image = source_photo(event)
@@ -200,8 +207,10 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
             groups[x.experience_id] if x.experience_id else 0,
             days[x.day],
             int(x.lane == "activity"),
+            int(x.lane == "activity" and not x.cue and not x.photo_connection),
             sources[x.source],
             order[x.lane],
+            -x.cue.strength if x.cue else 0,
             -distances[x.day],
         )
 
@@ -220,7 +229,13 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
             row
             for row in pending
             if row.event_id != best.event_id
-            and (row.photo_connection or best.photo_connection or row.text.casefold() != signature)
+            and (
+                row.cue
+                or best.cue
+                or row.photo_connection
+                or best.photo_connection
+                or row.text.casefold() != signature
+            )
         ]
     return sorted(selected, key=lambda x: (x.timestamp, x.event_id))
 

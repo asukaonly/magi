@@ -4,10 +4,18 @@ import { experienceImageSchema } from './timelineExperiences';
 
 const id = z.string().trim().min(1);
 const account = z.object({source:id, connection_id:id}).strict();
+const point = z.object({event_id:id, timestamp:z.number().finite(), label:z.string().max(100)}).strict();
+const cue = z.object({
+  kind:z.enum(['music','genre','project','reading']),
+  count:z.number().int().min(2).max(4800),
+  days:z.number().int().min(1).max(31),
+  distinct:z.number().int().positive(),
+  link:z.object({relation:z.enum(['return','change','span']), first:point, last:point}).strict(),
+}).strict();
 const item = z.object({
   event_id:id, timestamp:z.number().finite(), source:id, text:z.string().max(540),
   kind:z.enum(['saved','note','words','experience','activity']), experience_id:id.nullable(),
-  photo:experienceImageSchema.nullable(),
+  photo:experienceImageSchema.nullable(), cue:cue.nullable(),
 }).strict();
 const clips = z.array(item).max(4);
 const view = z.object({
@@ -23,9 +31,34 @@ export type AlbumView = z.infer<typeof view>;
 export type AlbumItem = z.infer<typeof item>;
 export type PhotoAccount = z.infer<typeof account>;
 export type AlbumScope = {
-  month:string; timezone:string; include_chat:boolean; import_job_id?:string; photos:PhotoAccount[];
+  month:string; timezone:string; include_chat:boolean; include_web:boolean; import_job_id?:string; photos:PhotoAccount[];
 };
 export type AlbumAction = {intent:'read'|'prepare'} | {intent:'select'|'compare'; token:string};
+
+function validCue(row: AlbumItem, scope: AlbumScope, end: number): boolean {
+  const browser = /^(browser|.*[-_]history)$/i.test(row.source);
+  const music = /^(netease_music|music|apple_music|spotify|qq_music)$/.test(row.source);
+  if (!row.cue) return !browser && !music;
+  const {kind, link, count, days, distinct} = row.cue;
+  const {relation, first, last} = link;
+  const web = kind === 'project' || kind === 'reading';
+  if (row.kind !== 'activity' || row.photo || row.experience_id || scope.import_job_id ||
+      (browser && !web) || (music && web) || (web && !scope.include_web) ||
+      ['manual_entry','note','history_import','chat'].includes(row.source) ||
+      first.event_id !== row.event_id || first.timestamp !== row.timestamp ||
+      last.event_id === first.event_id || last.timestamp <= first.timestamp || last.timestamp >= end ||
+      days > count || distinct > count) return false;
+  if (web) {
+    const validVersion = (text: string) => !text || /^v?\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(text);
+    return days >= 2 && distinct >= 2 && relation !== 'return' &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(row.text) &&
+      validVersion(first.label) && validVersion(last.label) &&
+      (kind !== 'reading' || (!first.label && !last.label)) &&
+      (relation !== 'change' || (!!first.label && !!last.label && first.label !== last.label));
+  }
+  return !!first.label.trim() && !!last.label.trim() && relation !== 'change' &&
+    (relation !== 'return' || first.label === last.label);
+}
 
 export async function requestAlbum(
   scope: AlbumScope, action: AlbumAction, start: number, end: number, signal: AbortSignal,
@@ -43,7 +76,8 @@ export async function requestAlbum(
     for (const row of batch) {
       const image = row.photo;
       const words = row.source === 'chat' || row.source === 'history_import';
-      if (seen.has(row.event_id) || row.timestamp < previous || row.timestamp >= end ||
+      if (!validCue(row,scope,end) || seen.has(row.event_id) ||
+        (row.cue && seen.has(row.cue.link.last.event_id)) || row.timestamp < previous || row.timestamp >= end ||
         (scope.import_job_id && row.source !== 'history_import') ||
         (words && !scope.include_chat && (action.intent !== 'read' || row.kind !== 'saved')) ||
         (!image && !row.text.trim()) ||
@@ -53,6 +87,7 @@ export async function requestAlbum(
         throw new Error('Unexpected monthly original');
       }
       seen.add(row.event_id);
+      if (row.cue) seen.add(row.cue.link.last.event_id);
       previous = row.timestamp;
     }
   }
@@ -68,7 +103,7 @@ const coverage = z.object({
   missed: count,
   preview: count,
   candidates: count,
-  selected: count.max(4),
+  selected: count,
   permitted: count,
   shortlisted: count,
   partial: z.boolean(),

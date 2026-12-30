@@ -117,6 +117,7 @@ class AlbumSettings(BaseModel):
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     timezone: str = Field(min_length=1, max_length=100)
     include_chat: bool = False
+    include_web: bool = False
     photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
@@ -134,6 +135,7 @@ class AlbumSettings(BaseModel):
             self.include_chat,
             import_job_id,
             tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
+            self.include_web,
         )
 
 
@@ -146,7 +148,7 @@ class AlbumRequest(AlbumSettings):
     def valid_scope(self) -> AlbumRequest:
         if (self.intent in {"select", "compare"}) != bool(self.token):
             raise ValueError("Model selection requires an explicit preview")
-        if self.import_job_id and (not self.include_chat or self.photos):
+        if self.import_job_id and (not self.include_chat or self.photos or self.include_web):
             raise ValueError("Imported originals require a selection")
         return self
 
@@ -189,6 +191,26 @@ class AlbumPhoto(BaseModel):
     asset_ref: str
 
 
+class AlbumPoint(BaseModel):
+    event_id: str
+    timestamp: float
+    label: str = Field(max_length=100)
+
+
+class AlbumLink(BaseModel):
+    relation: Literal["return", "change", "span"]
+    first: AlbumPoint
+    last: AlbumPoint
+
+
+class AlbumCue(BaseModel):
+    kind: Literal["music", "genre", "project", "reading"]
+    count: int = Field(ge=2)
+    days: int = Field(ge=1, le=31)
+    distinct: int = Field(ge=1)
+    link: AlbumLink
+
+
 class AlbumItem(BaseModel):
     event_id: str
     timestamp: float
@@ -197,6 +219,7 @@ class AlbumItem(BaseModel):
     kind: Literal["saved", "note", "words", "experience", "activity"]
     experience_id: str | None
     photo: AlbumPhoto | None
+    cue: AlbumCue | None
 
 
 class AlbumOffer(BaseModel):
