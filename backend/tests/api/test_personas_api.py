@@ -11,6 +11,7 @@ import pytest
 
 from magi.api.routers import personas as personas_module
 from magi.api.routers.personas import personas_router
+from magi.api.runtime_dependencies import ApiRuntimeDependencies
 from magi.personality.persona_repository import PersonaRepository
 
 
@@ -31,6 +32,11 @@ _SAMPLE_CONFIG = json.dumps(
 )
 
 
+def _bind_persona_memory(monkeypatch, memory) -> None:
+    dependencies = ApiRuntimeDependencies(self_memory=memory)
+    monkeypatch.setattr(personas_module, "get_api_runtime_dependencies", lambda: dependencies)
+
+
 def test_set_active_persona_updates_registry_and_live_prompt_state(tmp_path, monkeypatch) -> None:
     repo = PersonaRepository(str(tmp_path / "persona_registry.db"))
     asyncio.run(repo.init())
@@ -48,26 +54,12 @@ def test_set_active_persona_updates_registry_and_live_prompt_state(tmp_path, mon
                 (slug, personality_config.name if personality_config is not None else "", persona_id)
             )
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=_FakeMemory())
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
     monkeypatch.setattr("magi.personality.active_persona.set_current_personality", fake_set_current_personality)
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, _FakeMemory())
 
-    app = FastAPI()
-    app.include_router(personas_router, prefix="/api/personas")
-
-    response = TestClient(app).put("/api/personas/active", json={"persona_id": persona_id})
+    client = _build_client(repo, monkeypatch)
+    response = client.put("/api/personas/active", json={"persona_id": persona_id})
 
     assert response.status_code == 200
     assert response.json()["persona_id"] == persona_id
@@ -112,24 +104,12 @@ async def test_concurrent_active_switches_finish_with_the_latest_persona(
             if slug == "second_persona":
                 second_reload_finished.set()
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=_FakeMemory())
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
     monkeypatch.setattr(
         "magi.personality.active_persona.set_current_personality",
         fake_set_current_personality,
     )
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, _FakeMemory())
     request = SimpleNamespace(headers={})
 
     first_switch = asyncio.create_task(
@@ -191,24 +171,12 @@ def test_set_active_persona_rolls_back_when_live_reload_fails(tmp_path, monkeypa
             if slug == "target_persona":
                 raise RuntimeError("reload failed")
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=_FakeMemory())
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
     monkeypatch.setattr(
         "magi.personality.active_persona.set_current_personality",
         fake_set_current_personality,
     )
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, _FakeMemory())
     client = _build_client(repo, monkeypatch)
 
     response = client.put(
@@ -241,10 +209,7 @@ def test_set_active_persona_succeeds_before_runtime_is_bound(tmp_path, monkeypat
         "magi.personality.active_persona.set_current_personality",
         fake_set_current_personality,
     )
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: None,
-    )
+    _bind_persona_memory(monkeypatch, None)
     client = _build_client(repo, monkeypatch)
 
     response = client.put("/api/personas/active", json={"persona_id": persona_id})
@@ -289,24 +254,12 @@ async def test_cancelled_active_switch_restores_previous_persona(tmp_path, monke
                 await asyncio.Event().wait()
             memory_slugs.append(slug)
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=_FakeMemory())
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
     monkeypatch.setattr(
         "magi.personality.active_persona.set_current_personality",
         fake_set_current_personality,
     )
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, _FakeMemory())
     request = SimpleNamespace(headers={})
     switch_task = asyncio.create_task(
         personas_module.set_active_persona(
@@ -368,25 +321,13 @@ async def test_cancelled_active_switch_after_registry_write_restores_previous_pe
             _ = (personality_config, persona_id)
             live_memory_slug = slug
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=_FakeMemory())
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(repo, "set_active", blocking_set_active)
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
     monkeypatch.setattr(
         "magi.personality.active_persona.set_current_personality",
         fake_set_current_personality,
     )
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, _FakeMemory())
     request = SimpleNamespace(headers={})
     switch_task = asyncio.create_task(
         personas_module.set_active_persona(
@@ -474,7 +415,7 @@ def test_freeform_registry_activates_renames_edits_and_copies_exact_text(tmp_pat
     repo = PersonaRepository(str(tmp_path / "personas.db"))
     client = _build_client(repo, monkeypatch)
     live = []
-    monkeypatch.setattr("magi.core.runtime_bindings.get_optional_agent_runtime", lambda: None)
+    _bind_persona_memory(monkeypatch, None)
     monkeypatch.setattr("magi.personality.active_persona.set_current_personality", lambda slug, config: live.append(config))
     text = "Kai 喜欢风。  \r\n  * 去 海 边\n\n"
     draft = {"name": "Kai", "identity_core": {"prompt_mode": "freeform", "identity_statement": text}}
@@ -853,20 +794,8 @@ def test_updating_active_persona_refreshes_live_memory_immediately_via_public_ro
     asyncio.run(live_memory.init())
     initial_milestones = asyncio.run(live_memory.get_milestones())
 
-    class _FakeManager:
-        async def ensure_agent(self, task_agent_type, agent_id):
-            _ = (task_agent_type, agent_id)
-            return SimpleNamespace(memory=live_memory)
-
-    class _FakeRuntime:
-        def get_task_agent_manager(self):
-            return _FakeManager()
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
-    monkeypatch.setattr(
-        "magi.core.runtime_bindings.get_optional_agent_runtime",
-        lambda: _FakeRuntime(),
-    )
+    _bind_persona_memory(monkeypatch, live_memory)
 
     public_router = _build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"])
     app = FastAPI()
@@ -946,12 +875,8 @@ async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monke
 
     monkeypatch.setattr("magi.personality.active_persona.set_current_personality", set_cached)
 
-    async def agent(*args):
-        return SimpleNamespace(memory=Memory())
-
     monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
-    monkeypatch.setattr("magi.core.runtime_bindings.get_optional_agent_runtime", lambda:
-                        SimpleNamespace(get_task_agent_manager=lambda: SimpleNamespace(ensure_agent=agent)))
+    _bind_persona_memory(monkeypatch, Memory())
     app = FastAPI()
     app.include_router(_build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"]), prefix="/api/personas")
     path = f"/api/personas/{persona_id}"

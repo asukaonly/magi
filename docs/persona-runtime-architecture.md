@@ -776,7 +776,16 @@ The current surfaces are:
 - cache-stable plan-based prompt rendering across `SYSTEM_PROMPT_CACHE_BOUNDARY` in `context/`
 - post-process batch understanding updates that affect future turns only
 
-Active persona edits serialize with activation. An edit commits its registry revision only after the running chat memory accepts it. A failed refresh preserves the prior edit revision so the same draft can be retried.
+The registry owns the active persona ID. The personality lifecycle owns the
+`SelfMemory` instance shared with chat. Activation and active persona edits
+resolve that instance through `ApiRuntimeDependencies.self_memory`, including
+while chat is still starting. They never create or inspect a chat agent.
+Before personality initialization the registry selection supplies the identity
+for startup. Once initialized, a failed refresh rolls back activation.
+
+Active persona edits serialize with activation. An edit commits its registry
+revision only after live persona memory accepts it. A failed refresh preserves
+the prior edit revision so the same draft can be retried.
 
 ## Database Schemas
 

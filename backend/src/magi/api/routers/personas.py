@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict
-from typing import Annotated, Any, Literal, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -26,11 +26,15 @@ from ... import i18n as core_i18n
 from ...personality.persona_seed import list_seed_previews, seed_builtin_personas
 from ...personality.turn_planner import resolve_closeness_stage
 from ...utils.runtime import get_runtime_paths
+from ..runtime_dependencies import get_api_runtime_dependencies
 from ..services.personality_generation.reference_guard import (
     ReferenceGenerationError,
     ensure_public_reference_boundaries,
 )
 from .personality_config_schemas import PersonalityConfigModel
+
+if TYPE_CHECKING:
+    from ...personality.self_memory import SelfMemory
 
 logger = get_logger(__name__)
 
@@ -199,7 +203,7 @@ def _request_language(request: Request) -> str | None:
 async def _restore_previous_persona(
     repo: PersonaRepository,
     previous_record: PersonaRecord | None,
-    memory: Any | None,
+    memory: SelfMemory | None,
 ) -> None:
     """Compensate a failed live persona switch back to its previous state."""
     from ...personality.active_persona import (
@@ -244,7 +248,7 @@ async def _restore_previous_persona(
 async def _restore_previous_persona_safely(
     repo: PersonaRepository,
     previous_record: PersonaRecord | None,
-    memory: Any | None,
+    memory: SelfMemory | None,
 ) -> None:
     """Finish compensation even if the request is cancelled while restoring."""
     restore_task = asyncio.create_task(
@@ -329,7 +333,7 @@ async def get_active_persona():
 
 @personas_router.put("/active", response_model=ActivePersonaResponse)
 async def set_active_persona(request: Request, payload: ActivePersonaRequest):
-    """Switch the active persona and reload agent personality state."""
+    """Switch the registry selection and refresh the live persona when initialized."""
     repo = _get_repo()
     await repo.init()
     async with _ACTIVE_PERSONA_SWITCH_LOCK:
@@ -353,17 +357,10 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
             await repo.set_active(payload.persona_id)
 
             from ...personality.active_persona import set_current_personality
-            from magi.core.runtime_bindings import get_optional_agent_runtime
-            from ...agent.runtime import TaskAgentType
 
             set_current_personality(record.slug, config=record.config)
-            runtime = get_optional_agent_runtime()
-            if runtime is not None:
-                manager = runtime.get_task_agent_manager()
-                chat_agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
-                memory = getattr(chat_agent, "memory", None)
-                if memory is None:
-                    raise RuntimeError("Chat agent memory is unavailable")
+            memory = get_api_runtime_dependencies().self_memory
+            if memory is not None:
                 await memory.reload_personality(
                     record.slug,
                     personality_config=record.config,
@@ -451,14 +448,12 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
 async def _update_persona_snapshot(
     repo: PersonaRepository, persona_id: str, payload: PersonaUpdateRequest, data: dict[str, Any] | None,
 ) -> tuple[PersonaRecord, ReferenceDossier | None]:
-    from ...agent.runtime import TaskAgentType
-    from ...core.runtime_bindings import get_optional_agent_runtime
     from ...personality.active_persona import set_current_personality
 
     presentation_locale = payload.presentation_locale or ConversationLanguage.configured().locale
     async with _ACTIVE_PERSONA_SWITCH_LOCK:
         active = await repo.get_active_id() == persona_id
-        memory = None
+        memory = get_api_runtime_dependencies().self_memory if active else None
         refresh_started = False
 
         async def refresh(record: PersonaRecord) -> None:
@@ -487,15 +482,6 @@ async def _update_persona_snapshot(
                     if payload.name is not None:
                         proposed["name"] = payload.name
                     _validate_linked_identity(proposed, linked)
-            if active:
-                runtime = get_optional_agent_runtime()
-                if runtime is not None:
-                    manager = runtime.get_task_agent_manager()
-                    agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
-                    memory = getattr(agent, "memory", None)
-                    if memory is None:
-                        raise RuntimeError("Chat agent memory is unavailable")
-
             record, dossier = await repo.update(
                 persona_id, name=payload.name, config_json=payload.config_json,
                 slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,

@@ -11,6 +11,7 @@ from magi.user_profile.ports import UserProjectionRepositories
 if TYPE_CHECKING:
     from ..chat_preview.relationship import TrialRuntime
     from ..llm.usage_store import LLMUsageStore
+    from ..personality.self_memory import SelfMemory
     from ..timeline.service import TimelineService
 
 
@@ -32,7 +33,7 @@ class ApiRuntimeDependencies:
     channels_module: Any = None
     control_user_content_clear: Any = None
     chat_memory_projection_clear: Any = None
-    self_memory: Any = None
+    self_memory: SelfMemory | None = None
     runtime_trace_store: Any = None
     runtime_trace_subscriber: Any = None
     llm_usage_subscriber: Any = None
