@@ -104,6 +104,7 @@ TYPE_GATE_FILES=(
   magi/llm/window_budget.py
   magi/chat/ingress.py magi/chat/ingress_models.py magi/chat/ingress_receipts.py
   magi/chat/ingress_delivery.py magi/chat/ingress_submission.py
+  magi/chat/first_context_projection.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py magi/chat/execution_controls.py
   magi/chat/read_ports.py
