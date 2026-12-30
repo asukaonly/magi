@@ -101,6 +101,14 @@ the owner, audience, retained source selection and model privacy policy. Durable
 visibility changes and local projection changes trigger a fresh check before
 dispatch. If verification fails, a new prompt omits the activity and an
 already assembled prompt cannot be dispatched.
+
+The 72-hour activity brief exposes readable highlights and counts. The host
+retains the original IDs, daily summary lineage and context cue dependencies
+for dispatch checks. It omits the separately selected owner original by source
+and event identity before grouping. Text inside a title cannot suppress another
+record. Complete lines including the heading and separators must fit the brief
+budget. The single associated owner record and explicit lookup findings keep
+their independently authorized read references.
 The background persona journal accepts only proven native interactions in
 both modes. The source policy never grants participation in an interaction.
 

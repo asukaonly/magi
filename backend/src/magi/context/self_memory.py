@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from ..core.logger import get_logger
 from ..memory.chat_association import ChatAssociation
 from ..memory.use_context import OWNER_PRIVATE, current_use
 from ..memory.l0.contracts import AttentionExchange
@@ -16,7 +17,7 @@ from ..personality.turn_planner import (
     PersonaTurnPlan,
     PersonaTurnPlanner,
 )
-from .recent_life_brief import RecentLifeBriefService
+from .recent_life_brief import RecentLifeBrief, RecentLifeBriefService
 from .scenarios import Scenario
 from .schema import (
     ProfileMemoryContext,
@@ -24,6 +25,9 @@ from .schema import (
     SelfMemoryContext,
 )
 from .user_profile_service import UserProfileService
+
+
+logger = get_logger(__name__)
 
 
 class PromptSelfMemoryMixin:
@@ -66,33 +70,16 @@ class PromptSelfMemoryMixin:
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
         )
 
-        recent_life_brief_entries: List[str] = []
-        recent_user_context_cue: str | None = None
-        recent_life_brief_excluded_count = 0
-        recent_life_brief_redacted = False
-        brief_service = getattr(self, "recent_life_brief_service", None)
         use = current_use()
-        verify_brief = None
-        if allow_implicit_memory and brief_service is not None and user_id and (not use or use.allows_external):
+        brief = RecentLifeBrief()
+        if (allow_implicit_memory and self.recent_life_brief_service is not None
+                and user_id and (not use or use.allows_external)):
             try:
-                brief = await brief_service.build_brief(user_id=user_id)
-                verify_brief = getattr(brief, "before_dispatch", None)
-                recent_life_brief_entries = list(brief.entries)
-                if record := retrieval_memory.owner_record:
-                    recent_life_brief_entries = [
-                        line for line in recent_life_brief_entries
-                        if f"[{record.source} | {record.memory_ref}]" not in line
-                    ]
-                recent_user_context_cue = brief.recent_user_context_cue
-                recent_life_brief_excluded_count = int(
-                    getattr(brief, "excluded_local_only_count", 0) or 0
+                brief = await self.recent_life_brief_service.build_brief(
+                    user_id=user_id, owner_record=retrieval_memory.owner_record,
                 )
-                recent_life_brief_redacted = bool(getattr(brief, "redacted", False))
-            except Exception:
-                recent_life_brief_entries = []
-                recent_user_context_cue = None
-                recent_life_brief_excluded_count = 0
-                recent_life_brief_redacted = False
+            except Exception as exc:
+                logger.warning("Recent activity unavailable", error_type=type(exc).__name__)
 
         state = PersonaChatState()
         persona_id = getattr(self_memory, "persona_id", None)
@@ -120,7 +107,7 @@ class PromptSelfMemoryMixin:
 
         checks = [check for check in (
             association.before_dispatch if association else None,
-            state.before_dispatch, verify_brief, payload.get("verify_retrieved_context"),
+            state.before_dispatch, brief.before_dispatch, payload.get("verify_retrieved_context"),
         ) if check is not None]
 
         if use and use.visibility_scope == OWNER_PRIVATE:
@@ -139,7 +126,7 @@ class PromptSelfMemoryMixin:
                 task_category=task_category,
                 scenario=scenario,
                 selected_tools=selected_tools,
-                recent_user_context_cue=recent_user_context_cue,
+                recent_user_context_cue=brief.recent_user_context_cue,
                 shared_norms=state.norms,
                 conversation_language=conversation_language,
                 allow_implicit_memory=allow_implicit_memory,
@@ -150,9 +137,9 @@ class PromptSelfMemoryMixin:
             before_dispatch=before_dispatch if checks else None,
             persona_turn_plan=persona_turn_plan,
             persona_journal_entries=state.entries,
-            recent_life_brief=recent_life_brief_entries,
-            recent_life_brief_excluded_count=recent_life_brief_excluded_count,
-            recent_life_brief_redacted=recent_life_brief_redacted,
+            recent_life_brief=list(brief.entries),
+            recent_life_brief_excluded_count=brief.excluded_local_only_count,
+            recent_life_brief_redacted=brief.redacted,
         )
 
     async def _build_persona_turn_plan(

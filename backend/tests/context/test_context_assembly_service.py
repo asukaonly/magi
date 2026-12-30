@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
+from magi.context.recent_life_brief import RecentLifeBrief, RecentLifeBriefService
 from magi.personality.loader import PersonalityConfig
 from magi.personality.reflection_policy import PersonaChatState
 from magi.personality.reflection_situation import ReflectionHints
@@ -76,9 +77,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             get_preference_summary=AsyncMock(return_value={"favorite": "test-favorite"}),
             get_portrait_prompt_summary=AsyncMock(return_value=["test-profile-summary"]),
         )
-        brief = SimpleNamespace(build_brief=AsyncMock(return_value=SimpleNamespace(
-            entries=["test-life-brief"], recent_user_context_cue=None,
-        )))
+        brief = SimpleNamespace(build_brief=AsyncMock(return_value=RecentLifeBrief(entries=("test-life-brief",))))
         journal = SimpleNamespace(chat_state=AsyncMock(return_value=PersonaChatState(entries=[{"text": "test-journal-entry"}])))
         memory = _FakeMemory()
         memory.get_session_state = AsyncMock(return_value=None)
@@ -712,7 +711,6 @@ async def test_dispatch_rechecks_both_exchange_and_relationship_state():
 @pytest.mark.asyncio
 async def test_host_audience_cannot_be_overridden_by_prompt_arguments_or_warm_brief(monkeypatch):
     from magi.config import get_config
-    from magi.context.recent_life_brief import RecentLifeBrief, RecentLifeBriefService
     from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
     config = get_config().model_copy(deep=True)

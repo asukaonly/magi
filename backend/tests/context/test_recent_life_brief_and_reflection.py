@@ -215,11 +215,13 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
 
         section = _extract_recent_activity_section(pkg.working_context)
         assert estimate_brief_tokens(section) <= RECENT_LIFE_BRIEF_MAX_TOKENS
-        assert "[netease_music | ev-music-1]" in section
-        assert "[chrome_history | ev-chrome-1]" in section
-        assert "[git_activity | ev-git-1]" in section
-        assert "[manual | ev-note-1]" in section
-        assert "[l3 |" in section
+        assert "Music: Luv(sic) Part 3 - Nujabes" in section
+        assert "Browsing: SQLite WAL Mode (sqlite.org)" in section
+        assert "Git: magi: fix timeline hybrid search" in section
+        assert "Note: 今天项目收尾好累" in section
+        assert "Wrapped up timeline search debugging" in section
+        assert all(event.event_id not in section for event in events)
+        assert "[l3 |" not in section and "summary_" not in section
         assert "SECRET_SHOULD_NOT_APPEAR" not in pkg.working_context
         assert private_summary not in pkg.working_context
         local_brief = await service._prompt_context_assembler.recent_life_brief_service.build_brief(
@@ -256,7 +258,7 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
         section_after = _extract_recent_activity_section(pkg_after_forget.working_context)
         assert "ev-chrome-1" not in section_after
         assert "SQLite WAL Mode" not in section_after
-        assert "[netease_music | ev-music-1]" in section_after
+        assert "Music: Luv(sic) Part 3 - Nujabes" in section_after
     finally:
         await store.shutdown()
 
@@ -394,6 +396,108 @@ async def test_activity_and_cache_obey_retained_source_scope(activity_store):
             await first.before_dispatch()
     await scoped.before_dispatch()
     assert (await service.build_brief(user_id="u")).entries == first.entries
+
+
+async def test_activity_removes_only_the_matched_owner_original_before_grouping(activity_store):
+    from magi.memory.chat_association import ChatAssociation, OwnerRecord
+
+    service = RecentLifeBriefService(activity_store)
+    assembler = PromptContextAssembler(recent_life_brief_service=service)
+    now = time.time()
+    texts = ["Piano lesson", "Dress rehearsal"]
+    for index, text in enumerate(texts):
+        await activity_store.l1.store(_make_external_event(
+            event_id=f"note-{index}", user_id="u", source="manual_entry",
+            event_type="manual_entry.note", content=text, timestamp=now - index - 1,
+        ))
+    await activity_store.l1.store(_make_external_event(
+        event_id="unrelated", user_id="u", source="music",
+        event_type="music.played", content="Recording [manual_entry | note-0]", timestamp=now - 10,
+    ))
+    full = await service.build_brief(user_id="u")
+    assert any("Piano lesson; Dress rehearsal" in item for item in full.entries)
+    for index in (0, 1, 0):
+        accepted = AsyncMock()
+        record = OwnerRecord("2026-01-01", "manual_entry", f"note-{index}", texts[index])
+        context = await assembler.assemble(
+            agent_id="agent", agent_type="chat", scenario="chat", task_category="general",
+            user_id="u", session_id="session", self_memory=None, persona_name="default",
+            user_message="What did I schedule?",
+            retrieved_memory_payload={"chat_association": ChatAssociation((), accepted, record=record)},
+        )
+        brief = context.self_memory.recent_life_brief
+        assert [line for line in brief if line.startswith("- Note")] == [f"- Note: {texts[1 - index]}"]
+        assert any("Recording [manual_entry | note-0]" in line for line in brief)
+        assert context.self_memory.retrieval_memory.owner_record == record
+        await context.self_memory.before_dispatch()
+        accepted.assert_awaited_once()
+    assert (await service.build_brief(user_id="u")).entries == full.entries
+
+
+async def test_activity_omits_already_selected_mood_from_cues_and_preserves_unrelated_dispatch(activity_store):
+    from magi.memory.chat_association import OwnerRecord
+
+    timestamp = time.time() - 30
+    await activity_store.l1.store(_make_external_event(
+        event_id="tired", user_id="u", source="manual_entry",
+        event_type="manual_entry.note", content="Today I felt exhausted.", timestamp=timestamp,
+    ))
+    service = RecentLifeBriefService(activity_store)
+    record = OwnerRecord("2026-01-01", "manual_entry", "tired", "Today I felt exhausted.")
+    full = await service.build_brief(user_id="u")
+    assert "low mood" in full.recent_user_context_cue
+    selected = await service.build_brief(user_id="u", owner_record=record)
+    assert "exhausted" not in str(selected.entries)
+    assert "low mood" not in (selected.recent_user_context_cue or "")
+    await activity_store.l1.store(_make_external_event(
+        event_id="other", user_id="another", source="calendar",
+        event_type="calendar.event", content="Unrelated", timestamp=timestamp,
+    ))
+    await full.before_dispatch()
+    await selected.before_dispatch()
+
+
+@pytest.mark.parametrize("replacement", ["second", "summary", "lineage"])
+async def test_same_activity_text_does_not_authorize_a_substituted_original(activity_store, monkeypatch, replacement):
+    service = RecentLifeBriefService(activity_store)
+    first = await service.build_brief(user_id="u")
+    assert first.entries
+    if replacement == "second":
+        read = activity_store.l1.query_events
+
+        async def moved(**kwargs):
+            rows = await read(**kwargs)
+            return [dict(row, event_id="replacement") if row["event_id"] == "activity-1" else row for row in rows]
+
+        monkeypatch.setattr(activity_store.l1, "query_events", moved)
+    else:
+        summaries = activity_store.l3.list_summaries
+
+        async def revised(**kwargs):
+            days = await summaries(**kwargs)
+            change = {"summary_id": "replacement"} if replacement == "summary" else {"source_event_ids": ["activity-1"]}
+            return [dict(day, **change) for day in days]
+
+        monkeypatch.setattr(activity_store.l3, "list_summaries", revised)
+    await activity_store.l1.store(_make_external_event(
+        event_id="unrelated-change", user_id="another", source="calendar",
+        event_type="calendar.event", content="Unrelated", timestamp=time.time() - 20,
+    ))
+    second = await service.build_brief(user_id="u")
+    assert second.entries == first.entries
+    with pytest.raises(RuntimeError, match="Recent activity evidence"):
+        await first.before_dispatch()
+    await second.before_dispatch()
+
+
+@pytest.mark.parametrize("budget", [0, 48, 80, 94, 122, 350])
+async def test_activity_header_and_newlines_are_inside_the_brief_budget(activity_store, budget):
+    brief = await RecentLifeBriefService(activity_store, max_tokens=budget).build_brief(user_id="u")
+    rendered = "\n".join(PromptContextRenderer()._render_recent_life_brief(list(brief.entries)))
+    assert estimate_brief_tokens(rendered) <= brief.estimated_tokens <= budget
+    if budget >= 122:
+        assert "Rehearsal review." in rendered
+    assert "summary_" not in rendered and "activity-" not in rendered
 
 
 @pytest.mark.asyncio

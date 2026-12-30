@@ -20,6 +20,7 @@ from ..memory.recent_activity import activity_revision, read_recent_activity
 from ..memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 
 if TYPE_CHECKING:
+    from ..memory.chat_association import OwnerRecord
     from ..memory.unified_store import UnifiedMemoryStore
 
 RECENT_LIFE_BRIEF_WINDOW_SECONDS = 72 * 3600
@@ -192,10 +193,10 @@ def _extract_recent_user_context_cue(
     events: list[tuple[dict[str, Any], dict[str, Any]]],
     *,
     now: float,
-) -> str | None:
+) -> tuple[str | None, tuple[str, ...]]:
     """Return a restrained, read-only 24h context cue when strongly warranted."""
     cutoff = now - RECENT_LIFE_CUE_WINDOW_SECONDS
-    late_night_timestamps: list[float] = []
+    late_night: dict[str, float] = {}
 
     for event, metadata in events:
         ts = float(event.get("timestamp") or 0.0)
@@ -217,23 +218,37 @@ def _extract_recent_user_context_cue(
             ):
                 return (
                     "User logged a personal note mentioning low energy, stress, "
-                    "or low mood within the last 24h."
+                    "or low mood within the last 24h.", (event["event_id"],),
                 )
 
         local_hour = datetime.fromtimestamp(ts).hour
         if 0 <= local_hour < 5:
-            late_night_timestamps.append(ts)
+            late_night[event["event_id"]] = ts
 
-    if len(late_night_timestamps) >= 3:
-        late_night_timestamps.sort()
-        span_seconds = late_night_timestamps[-1] - late_night_timestamps[0]
-        if span_seconds >= 20 * 60 or len(late_night_timestamps) >= 4:
+    if len(late_night) >= 3:
+        span = max(late_night.values()) - min(late_night.values())
+        if span >= 20 * 60 or len(late_night) >= 4:
             return (
                 "User had sustained late-night activity between 00:00 and 05:00 "
-                "within the last 24h."
+                "within the last 24h.", tuple(late_night),
             )
+    return None, ()
 
-    return None
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _Lineage:
+    event_ids: tuple[str, ...]
+    source: str | None = None
+    summary_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _CacheKey:
+    user_id: str
+    local: bool
+    partition: str
+    scope: tuple[str, ...] | None
+    omitted_record: tuple[str, str] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +261,7 @@ class RecentLifeBrief:
     source_count: int = 0
     excluded_local_only_count: int = 0
     redacted: bool = False
+    _lineage: tuple[_Lineage, ...] = field(default=(), repr=False)
     before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
 
 
@@ -270,15 +286,15 @@ class RecentLifeBriefService:
         self._memory = unified_memory
         self._ttl_seconds = max(0.0, float(ttl_seconds))
         self._window_seconds = max(3600.0, float(window_seconds))
-        self._max_tokens = max(80, int(max_tokens))
-        self._cache: dict[tuple[str, bool, str, tuple[str, ...] | None], _CacheEntry] = {}
+        self._max_tokens = max(0, min(int(max_tokens), RECENT_LIFE_BRIEF_MAX_TOKENS))
+        self._cache: dict[_CacheKey, _CacheEntry] = {}
 
     def invalidate(self, user_id: str | None = None) -> None:
         """Clear cached briefs for one user or all users."""
         if user_id is None:
             self._cache.clear()
         else:
-            self._cache = {key: item for key, item in self._cache.items() if key[0] != user_id}
+            self._cache = {key: item for key, item in self._cache.items() if key.user_id != user_id}
 
     async def build_brief(
         self,
@@ -286,6 +302,7 @@ class RecentLifeBriefService:
         user_id: str,
         now: float | None = None,
         is_local_provider: bool | None = None,
+        owner_record: OwnerRecord | None = None,
     ) -> RecentLifeBrief:
         """Return cached or freshly built 72h brief with zero LLM calls."""
         normalized_user_id = str(user_id or "").strip()
@@ -306,8 +323,10 @@ class RecentLifeBriefService:
         )
         current_time = float(now if now is not None else time.time())
         scope = current_retained_scope()
-        scope_key = scope.key if scope else None
-        cache_key = (normalized_user_id, effective_local, use.cache_partition, scope_key)
+        cache_key = _CacheKey(
+            normalized_user_id, effective_local, use.cache_partition, scope.key if scope else None,
+            (owner_record.source.strip().lower(), owner_record.memory_ref) if owner_record else None,
+        )
         token = await activity_revision(memory)
 
         def checked(value: RecentLifeBrief, as_of: float) -> RecentLifeBrief:
@@ -317,14 +336,14 @@ class RecentLifeBriefService:
             async def verify() -> None:
                 await use.recheck()
                 active = current_retained_scope()
-                if active is not None and active.key != scope_key:
+                if active is not None and active.key != cache_key.scope:
                     raise RuntimeError("Recent activity evidence scope changed before dispatch")
                 try:
                     with bind_retained_scope(active or scope), bind_use(use):
                         revision = await activity_revision(memory)
                         if revision != token:
                             refreshed = await self._compute_brief(
-                                memory, use, now=as_of, is_local_provider=effective_local,
+                                memory, use, cache_key, now=as_of,
                             )
                             if refreshed != value or revision != await activity_revision(memory):
                                 raise RuntimeError("Activity changed")
@@ -344,7 +363,7 @@ class RecentLifeBriefService:
             return checked(cached.brief, cached.created_at)
 
         with bind_use(use):
-            brief = await self._compute_brief(memory, use, now=current_time, is_local_provider=effective_local)
+            brief = await self._compute_brief(memory, use, cache_key, now=current_time)
         post_token = await activity_revision(memory)
         if post_token != token or not use.current():
             return RecentLifeBrief()
@@ -357,16 +376,18 @@ class RecentLifeBriefService:
         self,
         memory: UnifiedMemoryStore,
         use: UseContext,
+        key: _CacheKey,
         *,
         now: float,
-        is_local_provider: bool,
     ) -> RecentLifeBrief:
         activity = await read_recent_activity(
-            memory, use, start=now - self._window_seconds, end=now, is_local=is_local_provider,
+            memory, use, start=now - self._window_seconds, end=now, is_local=key.local,
         )
-        events = activity.events
-        excluded_local_only_count = activity.excluded_local_only_count
-        candidate_lines: list[str] = []
+        events = [
+            (row, metadata) for row, metadata in activity.events
+            if (row["source"].strip().lower(), row["event_id"]) != key.omitted_record
+        ]
+        candidates: list[tuple[str, _Lineage]] = []
         for summary in activity.summaries:
             summary_id = str(summary.get("summary_id") or "").strip()
             snippet = _first_sentence(
@@ -381,68 +402,49 @@ class RecentLifeBriefService:
                 or now
             )
             date_label = datetime.fromtimestamp(period_ts).strftime("%m-%d")
-            candidate_lines.append(
-                f"- Day summary ({date_label}): {snippet} [l3 | {summary_id}]"
-            )
+            candidates.append((
+                f"- Day summary ({date_label}): {snippet}",
+                _Lineage(tuple(summary["source_event_ids"]), summary_id=summary_id),
+            ))
 
         grouped_sources = self._group_events_by_source(events)
         for source, items in grouped_sources[:6]:
             line = self._format_source_line(source, items)
             if line:
-                candidate_lines.append(line)
+                candidates.append((line, _Lineage(tuple(row["event_id"] for row, _ in items), source=source)))
 
-        privacy_cfg = resolve_privacy_filter_settings()
-        should_redact = (not is_local_provider) and privacy_cfg.enabled and privacy_cfg.redact_cloud_egress
-        any_redacted = False
-        if should_redact and candidate_lines:
-            redacted_lines: list[str] = []
-            for line in candidate_lines:
-                clean_line, changed = redact_cloud_egress_text(line)
-                any_redacted = any_redacted or changed
-                redacted_lines.append(clean_line)
-            candidate_lines = redacted_lines
-
-        cue = _extract_recent_user_context_cue(events, now=now)
-        if should_redact and cue:
-            cue, cue_changed = redact_cloud_egress_text(cue)
-            any_redacted = any_redacted or cue_changed
-
-        if not candidate_lines:
-            return RecentLifeBrief(
-                entries=(),
-                recent_user_context_cue=cue,
-                estimated_tokens=0,
-                source_count=0,
-                excluded_local_only_count=excluded_local_only_count,
-                redacted=any_redacted,
-            )
-
-        header_text = "\n".join(RECENT_LIFE_BRIEF_HEADER_LINES) + "\n"
-        header_tokens = estimate_brief_tokens(header_text)
-        remaining_budget = max(24, self._max_tokens - header_tokens)
-
+        privacy = resolve_privacy_filter_settings()
+        should_redact = not key.local and privacy.enabled and privacy.redact_cloud_egress
+        redacted = False
         selected: list[str] = []
-        used_tokens = header_tokens
-        for line in candidate_lines:
-            line_tokens = estimate_brief_tokens(line + "\n")
-            if used_tokens + line_tokens <= self._max_tokens:
+        lineage: list[_Lineage] = []
+        used = estimate_brief_tokens("\n".join(RECENT_LIFE_BRIEF_HEADER_LINES) + "\n")
+        for line, origin in candidates:
+            changed = False
+            if should_redact:
+                line, changed = redact_cloud_egress_text(line)
+            cost = estimate_brief_tokens(line + "\n")
+            if used + cost <= self._max_tokens:
                 selected.append(line)
-                used_tokens += line_tokens
-            elif not selected:
-                # Guarantee at least one entry fits strictly under the token cap.
-                clipped = self._clip_line_to_tokens(line, remaining_budget)
-                if clipped:
-                    selected.append(clipped)
-                    used_tokens = header_tokens + estimate_brief_tokens(clipped + "\n")
-                break
+                lineage.append(origin)
+                used += cost
+                redacted = redacted or changed
+
+        cue, cue_ids = _extract_recent_user_context_cue(events, now=now)
+        if cue:
+            lineage.append(_Lineage(cue_ids))
+            if should_redact:
+                cue, changed = redact_cloud_egress_text(cue)
+                redacted = redacted or changed
 
         return RecentLifeBrief(
             entries=tuple(selected),
             recent_user_context_cue=cue,
-            estimated_tokens=used_tokens if selected else 0,
+            estimated_tokens=used if selected else 0,
             source_count=len(grouped_sources),
-            excluded_local_only_count=excluded_local_only_count,
-            redacted=any_redacted,
+            excluded_local_only_count=activity.excluded_local_only_count,
+            redacted=redacted,
+            _lineage=tuple(lineage),
         )
 
     @staticmethod
@@ -471,11 +473,7 @@ class RecentLifeBriefService:
     ) -> str:
         highlights: list[str] = []
         seen_lower: set[str] = set()
-        primary_event_id = ""
         for event, metadata in items:
-            event_id = str(event.get("event_id") or "").strip()
-            if not primary_event_id and event_id:
-                primary_event_id = event_id
             highlight = _extract_event_highlight(event, metadata)
             if not highlight:
                 continue
@@ -487,29 +485,14 @@ class RecentLifeBriefService:
             if len(highlights) >= 2:
                 break
 
-        if not highlights or not primary_event_id:
+        if not highlights:
             return ""
 
         label = _format_source_label(source)
         count = len(items)
         body = "; ".join(highlights)
         prefix = f"- {label} ({count}): " if count > 1 else f"- {label}: "
-        suffix = f" [{source} | {primary_event_id}]"
-        max_body_chars = max(24, 140 - len(prefix) - len(suffix))
-        return f"{prefix}{_truncate_text(body, max_body_chars)}{suffix}"
-
-    @staticmethod
-    def _clip_line_to_tokens(line: str, max_tokens: int) -> str:
-        if estimate_brief_tokens(line) <= max_tokens:
-            return line
-        bracket_idx = line.rfind(" [")
-        suffix = line[bracket_idx:] if bracket_idx != -1 else ""
-        body = line[:bracket_idx] if bracket_idx != -1 else line
-        while body and estimate_brief_tokens(f"{body}…{suffix}") > max_tokens:
-            body = body[:-4].rstrip()
-        if not body:
-            return ""
-        return f"{body}…{suffix}"
+        return _truncate_text(prefix + body, 140)
 
 
 __all__ = [
