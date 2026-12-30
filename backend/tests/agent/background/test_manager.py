@@ -1118,6 +1118,30 @@ async def test_enqueue_before_start_raises(runtime_paths_with_schema) -> None:
 
 
 @pytest.mark.asyncio
+async def test_stop_joins_attempt_immediately_after_terminal_notification(runtime_paths_with_schema) -> None:
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    notified = asyncio.get_running_loop().create_future()
+
+    async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
+        return BackgroundTaskRunResult()
+
+    async def listener(task: BackgroundTask) -> None:
+        notified.set_result(asyncio.current_task())
+
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn)
+    manager.add_listener(listener)
+    await manager.start()
+    try:
+        await manager.enqueue(_make_spec())
+        runner = await asyncio.wait_for(notified, timeout=5)
+    finally:
+        await manager.stop()
+
+    assert runner is not None
+    assert runner.done()
+
+
+@pytest.mark.asyncio
 async def test_stop_cancels_in_flight_tasks(runtime_paths_with_schema) -> None:
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
     running = asyncio.Event()

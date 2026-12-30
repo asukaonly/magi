@@ -710,7 +710,14 @@ class BackgroundTaskManager:
             ):
                 return None
             assert self._queue is not None
-            self._queue.put_nowait(task.task_id)
+            queue = self._queue
+            previous_attempt = self._running.get(task_id)
+            if previous_attempt is None:
+                queue.put_nowait(task_id)
+            else:
+                # A terminal listener may still own this ID. Wake the dispatcher
+                # only after the previous runner has relinquished it.
+                previous_attempt.runner.add_done_callback(lambda _: queue.put_nowait(task_id))
         return task
 
     def _assert_admitted(
@@ -784,22 +791,6 @@ class BackgroundTaskManager:
         finally:
             self._running.pop(task.task_id, None)
             entry.close()
-            # A retry may be admitted after the old attempt becomes durable
-            # terminal but before its slow terminal listeners return. The
-            # dispatcher consumes and skips that retry while this task is
-            # still registered in ``_running``. Re-read durable state after
-            # unregistering so the pending attempt cannot lose its wake-up.
-            if not self._stopping and self._queue is not None:
-                try:
-                    latest = await self._store.get_task(task.task_id)
-                except Exception:  # noqa: BLE001 - preserve attempt outcome
-                    logger.exception(
-                        "failed to recover pending retry after attempt exit",
-                        bg_task_id=task.task_id,
-                    )
-                else:
-                    if latest is not None and latest.status == BackgroundTaskStatus.PENDING:
-                        self._queue.put_nowait(latest.task_id)
 
     # ------------------------------------------------------------------
     # Listeners
