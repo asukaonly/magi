@@ -41,6 +41,7 @@ jiter==0.19.0
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 kaldifst==1.8.1
+kernels==0.19.3
 macholib==1.16.4
 mako==1.4.3
 markdown-it-py==4.0.0
@@ -68,7 +69,7 @@ pydantic-settings==2.16.3
 pygments==2.21.0
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10
-pypdf==7.1.1
+pypdf==7.2.0
 python-dateutil==4.0.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
@@ -97,8 +98,9 @@ starlette==1.10.0
 structlog==26.1.0
 tokenizers==0.23.3
 tomli-w==1.2.0
+tomlkit==0.15.3
 tqdm==4.70.1
-transformers==5.21.0
+transformers==5.25.0
 truststore==0.10.5
 typer==0.29.2
 typing-extensions==4.16.0

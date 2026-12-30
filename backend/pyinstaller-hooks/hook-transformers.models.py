@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import get_package_paths
 
-# AutoTokenizer resolves Qwen2 and Llama through these aliases in Transformers 5.21.
+# AutoTokenizer resolves Qwen2 and Llama through these aliases in Transformers 5.25.
 tokenizer_families = {"auto", "audioflamingo3", "encoder_decoder", "idefics", "llama", "qwen2"}
 _, models_dir = get_package_paths("transformers.models")
 excludedimports = [

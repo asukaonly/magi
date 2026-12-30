@@ -90,7 +90,7 @@ that service's own Python interpreter. ASR and Melo inference use the required
 `kaldifst==1.8.1` and `espeakng-loader==0.2.4`; Markdown cleaning uses
 `markdown-it-py==4.0.0`.
 Apple Silicon additionally installs `mlx-audio==0.6.2`, its `mlx==0.32.4`
-runtime, `transformers==5.21.0` and `soundfile==0.14.0`. Imports are lazy during
+runtime, `transformers==5.25.0` and `soundfile==0.14.0`. Imports are lazy during
 normal service startup, but packaging checks all four adapter APIs and includes
 native MLX/SoundFile resources. Weights remain separate explicit downloads.
 Embedding and reranking share the Python ONNX Runtime and tokenizer libraries;
@@ -352,7 +352,7 @@ and generation boundaries: `config/models.py`, `config/tts.py`, `api/routes.py`,
 `bootstrap/speech_runtime.py`, both frontend contract generators and config
 contracts/types, `api/modules/config.ts`, `TTSProviderFields.tsx`, and both locale
 files. Dependency/packaging files above add Apple Silicon-only
-`mlx-audio==0.6.2` (which pins `mlx==0.32.4`), `transformers==5.21.0` and
+`mlx-audio==0.6.2` (which pins `mlx==0.32.4`), `transformers==5.25.0` and
 `soundfile==0.14.0`. No frontend dependency, Rust/native route, audio focus,
 ASR inference, plugin delivery interface or existing ONNX version changed.
 
