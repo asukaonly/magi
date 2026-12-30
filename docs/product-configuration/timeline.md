@@ -116,7 +116,9 @@ Expected product behavior:
   editor or switching modes alone does not prompt. A memory clear immediately
   invalidates both the draft and any pending discard decision.
 - Switching a manual entry between quick and long editors preserves its
-  formatting. Editing the plain text replaces the formatted draft. When
+  formatting. The active editor receives focus on entry. A subsequent
+  move back to the mode control keeps focus there for arrow key navigation.
+  Editing the plain text replaces the formatted draft. When
   saving over a formatted entry, send the new document if available, or
   explicitly clear the old document so reopening and memory projection
   read the same text.

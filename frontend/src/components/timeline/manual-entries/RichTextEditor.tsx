@@ -15,7 +15,7 @@
  *     leaving the editor.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useEditor, useEditorState, EditorContent, type Editor } from '@tiptap/react';
 import { PLUGIN_KEY as placeholderPluginKey } from '@tiptap/extensions/placeholder';
 import { useTranslation } from 'react-i18next';
@@ -96,7 +96,6 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     editable: !disabled,
     content: initialContent,
     shouldRerenderOnTransaction: false,
-    autofocus: autoFocus ?? false,
     editorProps: {
       attributes: {
         // Match the textarea's prior typography so swapping in the editor
@@ -151,6 +150,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       onChangeText(editor.getText());
     },
   });
+
+  // Focus once at mount. Delayed autofocus can steal the next keyboard action
+  // after the owner has already returned to the note mode control.
+  useLayoutEffect(() => {
+    if (autoFocus && editor && !editor.isDestroyed && editor.isEditable && editor.view.dom.isConnected) {
+      editor.view.focus();
+    }
+  }, [autoFocus, editor]);
 
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.setEditable(!disabled, false);

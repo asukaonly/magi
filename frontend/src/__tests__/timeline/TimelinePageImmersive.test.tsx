@@ -144,6 +144,27 @@ describe("TimelinePage (immersive)", () => {
     expect(await screen.findByRole("textbox", { name: "写下…" })).toHaveFocus();
   });
 
+  it("does not take focus back after the user returns to the note mode control", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "记一笔" }));
+    const long = await screen.findByRole("radio", { name: "长文" });
+    const queue: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => queue.push(callback));
+    try {
+      await user.click(long);
+      expect(document.activeElement).toHaveClass("ProseMirror");
+      long.focus();
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        for (const callback of queue.splice(0)) callback(performance.now());
+      });
+      expect(long).toHaveFocus();
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it.each(["pointer", "keyboard"])("resumes typing after switching back to a short note with the %s", async method => {
     const user = userEvent.setup();
     renderPage();
