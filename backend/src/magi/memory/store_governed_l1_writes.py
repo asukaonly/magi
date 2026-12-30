@@ -6,12 +6,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from ..core.sqlite import sqlite_connection_async
+from .event_admission import admit_event
 from .event_contracts import MemoryEvent
-from .source_event_governance import (
-    govern_source_events_by_time_range,
-    memory_event_source_references,
-)
 
 
 class UnifiedGovernedL1WriteMixin:
@@ -52,27 +48,7 @@ class UnifiedGovernedL1WriteMixin:
         self,
         event: MemoryEvent,
     ) -> Literal["time_range", "source_reference"] | None:
-        async with sqlite_connection_async(self.memory_db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                time_range_decision = await govern_source_events_by_time_range(
-                    db,
-                    event_ids=(event.event_id, event.turn_id),
-                    observed_from=float(event.timestamp),
-                )
-                await db.commit()
-            except BaseException:
-                await db.rollback()
-                raise
-        if time_range_decision.delete_l1_event:
-            return "time_range"
-        if await self._any_source_reference_is_tombstoned(
-            memory_event_source_references(event),
-            turn_id=event.turn_id,
-            accepted_at=event.created_at,
-        ):
-            return "source_reference"
-        return None
+        return (await admit_event(self.memory_db_path, event)).rejection
 
     async def store_governed_l1_event_under_write_lock(
         self,

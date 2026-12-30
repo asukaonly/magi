@@ -40,17 +40,16 @@ async def test_dispatch_records_only_admitted_events(has_store, event_type, l1_w
 
 
 @pytest.mark.asyncio
-async def test_ingestion_defers_l4_until_after_the_shared_write_lock():
+async def test_ingestion_defers_l4_until_after_the_shared_write_lock(tmp_path):
     import asyncio
-    from types import SimpleNamespace
+
+    from _shared.memory_schema import apply_memory_shared_schema
 
     ingestion = MemoryIngestionMixin()
+    ingestion.memory_db_path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(ingestion.memory_db_path)
     ingestion.l1 = ingestion.l2 = None
     ingestion._write_lock = asyncio.Lock()
-    ingestion._govern_event_time_range = AsyncMock(
-        return_value=SimpleNamespace(delete_l1_event=False, blocks_derivations=False)
-    )
-    ingestion._any_source_reference_is_tombstoned = AsyncMock(return_value=False)
 
     async def record(event):
         assert not ingestion._write_lock.locked()

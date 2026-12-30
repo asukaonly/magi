@@ -84,11 +84,11 @@ def source_occurrence_visible_predicate(
     """
 
 
-def normalize_source_event_ids(event_ids: Iterable[str]) -> tuple[str, ...]:
+def normalize_source_event_ids(event_ids: Iterable[str | None]) -> tuple[str, ...]:
     """Return stable, non-empty source event identities."""
-    return tuple(
-        dict.fromkeys(str(event_id).strip() for event_id in event_ids if str(event_id).strip())
-    )
+    return tuple(dict.fromkeys(
+        identity for item in event_ids if item is not None and (identity := item.strip())
+    ))
 
 
 def plugin_object_identity(value: str | None) -> bool:
@@ -466,7 +466,7 @@ async def matching_time_range_forget_barriers(
 async def govern_source_events_by_time_range(
     db: aiosqlite.Connection,
     *,
-    event_ids: Iterable[str],
+    event_ids: Iterable[str | None],
     observed_from: float,
     observed_to: float | None = None,
 ) -> TimeRangeGovernanceDecision:

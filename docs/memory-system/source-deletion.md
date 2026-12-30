@@ -53,6 +53,13 @@ arrivals remain outside the operation. If retention has removed the original
 L1 row, deletion recovers plugin replay identities from the archived payload
 before withdrawing that copy.
 
+Direct ingestion, derived L1 writes and pending cognition handoffs use one
+admission decision. It records any applicable time-range blocks and reads
+source withdrawals and the turn cutoff in a single transaction. Missing
+identities create no reference and cannot match an ID such as `None`. After
+turn withdrawal, only a finite acceptance time strictly later than the
+cutoff can qualify. A derivation-only block preserves the eligible original.
+
 The chat forgetting coordinator owns the order of source withdrawal and session cleanup.
 Its chat, outbox, memory and runtime transaction contracts and the clear result are defined in [forgetting ports](../../backend/src/magi/chat/forgetting_ports.py).
 

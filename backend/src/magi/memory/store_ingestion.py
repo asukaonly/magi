@@ -7,18 +7,16 @@ from typing import Any, Dict
 
 from ..core.sqlite import sqlite_connection_async
 from ..events.events import EventTypes
+from .event_admission import admit_event, source_reference_withdrawn
 from .event_contracts import MemoryEvent
 from .l2.projection.chat_schedule import chat_owner, live_chat_owner
 from .layer_protocol import FanOutContext, MemoryLayer, WILDCARD_EVENT_TYPES
 from .layers import L1Layer, L2ProjectionLayer, L4Layer
 from .seal_members import record_sealed_reply
 from .source_event_governance import (
-    TimeRangeGovernanceDecision,
     business_source_references,
     chat_session_source_reference,
     matching_time_range_forget_barriers,
-    govern_source_events_by_time_range,
-    memory_event_source_references,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,6 +31,7 @@ MEMORY_INGEST_DIAGNOSTIC_EVENT_TYPES = {
 class MemoryIngestionMixin:
     """Coordinates durable-memory writes for normalized memory events."""
 
+    memory_db_path: str
     l0: Any
     l1: Any
     l2: Any
@@ -139,17 +138,13 @@ class MemoryIngestionMixin:
         deferred_layers = [layer for layer in layers if not layer.requires_write_lock]
 
         async with self._write_lock:
-            time_range_decision = await self._govern_event_time_range(memory_event)
-            if time_range_decision.delete_l1_event:
+            admission = await admit_event(self.memory_db_path, memory_event)
+            if admission.rejection == "time_range":
                 return self._forgotten_time_range_result(memory_event)
-            if await self._any_source_reference_is_tombstoned(
-                memory_event_source_references(memory_event),
-                turn_id=memory_event.turn_id,
-                accepted_at=memory_event.created_at,
-            ):
+            if admission.rejection == "source_reference":
                 return self._forgotten_source_result(memory_event)
             for layer in locked_layers:
-                if time_range_decision.blocks_derivations and layer.layer_name != "l1":
+                if admission.blocks_derivations and layer.layer_name != "l1":
                     continue
                 await self._dispatch_layer(layer, memory_event, ctx)
                 if layer.layer_name == "l1" and ctx.markers.get("l1_written") and memory_event.source == "chat":
@@ -170,7 +165,7 @@ class MemoryIngestionMixin:
         if ctx.markers.get("l2_job_enqueued") and self.l2_pipeline is not None:
             self.l2_pipeline.notify_projection_work()
 
-        if time_range_decision.blocks_derivations:
+        if admission.blocks_derivations:
             stored_event_id = ctx.markers.get("stored_event_id") or memory_event.event_id
             return {
                 "event_id": stored_event_id,
@@ -232,25 +227,6 @@ class MemoryIngestionMixin:
             "skip_reason": "time_range_forgotten",
         }
 
-    async def _govern_event_time_range(
-        self,
-        memory_event: MemoryEvent,
-    ) -> TimeRangeGovernanceDecision:
-        """Publish event-specific blocks before a matching event can enter L1."""
-        async with sqlite_connection_async(self.memory_db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                decision = await govern_source_events_by_time_range(
-                    db,
-                    event_ids=(memory_event.event_id, memory_event.turn_id),
-                    observed_from=float(memory_event.timestamp),
-                )
-                await db.commit()
-            except BaseException:
-                await db.rollback()
-                raise
-        return decision
-
     async def _dispatch_layer(
         self,
         layer: MemoryLayer,
@@ -297,11 +273,11 @@ class MemoryIngestionMixin:
             ),
         )
         async with self._clear_barrier.operation(), self._write_lock:
-            if await self._any_source_reference_is_tombstoned(
-                references, turn_id=turn_id, accepted_at=accepted_at,
-            ):
-                return True
             async with sqlite_connection_async(self.memory_db_path) as db:
+                if await source_reference_withdrawn(
+                    db, references, turn_id=turn_id, accepted_at=accepted_at,
+                ):
+                    return True
                 ranges = await matching_time_range_forget_barriers(
                     db, observed_from=accepted_at,
                 )
@@ -336,13 +312,8 @@ class MemoryIngestionMixin:
                     else:
                         event = events.get(event_id) if events is not None else None
                     if event is not None:
-                        decision = await self._govern_event_time_range(event)
-                        blocked = decision.blocks_derivations or await self._any_source_reference_is_tombstoned(
-                            memory_event_source_references(event),
-                            turn_id=event.turn_id,
-                            accepted_at=event.created_at,
-                        )
-                        if not blocked:
+                        admission = await admit_event(self.memory_db_path, event)
+                        if not admission.blocks_derivations:
                             ctx = FanOutContext(markers={"stored_event_id": event_id})
                             if layer.accepts(event, ctx):
                                 result = await layer.ingest(event, ctx)
