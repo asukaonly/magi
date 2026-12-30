@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Protocol
 
 from magi.delivery.contracts import DeliveryFanoutResult
-from magi.delivery.routing import DeliveryPlan
+from magi.delivery.routing import DeliveryContext, DeliveryPlan
 from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
 from magi_plugin_sdk.endpoints import EndpointRef
 from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
@@ -20,7 +20,7 @@ class ChatPreviewPort(Protocol):
 class ChatReplyPort(Protocol):
     """Plan before commit, notify native chat and observe outbound status afterwards."""
 
-    async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan: ...
+    async def resolve_delivery_plan(self, context: DeliveryContext) -> DeliveryPlan: ...
 
     async def deliver_final_response(
         self,

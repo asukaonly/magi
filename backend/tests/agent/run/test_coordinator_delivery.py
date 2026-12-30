@@ -148,7 +148,10 @@ async def test_host_fact_check_pins_native_plan_until_response_persistence(force
         delivery=dispatcher,
     )
     assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
-    prefs.assert_awaited_once_with("owner")
+    if force_native:
+        prefs.assert_not_awaited()
+    else:
+        prefs.assert_awaited_once_with("owner")
 
 
 @pytest.mark.asyncio
@@ -222,7 +225,10 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
             delivery=dispatcher,
         )
         assert await service._resolve_delivery_plan(context) == build_delivery_plan(session_id="s", user_id="owner")
-        prefs.assert_awaited_once_with("owner")
+        if delivery == "override":
+            prefs.assert_not_awaited()
+        else:
+            prefs.assert_awaited_once_with("owner")
     else:
         assert run.before_dispatch is None
         assert context.owner_recall_delivery_plan is None

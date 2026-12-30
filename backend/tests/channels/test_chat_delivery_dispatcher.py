@@ -6,11 +6,26 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
+from magi.agent.run_triggers import build_user_message_trigger
+from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
+from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher, read_configured_delivery_prefs
+from magi.config import loader as config_loader
+from magi_plugin_sdk.run_trigger import RunTrigger
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.endpoints import EndpointRef, IngressContext
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt, ChatInputOwner, ChatRunClaim
+
+
+def _chat_context(trigger: RunTrigger) -> ChatRuntimeContext:
+    return ChatRuntimeContext(
+        agent_id="u1", agent_type="chat", runtime_key="chat:u1", user_id="u1", session_id="s1",
+        history=[], conversation_history=[], recent_facts=[], batch_facts=[],
+        latest_fact=None, latest_user_message="request", incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        active_run=AgentRun("s1", "run", trigger=RunTrigger.from_dict(trigger.to_dict())),
+    )
 
 
 def _accepted() -> ChatRunClaim:
@@ -119,13 +134,11 @@ async def test_deliver_final_response_only_notifies_the_native_surface() -> None
 async def test_reply_uses_recorded_connection_and_thread() -> None:
     router = _StubRouter()
     endpoint = EndpointRef("account-2", "telegram", "group-1", "topic-3")
-    request = SimpleNamespace(context=SimpleNamespace(
-        session_id="s1", user_id="u1", user_prefs={},
-        active_run=SimpleNamespace(trigger=SimpleNamespace(
-            ingress=IngressContext("message", "event-1", endpoint, endpoint),
-        )),
-    ))
-    plan = await ChatDeliveryDispatcher(delivery_router=router).resolve_delivery_plan(request.context)
+    trigger = build_user_message_trigger(
+        source=endpoint.registry_key, requester="u1", content="request", turn_id="turn",
+        ingress=IngressContext("message", "event-1", endpoint, endpoint),
+    )
+    plan = await ChatDeliveryDispatcher(delivery_router=router).resolve_delivery_plan(_chat_context(trigger))
     target, = [target for target in plan.channel_targets() if target.channel_type != "chat_sse"]
     assert (target.channel_type, target.external_chat_id, target.external_thread_id) == (
         "account-2:telegram", "group-1", "topic-3",
@@ -133,10 +146,18 @@ async def test_reply_uses_recorded_connection_and_thread() -> None:
 
 
 @pytest.mark.parametrize("selected", [[], [EndpointRef("requested", "telegram", "target").to_dict()]])
-async def test_run_selection_overrides_preferences_but_retains_origin(selected):
-    from magi.agent.task_agents.common.contracts import UserMessagePayload
-    from magi.agent.run_triggers import build_user_message_trigger
-    from magi_plugin_sdk.run_trigger import RunTrigger
+async def test_run_selection_overrides_preferences_but_retains_origin(selected, monkeypatch):
+    loader = config_loader.ConfigLoader()
+    monkeypatch.setattr(config_loader, "_loader", loader)
+    loader.load()
+    loader.get_config_path().write_text("preferences:\n  delivery_channels: [telegram]\n", encoding="utf-8")
+    dispatcher = ChatDeliveryDispatcher(
+        delivery_router=_StubRouter(), user_prefs_provider=read_configured_delivery_prefs,
+    )
+    inherited = build_user_message_trigger(source="api", requester="u1", content="request", turn_id="turn")
+    with pytest.raises(ValueError, match="explicit delivery targets"):
+        await dispatcher.resolve_delivery_plan(_chat_context(inherited))
+
     origin = EndpointRef("phone", "telegram", "owner")
     payload = UserMessagePayload.from_dict({
         "user_id": "u1", "session_id": "s1", "content": "request",
@@ -145,11 +166,7 @@ async def test_run_selection_overrides_preferences_but_retains_origin(selected):
     payload = UserMessagePayload.from_dict(payload.to_dict(), fallback_user_id="u1")
     trigger = build_user_message_trigger(source="api", requester="u1", content="request", turn_id="turn",
         ingress=IngressContext("message", "turn", origin, origin), delivery_targets=payload.delivery_targets)
-    context = SimpleNamespace(
-        session_id="s1", user_id="u1", user_prefs={"delivery_targets": [EndpointRef("default", "telegram", "unused").to_dict()]},
-        active_run=SimpleNamespace(trigger=RunTrigger.from_dict(trigger.to_dict())),
-    )
-    plan = await ChatDeliveryDispatcher(delivery_router=_StubRouter()).resolve_delivery_plan(context)
+    plan = await dispatcher.resolve_delivery_plan(_chat_context(trigger))
     assert plan.targets == (
         EndpointRef(None, "chat_sse", "s1"), *(EndpointRef.from_dict(value) for value in selected), origin,
     )

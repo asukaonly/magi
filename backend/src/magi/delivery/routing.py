@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
 from magi_plugin_sdk.channels import ChannelTarget as ChannelTarget
 from magi_plugin_sdk.endpoints import EndpointRef
+from magi_plugin_sdk.run_trigger import RunTrigger
 
 from magi_plugin_sdk.storage_models.delivery_plan import (
     DeliveryPlan,
@@ -14,6 +15,19 @@ from magi_plugin_sdk.storage_models.delivery_plan import (
 DeliveryTargetValidator = Callable[[tuple[EndpointRef, ...]], Awaitable[None]]
 
 
+class _DeliveryRun(Protocol):
+    @property
+    def trigger(self) -> RunTrigger | None: ...
+
+
+class DeliveryContext(Protocol):
+    """Read the admitted root selection independently of chat implementation types."""
+
+    user_id: str
+    session_id: str
+
+    @property
+    def active_run(self) -> _DeliveryRun | None: ...
 
 
 def build_delivery_plan(

@@ -17,7 +17,7 @@ from magi_plugin_sdk.channels import ChannelTarget
 from magi_plugin_sdk.endpoints import EndpointRef
 from magi_plugin_sdk.storage_models.chat_input import ChatRunClaim
 from .private_access import is_owner_binding, owner_reference
-from ..delivery.routing import DeliveryPlan, build_delivery_plan
+from ..delivery.routing import DeliveryContext, DeliveryPlan, build_delivery_plan
 from .delivery_router import (
     ChannelRegistryProtocol,
     DeliveryRouter,
@@ -110,16 +110,14 @@ class ChatDeliveryDispatcher:
             bindings.append(binding)
         return tuple(bindings)
 
-    async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan:
-        user_prefs = await self._resolve_user_prefs(context.user_id)
-        context_prefs = getattr(context, "user_prefs", None)
-        if isinstance(context_prefs, dict):
-            user_prefs = {**user_prefs, **context_prefs}
-        trigger = getattr(getattr(context, "active_run", None), "trigger", None)
-        ingress = getattr(trigger, "ingress", None)
-        payload = getattr(trigger, "payload", {})
-        if "delivery_targets" in payload:
-            user_prefs = {**user_prefs, "delivery_targets": payload["delivery_targets"]}
+    async def resolve_delivery_plan(self, context: DeliveryContext) -> DeliveryPlan:
+        run = context.active_run
+        trigger = run.trigger if run is not None else None
+        ingress = trigger.ingress if trigger is not None else None
+        if trigger is not None and "delivery_targets" in trigger.payload:
+            user_prefs = {"delivery_targets": trigger.payload["delivery_targets"]}
+        else:
+            user_prefs = await self._resolve_user_prefs(context.user_id)
         return build_delivery_plan(
             session_id=context.session_id, user_id=context.user_id, user_prefs=user_prefs,
             reply_to=ingress.reply_to if ingress is not None else None,

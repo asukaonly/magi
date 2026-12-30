@@ -3496,8 +3496,9 @@ The early storage plugin runtime outlives these consumers and owns selected work
 Shutdown unpublishes repositories, closes provider sessions, then stops workers.
 Normal plugin activation adopts the same storage instances; it never duplicates them.
 
-Native chat requests may supply explicit `delivery_targets`. Omission uses the
-configured additional destinations; an empty list selects no additional targets.
+Native chat requests may supply explicit `delivery_targets`. Only omission reads
+the configured additional destinations. An explicit list replaces the defaults
+even when those defaults are invalid. An empty list selects no additional targets.
 The authenticated API validates selected endpoints against the catalog before
 admission and ignores attempts to inject this field through generic metadata.
 Ingress persists the selection in the accepted request fingerprint and command.
