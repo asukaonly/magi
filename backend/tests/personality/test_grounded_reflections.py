@@ -139,7 +139,7 @@ async def test_active_english_upgrade_preserves_relationship_across_language_and
     h = harness
     paths = SimpleNamespace(
         growth_db_path=h.store.db_path, emotional_db_path=tmp_path / "emotional.db",
-        behavior_db_path=tmp_path / "behavior.db", self_memory_db_path=tmp_path / "self.db",
+        behavior_db_path=tmp_path / "behavior.db",
     )
     ensure_db_schema("emotional", paths.emotional_db_path)
     monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
@@ -163,9 +163,9 @@ async def test_active_english_upgrade_preserves_relationship_across_language_and
     thought = (await h.service.page("u1", "p1")).items[0]
     initial = SelfMemory("qihao_en", persona_id="p1", personality_config=original)
     await initial.init()
-    await initial.record_interaction("u1", InteractionType.CHAT)
     growth = GrowthMemoryEngine(h.store.db_path, persona_id="p1")
     await growth.init()
+    await growth.record_interaction("u1", InteractionType.CHAT)
     await BootstrapDialogueService(growth_engine=growth).mark_bootstrap_started(
         persona_name="qihao_en", persona_id="p1", user_id="u1", session_id="first",
     )

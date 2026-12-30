@@ -150,7 +150,8 @@ agent:
 
   personality:
     name: "default"
-    enable_evolution: true
+    enable_state_memory: true
+    enable_state_transition: true
 
   message_bus:
     max_queue_size: 1000

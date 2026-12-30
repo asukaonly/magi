@@ -407,7 +407,6 @@ and commit of the staged databases and managed files. See the
 | `data/channels/channels.db` | channels + outreach | external channel session mappings, binding preferences, delivery receipts, notification cursors, proactive-outreach outbox and delivery log |
 | `data/identity/identity.db` | identity | external channel identity to canonical user mapping |
 | `data/batch/batch.db` | batch | batch job and item manifests |
-| `data/memory/self_memory_v2.db` | (reserved) | — |
 
 Scheduler v7 disables user agent plans with caller or workspace information
 in mutable inputs and removes their scheduler bindings. Keep the definition

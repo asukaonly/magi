@@ -674,7 +674,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         await persona.init()
         marker = "private persona marker"
         await persona.process_turn_outcome(
-            user_id="user:u1", user_message=marker, outcome_id="accepted-outcome", persona_id="seven",
+            user_id="user:u1", outcome_id="accepted-outcome", persona_id="seven",
             source_turn_id="turn-private-source", session_id="session-1",
             analysis=replace(DEFAULT_ANALYSIS, session_state_shift=SessionStateShift("gentle", marker, 2)),
         )
@@ -760,10 +760,10 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
 
         class _Personality:
             def __init__(self) -> None:
-                self.messages: list[str] = []
+                self.outcomes: list[str] = []
 
             async def process_turn_outcome(self, **kwargs):  # type: ignore[no-untyped-def]
-                self.messages.append(str(kwargs["user_message"]))
+                self.outcomes.append(str(kwargs["outcome_id"]))
                 return True
 
         personality = _Personality()
@@ -792,7 +792,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
                 )
             assert post_turn.scheduler is not None
             assert await post_turn.scheduler.wait_idle(timeout_seconds=2)
-            assert personality.messages == ["new"]
+            assert personality.outcomes == ["outcome-after-forget"]
         finally:
             await post_turn.shutdown(flush=False)
     finally:

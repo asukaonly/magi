@@ -817,10 +817,11 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
             "user message 2",
             "user message 3",
         )
-        assert [call["user_message"] for call in personality_memory.process_calls] == [
-            "user message 1",
-            "user message 2",
-            "user message 3",
+        assert all("user_message" not in call for call in personality_memory.process_calls)
+        assert [call["source_turn_id"] for call in personality_memory.process_calls] == [
+            "turn-batch-1",
+            "turn-batch-2",
+            "turn-batch-3",
         ]
         assert understanding_service.has_pending_work() is False
     finally:

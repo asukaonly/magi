@@ -37,8 +37,7 @@ async def _render(memory, query="起草周报", *, allow=True, persona="one"):
     assembly = ContextAssemblyService(
         agent_id="chat", agent_type="chat",
         prompt_context_assembler=PromptContextAssembler(), prompt_context_renderer=PromptContextRenderer(),
-        memory=SelfMemory("qihao", persona_id=persona, personality_config=load_preset("qihao", "zh"),
-                          enable_evolution=False),
+        memory=SelfMemory("qihao", persona_id=persona, personality_config=load_preset("qihao", "zh")),
         retrieval_memory_provider=ContextRetrievalService(unified_memory=memory).build_retrieved_memory_payload,
     )
     package = await assembly.build_prompt_package(

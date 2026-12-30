@@ -329,10 +329,6 @@ class PersonalitySettingsModel(BaseModel):
     proactive_sharing_enabled: bool = Field(default=False)
     reflection_daily_limit: int = Field(default=2, ge=1, le=12)
 
-    def normalized(self) -> "PersonalitySettingsModel":
-        """Normalize runtime personality settings."""
-        return self
-
 
 class TimelineSourceConfigModel(BaseModel):
     enabled: bool = Field(default=True)

@@ -274,6 +274,11 @@ Personality settings organize runtime switches into two clear groups:
    - **Relationship memory & closeness** (`state_memory_enabled`): tracks interaction counts, active days, closeness progression (`initial` → `familiar` → `close`), and learned shared norms.
    - **Session tone carryover** (`state_transition_enabled`): briefly carries over a shifted intra-session conversational tone (`engaged`, `playful`, `gentle`, `guarded`, `focused`) for 1–3 turns (30-minute idle expiry, automatically suppressed in serious or crisis turns). Can be enabled or disabled independently of `state_memory_enabled`.
 
+The corresponding runtime settings are `agent.personality.enable_state_memory`
+and `agent.personality.enable_state_transition`. Turning either off stops using
+and updating the corresponding state. Use the deletion controls to remove
+existing records, including while learning is off.
+
 Recent thoughts opens Thinking settings through the settings dialog navigation;
 the model-usage shortcut selects the statistics section in the same dialog.
 Section changes preserve unsaved configuration and leave the underlying page

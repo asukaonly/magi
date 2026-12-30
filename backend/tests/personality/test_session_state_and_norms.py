@@ -317,7 +317,6 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
 
     await memory.process_turn_outcome(
         user_id="u1",
-        user_message=turn.user_message,
         analysis=analysis,
         outcome_id="outcome-1",
         persona_id="seven-id",
@@ -395,7 +394,6 @@ async def test_persona_switch_mid_write_does_not_reassign_in_flight_outcome(
     write_task = asyncio.create_task(
         memory.process_turn_outcome(
             user_id="u1",
-            user_message="哈哈笑死",
             analysis=analysis,
             outcome_id="outcome-race-1",
             persona_id="persona-a",
@@ -419,6 +417,48 @@ async def test_persona_switch_mid_write_does_not_reassign_in_flight_outcome(
     assert state_owners == [("persona-a", "playful")]
     assert receipt_owners == [("persona-a", "outcome-race-1")]
     assert await memory.get_session_state("sess-race") is None
+
+
+@pytest.mark.asyncio
+async def test_observed_milestone_uses_the_same_authored_source_as_turn_analysis(stores, monkeypatch):
+    from magi.personality.feature_flags import PersonalityFeatureFlags
+
+    config = PersonalityConfig(name="Translated")
+    source = PersonalityConfig(name="Original")
+    config.translations["zh"] = source
+    source.closeness_growth.turning_point = "Resolved a hard disagreement"
+    config.closeness_growth.turning_point = "Presentation text"
+    memory = SelfMemory("translated", persona_id="one", personality_config=config)
+    await memory.init()
+    signal = dict(user_id="u", signal_type="milestone", milestone_key="closeness_turning_point",
+                  session_id="s", turn_id="t", confidence=0.99, effect_id="effect")
+    assert await memory.record_observer_relationship_signal(outcome_id="first", **signal)
+    milestone, = await memory.get_milestones(user_id="u")
+    assert milestone["description"].endswith(source.closeness_growth.turning_point)
+    monkeypatch.setattr(
+        "magi.personality.feature_flags.get_personality_feature_flags",
+        lambda: PersonalityFeatureFlags(state_memory_enabled=False, state_transition_enabled=True),
+    )
+    assert await memory.get_milestones(user_id="u") == []
+    assert not await memory.record_observer_relationship_signal(outcome_id="later", **signal)
+    engine = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="one")
+    assert len(await engine.get_milestones(user_id="u")) == 1
+
+
+@pytest.mark.asyncio
+async def test_disabled_relationship_memory_skips_first_use_and_switch_milestones(stores, monkeypatch):
+    from magi.personality.feature_flags import PersonalityFeatureFlags
+
+    monkeypatch.setattr(
+        "magi.personality.feature_flags.get_personality_feature_flags",
+        lambda: PersonalityFeatureFlags(state_memory_enabled=False, state_transition_enabled=True),
+    )
+    memory = SelfMemory("first", persona_id="one", personality_config=PersonalityConfig(name="First"))
+    await memory.init()
+    await memory.reload_personality("second", persona_id="two", personality_config=PersonalityConfig(name="Second"))
+    for owner in ("one", "two"):
+        engine = GrowthMemoryEngine(str(stores.growth_db_path), persona_id=owner)
+        assert await engine.get_milestones() == []
 
 
 @pytest.mark.asyncio
@@ -448,7 +488,6 @@ async def test_disabling_state_memory_blocks_relationship_norms_while_keeping_ca
     )
     assert await memory.process_turn_outcome(
         user_id="u1",
-        user_message="以后聊技术先说结论再展开",
         analysis=analysis,
         outcome_id="out-switch-1",
         persona_id="seven-id",
@@ -491,6 +530,15 @@ async def test_disabling_state_memory_blocks_relationship_norms_while_keeping_ca
     assert await memory.get_relationship("u1") is None
     assert await memory.list_relationship_norms("u1") == []
     assert not any(m["title"] == "closeness_turning_point" for m in await memory.get_milestones())
+    session_engine = SessionStateEngine(str(stores.emotional_db_path), persona_id="seven-id")
+    assert await session_engine.get_session_state("sess-switch") is not None
+    monkeypatch.setattr(
+        "magi.personality.feature_flags.get_personality_feature_flags",
+        lambda: PersonalityFeatureFlags(state_memory_enabled=True, state_transition_enabled=False),
+    )
+    assert await memory.get_session_state("sess-switch") is None
+    await memory.clear_session_state("sess-switch")
+    assert await session_engine.get_session_state("sess-switch") is None
 
 
 @pytest.mark.asyncio
@@ -679,7 +727,6 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     )
     await memory.process_turn_outcome(
         user_id="u1",
-        user_message="哈哈",
         analysis=stale_analysis,
         outcome_id="out-backlog-old",
         persona_id="seven-id",
@@ -701,7 +748,6 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     )
     await memory.process_turn_outcome(
         user_id="u1",
-        user_message="看日志",
         analysis=newer_analysis,
         outcome_id="out-newer",
         persona_id="seven-id",
@@ -710,7 +756,6 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     )
     await memory.process_turn_outcome(
         user_id="u1",
-        user_message="更早的闲聊",
         analysis=stale_analysis,
         outcome_id="out-older-late",
         persona_id="seven-id",

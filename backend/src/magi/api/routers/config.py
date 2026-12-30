@@ -171,13 +171,9 @@ def _build_system_config(mask_secrets: bool = True) -> SystemConfigModel:
             background_reflection_enabled=runtime_config.agent.personality.enable_background_reflection,
             proactive_sharing_enabled=runtime_config.agent.personality.enable_proactive_sharing,
             reflection_daily_limit=runtime_config.agent.personality.reflection_daily_limit,
-            state_memory_enabled=bool(
-                getattr(runtime_config.agent.personality, "enable_state_memory", True)
-            ),
-            state_transition_enabled=bool(
-                getattr(runtime_config.agent.personality, "enable_state_transition", True)
-            ),
-        ).normalized(),
+            state_memory_enabled=runtime_config.agent.personality.enable_state_memory,
+            state_transition_enabled=runtime_config.agent.personality.enable_state_transition,
+        ),
         skills=list(runtime_config.tools.skills),
         timeline=TimelineConfigModel(
             **(raw.get("timeline", {}) if isinstance(raw.get("timeline"), dict) else {})

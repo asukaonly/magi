@@ -55,6 +55,10 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
         """Create the database's parent directory; schema is applied lazily by stores."""
         Path(self._expanded_db_path).parent.mkdir(parents=True, exist_ok=True)
 
+    def invalidate_relationship(self, user_id: str) -> None:
+        """Drop a cached profile after a write through a separate persona handle."""
+        self._relationship_cache.pop(user_id, None)
+
     async def clear_all(self) -> int:
         """Delete learned growth state for every persona and invalidate caches."""
         deleted = 0
@@ -85,7 +89,7 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
         milestone_type: MilestoneType,
         title: str,
         description: str,
-        metadata: Dict[str, Any] = None,
+        metadata: Dict[str, Any] | None = None,
         *,
         idempotency_key: str | None = None,
     ) -> Milestone:
@@ -155,7 +159,7 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
 
     async def get_milestones(
         self,
-        milestone_type: MilestoneType = None,
+        milestone_type: MilestoneType | None = None,
         limit: int = 100, *, user_id: str | None = None,
     ) -> List[Milestone]:
         """Read owner-scoped milestones before applying the display limit."""

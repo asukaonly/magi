@@ -22,7 +22,6 @@ async def test_reload_personality_restores_previous_fields_when_loading_fails(
     previous_config = _config("Previous")
     memory = SelfMemory(
         "previous_persona",
-        enable_evolution=False,
         personality_config=previous_config,
     )
 
@@ -44,7 +43,6 @@ async def test_reload_personality_keeps_success_when_milestone_recording_fails()
     target_config = _config("Target")
     memory = SelfMemory(
         "previous_persona",
-        enable_evolution=True,
         personality_config=previous_config,
     )
 
@@ -65,46 +63,6 @@ async def test_reload_personality_keeps_success_when_milestone_recording_fails()
 
 
 @pytest.mark.asyncio
-async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches() -> None:
-    previous_config = _config("Previous")
-    target_config = _config("Target")
-    memory = SelfMemory(
-        "previous_persona",
-        enable_evolution=True,
-        persona_id="persona-old",
-        personality_config=previous_config,
-    )
-
-    class _FakeSessionStateEngine:
-        persona_id = "persona-old"
-
-    class _FakeGrowthEngine:
-        persona_id = "persona-old"
-        _relationship_cache = {"u1": object()}
-        recorded: list[tuple[str, str]] = []
-
-        async def record_milestone(self, **kwargs) -> None:
-            self.recorded.append((self.persona_id, str(kwargs.get("title", ""))))
-
-    session_state = _FakeSessionStateEngine()
-    growth = _FakeGrowthEngine()
-    memory._session_state_engine = session_state
-    memory._growth_engine = growth
-
-    await memory.reload_personality(
-        "target_persona",
-        personality_config=target_config,
-        persona_id="persona-new",
-    )
-
-    assert memory.persona_id == "persona-new"
-    assert session_state.persona_id == "persona-new"
-    assert growth.persona_id == "persona-new"
-    assert growth._relationship_cache == {}
-    assert growth.recorded == [("persona-new", "Personality switched to Target")]
-
-
-@pytest.mark.asyncio
 async def test_reload_personality_replaces_real_engines_without_mutating_old_owners(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -119,7 +77,6 @@ async def test_reload_personality_replaces_real_engines_without_mutating_old_own
 
     memory = SelfMemory(
         "previous_persona",
-        enable_evolution=True,
         persona_id="persona-old",
         personality_config=_config("Previous"),
     )
@@ -128,6 +85,7 @@ async def test_reload_personality_replaces_real_engines_without_mutating_old_own
     old_growth_engine = memory._growth_engine
     assert old_session_engine is not None
     assert old_growth_engine is not None
+    old_growth_engine._relationship_cache["u1"] = object()  # type: ignore[assignment]
 
     await memory.reload_personality(
         "target_persona",
@@ -142,6 +100,10 @@ async def test_reload_personality_replaces_real_engines_without_mutating_old_own
     assert old_growth_engine.persona_id == "persona-old"
     assert memory._session_state_engine is not None and memory._session_state_engine.persona_id == "persona-new"
     assert memory._growth_engine is not None and memory._growth_engine.persona_id == "persona-new"
+    assert "u1" in old_growth_engine._relationship_cache
+    assert memory._growth_engine._relationship_cache == {}
+    assert [m.title for m in await memory._growth_engine.get_milestones()] == ["Personality switched to Target"]
+    assert [m.title for m in await old_growth_engine.get_milestones()] == ["initialized as Previous"]
 
 
 @pytest.mark.asyncio
@@ -151,7 +113,6 @@ async def test_reload_personality_restores_persona_id_when_loading_fails(
     previous_config = _config("Previous")
     memory = SelfMemory(
         "previous_persona",
-        enable_evolution=False,
         persona_id="persona-old",
         personality_config=previous_config,
     )

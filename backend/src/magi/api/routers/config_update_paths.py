@@ -245,7 +245,6 @@ def prune_sparse_value(value: Any) -> Any:
 
 def build_full_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     apply_llm_registry_defaults(config, get_llm_provider_registry())
-    personality_settings = config.personalitySettings.normalized()
     _validate_llm_selections(config)
     if config.speech.asr.enabled:
         from ...config.models import AppConfig
@@ -263,7 +262,7 @@ def build_full_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     updates.update(_preferences_update_paths(config))
     updates["speech.asr"] = config.speech.asr.model_dump(mode="json")
     updates["diagnostics"] = config.diagnostics.model_dump(mode="json")
-    updates.update(_personality_update_paths(config, personality_settings))
+    updates.update(_personality_update_paths(config))
     updates.update(_timeline_update_paths(config))
     updates["tools.skills"] = config.skills
     return updates
@@ -444,14 +443,11 @@ def _preferences_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     }
 
 
-def _personality_update_paths(
-    config: SystemConfigModel,
-    personality_settings: Any,
-) -> Dict[str, Any]:
+def _personality_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
+    personality_settings = config.personalitySettings
     return {
         "agent.personality.name": config.personality.name if config.personality.name else "default",
         "agent.personality.path": str(get_magi_home() / "personalities"),
-        "agent.personality.enable_evolution": personality_settings.state_memory_enabled,
         "agent.personality.enable_state_memory": personality_settings.state_memory_enabled,
         "agent.personality.enable_state_transition": personality_settings.state_transition_enabled,
         "agent.personality.enable_background_reflection": personality_settings.background_reflection_enabled,

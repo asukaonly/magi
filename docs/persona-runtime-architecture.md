@@ -329,7 +329,16 @@ effects until the next local midnight, including across a restart. The deferral
 preserves the batch's retry allowance. A missing model or empty analysis follows
 the ordinary failed-attempt policy.
 
-`state_memory_enabled` and `state_transition_enabled` operate independently: disabling long-term relationship memory does not disable brief intra-session tone carryover, and enabling tone carryover does not force long-term relationship tracking on.
+The runtime reads two independent switches. `agent.personality.enable_state_memory`
+controls relationship reads, learning and milestones, including first use and
+persona switches. The first-contact opening receipt only prevents duplicate
+onboarding. Observed and batch-derived milestones use the same authored
+growth source across display languages. Post-turn persistence takes the
+analysis and source references without an additional copy of the raw user
+message. `agent.personality.enable_state_transition` controls reading and
+updating short-lived tone. Both stores remain accessible for explicit
+deletion when learning is off. A persona switch replaces the active store
+handles and preserves the owners of in-flight reads and writes.
 
 Post-processing must not be the primary mechanism for choosing the persona mode of the response that already happened.
 

@@ -22,7 +22,7 @@ def _service(config: PersonalityConfig, **kwargs) -> ContextAssemblyService:
         agent_id="chat", agent_type="chat",
         prompt_context_assembler=PromptContextAssembler(),
         prompt_context_renderer=PromptContextRenderer(),
-        memory=SelfMemory("qihao", persona_id="p7", personality_config=config, enable_evolution=False),
+        memory=SelfMemory("qihao", persona_id="p7", personality_config=config),
         retrieval_memory_provider=None, **kwargs,
     )
 

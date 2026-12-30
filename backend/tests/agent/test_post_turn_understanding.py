@@ -1027,7 +1027,8 @@ async def test_partial_revoke_reanalyzes_only_surviving_outcomes(
             ["accepted-turn-a", "accepted-turn-b", "accepted-turn-c"],
             ["accepted-turn-a", "accepted-turn-c"],
         ]
-        assert [call["user_message"] for call in personality.calls] == [
+        assert all("user_message" not in call for call in personality.calls)
+        assert [call["source_turn_id"] for call in personality.calls] == [
             "turn-a",
             "turn-c",
         ]

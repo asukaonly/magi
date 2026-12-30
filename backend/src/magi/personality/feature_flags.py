@@ -17,15 +17,8 @@ class PersonalityFeatureFlags:
 
 def get_personality_feature_flags() -> PersonalityFeatureFlags:
     """Return normalized personality feature flags from global runtime config."""
-    config = get_config()
-    settings = getattr(config.agent, "personality", None)
-
-    state_memory_enabled = bool(
-        getattr(settings, "enable_state_memory", getattr(settings, "enable_evolution", True))
-    )
-    state_transition_enabled = bool(getattr(settings, "enable_state_transition", True))
-
+    settings = get_config().agent.personality
     return PersonalityFeatureFlags(
-        state_memory_enabled=state_memory_enabled,
-        state_transition_enabled=state_transition_enabled,
+        state_memory_enabled=settings.enable_state_memory,
+        state_transition_enabled=settings.enable_state_transition,
     )

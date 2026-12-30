@@ -30,6 +30,7 @@ from magi.memory.source_event_governance import (
     latest_post_turn_forget_cutoff,
 )
 from magi.personality.feature_flags import get_personality_feature_flags
+from magi.personality.interaction_analyzer import InteractionAnalysis
 from magi.personality.interaction_batch_analyzer import (
     BatchInteractionAnalysis,
     analyze_interaction_batch,
@@ -527,7 +528,7 @@ class PostTurnBatchProcessor:
     async def _process_personality_turn_outcome(
         self,
         request: InteractionRequest,
-        analysis: Any,
+        analysis: InteractionAnalysis,
         milestone_conditions: dict[str, str] | None,
         session_batch: tuple[SessionStateOutcome, ...],
     ) -> bool:
@@ -538,7 +539,6 @@ class PostTurnBatchProcessor:
                 outcome_id=request.outcome_id,
                 persona_id=request.persona_id,
                 user_id=request.user_id,
-                user_message=request.user_message,
                 analysis=analysis,
                 milestone_conditions=milestone_conditions,
                 session_id=request.session_id,

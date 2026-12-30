@@ -52,7 +52,6 @@ async def test_init_and_turn_outcome_preserve_behavior_data_and_update_persona_s
         outcome_id="accepted:test",
         user_id="user:test",
         session_id="sess-1",
-        user_message="Thanks for your help.",
         analysis=replace(
             DEFAULT_ANALYSIS,
             satisfaction=SatisfactionLevel.HIGH,

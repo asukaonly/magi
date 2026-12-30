@@ -69,10 +69,18 @@ async def _table_count(path: Path, table_name: str) -> int:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("learning_enabled", [True, False])
 async def test_clear_learned_state_removes_all_persona_rows_and_caches(
+    learning_enabled: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from magi.personality.feature_flags import PersonalityFeatureFlags
+
+    monkeypatch.setattr(
+        "magi.personality.feature_flags.get_personality_feature_flags",
+        lambda: PersonalityFeatureFlags(learning_enabled, learning_enabled),
+    )
     private_markers = {
         "behavior": "magi-behavior-private-marker-that-must-not-survive",
         "emotion": "magi-emotion-private-marker-that-must-not-survive",
@@ -120,7 +128,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
     monkeypatch.setattr(
         "magi.personality.self_memory.get_runtime_paths",
         lambda: SimpleNamespace(
-            self_memory_db_path=tmp_path / "self_memory.db",
             behavior_db_path=behavior_path,
         ),
     )
@@ -163,23 +170,19 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
     assert await self_memory.clear_learned_state() == 0
 
 
-@pytest.mark.parametrize("enable_evolution", [True, False])
 @pytest.mark.asyncio
 async def test_clear_learned_state_does_not_create_historical_behavior_database(
     tmp_path: Path,
-    enable_evolution,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     behavior_path = tmp_path / "missing" / "behavior.db"
     monkeypatch.setattr(
         "magi.personality.self_memory.get_runtime_paths",
         lambda: SimpleNamespace(
-            self_memory_db_path=tmp_path / "self_memory.db",
             behavior_db_path=behavior_path,
         ),
     )
     self_memory = SelfMemory(
-        enable_evolution=enable_evolution,
         personality_name="kept-persona",
         personality_config=PersonalityConfig(name="kept-persona"),
     )

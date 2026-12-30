@@ -503,6 +503,20 @@ def test_custom_provider_default_model_must_be_in_model_list():
         )
 
 
+def test_persona_settings_persist_only_independent_runtime_switches():
+    from magi.api.routers.config_update_paths import build_full_update_paths
+    from magi.config.models import PersonalitySettings
+
+    config = SystemConfigModel()
+    config.personalitySettings.state_memory_enabled = False
+    config.personalitySettings.state_transition_enabled = True
+    updates = build_full_update_paths(config)
+    assert updates["agent.personality.enable_state_memory"] is False
+    assert updates["agent.personality.enable_state_transition"] is True
+    assert "agent.personality.enable_evolution" not in updates
+    assert "enable_evolution" not in PersonalitySettings.model_fields
+
+
 def test_build_update_paths_contains_new_sections():
     current = _build_system_config(mask_secrets=False)
     config = SystemConfigModel.model_validate(current.model_dump(mode="json"))

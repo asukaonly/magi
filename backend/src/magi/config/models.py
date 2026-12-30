@@ -360,18 +360,11 @@ class PersonalitySettings(BaseModel):
 
     name: str = Field(default="default")
     path: str = Field(default_factory=lambda: str(get_magi_home() / "personalities"))
-    enable_evolution: bool = Field(default=True)
     enable_state_memory: bool = Field(default=True)
     enable_state_transition: bool = Field(default=True)
     enable_background_reflection: bool = Field(default=False)
     enable_proactive_sharing: bool = Field(default=False)
     reflection_daily_limit: int = Field(default=2, ge=1, le=12)
-
-    @model_validator(mode="after")
-    def normalize_runtime_feature_dependencies(self) -> "PersonalitySettings":
-        """Keep legacy evolution flag aligned with state memory."""
-        self.enable_evolution = bool(self.enable_state_memory)
-        return self
 
 
 class MessageBusSettings(BaseModel):

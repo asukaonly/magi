@@ -33,7 +33,6 @@ async def _apply(memory, outcome_id="accepted:one", persona_id="original", sessi
         persona_id=persona_id,
         user_id="user:one",
         session_id=session_id,
-        user_message="This is a synthetic test.",
         analysis=replace(
             DEFAULT_ANALYSIS,
             milestone_keys=["trust_earned"],

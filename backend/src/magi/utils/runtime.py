@@ -218,11 +218,6 @@ class RuntimePaths:
         return self.memory_dir / "growth_memory.db"
 
     @property
-    def self_memory_db_path(self) -> Path:
-        """Self memory database path."""
-        return self.memory_dir / "self_memory_v2.db"
-
-    @property
     def memory_db_path(self) -> Path:
         """Shared memory database path for L0/L2/L3/L4."""
         return self.memory_dir / "memory.db"
