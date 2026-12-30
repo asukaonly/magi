@@ -18,7 +18,7 @@ from ..provider import get_unified_memory
 from .backup import _require_output_directory, build_memory_backup
 from .errors import BackupPasswordRequiredError, MemoryPortabilityError
 from .export import build_readable_export
-from .models import BACKUP_FORMAT_VERSION, BackupInspection
+from .models import BACKUP_FORMAT_VERSION, BackupInspection, SnapshotBundle
 from .operations import MemoryPortabilityOperation, MemoryPortabilityOperationStore
 from .preflight import (
     delete_restore_candidate,
@@ -210,6 +210,24 @@ class MemoryPortabilityService:
 
                 yield clear_private_data
 
+    @asynccontextmanager
+    async def _output_snapshot(
+        self, operation_id: str, kind: Literal["backup", "export"], *, include_l0: bool,
+    ) -> AsyncIterator[SnapshotBundle]:
+        """Keep private staging alive for exactly one output operation."""
+        self.operations.update(operation_id, phase="snapshotting", progress_percent=10)
+        snapshot = await self._create_consistent_snapshot(include_l0=include_l0, include_vault=kind == "backup")
+        try:
+            self.operations.update(
+                operation_id,
+                phase="packaging" if kind == "backup" else "exporting",
+                progress_percent=55,
+                record_counts=dict(snapshot.counts),
+            )
+            yield snapshot
+        finally:
+            await asyncio.to_thread(discard_snapshot, snapshot)
+
     async def _run_backup(
         self,
         *,
@@ -218,37 +236,23 @@ class MemoryPortabilityService:
         encryption: Literal["password", "none"],
         password: str | None,
     ) -> None:
-        snapshot = None
         try:
-            self.operations.update(
-                operation_id,
-                phase="snapshotting",
-                progress_percent=10,
-            )
-            snapshot = await self._create_consistent_snapshot(include_l0=True)
-            self.operations.update(
-                operation_id,
-                phase="packaging",
-                progress_percent=55,
-                record_counts=dict(snapshot.counts),
-            )
-            output_path, manifest = await asyncio.to_thread(
-                build_memory_backup,
-                snapshot=snapshot,
-                output_directory=destination_directory,
-                encryption=encryption,
-                password=password,
-            )
-            self.operations.succeed(
-                operation_id,
-                output_path=str(output_path),
-                file_size_bytes=output_path.stat().st_size,
-                record_counts=dict(manifest.counts),
-            )
+            async with self._output_snapshot(operation_id, "backup", include_l0=True) as snapshot:
+                output_path, manifest = await asyncio.to_thread(
+                    build_memory_backup,
+                    snapshot=snapshot,
+                    output_directory=destination_directory,
+                    encryption=encryption,
+                    password=password,
+                )
+                self.operations.succeed(
+                    operation_id,
+                    output_path=str(output_path),
+                    file_size_bytes=output_path.stat().st_size,
+                    record_counts=dict(manifest.counts),
+                )
         finally:
             password = None
-            if snapshot is not None:
-                await asyncio.to_thread(discard_snapshot, snapshot)
 
     async def _run_export(
         self,
@@ -257,20 +261,7 @@ class MemoryPortabilityService:
         destination_directory: Path,
         include_l0: bool,
     ) -> None:
-        snapshot = None
-        try:
-            self.operations.update(
-                operation_id,
-                phase="snapshotting",
-                progress_percent=10,
-            )
-            snapshot = await self._create_consistent_snapshot(include_l0=include_l0, include_vault=False)
-            self.operations.update(
-                operation_id,
-                phase="exporting",
-                progress_percent=55,
-                record_counts=dict(snapshot.counts),
-            )
+        async with self._output_snapshot(operation_id, "export", include_l0=include_l0) as snapshot:
             output_path, manifest = await asyncio.to_thread(
                 build_readable_export,
                 snapshot=snapshot,
@@ -287,9 +278,6 @@ class MemoryPortabilityService:
                     for key, value in dict(manifest.get("source_counts", {})).items()
                 },
             )
-        finally:
-            if snapshot is not None:
-                await asyncio.to_thread(discard_snapshot, snapshot)
 
     async def _run_inspection(
         self,
@@ -655,7 +643,7 @@ class MemoryPortabilityService:
             ) from exc
         return path
 
-    async def _create_consistent_snapshot(self, *, include_l0: bool, include_vault: bool = True) -> Any:
+    async def _create_consistent_snapshot(self, *, include_l0: bool, include_vault: bool = True) -> SnapshotBundle:
         """Snapshot the live archive target while configuration writes are blocked."""
 
         async with get_embedding_config_update_lock():
