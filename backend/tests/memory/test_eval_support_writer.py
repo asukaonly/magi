@@ -41,8 +41,7 @@ async def test_writer_maps_user_and_assistant_roles_into_ingest_events() -> None
         content="hi",
     )
 
-    await writer.write_record(user_record)
-    await writer.write_record(assistant_record)
+    await writer.write_records(namespace=user_record.namespace, records=[user_record, assistant_record])
 
     user_event = unified_memory.ingest_event.await_args_list[0].args[0]
     assistant_event = unified_memory.ingest_event.await_args_list[1].args[0]
@@ -90,7 +89,7 @@ async def test_writer_maps_external_role_into_observation_event() -> None:
         content='Caroline said, "I like counseling."',
     )
 
-    await writer.write_record(record)
+    await writer.write_records(namespace=record.namespace, records=[record])
 
     event = unified_memory.ingest_event.await_args.args[0]
 
@@ -130,7 +129,7 @@ async def test_writer_preserves_input_order_when_writing_multiple_records() -> N
         for index in [2, 1, 3]
     ]
 
-    await writer.write_records(records)
+    await writer.write_records(namespace=records[0].namespace, records=records)
 
     written_turn_ids = [call.args[0].turn_id for call in unified_memory.ingest_event.await_args_list]
     assert written_turn_ids == ["turn-1", "turn-2", "turn-3"]

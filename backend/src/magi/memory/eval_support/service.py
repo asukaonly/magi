@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from .contracts import EvalMemoryQuery, EvalMemoryQueryResult, EvalMemoryWriteRecord
 from .namespace import EvalNamespaceManager
+
+if TYPE_CHECKING:
+    from .reader import EvalMemoryReader
+    from .writer import EvalMemoryWriter
 
 
 class EvalMemoryService:
     """Coordinate namespace management, replay writes, and memory reads."""
 
-    def __init__(self, *, namespace_manager: EvalNamespaceManager, writer, reader) -> None:
+    def __init__(
+        self, *, namespace_manager: EvalNamespaceManager, writer: EvalMemoryWriter, reader: EvalMemoryReader,
+    ) -> None:
         self.namespace_manager = namespace_manager
         self.writer = writer
         self.reader = reader
@@ -29,9 +37,10 @@ class EvalMemoryService:
         *,
         namespace: str,
         records: list[EvalMemoryWriteRecord],
-    ):
+    ) -> list[dict[str, Any]]:
+        results = await self.writer.write_records(namespace=namespace, records=records)
         self.namespace_manager.register_namespace(namespace)
-        return await self.writer.write_records(records)
+        return results
 
     async def query_memory(self, query: EvalMemoryQuery) -> EvalMemoryQueryResult:
         self.namespace_manager.register_namespace(query.namespace)

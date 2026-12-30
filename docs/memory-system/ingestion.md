@@ -164,6 +164,10 @@ The worker always binds the message bus before starting memory subscriptions.
 Pending full-clear recovery holds ingestion and projection workers until recovery
 completes; there is no separate API-only memory lifecycle.
 
+A replay write belongs to one `benchmark/{dataset}/{run}/{question}` namespace
+issued by the benchmark namespace builder. Validate the whole input and its
+matching record namespaces before the first write. Receipts report new L1
+writes, including a per-record result for skipped items.
 Benchmark replay derives ownership, role and content from the typed replay
 record. Dataset metadata cannot supply a task, source item, media reference,
 or idempotency key. Reusing dataset labels across conversations and namespaces

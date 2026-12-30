@@ -1089,6 +1089,56 @@ def test_l0_workbench_composes_durable_context_usage(monkeypatch):
     }
 
 
+@pytest.fixture
+def replay_client(monkeypatch):
+    from magi.core.operation_barrier import AsyncOperationBarrier
+
+    memory = SimpleNamespace(
+        memory_operation_guard=AsyncOperationBarrier().operation,
+        ingest_event=AsyncMock(side_effect=[{"l1_written": False, "skipped": True}, {"l1_written": True}]),
+    )
+    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
+    app = FastAPI()
+    app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client, memory
+
+
+@pytest.mark.parametrize("invalid", [
+    {"namespace": "local_user"},
+    {"namespace": "benchmark/test/run/b"},
+    {"role": "system"},
+    {"timestamp": "NaN"},
+    {"session_id": " "},
+])
+def test_replay_validates_every_record_before_admission(replay_client, invalid):
+    client, memory = replay_client
+    namespace = "benchmark/test/run/a"
+    good = {"namespace": namespace, "session_id": "s", "content": "private", "timestamp": 1, "role": "user"}
+    response = client.post(
+        "/api/memory/eval/replay",
+        json={"namespace": namespace, "records": [good, {**good, **invalid}]},
+    )
+    assert response.status_code == 422
+    memory.ingest_event.assert_not_awaited()
+
+
+@pytest.mark.parametrize("namespace", ["local_user", "benchmark/test/../b", "benchmark/test/run/b"])
+def test_replay_only_counts_applied_writes_inside_benchmark_scope(replay_client, namespace):
+    client, memory = replay_client
+    record = {"namespace": namespace, "session_id": "s", "content": "private", "timestamp": 1, "role": "user"}
+    response = client.post(
+        "/api/memory/eval/replay", json={"namespace": namespace, "records": [record, record]},
+    )
+    if namespace == "benchmark/test/run/b":
+        assert response.status_code == 200
+        assert response.json()["written"] == 1
+        assert len(response.json()["results"]) == 2
+    else:
+        assert response.status_code == 422
+        memory.ingest_event.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_eval_replay_persists_namespace_role_and_content(monkeypatch, tmp_path):
     from _shared.memory_schema import apply_memory_shared_schema

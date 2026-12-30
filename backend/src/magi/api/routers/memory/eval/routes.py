@@ -14,7 +14,7 @@ from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, MemoryPromptTooL
 from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
 from magi.memory.eval_support.reader import EvalMemoryReader
-from magi.memory.eval_support.writer import EvalMemoryWriter
+from magi.memory.eval_support.writer import EvalMemoryWriter, InvalidReplay
 from magi.memory.privacy_filter import is_local_llm_endpoint
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
@@ -40,23 +40,14 @@ async def replay_eval_records(body: EvalReplayRequest):
         )
 
     writer = EvalMemoryWriter(unified_memory)
-    results = await writer.write_records(
-        [
-            EvalMemoryWriteRecord(
-                namespace=record.namespace,
-                session_id=record.session_id,
-                timestamp=record.timestamp,
-                role=record.role,
-                content=record.content,
-                turn_id=record.turn_id,
-                metadata=dict(record.metadata),
-            )
-            for record in body.records
-        ]
-    )
+    records = [EvalMemoryWriteRecord(**record.model_dump()) for record in body.records]
+    try:
+        results = await writer.write_records(namespace=body.namespace, records=records)
+    except InvalidReplay as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return {
         "namespace": body.namespace,
-        "written": len(results),
+        "written": sum(result["l1_written"] is True for result in results),
         "results": results,
     }
 
@@ -79,7 +70,7 @@ async def query_eval_memory(body: EvalQueryRequest):
         retrieval_service,
         l1_store=getattr(unified_memory, "l1", None) if unified_memory is not None else None,
     )
-    query_fields = (
+    query_fields: dict[str, str | int] = (
         {"query": body.query}
         if full_content_logging_enabled()
         else {"query_chars": len(body.query)}

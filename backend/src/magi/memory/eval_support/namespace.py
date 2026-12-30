@@ -27,6 +27,14 @@ def build_eval_namespace(*, benchmark_name: str, run_id: str, question_id: str) 
     )
 
 
+def is_eval_namespace(namespace: str) -> bool:
+    """Accept exactly the namespace format issued for benchmark replay."""
+    parts = namespace.split("/")
+    return len(parts) == 4 and namespace == build_eval_namespace(
+        benchmark_name=parts[1], run_id=parts[2], question_id=parts[3],
+    )
+
+
 class EvalNamespaceManager:
     """Tracks eval namespaces and performs scoped cleanup when supported."""
 
