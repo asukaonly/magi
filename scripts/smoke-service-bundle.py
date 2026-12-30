@@ -24,6 +24,8 @@ def main() -> None:
     parser.add_argument("--require-chroma", action="store_true", help="Check the release worker's bundled Chroma client")
     parser.add_argument("--desktop-owner", action="store_true", help="Use the desktop host's stdin bootstrap and authenticated gateway")
     args = parser.parse_args()
+    if any(args.bundle.rglob("_imagingmath.*")):
+        raise RuntimeError("Unexpected Pillow image arithmetic module in the service bundle")
     root = Path(tempfile.mkdtemp(prefix="ms-bundle-", dir="/private/tmp" if sys.platform == "darwin" else None)).resolve()
     bundle = root / "relocated service"
     shutil.copytree(args.bundle.resolve(), bundle, symlinks=True)

@@ -99,10 +99,18 @@ moves notify-rust to 4.18.2 / tauri-winrt-notification to 0.8.1, removing the
 vulnerable quick-xml 0.37 dependency, and rust_decimal to 1.43.0, removing rkyv
 0.7 from the lockfile. The remaining quick-xml is the fixed 0.41.0 release.
 Their former reachability exceptions are removed; those advisories now fail CI.
-Only the exact GLib 0.18.5 version-only finding is accepted after verifying the
+Only the exact Rust GLib 0.18.5 version-only finding is accepted after verifying the
 patched source checksums on every run. With no unpatched reachability exceptions
 remaining, there is no calendar-based waiver to renew. Changing the GLib source,
 resolution, or advisory still fails the gate and requires a fresh review.
+
+The Python audit allows only the unfixed Pillow 13.0.0
+[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) finding
+while application code has no references to Pillow image arithmetic. PyInstaller
+excludes both `PIL.ImageMath` and its native extension. The macOS and Windows
+service bundle checks reject any copy of the extension. A published fix version,
+a different affected version or any additional advisory fails this exception.
+Upgrade both release locks and remove the exception when a fixed wheel ships.
 
 The 2026-11-18 frontend review found no published fix for
 [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf).

@@ -185,6 +185,11 @@ def build_pyinstaller_command(
         "--noconfirm",
         "--clean",
         "--onedir",
+        # Magi does not use image arithmetic. Keep CVE-2026-137940 out of the worker.
+        "--exclude-module",
+        "PIL.ImageMath",
+        "--exclude-module",
+        "PIL._imagingmath",
         "--additional-hooks-dir",
         str(Path(__file__).resolve().parents[3] / "pyinstaller-hooks"),
         "--name",

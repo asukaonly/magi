@@ -35,6 +35,8 @@ def test_build_pyinstaller_command_includes_required_hidden_imports(tmp_path: Pa
         "--onedir",
     ]
     assert "--hidden-import" in command
+    excluded = {command[i + 1] for i, arg in enumerate(command) if arg == "--exclude-module"}
+    assert {"PIL.ImageMath", "PIL._imagingmath"} <= excluded
     hidden_import_values = [
         command[index + 1] for index, value in enumerate(command[:-1]) if value == "--hidden-import"
     ]
