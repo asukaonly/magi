@@ -107,9 +107,8 @@ class _L2JsonTarget:
     def max_output_tokens(self) -> int:
         """Apply the extraction budget to the model bound to this request."""
         profile: ModelContextProfile | None = getattr(self.adapter, "model_context", None)
-        if profile is None or profile.max_output_tokens is None:
-            return _JSON_OUTPUT_LIMIT
-        return min(_JSON_OUTPUT_LIMIT, profile.max_output_tokens)
+        capacity: int | None = profile.max_output_tokens if profile is not None else None
+        return min(_JSON_OUTPUT_LIMIT, capacity) if capacity is not None else _JSON_OUTPUT_LIMIT
 
 
 class _L2LLMJsonClientHostProtocol(Protocol):
