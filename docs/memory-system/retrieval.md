@@ -841,9 +841,16 @@ An early local timeout can reissue the same query at most three times, after
 move. Each retry must still pass cancellation, memory generation and live
 audience checks. Failed-attempt dependencies are discarded. No source
 request, empty result, permission failure or whole tool invocation is replayed.
-The explicit lookup also retains its eight-second outer deadline. An exhausted
-lookup reports the search problem and cannot support a fabricated answer or a
-successful assistant memory.
+
+The memory layer owns a 25-second retained read limit. A required first read
+starts this monotonic deadline before permission checks. Other entry points
+start it at the local query. Every nested operation inherits the earlier of
+this bound and its caller's deadline. Fallback scans stop five seconds before
+that effective deadline, or at a stricter requested cutoff, leaving time to
+check and rank existing evidence. No retry or tool declaration can extend the
+read. Timeouts remain distinct from an empty result or an access denial.
+An exhausted lookup cannot support a fabricated answer or a successful
+assistant memory.
 
 Local timeouts, changes in memory authority, and partial, stale, skipped or failed
 archive scans carry distinct coverage reasons. An empty incomplete scan cannot

@@ -15,6 +15,7 @@ from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.memory.answer_support import FactLimit
 from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
+from magi.memory.retrieval_budget import retained_read_deadline
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
@@ -25,8 +26,6 @@ from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .step_tool_batch import FunctionCallingToolBatchExecutor
 from .types import ToolCall, ToolCallResult
 
-# Bound the governed read including asynchronous permission checks.
-_LOOKUP_BUDGET_SECONDS = 8.0
 _TRANSIENT = {"TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE"}
 _DENIED = {"ACCESS_DENIED", "AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
 _UNAVAILABLE = {"CAPABILITY_UNAVAILABLE", "TOOL_NOT_FOUND", "UNKNOWN_TOOL", "TOOL_DISABLED"}
@@ -128,34 +127,33 @@ async def _attempt(
     request: AgentRunRequest,
     control: RunControl,
     call: ToolCall,
-    remaining: float,
 ) -> ToolCallResult:
-    try:
-        return await asyncio.wait_for(
-            FunctionCallingToolBatchExecutor._execute_tool_call_until_cancelled(
+    async def invoke() -> ToolCallResult:
+        return await FunctionCallingToolBatchExecutor._execute_tool_call_until_cancelled(
+            tool_call=call,
+            cancel_token=control.abort_token,
+            invocation=host._execute_tool_call(
                 tool_call=call,
+                instructions=state.instructions,
+                user_id=request.user_id,
+                session_id=request.session_id,
+                run_id=request.run_id,
+                run_revision=request.run_revision,
+                reasoning_policy=state.reasoning_policy,
+                reasoning_state=state.reasoning_state,
+                turn_id=request.turn_id,
+                execution_preset=request.execution_preset,
+                execution_agent_id=request.execution_agent_id,
+                iteration=state.iteration,
+                execution_workspace=request.execution_workspace,
                 cancel_token=control.abort_token,
-                invocation=host._execute_tool_call(
-                    tool_call=call,
-                    instructions=state.instructions,
-                    user_id=request.user_id,
-                    session_id=request.session_id,
-                    run_id=request.run_id,
-                    run_revision=request.run_revision,
-                    reasoning_policy=state.reasoning_policy,
-                    reasoning_state=state.reasoning_state,
-                    turn_id=request.turn_id,
-                    execution_preset=request.execution_preset,
-                    execution_agent_id=request.execution_agent_id,
-                    iteration=state.iteration,
-                    execution_workspace=request.execution_workspace,
-                    cancel_token=control.abort_token,
-                    recent_messages=state.messages,
-                    allow_memory_lookup=state.allow_memory_lookup,
-                ),
+                recent_messages=state.messages,
+                allow_memory_lookup=state.allow_memory_lookup,
             ),
-            timeout=remaining,
         )
+
+    try:
+        return await retained_read_deadline().run(invoke)
     except asyncio.TimeoutError:
         return ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
     except Exception:
@@ -254,12 +252,10 @@ async def execute_initial_read(
     if await control.abort_token.is_cancelled():
         return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
     started = time.monotonic()
-    result = await _attempt(host, state, request, control, call, _LOOKUP_BUDGET_SECONDS)
+    result = await _attempt(host, state, request, control, call)
     elapsed = time.monotonic() - started
     if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
         return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
-    if elapsed >= _LOOKUP_BUDGET_SECONDS:
-        result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")
     evidence = ToolExecutionEvidence(
         tool_name=call.name, tool_call_id=call.id, success=result.success,
         instruction_version=state.instructions.version,

@@ -18,6 +18,7 @@ from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_I
 from ...memory.fact_guidance import assess_fact_page, review_question
 from ...memory.answer_support import FactLimit, fact_limit
 from ...memory.source_read_governance import EvidenceRead
+from ...memory.retrieval_budget import retained_read_deadline
 from ...memory.use_context import current_use
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -40,7 +41,6 @@ from .executor import SourceQueryExecutor, check_cancellation
 from .policy import assess_coverage
 
 
-_LOCAL_QUERY_SECONDS = 25.0
 _FINALIZATION_SECONDS = 5.0
 _EARLY_TIMEOUT_DELAYS = (0.1, 0.2, 0.4)
 _ARCHIVE_CURSOR = re.compile(r"[A-Za-z0-9_-]{32}")
@@ -128,12 +128,11 @@ class PersonalRetrievalService:
         )
 
     async def _read_local(
-        self, request: Any, *, boundary: Any, cancellation: Any, dependencies: list[dict[str, Any]],
+        self, request: Any, *, deadline: Deadline, boundary: Any, cancellation: Any, dependencies: list[dict[str, Any]],
     ) -> RetrievalPayload | None:
         """Repeat only early local timeouts within the original read and access boundary."""
         use = current_use()
         delays = _EARLY_TIMEOUT_DELAYS if use is not None and use.purpose in {"chat", "lookup"} else ()
-        deadline = Deadline.after(_LOCAL_QUERY_SECONDS, source="retained_memory")
         attempts = 0
 
         async def read() -> RetrievalPayload | None:
@@ -148,7 +147,7 @@ class PersonalRetrievalService:
                     if attempts > len(delays):
                         raise
                     delay = delays[attempts - 1]
-                    if time.monotonic() + delay >= min(deadline.expires_at, request.fallback_deadline):
+                    if time.monotonic() + delay >= request.fallback_deadline:
                         raise
                 await check_cancellation(cancellation)
                 await asyncio.sleep(delay)
@@ -157,7 +156,7 @@ class PersonalRetrievalService:
                 if use is not None:
                     await use.recheck()
                 await check_cancellation(cancellation)
-                if time.monotonic() >= min(deadline.expires_at, request.fallback_deadline):
+                if time.monotonic() >= request.fallback_deadline:
                     raise asyncio.TimeoutError
 
         try:
@@ -211,10 +210,11 @@ class PersonalRetrievalService:
         # A fixed bounded candidate set keeps page boundaries independent of page size.
         # Share one absolute deadline across fallback passes. Keep time for
         # correction checks, final ranking and packing already retrieved evidence.
-        deadline = time.monotonic() + _LOCAL_QUERY_SECONDS - _FINALIZATION_SECONDS
+        read_deadline = retained_read_deadline()
+        cutoff = read_deadline.expires_at - _FINALIZATION_SECONDS
         local_request = replace(
             request, limit=100 if not request.read_event_id else 1, for_finding_projection=True,
-            fallback_deadline=deadline if request.fallback_deadline is None else min(request.fallback_deadline, deadline),
+            fallback_deadline=cutoff if request.fallback_deadline is None else min(request.fallback_deadline, cutoff),
         )
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
@@ -236,7 +236,8 @@ class PersonalRetrievalService:
                 payload = RetrievalPayload(trace={"outside_record_selection": True})
             else:
                 payload = await self._read_local(
-                    local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
+                    local_request, deadline=read_deadline, boundary=boundary,
+                    cancellation=cancellation, dependencies=dependencies,
                 )
             if payload is None:
                 return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}

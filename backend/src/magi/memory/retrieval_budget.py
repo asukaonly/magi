@@ -1,8 +1,17 @@
-"""Resource ceilings for spillover work. Display limits never set the search scope."""
+"""Retained read deadlines and spillover limits, independent of display size."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import time
+
+from magi_plugin_sdk.deadline import Deadline
+
+_RETAINED_READ_SECONDS = 25.0
+
+
+def retained_read_deadline() -> Deadline:
+    """Use the caller's earlier deadline across admission, retrieval and retries."""
+    return Deadline.after(_RETAINED_READ_SECONDS, source="retained_memory")
 
 
 @dataclass(frozen=True, slots=True)

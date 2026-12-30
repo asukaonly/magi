@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from magi_plugin_sdk import PluginConnection, SourceCoverage, SourceCoverageScope
+from magi_plugin_sdk.deadline import Deadline, current_deadline
 from magi_plugin_sdk.source_query import SourceQueryResult, SourceEvidence
 from magi.awareness.retrieval.policy import assess_coverage
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -969,6 +970,26 @@ async def test_unrequested_external_source_cannot_be_discovered_or_queried(tmp_p
         response = await service.retrieve(request)
         assert response["recall"]["insufficient_evidence"]
         service.memory.query.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("earlier_cutoff", [False, True])
+async def test_local_read_reserves_finalization_within_the_inherited_budget(tmp_path, earlier_cutoff):
+    service, _, _ = setup_service(tmp_path, local_payload())
+    deadline = Deadline.after(12, source="caller")
+    requested = deadline.expires_at - 7 if earlier_cutoff else None
+    request = RetrievalQuery(user_id="owner", query="travel", fallback_deadline=requested)
+    deadlines = []
+
+    async def query(local_request):
+        deadlines.append((current_deadline(), local_request.fallback_deadline))
+        return local_payload()
+
+    service.memory.query.side_effect = query
+    await deadline.run(lambda: service.retrieve(request, retrieval_policy="memory_only"))
+    assert deadlines == [(deadline, requested if earlier_cutoff else deadline.expires_at - 5)]
+    assert request.fallback_deadline is requested
+    assert current_deadline() is None
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("early_timeouts", [0, 1, 3, 8])

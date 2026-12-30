@@ -695,9 +695,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   `memory_query` with `memory_only`, the current principal and normal tool
   permissions. A model without function calling can still use this operation
   when the registered capability was rejected solely for that model limitation.
-  The single admitted read has one eight-second deadline. Pending observations
-  stay off the working surface until control is checked again. Cancellation and
-  withdrawal discard pending replies. The run journals
+  A first read, whether standalone or followed by generation, starts the
+  [retained read deadline](memory-system/retrieval.md#incomplete-searches)
+  before permission checks. The tool and retrieval service inherit it. Once the
+  read finishes, subsequent generation stays within the parent run budget.
+  Pending observations stay off the working surface until control is checked
+  again. Cancellation and withdrawal discard pending replies. The run journals
   attempt timing and outcome without adding the tool arguments or record bodies
   to those events. The host uses structured answerability, coverage and existing
   citation references to finalize the reply without a main-model generation

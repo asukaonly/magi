@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -16,7 +17,6 @@ from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
-from magi.agent.execution.function_calling import required_recall
 from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
@@ -28,6 +28,7 @@ from magi.core.tool_capabilities import ToolCapabilities
 from magi.i18n import language_context
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
+from magi_plugin_sdk.deadline import Deadline, current_deadline
 
 CAMERA = "请查我的记录，我的相机放在哪里？"
 QUESTION = "帮我查一下以前的记录，南栖岛冬季改线后从哪里坐船？"
@@ -335,7 +336,46 @@ async def test_backend_timeout_is_a_bounded_transient_failure(runtime):
 
 
 @pytest.mark.asyncio
-async def test_timeout_releases_pending_read(runtime, monkeypatch):
+@pytest.mark.parametrize("query", [QUESTION, QUESTION + "整理成两列表格。"])
+@pytest.mark.parametrize("parent_seconds", [None, 12.0])
+async def test_lookup_shares_one_read_deadline_from_permission_to_retrieval(
+    chat_runtime, monkeypatch, query, parent_seconds,
+):
+    host, retrieve = chat_runtime
+    host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    gate = host._gate_tool_call
+    observed = []
+
+    async def check(**kwargs):
+        observed.append(current_deadline())
+        return await gate(**kwargs)
+
+    async def inspect(*args, **kwargs):
+        observed.append(current_deadline())
+        return recall()
+
+    monkeypatch.setattr(host, "_gate_tool_call", check)
+    retrieve.side_effect = inspect
+    started = time.monotonic()
+    parent = Deadline.after(parent_seconds, source="owner") if parent_seconds else None
+    if parent is None:
+        result = await run(chat_runtime, query)
+    else:
+        result = await parent.run(lambda: run(chat_runtime, query))
+    assert result.status == "completed" and len(observed) == 2
+    admission, dispatched = observed
+    assert admission is not None and admission is dispatched
+    if parent:
+        assert admission is parent
+    else:
+        assert admission.source == "retained_memory"
+        assert started + 25 <= admission.expires_at <= time.monotonic() + 25
+    assert current_deadline() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["permission", "retrieval"])
+async def test_timeout_releases_pending_read(runtime, monkeypatch, phase):
     cancelled = asyncio.Event()
 
     async def wait(*args, **kwargs):
@@ -344,12 +384,16 @@ async def test_timeout_releases_pending_read(runtime, monkeypatch):
         finally:
             cancelled.set()
 
-    runtime[1].side_effect = wait
-    monkeypatch.setattr(required_recall, "_LOOKUP_BUDGET_SECONDS", 0.1)
+    if phase == "permission":
+        monkeypatch.setattr(runtime[0], "_gate_tool_call", wait)
+    else:
+        runtime[1].side_effect = wait
+    monkeypatch.setattr("magi.memory.retrieval_budget._RETAINED_READ_SECONDS", 0.25)
     result = await run(runtime)
     assert cancelled.is_set()
-    assert "超时" in result.content
-    runtime[1].assert_awaited_once()
+    assert result.failure_reason == "lookup_timeout" and "超时" in result.content
+    assert runtime[1].await_count == int(phase == "retrieval")
+    assert current_deadline() is None
 
 
 @pytest.mark.asyncio
