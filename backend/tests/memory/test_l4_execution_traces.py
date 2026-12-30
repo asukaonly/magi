@@ -1,63 +1,37 @@
 """Tests for L4 execution traces recording and pruning."""
 from __future__ import annotations
 
-import json
 from itertools import count
 from types import SimpleNamespace
-import time
+from typing import Any
 
 import pytest
 
-from magi.memory.l4.procedural_memory import (
-    L4ProceduralMemoryStore,
-)
-from magi.memory.event_contracts import (
-    IngestTarget,
-    MemoryDomain,
-    MemoryEvent,
-    RetentionClass,
-    TomDepth,
-)
+from _shared.memory_events import projected_event
+from magi.events.events import EventLevel, EventTypes
+from magi.memory.event_contracts import MemoryEvent
+from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
 
 def _make_action_event(
     action_type: str = "test.action",
     success: bool = True,
     *,
-    metadata: dict | None = None,
+    metadata: dict[str, Any] | None = None,
     turn_id: str | None = None,
+    task_id: str | None = None,
 ) -> MemoryEvent:
-    now = time.time()
-    # EventLevel: 0=DEBUG, 1=INFO, 2=WARNING, 3=ERROR, 4=CRITICAL
-    # success is determined by level < 3 in L4.
-    level = 1 if success else 3
-    meta = metadata or {}
-    return MemoryEvent(
-        event_id=f"evt-{time.time_ns()}",
-        correlation_id=f"corr-{time.time_ns()}",
-        event_type="ActionExecuted",
-        timestamp=now,
-        created_at=now,
+    return projected_event(
+        event_type=EventTypes.ACTION_EXECUTED,
         source="worker",
         source_item_id=action_type,
-        memory_domain=MemoryDomain.USER_AUTHORED,
-        ingest_target=IngestTarget.L1_ONLY,
-        cognition_eligible=True,
-        tom_depth=TomDepth.NONE,
-        retention_class=RetentionClass.COMPRESSIBLE,
-        session_id=None,
         turn_id=turn_id,
-        user_id=None,
-        task_id=None,
-        content=json.dumps(
-            {"action_type": action_type, "success": success},
-            ensure_ascii=False,
-        ),
+        task_id=task_id,
+        content=action_type,
         author_type="tool",
         content_type="tool_result",
-        importance_score=0.5,
-        level=level,
-        metadata_json=meta,
+        level=EventLevel.INFO if success else EventLevel.ERROR,
+        metadata_json=metadata,
     )
 
 
@@ -94,7 +68,6 @@ class TestExecutionTraceRecording:
             (events[index].event_id, skill_id, index % 2 == 0) for index in [4, 3, 2, 1, 0]
         ]
 
-
     @pytest.mark.asyncio
     async def test_trace_captures_metadata(self, store: L4ProceduralMemoryStore):
         event = _make_action_event(
@@ -104,8 +77,8 @@ class TestExecutionTraceRecording:
                 "input": '{"city": "Beijing"}',
                 "error": "HTTP 429 Too Many Requests",
                 "duration_ms": 150.0,
-                "task_category": "realtime_query",
             },
+            task_id="realtime_query",
         )
         skill_id = await store.record_memory_event(event)
         traces = await store.get_recent_traces(skill_id)
@@ -116,6 +89,33 @@ class TestExecutionTraceRecording:
         assert "429" in (t["error_summary"] or "")
         assert "Beijing" in (t["input_summary"] or "")
         assert t["task_context"] == "realtime_query"
+
+    @pytest.mark.asyncio
+    async def test_trace_uses_only_projected_fields(self, store):
+        event = _make_action_event(
+            task_id="accepted",
+            metadata={
+                "input": 0, "output": False, "params": "other",
+                "result": "other", "task_category": "unrelated",
+            },
+        )
+        skill_id = await store.record_memory_event(event)
+        trace, = await store.get_recent_traces(skill_id)
+        assert (trace["input_summary"], trace["output_summary"], trace["task_context"]) == (
+            "0", "False", "accepted",
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event_type", [EventTypes.TASK_COMPLETED, EventTypes.TASK_FAILED])
+    @pytest.mark.parametrize("task_id", [None, "  "])
+    async def test_unidentified_workflow_never_contributes_to_a_shared_skill(
+        self, store, event_type, task_id
+    ):
+        event = projected_event(
+            event_type=event_type, source="worker", author_type="system",
+            task_id=task_id, content="completed",
+        )
+        assert await store.record_memory_event(event) is None
 
 
 class TestTracePruning:

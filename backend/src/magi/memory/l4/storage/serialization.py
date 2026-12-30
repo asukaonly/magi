@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping, Optional
 
+from magi.events.events import EventLevel, EventTypes
 
 from ...event_contracts import MemoryEvent
 from .schema import EMBEDDING_STATUS_DISABLED
@@ -77,12 +78,12 @@ def row_to_execution_trace_dict(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
     """Extract skill identity and trace data from a memory event."""
-    if event.event_type == "ActionExecuted":
+    if event.event_type == EventTypes.ACTION_EXECUTED:
         skill_name = str(event.source_item_id or "").strip()
         if not skill_name:
             return None
         meta = event.metadata_json or {}
-        success = int(event.level) < 3
+        success = event.level < EventLevel.ERROR
         return {
             "skill_name": skill_name,
             "skill_category": "tool",
@@ -90,39 +91,27 @@ def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
             "success": success,
             "duration_ms": float(meta.get("duration_ms", 0.0)),
             "error_summary": truncate_value(meta.get("error"), 500) if not success else None,
-            "input_summary": truncate_value(meta.get("input") or meta.get("params"), 500),
-            "output_summary": truncate_value(meta.get("output") or meta.get("result"), 500),
-            "task_context": meta.get("task_category") or event.task_id,
-        }
-
-    if event.event_type == "TaskCompleted":
-        skill_name = str(event.task_id or "task").strip()
-        task_content_text = str(event.content or "").strip() or None
-        return {
-            "skill_name": skill_name,
-            "skill_category": "workflow",
-            "skill_type": "composite",
-            "success": True,
-            "duration_ms": 0.0,
-            "error_summary": None,
-            "input_summary": None,
-            "output_summary": truncate_value(task_content_text, 500),
+            "input_summary": truncate_value(meta.get("input"), 500),
+            "output_summary": truncate_value(meta.get("output"), 500),
             "task_context": event.task_id,
         }
 
-    if event.event_type == "TaskFailed":
-        skill_name = str(event.task_id or "task").strip()
-        task_content_text = str(event.content or "").strip() or None
+    if event.event_type in {EventTypes.TASK_COMPLETED, EventTypes.TASK_FAILED}:
+        task_id = (event.task_id or "").strip()
+        if not task_id:
+            return None
+        success = event.event_type == EventTypes.TASK_COMPLETED
+        summary = truncate_value(event.content, 500)
         return {
-            "skill_name": skill_name,
+            "skill_name": task_id,
             "skill_category": "workflow",
             "skill_type": "composite",
-            "success": False,
+            "success": success,
             "duration_ms": 0.0,
-            "error_summary": truncate_value(task_content_text, 500),
+            "error_summary": None if success else summary,
             "input_summary": None,
-            "output_summary": None,
-            "task_context": event.task_id,
+            "output_summary": summary if success else None,
+            "task_context": task_id,
         }
 
     return None
