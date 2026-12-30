@@ -125,7 +125,8 @@ class _UnifiedHarness(UnifiedSourceEventForgettingMixin):
         self.l4 = _FakeLayer("l4", self.calls)
         self._write_lock = asyncio.Lock()
         self._clear_barrier = AsyncOperationBarrier()
-        self._durable_forget_runner = DurableForgetRunner(self)
+        self._source_forget_owners = SourceForgetOwnerRegistry()
+        self._durable_forget_runner = DurableForgetRunner(self, source_owners=self._source_forget_owners)
 
 
 class _FailingEntityCatalog:

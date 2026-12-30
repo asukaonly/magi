@@ -60,6 +60,10 @@ identities create no reference and cannot match an ID such as `None`. After
 turn withdrawal, only a finite acceptance time strictly later than the
 cutoff can qualify. A derivation-only block preserves the eligible original.
 
+The forget runner uses the same required source-owner registry during
+selection and recovery. Any persisted owner claim must be finalized before
+the operation can finish. A missing owner leaves the operation recoverable.
+
 The chat forgetting coordinator owns the order of source withdrawal and session cleanup.
 Its chat, outbox, memory and runtime transaction contracts and the clear result are defined in [forgetting ports](../../backend/src/magi/chat/forgetting_ports.py).
 

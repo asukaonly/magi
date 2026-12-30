@@ -2398,11 +2398,11 @@ async def test_entity_target_cleanup_runs_without_selected_l1_events(
 
 
 def _lease_runner(db_path: Path) -> DurableForgetRunner:
+    from magi.memory.forgetting import SourceForgetOwnerRegistry
+
     return DurableForgetRunner(
-        SimpleNamespace(
-            memory_db_path=str(db_path),
-            l1=None,
-        )
+        SimpleNamespace(memory_db_path=str(db_path), l1=None),
+        source_owners=SourceForgetOwnerRegistry(),
     )
 
 
@@ -2751,3 +2751,27 @@ async def test_completion_waits_for_run_when_heartbeat_observes_terminal_state(
         assert operation.operation_id not in runner._repository._locally_completed
     finally:
         runner._repository.unregister_live_owner(runner._owner)
+
+
+@pytest.mark.asyncio
+async def test_recovered_runner_cannot_skip_a_persisted_owner_claim(tmp_path):
+    from magi.memory.forgetting import SourceForgetClaim, SourceForgetOwnerUnavailableError
+
+    db_path = tmp_path / "memory.db"
+    await apply_memory_shared_schema(str(db_path))
+    runner = _lease_runner(db_path)
+    operation = await _create_lease_operation(runner._repository, event_id="event-owned")
+    claimed = await runner._repository.claim(
+        operation.operation_id, owner=runner._owner, lease_seconds=300, force=False,
+    )
+    assert claimed is not None
+    claim = SourceForgetClaim("manual_entry", "note", ("event-owned",))
+    await runner._repository.persist_selector_references(
+        operation.operation_id,
+        references=(ForgetReference("", "target", "source_owner", claim.encode()),),
+        reason="source withdrawal",
+    )
+
+    recovered = _lease_runner(db_path)
+    with pytest.raises(SourceForgetOwnerUnavailableError):
+        await recovered._finalize_source_owner_claims(operation)

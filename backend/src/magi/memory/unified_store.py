@@ -271,7 +271,7 @@ class UnifiedMemoryStore(
         self._source_forget_owners = SourceForgetOwnerRegistry(
             required_sources=("manual_entry",),
         )
-        self._durable_forget_runner = DurableForgetRunner(self)
+        self._durable_forget_runner = DurableForgetRunner(self, source_owners=self._source_forget_owners)
         if self.l2_pipeline is not None:
             self.l2_pipeline.set_operation_guard_factory(self.memory_operation_guard)
         for store in (self.l1, self.l3, self.l4):

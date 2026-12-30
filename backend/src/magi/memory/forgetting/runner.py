@@ -30,6 +30,7 @@ from .source_owners import (
     SourceForgetClaim,
     SourceForgetGateResult,
     SourceForgetIdentity,
+    SourceForgetOwnerRegistry,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,8 +43,9 @@ _LEASE_SECONDS = 300.0
 class DurableForgetRunner:
     """Execute, checkpoint, and recover one forget operation at a time."""
 
-    def __init__(self, host: Any) -> None:
+    def __init__(self, host: Any, *, source_owners: SourceForgetOwnerRegistry) -> None:
         self._host = host
+        self._source_owners = source_owners
         self._repository = ForgetOperationRepository(host.memory_db_path)
         self._selectors = ForgetSelectorResolver(
             memory_db_path=host.memory_db_path,
@@ -449,21 +451,15 @@ class DurableForgetRunner:
                 source_gate = SourceForgetGateResult()
                 if block_source_item:
                     source_identities = await self._source_identities(event_ids)
-                    gate_source_owners = getattr(
-                        self._host,
-                        "_notify_source_forget_owners",
-                        None,
-                    )
-                    if callable(gate_source_owners):
-                        source_gate = await gate_source_owners(
-                            SourceForgetBatch(
-                                operation_id=current.operation_id,
-                                selector_kind=current.selector.kind,
-                                identities=source_identities,
-                                reason=current.reason,
-                                block_source_item=True,
-                            )
+                    source_gate = await self._source_owners.gate(
+                        SourceForgetBatch(
+                            operation_id=current.operation_id,
+                            selector_kind=current.selector.kind,
+                            identities=source_identities,
+                            reason=current.reason,
+                            block_source_item=True,
                         )
+                    )
                     claimed_event_ids = {
                         event_id for claim in source_gate.claims for event_id in claim.event_ids
                     }
@@ -821,13 +817,6 @@ class DurableForgetRunner:
             operation.operation_id,
             ref_type="source_owner",
         )
-        finalize_source_owners = getattr(
-            self._host,
-            "_finalize_source_forget_owners",
-            None,
-        )
-        if not callable(finalize_source_owners):
-            return
         claims: dict[tuple[str, str], SourceForgetClaim] = {}
         for encoded in encoded_claims:
             claim = SourceForgetClaim.decode(encoded)
@@ -843,7 +832,7 @@ class DurableForgetRunner:
                     *claim.event_ids,
                 ),
             )
-        await finalize_source_owners(tuple(claims.values()))
+        await self._source_owners.finalize(tuple(claims.values()))
 
     async def _cleanup_reference_batch(
         self,

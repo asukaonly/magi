@@ -12,12 +12,8 @@ from .forgetting import (
     ForgetOperation,
     ForgetOutcome,
     ForgetSelector,
-    SourceForgetBatch,
-    SourceForgetClaim,
-    SourceForgetGateResult,
     SourceForgetOwner,
     SourceForgetOwnerRegistry,
-    SourceForgetOwnerUnavailableError,
 )
 from .forgetting.source_review import SourcePreview
 from .source_event_governance import (
@@ -49,39 +45,11 @@ class UnifiedSourceEventForgettingMixin:
         owner: SourceForgetOwner,
     ) -> None:
         """Register one source-domain finalizer for exact forget batches."""
-        registry = getattr(self, "_source_forget_owners", None)
-        if registry is None:
-            registry = SourceForgetOwnerRegistry()
-            self._source_forget_owners = registry
-        registry.register(name, owner)
+        self._source_forget_owners.register(name, owner)
 
     def unregister_source_forget_owner(self, name: str) -> None:
         """Remove a previously registered source-domain finalizer."""
         self._source_forget_owners.unregister(name)
-
-    async def _notify_source_forget_owners(
-        self,
-        batch: SourceForgetBatch,
-    ) -> SourceForgetGateResult:
-        """Gate selected source-owned state before its page is checkpointed."""
-        registry = getattr(self, "_source_forget_owners", None)
-        if registry is None:
-            return SourceForgetGateResult()
-        return await registry.gate(batch)
-
-    async def _finalize_source_forget_owners(
-        self,
-        claims: tuple[SourceForgetClaim, ...],
-    ) -> None:
-        """Finalize durable source obligations after memory cleanup."""
-        registry = getattr(self, "_source_forget_owners", None)
-        if registry is None:
-            if claims:
-                raise SourceForgetOwnerUnavailableError(
-                    "Claimed source-forget owner registry is unavailable"
-                )
-            return
-        await registry.finalize(claims)
 
     async def forget_chat_session_sources(
         self,
