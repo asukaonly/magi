@@ -1,6 +1,6 @@
 [package]
 name = "magi-desktop"
-version = "0.1.40"
+version = "0.1.41"
 description = "Magi desktop client"
 authors = ["Magi Contributors"]
 edition = "2021"
