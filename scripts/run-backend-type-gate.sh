@@ -98,6 +98,7 @@ TYPE_GATE_FILES=(
   magi/i18n/__init__.py
   magi/context/summary_generation.py
   magi/core/task_limits.py
+  magi/memory/retrieval_budget.py
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/deadline.py"
   magi/core/model_priority.py
   magi/llm/window_budget.py
@@ -267,6 +268,7 @@ BOUNDARY_TARGETS=(
   magi/awareness/contracts.py magi/awareness/event_emitter.py magi/awareness/kg_write_queue.py
   magi/awareness/lifecycle.py magi/awareness/remote_collection.py magi/awareness/source_base.py
   magi/awareness/source_output.py magi/awareness/source_sync.py
+  magi/awareness/retrieval/service.py
   # bootstrap
   magi/bootstrap/api_dependencies.py magi/bootstrap/backend.py magi/bootstrap/background_tasks.py
   magi/bootstrap/builder.py magi/bootstrap/channel_storage_transfer.py
