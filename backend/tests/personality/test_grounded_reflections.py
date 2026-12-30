@@ -861,7 +861,8 @@ async def test_projected_feedback_uses_the_same_correction_barriers_as_chat(
             await project(
                 user_id=event["user_id"], session_id=event["session_id"], turn_id=event["turn_id"],
                 message_id=event["source_item_id"], created_at_ms=event["timestamp"] * 1000,
-                content=event["content"], metadata=event["metadata_json"],
+                content=event["content"],
+                **({"metadata": event["metadata_json"]} if event["author_type"] == "user" else {}),
             )
             row = translate(bus.publish.await_args.args[0])
             await memory.ingest_event(replace(row, event_id=event["event_id"]))

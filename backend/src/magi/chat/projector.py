@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .first_context_projection import extract_chat_projection_metadata
 from ..events.domain_payloads import (
     AssistantResponseProduced,
     TaskContext,
@@ -41,24 +42,15 @@ class ChatProjector:
         normalized_content = str(content or "").strip()
         if not normalized_content:
             return True
-        event_metadata = {
-            "source_item_id": message_id,
-            "author_type": "user",
-            "content_type": "text",
-            "chat_message_id": message_id,
-            "chat_projection": True,
-            "idempotency_key": message_id,
-            **dict(metadata or {}),
-        }
-        event_metadata.pop("explicit_memory", None)
+        event_metadata = extract_chat_projection_metadata(metadata or {})
         if "reply_feedback_scope" in event_metadata:
             standalone_text = False
         command = explicit_memory_request(normalized_content) if standalone_text and not interaction_kind else None
-        if command is not None and command.statement:
-            event_metadata["explicit_memory"] = True
         if standalone_text and not interaction_kind and explicit_forget_topic(normalized_content) is not None:
             interaction_kind = FORGET_MEMORY_INTERACTION_KIND
         payload = UserMessageReceived(
+            message_id=message_id,
+            explicit_memory=bool(command and command.statement),
             content=normalized_content,
             context=TaskContext(
                 session_id=session_id,
@@ -92,29 +84,13 @@ class ChatProjector:
         turn_id: str,
         content: str,
         created_at_ms: int,
-        metadata: dict[str, object] | None = None,
     ) -> bool:
         normalized_content = str(content or "").strip()
         if not normalized_content:
             return True
-        event_metadata = {
-            "source_item_id": message_id,
-            "author_type": "assistant",
-            "content_type": "text",
-            "chat_message_id": message_id,
-            "chat_projection": True,
-            "idempotency_key": message_id,
-            **dict(metadata or {}),
-        }
         payload = AssistantResponseProduced(
-            content=normalized_content,
-            context=TaskContext(
-                session_id=session_id,
-                turn_id=turn_id,
-                task_id=None,
-                user_id=user_id,
-            ),
-            metadata=event_metadata,
+            message_id=message_id, content=normalized_content,
+            context=TaskContext(session_id=session_id, turn_id=turn_id, task_id=None, user_id=user_id),
         )
         published = await self._event_bus.publish(
             Event(

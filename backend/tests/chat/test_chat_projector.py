@@ -58,13 +58,9 @@ async def test_chat_projector_publishes_canonical_user_and_assistant_events() ->
     assert user_event.data.context.user_id == "u1"
     assert user_event.data.context.task_id is None
 
-    assert user_event.data.metadata["idempotency_key"] == "msg-user-1"
-    assert user_event.data.metadata["author_type"] == "user"
-    assert user_event.data.metadata["chat_message_id"] == "msg-user-1"
-    assert user_event.data.metadata["chat_projection"] is True
-
-    assert assistant_event.data.metadata["idempotency_key"] == "msg-assistant-1"
-    assert assistant_event.data.metadata["author_type"] == "assistant"
+    assert user_event.data.message_id == "msg-user-1"
+    assert assistant_event.data.message_id == "msg-assistant-1"
+    assert user_event.data.metadata == {}
 
     assert user_event.timestamp == 1.0
     assert assistant_event.timestamp == 1.2
@@ -111,10 +107,14 @@ async def test_chat_projection_preserves_committed_time_against_metadata_overrid
     await project(
         message_id="committed-message", user_id="user", session_id="session", turn_id="turn",
         content="Saved prose", created_at_ms=1234000,
-        metadata={"created_at": 9999999999, "accepted_at": 9999999999, "timestamp": 9999999999},
+        **({"metadata": {"created_at": 9999999999, "timestamp": 9999999999}} if role == "user" else {}),
     )
     event = bus.publish.await_args.args[0]
+    event.metadata.update(user_id="other", session_id="other", source_item_id="other", content="forged")
     memory_event = translate(event)
+    assert memory_event.source_item_id == memory_event.idempotency_key == "committed-message"
+    assert memory_event.author_type == role
+    assert (memory_event.user_id, memory_event.session_id, memory_event.content) == ("user", "session", "Saved prose")
     assert event.timestamp == 1234.0
     assert memory_event.timestamp == 1234.0
     assert memory_event.created_at == 1234.0
@@ -136,7 +136,7 @@ async def test_only_plain_remember_commands_own_the_explicit_marker(text, standa
         content=text, created_at_ms=1000, standalone_text=standalone, interaction_kind=interaction_kind,
         metadata={"explicit_memory": True},
     )
-    assert "explicit_memory" not in bus.events[0].data.metadata
+    assert not bus.events[0].data.explicit_memory
 
 
 @pytest.mark.asyncio
@@ -152,3 +152,25 @@ async def test_forget_command_projects_as_an_interaction_without_factual_authori
     event = translate(bus.events[0])
     assert event.cognition_eligible is False
     assert classify_event_evidence(event).evidence_class == "user_request"
+
+
+@pytest.mark.asyncio
+async def test_committed_user_message_owns_identity_content_and_author():
+    from magi.memory.event_translation import translate
+
+    bus = _FakeEventBus()
+    await ChatProjector(event_bus=bus).project_user_message(
+        user_id="user", session_id="session", turn_id="turn", message_id="message",
+        content="Committed row", created_at_ms=1234000,
+        metadata={
+            "user_id": "other", "session_id": "other", "turn_id": "other", "task_id": "other",
+            "author_type": "assistant", "content": "substituted", "content_type": "runtime_derivation",
+            "source_item_id": "other", "idempotency_key": "other", "interaction_kind": "recall_feedback",
+        },
+    )
+    row = translate(bus.events[0])
+    assert row is not None
+    assert (row.session_id, row.turn_id, row.user_id, row.task_id) == ("session", "turn", "user", None)
+    assert row.source_item_id == row.idempotency_key == "message"
+    assert (row.author_type, row.content_type, row.content) == ("user", "text", "Committed row")
+    assert row.cognition_eligible and not row.metadata_json

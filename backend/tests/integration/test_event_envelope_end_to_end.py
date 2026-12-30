@@ -47,12 +47,12 @@ async def test_envelope_ids_and_content_survive_multiple_publications():
         context = TaskContext(session_id="s", turn_id=None, task_id=None, user_id="u")
         first = Event(
             type=EventTypes.USER_MESSAGE_RECEIVED,
-            data=UserMessageReceived(content="first", context=context),
+            data=UserMessageReceived(message_id="msg-1", content="first", context=context),
             source="chat",
         )
         second = Event(
             type=EventTypes.USER_MESSAGE_RECEIVED,
-            data=UserMessageReceived(content="second", context=context),
+            data=UserMessageReceived(message_id="msg-2", content="second", context=context),
             source="chat",
             causation_id=first.event_id,
         )
@@ -76,7 +76,7 @@ async def test_fanout_does_not_duplicate_event_id():
         ctx = TaskContext(session_id="s", turn_id=None, task_id=None, user_id="u")
         e = Event(
             type=EventTypes.USER_MESSAGE_RECEIVED,
-            data=UserMessageReceived(content="once", context=ctx),
+            data=UserMessageReceived(message_id="msg-3", content="once", context=ctx),
             source="chat",
         )
         await bus.publish(e)

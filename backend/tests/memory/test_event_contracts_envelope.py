@@ -14,26 +14,19 @@ def _basic_event(**kw):
     )
 
 
-@pytest.mark.parametrize(
-    ("producer_id", "fallback", "expected"),
-    [
-        ("producer", None, "producer"),
-        ("producer", "fallback", "producer"),
-        (None, "fallback", "fallback"),
-    ],
-)
-def test_normalization_preserves_producer_identity_before_explicit_fallback(
-    producer_id, fallback, expected
-):
+def test_normalization_preserves_producer_identity_and_no_ambient_causation():
+    event = _basic_event(event_id="producer")
+    result = normalize_runtime_event(event)
+    assert result.event_id == event.event_id
+    assert result.causation_id is None
+
+
+@pytest.mark.parametrize("missing_id", [None, ""])
+def test_missing_producer_identity_is_not_regenerated_during_replay(missing_id):
     event = _basic_event()
-    event.event_id = producer_id
-    assert normalize_runtime_event(event, event_id=fallback).event_id == expected
-
-
-def test_causation_kwarg_fallback():
-    e = _basic_event()
-    me = normalize_runtime_event(e, parent_event_id="legacy-parent")
-    assert me.causation_id == "legacy-parent"
+    event.event_id = missing_id
+    with pytest.raises(ValueError, match="identity"):
+        normalize_runtime_event(event)
 
 
 @pytest.mark.parametrize("has_trace", [False, True])
@@ -44,7 +37,7 @@ def test_normalized_envelope_preserves_causation_and_optional_trace(has_trace):
         else None
     )
     event = _basic_event(causation_id="parent-event", trace_context=trace)
-    result = normalize_runtime_event(event, parent_event_id="fallback-parent")
+    result = normalize_runtime_event(event)
     assert result.causation_id == "parent-event"
     assert (result.trace_id, result.span_id, result.parent_span_id) == (
         ("trace-x", "span-y", "parent-z") if has_trace else (None, None, None)

@@ -104,7 +104,7 @@ def test_chat_translation_preserves_speaker_and_committed_identity(
     payload_type, event_type, memory_type, author, domain
 ):
     payload = payload_type(
-        content="message body", context=TaskContext("session-1", "turn-1", "task-1", "user-1")
+        message_id="msg-1", content="message body", context=TaskContext("session-1", "turn-1", "task-1", "user-1")
     )
     me = translate(
         Event(
@@ -136,7 +136,7 @@ def test_chat_translation_preserves_speaker_and_committed_identity(
 
 def test_recall_feedback_stays_conversational_and_cannot_feed_cognition():
     payload = UserMessageReceived(
-        content="That record is irrelevant here.",
+        message_id="msg-2", content="That record is irrelevant here.",
         context=TaskContext("s", "t", None, "u"),
         interaction_kind="recall_feedback",
         metadata={"author_type": "user"},
@@ -164,7 +164,7 @@ def test_first_context_metadata_and_l2_priority_hints_survive_translation():
         "question_text": "最近有哪件小事，让你心情有一点变化？",
     }
     payload = UserMessageReceived(
-        content="我最近失恋了，你能陪我聊聊吗？",
+        message_id="msg-3", content="我最近失恋了，你能陪我聊聊吗？",
         context=TaskContext("s", "t", None, "u"),
         interaction_kind="first_context_story",
         metadata={

@@ -1840,7 +1840,7 @@ async def test_republished_projection_keeps_one_l1_event_when_stage_mark_retries
     assert third.success is True
     assert len(bus.events) == 2
     idempotency_keys = {
-        event.data.metadata["idempotency_key"]  # type: ignore[union-attr]
+        event.data.message_id  # type: ignore[union-attr]
         for event in bus.events
     }
     assert len(idempotency_keys) == 1

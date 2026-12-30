@@ -27,7 +27,8 @@ from magi.events.domain_payloads import (
 )
 from magi.events.payload_helpers import PayloadTypeError, expect_payload
 
-from .event_contracts import MemoryEvent, normalize_runtime_event
+from .event_contracts import AuthorType, ContentType, MemoryEvent, normalize_runtime_event, project_memory_event
+from .reply_feedback import chat_feedback_metadata
 from .source_event_projection import build_source_memory_event
 
 logger = logging.getLogger(__name__)
@@ -89,71 +90,43 @@ def _from_tool_invocation(event: Event) -> MemoryEvent:
 
 
 def _from_user_message(event: Event) -> MemoryEvent:
-    p: UserMessageReceived = event.data
-    if p.context.session_id is None:
-        logger.warning("translate: chat-derived event missing session_id")
-    legacy_data = {
-        **_ctx_dict(p.context),
-        "content": p.content,
-        "interaction_kind": p.interaction_kind,
-        **dict(p.metadata or {}),
-    }
-    memory_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data=legacy_data,
-            timestamp=event.timestamp,
-            source=str(event.source or "chat_projector"),
-            level=event.level,
-            correlation_id=event.correlation_id,
-            metadata=dict(event.metadata or {}),
-            event_id=event.event_id,
-            causation_id=event.causation_id,
-            trace_context=event.trace_context,
-        )
-    )
+    message = expect_payload(event, UserMessageReceived)
+    metadata: dict[str, Any] = {}
+    if (first_context := message.metadata.get("first_context")) is not None:
+        metadata["first_context"] = first_context
     if event.source == "chat":
-        # ChatProjector stamps the committed chat row time, which must survive retries.
-        memory_event.created_at = float(event.timestamp)
-    memory_metadata = {
-        key: value
-        for key, value in dict(p.metadata or {}).items()
-        if key == "first_context" and value is not None
-    }
-    if memory_event.metadata_json:
-        memory_metadata.update(memory_event.metadata_json)
-    elif event.source == "chat" and p.metadata.get("explicit_memory") is True:
-        memory_metadata["explicit_memory"] = True
-        memory_metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
-    if p.interaction_kind:
-        memory_metadata["interaction_kind"] = p.interaction_kind
-    memory_event.metadata_json = memory_metadata or None
-    return memory_event
+        feedback = chat_feedback_metadata({
+            **message.metadata,
+            "content": message.content,
+            "interaction_kind": message.interaction_kind,
+            "explicit_memory": message.explicit_memory,
+        })
+        if feedback:
+            metadata.update(feedback)
+        elif message.explicit_memory:
+            metadata["explicit_memory"] = True
+            metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
+    if message.interaction_kind:
+        metadata["interaction_kind"] = message.interaction_kind
+    return project_memory_event(
+        event, message.context,
+        event_type=EventTypes.USER_MESSAGE, content=message.content,
+        author_type=AuthorType.USER.label, content_type=ContentType.TEXT.label,
+        source_item_id=message.message_id, idempotency_key=message.message_id,
+        interaction_kind=message.interaction_kind, metadata_json=metadata or None,
+        created_at=float(event.timestamp),
+    )
 
 
 def _from_assistant_response(event: Event) -> MemoryEvent:
-    p: AssistantResponseProduced = event.data
-    if p.context.session_id is None:
-        logger.warning("translate: chat-derived event missing session_id")
-    legacy_data = {**_ctx_dict(p.context), "content": p.content, **dict(p.metadata or {})}
-    memory_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.AI_RESPONSE,
-            data=legacy_data,
-            timestamp=event.timestamp,
-            source=str(event.source or "chat_projector"),
-            level=event.level,
-            correlation_id=event.correlation_id,
-            metadata=dict(event.metadata or {}),
-            event_id=event.event_id,
-            causation_id=event.causation_id,
-            trace_context=event.trace_context,
-        )
+    message = expect_payload(event, AssistantResponseProduced)
+    return project_memory_event(
+        event, message.context,
+        event_type=EventTypes.AI_RESPONSE, content=message.content,
+        author_type=AuthorType.ASSISTANT.label, content_type=ContentType.TEXT.label,
+        source_item_id=message.message_id, idempotency_key=message.message_id,
+        created_at=float(event.timestamp),
     )
-
-    if event.source == "chat":
-        memory_event.created_at = float(event.timestamp)
-    return memory_event
 
 
 def _from_source(event: Event) -> MemoryEvent:

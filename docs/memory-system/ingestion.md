@@ -13,6 +13,13 @@ message projector. Raw chat and execution notifications cannot write a second
 copy. Startup recovery leaves this subscriber absent. Shutdown drains admitted
 work before closing the stores.
 
+The committed chat payload carries one message identifier. It supplies the
+source item and idempotency key. Its typed role, content, user, session, turn
+and committed timestamp survive retries. Only the user projection accepts
+context and feedback annotations, and a remember command has its own explicit
+flag. Additional metadata cannot replace message identity or authorship.
+Event identity, causation and trace linkage come from the published envelope.
+
 The memory statistics and dashboard endpoints expose a read-only
 `integration` snapshot when the subscriber is running. It counts subscriptions,
 events received, processed, skipped or failed, L1 writes and filters, and L4

@@ -5,7 +5,8 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from ..events.events import Event, EventTypes
+from ..events.domain_payloads import TaskContext
+from ..events.events import Event, EventLevel, EventTypes
 from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from .reply_feedback import chat_feedback_metadata
@@ -29,21 +30,16 @@ from magi_plugin_sdk.storage_models.events import (
 def normalize_runtime_event(
     event: Event,
     *,
-    event_id: Optional[str] = None,
     idempotency_key: Optional[str] = None,
-    parent_event_id: Optional[str] = None,
 ) -> MemoryEvent:
     """Normalize runtime events into the canonical memory contract."""
 
-    now = time.time()
     payload = event.data if isinstance(event.data, dict) else {"value": event.data}
     metadata = event.metadata if isinstance(event.metadata, dict) else {}
     feedback = (
         chat_feedback_metadata(payload)
         if event.source == "chat" and event.type == EventTypes.USER_MESSAGE else None
     )
-    rule = _classify_event(event, local_feedback=bool(feedback and feedback["reply_feedback_scope"] != "user"))
-    level_value = event.level.value if hasattr(event.level, "value") else int(event.level)
 
     task_id = _first_non_empty(payload.get("task_id"), metadata.get("task_id"))
     raw_tags = payload.get("tags")
@@ -62,35 +58,65 @@ def normalize_runtime_event(
         metadata.get("idempotency_key"),
     )
 
-    resolved_event_id = event.event_id or event_id or generate_event_id()
-    tc = event.trace_context
+    return project_memory_event(
+        event, TaskContext(session_id, turn_id, task_id, user_id),
+        event_type=event.type, content=_extract_content(event, payload=payload, metadata=metadata),
+        author_type=_resolve_author_type(event, payload=payload, metadata=metadata),
+        content_type=_resolve_content_type(event, payload=payload, metadata=metadata),
+        source_item_id=source_item_id, idempotency_key=normalized_idempotency_key,
+        interaction_kind=_first_non_empty(payload.get("interaction_kind")),
+        metadata_json=feedback,
+        media_path=_first_non_empty(payload.get("media_path"), metadata.get("media_path")),
+    )
 
+
+def project_memory_event(
+    event: Event,
+    context: TaskContext,
+    *,
+    event_type: str,
+    content: str,
+    author_type: str,
+    content_type: str,
+    source_item_id: str | None = None,
+    idempotency_key: str | None = None,
+    interaction_kind: str | None = None,
+    metadata_json: dict[str, Any] | None = None,
+    created_at: float | None = None,
+    level: EventLevel | None = None,
+    media_path: str | None = None,
+) -> MemoryEvent:
+    """Apply memory routing once without recreating the domain event or its trace context."""
+    rule = _classify_event(event_type, interaction_kind=interaction_kind, metadata=metadata_json)
+    if not event.event_id:
+        raise ValueError("Memory projection requires a published event identity")
+    tc = event.trace_context
     return MemoryEvent(
-        event_id=str(resolved_event_id),
+        event_id=event.event_id,
         correlation_id=str(event.correlation_id or ""),
         timestamp=float(event.timestamp),
-        created_at=now,
-        event_type=str(event.type),
+        created_at=time.time() if created_at is None else created_at,
+        event_type=event_type,
         source=str(event.source or "unknown"),
         source_item_id=source_item_id,
         memory_domain=rule["memory_domain"],
         ingest_target=rule["ingest_target"],
-        cognition_eligible=bool(rule["cognition_eligible"]),
+        cognition_eligible=rule["cognition_eligible"],
         tom_depth=rule["tom_depth"],
         retention_class=rule["retention_class"],
-        session_id=session_id,
-        turn_id=turn_id,
-        user_id=user_id,
-        task_id=task_id,
-        content=_extract_content(event, payload=payload, metadata=metadata),
-        author_type=_resolve_author_type(event, payload=payload, metadata=metadata),
-        content_type=_resolve_content_type(event, payload=payload, metadata=metadata),
-        importance_score=float(rule["importance"]),
-        level=int(level_value),
-        metadata_json=feedback,
-        idempotency_key=normalized_idempotency_key,
-        media_path=_first_non_empty(payload.get("media_path"), metadata.get("media_path")),
-        causation_id=event.causation_id or parent_event_id,
+        session_id=context.session_id,
+        turn_id=context.turn_id,
+        user_id=context.user_id,
+        task_id=context.task_id,
+        content=content,
+        author_type=author_type,
+        content_type=content_type,
+        importance_score=rule["importance"],
+        level=int(event.level if level is None else level),
+        metadata_json=metadata_json,
+        idempotency_key=idempotency_key,
+        media_path=media_path,
+        causation_id=event.causation_id,
         trace_id=tc.trace_id if tc else None,
         span_id=tc.span_id if tc else None,
         parent_span_id=tc.parent_span_id if tc else None,
@@ -146,7 +172,7 @@ def _resolve_author_type(event: Event, *, payload: dict[str, Any], metadata: dic
         return author_type_label(author_type)
     event_type = str(event.type)
     source = str(event.source or "").strip().lower()
-    rule = _classify_event(event)
+    rule = _classify_event(event_type)
     if event_type == EventTypes.USER_MESSAGE:
         return AuthorType.USER.label
     if event_type == EventTypes.AI_RESPONSE:
@@ -174,10 +200,15 @@ def _resolve_content_type(
     return ContentType.TEXT.label
 
 
-def _classify_event(event: Event, *, local_feedback: bool = False) -> Dict[str, Any]:
-    event_type = str(event.type)
-
-    if event_type == EventTypes.USER_MESSAGE and (local_feedback or _is_user_interaction_event(event)):
+def _classify_event(
+    event_type: str, *, interaction_kind: str | None = None, metadata: dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    feedback_scope = (metadata or {}).get("reply_feedback_scope")
+    local_feedback = feedback_scope is not None and feedback_scope != "user"
+    user_interaction = (interaction_kind or "").strip().lower() in {
+        RECALL_FEEDBACK_INTERACTION_KIND, FORGET_MEMORY_INTERACTION_KIND,
+    }
+    if event_type == EventTypes.USER_MESSAGE and (local_feedback or user_interaction):
         return _classification(
             memory_domain=MemoryDomain.INTERACTION,
             ingest_target=IngestTarget.L1_ONLY,
@@ -219,18 +250,7 @@ def _classify_event(event: Event, *, local_feedback: bool = False) -> Dict[str, 
     if event_type == EventTypes.ACTION_EXECUTED:
         return _runtime_disposable_classification()
 
-    # SOURCE_EVENT is normally routed by SourceIngestionGateway with per-source
-    # policy. This fallback handles edge cases where it reaches _classify_event.
-    if event_type == "SOURCE_EVENT":
-        return _external_activity_classification()
-
     return _external_activity_classification()
-
-
-def _is_user_interaction_event(event: Event) -> bool:
-    payload = event.data if isinstance(event.data, dict) else {}
-    interaction_kind = str(payload.get("interaction_kind") or "").strip().lower()
-    return interaction_kind in {RECALL_FEEDBACK_INTERACTION_KIND, FORGET_MEMORY_INTERACTION_KIND}
 
 
 def _classification(
@@ -328,4 +348,6 @@ __all__ = [
     "RetentionClass",
     "TomDepth",
     "normalize_runtime_event",
+    "project_memory_event",
+    "generate_event_id",
 ]

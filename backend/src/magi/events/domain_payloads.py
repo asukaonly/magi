@@ -68,17 +68,19 @@ class TaskFailed:
 
 @dataclass(frozen=True)
 class UserMessageReceived:
+    message_id: str
     content: str
     context: TaskContext
     interaction_kind: Optional[str] = None
+    explicit_memory: bool = False
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class AssistantResponseProduced:
+    message_id: str
     content: str
     context: TaskContext
-    metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

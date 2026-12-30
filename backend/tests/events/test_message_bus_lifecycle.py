@@ -51,7 +51,7 @@ async def test_message_bus_module_initializes_in_memory_backend(tmp_path: Path) 
             received.append(expect_payload(event, UserMessageReceived))
 
         await backend.subscribe(EventTypes.USER_MESSAGE_RECEIVED, consume)
-        payload = UserMessageReceived(content="hello", context=TaskContext("s1", "t1", None, "u1"))
+        payload = UserMessageReceived(message_id="msg-1", content="hello", context=TaskContext("s1", "t1", None, "u1"))
         assert await backend.publish(Event(type=EventTypes.USER_MESSAGE_RECEIVED, data=payload))
         await asyncio.wait_for(backend._queue.join(), timeout=2)
         assert len(received) == 1 and received[0] is payload

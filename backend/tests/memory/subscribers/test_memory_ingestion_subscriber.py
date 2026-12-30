@@ -129,7 +129,7 @@ async def test_ingestion_runs_in_background_and_stop_drains_active_work(fake_bus
                 _published_event(
                     event_type=EventTypes.USER_MESSAGE_RECEIVED,
                     data=UserMessageReceived(
-                        content="inflight canary", context=TaskContext("s", "t", None, "u")
+                        message_id="msg-1", content="inflight canary", context=TaskContext("s", "t", None, "u")
                     ),
                 )
             ),
@@ -189,7 +189,7 @@ async def test_slow_ingestion_backpressures_delivery_in_order():
         for i in range(4):
             assert await bus.publish(_published_event(
                 event_type=EventTypes.USER_MESSAGE_RECEIVED,
-                data=UserMessageReceived(content=str(i), context=TaskContext("s", str(i), None, "u")),
+                data=UserMessageReceived(message_id=f"msg-{i}", content=str(i), context=TaskContext("s", str(i), None, "u")),
             ))
         await asyncio.wait_for(entered.wait(), 1)
         await asyncio.sleep(0.05)
@@ -212,14 +212,14 @@ async def test_ingest_failure_is_swallowed(fake_bus):
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
 
-    payload = UserMessageReceived(content="hi", context=TaskContext("s", "t", None, "u"))
+    payload = UserMessageReceived(message_id="msg-3", content="hi", context=TaskContext("s", "t", None, "u"))
     await sub._on_event(_published_event(event_type=EventTypes.USER_MESSAGE_RECEIVED, data=payload))
     await sub.drain()  # must not raise
 
     unified.ingest_event.assert_awaited_once()
     assert unified.ingest_event.await_args.args[0].content == "hi"
     healthy = UserMessageReceived(
-        content="after failure", context=TaskContext("s", "t2", None, "u")
+        message_id="msg-4", content="after failure", context=TaskContext("s", "t2", None, "u")
     )
     await sub._on_event(_published_event(event_type=EventTypes.USER_MESSAGE_RECEIVED, data=healthy))
     await sub.drain()
@@ -242,7 +242,7 @@ async def test_missing_or_invalid_publication_epoch_is_rejected(
     unified.ingest_event = AsyncMock(return_value={"l1_written": False, "l4_skill_id": None})
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     payload = UserMessageReceived(
-        content="must not be ingested",
+        message_id="msg-5", content="must not be ingested",
         context=TaskContext("s", "t", None, "u"),
     )
     metadata = {} if invalid_epoch is None else {PUBLISHED_MEMORY_EPOCH_METADATA_KEY: invalid_epoch}

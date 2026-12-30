@@ -32,8 +32,6 @@ from memory.test_cognition_handoffs import _memory
 
 def _event(scope="turn", *, content="以后请先给结论", kind=None, explicit=False, key="feedback", omit=()):
     metadata = {
-        "source_item_id": key, "idempotency_key": key,
-        "author_type": "user", "content_type": "text",
         "untrusted_excerpt": "never copy",
     }
     if scope is not None:
@@ -41,12 +39,10 @@ def _event(scope="turn", *, content="以后请先给结论", kind=None, explicit
             reply_feedback_scope=scope, feedback_target_message_id="bubble-2",
             feedback_target_turn_id="original",
         )
-    if explicit:
-        metadata["explicit_memory"] = True
     for field in omit:
         metadata.pop(field)
     payload = UserMessageReceived(
-        content=content, context=TaskContext("chat", key, None, "local_user"),
+        message_id=key, explicit_memory=explicit, content=content, context=TaskContext("chat", key, None, "local_user"),
         interaction_kind=kind, metadata=metadata,
     )
     event = translate(Event(
