@@ -154,8 +154,7 @@ async def test_pending_startup_is_clear_only_and_completes_the_real_clear(
         )
         assert context.agent_runtime.source_sync_executor is None
         assert context.memory.unified_memory is not None
-        assert context.memory.memory_integration is not None
-        assert context.memory.memory_integration._running is False
+        assert context.memory.ingestion_subscriber is None
         assert context.memory.hybrid_retrieval_service is None
         assert context.chat.memory_projection_clear_lifecycle is not None
         assert context.plugins.user_content_clear_coordinator is not None

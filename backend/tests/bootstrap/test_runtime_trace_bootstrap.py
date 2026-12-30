@@ -15,7 +15,6 @@ async def test_runtime_exports_register_runtime_trace_store() -> None:
     context.chat.store = object()
     context.chat.projector = object()
     context.agent_runtime.agent_runtime = object()
-    context.memory.memory_integration = object()
     context.memory.unified_memory = object()
     context.memory.hybrid_retrieval_service = object()
     context.plugins.plugin_manager = object()

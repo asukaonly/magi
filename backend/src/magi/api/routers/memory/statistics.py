@@ -4,6 +4,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from magi.memory.provider import get_memory_ingestion_statistics
+
 
 def build_l0_statistics(l0_store: Any) -> dict[str, Any]:
     if not l0_store:
@@ -51,7 +53,6 @@ async def build_layer_statistics(
     l2_assertion_count: int,
     l3_count: int,
     l4_count: int,
-    integration_stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     stats: dict[str, Any] = {
         "l0": build_l0_statistics(getattr(unified_memory, "l0", None)),
@@ -64,8 +65,8 @@ async def build_layer_statistics(
         "l4": {"skill_count": l4_count},
     }
 
-    if integration_stats is not None:
-        stats["integration"] = integration_stats
+    if (counters := get_memory_ingestion_statistics()) is not None:
+        stats["integration"] = counters
 
     stats["l4"].setdefault("open_circuit_breakers", 0)
     stats["stored_records"] = l1_count + l2_relation_count + l2_assertion_count + l3_count + l4_count

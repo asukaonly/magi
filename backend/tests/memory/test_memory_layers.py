@@ -20,7 +20,8 @@ from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.identity import CANONICAL_LOCAL_USER
 from magi.memory import MemoryStoreTuning
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
-from magi.memory.integration import MemoryIntegrationConfig, MemoryIntegrationModule
+from magi.chat.projector import ChatProjector
+from magi.memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
 from magi.memory.l2.models import ReconciledTraitOutcome
 from magi.memory.l3.models import L3Candidate, StateChangePacket, TaskOutcomePacket
 from magi.timeline.contracts import TimelineContentBlock, TimelineEvent
@@ -1448,7 +1449,7 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.l3.count_summaries(), 1)
 
 
-class TestMemoryIntegrationModule(unittest.IsolatedAsyncioTestCase):
+class TestPublishedChatMemory(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         base = Path(self.temp_dir.name).resolve()
@@ -1466,76 +1467,46 @@ class TestMemoryIntegrationModule(unittest.IsolatedAsyncioTestCase):
         await self.bus.start()
         self.bus.bind_memory_operation_epoch(self.memory.memory_operation_epoch)
 
-        self.integration = MemoryIntegrationModule(
-            unified_memory=self.memory,
-            message_bus=self.bus,
-            config=MemoryIntegrationConfig(
-                subscribed_events={
-                    EventTypes.USER_MESSAGE,
-                    EventTypes.TASK_COMPLETED,
-                    EventTypes.LOOP_STARTED,
-                },
-            ),
-        )
-        await self.integration.start()
+        self.subscriber = MemoryIngestionSubscriber(unified_memory=self.memory, event_bus=self.bus)
+        await self.subscriber.start()
+        self.projector = ChatProjector(event_bus=self.bus)
 
     async def asyncTearDown(self) -> None:
-        await self.integration.stop()
+        await self.subscriber.stop()
         await self.bus.stop()
         await self.memory.shutdown()
         self.temp_dir.cleanup()
 
+    async def _flush(self) -> None:
+        await asyncio.wait_for(self.bus._queue.join(), timeout=2.0)
+        await asyncio.wait_for(self.subscriber.drain(), timeout=5.0)
+
+    async def _project_user(self, key: str) -> None:
+        await self.projector.project_user_message(
+            message_id=key, session_id="s1", user_id="u1", turn_id=key,
+            content="I have been really stressed about work lately.",
+            created_at_ms=int(time.time() * 1000),
+        )
+
     async def test_event_pipeline_from_bus_does_not_implicitly_write_l0(self):
-        await self.bus.publish(
-            Event(
-                type=EventTypes.LOOP_STARTED,
-                data={"user_id": "u1", "session_id": "s1"},
-                source="runtime",
-                level=EventLevel.INFO,
-                correlation_id="corr-1",
-            )
+        await self._project_user("first")
+        await self.projector.project_assistant_message(
+            message_id="reply", session_id="s1", user_id="u1", turn_id="first",
+            content="I hear you.", created_at_ms=int(time.time() * 1000),
         )
-        await self.bus.publish(
-            Event(
-                type=EventTypes.USER_MESSAGE,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "content": "I have been really stressed about work lately.",
-                },
-                source="chat",
-                level=EventLevel.INFO,
-                correlation_id="corr-1",
-            )
-        )
-        await self.bus.publish(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={"user_id": "u1", "session_id": "s1", "task_id": "reply", "success": True},
-                source="runtime",
-                level=EventLevel.INFO,
-                correlation_id="corr-1",
-            )
-        )
+        await self._flush()
 
-        async def _events_processed() -> bool:
-            stats = self.integration.get_statistics()
-            return stats["events_processed"] >= 3 and stats["l2_assertions_written"] >= 1
+        async def assertions_written() -> int:
+            return self.memory.get_l2_pipeline_stats()["assertions_written"]
 
-        await _wait_for_async_condition(
-            _events_processed,
-            interval=0.05,
-        )
-
-        stats = self.integration.get_statistics()
+        self.assertGreaterEqual(await _wait_for_async_condition(assertions_written), 1)
+        stats = self.subscriber.statistics()
         workbench = await self.memory.l0.get_workbench("s1")
-        l1_count = await self.memory.l1.count_events()
-
-        self.assertGreaterEqual(stats["events_processed"], 3)
-        self.assertEqual(l1_count, 2)
+        self.assertEqual(stats["events_processed"], 2)
+        self.assertEqual(stats["l1_stored"], 2)
+        self.assertEqual(await self.memory.l1.count_events(), 2)
         self.assertIsNone(workbench["session"])
         self.assertEqual(workbench["attention_items"], [])
-        self.assertGreaterEqual(stats["l2_assertions_written"], 1)
 
     async def test_pre_clear_runtime_event_backlog_does_not_repopulate_memory(self):
         blocker_started = asyncio.Event()
@@ -1549,39 +1520,17 @@ class TestMemoryIntegrationModule(unittest.IsolatedAsyncioTestCase):
         await self.bus.publish(Event(type="BlockerEvent", data={}))
         await asyncio.wait_for(blocker_started.wait(), timeout=1.0)
 
-        await self.bus.publish(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "task_id": "before-clear",
-                    "success": True,
-                },
-                source="runtime",
-            )
-        )
+        await self._project_user("before-clear")
         await self.memory.clear_all_memory()
-
         blocker_release.set()
-        self.assertIsNotNone(self.bus._queue)
-        await asyncio.wait_for(self.bus._queue.join(), timeout=2.0)
+        await self._flush()
         self.assertEqual(await self.memory.l1.count_events(), 0)
+        self.assertEqual(self.subscriber.statistics()["events_skipped"], 1)
 
-        await self.bus.publish(
-            Event(
-                type=EventTypes.TASK_COMPLETED,
-                data={
-                    "user_id": "u1",
-                    "session_id": "s1",
-                    "task_id": "after-clear",
-                    "success": True,
-                },
-                source="runtime",
-            )
-        )
-        await asyncio.wait_for(self.bus._queue.join(), timeout=2.0)
+        await self._project_user("after-clear")
+        await self._flush()
         self.assertEqual(await self.memory.l1.count_events(), 1)
+        self.assertEqual(self.subscriber.statistics()["l1_stored"], 1)
 
 
 if __name__ == "__main__":

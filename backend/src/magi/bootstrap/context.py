@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ..memory.l1.ports import MemoryEventRepository
     from ..memory.l1.storage_snapshot import EventStateTransfer
     from ..memory import UnifiedMemoryStore
-    from ..memory.integration import MemoryIntegrationModule
+    from ..memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
     from ..memory.manual_entries.asset_ports import ImageAssetRepository
     from ..memory.hybrid_retrieval import HybridRetrievalService
     from ..media.source_registry import MediaSourceRegistry
@@ -146,9 +146,8 @@ class MemoryBootstrapState:
     user_projection_repositories: UserProjectionRepositories | None = None
 
     unified_memory: UnifiedMemoryStore | None = None
-    memory_integration: MemoryIntegrationModule | None = None
     hybrid_retrieval_service: HybridRetrievalService | None = None
-    ingestion_subscriber: Any = None
+    ingestion_subscriber: MemoryIngestionSubscriber | None = None
     media_source_registry: "MediaSourceRegistry | None" = None
 
 

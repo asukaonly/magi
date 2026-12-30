@@ -235,7 +235,6 @@ async def _reset_chat_delivery_after_failed_clear() -> int:
 async def get_memory_statistics():
     """Return per-layer memory statistics in L0-L4 format."""
     unified_memory = dependencies._resolve_unified_memory()
-    memory_integration = dependencies._resolve_memory_integration()
 
     if not unified_memory:
         raise HTTPException(
@@ -266,7 +265,6 @@ async def get_memory_statistics():
         l2_assertion_count=l2_tom_count,
         l3_count=l3_count,
         l4_count=l4_count,
-        integration_stats=memory_integration.get_statistics() if memory_integration else None,
     )
 
 

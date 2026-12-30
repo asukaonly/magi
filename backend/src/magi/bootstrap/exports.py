@@ -75,7 +75,9 @@ def build_capability_exports(context: RuntimeBootstrapContext) -> list[Lifecycle
             "runtime_memory_exports", dependencies=("runtime_memory",),
             bindings=lambda: {
                 "unified_memory": context.memory.unified_memory,
-                "memory_integration": context.memory.memory_integration,
+                "memory_ingestion_statistics": providers.Callable(
+                    lambda: subscriber.statistics() if (subscriber := context.memory.ingestion_subscriber) else None
+                ),
                 # Resolve once per request so core-model transitions leave storage reads available.
                 "hybrid_retrieval_service": providers.Callable(
                     lambda: context.memory.hybrid_retrieval_service

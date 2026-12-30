@@ -397,7 +397,7 @@ Main implementation entry points:
 
 - [backend/src/magi/memory/hybrid_retrieval/l2_handler.py](../backend/src/magi/memory/hybrid_retrieval/l2_handler.py) — L2-specific handler with semantic frame planning
 
-- [backend/src/magi/memory/integration.py](../backend/src/magi/memory/integration.py) — Runtime-facing memory integration boundary
+- [backend/src/magi/memory/event_translation.py](../backend/src/magi/memory/event_translation.py) — Projections from admitted domain events to the memory contract
 
 - [backend/src/magi/awareness/ingestion_gateway.py](../backend/src/magi/awareness/ingestion_gateway.py) — Source / plugin event publish entry point
 

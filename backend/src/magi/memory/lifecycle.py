@@ -25,13 +25,12 @@ from .l3.daily_mood.store import DailyMoodAggregateStore
 from .hybrid_retrieval import HybridRetrievalService, RetrievalConfig
 from .hybrid_retrieval.model_binding import RetrievalModel
 from .hybrid_retrieval.service import build_retrieval_config_from_app_config
-from .integration import MemoryIntegrationModule
 
 logger = get_logger(__name__)
 
 
 class MemoryStoreModule(LifecycleModule):
-    """Initialize persistence, memory stores, usage metrics, and memory integration (L6)."""
+    """Initialize memory stores, their publication epoch and usage metrics."""
 
     def __init__(
         self,
@@ -106,10 +105,6 @@ class MemoryStoreModule(LifecycleModule):
         )
         logger.info("MessageBus memory operation epoch bound")
 
-        await self._start_memory_integration(
-            message_bus,
-            start=not recovery_pending,
-        )
         if not recovery_pending:
             self._context.memory.hybrid_retrieval_service = HybridRetrievalService(
                 self._context.memory.unified_memory,
@@ -195,32 +190,7 @@ class MemoryStoreModule(LifecycleModule):
             temporal_l3_llm_min_event_count=memory_config.l3.temporal_llm_min_event_count,
         )
 
-    async def _start_memory_integration(
-        self,
-        message_bus: Any,
-        *,
-        start: bool = True,
-    ) -> None:
-        runtime_message_bus = require_initialized(message_bus, "message bus")
-        unified_memory = require_initialized(
-            self._context.memory.unified_memory,
-            "unified memory",
-        )
-        self._context.memory.memory_integration = MemoryIntegrationModule(
-            unified_memory=unified_memory,
-            message_bus=runtime_message_bus,
-        )
-        if start:
-            await self._context.memory.memory_integration.start()
-            logger.info("MemoryIntegrationModule started")
-        else:
-            logger.warning("MemoryIntegrationModule held for full-clear recovery")
-
     async def shutdown(self) -> None:
-        if self._context.memory.memory_integration is not None:
-            await self._context.memory.memory_integration.stop()
-            self._context.memory.memory_integration = None
-
         if self._context.memory.unified_memory is not None:
             await self._context.memory.unified_memory.shutdown()
 

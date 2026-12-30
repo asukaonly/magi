@@ -7,6 +7,16 @@
 The local event subscriber queues up to 128 translated events and processes them
 in admission order. When full, it waits for capacity before accepting the next
 event. Each queued event carries its publication epoch through ingestion.
+The memory store owns the epoch binding and L0 checkpoints. One subscriber owns domain-event
+ingestion. Chat reaches it through the committed
+message projector. Raw chat and execution notifications cannot write a second
+copy. Startup recovery leaves this subscriber absent. Shutdown drains admitted
+work before closing the stores.
+
+The memory statistics and dashboard endpoints expose a read-only
+`integration` snapshot when the subscriber is running. It counts subscriptions,
+events received, processed, skipped or failed, L1 writes and filters, and L4
+updates. Projection worker progress and layer totals have their own readers.
 
 All data entering durable memory is normalized into the `MemoryEvent` defined in [backend/src/magi/memory/event_contracts.py](../../backend/src/magi/memory/event_contracts.py).
 

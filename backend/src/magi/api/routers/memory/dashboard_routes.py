@@ -29,7 +29,6 @@ from .statistics import build_layer_statistics
 @dataclass(frozen=True)
 class _DashboardStores:
     unified_memory: Any
-    memory_integration: Any
     l1: Any
     l2: Any
     l3: Any
@@ -119,7 +118,6 @@ async def get_memory_dashboard(
 
 def _resolve_dashboard_stores() -> _DashboardStores:
     unified_memory = dependencies._resolve_unified_memory()
-    memory_integration = dependencies._resolve_memory_integration()
     if not unified_memory:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -127,7 +125,6 @@ def _resolve_dashboard_stores() -> _DashboardStores:
         )
     return _DashboardStores(
         unified_memory=unified_memory,
-        memory_integration=memory_integration,
         l1=getattr(unified_memory, "l1", None),
         l2=getattr(unified_memory, "l2", None),
         l3=getattr(unified_memory, "l3", None),
@@ -296,9 +293,6 @@ async def _build_dashboard_statistics(
         l2_assertion_count=snapshot.l2_assertion_count,
         l3_count=snapshot.l3_count,
         l4_count=snapshot.l4_count,
-        integration_stats=(
-            stores.memory_integration.get_statistics() if stores.memory_integration else None
-        ),
     )
 
 

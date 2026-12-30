@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from ..events.backend import MessageBusBackend
     from ..events.runtime_queue import SQLiteRuntimeCommandQueue
     from ..llm.scenario_pool import ScenarioLLMPool
-    from ..memory.integration import MemoryIntegrationModule
     from ..memory import UnifiedMemoryStore
     from ..memory.hybrid_retrieval import HybridRetrievalService
     from ..memory.manual_entries.asset_ports import ImageAssetRepository
@@ -95,7 +94,7 @@ class Container(containers.DeclarativeContainer):
     chat_store: providers.Singleton[ChatRepository] = providers.Singleton(object)
     chat_projector: providers.Singleton[ChatProjector] = providers.Singleton(object)
     agent_runtime: providers.Singleton[AgentRuntime] = providers.Singleton(object)
-    memory_integration: providers.Singleton[MemoryIntegrationModule] = providers.Singleton(object)
+    memory_ingestion_statistics: providers.Callable[dict[str, int] | None] = providers.Callable(lambda: None)
     unified_memory: providers.Singleton[UnifiedMemoryStore] = providers.Singleton(object)
     hybrid_retrieval_service: providers.Singleton[HybridRetrievalService] = providers.Singleton(object)
     location_sample_store: providers.Singleton[LocationSampleStore] = providers.Singleton(object)

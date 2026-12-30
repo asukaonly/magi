@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from ..core.container import require_binding
+from ..core.container import optional_binding, require_binding
 
 if TYPE_CHECKING:
     from . import UnifiedMemoryStore
     from .hybrid_retrieval.service import HybridRetrievalService
-    from .integration import MemoryIntegrationModule
     from .manual_entries.asset_ports import ImageAssetRepository
     from .manual_entries import (
         ManualEntryStore,
@@ -17,11 +16,9 @@ if TYPE_CHECKING:
     )
 
 
-
-
-def get_memory_integration() -> "MemoryIntegrationModule":
-    """Return the active memory integration binding."""
-    return cast("MemoryIntegrationModule", require_binding("memory_integration"))
+def get_memory_ingestion_statistics() -> dict[str, int] | None:
+    """Read counters only while the domain-event subscriber is running."""
+    return cast("dict[str, int] | None", optional_binding("memory_ingestion_statistics"))
 
 
 def get_unified_memory() -> "UnifiedMemoryStore":

@@ -16,7 +16,6 @@ from magi.config.models import LLMScenario
 from magi.memory.provider import (
     get_history_import_service,
     get_hybrid_retrieval_service,
-    get_memory_integration,
     get_unified_memory,
 )
 
@@ -94,13 +93,6 @@ def _resolve_mcp_resource_cache():
 def _resolve_tool_registry():
     from magi.tools.registry import tool_registry
     return tool_registry
-
-
-def _resolve_memory_integration():
-    try:
-        return get_memory_integration()
-    except RuntimeError:
-        return None
 
 
 def _resolve_hybrid_retrieval_service():

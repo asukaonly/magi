@@ -799,7 +799,6 @@ def test_memory_statistics_api_reports_new_layers(monkeypatch, tmp_path):
     }
 
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: fake_memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.get("/api/memory/statistics")
@@ -1615,7 +1614,6 @@ def test_memory_eval_finalize_replay_api_generates_summaries_and_returns_l2_stat
 
     fake_memory.generate_summary = _generate_summary
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: fake_memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     request = {"period_types": ["hour", "day", "week", "month"]}
@@ -1646,7 +1644,6 @@ def test_memory_eval_finalize_replay_api_can_split_l2_flush_from_post_l2_work(mo
 
     fake_memory.generate_summary = _generate_summary
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: fake_memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.post(
@@ -1810,7 +1807,6 @@ def test_memory_object_list_apis_forward_query_to_selected_category(monkeypatch)
 
     fake_memory = _FakeUnifiedMemory()
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: fake_memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
 
@@ -1981,7 +1977,6 @@ def test_memory_identity_links_api_returns_empty_payload_when_identity_mapping_i
     )
 
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.get("/api/memory/identity/links")
@@ -2002,7 +1997,6 @@ def test_memory_background_pending_api_reports_embedding_backlog(monkeypatch):
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: _FakeUnifiedMemory()
     )
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.get("/api/memory/background/pending")
@@ -3741,7 +3735,6 @@ def test_memory_l1_events_api_returns_canonical_user_and_content(monkeypatch):
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: _FakeUnifiedMemory()
     )
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.get("/api/memory/l1/events")
@@ -3768,7 +3761,6 @@ def test_memory_l1_events_api_excludes_audit_only_records(monkeypatch):
 
     memory = _FakeUnifiedMemory()
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     response = TestClient(app).get("/api/memory/l1/events")
 
@@ -3862,7 +3854,6 @@ def test_memory_l1_events_api_forwards_search_filters(monkeypatch, identity):
 
     memory = _FakeUnifiedMemory()
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.get(
@@ -4025,7 +4016,6 @@ def test_memory_l2_conflict_rule_api_rejects_invalid_combinations(monkeypatch):
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: _RejectingUnifiedMemory()
     )
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
     response = client.put(

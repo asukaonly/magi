@@ -157,7 +157,7 @@ async def test_memory_store_module_passes_l2_batch_flush_interval(
     assert registered_stores == [context.memory.unified_memory]
     assert usage_store.started is True
     assert usage_store.message_bus is None
-    assert len(context.message_bus.message_bus.subscriptions) == 6
+    assert context.message_bus.message_bus.subscriptions == []
 
 
 class _FakeMessageBus:
@@ -193,23 +193,6 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
 
     usage_store = _FakeUsageStore()
     bus = _FakeMessageBus()
-    integration_state: dict[str, object] = {}
-
-    class _FakeIntegration:
-        def __init__(self, *, unified_memory, message_bus) -> None:  # type: ignore[no-untyped-def]
-            assert message_bus.bound_epoch_getters
-            assert message_bus.bound_epoch_getters[-1] is not None
-            integration_state["instance"] = self
-            integration_state["memory"] = unified_memory
-            self.started = False
-            self.stopped = False
-
-        async def start(self) -> None:
-            self.started = True
-
-        async def stop(self) -> None:
-            self.stopped = True
-
     monkeypatch.setattr("magi.memory.lifecycle.get_llm_usage_store", lambda: usage_store)
     monkeypatch.setattr(
         "magi.memory.lifecycle.UnifiedMemoryStore",
@@ -219,11 +202,6 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
         "magi.memory.lifecycle.HybridRetrievalService",
         _FakeHybridRetrievalService,
     )
-    monkeypatch.setattr(
-        "magi.memory.lifecycle.MemoryIntegrationModule",
-        _FakeIntegration,
-    )
-
     context = RuntimeBootstrapContext()
     context.memory.event_repository = AsyncMock(spec=MemoryEventRepository)
     context.core.config = SimpleNamespace(
@@ -266,8 +244,16 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
     module = MemoryStoreModule(context)
     await module.init()
 
-    integration = integration_state["instance"]
-    assert integration.started is (not recovery_pending)
+    from magi.memory.lifecycle import MemoryIngestionSubscriberModule
+
+    assert callable(bus.bound_epoch_getters[-1])
+    assert bus.subscriptions == []
+    subscriber = MemoryIngestionSubscriberModule(context)
+    await subscriber.init()
+    types = [kind for kind, _ in bus.subscriptions]
+    assert (context.memory.ingestion_subscriber is not None) is (not recovery_pending)
+    assert bool(types) is (not recovery_pending)
+    assert len(set(types)) == len(types)
     search = context.memory.hybrid_retrieval_service
     if recovery_pending:
         assert search is None
@@ -280,11 +266,11 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
         "recover_pending": not recovery_pending,
         "restore_runtime_state": not recovery_pending,
     }
-    assert callable(bus.bound_epoch_getters[0])
-
+    await subscriber.shutdown()
+    assert len(bus.unsubscribed) == len(types)
+    assert context.memory.ingestion_subscriber is None
     await module.shutdown()
 
-    assert integration.stopped is True
     assert context.memory.hybrid_retrieval_service is None
     assert bus.bound_epoch_getters[-1] is None
 

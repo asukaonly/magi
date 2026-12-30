@@ -45,7 +45,7 @@ def _published_event(
 async def test_subscribes_to_all_canonical_event_types(fake_bus):
     unified = MagicMock()
     unified.memory_operation_epoch.return_value = 0
-    unified.ingest_event = AsyncMock()
+    unified.ingest_event = AsyncMock(return_value={"l1_written": False, "l4_skill_id": None})
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
     types_subscribed = [c.args[0] for c in fake_bus.subscribe.await_args_list]
@@ -66,7 +66,7 @@ async def test_subscribes_to_all_canonical_event_types(fake_bus):
 async def test_translates_and_calls_ingest(fake_bus):
     unified = MagicMock()
     unified.memory_operation_epoch.return_value = 0
-    unified.ingest_event = AsyncMock()
+    unified.ingest_event = AsyncMock(return_value={"l1_written": False, "l4_skill_id": None})
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
 
@@ -110,6 +110,7 @@ async def test_ingestion_runs_in_background_and_stop_drains_active_work(fake_bus
         entered.set()
         await release.wait()
         finished.set()
+        return {"l1_written": True, "l4_skill_id": None}
 
     unified.ingest_event = ingest
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
@@ -155,7 +156,7 @@ async def test_ingestion_runs_in_background_and_stop_drains_active_work(fake_bus
 async def test_translation_returning_none_is_skipped(fake_bus):
     unified = MagicMock()
     unified.memory_operation_epoch.return_value = 0
-    unified.ingest_event = AsyncMock()
+    unified.ingest_event = AsyncMock(return_value={"l1_written": False, "l4_skill_id": None})
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
 
@@ -175,6 +176,7 @@ async def test_slow_ingestion_backpressures_delivery_in_order():
         entered.set()
         await release.wait()
         written.append(event.content)
+        return {"l1_written": True, "l4_skill_id": None}
 
     memory = MagicMock()
     memory.ingest_event = ingest
@@ -206,7 +208,7 @@ async def test_slow_ingestion_backpressures_delivery_in_order():
 async def test_ingest_failure_is_swallowed(fake_bus):
     unified = MagicMock()
     unified.memory_operation_epoch.return_value = 0
-    unified.ingest_event = AsyncMock(side_effect=[RuntimeError("ingest broke"), None])
+    unified.ingest_event = AsyncMock(side_effect=[RuntimeError("ingest broke"), {"l1_written": True, "l4_skill_id": None}])
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     await sub.start()
 
@@ -221,6 +223,8 @@ async def test_ingest_failure_is_swallowed(fake_bus):
     )
     await sub._on_event(_published_event(event_type=EventTypes.USER_MESSAGE_RECEIVED, data=healthy))
     await sub.drain()
+    assert sub.statistics()["events_failed"] == 1
+    assert sub.statistics()["l1_stored"] == 1
     assert [call.args[0].content for call in unified.ingest_event.await_args_list] == [
         "hi",
         "after failure",
@@ -235,7 +239,7 @@ async def test_missing_or_invalid_publication_epoch_is_rejected(
     invalid_epoch,
 ):
     unified = MagicMock()
-    unified.ingest_event = AsyncMock()
+    unified.ingest_event = AsyncMock(return_value={"l1_written": False, "l4_skill_id": None})
     sub = MemoryIngestionSubscriber(event_bus=fake_bus, unified_memory=unified)
     payload = UserMessageReceived(
         content="must not be ingested",
@@ -253,6 +257,7 @@ async def test_missing_or_invalid_publication_epoch_is_rejected(
     await sub.drain()
 
     unified.ingest_event.assert_not_awaited()
+    assert sub.statistics()["events_failed"] == 1
 
 
 @pytest.mark.asyncio
@@ -274,7 +279,7 @@ async def test_pre_clear_queued_chat_projection_is_dropped_and_new_projection_is
                 if expected_epoch != self.epoch:
                     return {"skipped": True}
                 self.written.append((event.event_type, event.content, expected_epoch))
-                return {"skipped": False}
+                return {"l1_written": True, "l4_skill_id": None}
 
     memory = EpochMemory()
     bus = InMemoryMessageBusBackend(

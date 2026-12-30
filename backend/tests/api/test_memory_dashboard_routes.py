@@ -144,7 +144,10 @@ def test_memory_dashboard_reports_statistics_sources_and_pending(monkeypatch):
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
     fake_memory = _FakeUnifiedMemory()
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: fake_memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
+    monkeypatch.setattr(
+        "magi.api.routers.memory.statistics.get_memory_ingestion_statistics",
+        lambda: {"events_received": 12, "events_processed": 11, "events_skipped": 1},
+    )
 
     client = TestClient(app)
     response = client.get("/api/memory/dashboard", params={"pending_limit": 4})
@@ -152,6 +155,7 @@ def test_memory_dashboard_reports_statistics_sources_and_pending(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["statistics"]["stored_records"] == 28
+    assert body["statistics"]["integration"]["events_processed"] == 11
     assert body["deltas"] == {
         "today": {
             "stored_records": 9,
@@ -316,7 +320,6 @@ def test_dashboard_filters_observations_private_and_inactive_rows_before_paginat
     memory = _FakeUnifiedMemory()
     memory.l2 = store
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
     app = FastAPI()
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
