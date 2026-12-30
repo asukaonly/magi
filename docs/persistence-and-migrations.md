@@ -96,7 +96,9 @@ for the connection result and closes it; context exit waits for pending work and
 closure, including repeated cancellation. Shutdown must not report completion
 while these operations can still create or update database files.
 
-Ranked search can group sequential reads in `magi.core.read_session.read_session`.
+Ranked search and prompt assembly group sequential reads in
+`magi.core.read_session.read_session`. Prompt readers close when assembly ends.
+Dispatch rechecks evidence against current data after that session has closed.
 Each storage adapter owns its readers within the requesting task. SQLite keeps
 up to eight idle `readonly` handles per session. It enables query-only mode,
 checks the file identity on reuse, and ends each short read transaction when

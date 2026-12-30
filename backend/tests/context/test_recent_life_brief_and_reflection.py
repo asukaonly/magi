@@ -22,6 +22,7 @@ from magi.context.recent_life_brief import (
 )
 from magi.context.renderer import PromptContextRenderer
 from magi.context.service import ContextAssemblyService
+from magi.core.read_session import read_session
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.event_contracts import (
     IngestTarget,
@@ -238,22 +239,23 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
         # 4. Check reuse separately from latency. Each hit still reads the live visibility revision.
         brief_service = service._prompt_context_assembler.recent_life_brief_service
         assert brief_service is not None
-        cached_brief = await brief_service.build_brief(user_id=user_id)
-        assert cached_brief.entries
-        hit_ms = []
-        for _ in range(9):
-            t_hit = time.perf_counter()
-            hit = await brief_service.build_brief(user_id=user_id)
-            hit_ms.append((time.perf_counter() - t_hit) * 1000.0)
-            assert hit.entries is cached_brief.entries
-        assert median(hit_ms) < 5.0, hit_ms
-        await cached_brief.before_dispatch()
-
-        # 5. Forgetting one event must invalidate cache immediately and drop it from prompt.
-        forgotten = await store.forget_source_event("ev-chrome-1")
-        assert forgotten is True
-        with pytest.raises(RuntimeError, match="Recent activity evidence"):
+        async with read_session():
+            cached_brief = await brief_service.build_brief(user_id=user_id)
+            assert cached_brief.entries
+            hit_ms = []
+            for _ in range(9):
+                t_hit = time.perf_counter()
+                hit = await brief_service.build_brief(user_id=user_id)
+                hit_ms.append((time.perf_counter() - t_hit) * 1000.0)
+                assert hit.entries is cached_brief.entries
+            assert median(hit_ms) < 5.0, hit_ms
             await cached_brief.before_dispatch()
+
+            # 5. Even a reused reader must see the withdrawal before dispatch.
+            forgotten = await store.forget_source_event("ev-chrome-1")
+            assert forgotten is True
+            with pytest.raises(RuntimeError, match="Recent activity evidence"):
+                await cached_brief.before_dispatch()
 
         pkg_after_forget = await service.build_prompt_package(
             user_id=user_id,

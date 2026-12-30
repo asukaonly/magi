@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
+from ..core.read_session import read_session
 from ..memory.l0.contracts import AttentionExchange
 from ..personality.communication import ConversationLanguage
 from ..memory.use_context import current_use
@@ -75,6 +76,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         self.user_profile_service: UserProfileService | None = user_profile_service
         self.recent_life_brief_service: RecentLifeBriefService | None = recent_life_brief_service
 
+    @read_session()
     async def assemble(
         self,
         *,
