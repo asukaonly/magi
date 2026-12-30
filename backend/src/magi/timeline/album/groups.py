@@ -11,6 +11,9 @@ from ...memory.l2.experiences.curation import digest
 from .observations import Kind, Observation, Stream
 
 
+Band = Literal["higher", "familiar"]
+
+
 @dataclass(frozen=True, slots=True)
 class Point:
     event_id: str
@@ -38,6 +41,7 @@ class Cue:
     members: tuple[str, ...]
     revision: str
     strength: int
+    baseline: Band | None = None
 
 
 @dataclass(frozen=True, slots=True)

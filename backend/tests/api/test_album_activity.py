@@ -126,3 +126,65 @@ async def test_web_grant_and_partial_coverage_are_independent(album, monkeypatch
             await client.post("album", json=dict(MONTH, intent="select", token=offer["token"]))
         ).status_code == 409
         assert not bodies
+
+
+async def test_comparison_is_optional_and_prior_omission_expires_preview(album, monkeypatch):
+    client, memory = album
+    for month in [4, 5, 7]:
+        for i in range(7):
+            target = month == 7 and i < 3
+            await memory.l1.store(
+                song(
+                    f"song-{month}-{i}",
+                    instant(1 + i * 3, month=month),
+                    "Cloud" if target else f"Background-{month}-{i}",
+                    artist="Harbor" if target else f"Other-{month}-{i}",
+                )
+            )
+    original = activity.collect_observations
+    reads = []
+
+    async def track(*args, **kwargs):
+        reads.append(args[4:6])
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(activity, "collect_observations", track)
+    [group] = (await client.post("album", json=MONTH)).json()["items"]
+    assert group["cue"]["baseline"] is None
+    assert reads == [(instant(1, 0), instant(1, 0, month=8))]
+    choice = dict(MONTH, compare_history=True)
+    response = await client.post("album", json=choice)
+    [group] = response.json()["items"]
+    assert group["cue"]["baseline"] == "higher" and group["cue"]["count"] == 3
+    assert "Background" not in response.text and "song-4" not in response.text
+    assert reads[-1] == (instant(1, 0, month=4), instant(1, 0))
+    async with summary_transport(local=True) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        offer = (await client.post("album", json=dict(choice, intent="prepare"))).json()["offer"]
+        store = OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER)
+        await store.respond("less", ["song-4-2"], None)
+        rejected = await client.post(
+            "album", json=dict(choice, intent="compare", token=offer["token"])
+        )
+        assert rejected.status_code == 409 and not bodies
+    [group] = (await client.post("album", json=choice)).json()["items"]
+    assert group["cue"]["baseline"] is None
+    assert (await client.post("album", json=dict(MONTH, compare_history=1))).status_code == 422
+    imported = dict(choice, import_job_id="x", include_chat=True)
+    assert (await client.post("album", json=imported)).status_code == 422
+
+
+async def test_truncated_history_never_contributes_a_comparison(album, monkeypatch):
+    client, memory = album
+    for day in range(1, 23, 3):
+        await memory.l1.store(song(f"current-{day}", instant(day), "Rain"))
+    original = activity.collect_observations
+
+    async def short(*args, **kwargs):
+        if args[4] < instant(1, 0):
+            return [], True
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(activity, "collect_observations", short)
+    result = (await client.post("album", json=dict(MONTH, compare_history=True))).json()
+    assert result["partial"] and result["items"][0]["cue"]["baseline"] is None

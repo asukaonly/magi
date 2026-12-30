@@ -153,6 +153,14 @@ version labels. Unavailable, omitted and model-restricted records cannot
 contribute to a group. Coverage counts the reference originals represented
 by groups, so more than four originals may be represented.
 
+A separate optional frequency comparison uses up to three preceding
+calendar months on the connected service and resets with the month.
+It compares the share of recorded days within the same source account
+and profile, excluding radio. A brief burst of page loads cannot increase
+that share. Two adequately covered previous months are required. Sparse
+or incomplete data gives no frequency label. Only the resulting indicator
+can accompany this month's item, never prior excerpts.
+
 Single browser titles stay out of both monthly reading and selection requests.
 Open history to look up a page deliberately. Short requests to retrieve
 recent listening or browsing history are skipped unless explicitly kept.

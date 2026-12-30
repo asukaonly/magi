@@ -18,7 +18,7 @@ vi.mock('@/api/modules/sources',()=>({sourcesApi:{getStatus:transport.status}}))
 
 const start = new Date(2024,1,1).getTime()/1000;
 const end = new Date(2024,2,1).getTime()/1000;
-const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,include_web:false,photos:[]};
+const scope = {month:'2024-02',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,include_chat:false,include_web:false,compare_history:false,photos:[]};
 const note:AlbumItem = {event_id:'original',timestamp:start+43200,text:'A small chipped cup',source:'manual_entry',kind:'note',experience_id:null,photo:null,cue:null};
 const words:AlbumItem = {...note, event_id:'user',text:'The empty chair',kind:'words',source:'chat',timestamp:start+129600};
 const result:AlbumView = {start,end,items:[note],partial:false,offer:null,comparison:null,photo_accounts:[]};
@@ -90,14 +90,14 @@ it('opens locally, reaches the original, day and week, and indexes each local le
 
 const pair: AlbumItem = {
   ...note, source:'netease_music', kind:'activity', text:'Sample artist',
-  cue:{kind:'music',count:5,days:3,distinct:2,link:{
+  cue:{kind:'music',baseline:null,count:5,days:3,distinct:2,link:{
     relation:'return',first:{event_id:note.event_id,timestamp:note.timestamp,label:'Rain'},
     last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'Rain'},
   }},
 };
 const project: AlbumItem = {
   ...pair, source:'chrome_history', text:'garden',
-  cue:{kind:'project',count:5,days:3,distinct:2,link:{
+  cue:{kind:'project',baseline:null,count:5,days:3,distinct:2,link:{
     relation:'change',first:{event_id:note.event_id,timestamp:note.timestamp,label:'v1.2.0'},
     last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'v1.2.1'},
   }},
@@ -128,6 +128,22 @@ it('requires an explicit browsing scope and refreshes the offer on scope changes
   await userEvent.click(button('Use rules'));
   expect(await screen.findByText(/A page for v1.2.0/)).toHaveTextContent('v1.2.1');
   expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({include_web:true,intent:'read'});
+});
+
+it('never shows an unapproved baseline and binds the history choice to this reading',async()=>{
+  const recalled = {...result,items:[{...pair,cue:{...pair.cue,baseline:'higher'}}]};
+  transport.post.mockResolvedValueOnce(recalled);
+  await expect(requestAlbum(scope,{intent:'read'},start,end,new AbortController().signal)).rejects.toThrow();
+  setup();
+  await choose();
+  await userEvent.click(screen.getByLabelText(/Compare frequency across/));
+  expect(button('Send once and select')).toBeDisabled();
+  await waitFor(()=>expect(button('Send once and select')).toBeEnabled());
+  expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({compare_history:true,intent:'prepare'});
+  transport.post.mockResolvedValueOnce(recalled);
+  await userEvent.click(button('Send once and select'));
+  expect(await screen.findByText(/larger share of recorded days/)).toBeVisible();
+  expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({compare_history:true,intent:'select'});
 });
 
 it('rejects bare music or browser records, hidden web activity and mismatched evidence',async()=>{

@@ -7,6 +7,7 @@ const account = z.object({source:id, connection_id:id}).strict();
 const point = z.object({event_id:id, timestamp:z.number().finite(), label:z.string().max(100)}).strict();
 const cue = z.object({
   kind:z.enum(['music','genre','project','reading']),
+  baseline:z.enum(['higher','familiar']).nullable(),
   count:z.number().int().min(2).max(4800),
   days:z.number().int().min(1).max(31),
   distinct:z.number().int().positive(),
@@ -31,7 +32,7 @@ export type AlbumView = z.infer<typeof view>;
 export type AlbumItem = z.infer<typeof item>;
 export type PhotoAccount = z.infer<typeof account>;
 export type AlbumScope = {
-  month:string; timezone:string; include_chat:boolean; include_web:boolean; import_job_id?:string; photos:PhotoAccount[];
+  month:string; timezone:string; include_chat:boolean; include_web:boolean; compare_history:boolean; import_job_id?:string; photos:PhotoAccount[];
 };
 export type AlbumAction = {intent:'read'|'prepare'} | {intent:'select'|'compare'; token:string};
 
@@ -43,6 +44,7 @@ function validCue(row: AlbumItem, scope: AlbumScope, end: number): boolean {
   const {relation, first, last} = link;
   const web = kind === 'project' || kind === 'reading';
   if (row.kind !== 'activity' || row.photo || row.experience_id || scope.import_job_id ||
+      (row.cue.baseline && (!scope.compare_history || days < 2)) ||
       (browser && !web) || (music && web) || (web && !scope.include_web) ||
       ['manual_entry','note','history_import','chat'].includes(row.source) ||
       first.event_id !== row.event_id || first.timestamp !== row.timestamp ||

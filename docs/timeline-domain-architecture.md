@@ -46,6 +46,20 @@ in the approval binding, but their identities stay on the service. This
 contract is separate from import-only reading. Single music records do not
 fall back to the generic activity path.
 
+A separate `compare_history` grant can adjust group priority. Read at most
+three preceding local calendar months through the same bounded observation
+path. Exclude radio from both numerator and denominator. Compare the share
+of eligible observation days containing the subject in the same source,
+connection and browser profile. Require at least seven days spanning two
+weeks in the selected month and in each of at least two previous months.
+Never compare truncated source windows. At least two current days, twice
+the prior pooled share and a gain of ten percentage points qualify as
+`higher`. A subject present on at least four days across two previous
+months can otherwise be `familiar`. These are ranking heuristics, never a
+claim of novelty or intent. Hash all comparison inputs into the approval
+binding. Neither past originals nor their identifiers enter the response
+or the model payload.
+
 ### Sealed originals
 
 The shared memory database owns reversible `timeline_seals` handles.

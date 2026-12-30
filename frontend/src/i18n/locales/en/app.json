@@ -590,6 +590,9 @@
       "model": "{{permitted}} pass the model content filters. Up to {{shortlisted}} would fit after deduplication and limits. Nothing was sent."
     },
     "album": {
+      "history": "Compare frequency across the previous three months when coverage allows. No past excerpts are sent.",
+      "higher": "This appeared on a larger share of recorded days than in earlier months.",
+      "familiar": "This also appeared in at least two earlier months.",
       "web": "Include recurring projects and documentation from my browsing, without page titles",
       "cue": {
         "return": "“{{track}}” appears on both {{first}} and {{last}}.",

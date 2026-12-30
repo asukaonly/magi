@@ -26,6 +26,7 @@ class Scope:
     import_job_id: str | None
     photos: tuple[tuple[str, str], ...]
     include_web: bool = False
+    compare_history: bool = False
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
@@ -42,6 +43,7 @@ async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
         now=time.time(),
         include_chat=scope.include_chat,
         include_web=scope.include_web,
+        compare_history=scope.compare_history,
     )
     return Pool(pool.items, pool.partial or len(kept) > keep_limit, pool.sampled)
 
@@ -75,6 +77,7 @@ async def _views(history: PersonalHistory, picks: list[Pick], scope: Scope) -> l
             "experience_id": p.experience_id,
             "cue": {
                 "kind": p.cue.kind,
+                "baseline": p.cue.baseline,
                 "count": p.cue.count,
                 "days": p.cue.days,
                 "distinct": p.cue.distinct,

@@ -24,7 +24,12 @@ async def check_coverage(
         now = time.time()
         # Do not inject keeps, requested IDs or search matches into the candidate pool.
         pool = await build_pool(
-            history, month, now=now, include_chat=scope.include_chat, include_web=scope.include_web
+            history,
+            month,
+            now=now,
+            include_chat=scope.include_chat,
+            include_web=scope.include_web,
+            compare_history=scope.compare_history,
         )
         originals = await history.originals(sorted(references), include_archived=True)
         in_range = {

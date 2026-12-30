@@ -118,6 +118,7 @@ class AlbumSettings(BaseModel):
     timezone: str = Field(min_length=1, max_length=100)
     include_chat: bool = False
     include_web: bool = False
+    compare_history: bool = False
     photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
@@ -136,6 +137,7 @@ class AlbumSettings(BaseModel):
             import_job_id,
             tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
             self.include_web,
+            self.compare_history,
         )
 
 
@@ -148,7 +150,9 @@ class AlbumRequest(AlbumSettings):
     def valid_scope(self) -> AlbumRequest:
         if (self.intent in {"select", "compare"}) != bool(self.token):
             raise ValueError("Model selection requires an explicit preview")
-        if self.import_job_id and (not self.include_chat or self.photos or self.include_web):
+        if self.import_job_id and (
+            not self.include_chat or self.photos or self.include_web or self.compare_history
+        ):
             raise ValueError("Imported originals require a selection")
         return self
 
@@ -208,6 +212,7 @@ class AlbumCue(BaseModel):
     count: int = Field(ge=2)
     days: int = Field(ge=1, le=31)
     distinct: int = Field(ge=1)
+    baseline: Literal["higher", "familiar"] | None
     link: AlbumLink
 
 

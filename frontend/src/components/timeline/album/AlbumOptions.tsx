@@ -22,10 +22,11 @@ interface Props extends MonthWindow {
 export function AlbumOptions({initial, start, end, blind, accounts, photos, onCancel, onConfirm, onTrial}: Props) {
   const {t} = useTranslation('app');
   const [web, setWeb] = useState(initial.include_web);
+  const [history, setHistory] = useState(initial.compare_history);
   const [chat, setChat] = useState(initial.include_chat);
   const [mode, setMode] = useState<Mode>(blind ? 'compare' : 'local');
   const [trial, setTrial] = useState('');
-  const scope = {...initial, include_chat:chat, include_web:web};
+  const scope = {...initial, include_chat:chat, include_web:web, compare_history:history};
   const key = JSON.stringify(scope);
   const [preview, setPreview] = useState<{key: string; view?:AlbumView}>();
   const [expired, setExpired] = useState(false);
@@ -38,14 +39,14 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
     if (!model) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      requestAlbum({...initial, include_chat:chat, include_web:web}, {intent:'prepare'}, start, end, controller.signal).then(
+      requestAlbum({...initial, include_chat:chat, include_web:web, compare_history:history}, {intent:'prepare'}, start, end, controller.signal).then(
         view => { if (!controller.signal.aborted) setPreview({key,view}); },
         () => { if (!controller.signal.aborted) setPreview({key}); },
       );
     }, 150);
     const deadline = window.setTimeout(() => setExpired(true), 280_000);
     return () => { clearTimeout(timer); clearTimeout(deadline); controller.abort(); };
-  }, [key, initial, chat, web, start, end, model, retry]);
+  }, [key, initial, chat, web, history, start, end, model, retry]);
   const ready = preview?.key === key ? preview : undefined;
   const offer = expired ? null : ready?.view?.offer;
   const choices = ready?.view?.photo_accounts ?? accounts;
@@ -60,6 +61,10 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
       {!initial.import_job_id && <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={web} onChange={event => setWeb(event.currentTarget.checked)}/>
         {t('timeline.album.web')}
+      </label>}
+      {!initial.import_job_id && <label className="flex items-center gap-2.5">
+        <input type="checkbox" checked={history} onChange={event => setHistory(event.currentTarget.checked)}/>
+        {t('timeline.album.history')}
       </label>}
       {!initial.import_job_id && <PhotoPermissions photos={photos} candidates={choices}/>}
       <label className="flex items-center gap-2.5">

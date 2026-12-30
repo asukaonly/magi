@@ -28,6 +28,9 @@ export function AlbumCue({cue, timezone, onOriginal}: Props) {
   ];
   return <div className="mt-1.5">
     <p className="whitespace-pre-line text-[15px] leading-7 wrap-anywhere">{line}</p>
+    {cue.baseline && <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
+      {t(cue.baseline === 'higher' ? 'timeline.album.higher' : 'timeline.album.familiar')}
+    </p>}
     <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs leading-5 text-muted-foreground">
       <span>{stats.join(' · ')}</span>
       <button type="button" className="hover:text-foreground hover:underline" onClick={() => onOriginal(first.event_id)}>

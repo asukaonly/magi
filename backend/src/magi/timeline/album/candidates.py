@@ -90,6 +90,7 @@ async def build_pool(
     now: float,
     include_chat: bool = False,
     include_web: bool = False,
+    compare_history: bool = False,
     saved: frozenset[str] = frozenset(),
 ) -> Pool:
     """Keep counts separate from selection. Never trust a preview as evidence."""
@@ -165,6 +166,7 @@ async def build_pool(
         month.start,
         cutoff,
         web=include_web,
+        compare_history=compare_history,
     )
     partial |= incomplete
     items.update((item.event_id, item) for item in groups)

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import PersonalHistory
+from .baseline import comparable, compare_groups, history_start
 from .groups import Group, group_observations
 from .observations import Observation, observation
 from .selection import Pick
@@ -72,6 +73,7 @@ async def activity_groups(
     end: float,
     *,
     web: bool,
+    compare_history: bool,
 ) -> tuple[list[Pick], bool]:
     partial = len(sources) > _SOURCES
     picks: list[Pick] = []
@@ -80,5 +82,15 @@ async def activity_groups(
             history, store, source, zone, start, end, web=web
         )
         partial |= incomplete
-        picks.extend(as_pick(group, zone) for group in group_observations(events))
+        groups = group_observations(events)
+        if compare_history and groups and not incomplete and comparable(events, groups):
+            since = history_start(start, zone)
+            if since is not None:
+                earlier, truncated = await collect_observations(
+                    history, store, source, zone, since, start, web=web
+                )
+                partial |= truncated
+                if not truncated:
+                    groups = compare_groups(groups, events, earlier)
+        picks.extend(as_pick(group, zone) for group in groups)
     return picks, partial

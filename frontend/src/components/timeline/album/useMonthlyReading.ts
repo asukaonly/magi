@@ -30,6 +30,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   const month = monthKeyForDate(start);
   const [arranging,setArranging] = useState(blind);
   const [web,setWeb] = useState(false);
+  const [history,setHistory] = useState(false);
   const [chat,setChat] = useState(importsOnly);
   const [reading,setReading] = useState<Reading>();
   const [accounts,setAccounts] = useState<PhotoAccount[]>([]);
@@ -49,9 +50,9 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   const deviceScope = JSON.stringify([start,end,timezone,eligible,epoch,importJobId]);
   const begin = useRequestOwner(deviceScope);
   const base = useMemo<AlbumScope>(() => ({
-    month, timezone, include_chat:importsOnly, include_web:false, import_job_id:importJobId, photos:eligible,
+    month, timezone, include_chat:importsOnly, include_web:false, compare_history:false, import_job_id:importJobId, photos:eligible,
   }), [month,timezone,importsOnly,importJobId,eligible]);
-  const initial = useMemo(() => ({...base, include_chat:chat, include_web:web}), [base,chat,web]);
+  const initial = useMemo(() => ({...base, include_chat:chat, include_web:web, compare_history:history}), [base,chat,web,history]);
 
   const read = useCallback(async (scope: AlbumScope, action:AlbumAction) => {
     const current = begin('read');
@@ -87,6 +88,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     setAccounts([]);
     setChat(importsOnly);
     setWeb(false);
+    setHistory(false);
     setEpoch(value => value+1);
   }, {includePlugins:true});
 
@@ -100,6 +102,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
   useEffect(() => {
     setChat(base.include_chat);
     setWeb(false);
+    setHistory(false);
     setOmitting(false);
     if (!first.current) void read(base, {intent:'read'});
     return () => request.current?.abort();
@@ -111,6 +114,7 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     setArranging(false);
     setChat(scope.include_chat);
     setWeb(scope.include_web);
+    setHistory(scope.compare_history);
     void read(scope, mode !== 'local' && token ? {intent:mode, token} : {intent:'read'});
   };
   const feedback = async (id:string, undo=false) => {
