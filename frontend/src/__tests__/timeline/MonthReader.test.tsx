@@ -91,15 +91,15 @@ it('opens locally, reaches the original, day and week, and indexes each local le
 const pair: AlbumItem = {
   ...note, source:'netease_music', kind:'activity', text:'Sample artist',
   cue:{kind:'music',baseline:null,count:5,days:3,distinct:2,link:{
-    relation:'return',first:{event_id:note.event_id,timestamp:note.timestamp,label:'Rain'},
-    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'Rain'},
+    relation:'return',first:{event_id:note.event_id,timestamp:note.timestamp,label:'Rain',section:null},
+    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'Rain',section:null},
   }},
 };
 const project: AlbumItem = {
   ...pair, source:'chrome_history', text:'garden',
   cue:{kind:'project',baseline:null,count:5,days:3,distinct:2,link:{
-    relation:'change',first:{event_id:note.event_id,timestamp:note.timestamp,label:'v1.2.0'},
-    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'v1.2.1'},
+    relation:'change',first:{event_id:note.event_id,timestamp:note.timestamp,label:'v1.2.0',section:'releases'},
+    last:{event_id:'next',timestamp:note.timestamp+86400*2,label:'v1.2.1',section:'releases'},
   }},
 };
 
@@ -128,6 +128,22 @@ it('requires an explicit browsing scope and refreshes the offer on scope changes
   await userEvent.click(button('Use rules'));
   expect(await screen.findByText(/A page for v1.2.0/)).toHaveTextContent('v1.2.1');
   expect(transport.post.mock.calls.at(-1)![1]).toMatchObject({include_web:true,intent:'read'});
+});
+
+it('renders recognized page types without ever interpolating a path or heading', async()=>{
+  setup();
+  await screen.findByText(note.text);
+  await userEvent.click(button('Arrange this month'));
+  await userEvent.click(screen.getByLabelText(/Include recurring projects/));
+  const {first,last} = project.cue!.link;
+  const link = {relation:'span',first:{...first,section:'overview',label:''},last:{...last,section:'code',label:''}};
+  const entry = {...project,cue:{...project.cue,link}};
+  transport.post.mockResolvedValueOnce({...result,items:[entry]});
+  await userEvent.click(button('Use rules'));
+  expect(await screen.findByText(/Project overview/)).toHaveTextContent('Source code');
+  link.last.section = '/issues/Private';
+  transport.post.mockResolvedValueOnce({...result,items:[entry]});
+  await expect(requestAlbum({...scope,include_web:true},{intent:'read'},start,end,new AbortController().signal)).rejects.toThrow();
 });
 
 it('never shows an unapproved baseline and binds the history choice to this reading',async()=>{

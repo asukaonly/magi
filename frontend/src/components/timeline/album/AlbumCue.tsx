@@ -18,9 +18,13 @@ export function AlbumCue({cue, timezone, onOriginal}: Props) {
     from:first.label, to:last.label, track:first.label,
   };
   const music = cue.kind === 'music' || cue.kind === 'genre';
+  const pageLabel = (point:typeof first) => point.label ||
+    (point.section ? t(`timeline.album.sections.${point.section}`) : '');
   const line = relation === 'return' ? t('timeline.album.cue.return', values)
     : relation === 'change' ? t('timeline.album.cue.change', values)
-    : music ? t('timeline.album.cue.tracks', values) : t('timeline.album.cue.span', values);
+    : music ? t('timeline.album.cue.tracks', values)
+    : cue.kind === 'reading' && cue.distinct === 1 ? t('timeline.album.samePage', values)
+    : t('timeline.album.pages', {...values, from:pageLabel(first), to:pageLabel(last)});
   const stats = [
     t('timeline.album.cue.days', {count:cue.days}),
     t('timeline.album.cue.records', {count:cue.count}),

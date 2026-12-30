@@ -21,6 +21,7 @@ from ..period_text import preview_text
 
 MUSIC_SOURCES = frozenset({"netease_music", "music", "apple_music", "spotify", "qq_music"})
 Kind = Literal["music", "genre", "project", "reading"]
+Section = Literal["overview", "code", "reviews", "issues", "changes", "releases", "checks", "docs"]
 Origin = Literal["radio", "search", "artist", "album", "other"]
 Stream = tuple[str, str, str]
 
@@ -35,17 +36,17 @@ _DOCS = {
 }
 _SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}")
 _VERSION = re.compile(r"v?\d{1,4}\.\d{1,4}\.\d{1,4}")
-_SECTIONS = {
-    "actions",
-    "issues",
-    "pull",
-    "pulls",
-    "releases",
-    "tree",
-    "blob",
-    "commits",
-    "commit",
-    "tags",
+_SECTIONS: dict[str, Section] = {
+    "actions": "checks",
+    "issues": "issues",
+    "pull": "reviews",
+    "pulls": "reviews",
+    "releases": "releases",
+    "tree": "code",
+    "blob": "code",
+    "commits": "changes",
+    "commit": "changes",
+    "tags": "releases",
 }
 
 
@@ -62,6 +63,7 @@ class Observation:
     label: str
     origin: Origin = "other"
     genre: str | None = None
+    section: Section | None = None
 
 
 def music_source(event: Event) -> bool:
@@ -90,7 +92,7 @@ def _plain(value: str | None) -> bool:
     )
 
 
-def _site(url: str, domain: str) -> tuple[Kind, str, str, str, str] | None:
+def _site(url: str, domain: str) -> tuple[Kind, str, str, str, str, Section] | None:
     """Use a small set of known site structures. Never return page titles, paths or owners."""
     if not url.isprintable() or "\\" in url or sensitive_label(url):
         return None
@@ -115,7 +117,7 @@ def _site(url: str, domain: str) -> tuple[Kind, str, str, str, str] | None:
     if host in _DOCS:
         if len(path) < 2 or path[0] in {"login", "search", "account", "users"}:
             return None
-        return "reading", host, _DOCS[host], page_key, ""
+        return "reading", host, _DOCS[host], page_key, "", "docs"
     if host not in _REPOSITORIES or len(path) < 2:
         return None
     owner, repo, *tail = path
@@ -140,7 +142,15 @@ def _site(url: str, domain: str) -> tuple[Kind, str, str, str, str] | None:
     version = ""
     if len(tail) == 3 and tail[:2] == ["releases", "tag"] and _VERSION.fullmatch(tail[2]):
         version = tail[2]
-    return "project", digest([host, owner.casefold(), repo.casefold()]), repo, page_key, version
+    section: Section = _SECTIONS[tail[0]] if tail else "overview"
+    return (
+        "project",
+        digest([host, owner.casefold(), repo.casefold()]),
+        repo,
+        page_key,
+        version,
+        section,
+    )
 
 
 def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | None:
@@ -180,7 +190,19 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
         identity = _site(url, facts.domain)
         if not identity or (facts.title and sensitive_label(facts.title)):
             return None
-        observation = Observation(key, stamp, day, (source, connection, profile), *identity)
+        kind, subject, name, page, version, section = identity
+        observation = Observation(
+            key,
+            stamp,
+            day,
+            (source, connection, profile),
+            kind,
+            subject,
+            name,
+            page,
+            version,
+            section=section,
+        )
     else:
         track = fields.get("music.track_id")
         if not track or not facts.title or not _plain(facts.title):

@@ -111,3 +111,56 @@ def test_browser_uses_only_structural_facts_within_one_profile():
 )
 def test_no_untrusted_browser_label_or_origin(host, path, edits):
     assert project(page("a", instant(8), path, host=host, **edits)) is None
+
+
+def test_radio_dates_cannot_turn_one_album_into_a_multi_day_story():
+    a = song("a", instant(2), "Tide", origin="userfm")
+    b = song("b", instant(4), "Tide", origin="userfm")
+    c = song("c", instant(6), "Road")
+    d = song("d", instant(6, 12), "Trip")
+    assert grouped(a, b, c, d) == []
+    [story] = grouped(a, b, c, d, song("e", instant(8), "Road"))
+    assert story.cue.count == 5 and story.cue.radio == 2
+    assert story.cue.links[0].relation == "return"
+    assert story.cue.links[0].first.event_id == "c"
+    assert all(
+        p.event_id not in {"a", "b"} for link in story.cue.links for p in (link.first, link.last)
+    )
+
+
+def test_projects_offer_only_known_sections_and_a_repeated_document_can_stand_on_its_own():
+    records = [
+        page("a", instant(1), "studio/harbor"),
+        page("b", instant(2), "studio/harbor/commit/123ab"),
+        page("c", instant(3), "studio/harbor"),
+    ]
+    [story] = grouped(*records)
+    first, alternate = story.cue.links
+    assert (first.first.section, first.last.section) == ("overview", "changes")
+    assert alternate.last.event_id == "c"
+    assert "123ab" not in str(story)
+    docs = [page(str(i), instant(i), "library/abc", host="docs.python.org") for i in range(1, 4)]
+    assert not grouped(*docs[:2])
+    [single] = grouped(*docs)
+    assert single.cue.distinct == 1 and single.cue.links[0].last.section == "docs"
+
+
+def test_shortlist_is_broader_than_the_final_family_budget():
+    from magi.timeline.album.activity import as_pick
+    from magi.timeline.album.selection import for_model, ranked
+
+    songs = [
+        song(f"m{i}-{d}", instant(i + d), "Track", artist=f"Artist{i}")
+        for i in range(1, 6)
+        for d in [0, 1]
+    ]
+    pages = [
+        page(f"b{i}-{d}", instant(i + d), f"studio/harbor{i}/issues/{d}")
+        for i in range(1, 6)
+        for d in [0, 1, 2]
+    ]
+    picks = [as_pick(group, ZONE) for group in grouped(*songs, *pages)]
+    assert len(for_model(picks)) == 10
+    result = ranked(picks, limit=4)
+    assert sorted(p.cue.kind for p in result) == ["music", "music", "project", "project"]
+    assert len(ranked([p for p in picks if p.cue.kind == "music"], limit=4)) == 2

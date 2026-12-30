@@ -191,13 +191,20 @@ def candidate(
     )
 
 
-def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
+def _family(row: Pick) -> str | None:
+    if not row.cue:
+        return None
+    return "music" if row.cue.kind in ("music", "genre") else "web"
+
+
+def ranked(items: list[Pick], *, limit: int, shortlist: bool = False) -> list[Pick]:
     """Give the owner's choices priority, then spread finite space across days and sources."""
     pending = sorted(items, key=lambda x: (x.timestamp, x.event_id))
     selected: list[Pick] = []
     days: Counter[date] = Counter()
     sources: Counter[str] = Counter()
     groups: Counter[str] = Counter()
+    families: Counter[str] = Counter()
     distances = dict.fromkeys((row.day for row in items), 0)
     order = {"saved": 0, "note": 1, "experience": 2, "words": 3, "activity": 4}
 
@@ -205,9 +212,10 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
         return (
             int(x.lane != "saved"),
             groups[x.experience_id] if x.experience_id else 0,
-            days[x.day],
             int(x.lane == "activity"),
             int(x.lane == "activity" and not x.cue and not x.photo_connection),
+            int(x.cue is not None and x.cue.links[0].relation == "span"),
+            days[x.day],
             sources[x.source],
             order[x.lane],
             -x.cue.strength if x.cue else 0,
@@ -223,12 +231,15 @@ def ranked(items: list[Pick], *, limit: int) -> list[Pick]:
             distances[day] = distance if len(selected) == 1 else min(previous, distance)
         days[best.day] += 1
         sources[best.source] += 1
+        if family := _family(best):
+            families[family] += 1
         if best.experience_id:
             groups[best.experience_id] += 1
         pending = [
             row
             for row in pending
             if row.event_id != best.event_id
+            and (shortlist or not family or _family(row) != family or families[family] < 2)
             and (
                 row.cue
                 or best.cue
@@ -247,5 +258,5 @@ def for_model(items: list[Pick]) -> list[Pick]:
     activity = [item for item in eligible if item.lane == "activity"]
     keep = min(len(personal), MODEL_LIMIT - min(len(activity), MODEL_LIMIT // 4))
     words = ranked(personal, limit=keep)
-    rest = ranked(activity, limit=MODEL_LIMIT - len(words))
+    rest = ranked(activity, limit=MODEL_LIMIT - len(words), shortlist=True)
     return sorted(words + rest, key=lambda x: (x.timestamp, x.event_id))

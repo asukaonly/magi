@@ -8,7 +8,7 @@ from itertools import pairwise
 from typing import Literal
 
 from ...memory.l2.experiences.curation import digest
-from .observations import Kind, Observation, Stream
+from .observations import Kind, Observation, Section, Stream
 
 
 Band = Literal["higher", "familiar"]
@@ -19,6 +19,7 @@ class Point:
     event_id: str
     timestamp: float
     label: str
+    section: Section | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,12 +54,16 @@ class Group:
 
 
 def _point(row: Observation) -> Point:
-    return Point(row.event_id, row.timestamp, row.label)
+    return Point(row.event_id, row.timestamp, row.label, row.section)
 
 
 def _links(rows: list[Observation], kind: Kind) -> tuple[Link, ...]:
     options: list[Link] = []
     if kind in ("music", "genre"):
+        # An automatic queue may be part of the count but cannot anchor a story.
+        rows = [row for row in rows if row.origin != "radio"]
+        if len(rows) < 2 or rows[-1].timestamp - rows[0].timestamp < 300:
+            return ()
         tracks: dict[str, list[Observation]] = defaultdict(list)
         for row in rows:
             tracks[row.object_id].append(row)
@@ -81,10 +86,23 @@ def _links(rows: list[Observation], kind: Kind) -> tuple[Link, ...]:
         for a, b in sorted(transitions, key=lambda pair: pair[1].timestamp - pair[0].timestamp)[:2]:
             options.append(Link("change", _point(a), _point(b)))
     first, last = rows[0], rows[-1]
-    if not options or (
-        first.label and last.label and first.label != last.label and kind in ("music", "genre")
+    if kind == "project" and not options and first.section == last.section:
+        # Preserve the return to the same subject with a more specific page when possible.
+        other = next(
+            (r for r in reversed(rows) if r.day != first.day and r.section != first.section), None
+        )
+        if other:
+            options.append(Link("span", _point(first), _point(other)))
+    span = Link("span", _point(first), _point(last))
+    if (
+        not options
+        or (kind in ("music", "genre") and first.label != last.label)
+        or (
+            kind == "project"
+            and all((link.first, link.last) != (span.first, span.last) for link in options)
+        )
     ):
-        options.append(Link("span", _point(first), _point(last)))
+        options.append(span)
     return tuple(options)
 
 
@@ -100,18 +118,26 @@ def _group(rows: list[Observation], kind: Kind, subject: str, title: str) -> Gro
     if rows[-1].timestamp - rows[0].timestamp < 300:
         return None
     links = _links(rows, kind)
-    if kind in ("project", "reading"):
+    if not links:
+        return None
+    if kind == "reading" and distinct == 1:
+        if days < 3:
+            return None
+    elif kind in ("project", "reading"):
         if days < 2 or distinct < 2 or (count < 3 and links[0].relation != "change"):
             return None
     elif kind == "genre":
-        if days < 3 or distinct < 3 or count - radio < 3:
+        if (
+            len({r.day for r in rows if r.origin != "radio"}) < 3
+            or len({r.object_id for r in rows if r.origin != "radio"}) < 3
+        ):
             return None
     elif count - radio < 2:
         # Consecutive radio tracks and passive completions are not deliberate choices.
         return None
     elif not (
-        days >= 2
-        or (distinct >= 3 and directed >= 2)
+        len({r.day for r in rows if r.origin != "radio"}) >= 2
+        or (len({r.object_id for r in rows if r.origin != "radio"}) >= 3 and directed >= 2)
         or (links[0].relation == "return" and directed >= 1)
     ):
         return None

@@ -590,6 +590,18 @@
       "model": "{{permitted}} 条符合模型处理条件，去重并限制数量后最多能送入 {{shortlisted}} 条。本次未发送。"
     },
     "album": {
+      "pages": "{{first}} · {{from}}\n{{last}} · {{to}}",
+      "samePage": "{{first}} 和 {{last}} 的记录里出现了同一页文档。",
+      "sections": {
+        "overview": "项目首页",
+        "code": "源代码",
+        "reviews": "合并请求",
+        "issues": "问题列表与详情",
+        "changes": "提交记录",
+        "releases": "版本页面",
+        "checks": "构建与检查",
+        "docs": "文档"
+      },
       "history": "记录充足时，对照前三个月的出现频率，不发送往月原文",
       "higher": "在有同类记录的日子里，这个月出现得更频繁。",
       "familiar": "此前也有至少两个月出现过。",
@@ -598,7 +610,6 @@
         "return": "{{first}} 和 {{last}} 的记录里，都有《{{track}}》。",
         "change": "{{first}} 的页面是 {{from}}，{{last}} 的页面是 {{to}}。",
         "tracks": "{{first}} · 《{{from}}》\n{{last}} · 《{{to}}》",
-        "span": "{{first}} 和 {{last}}，都出现过这个主题。",
         "days_one": "{{count}} 天",
         "days_other": "{{count}} 天",
         "records_other": "{{count}} 条记录",

@@ -29,6 +29,13 @@ queue alone, aliases, the apparent duration of a cache update and a liked
 flag alone do not establish a deliberate listen. Count records rather than
 claiming playback, preference or attention.
 
+Radio tracks cannot supply an endpoint or satisfy the cross-day test.
+A displayed selection allows at most two music groups and two web
+groups, even when one family could fill all four positions. The model
+shortlist is broader. Project links may carry a checked page category
+such as source code, issues or releases. A single documentation page
+requires records on at least three days. Page identity stays local.
+
 Browser reduction recognizes repeated project activity on GitHub, GitLab
 and Gitee and a bounded set of documentation sites. Only a checked project
 slug, a fixed documentation label and version-shaped release tags can

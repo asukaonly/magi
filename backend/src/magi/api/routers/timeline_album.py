@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ...timeline.album.candidates import Month
 from ...timeline.album.coverage import check_coverage
 from ...timeline.album.imports import import_months
+from ...timeline.album.observations import Section
 from ...timeline.album.keeps import chat_keep
 from ...timeline.album.reading import Intent, Scope, read_album
 from ..data_epoch import check_expected_data_epoch
@@ -199,6 +200,7 @@ class AlbumPoint(BaseModel):
     event_id: str
     timestamp: float
     label: str = Field(max_length=100)
+    section: Section | None
 
 
 class AlbumLink(BaseModel):

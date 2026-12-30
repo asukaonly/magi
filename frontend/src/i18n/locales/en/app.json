@@ -590,6 +590,18 @@
       "model": "{{permitted}} pass the model content filters. Up to {{shortlisted}} would fit after deduplication and limits. Nothing was sent."
     },
     "album": {
+      "pages": "{{first}} · {{from}}\n{{last}} · {{to}}",
+      "samePage": "The same documentation page appears on {{first}} and {{last}}.",
+      "sections": {
+        "overview": "Project overview",
+        "code": "Source code",
+        "reviews": "Pull requests",
+        "issues": "Issues",
+        "changes": "Commits",
+        "releases": "Versions",
+        "checks": "Builds and checks",
+        "docs": "Documentation"
+      },
       "history": "Compare frequency across the previous three months when coverage allows. No past excerpts are sent.",
       "higher": "This appeared on a larger share of recorded days than in earlier months.",
       "familiar": "This also appeared in at least two earlier months.",
@@ -598,7 +610,6 @@
         "return": "“{{track}}” appears on both {{first}} and {{last}}.",
         "change": "A page for {{from}} appears at {{first}}, followed by {{to}} at {{last}}.",
         "tracks": "{{first}} · “{{from}}”\n{{last}} · “{{to}}”",
-        "span": "Recorded at {{first}} and again at {{last}}.",
         "days_one": "{{count}} day",
         "days_other": "{{count}} days",
         "records_other": "{{count}} records",

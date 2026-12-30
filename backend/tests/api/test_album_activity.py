@@ -52,6 +52,7 @@ async def test_activity_groups_precede_time_sampling_and_need_web_permission(alb
         "event_id": "track1",
         "timestamp": instant(10),
         "label": "River",
+        "section": None,
     }
     assert cue["link"]["last"]["event_id"] == "track3"
     assert "members" not in cue and "revision" not in cue and "Missing" not in str(view)

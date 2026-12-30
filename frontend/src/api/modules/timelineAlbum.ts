@@ -4,7 +4,10 @@ import { experienceImageSchema } from './timelineExperiences';
 
 const id = z.string().trim().min(1);
 const account = z.object({source:id, connection_id:id}).strict();
-const point = z.object({event_id:id, timestamp:z.number().finite(), label:z.string().max(100)}).strict();
+const point = z.object({
+  event_id:id, timestamp:z.number().finite(), label:z.string().max(100),
+  section:z.enum(['overview','code','reviews','issues','changes','releases','checks','docs']).nullable(),
+}).strict();
 const cue = z.object({
   kind:z.enum(['music','genre','project','reading']),
   baseline:z.enum(['higher','familiar']).nullable(),
@@ -52,13 +55,16 @@ function validCue(row: AlbumItem, scope: AlbumScope, end: number): boolean {
       days > count || distinct > count) return false;
   if (web) {
     const validVersion = (text: string) => !text || /^v?\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(text);
-    return days >= 2 && distinct >= 2 && relation !== 'return' &&
+    const validSection = (p:typeof first) => kind === 'reading'
+      ? p.section === 'docs' && !p.label
+      : !!p.section && p.section !== 'docs' && (!p.label || p.section === 'releases');
+    return days >= 2 && (distinct >= 2 || (kind === 'reading' && days >= 3)) && relation !== 'return' &&
+      validSection(first) && validSection(last) &&
       /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(row.text) &&
       validVersion(first.label) && validVersion(last.label) &&
-      (kind !== 'reading' || (!first.label && !last.label)) &&
       (relation !== 'change' || (!!first.label && !!last.label && first.label !== last.label));
   }
-  return !!first.label.trim() && !!last.label.trim() && relation !== 'change' &&
+  return first.section === null && last.section === null && !!first.label.trim() && !!last.label.trim() && relation !== 'change' &&
     (relation !== 'return' || first.label === last.label);
 }
 

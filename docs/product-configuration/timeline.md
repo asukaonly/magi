@@ -144,12 +144,14 @@ selection are separate choices. No image bytes go to the selector.
 
 Recurring music can appear as one item with two dated records. Counts
 describe observations, including songs from a queue, without assuming a
-complete listen or a preference. The two links open the underlying
-originals independently. **Arrange this month** optionally includes
+complete listen or a preference. Radio records cannot supply either
+highlighted date. Up to two music groups and two browsing groups can
+appear. The two links open the underlying originals independently. **Arrange this month** optionally includes
 recurring projects and documentation from recognized sites. Browsing
 is off by default and unavailable in an import-only reading. This grant
 covers a checked project or documentation name and, when available,
-version labels. Unavailable, omitted and model-restricted records cannot
+version labels and named page categories such as code or issues.
+Unavailable, omitted and model-restricted records cannot
 contribute to a group. Coverage counts the reference originals represented
 by groups, so more than four originals may be represented.
 
