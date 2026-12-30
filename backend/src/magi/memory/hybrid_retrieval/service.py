@@ -525,6 +525,7 @@ class HybridRetrievalService(
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         from ..experience_evidence import authorize_experiences
         payload.l2_experiences = await authorize_experiences(self._memory, payload, request, expand=False)
+        experience_ids = frozenset(row["experience_id"] for row in payload.l2_experiences)
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,
@@ -533,7 +534,9 @@ class HybridRetrievalService(
         from ..recall_events import attach_linked_chat_context
 
         await attach_linked_chat_context(self._memory, payload, request)
-        payload = self._apply_llm_egress_privacy(request=request, payload=payload)
+        payload = self._apply_llm_egress_privacy(
+            request=request, payload=payload, authorized_experience_ids=experience_ids,
+        )
         if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
             await self._record_fact_subject_evidence(payload, fact_subject)
         self._result_fusion.fit_window(payload, request.query)

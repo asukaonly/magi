@@ -1260,6 +1260,13 @@ qualify to see material destined for a local answer model. When they cannot,
 selection is skipped. Results exclude cover references, editing metadata and
 excluded members.
 
+The final cloud projection keeps a canonical experience UUID only in the
+top-level identity field of a currently authorized experience. Drafts,
+unverified payloads, free text, nested metadata and traces cannot claim this
+exception. A numeric match inside a host-issued identifier must not break
+reference identity. The same text in an annotation is still subject to
+source privacy and redaction.
+
 The evaluation answer window packs complete experience records alongside
 other L2 evidence. Evaluation and tool rendering share the user-note and
 generated-review labels and show up to three original event references.

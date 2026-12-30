@@ -63,6 +63,61 @@ async def _confirmed(memory, ids, *, note="This was a business trip"):
 
 
 @pytest.mark.asyncio
+async def test_cloud_recall_preserves_only_bound_experience_identity(experience_memory, monkeypatch):
+    from uuid import UUID, uuid4
+
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from memory.test_durable_forgetting import _event
+
+    # The middle digits of this generated UUID match the payment-card filter.
+    issued = UUID("50dbe7fe-2366-4289-9031-933236d380bd")
+    identifiers = iter((uuid4(), issued))
+    monkeypatch.setattr("magi.memory.l2.experiences.curation_drafts.uuid4", lambda: next(identifiers))
+    await experience_memory.l1.store(_event("journey", content="Kyoto"))
+    key = await _confirmed(experience_memory, ["journey"])
+    assert key == str(issued)
+    request = RetrievalQuery(query="Kyoto", query_mode="experience_recall", user_id="u1", is_local_llm=False)
+    service = HybridRetrievalService(experience_memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+    payload = await service.query(request)
+    [experience] = payload.l2_experiences
+    assert experience["experience_id"] == key
+    assert experience["user_note"] == "This was a business trip"
+
+    store = DraftStore(experience_memory.l2.db_path, "u1")
+    await store.annotate(key, (await store.read(key))["annotation_revision"], {"user_note": key})
+    assert not (await service.query(request)).l2_experiences
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_cloud_identity_is_scoped_to_an_authorized_canonical_field(bound):
+    from magi.memory.hybrid_retrieval.model_egress import apply_llm_egress_privacy
+
+    key = "50dbe7fe-2366-4289-9031-933236d380bd"
+    masked = "50dbe7fe-[REDACTED_CARD]d380bd"
+    payload = RetrievalPayload(
+        l2_experiences=[
+            {"experience_id": key, "user_note": key, "other": {"experience_id": key}},
+            {"experience_id": key + "-untrusted"},
+        ],
+        l1_events=[{"event_id": "event", "metadata_json": {"experience_id": key}}],
+        trace={"experience_id": key},
+    )
+    result = apply_llm_egress_privacy(
+        request=RetrievalQuery(query="Kyoto", is_local_llm=False),
+        payload=payload, authorized_experience_ids=frozenset((key, key + "-untrusted")) if bound else frozenset(),
+    )
+    assert result.l2_experiences == [
+        {"experience_id": key if bound else masked, "user_note": masked, "other": {"experience_id": masked}},
+        {"experience_id": masked + "-untrusted"},
+    ]
+    assert result.l1_events[0]["metadata_json"]["experience_id"] == masked
+    assert result.trace["experience_id"] == masked
+    assert result.trace["egress_privacy"]["redacted"] is True
+
+
+@pytest.mark.asyncio
 async def test_scoped_chat_rechecks_all_501_members_and_old_field_dependencies(experience_memory):
     from dataclasses import replace
 

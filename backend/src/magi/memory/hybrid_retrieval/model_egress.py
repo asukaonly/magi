@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from typing import Any
+from uuid import UUID
 
 from ..context_scope import normalize_context_scope
 from ..model_egress import MemoryModelEgress
@@ -45,28 +46,51 @@ def prepare_model_prompt(
     return policy.prepare_text(text)
 
 
-def redact_recall_record(
+def _canonical_experience_id(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) != 36:
+        return False
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        return False
+    return parsed.version == 4 and str(parsed) == value
+
+
+def _redact_recall_record(
     value: Any,
     *,
-    scope_field: str | None,
+    section: str,
     resolved_conditions: list[dict[str, str]],
+    authorized_experience_ids: frozenset[str],
 ) -> tuple[Any, bool]:
-    """Preserve only canonical host-resolved scope references in their typed output fields."""
-    scope = value.get(scope_field) if scope_field and isinstance(value, dict) else None
-    if isinstance(scope, dict) and isinstance(scope.get("all_of"), list):
-        verified = [condition for condition in resolved_conditions if condition in scope["all_of"]]
-        if verified and scope == {"all_of": verified}:
-            remaining = {key: item for key, item in value.items() if key != scope_field}
-            clean, changed = redact_structured_for_cloud(remaining)
-            clean[scope_field] = {"all_of": verified}
-            return clean, changed
-    return redact_structured_for_cloud(value)
+    """Keep host-resolved references separate from free text and nested metadata."""
+    if not isinstance(value, dict):
+        return redact_structured_for_cloud(value)
+
+    references: dict[str, Any] = {}
+    if section == "l2_experiences":
+        key = value.get("experience_id")
+        if _canonical_experience_id(key) and key in authorized_experience_ids:
+            references["experience_id"] = key
+    elif section in {"trace", "l2_relationships", "l2_assertions"}:
+        field = "context_scope" if section == "trace" else "scope"
+        scope = value.get(field)
+        if isinstance(scope, dict) and isinstance(scope.get("all_of"), list):
+            verified = [condition for condition in resolved_conditions if condition in scope["all_of"]]
+            if verified and scope == {"all_of": verified}:
+                references[field] = {"all_of": verified}
+    if not references:
+        return redact_structured_for_cloud(value)
+    clean, changed = redact_structured_for_cloud({key: item for key, item in value.items() if key not in references})
+    clean.update(references)
+    return clean, changed
 
 
 def apply_llm_egress_privacy(
     *,
     request: RetrievalQuery,
     payload: RetrievalPayload,
+    authorized_experience_ids: frozenset[str] = frozenset(),
 ) -> RetrievalPayload:
     """Apply the same recipient policy to originals, bundled evidence, summaries and traces."""
     is_local = (
@@ -167,22 +191,23 @@ def apply_llm_egress_privacy(
         rows = getattr(payload, attr)
         if not rows:
             continue
-        scope_field = "scope" if attr in {"l2_relationships", "l2_assertions"} else None
         permitted = []
         for row in rows:
             if is_excluded_from_llm(row):
                 excluded_count += 1
                 continue
             if mask:
-                row, changed = redact_recall_record(
-                    row, scope_field=scope_field, resolved_conditions=resolved_conditions,
+                row, changed = _redact_recall_record(
+                    row, section=attr, resolved_conditions=resolved_conditions,
+                    authorized_experience_ids=authorized_experience_ids,
                 )
                 any_redacted = any_redacted or changed
             permitted.append(row)
         setattr(payload, attr, permitted)
     if mask and payload.trace:
-        payload.trace, trace_changed = redact_recall_record(
-            payload.trace, scope_field="context_scope", resolved_conditions=resolved_conditions,
+        payload.trace, trace_changed = _redact_recall_record(
+            payload.trace, section="trace", resolved_conditions=resolved_conditions,
+            authorized_experience_ids=authorized_experience_ids,
         )
         any_redacted = any_redacted or trace_changed
 
