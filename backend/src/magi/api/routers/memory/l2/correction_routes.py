@@ -16,7 +16,7 @@ from .....memory.l2.corrections.service import (
     MemoryCorrectionValidationError,
 )
 from .. import dependencies
-from ..helpers import canonical_self_id, memory_t
+from ..helpers import CANONICAL_SELF_ENTITY_ID, memory_t
 from ..router import memory_router
 from ..schemas import (
     MemoryCorrectionCommandResponse,
@@ -55,7 +55,7 @@ async def apply_memory_correction(
     audit_event_id = (
         None if body.source_event_id is not None else generate_event_id(prefix="correction_audit")
     )
-    actor_id = canonical_self_id(unified_memory)
+    actor_id = CANONICAL_SELF_ENTITY_ID
     try:
         if body.target.kind == "assertion":
             replacement_value = _assertion_replacement_value(body)
@@ -184,13 +184,13 @@ async def revert_memory_correction(
             result = await l2.revert_assertion_correction(
                 correction_id=correction_id,
                 request_id=body.request_id,
-                actor_id=canonical_self_id(unified_memory),
+                actor_id=CANONICAL_SELF_ENTITY_ID,
             )
         else:
             result = await l2.revert_relationship_correction(
                 correction_id=correction_id,
                 request_id=body.request_id,
-                actor_id=canonical_self_id(unified_memory),
+                actor_id=CANONICAL_SELF_ENTITY_ID,
             )
     except MemoryCorrectionConflictError as exc:
         raise HTTPException(

@@ -34,7 +34,6 @@ vi.mock('@/api/modules/memory', () => ({
     getL0Sessions: vi.fn(),
     getL1Events: vi.fn(),
     getL2Statistics: vi.fn(),
-    getIdentityLinks: vi.fn(),
     getL2Relations: vi.fn(),
     getL2Assertions: vi.fn(),
     getL2Entities: vi.fn(),
@@ -83,10 +82,6 @@ describe('useMemory clear convergence', () => {
     vi.mocked(memoryApi.getL2Statistics).mockResolvedValue({
       relation_count: 0,
       assertion_count: 0,
-    });
-    vi.mocked(memoryApi.getIdentityLinks).mockResolvedValue({
-      canonical_self_id: 'self',
-      links: [],
     });
     vi.mocked(memoryApi.getL2Relations).mockResolvedValue(emptyPage);
     vi.mocked(memoryApi.getL2Assertions).mockResolvedValue(emptyPage);

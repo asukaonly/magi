@@ -71,7 +71,6 @@ export interface BuildKnowledgeItemsParams {
   relations: L2Relation[];
   assertions: L2Assertion[];
   entityById: Map<string, L2Entity>;
-  selfEntityAliases: Set<string>;
   t: MemoryTranslateFn;
 }
 
@@ -86,7 +85,6 @@ export interface BuildEntityOverviewItemsParams {
   entityById: Map<string, L2Entity>;
   snapshots: L2Snapshot[];
   knowledgeItems: KnowledgeItem[];
-  selfEntityAliases: Set<string>;
   t: MemoryTranslateFn;
 }
 

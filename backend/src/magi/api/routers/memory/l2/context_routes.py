@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from fastapi import HTTPException, status
 
+from magi.identity import CANONICAL_LOCAL_USER
+
 from .. import dependencies
-from ..helpers import canonical_self_id, memory_t
+from ..helpers import memory_t
 from ..router import memory_router
 from ..schemas import MemoryContextOptionsResponse
 
@@ -28,8 +30,7 @@ async def get_memory_context_options() -> MemoryContextOptionsResponse:
         )
 
     catalog = l2.context_catalog
-    chat_user_id = canonical_self_id(unified_memory).removeprefix("user:")
-    workspace_paths = await dependencies.get_chat_read_service().alist_workspace_paths(chat_user_id)
+    workspace_paths = await dependencies.get_chat_read_service().alist_workspace_paths(CANONICAL_LOCAL_USER)
     options = await catalog.sync_workspace_project_options(
         [str(path).strip() for path in workspace_paths if str(path).strip()]
     )

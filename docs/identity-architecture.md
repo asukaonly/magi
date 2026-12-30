@@ -289,6 +289,16 @@ putting it in `channels/` would conflate session and user identity.
 Channel ingress owns external identity resolution. Internal messages already
 carry a Magi user ID.
 
+Profile repositories and workspace reads take the canonical local user ID
+(`local_user`). L2 graph subjects and correction actors use its entity ID
+(`user:local_user`). The portrait builder derives the entity ID from the
+user ID once.
+
+The desktop L2 knowledge view recognizes only the local user ID, its
+`user:`-prefixed entity ID and `user:self` as the owner. Channel account
+bindings stay in the identity module. The memory API does not expose those
+bindings or use them as entity aliases.
+
 | Site | Responsibility |
 | --- | --- |
 | `channels/session_mapper.py::resolve_or_create` | Require the identity module. Resolve the sender on creation and reuse under the mapping lock. Reject an empty or changed owner before touching, replacing or opening a session. |

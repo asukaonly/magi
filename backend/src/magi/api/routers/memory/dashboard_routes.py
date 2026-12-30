@@ -14,7 +14,7 @@ from magi.memory.l2.assertion_display import decorate_assertion_display
 from magi.memory.l2.profile_protection import is_private_trait
 
 from . import dependencies
-from .helpers import canonical_self_id, memory_t
+from .helpers import CANONICAL_SELF_ENTITY_ID, memory_t
 from .l2.status import (
     build_background_pending_response,
     build_embedding_pending_from_store,
@@ -142,7 +142,7 @@ async def _collect_dashboard_snapshot(
     l2 = stores.l2
     l3 = stores.l3
     l4 = stores.l4
-    subject_id = canonical_self_id(unified_memory)
+    subject_id = CANONICAL_SELF_ENTITY_ID
     today_start = _start_of_local_today()
     pipeline_stats = (
         unified_memory.get_l2_pipeline_stats()

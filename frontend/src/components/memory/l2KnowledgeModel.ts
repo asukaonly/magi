@@ -44,7 +44,6 @@ export {
   type MemoryTranslateFn,
 } from './l2KnowledgeTypes';
 export {
-  buildSelfEntityAliasSet,
   coerceKnowledgeEventIds,
   coerceKnowledgeText,
   formatConfidence,
@@ -141,10 +140,9 @@ export const buildKnowledgeItems = ({
   relations,
   assertions,
   entityById,
-  selfEntityAliases,
   t,
 }: BuildKnowledgeItemsParams): KnowledgeItem[] => {
-  const getEntityName = (entityId: string) => getReadableEntityName(t, entityId, entityById.get(entityId), selfEntityAliases);
+  const getEntityName = (entityId: string) => getReadableEntityName(t, entityId, entityById.get(entityId));
   const getEntityType = (entityId: string, fallback?: string | null) => entityById.get(entityId)?.entity_type || fallback || null;
   const getEntityTypeLabel = (entityType: string | null | undefined) => getReadableEntityType(t, entityType) || entityType || null;
 
@@ -299,7 +297,6 @@ export const buildEntityOverviewItems = ({
   entityById,
   snapshots,
   knowledgeItems,
-  selfEntityAliases,
   t,
 }: BuildEntityOverviewItemsParams): EntityOverviewItem[] => {
   type EntityDraft = {
@@ -313,14 +310,14 @@ export const buildEntityOverviewItems = ({
     lastUpdatedAt: number | null;
   };
 
-  const getEntityName = (entityId: string) => getReadableEntityName(t, entityId, entityById.get(entityId), selfEntityAliases);
+  const getEntityName = (entityId: string) => getReadableEntityName(t, entityId, entityById.get(entityId));
   const getEntityTypeLabel = (entityType: string | null | undefined) => getReadableEntityType(t, entityType) || entityType || null;
   const drafts = new Map<string, EntityDraft>();
   const ensureDraft = (entityId: string, entityType?: string | null) => {
     const entity = entityById.get(entityId);
-    const overviewKey = getEntityOverviewKey(entityId, entity, selfEntityAliases);
+    const overviewKey = getEntityOverviewKey(entityId);
     const snapshot = snapshots.find(
-      (item) => getEntityOverviewKey(item.entity_id, entityById.get(item.entity_id), selfEntityAliases) === overviewKey
+      (item) => getEntityOverviewKey(item.entity_id) === overviewKey
     );
     const existing = drafts.get(overviewKey);
     if (existing) {

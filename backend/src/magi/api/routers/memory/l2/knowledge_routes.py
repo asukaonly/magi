@@ -12,7 +12,7 @@ from magi.memory.l2.profile_protection import is_private_trait
 from magi.memory.l2.retrieval.knowledge_filters import KnowledgeStatusGroup, PendingAssertionGroup
 
 from .. import dependencies
-from ..helpers import canonical_self_id, memory_t
+from ..helpers import CANONICAL_SELF_ENTITY_ID, memory_t
 from ..router import memory_router
 from ..schemas import AssertionFeedbackRequest, GraphConflictRuleBody
 from .....user_profile.portrait_projection_scheduler import (
@@ -106,7 +106,7 @@ async def list_l2_assertions(
     if pending_group:
         filters.update({
             "pending_group": pending_group,
-            "entity_id": canonical_self_id(unified_memory),
+            "entity_id": CANONICAL_SELF_ENTITY_ID,
             "entity_type": "user",
             "include_inactive": False,
             "include_expired": False,
@@ -206,21 +206,6 @@ async def list_l2_conflict_rules():
     if not unified_memory or not unified_memory.l2:
         return []
     return await unified_memory.l2.list_graph_conflict_rules()
-
-
-@memory_router.get("/identity/links")
-async def list_memory_identity_links():
-    """List runtime-to-memory identity mappings for frontend debugging views."""
-    unified_memory = dependencies._resolve_unified_memory()
-    if not unified_memory or not hasattr(unified_memory, "list_identity_links"):
-        return {
-            "canonical_self_id": canonical_self_id(unified_memory),
-            "links": [],
-        }
-    return {
-        "canonical_self_id": canonical_self_id(unified_memory),
-        "links": await unified_memory.list_identity_links(),
-    }
 
 
 @memory_router.put("/l2/conflict-rules/{predicate}")

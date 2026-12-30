@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import surface from '../../../contracts/api/client-surface.json';
 import examples from '../../../contracts/api/frontend-identity-examples.json';
 import { ApiContractError } from '@/api/config-contract';
 import { api } from '@/api/client';
 import { entityIdentityApi, parseIdentityPreview, parseIdentityResult, type EntityChangeCommand } from '@/api/modules/entityIdentity';
 import { ENTITY_TYPES } from '@/api/generated/entity-types';
 import { EXTRACTABLE_ENTITY_TYPES, getEntityTypeLabel } from '@/utils/entity-types';
-import { buildSelfEntityAliasSet, getEntityOverviewKey, getReadableEntityName } from '@/components/memory/l2KnowledgeModelHelpers';
+import { getEntityOverviewKey, getReadableEntityName } from '@/components/memory/l2KnowledgeModelHelpers';
+import { useMemory } from '@/hooks/useMemory';
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 
@@ -81,11 +84,31 @@ describe('one entity type registry and explicit self identity', () => {
     expect(getEntityTypeLabel('brand', (key) => key)).toBe('memory.entityTypes.brand');
   });
 
+  it('loads the knowledge view through the published memory API without channel bindings', async () => {
+    const stats = { relation_count: 4, assertion_count: 8 };
+    const requests = vi.spyOn(api, 'get').mockImplementation(async (path) => {
+      const data = path === '/memory/l2/statistics' ? stats
+        : path === '/memory/l2/conflict-rules' ? [] : { items: [], total: 0 };
+      return { success: true, message: '', data };
+    });
+    const { result } = renderHook(() => useMemory({ initialLoadScope: 'l2' }));
+    await waitFor(() => expect(result.current.l2Stats).toEqual(stats));
+    const published = new Set(surface.operations.filter(op => op.method === 'GET').map(op => op.path));
+    for (const [path] of requests.mock.calls) {
+      expect(published.has(`/api${path}`), path).toBe(true);
+    }
+  });
+
   it('does not turn namesakes or matching ID suffixes into the user', () => {
-    const ids = buildSelfEntityAliasSet('person:owner', []);
-    const namesake = { entity_id: 'person:someone', canonical_name: 'local user', entity_type: 'person', aliases: ['owner', 'user:self'] };
-    expect(getReadableEntityName((key) => key, namesake.entity_id, namesake, ids)).toBe('local user');
-    expect(getEntityOverviewKey('other:owner', undefined, ids)).toBe('other:owner');
-    expect(getEntityOverviewKey('person:owner', undefined, ids)).toBe('user:self');
+    const namesake = { entity_id: 'person:someone', canonical_name: 'local user', entity_type: 'person', aliases: ['local_user', 'user:self'] };
+    expect(getReadableEntityName((key) => key, namesake.entity_id, namesake)).toBe('local user');
+    for (const other of ['person:local_user', 'user:external-alice', 'channel_test_external-alice']) {
+      expect(getEntityOverviewKey(other)).toBe(other);
+    }
+  });
+
+  it.each(['local_user', 'user:local_user', 'user:self'])('groups the desktop owner ID %s under self', (id) => {
+    expect(getEntityOverviewKey(id)).toBe('user:self');
+    expect(getReadableEntityName((key) => key, id, undefined)).toBe('memory.pages.knowledge.entities.self');
   });
 });

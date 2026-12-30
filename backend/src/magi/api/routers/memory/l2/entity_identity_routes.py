@@ -28,7 +28,7 @@ from magi.memory.l2.entities.governance_read import (
 )
 
 from .. import dependencies
-from ..helpers import canonical_self_id
+from ..helpers import CANONICAL_SELF_ENTITY_ID
 from ..router import memory_router
 
 T = TypeVar("T")
@@ -60,7 +60,7 @@ async def apply_entity_change(body: EntityChangeApplyRequest) -> EntityChangeRes
     service = _service()
     memory = dependencies._resolve_unified_memory()
     async with memory.memory_operation_guard():
-        return await _respond(service.apply(body, actor_id=canonical_self_id(memory)))
+        return await _respond(service.apply(body, actor_id=CANONICAL_SELF_ENTITY_ID))
 
 
 @memory_router.get("/l2/entities/reviews", response_model=EntityTypeReviewGroups)

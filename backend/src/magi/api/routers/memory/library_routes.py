@@ -13,7 +13,6 @@ from ....memory.l2.experiences.authority import experience_cards
 from ....memory.personal_history import PersonalHistory
 from . import dependencies
 from .device_access import owner_device
-from .helpers import canonical_self_id
 from .portrait_self_routes import _get_self_portrait
 from .router import memory_router
 from .schemas import RetrievalRequest
@@ -107,7 +106,7 @@ async def memory_library(
         items = list(unique.values())
         return MemoryLibraryPage(items=items[offset:offset + limit], total=len(items), limit=limit, offset=offset)
     if view == "about":
-        portrait = await _get_self_portrait(canonical_self_id(memory))
+        portrait = await _get_self_portrait(CANONICAL_LOCAL_USER)
         content = portrait["self_view"]
         items = [_fact(row) for group in content["world"]["groups"] for row in group["items"]]
         items.extend(_fact(row) for row in content["recent"]["items"])

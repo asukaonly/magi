@@ -26,7 +26,7 @@ def test_knowledge_and_context_routes_use_pathless_repositories(monkeypatch):
         list_tom_assertions=AsyncMock(return_value=[{"assertion_id": "assertion-1"}]),
         count_tom_assertions=AsyncMock(return_value=1),
     )
-    memory = MemoryApiStub(l2=store, identity_resolver=None)
+    memory = MemoryApiStub(l2=store)
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies.get_chat_read_service",

@@ -34,7 +34,6 @@ export const MemoryKnowledgePage = () => {
     l2Relations,
     l2Assertions,
     l2Stats,
-    identityLinks,
     l2Entities,
     l2Mentions,
     l2Snapshots,
@@ -198,7 +197,6 @@ export const MemoryKnowledgePage = () => {
                 stats={l2Stats}
                 relations={l2Relations}
                 assertions={l2Assertions}
-                identityLinks={identityLinks}
                 entities={l2Entities}
                 mentions={l2Mentions}
                 snapshots={l2Snapshots}

@@ -5,7 +5,7 @@ import { APP_EVENTS } from '@/constants/events';
 
 const api = vi.hoisted(() => ({
   getStatistics: vi.fn(), getL0Sessions: vi.fn(), getL0Workbench: vi.fn(), getL1Events: vi.fn(),
-  getL2Statistics: vi.fn(), getIdentityLinks: vi.fn(), getL2ConflictRules: vi.fn(),
+  getL2Statistics: vi.fn(), getL2ConflictRules: vi.fn(),
   getL2Relations: vi.fn(), getL2Assertions: vi.fn(), getL2Entities: vi.fn(),
   getL2Mentions: vi.fn(), getL2Snapshots: vi.fn(), getL3Summaries: vi.fn(), getL4Skills: vi.fn(),
 }));
@@ -16,7 +16,6 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 beforeEach(() => {
   vi.resetAllMocks();
   for (const method of Object.values(api)) method.mockResolvedValue({ items: [], total: 0 });
-  api.getIdentityLinks.mockResolvedValue({ links: [] });
   api.getL2ConflictRules.mockResolvedValue([]);
 });
 

@@ -25,7 +25,6 @@ def client(monkeypatch):
     monkeypatch.setattr(PersonalHistory, "page", l1.page)
     monkeypatch.setattr(PersonalHistory, "originals", l1.originals)
     monkeypatch.setattr(library_routes.dependencies, "_resolve_unified_memory", lambda: memory)
-    monkeypatch.setattr(library_routes, "canonical_self_id", lambda _: "local_user")
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
     with TestClient(app, headers={"x-magi-client-id": "local-owner"}) as client:
@@ -60,6 +59,41 @@ def test_portrait_preserves_review_and_correction_identity(client, monkeypatch):
     assert page["stale"] and page["items"][0]["needs_review"]
     assert page["items"][0]["assertion_id"] == "assertion-1"
     assert page["items"][0]["evidence_ids"] == ["event-1"]
+
+
+@pytest.mark.asyncio
+async def test_library_reads_the_desktop_owners_materialized_portrait(tmp_path):
+    from dependency_injector import providers
+    from httpx import ASGITransport, AsyncClient
+
+    from _shared.user_projections import build_user_projection_repositories
+    from magi.api.routers.memory.portrait_self_routes import override_dependencies_for_test
+    from magi.api.services.profile_services import build_profile_services
+    from magi.core.container import get_container
+    from magi.identity import CANONICAL_LOCAL_USER
+    from magi.user_profile.models import ProfileUpdatePatch
+    from memory.test_durable_forgetting import _build_memory
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        _, commands = build_profile_services(memory)
+        profile = await commands.update_from_settings(ProfileUpdatePatch(real_name="Alex"))
+        repos = build_user_projection_repositories(memory.memory_db_path)
+        assert profile.user_id == CANONICAL_LOCAL_USER
+        app = FastAPI()
+        app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+        with (
+            get_container().unified_memory.override(providers.Object(memory)),
+            override_dependencies_for_test(profile_repo=repos.profile, portrait_repo=repos.portrait, l2=memory.l2),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.get("/api/memory/library", headers={"x-magi-client-id": "local-owner"})
+        assert response.status_code == 200
+        assert any("Alex" in item["text"] for item in response.json()["items"])
+        assert await repos.portrait.get(profile.entity_id) is None
+    finally:
+        await memory.shutdown()
 
 
 def test_search_uses_governed_retrieval_and_deduplicates(client, monkeypatch):

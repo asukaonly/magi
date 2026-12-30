@@ -2010,35 +2010,14 @@ def test_memory_relation_api_hydrates_endpoint_names(monkeypatch):
     ]
 
 
-def test_memory_identity_links_api_returns_empty_payload_when_identity_mapping_is_unavailable(
-    monkeypatch,
-    tmp_path,
-):
-
-    memory = build_memory_store(
-        persist_dir=str(tmp_path / "memory"),
-        l1_db_path=str(tmp_path / "l1.db"),
-        memory_db_path=str(tmp_path / "memory.db"),
-        enable_l0=False,
-        enable_l2=False,
-        enable_l3=False,
-        enable_l4=False,
-    )
+def test_public_memory_api_does_not_expose_channel_identity_bindings():
     app = FastAPI()
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
 
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
-
-    client = TestClient(app)
-    response = client.get("/api/memory/identity/links")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "canonical_self_id": "user:local_user",
-        "links": [],
-    }
+    with TestClient(app) as client:
+        assert client.get("/api/memory/identity/links").status_code == 404
 
 
 def test_memory_background_pending_api_reports_embedding_backlog(monkeypatch):

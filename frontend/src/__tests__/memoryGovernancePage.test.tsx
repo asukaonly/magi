@@ -135,15 +135,12 @@ const baseMemoryState = {
   ],
   l2AssertionsTotal: 1,
   l2Stats: {
-    canonical_self_id: 'user:self',
     relation_count: 1,
     assertion_count: 1,
-    identity_link_count: 1,
     extract_skipped: 0,
     extract_by_evidence_class: {},
     skip_by_reason: {},
   },
-  identityLinks: [],
   l2Entities: [
     {
       entity_id: 'ent_user_8f3e',

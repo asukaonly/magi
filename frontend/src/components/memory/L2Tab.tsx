@@ -12,7 +12,6 @@ import {
   type L2Assertion,
   type L2Entity,
   type L2GraphConflictRule,
-  type MemoryIdentityLink,
   type L2GraphConflictRulePayload,
   type L2Mention,
   type L2Relation,
@@ -23,7 +22,6 @@ import {
   buildEntityOverviewItems,
   buildKnowledgeBaseGroups,
   buildKnowledgeItems,
-  buildSelfEntityAliasSet,
   filterKnowledgeItems,
   type EntityOverviewItem,
   type KnowledgeBaseGroup,
@@ -60,7 +58,6 @@ interface L2TabProps {
   stats: L2Statistics;
   relations: L2Relation[];
   assertions: L2Assertion[];
-  identityLinks: MemoryIdentityLink[];
   entities: L2Entity[];
   mentions: L2Mention[];
   snapshots: L2Snapshot[];
@@ -84,7 +81,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
   stats,
   relations,
   assertions,
-  identityLinks,
   entities,
   mentions,
   snapshots,
@@ -109,11 +105,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
   const entityById = useMemo(
     () => new Map(entities.map((entity) => [entity.entity_id, entity] as const)),
     [entities]
-  );
-
-  const selfEntityAliases = useMemo(
-    () => buildSelfEntityAliasSet(stats.canonical_self_id, identityLinks),
-    [identityLinks, stats.canonical_self_id]
   );
 
   const visibleEventById = useMemo(
@@ -200,8 +191,8 @@ export const L2Tab: React.FC<L2TabProps> = ({
   );
 
   const knowledgeItems = useMemo<KnowledgeItem[]>(
-    () => buildKnowledgeItems({ relations, assertions, entityById, selfEntityAliases, t }),
-    [assertions, entityById, relations, selfEntityAliases, t]
+    () => buildKnowledgeItems({ relations, assertions, entityById, t }),
+    [assertions, entityById, relations, t]
   );
 
   const filteredKnowledgeItems = useMemo(
@@ -228,8 +219,8 @@ export const L2Tab: React.FC<L2TabProps> = ({
   const activeKnowledgeItems = knowledgeItems.filter((item) => item.statusGroup === 'active');
   const reviewKnowledgeItems = knowledgeItems.filter((item) => item.statusGroup === 'needsReview' || item.statusGroup === 'conflicted');
   const entityOverviewItems = useMemo<EntityOverviewItem[]>(
-    () => buildEntityOverviewItems({ entities, entityById, snapshots, knowledgeItems, selfEntityAliases, t }),
-    [entities, entityById, knowledgeItems, selfEntityAliases, snapshots, t]
+    () => buildEntityOverviewItems({ entities, entityById, snapshots, knowledgeItems, t }),
+    [entities, entityById, knowledgeItems, snapshots, t]
   );
   const reviewItems = reviewKnowledgeItems.slice(0, 6);
   const overviewEntities = entityOverviewItems.slice(0, 8);
@@ -283,7 +274,6 @@ export const L2Tab: React.FC<L2TabProps> = ({
   const renderKnowledgeBase = () => knowledgePages ? (
     <L2PagedKnowledgeBrowser
       pages={knowledgePages}
-      selfEntityAliases={selfEntityAliases}
       actionLoading={actionLoading}
       evidenceEventsById={evidenceEventsById}
       loadingEvidenceIds={loadingEvidenceIds}

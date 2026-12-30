@@ -27,7 +27,7 @@ def _client(monkeypatch, store) -> TestClient:  # type: ignore[no-untyped-def]
     )
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory",
-        lambda: MemoryApiStub(l2=store, identity_resolver=None),
+        lambda: MemoryApiStub(l2=store),
     )
     return TestClient(app)
 

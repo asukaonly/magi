@@ -27,7 +27,6 @@ import type {
   L2Entity,
   L2GraphConflictRule,
   L2GraphConflictRulePayload,
-  MemoryIdentityLink,
   L2Statistics,
   L2Mention,
   L2Snapshot,
@@ -72,7 +71,6 @@ export interface UseMemoryReturn extends ReturnType<typeof useMemorySearch> {
   l2Assertions: L2Assertion[];
   l2AssertionsTotal: number;
   l2Stats: L2Statistics;
-  identityLinks: MemoryIdentityLink[];
   l2Entities: L2Entity[];
   l2EntitiesTotal: number;
   l2Mentions: L2Mention[];
@@ -128,8 +126,6 @@ const DEFAULT_STATS: MemoryStatistics = {
 };
 
 const DEFAULT_L2_STATS: L2Statistics = {
-  canonical_self_id: 'user:self',
-  identity_link_count: 0,
   relation_count: 0,
   assertion_count: 0,
   extract_skipped: 0,
@@ -175,7 +171,6 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
   const [l2Assertions, setL2Assertions] = useState<L2Assertion[]>([]);
   const [l2AssertionsTotal, setL2AssertionsTotal] = useState(0);
   const [l2Stats, setL2Stats] = useState<L2Statistics>(DEFAULT_L2_STATS);
-  const [identityLinks, setIdentityLinks] = useState<MemoryIdentityLink[]>([]);
   const [l2Entities, setL2Entities] = useState<L2Entity[]>([]);
   const [l2EntitiesTotal, setL2EntitiesTotal] = useState(0);
   const [l2Mentions, setL2Mentions] = useState<L2Mention[]>([]);
@@ -375,12 +370,11 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     if (!isCurrent()) return;
     readSnapshots.current.reads.set('loadL2Metadata', () => loadL2Metadata());
     try {
-      const [statistics, links, rules] = await Promise.all([
-        memoryApi.getL2Statistics(), memoryApi.getIdentityLinks(), memoryApi.getL2ConflictRules(),
+      const [statistics, rules] = await Promise.all([
+        memoryApi.getL2Statistics(), memoryApi.getL2ConflictRules(),
       ]);
       if (!isCurrent()) return;
       setL2Stats(statistics);
-      setIdentityLinks(links.links || []);
       setL2ConflictRules(rules);
       return true;
     } catch (error) {
@@ -650,7 +644,6 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     setL2Assertions([]);
     setL2AssertionsTotal(0);
     setL2Stats(DEFAULT_L2_STATS);
-    setIdentityLinks([]);
     setL2Entities([]);
     setL2EntitiesTotal(0);
     setL2Mentions([]);
@@ -734,7 +727,6 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     l2Assertions,
     l2AssertionsTotal,
     l2Stats,
-    identityLinks,
     l2Entities,
     l2EntitiesTotal,
     l2Mentions,

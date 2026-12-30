@@ -33,9 +33,6 @@ def test_public_identity_preview_apply_and_validation(tmp_path, monkeypatch, bat
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory
     )
-    monkeypatch.setattr(
-        "magi.api.routers.memory.l2.entity_identity_routes.canonical_self_id", lambda _: "user:self"
-    )
     app = FastAPI()
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"

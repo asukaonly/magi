@@ -2607,7 +2607,6 @@ async fn business_reads_use_authenticated_python_owner() {
         "/api/schedules/activity",
         "/api/schedules/example",
         "/api/memory/l2/statistics",
-        "/api/memory/identity/links",
         "/api/memory/l1/events",
         "/api/memory/l2/entities",
         "/api/memory/l2/mentions",

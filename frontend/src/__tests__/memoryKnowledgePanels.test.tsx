@@ -80,7 +80,6 @@ describe('knowledge panels', () => {
         stats={{ relation_count: 1, assertion_count: 2 }}
         relations={[]}
         assertions={[]}
-        identityLinks={[]}
         entities={[]}
         mentions={[]}
         snapshots={[]}
@@ -130,7 +129,6 @@ describe('knowledge panels', () => {
           },
         ]}
         assertions={[]}
-        identityLinks={[]}
         entities={[]}
         mentions={[]}
         snapshots={[]}
@@ -155,7 +153,6 @@ describe('knowledge panels', () => {
         stats={{ relation_count: 0, assertion_count: 0 }}
         relations={[]}
         assertions={[]}
-        identityLinks={[]}
         entities={[]}
         mentions={[]}
         snapshots={[]}
@@ -202,8 +199,6 @@ describe('knowledge panels', () => {
       <L2Tab
         section="overview"
         stats={{
-          canonical_self_id: 'user:self',
-          identity_link_count: 2,
           relation_count: 0,
           assertion_count: 0,
           extract_skipped: 3,
@@ -236,14 +231,6 @@ describe('knowledge panels', () => {
             last_validated_at: 1710000000,
             user_feedback: 'confirmed',
             user_feedback_at: 1710000000,
-          },
-        ]}
-        identityLinks={[
-          {
-            namespace: 'web',
-            runtime_user_id: 'local_user',
-            memory_owner_id: 'user:self',
-            link_type: 'runtime_account',
           },
         ]}
         entities={[
@@ -296,21 +283,11 @@ describe('knowledge panels', () => {
       <L2Tab
         section="overview"
         stats={{
-          canonical_self_id: 'user:self',
-          identity_link_count: 1,
           relation_count: 0,
           assertion_count: 0,
         }}
         relations={[]}
         assertions={[]}
-        identityLinks={[
-          {
-            namespace: 'desktop',
-            runtime_user_id: 'local_user',
-            memory_owner_id: 'user:self',
-            link_type: 'runtime_account',
-          },
-        ]}
         entities={[
           {
             entity_id: 'user:self',
@@ -383,7 +360,6 @@ describe('knowledge panels', () => {
             user_feedback_at: null,
           },
         ]}
-        identityLinks={[]}
         entities={[
           {
             entity_id: 'user:u1',
@@ -472,7 +448,6 @@ describe('knowledge panels', () => {
             user_feedback_at: null,
           },
         ]}
-        identityLinks={[]}
         entities={[
           {
             entity_id: 'user:u1',
@@ -530,7 +505,6 @@ describe('knowledge panels', () => {
             user_feedback_at: null,
           },
         ]}
-        identityLinks={[]}
         entities={[
           {
             entity_id: 'user:u1',
@@ -588,8 +562,7 @@ describe('MemoryKnowledgePage correction entry', () => {
         user_feedback: null,
         user_feedback_at: null,
       }],
-      l2Stats: { relation_count: 0, assertion_count: 1, canonical_self_id: 'user:self' },
-      identityLinks: [],
+      l2Stats: { relation_count: 0, assertion_count: 1 },
       l2Entities: [{
         entity_id: 'user:self',
         canonical_name: 'User',
@@ -677,7 +650,6 @@ const renderFactKnowledge = (assertions: L2Assertion[], options: {
     assertions={assertions}
     relations={[]}
     entities={[]}
-    identityLinks={[]}
     mentions={[]}
     snapshots={options.snapshots ?? []}
     conflictRules={[]}

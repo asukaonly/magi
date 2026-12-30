@@ -64,7 +64,6 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/eval/judge-answer": {"POST"},
         "/eval/finalize-replay": {"POST"},
         "/background/pending": {"GET"},
-        "/identity/links": {"GET"},
         "/l2/statistics": {"GET"},
         "/l2/pending": {"GET"},
         "/l2/relations": {"GET"},

@@ -16,7 +16,7 @@ const t = (key: string, options?: Record<string, unknown>) => {
   return key;
 };
 const renderPages = (pages: MemoryKnowledgePages) => render(<L2PagedKnowledgeBrowser
-  pages={pages} selfEntityAliases={new Set(['user:self'])} actionLoading={false}
+  pages={pages} actionLoading={false}
   evidenceEventsById={new Map()} loadingEvidenceIds={{}} onLoadEvidenceEvents={vi.fn()}
   t={t}
 />);

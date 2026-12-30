@@ -23,7 +23,7 @@ from magi.memory.l2.assertions.conflict_notifications import materialize_shadow_
 from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
 from magi.memory.l2.profile_protection import is_private_trait
 from magi.memory.l2.retrieval.shadow_conflicts import ShadowConflictPair
-from .memory.helpers import canonical_self_id
+from .memory.helpers import CANONICAL_SELF_ENTITY_ID
 
 if TYPE_CHECKING:
     from magi.memory.unified_store import UnifiedMemoryStore
@@ -139,7 +139,7 @@ def _list_notifications_endpoint(
         service = service_dep()
         memory = None if suppress_profile_conflicts else (unified_memory_dep or _default_unified_memory_dep)()
         store = memory.l2 if memory else None
-        subject_id = canonical_self_id(memory)
+        subject_id = CANONICAL_SELF_ENTITY_ID
         if store is not None:
             await materialize_shadow_conflict_notifications(
                 store, service, user_id=_USER_ID, entity_id=subject_id,
@@ -224,7 +224,7 @@ def _get_notification_endpoint(service_dep, suppression_dep, memory_dep):
                 raise HTTPException(status_code=404, detail="Notification is no longer available")
             memory = (memory_dep or _default_unified_memory_dep)()
             current = await current_profile_conflicts(
-                memory.l2 if memory else None, [item.payload], entity_id=canonical_self_id(memory),
+                memory.l2 if memory else None, [item.payload], entity_id=CANONICAL_SELF_ENTITY_ID,
             )
             if current[0] is None:
                 raise HTTPException(status_code=404, detail="Notification is no longer available")
@@ -322,7 +322,7 @@ async def _resolve_profile_conflict_notification(
     if row.status not in ({"dismissed"} if restoring else {"read", "unread"}):
         raise HTTPException(status_code=409, detail="The profile conflict has changed")
     memory = _resolve_unified_memory(unified_memory_dep)
-    pairs = await current_profile_conflicts(memory.l2, [payload], entity_id=canonical_self_id(memory))
+    pairs = await current_profile_conflicts(memory.l2, [payload], entity_id=CANONICAL_SELF_ENTITY_ID)
     if pairs[0] is None:
         raise HTTPException(status_code=409, detail="The profile conflict has changed")
     if restoring:

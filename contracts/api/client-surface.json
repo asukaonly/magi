@@ -643,11 +643,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/memory/identity/links",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
       "path": "/api/memory/l0/sessions",
       "surface": "management"
     },

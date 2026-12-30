@@ -81,7 +81,6 @@ describe('MemoryEventsPage search interactions', () => {
       l2Relations: [],
       l2Assertions: [],
       l2Stats: { relation_count: 0, assertion_count: 0 },
-      identityLinks: [],
       l2Entities: [],
       l2Mentions: [],
       l2Snapshots: [],

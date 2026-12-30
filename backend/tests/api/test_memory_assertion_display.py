@@ -49,7 +49,7 @@ def test_public_assertion_search_and_review_share_fact_display(tmp_path, monkeyp
             "proposed": {**assertion, "natural_summary": ""},
         }]),
     )
-    memory = MemoryApiStub(l2=store, identity_resolver=None)
+    memory = MemoryApiStub(l2=store)
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")

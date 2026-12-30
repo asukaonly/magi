@@ -16,7 +16,7 @@ from magi.memory.l2.reviews.repository import (
 from magi.memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION
 
 from .. import dependencies
-from ..helpers import canonical_self_id, memory_t
+from ..helpers import CANONICAL_SELF_ENTITY_ID, memory_t
 from ..router import memory_router
 
 
@@ -51,7 +51,7 @@ async def list_l2_pending_reviews(
     if not unified_memory or not unified_memory.l2:
         return {"items": [], "total": 0}
     items = await unified_memory.l2.list_pending_reviews(
-        subject_id=canonical_self_id(unified_memory),
+        subject_id=CANONICAL_SELF_ENTITY_ID,
         status=review_status,
         limit=None,
     )
@@ -91,7 +91,7 @@ async def resolve_l2_pending_review(
             review_id=review_id,
             action=body.action,
             expected_version=body.expected_version,
-            resolved_by=canonical_self_id(unified_memory),
+            resolved_by=CANONICAL_SELF_ENTITY_ID,
             resolution_event_id=f"review_event_{uuid.uuid4().hex}",
             edit=(body.edit.model_dump(exclude_none=True) if body.edit is not None else None),
             route_contract_version=ROUTE_CONTRACT_VERSION,

@@ -1,9 +1,6 @@
 import { getEntityTypeLabel } from '@/utils/entity-types';
 import { DEFAULT_USER_ID } from '@/constants';
-import type {
-  L2Entity,
-  MemoryIdentityLink,
-} from '@/api/modules/memory';
+import type { L2Entity } from '@/api/modules/memory';
 import type { MemoryTranslateFn } from './l2KnowledgeTypes';
 
 export const normalizeSearchText = (value: unknown) => String(value ?? '').trim().toLowerCase();
@@ -14,20 +11,6 @@ export const normalizeLabelKey = (value: string) => value
   .replace(/[^a-zA-Z0-9]+/g, '_')
   .replace(/^_+|_+$/g, '')
   .toLowerCase();
-
-export const buildSelfEntityAliasSet = (
-  canonicalSelfId: string | null | undefined,
-  identityLinks: MemoryIdentityLink[]
-) => {
-  const ids = new Set<string>(['user:self', `user:${DEFAULT_USER_ID}`, DEFAULT_USER_ID]);
-  if (canonicalSelfId) ids.add(canonicalSelfId);
-  for (const link of identityLinks) {
-    ids.add(link.memory_owner_id);
-    ids.add(link.runtime_user_id);
-    ids.add(`user:${link.runtime_user_id}`);
-  }
-  return ids;
-};
 
 const humanizeToken = (value: string) => {
   const text = value.split(':').pop() || value;
@@ -107,27 +90,22 @@ export const getReadableEntityType = (t: MemoryTranslateFn, entityType: string |
   entityType ? getEntityTypeLabel(entityType, t) : null
 );
 
-const isSelfEntity = (entityId: string, selfEntityAliases: Set<string>) => selfEntityAliases.has(entityId);
+const SELF_ENTITY_IDS = new Set(['user:self', `user:${DEFAULT_USER_ID}`, DEFAULT_USER_ID]);
 
 export const getReadableEntityName = (
   t: MemoryTranslateFn,
   entityId: string,
-  entity: L2Entity | undefined,
-  selfEntityAliases: Set<string>
+  entity: L2Entity | undefined
 ) => {
   const canonicalName = entity?.canonical_name?.trim();
-  if (isSelfEntity(entityId, selfEntityAliases)) {
+  if (SELF_ENTITY_IDS.has(entityId)) {
     return t('memory.pages.knowledge.entities.self');
   }
   return canonicalName || t('memory.governance.assertions.unknownEntity');
 };
 
-export const getEntityOverviewKey = (
-  entityId: string,
-  _entity: L2Entity | undefined,
-  selfEntityAliases: Set<string>
-) => (
-  isSelfEntity(entityId, selfEntityAliases) ? 'user:self' : entityId
+export const getEntityOverviewKey = (entityId: string) => (
+  SELF_ENTITY_IDS.has(entityId) ? 'user:self' : entityId
 );
 
 export const getReadablePredicateLabel = (t: MemoryTranslateFn, predicate: string) => (

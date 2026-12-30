@@ -54,15 +54,14 @@ function LoadMore({ page, count, t }: { page: PageStatus; count: number; t: Memo
   );
 }
 
-export function L2PagedKnowledgeBrowser({ pages, selfEntityAliases, ...rowActions }: RowActions & {
+export function L2PagedKnowledgeBrowser({ pages, ...rowActions }: RowActions & {
   pages: MemoryKnowledgePages;
-  selfEntityAliases: Set<string>;
 }) {
   const { t } = rowActions;
   const entityById = useMemo(() => new Map(pages.entities.items.map(entity => [entity.entity_id, entity])), [pages.entities.items]);
   const items = useMemo(() => buildKnowledgeItems({
-    relations: pages.relations.items, assertions: pages.assertions.items, entityById, selfEntityAliases, t,
-  }), [entityById, pages.assertions.items, pages.relations.items, selfEntityAliases, t]);
+    relations: pages.relations.items, assertions: pages.assertions.items, entityById, t,
+  }), [entityById, pages.assertions.items, pages.relations.items, t]);
   return (
     <div className="space-y-4">
       {(['assertions', 'relations'] as const).map(kind => (

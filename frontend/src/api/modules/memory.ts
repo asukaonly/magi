@@ -163,26 +163,12 @@ const projectionFlush = z.object({
 }).strict().refine(result => result.queued === (result.batch_count > 0));
 
 export interface L2Statistics {
-  canonical_self_id?: string;
-  identity_link_count?: number;
   relation_count: number;
   assertion_count: number;
   extract_skipped?: number;
   extract_by_evidence_class?: Record<string, number>;
   skip_by_reason?: Record<string, number>;
   db_path?: string;
-}
-
-export interface MemoryIdentityLink {
-  namespace: string;
-  runtime_user_id: string;
-  memory_owner_id: string;
-  link_type: string;
-}
-
-export interface MemoryIdentityLinksResponse {
-  canonical_self_id: string;
-  links: MemoryIdentityLink[];
 }
 
 // L3 Summary Types
@@ -240,7 +226,6 @@ export interface MemoryAttention {
 }
 
 export interface MemoryStatistics {
-  identity?: { canonical_self_id: string; identity_link_count: number };
   l0: L0Stats;
   l1: { event_count: number; db_path?: string };
   l2: { relation_count: number; assertion_count: number; db_path?: string };
@@ -542,8 +527,6 @@ export const memoryApi = {
   // L2 Cognition
   getL2Statistics: async (): Promise<L2Statistics> =>
     unwrapMemoryResponse(await api.get<L2Statistics>('/memory/l2/statistics')),
-  getIdentityLinks: async (): Promise<MemoryIdentityLinksResponse> =>
-    unwrapMemoryResponse(await api.get<MemoryIdentityLinksResponse>('/memory/identity/links')),
   getL2Relations: async (params?: L2RelationsQueryParams): Promise<PaginatedResponse<L2Relation>> =>
     unwrapMemoryResponse(await api.get<PaginatedResponse<L2Relation>>('/memory/l2/relations', { params })),
   getL2Assertions: async (params?: L2AssertionsQueryParams): Promise<PaginatedResponse<L2Assertion>> => {

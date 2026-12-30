@@ -641,7 +641,7 @@ async def test_public_review_value_edit_invalidates_only_stale_wording(
         await db.commit()
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
-    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: MemoryApiStub(l2=store, identity_resolver=None))
+    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: MemoryApiStub(l2=store))
     with language_context("zh-CN"):
         response = TestClient(app).post(f"/api/memory/l2/reviews/{review.review_id}/resolve", json={
             "action": "confirm_with_edit", "expected_version": 1, "edit": {"trait_value": edited},
