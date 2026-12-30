@@ -6,7 +6,9 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
+from dependency_injector import providers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -19,9 +21,14 @@ from magi.agent.background import (
     BackgroundTaskStatus,
     BackgroundTaskStore,
 )
+from magi.agent.background.executor import BackgroundTaskRunResult
+from magi.agent.background.manager import BackgroundTaskManager
 from magi.api.routers import background_tasks as background_tasks_module
 from magi.api.routers.background_tasks import background_tasks_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.config.models import BackgroundTasksSettings
+from magi.control.cancel import CancelToken
+from magi.core.container import get_container
 
 
 class _FakeManager:
@@ -37,17 +44,10 @@ class _FakeManager:
         self.retry_calls: list[str] = []
         self._cancel_ok = True
         self._retry_task: BackgroundTask | None = None
-        self._active = 0
 
     @property
     def store(self) -> BackgroundTaskStore:
         return self._store
-
-    def active_count(self) -> int:
-        return self._active
-
-    def set_active(self, value: int) -> None:
-        self._active = value
 
     async def cancel(self, task_id: str, *, reason: str = "user_requested") -> bool:
         self.cancel_calls.append((task_id, reason))
@@ -78,21 +78,25 @@ def _make_spec(**overrides) -> BackgroundTaskSpec:
     return BackgroundTaskSpec(**defaults)
 
 
-@pytest.fixture()
-def client(tmp_path: Path, monkeypatch):
-    store = BackgroundTaskStore(db_path=str(tmp_path / "bg.db"))
-    manager = _FakeManager(store)
+def _public_app() -> FastAPI:
     app = FastAPI()
     app.include_router(
         _build_public_router(background_tasks_router, _PUBLIC_ROUTE_METHODS["background_tasks"]),
         prefix="/api/background-tasks",
     )
+    return app
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch):
+    store = BackgroundTaskStore(db_path=str(tmp_path / "bg.db"))
+    manager = _FakeManager(store)
     monkeypatch.setattr(
         background_tasks_module,
         "resolve_background_task_manager",
         lambda: manager,
     )
-    return TestClient(app), manager, store
+    return TestClient(_public_app()), manager, store
 
 
 async def _seed(store: BackgroundTaskStore, *, status=BackgroundTaskStatus.PENDING):
@@ -102,14 +106,61 @@ async def _seed(store: BackgroundTaskStore, *, status=BackgroundTaskStatus.PENDI
     return task
 
 
+@pytest.mark.asyncio
+async def test_list_counts_waiting_and_queued_tasks_in_the_requested_scope(runtime_paths_with_schema):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
+        started.set()
+        await release.wait()
+        return BackgroundTaskRunResult()
+
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
+    await manager.start()
+    try:
+        waiting = await manager.enqueue(_make_spec())
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert await manager.suspend_waiting_user(waiting.task_id, request_id="ask-1")
+        assert manager.active_count() == 0
+
+        with get_container().background_task_manager.override(providers.Object(manager)):
+            transport = httpx.ASGITransport(app=_public_app())
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                path = "/api/background-tasks"
+                snapshot = (await client.get(path, params={"user_id": "u1", "limit": 1})).json()
+                assert snapshot["tasks"][0]["status"] == "suspended_waiting_user"
+                assert snapshot["active_count"] == 1
+
+                started.clear()
+                await manager.enqueue(_make_spec(user_id="u2", origin_turn_id="t2"))
+                await asyncio.wait_for(started.wait(), timeout=5)
+                await manager.enqueue(_make_spec(session_id="s2", origin_turn_id="t3"))
+                await _seed(store, status=BackgroundTaskStatus.SUCCEEDED)
+                assert manager.active_count() == 1
+                page = (await client.get(path, params={"user_id": "u1", "limit": 1})).json()
+                assert len(page["tasks"]) == 1
+                assert page["active_count"] == 2
+                assert page["total"] == 3
+                scope = {"user_id": "u1", "session_id": "s1"}
+                scoped = (await client.get(path, params={**scope, "offset": 5})).json()
+                assert scoped == {"tasks": [], "total": 2, "active_count": 1}
+                finished = (await client.get(path, params={**scope, "status": "succeeded"})).json()
+                assert finished["active_count"] == 0
+                assert finished["total"] == 1
+    finally:
+        release.set()
+        await manager.stop()
+
+
 @pytest.mark.parametrize("statuses,active_count", [
     pytest.param([], 0, id="empty"),
-    pytest.param([BackgroundTaskStatus.RUNNING, BackgroundTaskStatus.PENDING], 1, id="active"),
+    pytest.param(list(BackgroundTaskStatus), 4, id="all-states"),
 ])
 def test_list_returns_tasks_and_active_count(client, statuses, active_count):
-    tc, manager, store = client
+    tc, _manager, store = client
     tasks = [asyncio.run(_seed(store, status=status)) for status in statuses]
-    manager.set_active(active_count)
     response = tc.get("/api/background-tasks")
     assert response.status_code == 200
     data = response.json()

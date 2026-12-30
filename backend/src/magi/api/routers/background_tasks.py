@@ -68,22 +68,17 @@ async def list_background_tasks(
                     error=str(exc),
                 ),
             ) from exc
-    tasks = await manager.store.list_tasks(
+    page = await manager.store.list_task_page(
         user_id=user_id,
         session_id=session_id,
         statuses=statuses,
         limit=limit,
         offset=offset,
     )
-    total = await manager.store.count_tasks(
-        user_id=user_id,
-        session_id=session_id,
-        statuses=statuses,
-    )
     return {
-        "tasks": [_serialize_task(task, can_retry=manager.can_retry(task)) for task in tasks],
-        "active_count": manager.active_count(),
-        "total": total,
+        "tasks": [_serialize_task(task, can_retry=manager.can_retry(task)) for task in page.tasks],
+        "active_count": page.active_count,
+        "total": page.total,
     }
 
 

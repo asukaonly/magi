@@ -6,15 +6,42 @@ import asyncio
 import json
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import aiosqlite
 
 from ...core.logger import get_logger
 from magi.control.cancel import CancellationProbe
-from ...core.sqlite import secure_compact_sqlite, sqlite_connection_async
+from ...core.sqlite import secure_compact_sqlite, sqlite_connection_async, sqlite_transaction_async
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus, ScheduledTaskActive
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class BackgroundTaskPage:
+    tasks: list[BackgroundTask]
+    total: int
+    active_count: int
+
+
+def _task_filter(
+    user_id: str | None, session_id: str | None, statuses: list[BackgroundTaskStatus] | None,
+) -> tuple[str, list[object]]:
+    conditions: list[str] = []
+    params: list[object] = []
+    if user_id is not None:
+        conditions.append("user_id = ?")
+        params.append(user_id)
+    if session_id is not None:
+        conditions.append("session_id = ?")
+        params.append(session_id)
+    if statuses:
+        placeholders = ",".join(["?"] * len(statuses))
+        conditions.append(f"status IN ({placeholders})")
+        params.extend(status.value for status in statuses)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    return where, params
 
 
 class BackgroundTaskRowStoreMixin:
@@ -229,28 +256,44 @@ class BackgroundTaskRowStoreMixin:
         offset: int = 0,
     ) -> list[BackgroundTask]:
         await self.initialize()
-        conditions: list[str] = []
-        params: list[object] = []
-        if user_id is not None:
-            conditions.append("user_id = ?")
-            params.append(user_id)
-        if session_id is not None:
-            conditions.append("session_id = ?")
-            params.append(session_id)
-        if statuses:
-            placeholders = ",".join(["?"] * len(statuses))
-            conditions.append(f"status IN ({placeholders})")
-            params.extend(status.value for status in statuses)
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-        query = (
-            f"SELECT * FROM background_tasks {where} " "ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        where, params = _task_filter(user_id, session_id, statuses)
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            return await self._read_tasks(db, where, params, limit, offset)
+
+    async def _read_tasks(
+        self, db: aiosqlite.Connection, where: str, params: list[object], limit: int, offset: int,
+    ) -> list[BackgroundTask]:
+        cursor = await db.execute(
+            f"SELECT * FROM background_tasks {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            [*params, int(limit), int(offset)],
         )
-        params.extend([int(limit), int(offset)])
-        async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
-            db.row_factory = aiosqlite.Row
-            cursor = await db.execute(query, params)
-            rows = await cursor.fetchall()
-        return [self._row_to_task(row) for row in rows]
+        return [self._row_to_task(row) for row in await cursor.fetchall()]
+
+    async def list_task_page(
+        self,
+        *,
+        user_id: str | None,
+        session_id: str | None,
+        statuses: list[BackgroundTaskStatus] | None,
+        limit: int,
+        offset: int,
+    ) -> BackgroundTaskPage:
+        """Read a page and its unpaginated status counts from one snapshot."""
+        await self.initialize()
+        where, params = _task_filter(user_id, session_id, statuses)
+        active = [status.value for status in BackgroundTaskStatus if not status.is_terminal]
+        placeholders = ",".join("?" for _ in active)
+        async with sqlite_transaction_async(self.db_path, profile="readonly") as db:
+            await db.execute("BEGIN")
+            cursor = await db.execute(
+                f"SELECT COUNT(*), COUNT(*) FILTER (WHERE status IN ({placeholders})) "
+                f"FROM background_tasks {where}",
+                [*active, *params],
+            )
+            counts = await cursor.fetchone()
+            assert counts is not None
+            tasks = await self._read_tasks(db, where, params, limit, offset)
+        return BackgroundTaskPage(tasks=tasks, total=counts[0], active_count=counts[1])
 
     async def count_tasks(
         self,
@@ -260,19 +303,7 @@ class BackgroundTaskRowStoreMixin:
         statuses: list[BackgroundTaskStatus] | None = None,
     ) -> int:
         await self.initialize()
-        conditions: list[str] = []
-        params: list[object] = []
-        if user_id is not None:
-            conditions.append("user_id = ?")
-            params.append(user_id)
-        if session_id is not None:
-            conditions.append("session_id = ?")
-            params.append(session_id)
-        if statuses:
-            placeholders = ",".join(["?"] * len(statuses))
-            conditions.append(f"status IN ({placeholders})")
-            params.extend(status.value for status in statuses)
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        where, params = _task_filter(user_id, session_id, statuses)
         query = f"SELECT COUNT(*) FROM background_tasks {where}"
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             cursor = await db.execute(query, params)
