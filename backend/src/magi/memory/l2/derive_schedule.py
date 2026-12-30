@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ...config import get_config
 from ...core.logger import get_logger
@@ -35,7 +35,9 @@ from .corrections.repository import (
     DEFAULT_DERIVATION_MAX_ATTEMPTS,
     DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
 )
-from .extraction_profiles import build_extraction_profile_registry
+
+if TYPE_CHECKING:
+    from ..unified_store import UnifiedMemoryStore
 
 logger = get_logger(__name__)
 
@@ -55,7 +57,7 @@ PortraitRefreshScheduler = Callable[[Any, str], Awaitable[None]]
 @dataclass(frozen=True)
 class L2DeriveContext:
     l2_cfg: Any
-    unified: Any
+    unified: UnifiedMemoryStore
     l1_store: Any
     cognition_store: Any
     user_id: str
@@ -281,17 +283,12 @@ async def _run_interest_aggregation(context: L2DeriveContext) -> int:
 
 
 async def _run_plugin_derived_rules(context: L2DeriveContext) -> int:
-    profile_provider = getattr(
-        getattr(context.unified, "l2_pipeline", None),
-        "_extraction_profile_provider",
-        None,
-    )
-    if not callable(profile_provider):
+    pipeline = context.unified.l2_pipeline
+    if pipeline is None:
         return 0
 
     try:
-        profiles = build_extraction_profile_registry(list(profile_provider()))
-        plugin_rules = build_graph_derived_rules_from_profiles(profiles)
+        plugin_rules = build_graph_derived_rules_from_profiles(pipeline.extraction_profiles())
         assertions_written = 0
         for rule in plugin_rules:
             rule_stats = await evaluate_graph_derived_assertion_rule(

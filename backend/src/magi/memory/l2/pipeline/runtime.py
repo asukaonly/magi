@@ -34,6 +34,7 @@ from ..batching_policy import (
     DEFAULT_L2_MAX_EVENTS_PER_BATCH,
 )
 from ..entities.catalog import L2EntityCatalog
+from ..extraction_profiles import ExtractionProfile
 from ..llm_service import L2LLMService
 from ..models import (
     L2FocalEntityRef,
@@ -159,6 +160,9 @@ class L2Pipeline:
     @property
     def cognition_store(self) -> L2CognitionStore | None:
         return self.state.cognition_store
+
+    def extraction_profiles(self) -> dict[str, ExtractionProfile]:
+        return self.state.extraction_profiles()
 
     async def start(self) -> None:
         await self.lifecycle.start()

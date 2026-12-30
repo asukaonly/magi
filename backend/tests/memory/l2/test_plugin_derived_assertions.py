@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import json
-from types import SimpleNamespace
-from typing import Any, AsyncIterator
-from unittest.mock import MagicMock, patch
+import time
+from typing import Any
+from unittest.mock import patch
 
 import aiosqlite
 import pytest
 
+from _shared.memory_events import projected_event
+from _shared.memory_stores import build_memory_store
 from magi.memory.l2.assertions.derived_rules import (
     build_graph_derived_rules_from_profiles,
     evaluate_graph_derived_assertion_rule,
 )
+from magi.memory.l2.derive_schedule import handle_l2_derive
 from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
 from magi_plugin_sdk import ExtractionProfileSpec
 
@@ -24,11 +26,6 @@ from .test_derive_schedule import (
     _seed_canonical_name,
 )
 from .test_derived_assertion_rules import _EvidenceEventStore, _seed_edge
-
-
-@asynccontextmanager
-async def _memory_operation_guard() -> AsyncIterator[None]:
-    yield
 
 
 def _music_profile_spec(
@@ -193,51 +190,54 @@ async def test_plugin_rule_does_not_overwrite_authoritative_assertion(l2_store_w
 
 @pytest.mark.asyncio
 async def test_derive_schedule_runs_plugin_derived_rules(tmp_path):
-    from _shared.memory_schema import apply_memory_shared_schema
-    from magi.memory.l2.store import L2CognitionStore
-
-    db_path = str(tmp_path / "l2.db")
-    await apply_memory_shared_schema(db_path)
-    store = L2CognitionStore(db_path=db_path)
-    await store.initialize()
-    await _seed_edge(
-        store,
-        object_id="media:song-b",
-        object_type="media",
-        predicate="LISTENED",
-        source_type="netease_music",
-        event_ids=["song-b-1", "song-b-2"],
-        entity_id="user:local_user",
+    profiles: list[ExtractionProfileSpec] = []
+    memory = build_memory_store(
+        persist_dir=str(tmp_path),
+        l1_db_path=str(tmp_path / "l1.db"),
+        enable_l0=False,
+        enable_l3=False,
+        enable_l4=False,
+        extraction_profile_provider=lambda: iter(profiles),
     )
-    await _seed_canonical_name(store, entity_id="media:song-b", canonical_name="Song B", entity_type="media")
+    await memory.initialize()
+    try:
+        assert memory.l1 is not None and memory.l2 is not None
+        event_ids = ["play-1", "play-2"]
+        for index, event_id in enumerate(event_ids):
+            await memory.l1.store(projected_event(
+                event_type="SOURCE_EVENT", source="netease_music", author_type="external",
+                content_type="observation", content=f"Played track {index} by Artist B",
+                user_id="local_user", source_item_id=event_id, event_id=event_id,
+                timestamp=time.time() - (1 - index) * 172_800, metadata_json={"track_id": str(index)},
+            ))
+        await _seed_edge(
+            memory.l2,
+            object_id="media:artist-b",
+            object_type="media",
+            predicate="LISTENED",
+            source_type="netease_music",
+            event_ids=event_ids,
+        )
+        await _seed_canonical_name(
+            memory.l2, entity_id="media:artist-b", canonical_name="Artist B", entity_type="media"
+        )
+        config = _build_config(
+            interest_aggregation_enabled=False,
+            shadow_conflict_notification_enabled=False,
+        )
+        with (
+            patch("magi.memory.l2.derive_schedule.get_unified_memory", return_value=memory),
+            patch("magi.memory.l2.derive_schedule.get_config", return_value=config),
+        ):
+            inactive = await handle_l2_derive(_make_dummy_context())
+            assert inactive.stats["plugin_derived_assertions_written"] == 0
+            profiles.append(_music_profile_spec())
+            result = await handle_l2_derive(_make_dummy_context())
 
-    catalog_mock = MagicMock()
-    catalog_mock.db_path = db_path
-    pipeline_mock = SimpleNamespace(
-        _cognition_store=store,
-        _extraction_profile_provider=lambda: [_music_profile_spec()],
-    )
-    unified_mock = SimpleNamespace(
-        l1=_EvidenceEventStore(),
-        l2_entity_catalog=catalog_mock,
-        l2_pipeline=pipeline_mock,
-        memory_operation_guard=_memory_operation_guard,
-    )
-    cfg_mock = _build_config(
-        interest_aggregation_enabled=False,
-        shadow_conflict_notification_enabled=False,
-    )
-
-    from magi.memory.l2.derive_schedule import handle_l2_derive
-
-    with (
-        patch("magi.memory.l2.derive_schedule.get_unified_memory", return_value=unified_mock),
-        patch("magi.memory.l2.derive_schedule.get_config", return_value=cfg_mock),
-    ):
-        result = await handle_l2_derive(_make_dummy_context())
-
-    assert result.success is True
-    assert result.stats["plugin_derived_assertions_written"] == 1
-    rows = await _rows_for_trait(store, trait_name="music.song-b")
-    assert len(rows) == 1
-    assert json.loads(rows[0]["evidence_events"]) == ["song-b-1", "song-b-2"]
+        assert result.success is True
+        assert result.stats["plugin_derived_assertions_written"] == 1
+        rows = await _rows_for_trait(memory.l2, trait_name="music.artist-b")
+        assert len(rows) == 1
+        assert json.loads(rows[0]["evidence_events"]) == event_ids
+    finally:
+        await memory.shutdown()

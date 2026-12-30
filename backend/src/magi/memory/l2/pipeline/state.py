@@ -17,6 +17,7 @@ from ...l1.event_store import L1EventStore
 from ..corrections.cache_signals import projection_input_revision
 from ..batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..entities.catalog import L2EntityCatalog
+from ..extraction_profiles import ExtractionProfile, build_extraction_profile_registry
 from ..llm_service import L2LLMService
 from ..models import (
     L2FocalEntityRef,
@@ -162,6 +163,11 @@ class PipelineState:
         self.stats = L2PipelineStats()
         self.lifecycle_epoch = 0
         self.operation_guard_factory = None
+
+    def extraction_profiles(self) -> dict[str, ExtractionProfile]:
+        """Snapshot the active profiles for extraction and scheduled derivation."""
+        provider = self.extraction_profile_provider
+        return build_extraction_profile_registry(provider() if provider is not None else None)
 
     def set_operation_guard_factory(self, factory: Callable[[], Any]) -> None:
         """Bind the unified clear barrier used by every pipeline job."""

@@ -31,7 +31,7 @@ from ...evidence import (
 from ...reply_feedback import feedback_scope
 from ..entities.catalog.query_encoding import entity_query_preparation, entity_query_sources
 from ..model_egress import bind_recipient, extraction_policy, prepare_window, review_source_metadata
-from ..extraction_profiles import resolve_extraction_profile
+from ..extraction_profiles import ExtractionProfile, resolve_extraction_profile
 from ..models import (
     L2BatchEvent,
     L2BatchJob,
@@ -496,13 +496,8 @@ class BatchExtractor:
             exclude_event_ids=batch_event_ids,
         )
 
-    def _resolve_batch_extraction_profile(self, event: MemoryEvent) -> Any:
-        profile_specs = (
-            list(self.state.extraction_profile_provider())
-            if self.state.extraction_profile_provider is not None
-            else None
-        )
-        return resolve_extraction_profile(event, plugin_profile_specs=profile_specs)
+    def _resolve_batch_extraction_profile(self, event: MemoryEvent) -> ExtractionProfile:
+        return resolve_extraction_profile(event, profile_registry=self.state.extraction_profiles())
 
     async def _build_extraction_event_window(
         self,
