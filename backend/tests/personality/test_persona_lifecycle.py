@@ -36,7 +36,7 @@ async def _startup_context(tmp_path: Path, monkeypatch):
     context.core.runtime_paths = paths
     context.core.initialization_state = state
     monkeypatch.setattr(lifecycle, "SelfMemory", Mock(return_value=SimpleNamespace(init=AsyncMock())))
-    monkeypatch.setattr(lifecycle, "set_current_personality", Mock())
+    monkeypatch.setattr(lifecycle.active_persona, "set_current_personality", Mock())
     return repo, state, context
 
 
@@ -68,7 +68,7 @@ async def test_startup_updates_installed_other_language_avatars_without_changing
         assert record.updated_at > old_record.updated_at
     assert await repo.get_active_id() == active_id
     assert context.core.current_personality == active_name
-    assert lifecycle.set_current_personality.call_args.kwargs["config"].avatar == f"{active_name}.svg"
+    assert lifecycle.active_persona.set_current_personality.call_args.kwargs["config"].avatar == f"{active_name}.svg"
 
     after = {item.persona_id: await repo.get(item.persona_id) for item in await repo.list_all()}
     await module.init()

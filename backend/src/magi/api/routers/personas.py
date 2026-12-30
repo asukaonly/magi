@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ...core.async_cleanup import finish_cleanup
 from ...core.logger import get_logger
 from ...identity.defaults import CANONICAL_LOCAL_USER, canonicalize_user_id
+from ...personality import active_persona
 from ...personality.authoring import IncompletePersonaError, require_persona_minimum
 from ...personality.communication import ConversationLanguage
 from ...personality.growth_memory import GrowthMemoryEngine
@@ -39,7 +40,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 personas_router = APIRouter()
-_ACTIVE_PERSONA_SWITCH_LOCK = asyncio.Lock()
 
 
 # ---- response models ----
@@ -206,11 +206,6 @@ async def _restore_previous_persona(
     memory: SelfMemory | None,
 ) -> None:
     """Compensate a failed live persona switch back to its previous state."""
-    from ...personality.active_persona import (
-        clear_active_persona,
-        set_current_personality,
-    )
-
     rollback_errors: list[str] = []
     try:
         if previous_record is None:
@@ -222,9 +217,9 @@ async def _restore_previous_persona(
 
     try:
         if previous_record is None:
-            clear_active_persona()
+            active_persona.clear_active_persona()
         else:
-            set_current_personality(previous_record.slug, config=previous_record.config)
+            active_persona.set_current_personality(previous_record.slug, config=previous_record.config)
     except Exception as exc:
         rollback_errors.append(f"cache: {exc}")
 
@@ -332,11 +327,11 @@ async def get_active_persona():
 
 
 @personas_router.put("/active", response_model=ActivePersonaResponse)
-async def set_active_persona(request: Request, payload: ActivePersonaRequest):
+async def set_active_persona(request: Request, payload: ActivePersonaRequest) -> ActivePersonaResponse:
     """Switch the registry selection and refresh the live persona when initialized."""
     repo = _get_repo()
     await repo.init()
-    async with _ACTIVE_PERSONA_SWITCH_LOCK:
+    async with active_persona.ACTIVE_PERSONA_LOCK:
         previous_id = await repo.get_active_id()
         previous_record = await repo.get(previous_id) if previous_id is not None else None
         try:
@@ -356,9 +351,7 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
         try:
             await repo.set_active(payload.persona_id)
 
-            from ...personality.active_persona import set_current_personality
-
-            set_current_personality(record.slug, config=record.config)
+            active_persona.set_current_personality(record.slug, config=record.config)
             memory = get_api_runtime_dependencies().self_memory
             if memory is not None:
                 await memory.reload_personality(
@@ -448,10 +441,8 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
 async def _update_persona_snapshot(
     repo: PersonaRepository, persona_id: str, payload: PersonaUpdateRequest, data: dict[str, Any] | None,
 ) -> tuple[PersonaRecord, ReferenceDossier | None]:
-    from ...personality.active_persona import set_current_personality
-
     presentation_locale = payload.presentation_locale or ConversationLanguage.configured().locale
-    async with _ACTIVE_PERSONA_SWITCH_LOCK:
+    async with active_persona.ACTIVE_PERSONA_LOCK:
         active = await repo.get_active_id() == persona_id
         memory = get_api_runtime_dependencies().self_memory if active else None
         refresh_started = False
@@ -463,7 +454,7 @@ async def _update_persona_snapshot(
                 await memory.reload_personality(
                     record.slug, personality_config=record.config, persona_id=record.persona_id,
                 )
-            set_current_personality(record.slug, config=record.config)
+            active_persona.set_current_personality(record.slug, config=record.config)
 
         async def restore_committed() -> None:
             committed = await repo.get(persona_id)

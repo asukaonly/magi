@@ -781,7 +781,10 @@ The registry owns the active persona ID. The personality lifecycle owns the
 resolve that instance through `ApiRuntimeDependencies.self_memory`, including
 while chat is still starting. They never create or inspect a chat agent.
 Before personality initialization the registry selection supplies the identity
-for startup. Once initialized, a failed refresh rolls back activation.
+for startup. Startup holds the same lock as selection and active edits from the
+registry read until the fully initialized memory and cache are published.
+An overlapping selection therefore applies to the new memory before it is
+acknowledged. A failed refresh rolls back activation.
 
 Active persona edits serialize with activation. An edit commits its registry
 revision only after live persona memory accepts it. A failed refresh preserves

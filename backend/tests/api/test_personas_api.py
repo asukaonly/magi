@@ -851,7 +851,7 @@ async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monke
     await repo.set_active(persona_id)
     original = await repo.get(persona_id)
     started = asyncio.Event()
-    monkeypatch.setattr(personas_module, "_ACTIVE_PERSONA_SWITCH_LOCK", asyncio.Lock())
+    monkeypatch.setattr("magi.personality.active_persona.ACTIVE_PERSONA_LOCK", asyncio.Lock())
     mode = "fail"
     live = original.slug
 

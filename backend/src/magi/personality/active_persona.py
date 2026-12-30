@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Optional
 
 from ..core.logger import get_logger
@@ -11,10 +12,11 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# In-memory active persona state. Initialized from the persona registry during
-# ``PersonalityModule.init()`` and kept as a runtime cache for synchronous users.
-# Empty string indicates "no persona resolved yet" — callers must wait for
-# ``PersonalityModule.init()`` to complete before reading.
+# Startup, selection and active edits publish one process-wide persona.
+ACTIVE_PERSONA_LOCK = asyncio.Lock()
+
+# Startup and early onboarding can both publish an identity from the registry.
+# The cache serves synchronous readers and does not signal memory readiness.
 _current_slug: str = ""
 _current_config: Optional["PersonalityConfig"] = None
 
@@ -22,9 +24,7 @@ _current_config: Optional["PersonalityConfig"] = None
 def get_current_personality() -> str:
     """Return the active personality slug from the runtime cache.
 
-    Returns an empty string before ``PersonalityModule.init()`` has resolved an
-    active persona from the registry. Callers should treat empty as
-    "not yet initialized" rather than a valid persona slug.
+    Returns an empty string until a registry selection has been published.
     """
     return _current_slug
 
@@ -82,6 +82,7 @@ async def resolve_persona_config(slug: str) -> Optional["PersonalityConfig"]:
 
 
 __all__ = [
+    "ACTIVE_PERSONA_LOCK",
     "clear_active_persona",
     "get_current_personality",
     "get_current_personality_config",
