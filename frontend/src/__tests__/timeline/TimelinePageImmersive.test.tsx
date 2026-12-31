@@ -50,6 +50,8 @@ vi.mock("@/api/modules/manualEntries", async () => {
 import { timelineApi } from "@/api/modules/timeline";
 import { manualEntriesApi, type ManualEntryCreate } from "@/api/modules/manualEntries";
 import { TimelinePage } from "@/pages/Timeline";
+import * as albums from '@/api/modules/timelineAlbum';
+import { isoDateForTimestamp, monthKeyForDate, recentAlbumWindow } from '@/domain/timeline/calendarWindow';
 
 describe("TimelinePage (immersive)", () => {
   const renderPage = () =>
@@ -265,6 +267,34 @@ describe("TimelinePage (immersive)", () => {
     expect(call.scale).toBe("day");
     expect(call.start).toBe(expectedTodayStart);
     expect(screen.getByText(/进行中|In progress/i)).toBeInTheDocument();
+  });
+
+  it('keeps the last 30 days across a day drill and allows a deliberate calendar month', async () => {
+    const user = userEvent.setup();
+    const {start, end, through} = recentAlbumWindow();
+    const reader = vi.spyOn(albums, 'requestAlbum').mockImplementation(async (_scope,_action,start,end) => ({
+      start,end,items:[],comparison:null,partial:false,photo_accounts:[],offer:null,
+    }));
+    try {
+      renderPage();
+      await user.click(await screen.findByRole('button',{name:'最近的日子'}));
+      expect(await screen.findByRole('button',{name:'最近 30 天'})).toHaveAttribute('aria-pressed','true');
+      expect(reader.mock.calls.at(-1)?.[0]).toMatchObject({recent_through:through,include_chat:false,compare_history:false});
+      expect(reader.mock.calls.at(-1)?.slice(2,4)).toEqual([start,end]);
+      expect(useChatShellStore.getState().timelinePanel.selectedRangeStart).toBe(isoDateForTimestamp(start));
+      expect(useChatShellStore.getState().timelinePanel.selectedRangeEnd).toBe(through);
+      expect(document.querySelectorAll('button[id^="review-album-day-"]')).toHaveLength(30);
+      await user.click(screen.getByRole('button',{name:new Date(start*1000).toLocaleDateString('zh-CN',{dateStyle:'full'})}));
+      await waitFor(() => expect(useChatShellStore.getState().timelinePanel.scale).toBe('day'));
+      await user.click(await screen.findByRole('button',{name:'最近的日子'}));
+      expect(await screen.findByRole('button',{name:'最近 30 天'})).toHaveAttribute('aria-pressed','true');
+      await user.click(screen.getByRole('button',{name:'自然月'}));
+      await waitFor(() => expect(reader.mock.calls.at(-1)?.[0].month).toBe(monthKeyForDate(Date.now()/1000)));
+      expect(reader.mock.calls.at(-1)?.[0].recent_through).toBeUndefined();
+      expect(reader.mock.calls.every(call => call[1].intent === 'read')).toBe(true);
+    } finally {
+      reader.mockRestore();
+    }
   });
 
   it("opens the evidence drawer only after the scene is selected", async () => {

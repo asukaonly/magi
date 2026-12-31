@@ -60,8 +60,14 @@ export function formatWindowLabel(scale: TimelineScale, start: number, end: numb
     const endTime = e.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
     return `${day} ${startTime}–${endTime}`;
   }
+  return formatDateRange(start, end, locale);
+}
+
+export function formatDateRange(start: number, end: number, locale: string): string {
+  const s = new Date(start * 1000);
   const e = new Date(Math.max(start, end - 1) * 1000);
   const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+  if (s.getFullYear() !== e.getFullYear()) opts.year = 'numeric';
   const sf = s.toLocaleDateString(locale, opts);
   const ef = e.toLocaleDateString(locale, opts);
   return sf === ef ? sf : `${sf} – ${ef}`;

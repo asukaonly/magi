@@ -619,6 +619,13 @@
         "last": "查看较晚的原件"
       },
       "previous": "回看上个月",
+      "recent": "最近的日子",
+      "recentDays": "最近 30 天",
+      "calendarMonth": "自然月",
+      "recentArrange": "整理最近 30 天",
+      "recentChat": "也可挑选这段时间我在聊天和导入记录中的发言",
+      "recentFind": "在最近 30 天查找原件",
+      "recentMoments": "最近留下的片段",
       "week": "第 {{number}} 周",
       "arrange": "整理这个月",
       "localScope": "默认由当前 Magi 服务按规则挑选手记、活动和你主动留下的片段。单独留存的消息也需要你允许才会交给模型。",

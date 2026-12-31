@@ -9,6 +9,12 @@ a daylight saving change. Original reads stop at the earlier of that end
 and the current instant. A stale local day requires a fresh read. Import
 batches and comparisons with prior calendar months stay month-scoped.
 
+The calendar opens on today. The recent-days link or switching from the
+current day to album scale opens the rolling range. Choosing a named month
+opens that calendar month. Date highlights, day and week drill-down, return
+navigation and scoped lookup use the same interval. The recent range
+refreshes on local midnight or wake. No model request is replayed.
+
 The period reader under memory reads each selected source independently
 through PersonalHistory, including retained archives, with an optional
 connection filter and a bounded page budget. The consumer receives authorized

@@ -51,18 +51,18 @@ export function AlbumOptions({initial, start, end, blind, accounts, photos, onCa
   const offer = expired ? null : ready?.view?.offer;
   const choices = ready?.view?.photo_accounts ?? accounts;
 
-  return <section aria-label={t('timeline.album.arrange')} className="my-6 rounded-xl border border-border/70 bg-muted/20 p-5">
+  return <section aria-label={t(initial.recent_through ? 'timeline.album.recentArrange' : 'timeline.album.arrange')} className="my-6 rounded-xl border border-border/70 bg-muted/20 p-5">
     <div className="space-y-4 text-sm leading-6">
       <p className="text-muted-foreground">{t(initial.import_job_id ? 'timeline.album.importScope' : 'timeline.album.localScope')}</p>
       {!initial.import_job_id && <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={chat} onChange={event => setChat(event.currentTarget.checked)}/>
-        {t('timeline.album.chat')}
+        {t(initial.recent_through ? 'timeline.album.recentChat' : 'timeline.album.chat')}
       </label>}
       {!initial.import_job_id && <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={web} onChange={event => setWeb(event.currentTarget.checked)}/>
         {t('timeline.album.web')}
       </label>}
-      {!initial.import_job_id && <label className="flex items-center gap-2.5">
+      {!initial.import_job_id && !initial.recent_through && <label className="flex items-center gap-2.5">
         <input type="checkbox" checked={history} onChange={event => setHistory(event.currentTarget.checked)}/>
         {t('timeline.album.history')}
       </label>}

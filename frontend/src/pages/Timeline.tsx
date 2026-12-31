@@ -31,13 +31,14 @@ import { PeriodCard } from "@/components/timeline/immersive/PeriodCard";
 import { QuickEntrySheet } from "@/components/timeline/manual-entries/QuickEntrySheet";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useChatShellStore } from "@/stores";
-import { ChevronRight, Feather } from "lucide-react";
+import { BookOpen, ChevronRight, Feather } from "lucide-react";
 
 import {
-  clampToCurrentPeriod, formatWindowLabel, getCurrentPeriodStart, getPeriodEnd, isoDateForTimestamp,
+  clampToCurrentPeriod, formatDateRange, formatWindowLabel, getCurrentPeriodStart, getPeriodEnd, isoDateForTimestamp,
   monthKeyForDate, parsePeriodInputValue, shiftPeriodStart, alignMoment, type TimelineScale,
 } from '@/domain/timeline/calendarWindow';
 import { useReviewFocus, type ReviewTarget } from './timeline/useReviewFocus';
+import { useRecentWindow } from './timeline/useRecentWindow';
 import './timeline/review-focus.css';
 
 type ReviewLocation = CalendarReturn['trail'][number];
@@ -58,12 +59,16 @@ export const TimelinePage: React.FC = () => {
   const [trials] = useState<TrialLog>(() => new Map());
   const [trialStart,setTrialStart] = useState<number>();
   const [importJobId,setImportJobId] = useState(origin?.importJobId);
+  const [recent, setRecent] = useState(origin?.recent === true && !origin.importJobId);
+  const rolling = useRecentWindow(scale === 'month' && recent && !importJobId);
   const [albumRevision,setAlbumRevision] = useState(0);
   const [history, setHistory] = useState<{eventId?: string; initialSearch?: HistorySearch}>();
   const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const [viewportStart, setViewportStart] = useState<number>(
+  const [calendarStart, setViewportStart] = useState<number>(
     () => origin?.start ?? getCurrentPeriodStart("day"),
   );
+  const viewportStart = rolling ? getCurrentPeriodStart('month') : calendarStart;
+  const windowStart = rolling?.start ?? viewportStart;
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRequest = useRef<AbortController | null>(null);
   const [anchor, setAnchor] = useState(() => ({
@@ -74,7 +79,7 @@ export const TimelinePage: React.FC = () => {
   const [trail, setTrail] = useState<ReviewLocation[]>(origin?.trail ?? []);
   const [topicSelections, setTopicSelections] = useState<Record<string, string>>(origin?.topics ?? {});
   const [viewportError, setViewportError] = useState(false);
-  const scope = JSON.stringify([scale, viewportStart, timezone, timelineLocale]);
+  const scope = JSON.stringify([scale, viewportStart, rolling?.through, timezone, timelineLocale]);
   const beginRequest = useRequestOwner(scope);
   const draft = useStartDraft(scope);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
@@ -92,11 +97,12 @@ export const TimelinePage: React.FC = () => {
   const [pendingAction, setPendingAction] = useState<Record<string, "pin" | "hide" | null>>({});
   const [coverSaving, setCoverSaving] = useState(false);
 
-  const viewportEnd = getPeriodEnd(scale, viewportStart);
+  const viewportEnd = rolling?.end ?? getPeriodEnd(scale, viewportStart);
   const currentPeriodStart = getCurrentPeriodStart(scale);
   const isCurrentPeriod = viewportStart === currentPeriodStart;
   const canGoNext = shiftPeriodStart(scale, viewportStart, 1) <= currentPeriodStart;
-  const dateLabel = formatWindowLabel(scale, viewportStart, viewportEnd, timelineLocale);
+  const dateLabel = rolling ? formatDateRange(windowStart, viewportEnd, timelineLocale)
+    : formatWindowLabel(scale, viewportStart, viewportEnd, timelineLocale);
 
   const loadViewport = useCallback(async (silent = false) => {
     const isCurrent = beginRequest('viewport');
@@ -321,14 +327,21 @@ export const TimelinePage: React.FC = () => {
     setAnchor({moment, eventId, episodeId: undefined});
   }, []);
 
-  const jump = useCallback((next: TimelineScale, moment: number, target: ReviewTarget = {}) => {
+  const jump = useCallback((next: TimelineScale, moment: number, target: ReviewTarget = {}, toRecent = false) => {
     setTrialStart(undefined);
+    setRecent(toRecent);
+    if (toRecent) setImportJobId(undefined);
     const start = clampToCurrentPeriod(next, getCurrentPeriodStart(next, new Date(moment * 1000)));
     setAnchor({moment, eventId: target.eventId, episodeId: target.episodeId});
     setScale(next);
     setViewportStart(start);
     restore(next === 'day' || next === 'hour' ? target : {focusId:target.focusId, top:target.top});
   }, [restore]);
+
+  const showRecent = useCallback(() => {
+    setTrail([]);
+    jump('month', Math.floor(Date.now()/1000), {}, true);
+  }, [jump]);
 
   const handleSelectDate = useCallback((isoDate: string) => {
     const picked = parsePeriodInputValue('day', isoDate);
@@ -340,11 +353,11 @@ export const TimelinePage: React.FC = () => {
   const drill = useCallback((next: TimelineScale, moment: number, target: ReviewTarget, focusId?: string) => {
     const trigger = document.activeElement?.id;
     setTrail(current => [...current, {
-      scale, start: viewportStart, scrollTop: scrollRef.current?.scrollTop ?? 0, ...anchor,
+      scale, start: viewportStart, scrollTop: scrollRef.current?.scrollTop ?? 0, ...anchor, recent,
       focusId: focusId ?? (trigger?.startsWith('review-') ? trigger : undefined),
     }]);
     jump(next, moment, target);
-  }, [scale, viewportStart, anchor, jump]);
+  }, [scale, viewportStart, anchor, jump, recent]);
 
   const selectPeriod = (period: TimelineReviewPeriod) => {
     const aligned = alignMoment(period.scale, period.target_start, anchor.moment);
@@ -358,24 +371,29 @@ export const TimelinePage: React.FC = () => {
     setTrail(current => current.slice(0, index));
     setAnchor({moment: entry.moment ?? entry.start, eventId: entry.eventId, episodeId: entry.episodeId});
     setScale(entry.scale);
+    setRecent(!!entry.recent);
     setViewportStart(entry.start);
     restore({top:entry.scrollTop, focusId:entry.focusId, eventId:entry.scale === 'day' ? entry.eventId : undefined});
   };
 
   const handleScaleChange = useCallback((next: TimelineScale) => {
     if (next === scale) return;
+    if (next === 'month' && !importJobId && anchor.moment >= getCurrentPeriodStart('month')) {
+      showRecent();
+      return;
+    }
     setTrail([]);
     jump(next, anchor.moment, {
       eventId: anchor.eventId,
       episodeId: next === 'hour' ? undefined : anchor.episodeId,
     });
-  }, [scale, anchor, jump]);
+  }, [scale, anchor, jump, showRecent, importJobId]);
 
   const selectWindow = useCallback((start: number) => {
-    if (start === viewportStart) return;
+    if (start === viewportStart && !recent) return;
     setTrail([]);
     jump(scale, alignMoment(scale, start, anchor.moment));
-  }, [anchor.moment, jump, scale, viewportStart]);
+  }, [anchor.moment, jump, scale, viewportStart, recent]);
 
   const handlePrevious = useCallback(() => {
     selectWindow(shiftPeriodStart(scale, viewportStart, -1));
@@ -396,10 +414,10 @@ export const TimelinePage: React.FC = () => {
   }, [scale, selectWindow]);
   const position = useCallback((eventId?: string, top?: number): CalendarReturn => ({
     scale, start: viewportStart, scrollTop: top ?? scrollRef.current?.scrollTop ?? 0,
-    trail, timezone, topics: topicSelections, importJobId, ...anchor,
+    trail, timezone, topics: topicSelections, importJobId, recent, ...anchor,
     eventId: scale === 'day' || scale === 'hour' ? eventId ?? anchor.eventId : anchor.eventId,
     focusId: document.activeElement?.id.startsWith('review-') ? document.activeElement.id : undefined,
-  }), [scale, viewportStart, trail, timezone, topicSelections, anchor, importJobId]);
+  }), [scale, viewportStart, trail, timezone, topicSelections, anchor, importJobId, recent]);
   const remember = (eventId?: string, top?: number, moment?: number) => {
     const calendar = position(eventId, top);
     if (moment !== undefined) calendar.moment = moment;
@@ -422,7 +440,7 @@ export const TimelinePage: React.FC = () => {
     // get the last covered date.
     end.setSeconds(end.getSeconds() - 1);
     return {
-      selectedRangeStart: isoDateForTimestamp(viewportStart),
+      selectedRangeStart: isoDateForTimestamp(windowStart),
       selectedRangeEnd: isoDateForTimestamp(Math.floor(end.getTime() / 1000)),
     };
   })();
@@ -550,7 +568,7 @@ export const TimelinePage: React.FC = () => {
           sidebar shrinks. */}
       <div ref={scrollRef} className="timeline-review-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-stable" aria-busy={loading}>
         {trail.length > 0 ? <nav aria-label={t('timeline.period.returnTo')} className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-2 px-5 pt-6 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
-          {trail.map((entry, index) => <React.Fragment key={`${entry.scale}-${entry.start}`}><button type="button" onClick={() => returnToPeriod(index)} className="rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{formatWindowLabel(entry.scale, entry.start, getPeriodEnd(entry.scale, entry.start), timelineLocale)}</button><ChevronRight className="h-3 w-3" aria-hidden="true" /></React.Fragment>)}
+          {trail.map((entry, index) => <React.Fragment key={`${entry.scale}-${entry.start}`}><button type="button" onClick={() => returnToPeriod(index)} className="rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{entry.recent ? t('timeline.album.recent') : formatWindowLabel(entry.scale, entry.start, getPeriodEnd(entry.scale, entry.start), timelineLocale)}</button><ChevronRight className="h-3 w-3" aria-hidden="true" /></React.Fragment>)}
         </nav> : null}
         {fromExperience && <Link className="inline-flex px-5 pt-5 text-sm text-primary" to={experiencePath(fromExperience)} state={{hidden, eventId:origin?.eventId}}>{t('timeline.find.openExperience')}</Link>}
         {notesFailed && <div role="alert" className="mx-auto flex max-w-[1180px] items-center gap-3 px-5 pt-5 text-sm sm:px-8 lg:px-10">
@@ -560,11 +578,13 @@ export const TimelinePage: React.FC = () => {
           </button>
         </div>}
         {unavailable && <p className="px-5 pt-5 text-sm text-muted-foreground" role="alert">{t('timeline.curate.unavailable')}</p>}
-        {isCurrentPeriod ? (
+        {isCurrentPeriod && !rolling ? (
           <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary/75" aria-hidden="true" />
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
-            {scale === 'day' && <button type="button" className="ml-auto hover:underline text-primary"
+            {scale === 'day' && <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-primary hover:underline"
+              onClick={showRecent}><BookOpen className="size-3.5"/>{t('timeline.album.recent')}</button>}
+            {scale === 'day' && <button type="button" className="ml-2 hover:underline"
               onClick={() => jump('month', shiftPeriodStart('month', getCurrentPeriodStart('month'), -1))}>
               {t('timeline.album.previous')}
             </button>}
@@ -575,14 +595,15 @@ export const TimelinePage: React.FC = () => {
           {t('timeline.find.partial')}
         </p>}
         {scale === 'month' ? (
-          <MonthReader key={JSON.stringify([scope,albumRevision,importJobId])} start={viewportStart} end={viewportEnd}
+          <MonthReader key={JSON.stringify([scope,albumRevision,importJobId])} start={windowStart} end={viewportEnd}
+            recentThrough={rolling?.through} onRecent={showRecent} onCalendar={() => selectWindow(viewportStart)}
             timezone={timezone} heading={dateLabel} trials={trials} blind={trialStart === viewportStart}
             importJobId={importJobId} onAll={() => setImportJobId(undefined)}
             onDay={timestamp => drill('day', timestamp, {})}
             onWeek={timestamp => drill('week', timestamp, {})}
             onMoment={(timestamp,eventId) => drill('day', timestamp, {eventId})}
             onOriginal={eventId => setHistory({eventId})} onExperience={handleOpenExperience}
-            onFind={() => setHistory({initialSearch:{query:'',start:viewportStart,end:viewportEnd}})}
+            onFind={() => setHistory({initialSearch:{query:'',start:windowStart,end:viewportEnd}})}
             onAddNote={() => setEntrySheetOpen(true)}
             onTrial={value => {
               const next = parsePeriodInputValue('month',value);

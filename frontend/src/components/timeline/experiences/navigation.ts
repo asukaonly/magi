@@ -4,6 +4,7 @@ import { timelineScales } from '@/domain/timeline/calendarWindow';
 
 const location = z.object({
   scale: z.enum(timelineScales),
+  recent: z.boolean().optional(),
   episodeId: z.string().optional(), moment: z.number().optional(), eventId: z.string().optional(),
   start: z.number(), scrollTop: z.number(), focusId: z.string().optional(),
 });

@@ -619,6 +619,13 @@
         "last": "Open later record"
       },
       "previous": "Revisit last month",
+      "recent": "Recent days",
+      "recentDays": "Last 30 days",
+      "calendarMonth": "Calendar month",
+      "recentArrange": "Arrange the last 30 days",
+      "recentChat": "Include my own words from chats and imports in this period",
+      "recentFind": "Find in the last 30 days",
+      "recentMoments": "Recent moments",
       "week": "Week {{number}}",
       "arrange": "Arrange this month",
       "localScope": "Your Magi service uses rules to select notes, activities and messages you kept. Including kept messages in model selection still requires your permission.",

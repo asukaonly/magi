@@ -12,6 +12,8 @@ import { useMonthlyReading, type AlbumSession } from './useMonthlyReading';
 
 interface Props extends AlbumSession, ReadingActions {
   heading: string;
+  onRecent: () => void;
+  onCalendar: () => void;
   onWeek: (timestamp:number) => void;
   onDay: (timestamp:number) => void;
   onAddNote: () => void;
@@ -37,10 +39,20 @@ export function MonthReader(props: Props) {
   const show = (rows:AlbumItem[], bridge:boolean) => <AlbumClips {...props}
     photos={photos} items={rows} less={less} disabled={omitting} allowBridge={bridge}/>;
   const onlyWork = items.length && items.every(row => /^(git|git_activity|github_activity|browser|.*_history|calendar|apple_calendar)$/.test(row.source));
-  const title = importsOnly ? 'timeline.album.imported' : items.length < 3 ? 'timeline.album.few' :
+  const title = importsOnly ? 'timeline.album.imported' : props.recentThrough ? 'timeline.album.recentMoments' : items.length < 3 ? 'timeline.album.few' :
     onlyWork ? 'timeline.album.activity' : 'timeline.album.moments';
 
   return <article className="mx-auto w-full max-w-[840px] px-5 pb-16 pt-7 text-foreground sm:px-10" aria-busy={busy}>
+    {!importsOnly && <div className="mb-4 inline-flex gap-0.5 rounded-lg bg-muted/70 p-0.5 text-xs text-muted-foreground">
+      <button type="button" aria-pressed={!!props.recentThrough}
+        onClick={props.onRecent} className="rounded-md px-3 py-1.5 hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
+        {t('timeline.album.recentDays')}
+      </button>
+      <button type="button" aria-pressed={!props.recentThrough}
+        onClick={props.onCalendar} className="rounded-md px-3 py-1.5 hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
+        {t('timeline.album.calendarMonth')}
+      </button>
+    </div>}
     <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <ReviewDatePicker dateLabel={heading}/>
       <div className="flex flex-wrap items-center gap-2">
@@ -48,7 +60,7 @@ export function MonthReader(props: Props) {
           <Feather className="size-4"/>{t('timeline.review.addNote')}
         </Button>
         {!arranging && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={arrange}>
-          <SlidersHorizontal className="size-4"/>{t('timeline.album.arrange')}
+          <SlidersHorizontal className="size-4"/>{t(props.recentThrough ? 'timeline.album.recentArrange' : 'timeline.album.arrange')}
         </Button>}
       </div>
     </header>
@@ -84,7 +96,7 @@ export function MonthReader(props: Props) {
           </>}
       </>}
     {!arranging && !importsOnly && <button type="button" className="mt-3 text-sm text-primary hover:underline" onClick={props.onFind}>
-      {t('timeline.album.find')}
+      {t(props.recentThrough ? 'timeline.album.recentFind' : 'timeline.album.find')}
     </button>}
     <MonthCalendar start={start} end={end} moments={selectedDays} onWeek={onWeek} onDay={onDay}/>
   </article>;

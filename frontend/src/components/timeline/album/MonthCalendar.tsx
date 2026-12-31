@@ -27,6 +27,7 @@ export function MonthCalendar({start, end, moments, onDay, onWeek}: Props) {
     weeks.push(cursor);
   }
   const asDate = (time: number) => new Date(time*1000);
+  const crossesMonth = asDate(start).getMonth() !== asDate(cutoff - 1).getMonth();
   const name = (day: number) => asDate(day).toLocaleDateString(locale, {dateStyle:'full'});
   const days = Array.from({length:7}, (_, index) => index);
   return <section aria-label={t('timeline.period.weeks')} className="mt-10 border-t border-border/65 pt-5">
@@ -42,7 +43,9 @@ export function MonthCalendar({start, end, moments, onDay, onWeek}: Props) {
             <button id={'review-album-day-'+day} key={day} type="button" aria-label={name(day)}
               onClick={() => onDay(day)} className={cn('mx-auto grid aspect-square w-full max-w-10 place-items-center rounded-full hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
                 moments.has(day) && 'bg-primary/10 font-semibold text-primary')}>
-              {asDate(day).getDate()}
+              {crossesMonth && (day === start || asDate(day).getDate() === 1)
+                ? <span className="text-xs font-semibold">{asDate(day).getMonth()+1}/{asDate(day).getDate()}</span>
+                : asDate(day).getDate()}
             </button>;
         })}
         <button id={'review-album-week-'+week} type="button"

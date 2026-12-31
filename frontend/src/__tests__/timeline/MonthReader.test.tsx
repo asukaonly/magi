@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { APP_EVENTS } from '@/constants/events';
 import { recentAlbumWindow } from '@/domain/timeline/calendarWindow';
 import { checkAlbumCoverage, requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
+import { useRecentWindow } from '@/pages/timeline/useRecentWindow';
 import { ImportAlbumButton } from '@/components/history-imports/ImportAlbumButton';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { startTrial, type TrialLog } from '@/components/timeline/album/BlindReading';
@@ -32,11 +33,27 @@ function setup(blind=false,importJobId?:string) {
   const props = {
     start,end,timezone:scope.timezone,heading:'February 2024',trials:new Map(),blind,importJobId,
     onOriginal:vi.fn(),onMoment:vi.fn(),onExperience:vi.fn(),onDay:vi.fn(),onWeek:vi.fn(),
+    onRecent:vi.fn(),onCalendar:vi.fn(),
     onTrial:vi.fn(),onAddNote:vi.fn(),onFind:vi.fn(),onAll:vi.fn(),
   };
   const view = render(<MemoryRouter><MonthReader {...props}/></MemoryRouter>);
   return {props,...view};
 }
+
+it('rolls the open reading across a year boundary and refreshes after device sleep', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2026,11,31,23,59,59));
+    const {result, unmount} = renderHook(() => useRecentWindow(true));
+    expect(result.current?.through).toBe('2026-12-31');
+    act(() => {vi.advanceTimersByTime(1200);});
+    expect(result.current?.through).toBe('2027-01-01');
+    vi.setSystemTime(new Date(2027,0,5,9));
+    act(() => {window.dispatchEvent(new Event('focus'));});
+    expect(result.current?.through).toBe('2027-01-05');
+    unmount();
+  } finally { vi.useRealTimers(); }
+});
 
 it('binds a rolling read to 30 local dates and refuses mixed import or baseline scopes', async () => {
   const acrossYears = recentAlbumWindow(new Date(2026, 0, 3, 11));
