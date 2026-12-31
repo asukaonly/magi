@@ -28,6 +28,25 @@ def _context(tmp_path) -> ToolExecutionContext:
 
 
 @pytest.mark.asyncio
+async def test_schedule_validation_reports_the_invalid_field_without_echoing_values():
+    tool = ScheduleTool()
+    for fields, location in [
+        ({"title": "private"}, "title"),
+        ({"schedule": {"target": {"kind": "private"}}}, "schedule.target.kind"),
+    ]:
+        valid, message = await tool.validate_parameters({"action": "add", **fields})
+        assert not valid and message.startswith(location + ":")
+        assert "private" not in message
+    assert (await tool.validate_parameters({
+        "action": "add",
+        "schedule": {
+            "title": "private", "target": {"prompt": "private"},
+            "trigger": {"trigger_type": "once", "config": {"run_at": 4_000_000_000}},
+        },
+    })) == (True, None)
+
+
+@pytest.mark.asyncio
 async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, monkeypatch) -> None:
 
     db_path = tmp_path / "scheduler.db"

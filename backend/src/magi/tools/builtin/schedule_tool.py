@@ -66,8 +66,8 @@ class ScheduleTool(CapabilityTool):
         self.schema = ToolSchema(
             name="schedule",
             description=(
-                "Manage agent schedules in this conversation. Add requires schedule.trigger and "
-                "schedule.target.prompt. Update uses patch. No commands, private recall or file changes."
+                "Manage agent schedules in this conversation. Add with schedule.trigger, "
+                "schedule.target.prompt and optional schedule.title. Update with patch. No commands, private recall or file changes."
             ),
             category="automation", effect_class="external_write", effect_replay_policy="reconcilable",
             input_schema=ScheduleCommand.model_json_schema(), metadata=self._schema_metadata(),
@@ -87,8 +87,10 @@ class ScheduleTool(CapabilityTool):
     async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
         try:
             parse_command(parameters)
-        except ValidationError:
-            return False, "Use the declared schedule fields and types"
+        except ValidationError as exc:
+            issue = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+            field = ".".join(map(str, issue["loc"]))
+            return False, f"{field}: {issue['msg']}"
         except ValueError as exc:
             return False, str(exc)
         return True, None

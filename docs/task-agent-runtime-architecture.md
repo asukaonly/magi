@@ -793,6 +793,11 @@ tools, checks model invocation eligibility, resolves provider-safe names and
 builds one ordered definition list. Only the provider bridge translates that
 list to its native protocol. The registry has no provider-specific export API.
 
+The schedule tool exposes the nested add and update contracts. A validation
+failure identifies the field and constraint without echoing argument values.
+The caller can submit a corrected proposal. The host never relocates fields
+or retries an effect on its behalf.
+
 The user's message text is deliberately not an input to initial capability
 resolution. Ordinary messages with the same deterministic runtime inputs expose
 the same name-sorted tool schemas, so keywords or negation cannot perturb the
