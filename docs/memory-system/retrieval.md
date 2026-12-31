@@ -262,8 +262,11 @@ annotations at the event store. Projection cannot infer authority from
 punctuation, wording, authorship or the source name.
 
 The query plan owns historical presentation for event, episode and
-experience recall. Explicit dialogue retrieval can show conversational
-records with historical attribution. It cannot promote an assistant's reply
+experience recall. Evaluate dialogue requests across the complete instruction,
+excluding quoted data, book titles and rejected clauses. A length cutoff must
+not turn a quoted question into an instruction or drop a trailing request.
+Explicit dialogue retrieval can show conversational records with historical
+attribution. It cannot promote an assistant's reply
 or a question to a fact or expose runtime audit records. A governed original
 with no independent factual scope stays historical. Check conversational
 echoes only on dialogue, so a search matching an external title exactly

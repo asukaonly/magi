@@ -3,7 +3,13 @@ from _shared.memory_events import projected_event
 import pytest
 
 from magi.events.events import EventTypes
-from magi.memory.evidence.recall import is_conversation_only, is_echo_finding, requests_conversation, select_evidence
+from magi.memory.evidence.recall import (
+    is_conversation_only,
+    is_echo_finding,
+    requests_conversation,
+    requests_prior_reply,
+    select_evidence,
+)
 from magi.core.recall_dialogue import ConversationTurn
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
@@ -54,6 +60,26 @@ def test_read_old_self_report_rechecks_chat_but_preserves_authored_documents():
     assert not requests_conversation("不要看我之前怎么问的，查日记")
     assert not requests_conversation("翻译“我以前怎么问的？”")
     assert requests_conversation("What did I ask about the ferry?")
+
+
+def test_dialogue_request_can_follow_a_long_context():
+    context = "我把之前的记录发给你。" * 120
+    assert requests_conversation(context + "我上次问过什么？")
+    assert requests_prior_reply(context + "你当时是怎么回答我的？", personal_anchor=True)
+
+
+@pytest.mark.parametrize("text", [
+    "“我上次问过什么？" + "记录" * 600 + "”",
+    "“\n我上次问过什么？\n”",
+    "`我上次问过什么？`",
+    "《我上次问过什么？》",
+    "“你当时是怎么回答我的？\n谢谢”",
+    "`你当时是怎么回答我的？`",
+])
+def test_literal_questions_do_not_request_access_to_dialogue(text):
+    query = "帮我翻译" + text
+    assert not requests_conversation(query)
+    assert not requests_prior_reply(query, personal_anchor=True)
 
 
 async def test_retrieval_timing_is_scoped_and_never_includes_terms(historical_memory):

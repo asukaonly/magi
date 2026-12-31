@@ -30,7 +30,7 @@ def requests_prior_reply(query: str, *, personal_anchor: bool = False) -> bool:
     """Recognize a request for the responder's words, excluding quoted or rejected requests."""
     from ..hybrid_retrieval.explicit_intent import visible_request
 
-    active = visible_request(query[:1024])
+    active = visible_request(query)
     match = _PAST_REPLY.search(active)
     if not match or not personal_anchor:
         return match is not None
@@ -54,7 +54,7 @@ def requests_conversation(query: str) -> bool:
     """True only for a question about the exchange itself."""
     from ..hybrid_retrieval.explicit_intent import visible_request
 
-    visible = visible_request(query[:1024])
+    visible = visible_request(query)
     return bool(_HISTORY.search(visible) or _PAST_REPLY.search(visible))
 
 

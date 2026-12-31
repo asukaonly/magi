@@ -6,13 +6,13 @@ import re
 from dataclasses import dataclass
 from itertools import pairwise
 
+from magi.events.literals import QUOTED
+
 from .recorded_value import recorded_value
 from .query_temporal import ROLLING_UNIT_SECONDS, QueryTemporalJudgment
 from .recall_shape import RecallDomain, RecallOperation, RecallShape, parse_recall_shape
 
-_QUOTES = re.compile(
-    r""""[^"\n]*"|(?<!\w)'[^'\n]+'(?!\w)|“[^”\n]*”|‘[^’\n]*’|《[^》\n]*》|「[^」\n]*」|『[^』\n]*』"""
-)
+_QUOTES = re.compile(rf"{QUOTED.pattern}|《[^》\n]*》")
 _NEGATED = re.compile(
     r"\b(?:not|never|don['’]t|do not|without|excluding|except|ignore)\b[^,;.!?，；。！？]*?"
     r"(?=\b(?:but|instead)\b|[,;.!?，；。！？]|$)"
@@ -154,12 +154,12 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
             else "week",
             count=count,
         )
-    value = recorded_value(active) if not _QUOTES.search(query) and not _NEGATED.search(query) else None
+    has_literal = _QUOTES.search(query) is not None
+    value = recorded_value(active) if active == query else None
     latest, count_requested = bool(_LATEST.search(active) or value), bool(_COUNT.search(active))
     if latest and (count_requested or _LATEST_GROUP.search(active)):
         return None
-    literals = _QUOTES.findall(query)
-    if not (temporal or latest or count_requested or (literals and _LITERAL_LOOKUP.search(active))):
+    if not (temporal or latest or count_requested or (has_literal and _LITERAL_LOOKUP.search(active))):
         return None
     domains = [name for name, pattern in _DOMAINS if pattern.search(active)]
     if latest and not value and not domains and _NAMED_OBSERVATION.search(active):
@@ -181,7 +181,7 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
         return None
 
     subject = _WINDOW.sub("", _LATEST.sub("", _COUNT.sub("", active)))
-    if not literals and not re.search(r"[a-zA-Z\u3400-\u9fff]", subject):
+    if not has_literal and not re.search(r"[a-zA-Z\u3400-\u9fff]", subject):
         return None
     operation: RecallOperation = "search"
     if latest:
