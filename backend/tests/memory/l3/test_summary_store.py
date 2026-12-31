@@ -134,7 +134,7 @@ async def test_load_events_by_ids_fetches_batch_and_preserves_requested_order(tm
 
     events = await l3_store._load_events_by_ids(
         l1_store=l1_store,
-        event_ids=["evt-a", "evt-b", "evt-missing", "evt-c"],
+        event_ids=["evt-a", "evt-b", "evt-a", "evt-missing", "evt-c", "evt-b"],
     )
 
     assert l1_store.calls == [["evt-a", "evt-b", "evt-missing", "evt-c"]]

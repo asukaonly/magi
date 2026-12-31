@@ -10,7 +10,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional
 
 import aiosqlite
 
@@ -45,6 +45,9 @@ from .storage.schema import ensure_l3_summary_schema
 from .storage.operations import L3SummaryPersistenceMixin, SummaryWriteGuardRejected
 from .storage.review_operations import L3ReviewOperationsMixin
 
+if TYPE_CHECKING:
+    from ..l2.store import L2CognitionStore
+
 logger = logging.getLogger(__name__)
 
 def _topic_fallback_summary(
@@ -65,17 +68,6 @@ def _topic_fallback_summary(
 
 def _event_timestamps(events: list[dict[str, Any]]) -> list[float]:
     return [float(event["timestamp"]) for event in events if event.get("timestamp") is not None]
-
-
-def _ordered_unique_event_ids(values: list[Any]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        event_id = str(value or "").strip()
-        if event_id and event_id not in seen:
-            seen.add(event_id)
-            result.append(event_id)
-    return result
 
 
 def _summary_period_start(period_start: float | None, timestamps: list[float]) -> float:
@@ -632,7 +624,7 @@ class L3SummaryStore(
         self,
         *,
         l1_store: L1EventStore,
-        l2_store: Any,
+        l2_store: L2CognitionStore,
         episode: Dict[str, Any],
         episode_event_ids: List[str],
         attempt: SummaryGenerationAttempt | None = None,
@@ -737,7 +729,7 @@ class L3SummaryStore(
         self,
         *,
         l1_store: L1EventStore,
-        l2_store: Any,
+        l2_store: L2CognitionStore,
         episode_ids: List[str],
         max_generations: int = 8,
     ) -> Dict[str, Any]:
@@ -829,23 +821,10 @@ class L3SummaryStore(
         l1_store: L1EventStore,
         event_ids: list[str],
     ) -> list[Dict[str, Any]]:
-        rows = await l1_store.fetch_events(event_ids)
-        rows_by_id: dict[str, Dict[str, Any]] = {}
-        for row in rows:
-            event_id = str(row.get("event_id") or "").strip()
-            if event_id and event_id not in rows_by_id:
-                rows_by_id[event_id] = row
-
-        events: list[Dict[str, Any]] = []
-        seen: set[str] = set()
-        for event_id in _ordered_unique_event_ids(event_ids):
-            if event_id in seen:
-                continue
-            seen.add(event_id)
-            row = rows_by_id.get(event_id)
-            if row is not None:
-                events.append(row)
-        return events
+        ordered = list(dict.fromkeys(event_ids))
+        rows = await l1_store.fetch_events(ordered)
+        by_id = {row["event_id"]: row for row in rows}
+        return [by_id[key] for key in ordered if key in by_id]
 
     def get_statistics(self) -> Dict[str, Any]:
         """Return lightweight metadata for reporting."""
