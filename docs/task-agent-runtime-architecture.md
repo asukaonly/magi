@@ -2179,11 +2179,11 @@ The control plane owns [cancellation tokens](../backend/src/magi/control/cancel.
 All runtime consumers import them directly. Two inputs can request cancellation.
 
 - structured `/cancel` or UI cancellation;
-- a narrow exact-phrase fallback checked by `cancel_protocol.py` against the
-  managed phrase list.
+- a whole-message fallback defined in `cancel_protocol.py`. Every clause must
+  be an exact stop phrase. Quoted examples, questions, paths, and code stay
+  ordinary input. Only an active run accepts this fallback.
 
-The fallback accepts only an unambiguous whole-message cancel protocol; it does
-not semantically classify normal text. Durable turn cancellation and active-run
+Durable turn cancellation and active-run
 cancellation share the same ownership boundary, so cancellation can win before
 admission or stop the exact already-created run. Tools, child launches, model
 steps, and final delivery recheck the cancel token at side-effect boundaries.

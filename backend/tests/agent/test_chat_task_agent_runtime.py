@@ -660,7 +660,10 @@ async def test_add_fact_strict_cancel_requests_cancel_on_active_run(control_stor
 
 
 @pytest.mark.asyncio
-async def test_add_fact_long_message_containing_stop_becomes_run_input(control_store) -> None:
+@pytest.mark.parametrize("text", [
+    "Please don't stop at the login page, also check the checkout flow.", "`stop`", "./stop", "「取消」",
+])
+async def test_add_fact_task_content_becomes_run_input(control_store, text: str) -> None:
     await _admit_inputs(control_store, "turn-1", "turn-passing")
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter(), chat_store=control_store)
     agent._session_run_coordinator.handle_user_turn(
@@ -675,10 +678,7 @@ async def test_add_fact_long_message_containing_stop_becomes_run_input(control_s
         source_fact=_admitted_root("Inspect the login flow.", turn_id="turn-1"),
     )
 
-    passing_fact = _admitted_follow_up(
-        "Please don't stop at the login page, also check the checkout flow.",
-        turn_id="turn-passing",
-    )
+    passing_fact = _admitted_follow_up(text, turn_id="turn-passing")
     enqueued = await agent.add_fact(passing_fact)
 
     assert enqueued is True

@@ -12,6 +12,9 @@ from magi.chat.task_agent.cancel_protocol import (
     [
         "stop",
         "Stop!",
+        "stop, stop!",
+        "先停！停一下。",
+        "CANCEL   that.",
         "cancel",
         "abort",
         "never mind",
@@ -40,6 +43,15 @@ def test_strict_cancel_accepts_complete_control_phrases(user_text: str) -> None:
         "",
         "   ",
         "？？？",
+        "cancel?",
+        "「取消」",
+        '"stop"',
+        "`stop`",
+        "@stop",
+        "./stop",
+        ".stop",
+        "S.T.O.P",
+        "s t o p",
     ],
 )
 def test_strict_cancel_rejects_task_content_and_interaction_answers(
