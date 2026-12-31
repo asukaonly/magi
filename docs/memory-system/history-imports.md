@@ -132,6 +132,15 @@ that were stored but could not be handed to that queue remain visibly retryable;
 the import does not wait for assertion, graph, or portrait derivation before the
 user can continue.
 
+The job, progress and list responses use `projection_target_count` for the
+queue denominator. Before confirmation it is zero. After confirmation it
+counts selected user-authored records pending or stored in L1. Counterpart
+turns and rejected raw writes are excluded. A stored user record with a
+skipped handoff remains in the target so a retry stays visible. The store
+derives targets for a page from persisted membership and speaker roles in
+one grouped read. It caches only the counts and invalidates them on scope
+confirmation, raw exclusions and deletion.
+
 Platform-specific chat importers reuse the normalized history store and memory
 handoff only after they supply explicit stable source, session, message, speaker,
 source-order, parent-message, and timestamp semantics. The user identifies their

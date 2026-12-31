@@ -22,6 +22,7 @@ from .models import (
 
 _SOURCE_IDENTITY_READ_BATCH_SIZE = 400
 _SESSION_PREFIX_READ_BATCH_SIZE = 300
+_TARGET_CACHE_LIMIT = 256
 
 _RECORD_COLUMNS = """
     SELECT membership.job_record_id,
@@ -69,6 +70,68 @@ class HistoryImportStore:
 
     def __init__(self, *, db_path: str) -> None:
         self.db_path = str(Path(db_path).expanduser())
+        self._projection_targets: dict[str, int] = {}
+        self._target_generation = 0
+
+    def _invalidate_target(self, job_id: str) -> None:
+        self._target_generation += 1
+        self._projection_targets.pop(job_id, None)
+
+    async def _job_rows(
+        self, db: aiosqlite.Connection, *, job_id: str | None = None, limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Read one snapshot and aggregate uncached targets for the whole page."""
+        generation = self._target_generation
+        await db.execute("BEGIN")
+        if job_id is not None:
+            query = "SELECT * FROM history_import_jobs WHERE job_id = ?"
+            params: tuple[str | int, ...] = (job_id,)
+        else:
+            query = """
+                SELECT * FROM history_import_jobs WHERE deleted_at IS NULL
+                ORDER BY created_at DESC LIMIT ?
+            """
+            params = (max(1, min(int(limit), 100)),)
+        async with db.execute(query, params) as cursor:
+            rows = [dict(row) for row in await cursor.fetchall()]
+
+        targets: dict[str, int] = {}
+        missing = []
+        for row in rows:
+            key = str(row["job_id"])
+            if row["deleted_at"] is not None or not json.loads(row["self_participant_ids_json"]):
+                targets[key] = 0
+            elif generation == self._target_generation and key in self._projection_targets:
+                targets[key] = self._projection_targets[key]
+            else:
+                missing.append(key)
+        if missing:
+            # Unselected sources and rejected raw writes are skipped at L1.
+            # A skipped projection of stored user text is still retryable.
+            async with db.execute(
+                """
+                SELECT membership.job_id, COUNT(*)
+                FROM history_import_job_records AS membership
+                JOIN history_import_source_records AS source
+                  ON source.source_record_key = membership.source_record_key
+                WHERE membership.job_id IN (SELECT value FROM json_each(?))
+                  AND membership.raw_state IN ('pending', 'stored')
+                  AND source.speaker_role = 'user'
+                GROUP BY membership.job_id
+                """,
+                (json.dumps(missing),),
+            ) as cursor:
+                targets.update({str(row[0]): int(row[1]) for row in await cursor.fetchall()})
+            # A read begun before a scope change, raw exclusion or deletion
+            # may finish later. Never publish that old snapshot to the cache.
+            if generation == self._target_generation:
+                for key in missing:
+                    if len(self._projection_targets) >= _TARGET_CACHE_LIMIT:
+                        self._projection_targets.pop(next(iter(self._projection_targets)))
+                    self._projection_targets[key] = targets.get(key, 0)
+        for row in rows:
+            row["projection_target_count"] = targets.get(str(row["job_id"]), 0)
+        return rows
 
     async def find_active_by_fingerprint(
         self,
@@ -363,13 +426,10 @@ class HistoryImportStore:
         """Load one job together with preview-only participant and source details."""
 
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
-            async with db.execute(
-                "SELECT * FROM history_import_jobs WHERE job_id = ?",
-                (job_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-            if row is None:
+            rows = await self._job_rows(db, job_id=job_id)
+            if not rows:
                 return None
+            row = rows[0]
             included_source_ids = list(json.loads(row["included_source_ids_json"] or "[]"))
             participants = await self._participants(
                 db,
@@ -397,15 +457,11 @@ class HistoryImportStore:
         """Load lifecycle counters without scanning imported record content."""
 
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
-            async with db.execute(
-                "SELECT * FROM history_import_jobs WHERE job_id = ?",
-                (job_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-        if row is None:
+            rows = await self._job_rows(db, job_id=job_id)
+        if not rows:
             return None
         return _job_from_row(
-            row,
+            rows[0],
             participants=[],
             sources=[],
             preview_records=[],
@@ -413,23 +469,11 @@ class HistoryImportStore:
 
     async def list_active_jobs(self, *, limit: int = 20) -> list[HistoryImportJob]:
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
-            async with db.execute(
-                """
-                SELECT job_id
-                FROM history_import_jobs
-                WHERE deleted_at IS NULL
-                ORDER BY created_at DESC
-                LIMIT ?
-                """,
-                (max(1, min(int(limit), 100)),),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        jobs: list[HistoryImportJob] = []
-        for row in rows:
-            job = await self.get_job_progress(str(row["job_id"]))
-            if job is not None:
-                jobs.append(job)
-        return jobs
+            rows = await self._job_rows(db, limit=limit)
+        return [
+            _job_from_row(row, participants=[], sources=[], preview_records=[])
+            for row in rows
+        ]
 
     async def list_resumable_job_ids(self) -> list[str]:
         async with sqlite_connection_async(self.db_path) as db:
@@ -722,6 +766,8 @@ class HistoryImportStore:
             except BaseException:
                 await db.rollback()
                 raise
+            finally:
+                self._invalidate_target(job_id)
         job = await self.get_job_progress(job_id)
         if job is None:
             raise KeyError(job_id)
@@ -1043,6 +1089,9 @@ class HistoryImportStore:
             except BaseException:
                 await db.rollback()
                 raise
+            finally:
+                if not projection and not all(outcomes.values()):
+                    self._invalidate_target(job_id)
 
     async def reset_skipped_projections(self, *, job_id: str) -> int:
         """Make failed user-memory handoffs eligible for an explicit retry."""
@@ -1161,6 +1210,8 @@ class HistoryImportStore:
             except BaseException:
                 await db.rollback()
                 raise
+            finally:
+                self._invalidate_target(job_id)
 
     async def _update_job(
         self,
@@ -1678,6 +1729,7 @@ def _job_from_row(
         quick_imported_count=int(row["quick_imported_count"]),
         imported_count=int(row["imported_count"]),
         projected_count=int(row["projected_count"]),
+        projection_target_count=int(row["projection_target_count"]),
         self_participant_ids=list(json.loads(row["self_participant_ids_json"] or "[]")),
         warnings=list(json.loads(row["warnings_json"] or "[]")),
         quick_ready=bool(row["quick_ready"]),

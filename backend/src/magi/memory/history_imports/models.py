@@ -113,6 +113,7 @@ class HistoryImportJob:
     quick_imported_count: int
     imported_count: int
     projected_count: int
+    projection_target_count: int
     self_participant_ids: list[str]
     warnings: list[str]
     quick_ready: bool

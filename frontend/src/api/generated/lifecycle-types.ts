@@ -240,6 +240,8 @@ export interface components {
             preview_records: components["schemas"]["HistoryImportRecordPreviewResponse"][];
             /** Projected Count */
             projected_count: number;
+            /** Projection Target Count */
+            projection_target_count: number;
             /** Quick Imported Count */
             quick_imported_count: number;
             /** Quick Max Records */

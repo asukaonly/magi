@@ -1,7 +1,7 @@
 // Generated from production response schemas. Run npm run contracts:generate.
 "use strict";
 export const validateHistoryImportJobResponse = validate53;
-const schema20 = {"properties":{"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Id"},"created_at":{"title":"Created At","type":"number"},"detected_kind":{"enum":["document","chat","mixed"],"title":"Detected Kind","type":"string"},"error_code":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Error Code"},"imported_count":{"title":"Imported Count","type":"integer"},"importer_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Importer Id"},"importer_plugin_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Importer Plugin Id"},"included_source_ids":{"items":{"type":"string"},"title":"Included Source Ids","type":"array"},"job_id":{"title":"Job Id","type":"string"},"meaningful_records":{"title":"Meaningful Records","type":"integer"},"participants":{"items":{"$ref":"#/components/schemas/HistoryImportParticipantResponse"},"title":"Participants","type":"array"},"preview_records":{"items":{"$ref":"#/components/schemas/HistoryImportRecordPreviewResponse"},"title":"Preview Records","type":"array"},"projected_count":{"title":"Projected Count","type":"integer"},"quick_imported_count":{"title":"Quick Imported Count","type":"integer"},"quick_max_records":{"title":"Quick Max Records","type":"integer"},"quick_ready":{"title":"Quick Ready","type":"boolean"},"quick_target_records":{"title":"Quick Target Records","type":"integer"},"self_participant_ids":{"items":{"type":"string"},"title":"Self Participant Ids","type":"array"},"source_ids":{"items":{"type":"string"},"title":"Source Ids","type":"array"},"source_type":{"title":"Source Type","type":"string"},"sources":{"items":{"$ref":"#/components/schemas/HistoryImportSourceSummaryResponse"},"title":"Sources","type":"array"},"status":{"enum":["preview_ready","running","ready","completed","failed","deleted"],"title":"Status","type":"string"},"total_records":{"title":"Total Records","type":"integer"},"updated_at":{"title":"Updated At","type":"number"},"warning_summary":{"$ref":"#/components/schemas/HistoryImportWarningSummaryResponse"}},"required":["job_id","source_type","source_ids","included_source_ids","detected_kind","status","total_records","meaningful_records","quick_target_records","quick_max_records","quick_imported_count","imported_count","projected_count","self_participant_ids","connection_id","importer_plugin_id","importer_id","warning_summary","quick_ready","error_code","created_at","updated_at","participants","sources","preview_records"],"title":"HistoryImportJobResponse","type":"object"};
+const schema20 = {"properties":{"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Id"},"created_at":{"title":"Created At","type":"number"},"detected_kind":{"enum":["document","chat","mixed"],"title":"Detected Kind","type":"string"},"error_code":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Error Code"},"imported_count":{"title":"Imported Count","type":"integer"},"importer_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Importer Id"},"importer_plugin_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Importer Plugin Id"},"included_source_ids":{"items":{"type":"string"},"title":"Included Source Ids","type":"array"},"job_id":{"title":"Job Id","type":"string"},"meaningful_records":{"title":"Meaningful Records","type":"integer"},"participants":{"items":{"$ref":"#/components/schemas/HistoryImportParticipantResponse"},"title":"Participants","type":"array"},"preview_records":{"items":{"$ref":"#/components/schemas/HistoryImportRecordPreviewResponse"},"title":"Preview Records","type":"array"},"projected_count":{"title":"Projected Count","type":"integer"},"projection_target_count":{"minimum":0,"title":"Projection Target Count","type":"integer"},"quick_imported_count":{"title":"Quick Imported Count","type":"integer"},"quick_max_records":{"title":"Quick Max Records","type":"integer"},"quick_ready":{"title":"Quick Ready","type":"boolean"},"quick_target_records":{"title":"Quick Target Records","type":"integer"},"self_participant_ids":{"items":{"type":"string"},"title":"Self Participant Ids","type":"array"},"source_ids":{"items":{"type":"string"},"title":"Source Ids","type":"array"},"source_type":{"title":"Source Type","type":"string"},"sources":{"items":{"$ref":"#/components/schemas/HistoryImportSourceSummaryResponse"},"title":"Sources","type":"array"},"status":{"enum":["preview_ready","running","ready","completed","failed","deleted"],"title":"Status","type":"string"},"total_records":{"title":"Total Records","type":"integer"},"updated_at":{"title":"Updated At","type":"number"},"warning_summary":{"$ref":"#/components/schemas/HistoryImportWarningSummaryResponse"}},"required":["job_id","source_type","source_ids","included_source_ids","detected_kind","status","total_records","meaningful_records","quick_target_records","quick_max_records","quick_imported_count","imported_count","projected_count","projection_target_count","self_participant_ids","connection_id","importer_plugin_id","importer_id","warning_summary","quick_ready","error_code","created_at","updated_at","participants","sources","preview_records"],"title":"HistoryImportJobResponse","type":"object"};
 const schema21 = {"properties":{"display_name":{"title":"Display Name","type":"string"},"is_document_author":{"title":"Is Document Author","type":"boolean"},"meaningful_count":{"title":"Meaningful Count","type":"integer"},"message_count":{"title":"Message Count","type":"integer"},"participant_id":{"title":"Participant Id","type":"string"},"sample":{"title":"Sample","type":"string"}},"required":["participant_id","display_name","is_document_author","message_count","meaningful_count","sample"],"title":"HistoryImportParticipantResponse","type":"object"};
 
 function validate54(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -542,7 +542,7 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((((((((((((((((data.job_id === undefined) && (missing0 = "job_id")) || ((data.source_type === undefined) && (missing0 = "source_type"))) || ((data.source_ids === undefined) && (missing0 = "source_ids"))) || ((data.included_source_ids === undefined) && (missing0 = "included_source_ids"))) || ((data.detected_kind === undefined) && (missing0 = "detected_kind"))) || ((data.status === undefined) && (missing0 = "status"))) || ((data.total_records === undefined) && (missing0 = "total_records"))) || ((data.meaningful_records === undefined) && (missing0 = "meaningful_records"))) || ((data.quick_target_records === undefined) && (missing0 = "quick_target_records"))) || ((data.quick_max_records === undefined) && (missing0 = "quick_max_records"))) || ((data.quick_imported_count === undefined) && (missing0 = "quick_imported_count"))) || ((data.imported_count === undefined) && (missing0 = "imported_count"))) || ((data.projected_count === undefined) && (missing0 = "projected_count"))) || ((data.self_participant_ids === undefined) && (missing0 = "self_participant_ids"))) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.importer_plugin_id === undefined) && (missing0 = "importer_plugin_id"))) || ((data.importer_id === undefined) && (missing0 = "importer_id"))) || ((data.warning_summary === undefined) && (missing0 = "warning_summary"))) || ((data.quick_ready === undefined) && (missing0 = "quick_ready"))) || ((data.error_code === undefined) && (missing0 = "error_code"))) || ((data.created_at === undefined) && (missing0 = "created_at"))) || ((data.updated_at === undefined) && (missing0 = "updated_at"))) || ((data.participants === undefined) && (missing0 = "participants"))) || ((data.sources === undefined) && (missing0 = "sources"))) || ((data.preview_records === undefined) && (missing0 = "preview_records"))){
+if(((((((((((((((((((((((((((data.job_id === undefined) && (missing0 = "job_id")) || ((data.source_type === undefined) && (missing0 = "source_type"))) || ((data.source_ids === undefined) && (missing0 = "source_ids"))) || ((data.included_source_ids === undefined) && (missing0 = "included_source_ids"))) || ((data.detected_kind === undefined) && (missing0 = "detected_kind"))) || ((data.status === undefined) && (missing0 = "status"))) || ((data.total_records === undefined) && (missing0 = "total_records"))) || ((data.meaningful_records === undefined) && (missing0 = "meaningful_records"))) || ((data.quick_target_records === undefined) && (missing0 = "quick_target_records"))) || ((data.quick_max_records === undefined) && (missing0 = "quick_max_records"))) || ((data.quick_imported_count === undefined) && (missing0 = "quick_imported_count"))) || ((data.imported_count === undefined) && (missing0 = "imported_count"))) || ((data.projected_count === undefined) && (missing0 = "projected_count"))) || ((data.projection_target_count === undefined) && (missing0 = "projection_target_count"))) || ((data.self_participant_ids === undefined) && (missing0 = "self_participant_ids"))) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.importer_plugin_id === undefined) && (missing0 = "importer_plugin_id"))) || ((data.importer_id === undefined) && (missing0 = "importer_id"))) || ((data.warning_summary === undefined) && (missing0 = "warning_summary"))) || ((data.quick_ready === undefined) && (missing0 = "quick_ready"))) || ((data.error_code === undefined) && (missing0 = "error_code"))) || ((data.created_at === undefined) && (missing0 = "created_at"))) || ((data.updated_at === undefined) && (missing0 = "updated_at"))) || ((data.participants === undefined) && (missing0 = "participants"))) || ((data.sources === undefined) && (missing0 = "sources"))) || ((data.preview_records === undefined) && (missing0 = "preview_records"))){
 validate53.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -957,12 +957,20 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.quick_imported_count !== undefined){
-let data16 = data.quick_imported_count;
+if(data.projection_target_count !== undefined){
+let data16 = data.projection_target_count;
 const _errs47 = errors;
 if(!((typeof data16 == "number") && (!(data16 % 1) && !isNaN(data16)))){
-validate53.errors = [{instancePath:instancePath+"/quick_imported_count",schemaPath:"#/properties/quick_imported_count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate53.errors = [{instancePath:instancePath+"/projection_target_count",schemaPath:"#/properties/projection_target_count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs47){
+if(typeof data16 == "number"){
+if(data16 < 0 || isNaN(data16)){
+validate53.errors = [{instancePath:instancePath+"/projection_target_count",schemaPath:"#/properties/projection_target_count/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
 }
 var valid0 = _errs47 === errors;
 }
@@ -970,11 +978,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.quick_max_records !== undefined){
-let data17 = data.quick_max_records;
+if(data.quick_imported_count !== undefined){
+let data17 = data.quick_imported_count;
 const _errs49 = errors;
 if(!((typeof data17 == "number") && (!(data17 % 1) && !isNaN(data17)))){
-validate53.errors = [{instancePath:instancePath+"/quick_max_records",schemaPath:"#/properties/quick_max_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate53.errors = [{instancePath:instancePath+"/quick_imported_count",schemaPath:"#/properties/quick_imported_count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 var valid0 = _errs49 === errors;
@@ -983,10 +991,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.quick_ready !== undefined){
+if(data.quick_max_records !== undefined){
+let data18 = data.quick_max_records;
 const _errs51 = errors;
-if(typeof data.quick_ready !== "boolean"){
-validate53.errors = [{instancePath:instancePath+"/quick_ready",schemaPath:"#/properties/quick_ready/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(!((typeof data18 == "number") && (!(data18 % 1) && !isNaN(data18)))){
+validate53.errors = [{instancePath:instancePath+"/quick_max_records",schemaPath:"#/properties/quick_max_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 var valid0 = _errs51 === errors;
@@ -995,11 +1004,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.quick_target_records !== undefined){
-let data19 = data.quick_target_records;
+if(data.quick_ready !== undefined){
 const _errs53 = errors;
-if(!((typeof data19 == "number") && (!(data19 % 1) && !isNaN(data19)))){
-validate53.errors = [{instancePath:instancePath+"/quick_target_records",schemaPath:"#/properties/quick_target_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+if(typeof data.quick_ready !== "boolean"){
+validate53.errors = [{instancePath:instancePath+"/quick_ready",schemaPath:"#/properties/quick_ready/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs53 === errors;
@@ -1008,20 +1016,33 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.self_participant_ids !== undefined){
-let data20 = data.self_participant_ids;
+if(data.quick_target_records !== undefined){
+let data20 = data.quick_target_records;
 const _errs55 = errors;
-if(errors === _errs55){
-if(Array.isArray(data20)){
-var valid8 = true;
-const len3 = data20.length;
-for(let i3=0; i3<len3; i3++){
+if(!((typeof data20 == "number") && (!(data20 % 1) && !isNaN(data20)))){
+validate53.errors = [{instancePath:instancePath+"/quick_target_records",schemaPath:"#/properties/quick_target_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+var valid0 = _errs55 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.self_participant_ids !== undefined){
+let data21 = data.self_participant_ids;
 const _errs57 = errors;
-if(typeof data20[i3] !== "string"){
+if(errors === _errs57){
+if(Array.isArray(data21)){
+var valid8 = true;
+const len3 = data21.length;
+for(let i3=0; i3<len3; i3++){
+const _errs59 = errors;
+if(typeof data21[i3] !== "string"){
 validate53.errors = [{instancePath:instancePath+"/self_participant_ids/" + i3,schemaPath:"#/properties/self_participant_ids/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid8 = _errs57 === errors;
+var valid8 = _errs59 === errors;
 if(!valid8){
 break;
 }
@@ -1032,26 +1053,26 @@ validate53.errors = [{instancePath:instancePath+"/self_participant_ids",schemaPa
 return false;
 }
 }
-var valid0 = _errs55 === errors;
+var valid0 = _errs57 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.source_ids !== undefined){
-let data22 = data.source_ids;
-const _errs59 = errors;
-if(errors === _errs59){
-if(Array.isArray(data22)){
-var valid9 = true;
-const len4 = data22.length;
-for(let i4=0; i4<len4; i4++){
+let data23 = data.source_ids;
 const _errs61 = errors;
-if(typeof data22[i4] !== "string"){
+if(errors === _errs61){
+if(Array.isArray(data23)){
+var valid9 = true;
+const len4 = data23.length;
+for(let i4=0; i4<len4; i4++){
+const _errs63 = errors;
+if(typeof data23[i4] !== "string"){
 validate53.errors = [{instancePath:instancePath+"/source_ids/" + i4,schemaPath:"#/properties/source_ids/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid9 = _errs61 === errors;
+var valid9 = _errs63 === errors;
 if(!valid9){
 break;
 }
@@ -1062,38 +1083,38 @@ validate53.errors = [{instancePath:instancePath+"/source_ids",schemaPath:"#/prop
 return false;
 }
 }
-var valid0 = _errs59 === errors;
+var valid0 = _errs61 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.source_type !== undefined){
-const _errs63 = errors;
+const _errs65 = errors;
 if(typeof data.source_type !== "string"){
 validate53.errors = [{instancePath:instancePath+"/source_type",schemaPath:"#/properties/source_type/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid0 = _errs63 === errors;
+var valid0 = _errs65 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.sources !== undefined){
-let data25 = data.sources;
-const _errs65 = errors;
-if(errors === _errs65){
-if(Array.isArray(data25)){
-var valid10 = true;
-const len5 = data25.length;
-for(let i5=0; i5<len5; i5++){
+let data26 = data.sources;
 const _errs67 = errors;
-if(!(validate58(data25[i5], {instancePath:instancePath+"/sources/" + i5,parentData:data25,parentDataProperty:i5,rootData,dynamicAnchors}))){
+if(errors === _errs67){
+if(Array.isArray(data26)){
+var valid10 = true;
+const len5 = data26.length;
+for(let i5=0; i5<len5; i5++){
+const _errs69 = errors;
+if(!(validate58(data26[i5], {instancePath:instancePath+"/sources/" + i5,parentData:data26,parentDataProperty:i5,rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate58.errors : vErrors.concat(validate58.errors);
 errors = vErrors.length;
 }
-var valid10 = _errs67 === errors;
+var valid10 = _errs69 === errors;
 if(!valid10){
 break;
 }
@@ -1104,34 +1125,21 @@ validate53.errors = [{instancePath:instancePath+"/sources",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs65 === errors;
+var valid0 = _errs67 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.status !== undefined){
-let data27 = data.status;
-const _errs68 = errors;
-if(typeof data27 !== "string"){
+let data28 = data.status;
+const _errs70 = errors;
+if(typeof data28 !== "string"){
 validate53.errors = [{instancePath:instancePath+"/status",schemaPath:"#/properties/status/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data27 === "preview_ready") || (data27 === "running")) || (data27 === "ready")) || (data27 === "completed")) || (data27 === "failed")) || (data27 === "deleted"))){
+if(!((((((data28 === "preview_ready") || (data28 === "running")) || (data28 === "ready")) || (data28 === "completed")) || (data28 === "failed")) || (data28 === "deleted"))){
 validate53.errors = [{instancePath:instancePath+"/status",schemaPath:"#/properties/status/enum",keyword:"enum",params:{allowedValues: schema20.properties.status.enum},message:"must be equal to one of the allowed values"}];
-return false;
-}
-var valid0 = _errs68 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.total_records !== undefined){
-let data28 = data.total_records;
-const _errs70 = errors;
-if(!((typeof data28 == "number") && (!(data28 % 1) && !isNaN(data28)))){
-validate53.errors = [{instancePath:instancePath+"/total_records",schemaPath:"#/properties/total_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 var valid0 = _errs70 === errors;
@@ -1140,10 +1148,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.updated_at !== undefined){
+if(data.total_records !== undefined){
+let data29 = data.total_records;
 const _errs72 = errors;
-if(!(typeof data.updated_at == "number")){
-validate53.errors = [{instancePath:instancePath+"/updated_at",schemaPath:"#/properties/updated_at/type",keyword:"type",params:{type: "number"},message:"must be number"}];
+if(!((typeof data29 == "number") && (!(data29 % 1) && !isNaN(data29)))){
+validate53.errors = [{instancePath:instancePath+"/total_records",schemaPath:"#/properties/total_records/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 var valid0 = _errs72 === errors;
@@ -1152,16 +1161,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.warning_summary !== undefined){
+if(data.updated_at !== undefined){
 const _errs74 = errors;
-if(!(validate60(data.warning_summary, {instancePath:instancePath+"/warning_summary",parentData:data,parentDataProperty:"warning_summary",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate60.errors : vErrors.concat(validate60.errors);
-errors = vErrors.length;
+if(!(typeof data.updated_at == "number")){
+validate53.errors = [{instancePath:instancePath+"/updated_at",schemaPath:"#/properties/updated_at/type",keyword:"type",params:{type: "number"},message:"must be number"}];
+return false;
 }
 var valid0 = _errs74 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.warning_summary !== undefined){
+const _errs76 = errors;
+if(!(validate60(data.warning_summary, {instancePath:instancePath+"/warning_summary",parentData:data,parentDataProperty:"warning_summary",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate60.errors : vErrors.concat(validate60.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs76 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -1197,7 +1219,7 @@ return false;
 validate53.errors = vErrors;
 return errors === 0;
 }
-validate53.evaluated = {"props":{"connection_id":true,"created_at":true,"detected_kind":true,"error_code":true,"imported_count":true,"importer_id":true,"importer_plugin_id":true,"included_source_ids":true,"job_id":true,"meaningful_records":true,"participants":true,"preview_records":true,"projected_count":true,"quick_imported_count":true,"quick_max_records":true,"quick_ready":true,"quick_target_records":true,"self_participant_ids":true,"source_ids":true,"source_type":true,"sources":true,"status":true,"total_records":true,"updated_at":true,"warning_summary":true},"dynamicProps":false,"dynamicItems":false};
+validate53.evaluated = {"props":{"connection_id":true,"created_at":true,"detected_kind":true,"error_code":true,"imported_count":true,"importer_id":true,"importer_plugin_id":true,"included_source_ids":true,"job_id":true,"meaningful_records":true,"participants":true,"preview_records":true,"projected_count":true,"projection_target_count":true,"quick_imported_count":true,"quick_max_records":true,"quick_ready":true,"quick_target_records":true,"self_participant_ids":true,"source_ids":true,"source_type":true,"sources":true,"status":true,"total_records":true,"updated_at":true,"warning_summary":true},"dynamicProps":false,"dynamicItems":false};
 
 export const validateHistoryImportAppendResponse = validate62;
 const schema25 = {"properties":{"added_source_count":{"title":"Added Source Count","type":"integer"},"duplicate_source_count":{"title":"Duplicate Source Count","type":"integer"},"job":{"$ref":"#/components/schemas/HistoryImportJobResponse"}},"required":["job","added_source_count","duplicate_source_count"],"title":"HistoryImportAppendResponse","type":"object"};

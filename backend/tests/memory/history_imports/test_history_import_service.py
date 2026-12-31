@@ -375,6 +375,96 @@ async def test_progress_reads_committed_state_during_import_write(
 
 
 @pytest.mark.asyncio
+async def test_projection_targets_are_batched_and_only_count_selected_sources(
+    tmp_path: Path, history_store: HistoryImportStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magi.memory.history_imports import store as store_module
+
+    service = HistoryImportService(store=history_store, memory=_MemoryStub())
+    try:
+        for index in range(3):
+            paths = [tmp_path / f"job-{index}-{name}.md" for name in ("one", "two")]
+            for path in paths:
+                path.write_text(f"My notes for {path.stem}.", encoding="utf-8")
+            preview = await service.preview_markdown_paths([str(path) for path in paths])
+            assert preview.projection_target_count == 0
+            await history_store.set_scope(
+                job_id=preview.job_id, self_participant_ids=["__document_author__"],
+                included_source_ids=preview.included_source_ids[:1],
+            )
+
+        reopened = HistoryImportStore(db_path=history_store.db_path)
+        connect = store_module.sqlite_connection_async
+        queries: list[str] = []
+
+        @asynccontextmanager
+        async def traced(*args, **kwargs):
+            async with connect(*args, **kwargs) as db:
+                await db.set_trace_callback(queries.append)
+                yield db
+
+        monkeypatch.setattr(store_module, "sqlite_connection_async", traced)
+        jobs = await reopened.list_active_jobs()
+        assert len(jobs) == 3 and all(job.projection_target_count == 1 for job in jobs)
+        assert len([q for q in queries if q.lstrip().startswith("SELECT")]) == 2
+        queries.clear()
+        assert await reopened.list_active_jobs() == jobs
+        assert (await reopened.get_job_progress(jobs[0].job_id)).projection_target_count == 1
+        assert not any("history_import_job_records" in q for q in queries)
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_late_projection_target_read_cannot_repopulate_after_raw_exclusion(
+    tmp_path: Path, history_store: HistoryImportStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = HistoryImportService(store=history_store, memory=_MemoryStub())
+    try:
+        path = tmp_path / "note.md"
+        path.write_text("A personal note about pottery.", encoding="utf-8")
+        preview = await service.preview_markdown_paths([str(path)])
+        job_id = preview.job_id
+        await history_store.set_scope(
+            job_id=job_id, self_participant_ids=["__document_author__"],
+            included_source_ids=preview.included_source_ids,
+        )
+        async with aiosqlite.connect(history_store.db_path) as db:
+            await db.execute("PRAGMA journal_mode=WAL")
+        store = HistoryImportStore(db_path=history_store.db_path)
+        fetchall = aiosqlite.Cursor.fetchall
+        reader = asyncio.current_task()
+        paused = asyncio.Event()
+        release = asyncio.Event()
+
+        async def delay_aggregate(cursor):
+            rows = await fetchall(cursor)
+            if asyncio.current_task() is reader and len(cursor.description) == 2:
+                paused.set()
+                await release.wait()
+            return rows
+
+        async def reject_raw_write():
+            await asyncio.wait_for(paused.wait(), timeout=3)
+            try:
+                await store.acknowledge_batch(
+                    job_id=job_id, outcomes={preview.preview_records[0].job_record_id: False},
+                    projection=False,
+                )
+            finally:
+                release.set()
+
+        monkeypatch.setattr(aiosqlite.Cursor, "fetchall", delay_aggregate)
+        writer = asyncio.create_task(reject_raw_write())
+        old = await store.get_job_progress(job_id)
+        await writer
+        assert old.projection_target_count == 1
+        assert (await store.get_job_progress(job_id)).projection_target_count == 0
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
 async def test_running_progress_reads_do_not_hydrate_preview_details(
     tmp_path: Path,
     history_store: HistoryImportStore,
@@ -682,6 +772,7 @@ async def test_completed_import_retries_a_skipped_memory_handoff(
 
         assert first_pass.imported_count == 1
         assert first_pass.projected_count == 0
+        assert first_pass.projection_target_count == 1
         assert memory.projection_attempts == 1
         assert len(memory.raw_events) == 1
 
@@ -692,6 +783,7 @@ async def test_completed_import_retries_a_skipped_memory_handoff(
 
         assert completed.imported_count == 1
         assert completed.projected_count == 1
+        assert completed.projection_target_count == 1
         assert memory.projection_attempts == 2
         assert len(memory.raw_events) == 1
     finally:
@@ -870,6 +962,7 @@ async def test_delete_forgets_every_imported_raw_event(
     assert deleted.self_participant_ids == []
     assert deleted.warnings == []
     assert deleted.total_records == 0
+    assert deleted.projection_target_count == 0
     assert memory.forgotten_event_ids == [memory.raw_events[0].event_id]
     with pytest.raises(HistoryImportNotFoundError):
         await service.get_source_preview(
@@ -1238,6 +1331,7 @@ async def test_document_pending_work_remains_ordered_by_event_time(
         quick_imported_count=0,
         imported_count=0,
         projected_count=0,
+        projection_target_count=0,
         self_participant_ids=["__document_author__"],
         warnings=[],
         quick_ready=False,

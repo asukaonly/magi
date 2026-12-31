@@ -130,6 +130,39 @@ def test_history_import_scope_rejects_unbounded_source_lists() -> None:
         )
 
 
+def test_public_job_and_list_report_confirmed_projection_target(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.memory.history_imports.models import HistoryImportJob
+
+    job = HistoryImportJob(
+        job_id="group", source_type="platform_chat", source_fingerprint="fixture",
+        source_ids=["one"], included_source_ids=["one"], detected_kind="chat",
+        status="completed", total_records=34, meaningful_records=30, quick_target_records=200,
+        quick_max_records=500, quick_imported_count=34, imported_count=34,
+        projected_count=1, projection_target_count=1, self_participant_ids=["self"],
+        warnings=[], quick_ready=True, created_at=1, updated_at=1,
+    )
+    service = SimpleNamespace(
+        list_jobs=AsyncMock(return_value=[job]), get_job=AsyncMock(return_value=job),
+    )
+    monkeypatch.setattr(history_import_routes, "_require_service", lambda: service)
+    app = FastAPI()
+    app.include_router(
+        _build_public_router(history_import_routes.memory_router, _PUBLIC_ROUTE_METHODS["memory"]),
+        prefix="/api/memory",
+    )
+    with TestClient(app) as client:
+        page = client.get("/api/memory/history-imports")
+        detail = client.get("/api/memory/history-imports/group")
+        assert page.status_code == detail.status_code == 200
+        assert page.json() == [detail.json()]
+        assert detail.json()["projection_target_count"] == detail.json()["projected_count"] == 1
+        assert detail.json()["imported_count"] == 34
+
+
 def test_public_recent_events_accepts_only_visible_job_records(monkeypatch) -> None:
     from unittest.mock import AsyncMock
     from fastapi import FastAPI

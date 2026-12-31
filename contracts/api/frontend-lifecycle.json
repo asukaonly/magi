@@ -565,6 +565,11 @@
             "title": "Projected Count",
             "type": "integer"
           },
+          "projection_target_count": {
+            "minimum": 0,
+            "title": "Projection Target Count",
+            "type": "integer"
+          },
           "quick_imported_count": {
             "title": "Quick Imported Count",
             "type": "integer"
@@ -644,6 +649,7 @@
           "quick_imported_count",
           "imported_count",
           "projected_count",
+          "projection_target_count",
           "self_participant_ids",
           "connection_id",
           "importer_plugin_id",

@@ -506,6 +506,7 @@ async def test_platform_preview_selects_session_and_host_confirms_self_identity(
 
     assert preview.source_ids == ["conversation-1"]
     assert preview.sources[0].detected_kind == "chat"
+    assert preview.projection_target_count == 0
     participant_names = {item.display_name for item in preview.participants}
     assert participant_names == {"You"}
     assert all(item.participant_id.startswith("hip_") for item in preview.participants)
@@ -520,6 +521,7 @@ async def test_platform_preview_selects_session_and_host_confirms_self_identity(
     )
 
     assert ready.quick_ready is True
+    assert ready.projection_target_count == 1
     assert len(memory.raw_events) == 2
     assert all(event.event_type == "history_import.chat" for event in memory.raw_events)
     assert all(
@@ -534,6 +536,11 @@ async def test_platform_preview_selects_session_and_host_confirms_self_identity(
     assert [event.author_type for event in memory.raw_events] == ["user", "assistant"]
     assert [event.cognition_eligible for event in memory.raw_events] == [True, False]
     assert memory.raw_events[1].metadata_json["history_import"]["source_role"] == "assistant"
+    completed = await service.get_job(preview.job_id)
+    assert (completed.imported_count, completed.projected_count, completed.projection_target_count) == (2, 1, 1)
+    assert (await service.list_jobs())[0].projection_target_count == 1
+    reopened = HistoryImportStore(db_path=service._store.db_path)
+    assert (await reopened.get_job(preview.job_id)).projection_target_count == 1
 
 
 @pytest.mark.asyncio
@@ -927,6 +934,7 @@ async def test_large_chat_batch_pause_resume_and_idempotent_acknowledgements(
     paused = await store.get_job_progress(job_id)
     assert paused.status == "failed" and paused.error_text == "memory_changed_during_import"
     assert paused.quick_imported_count == 200 and paused.imported_count == 299
+    assert paused.projection_target_count == len(range(0, count, 4)) - 1
     assert sizes == [100, 100, 100]
     await service.resume(job_id)
     await service._tasks[job_id]
@@ -948,6 +956,7 @@ async def test_large_chat_batch_pause_resume_and_idempotent_acknowledgements(
     assert completed.status == "completed"
     assert completed.imported_count == count - 1
     assert completed.projected_count == len(memory.projected_events)
+    assert completed.projection_target_count == completed.projected_count
 
 
 @pytest.mark.asyncio

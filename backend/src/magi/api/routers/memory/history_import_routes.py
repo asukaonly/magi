@@ -126,6 +126,7 @@ class HistoryImportJobResponse(BaseModel):
     quick_imported_count: int
     imported_count: int
     projected_count: int
+    projection_target_count: int = Field(ge=0)
     self_participant_ids: list[str]
     connection_id: str | None
     importer_plugin_id: str | None
@@ -191,6 +192,7 @@ def _response(job: Any) -> HistoryImportJobResponse:
         quick_imported_count=job.quick_imported_count,
         imported_count=job.imported_count,
         projected_count=job.projected_count,
+        projection_target_count=job.projection_target_count,
         self_participant_ids=list(job.self_participant_ids),
         connection_id=job.connection_id,
         importer_plugin_id=job.importer_plugin_id,

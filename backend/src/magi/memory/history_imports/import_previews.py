@@ -134,6 +134,7 @@ class HistoryImportPreviews:
             quick_imported_count=0,
             imported_count=0,
             projected_count=0,
+            projection_target_count=0,
             self_participant_ids=[],
             warnings=warnings,
             quick_ready=False,
@@ -401,6 +402,7 @@ class HistoryImportPreviews:
             quick_imported_count=0,
             imported_count=0,
             projected_count=0,
+            projection_target_count=0,
             self_participant_ids=[],
             warnings=_bounded_import_warnings(
                 [*warnings, *(warning for source in parsed_sources for warning in source.warnings)]
