@@ -74,8 +74,10 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
     await persona.init()
     memory = await _open_memory(paths)
     calls = []
+    analysis_started = asyncio.Event()
 
     async def analyze(batch, **kwargs):
+        analysis_started.set()
         calls.append(tuple(turn.turn_id for turn in batch))
         observations = [
             InteractionObservation("task_preference", {
@@ -118,7 +120,9 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
         services.append(result)
         return result
 
-    yield SimpleNamespace(paths=paths, memory=memory, persona=persona, calls=calls, service=service)
+    yield SimpleNamespace(
+        paths=paths, memory=memory, persona=persona, calls=calls, service=service, analysis_started=analysis_started,
+    )
     for item in services:
         await item.shutdown(flush=False)
     await memory.shutdown()
@@ -566,11 +570,10 @@ async def test_process_exit_after_acceptance_is_recovered_by_background_loop(run
     assert (await service.get_status())["pending"] == 1
     await service.start()
 
-    async def wait_recovered():
-        while (await service.get_status())["pending"] + (await service.get_status())["claimed"]:
-            await asyncio.sleep(0.02)
-
-    await asyncio.wait_for(wait_recovered(), 5)
+    await asyncio.wait_for(runtime.analysis_started.wait(), 5)
+    assert await service.scheduler.wait_idle(timeout_seconds=5)
+    status = await service.get_status()
+    assert status["pending"] == status["claimed"] == 0
     assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM l0_attention_items") == [(1,)]
 
