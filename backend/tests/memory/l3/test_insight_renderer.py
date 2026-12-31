@@ -73,8 +73,17 @@ def test_empty_complete_text_is_not_enough_for_an_insight():
     ) is None
 
 
-def test_machine_signal_text_is_skipped_without_regenerating_a_family_sentence():
+def test_ordinary_english_words_are_not_machine_signals():
+    fact = "Recurring invoices are a useful signal for planning."
+    assert render_insight_content(
+        insight_kind="trend_shift", user_lang_zh=False,
+        outcomes=[_outcome(natural_summary=fact)],
+    ) == fact
+
+
+@pytest.mark.parametrize("text", ["Recurring interested_in signal for RAG", "Updated state.sleep_quality"])
+def test_machine_signal_text_is_skipped_without_regenerating_a_family_sentence(text):
     assert render_insight_content(
         insight_kind="trend_shift", user_lang_zh=True,
-        outcomes=[_outcome(natural_summary="Recurring interested_in signal for RAG")],
+        outcomes=[_outcome(natural_summary=text)],
     ) is None

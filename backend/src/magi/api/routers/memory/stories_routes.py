@@ -94,7 +94,7 @@ async def _list_story_feed(
     if unified is None or unified.l3 is None:
         return _empty_story_response(limit, offset)
 
-    # Visibility, deduplication and pending order must precede pagination.
+    # Visibility and pending order must precede pagination.
     fetch_limit = None
     insights, temporal = await asyncio.gather(
         unified.l3.list_summaries_by_category(

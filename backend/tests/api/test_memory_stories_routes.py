@@ -514,7 +514,7 @@ def test_legible_filter_hides_insights_with_raw_trait_name(app_factory):
         },
     ]
     insights.append(
-        {**insights[1], "summary_id": "url", "content": "你访问了 v2ex.com 和编辑了 main.py。"}
+        {**insights[1], "summary_id": "url", "content": "你访问了 v2ex.com，编辑了 main.go、main.py、notes.pdf 和 readme.rst。"}
     )
     unified = _stub_memory(insights=insights, temporal=[])
     with override_unified_memory_for_test(unified):
@@ -526,157 +526,69 @@ def test_legible_filter_hides_insights_with_raw_trait_name(app_factory):
     assert body["total"] == 2
     assert (
         next(item for item in body["items"] if item["summary_id"] == "url")["content"]
-        == "你访问了 v2ex.com 和编辑了 main.py。"
+        == "你访问了 v2ex.com，编辑了 main.go、main.py、notes.pdf 和 readme.rst。"
     )
 
 
-def test_story_feed_keeps_latest_interest_trend_per_entity(app_factory):
-    insights = [
-        {
-            "summary_id": "old-interest",
-            "summary_type": "insight",
-            "summary_category": "trend_shift",
-            "content": "Recurring interested_in signal for Codex；Recurring interested_in signal for DeepSeek。",
-            "period_end": 100.0,
-            "updated_at": 100.0,
-            "review_state": "pending_confirmation",
-            "source_event_count": 20,
-            "insight_metadata": {
-                "kind": "trend_shift",
-                "entity_id": "user:self",
-                "outcomes": [
-                    {
-                        "trait_name": "interest.codex-coding-tools-by-openai",
-                        "winning_value": "Codex",
-                    },
-                    {"trait_name": "interest.deepseek", "winning_value": "DeepSeek"},
-                ],
-            },
-        },
-        {
-            "summary_id": "new-interest",
-            "summary_type": "insight",
-            "summary_category": "trend_shift",
-            "content": "最近持续关注：Codex、DeepSeek、GLM。",
-            "period_end": 200.0,
-            "updated_at": 200.0,
-            "review_state": "pending_confirmation",
-            "source_event_count": 32,
-            "insight_metadata": {
-                "kind": "trend_shift",
-                "entity_id": "user:self",
-                "outcomes": [
-                    {
-                        "trait_name": "interest.codex-coding-tools-by-openai",
-                        "winning_value": "Codex",
-                    },
-                    {"trait_name": "interest.deepseek", "winning_value": "DeepSeek"},
-                    {"trait_name": "interest.glm-5-2", "winning_value": "GLM-5.2"},
-                ],
-            },
-        },
-        {
-            "summary_id": "stress-trend",
-            "summary_type": "insight",
-            "summary_category": "trend_shift",
-            "content": "你的压力水平持续偏高。",
-            "period_end": 150.0,
-            "updated_at": 150.0,
-            "review_state": "pending_confirmation",
-            "source_event_count": 5,
-            "insight_metadata": {
-                "kind": "trend_shift",
-                "entity_id": "user:self",
-                "outcomes": [
-                    {"trait_name": "stress_level", "winning_value": "high"},
-                ],
-            },
-        },
-    ]
-    unified = _stub_memory(insights=insights, temporal=[])
-    with override_unified_memory_for_test(unified):
-        client = TestClient(app_factory())
-        resp = client.get("/api/memory/stories", params={"limit": 20})
-    body = resp.json()
-    ids = [item["summary_id"] for item in body["items"]]
-    assert "new-interest" in ids
-    assert "stress-trend" in ids
-    assert "old-interest" not in ids
+async def test_story_feed_preserves_updated_trend_fact_through_storage(app_factory, tmp_path):
+    from httpx import ASGITransport, AsyncClient
+
+    from _shared.memory_schema import apply_memory_shared_schema
+    from magi.memory.l2.models import ReconciledTraitOutcome
+    from magi.memory.l3.models import TrendShiftPacket
+    from magi.memory.l3.summary_store import L3SummaryStore
+    from magi.memory.l3.trend_shift_service import TrendShiftService
+
+    path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(path)
+    store = L3SummaryStore(db_path=path)
+    await store.initialize()
+    service = TrendShiftService()
+    for fact in ("You followed jazz.", "You stopped following jazz last week."):
+        outcome = ReconciledTraitOutcome(
+            entity_id="user:self", entity_type="user", trait_name="interest.jazz",
+            winning_value="jazz", status="stable", confidence=0.92,
+            evidence_event_ids=["evt-1", "evt-2", "evt-3"], time_span_hours=48.0,
+            stability_kind="stable_pattern", recommended_snapshot_field="core_traits",
+            fact_completeness="complete", natural_summary=fact, expires_at=None,
+            trait_family="preference_profile",
+        )
+        candidate = await service.build_candidate(
+            TrendShiftPacket(entity_id="user:self", entity_type="user", outcomes=[outcome])
+        )
+        assert candidate is not None
+        await store.upsert_candidate(candidate=candidate)
+    with override_unified_memory_for_test(MemoryApiStub(l3=store)):
+        async with AsyncClient(transport=ASGITransport(app=app_factory()), base_url="http://test") as client:
+            response = await client.get("/api/memory/stories")
+    body = response.json()
+    assert body["total"] == body["stats"]["observations"] == 1
+    assert body["items"][0]["content"] == candidate.content
+    assert body["items"][0]["preview_text"].startswith("You stopped following jazz last week")
 
 
-def test_story_feed_replaces_raw_interest_copy_and_title(app_factory):
-    insights = [
-        {
-            "summary_id": "legacy-interest",
-            "summary_type": "insight",
-            "summary_category": "trend_shift",
-            "title": "Recurring interested_in signal for Codex; Recurring interested_in signal for DeepSeek.",
-            "content": "Recurring interested_in signal for Codex; Recurring interested_in signal for DeepSeek.",
-            "period_end": 100.0,
-            "updated_at": 100.0,
-            "review_state": "pending_confirmation",
-            "source_event_count": 20,
-            "insight_metadata": {
-                "kind": "trend_shift",
-                "entity_id": "user:self",
-                "outcomes": [
-                    {
-                        "trait_name": "interest.codex-coding-tools-by-openai",
-                        "winning_value": "Codex",
-                    },
-                    {"trait_name": "interest.deepseek", "winning_value": "DeepSeek"},
-                ],
-            },
-        },
-    ]
-    unified = _stub_memory(insights=insights, temporal=[])
-    with override_unified_memory_for_test(unified):
-        client = TestClient(app_factory())
-        resp = client.get("/api/memory/stories", params={"limit": 20})
-    body = resp.json()
-    assert body["items"][0]["title"] == ""
-    assert "Recurring" not in body["items"][0]["content"]
-    assert "interested_in" not in body["items"][0]["content"]
-    assert body["items"][0]["content"] == "最近持续关注：Codex、DeepSeek。"
-
-    assert [row["summary_id"] for row in body["items"]] == ["legacy-interest"]
-
-
-def test_story_feed_projects_legacy_interest_state_change_as_readable_summary(app_factory):
-    insights = [
-        {
-            "summary_id": "legacy-state-interest",
-            "summary_type": "insight",
-            "summary_category": "state_change",
-            "title": "Recurring interested_in signal for Codex; Recurring interested_in signal for DeepSeek.",
-            "content": "Recurring interested_in signal for Codex; Recurring interested_in signal for DeepSeek.",
-            "period_end": 100.0,
-            "updated_at": 100.0,
-            "review_state": "pending_confirmation",
-            "source_event_count": 20,
-            "insight_metadata": {
-                "kind": "state_change",
-                "entity_id": "user:self",
-                "outcomes": [
-                    {
-                        "trait_name": "interest.codex-coding-tools-by-openai",
-                        "winning_value": "Codex",
-                    },
-                    {"trait_name": "interest.deepseek", "winning_value": "DeepSeek"},
-                ],
-            },
-        },
-    ]
-    unified = _stub_memory(insights=insights, temporal=[])
-    with override_unified_memory_for_test(unified):
-        client = TestClient(app_factory())
-        resp = client.get("/api/memory/stories", params={"limit": 20})
-    body = resp.json()
-    assert body["items"][0]["summary_id"] == "legacy-state-interest"
-    assert body["items"][0]["title"] == ""
-    assert "Recurring" not in body["items"][0]["content"]
-    assert "interested_in" not in body["items"][0]["content"]
-    assert body["items"][0]["content"] == "最近持续关注：Codex、DeepSeek。"
+@pytest.mark.parametrize("category", ["trend_shift", "state_change"])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("title", "Recurring interested_in signal for jazz"),
+        ("content", "Recurring interested_in signal for jazz"),
+        ("essence_prose", "Updated interest.jazz"),
+    ],
+)
+def test_story_feed_skips_machine_copy_before_stats(app_factory, category, field, value):
+    row = {
+        "summary_id": "machine",
+        "summary_type": "insight",
+        "summary_category": category,
+        "content": "You stopped following jazz.",
+        "insight_metadata": {"outcomes": [{"trait_name": "interest.jazz", "winning_value": "jazz"}]},
+    }
+    row[field] = value
+    with override_unified_memory_for_test(_stub_memory(insights=[row])):
+        body = TestClient(app_factory()).get("/api/memory/stories").json()
+    assert body["items"] == []
+    assert body["total"] == body["stats"]["highlights"] == 0
 
 
 def test_legible_filter_does_not_touch_temporal_summaries(app_factory):
@@ -686,7 +598,7 @@ def test_legible_filter_does_not_touch_temporal_summaries(app_factory):
             "summary_id": "day1",
             "summary_type": "temporal",
             "summary_category": "day",
-            "content": "你在 main.go 和 main.py 之间切换",  # would trip filter if applied
+            "content": "你在 main.go 和 main.py 之间切换",
             "period_end": 100.0,
             "updated_at": 100.0,
             "review_state": "neutral",

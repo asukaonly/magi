@@ -443,7 +443,11 @@ memory review.
 The memory story feed is a backend-assembled read model over L3 insight and
 temporal summary records. The API owns story grouping, summary-page visibility,
 featured ordering hints, display timestamps, preview text, detail lead text, and
-summary statistics. Frontend story surfaces may translate labels and choose
+summary statistics. The feed preserves the original fact and its language,
+including negation and time. L3 owns recurring insight identity through its
+unique insight key. Rows with machine signals or raw trait identifiers in
+user-facing fields are excluded before counts and pagination. The API never
+reconstructs prose or merges rows from outcome values. Frontend story surfaces may translate labels and choose
 visual treatment, but they should not reclassify raw `summary_category` values
 or recompute story-feed statistics from the raw records. Story previews must
 remain concise even for legacy summaries without `essence_prose`; full summary

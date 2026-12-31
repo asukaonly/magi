@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any
 
-from ....memory.l3.insight_utils import decode_value
+from ....memory.l3.insight_renderer import is_insight_text
 
 INSIGHT_CATEGORIES = [
     "state_change",
@@ -39,42 +39,6 @@ _MARKDOWN_HEADING_PATTERN = re.compile(r"^\s{0,3}#{1,6}\s+")
 _MARKDOWN_LIST_PATTERN = re.compile(r"^\s*(?:[-*+] |\d+[.)]\s+)")
 _MARKDOWN_LINK_PATTERN = re.compile(r"!?\[([^\]]+)\]\([^)]*\)")
 
-_INTEREST_TREND_GROUP = "interest_profile"
-_INTEREST_PROFILE_CATEGORIES = {"state_change", "trend_shift"}
-
-# Detects schema identifiers that should never reach the user. Patterns like
-# "state.sleep_quality", "engagement.gaming_focus" — lowercase letters
-# separated by '.', optionally with underscores.
-_TRAIT_LEAK_PATTERN = re.compile(r"(?<![a-zA-Z0-9])([a-z][a-z_]*\.[a-z][a-z_]+)(?![a-zA-Z0-9])")
-
-_SAFE_EXTENSIONS = {
-    "com",
-    "org",
-    "net",
-    "io",
-    "cn",
-    "jp",
-    "ai",
-    "co",
-    "dev",
-    "app",
-    "py",
-    "ts",
-    "tsx",
-    "js",
-    "jsx",
-    "md",
-    "html",
-    "css",
-    "json",
-    "yaml",
-    "yml",
-    "sh",
-    "txt",
-    "log",
-    "csv",
-}
-
 
 def empty_story_feed_stats() -> dict[str, int]:
     return {"highlights": 0, "periodic": 0, "observations": 0, "tasks": 0}
@@ -85,20 +49,7 @@ def prepare_story_feed_items(
     *,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    items = [_row_to_story_item(row) for row in rows]
-    items = [
-        item
-        for item in items
-        if item["summary_type"] != "insight" or _is_legible_insight_content(item["content"])
-    ]
-    items = _dedupe_trend_shift_items(items)
-    items = [
-        item
-        for item in items
-        if not (
-            item["summary_type"] == "temporal" and item.get("generated_by_model") == "rule-summary"
-        )
-    ]
+    items = [item for row in rows if (item := _row_to_story_item(row)) is not None]
     items = _filter_expired_state_items(items, now=now)
     items.sort(
         key=lambda item: (
@@ -136,7 +87,7 @@ def build_story_feed_stats(items: list[dict[str, Any]]) -> dict[str, int]:
     return stats
 
 
-def _row_to_story_item(row: dict[str, Any]) -> dict[str, Any]:
+def _row_to_story_item(row: dict[str, Any]) -> dict[str, Any] | None:
     """Project a raw L3 summary row into a story-feed item."""
     metadata = _decode_metadata(row.get("insight_metadata") or {})
     content = str(row.get("content") or "")
@@ -144,22 +95,19 @@ def _row_to_story_item(row: dict[str, Any]) -> dict[str, Any]:
     summary_type = str(row.get("summary_type") or "")
     summary_category = str(row.get("summary_category") or "")
 
-    if summary_category in _INTEREST_PROFILE_CATEGORIES:
-        interest_item = {"summary_category": summary_category, "insight_metadata": metadata}
-        should_project = (
-            summary_category == "trend_shift"
-            or _is_raw_interest_template(str(content))
-            or _is_raw_interest_template(title)
-        )
-        if should_project and _is_interest_profile_item(interest_item):
-            rendered = _render_interest_trend_content(metadata)
-            if rendered is not None:
-                content = rendered
-                if _is_raw_interest_template(title):
-                    title = ""
+    if summary_type == "temporal" and row.get("generated_by_model") == "rule-summary":
+        return None
+    essence_prose = row.get("essence_prose") or None
+    if summary_type == "insight":
+        outcomes = metadata.get("outcomes")
+        names = (
+            str(outcome.get("trait_name") or "")
+            for outcome in outcomes if isinstance(outcome, dict)
+        ) if isinstance(outcomes, list) else ()
+        if not content.strip() or not is_insight_text(f"{title}\n{content}\n{essence_prose or ''}", names):
+            return None
 
     feed_group = _story_feed_group(summary_type, summary_category)
-    essence_prose = row.get("essence_prose") or None
     display_timestamp = _display_timestamp(row)
     preview_text = _story_preview_text(
         essence_prose=essence_prose,
@@ -171,7 +119,7 @@ def _row_to_story_item(row: dict[str, Any]) -> dict[str, Any]:
         "summary_id": row.get("summary_id") or row.get("id"),
         "summary_type": row.get("summary_type"),
         "summary_category": row.get("summary_category"),
-        "title": title or _derive_title(row),
+        "title": title,
         "content": content,
         "essence_prose": essence_prose,
         "period_start": row.get("period_start"),
@@ -197,15 +145,9 @@ def _decode_metadata(value: Any) -> dict[str, Any]:
     if isinstance(value, str):
         try:
             value = json.loads(value)
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except ValueError:
             value = {}
     return value if isinstance(value, dict) else {}
-
-
-def _derive_title(row: dict[str, Any]) -> str:
-    # When the L3 record has no human title we deliberately return "" so the
-    # frontend can show the category chip + lede instead of a machine name.
-    return ""
 
 
 def _story_feed_group(summary_type: str, summary_category: str) -> str:
@@ -293,123 +235,6 @@ def _filter_expired_state_items(
             and item["salience_until"] < reference_time
         )
     ]
-
-
-def _metadata_outcomes(metadata: dict[str, Any]) -> list[dict[str, Any]]:
-    outcomes = metadata.get("outcomes")
-    if not isinstance(outcomes, list):
-        return []
-    return [outcome for outcome in outcomes if isinstance(outcome, dict)]
-
-
-def _is_interest_trait_name(value: Any) -> bool:
-    return str(value or "").strip().lower().startswith("interest.")
-
-
-def _trend_groups_from_metadata(metadata: dict[str, Any]) -> list[str]:
-    trend_groups = metadata.get("trend_groups")
-    if isinstance(trend_groups, list):
-        groups = [str(group).strip() for group in trend_groups if str(group).strip()]
-        if groups:
-            return groups
-
-    outcomes = _metadata_outcomes(metadata)
-    if outcomes and all(_is_interest_trait_name(outcome.get("trait_name")) for outcome in outcomes):
-        return [_INTEREST_TREND_GROUP]
-    return []
-
-
-def _interest_values_from_metadata(metadata: dict[str, Any]) -> list[str]:
-    values: list[str] = []
-    for outcome in _metadata_outcomes(metadata):
-        raw_value = outcome.get("winning_value")
-        if raw_value is None:
-            raw_value = outcome.get("value")
-        decoded_value = decode_value(raw_value) if isinstance(raw_value, str) else raw_value
-        if isinstance(decoded_value, (dict, list)):
-            value = json.dumps(decoded_value, ensure_ascii=False, sort_keys=True)
-        else:
-            value = str(decoded_value or "").strip()
-        if not value:
-            continue
-        if value.casefold() in {item.casefold() for item in values}:
-            continue
-        values.append(value)
-        if len(values) >= 6:
-            break
-    return values
-
-
-def _is_interest_profile_item(item: dict[str, Any]) -> bool:
-    if item.get("summary_category") not in _INTEREST_PROFILE_CATEGORIES:
-        return False
-    metadata = item.get("insight_metadata")
-    if not isinstance(metadata, dict):
-        return False
-    return _INTEREST_TREND_GROUP in _trend_groups_from_metadata(metadata)
-
-
-def _render_interest_trend_content(metadata: dict[str, Any]) -> str | None:
-    values = _interest_values_from_metadata(metadata)
-    if not values:
-        return None
-    return f"最近持续关注：{'、'.join(values)}。"
-
-
-def _is_raw_interest_template(value: str) -> bool:
-    lowered = value.strip().lower()
-    return "interested_in signal" in lowered or "recurring interested_in" in lowered
-
-
-def _trend_dedupe_key(item: dict[str, Any]) -> tuple[str, str] | None:
-    if item.get("summary_category") != "trend_shift":
-        return None
-    metadata = item.get("insight_metadata")
-    if not isinstance(metadata, dict):
-        return None
-    groups = _trend_groups_from_metadata(metadata)
-    if not groups:
-        return None
-    entity_id = str(metadata.get("entity_id") or item.get("insight_key") or "").strip()
-    if not entity_id:
-        return None
-    return (entity_id, "|".join(sorted(groups)))
-
-
-def _latest_sort_key(item: dict[str, Any]) -> tuple[float, float]:
-    period_end = item.get("period_end")
-    updated_at = item.get("updated_at")
-    return (
-        float(period_end) if isinstance(period_end, (int, float)) else 0.0,
-        float(updated_at) if isinstance(updated_at, (int, float)) else 0.0,
-    )
-
-
-def _dedupe_trend_shift_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    keyed: dict[tuple[str, str], dict[str, Any]] = {}
-    unkeyed: list[dict[str, Any]] = []
-    for item in items:
-        key = _trend_dedupe_key(item)
-        if key is None:
-            unkeyed.append(item)
-            continue
-        existing = keyed.get(key)
-        if existing is None or _latest_sort_key(item) > _latest_sort_key(existing):
-            keyed[key] = item
-    return [*unkeyed, *keyed.values()]
-
-
-def _is_legible_insight_content(content: str) -> bool:
-    """Return False when the content contains raw trait_name schema leakage."""
-    matches = _TRAIT_LEAK_PATTERN.findall(content or "")
-    if not matches:
-        return True
-    for match in matches:
-        suffix = match.rsplit(".", 1)[-1]
-        if suffix in _SAFE_EXTENSIONS:
-            continue
-        return False
-    return True
 
 
 __all__ = [
