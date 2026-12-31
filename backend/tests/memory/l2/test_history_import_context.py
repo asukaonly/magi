@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
 
+from _shared.memory_model_transport import summary_transport
 from _shared.memory_stores import build_l1_store
 from memory.l1.test_provider_search import storage as storage
 
@@ -20,6 +22,7 @@ from magi.memory.event_contracts import (
 )
 from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
 from magi.memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
+from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2EventWindowSummary
 from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.l2.pipeline.prompts import render_phase1_extract_prompt
@@ -37,6 +40,8 @@ def _chat_event(
     content: str,
     message_key: str,
     parent_message_key: str | None = None,
+    speaker_id: str | None = None,
+    speaker_name: str | None = None,
     source: str = HISTORY_IMPORT_SOURCE,
     event_type: str = HISTORY_CHAT_EVENT_TYPE,
 ) -> MemoryEvent:
@@ -69,12 +74,122 @@ def _chat_event(
             "history_import": {
                 "message_key": message_key,
                 "parent_message_key": parent_message_key,
+                "speaker_id": speaker_id,
+                "speaker_name": speaker_name,
                 "historical": True,
             }
         }
         if source == HISTORY_IMPORT_SOURCE
         else {},
     )
+
+
+async def test_imported_speakers_follow_host_identity_across_interleaved_topics(storage) -> None:
+    _, _, store = storage
+    session = "history_import:group:month"
+    for seq, (speaker, name, content) in enumerate((
+        ("hip_first", "SharedNickname", "我想去金泽。"),
+        ("hip_second", "SharedNickname", "我在考虑离职。"),
+        ("hip_first", "RenamedSpeaker", "打算春天出发。"),
+    ), 1):
+        await store.store(_chat_event(
+            event_id=f"ext-{seq}", session_id=session, seq=seq, timestamp=1000 + seq,
+            author_type="external", message_key=f"msg-{seq}", content=content,
+            speaker_id=speaker, speaker_name=name,
+        ))
+    reply = _chat_event(
+        event_id="reply", session_id=session, seq=4, timestamp=1004, author_type="user",
+        message_key="reply", content="我也是。", parent_message_key="msg-2",
+    )
+    context = await L2Pipeline(None, l1_store=store).context.load_history_import_batch_context_messages([reply])
+    prompt = render_phase1_extract_prompt(
+        event_window=L2EventWindow(events=[L2BatchEvent.from_dict(reply.to_dict())]),
+        focal_subject={"entity_ref": "user:self", "entity_type": "user"},
+        context_messages=context,
+    )
+    assert "[EXTERNAL] [#C1] [seq=1] [speaker=P1] 我想去金泽。" in prompt
+    assert "[EXTERNAL] [#C2] [seq=2] [speaker=P2] 我在考虑离职。" in prompt
+    assert "[EXTERNAL] [#C3] [seq=3] [speaker=P1] 打算春天出发。" in prompt
+    assert "(replying to #C2)" in prompt
+    assert "### [USER] [#E1]" in prompt
+    assert "Keep interleaved topics separate" in prompt
+    assert all(token not in prompt for token in ("SharedNickname", "RenamedSpeaker", "hip_first", "hip_second"))
+
+
+@pytest.mark.parametrize("parent_key", [None, "previous-month-only"])
+async def test_imported_reply_cannot_borrow_a_parent_across_months(storage, parent_key) -> None:
+    _, _, store = storage
+    await store.store(_chat_event(
+        event_id="before", session_id="group:month1", seq=1, timestamp=1000,
+        author_type="external", message_key="previous-month-only", content="我想去金泽。",
+        speaker_id="hip_first",
+    ))
+    await store.store(_chat_event(
+        event_id="near", session_id="group:month2", seq=1, timestamp=1001,
+        author_type="external", message_key="next-topic", content="我在考虑离职。",
+        speaker_id="hip_second",
+    ))
+    reply = _chat_event(
+        event_id="reply", session_id="group:month2", seq=2, timestamp=1002, author_type="user",
+        message_key="msg-2", content="我也是。", parent_message_key=parent_key,
+    )
+    context = await L2Pipeline(None, l1_store=store).context.load_history_import_batch_context_messages([reply])
+    prompt = render_phase1_extract_prompt(
+        event_window=L2EventWindow(events=[L2BatchEvent.from_dict(reply.to_dict())]),
+        focal_subject={"entity_ref": "user:self", "entity_type": "user"},
+        context_messages=context,
+    )
+    assert "[speaker=P1] 我在考虑离职。" in prompt
+    assert "金泽" not in prompt
+    assert "(replying to #" not in prompt
+    assert "Never infer a reply from adjacency alone" in prompt
+    assert "omit the claim" in prompt
+
+
+@pytest.mark.parametrize("local", [True, False])
+async def test_imported_speaker_labels_follow_recipient_filtering(local) -> None:
+    reply = _chat_event(
+        event_id="reply", session_id="group:month2", seq=6, timestamp=1006, author_type="user",
+        message_key="msg-6", content="我也是。", parent_message_key="private-parent",
+    )
+    context = [
+        {
+            "event_id": f"ext-{n}",
+            "role": "external",
+            "session_seq": n,
+            "content": content,
+            "reply_target_for": ["reply"] if n == 1 else [],
+            "metadata_json": {
+                "exclude_from_llm": n == 1,
+                "history_import": {"speaker_id": speaker, "speaker_name": "HiddenNickname"},
+            },
+        }
+        for n, (speaker, content) in enumerate((
+            ("hip_private", "PRIVATE_TURN"),
+            ("hip_visible", "PUBLIC_TURN"),
+            (None, "UNKNOWN_A"),
+            ("  ", "UNKNOWN_B"),
+            ("hip_visible", "FOLLOW_UP"),
+        ), 1)
+    ]
+    empty = json.dumps({"entities": [], "resolved_refs": [], "fact_claims": []})
+    async with summary_transport(local=local, replies=[empty]) as (pool, bodies):
+        await L2LLMService(pool).extract_phase1(
+            event_window=L2EventWindow(events=[L2BatchEvent.from_dict(reply.to_dict())]),
+            focal_subject={"entity_ref": "user:self", "entity_type": "user"},
+            context_messages=context,
+        )
+    assert len(bodies) == 1
+    assert all(token not in bodies[0] for token in ("hip_private", "hip_visible", "HiddenNickname"))
+    prompt = json.loads(bodies[0])["messages"][-1]["content"]
+    assert ("PRIVATE_TURN" in prompt) is local
+    known = "P2" if local else "P1"
+    assert f"[speaker={known}] PUBLIC_TURN" in prompt
+    assert f"[speaker={known}] FOLLOW_UP" in prompt
+    assert f"[speaker=unknown-{3 if local else 2}] UNKNOWN_A" in prompt
+    assert f"[speaker=unknown-{4 if local else 3}] UNKNOWN_B" in prompt
+    assert ("(replying to #C1)" in prompt) is local
+    assert "private-parent" not in prompt
 
 
 @pytest.mark.asyncio

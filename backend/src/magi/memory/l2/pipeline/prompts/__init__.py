@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from magi.events.first_context import first_context_from_metadata
 
 from magi.utils.calendar_timezone import calendar_timezone_id_from_metadata
-from ....history_imports.import_contracts import import_message_key
+from ....history_imports.import_contracts import HISTORY_IMPORT_SOURCE, import_message_key
 from ....reply_feedback import feedback_scope
 from ...models import L2EventWindow
 from ...entity_types import render_entity_type_instructions
@@ -204,6 +204,18 @@ def _format_ts(ts: float, *, metadata: dict[str, Any] | None = None) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _imported_speaker_label(
+    message: dict[str, Any], labels: dict[str, str], position: int,
+) -> str:
+    """Assign prompt-local labels to visible participants in one imported session."""
+    metadata = message.get("metadata_json")
+    history = metadata.get(HISTORY_IMPORT_SOURCE) if isinstance(metadata, dict) else None
+    speaker = history.get("speaker_id") if isinstance(history, dict) else None
+    if not isinstance(speaker, str) or not speaker.strip() or "[REDACTED" in speaker:
+        return f"unknown-{position}"
+    return labels.setdefault(speaker, f"P{len(labels) + 1}")
+
+
 def render_phase1_extract_prompt(
     *,
     event_window: L2EventWindow,
@@ -225,6 +237,20 @@ def render_phase1_extract_prompt(
         parts.append("## Source-Specific Instructions")
         parts.append(extraction_instructions.strip())
         parts.append("")
+
+    imported_chat = any(
+        event.source == HISTORY_IMPORT_SOURCE and event.event_type == "history_import.chat"
+        for event in event_window.events
+    )
+    if imported_chat:
+        parts.append(
+            "## Imported chat attribution\n"
+            "Keep interleaved topics separate. Each P label groups one external speaker in this "
+            "prompt only. Unknown turns are unlinked. Never use speaker labels as entities or citations. "
+            "External turns only help interpret the user's words. A reply link identifies a target "
+            "without implying agreement. Never infer a reply from adjacency alone. If the speaker, "
+            "topic or referent is ambiguous, including when a required parent is missing, omit the claim.\n"
+        )
 
     if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
         parts.append(
@@ -322,7 +348,8 @@ def render_phase1_extract_prompt(
     # Context messages (same session, with role annotation)
     if context_messages:
         parts.append("## Recent Context (same session)")
-        for msg in context_messages:
+        speakers: dict[str, str] = {}
+        for position, msg in enumerate(context_messages, 1):
             role = str(msg.get("role", "user")).upper()
             content = str(msg.get("content", "")).strip()
             event_id = str(msg.get("event_id", "")).strip()
@@ -330,7 +357,10 @@ def render_phase1_extract_prompt(
             if content:
                 event_label = f" [#{ref_labels.get(event_id, event_id)}]" if event_id else ""
                 sequence_label = f" [seq={sequence}]" if sequence is not None else ""
-                parts.append(f"- [{role}]{event_label}{sequence_label} {content}")
+                speaker_label = ""
+                if imported_chat and role == "EXTERNAL":
+                    speaker_label = f" [speaker={_imported_speaker_label(msg, speakers, position)}]"
+                parts.append(f"- [{role}]{event_label}{sequence_label}{speaker_label} {content}")
         parts.append("")
 
     # History contexts (cross-session)
