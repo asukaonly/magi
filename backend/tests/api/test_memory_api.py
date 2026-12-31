@@ -2441,7 +2441,7 @@ async def test_memory_clear_api_rejects_old_control_waiters_and_reopens(
         run_id="run-old",
         plan_id=None,
         expected_version=0,
-        item_mutations=[{"title": "private todo"}],
+        item_mutations=[{"content": "private todo", "proof": "final_response"}],
     )
     old_ask_task = asyncio.create_task(
         ask_service.ask(ask_request("session-old", "private question"))

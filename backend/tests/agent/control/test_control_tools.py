@@ -86,8 +86,8 @@ async def test_todo_write_updates_canonical_plan_and_rejects_invalid_mutation() 
                 "expected_version": 0,
                 "required": True,
                 "items": [
-                    {"title": "a"},
-                    {"title": "b", "status": "in_progress"},
+                    {"content": "a", "proof": "final_response"},
+                    {"content": "b", "proof": "final_response", "status": "in_progress"},
                 ],
             },
             _ctx("sid-B"),
@@ -129,8 +129,8 @@ async def test_todo_write_rejects_double_in_progress() -> None:
             {
                 "expected_version": 0,
                 "items": [
-                    {"title": "a", "status": "in_progress"},
-                    {"title": "b", "status": "in_progress"},
+                    {"content": "a", "proof": "final_response", "status": "in_progress"},
+                    {"content": "b", "proof": "final_response", "status": "in_progress"},
                 ],
             },
             _ctx("sid-B"),

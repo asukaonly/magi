@@ -198,7 +198,7 @@ async def test_execute_with_tools_returns_detached_with_snapshot(monkeypatch) ->
         plan_id=None,
         expected_version=0,
         required=True,
-        item_mutations=[{"content": "Finish the work", "status": "in_progress"}],
+        item_mutations=[{"content": "Finish the work", "proof": "final_response", "status": "in_progress"}],
     )
     iteration_counter = {"value": 0}
 

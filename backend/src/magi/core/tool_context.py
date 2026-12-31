@@ -29,7 +29,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
     allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
     discovery_exclusions: frozenset[str] = Field(default=frozenset(), exclude=True, repr=False, frozen=True)
     may_request_tool: Callable[[str], bool] | None = Field(default=None, exclude=True, repr=False, frozen=True)
-    verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = Field(
+    verify_plan_item: Callable[[str, str, tuple[str, ...]], bool] | None = Field(
         default=None, exclude=True, repr=False, frozen=True,
     )
     cancellation: Any = Field(default=None, exclude=True)

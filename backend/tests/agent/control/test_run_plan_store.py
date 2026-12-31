@@ -20,7 +20,7 @@ async def test_run_plan_mutations_are_versioned_and_runtime_assigns_ids() -> Non
         plan_id=None,
         expected_version=0,
         required=True,
-        item_mutations=[{"content": "Inspect the failure", "status": "in_progress"}],
+        item_mutations=[{"content": "Inspect the failure", "proof": "tool", "target": "verify", "status": "in_progress"}],
     )
 
     assert created.version == 1
@@ -42,7 +42,7 @@ async def test_run_plan_mutations_are_versioned_and_runtime_assigns_ids() -> Non
         run_id="run-1",
         plan_id=created.plan_id,
         expected_version=1,
-        verify_item=lambda _, refs: refs == ("evidence-1",),
+        verify_item=lambda proof, target, refs: (proof, target, refs) == ("tool", "verify", ("evidence-1",)),
         item_mutations=[
             {
                 "id": created.items[0].id,
@@ -69,7 +69,7 @@ async def test_run_plan_rejects_invalid_terminal_state() -> None:
             plan_id=None,
             expected_version=0,
             required=True,
-            item_mutations=[{"content": "Claim success", "status": "completed"}],
+            item_mutations=[{"content": "Claim success", "proof": "task", "status": "completed"}],
         )
 
     with pytest.raises(RunPlanError, match="only one todo"):
@@ -79,8 +79,8 @@ async def test_run_plan_rejects_invalid_terminal_state() -> None:
             plan_id=None,
             expected_version=0,
             item_mutations=[
-                {"content": "One", "status": "in_progress"},
-                {"content": "Two", "status": "in_progress"},
+                {"content": "One", "proof": "final_response", "status": "in_progress"},
+                {"content": "Two", "proof": "final_response", "status": "in_progress"},
             ],
         )
 
@@ -98,7 +98,7 @@ async def test_run_plan_rehydrates_after_restart(tmp_path) -> None:
         plan_id=None,
         expected_version=0,
         required=True,
-        item_mutations=[{"content": "Persist me"}],
+        item_mutations=[{"content": "Persist me", "proof": "final_response"}],
     )
     await first.shutdown()
 
@@ -124,14 +124,14 @@ async def test_run_plans_are_isolated_by_canonical_run_within_one_session(tmp_pa
         run_id="run-1",
         plan_id=None,
         expected_version=0,
-        item_mutations=[{"content": "Foreground work"}],
+        item_mutations=[{"content": "Foreground work", "proof": "final_response"}],
     )
     plan_two = await first.mutate_run_plan(
         "session-1",
         run_id="run-2",
         plan_id=None,
         expected_version=0,
-        item_mutations=[{"content": "Independent background work"}],
+        item_mutations=[{"content": "Independent background work", "proof": "final_response"}],
     )
     await first.shutdown()
 
@@ -153,7 +153,7 @@ async def test_full_clear_removes_durable_run_plans(tmp_path) -> None:
         run_id="run-1",
         plan_id=None,
         expected_version=0,
-        item_mutations=[{"content": "Delete me"}],
+        item_mutations=[{"content": "Delete me", "proof": "final_response"}],
     )
 
     async with store.user_content_clear_boundary():
@@ -174,7 +174,7 @@ async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
         plan_id=None,
         expected_version=0,
         required=True,
-        item_mutations=[{"content": "Still running", "status": "in_progress"}],
+        item_mutations=[{"content": "Still running", "proof": "final_response", "status": "in_progress"}],
     )
     await store.cancel_run_plan("session-1", run_id="unrelated")
     assert store.current_run_plan("session-1", run_id="run-1") == created
@@ -198,17 +198,18 @@ async def test_unknown_reference_is_rejected_before_durable_terminal_transition(
     await store.initialize()
     common = dict(session_id="s", run_id="run", required=True)
     created = await store.mutate_run_plan(
-        **common, plan_id=None, expected_version=0, item_mutations=[{"content": "Read A.txt", "status": "in_progress"}],
+        **common, plan_id=None, expected_version=0, item_mutations=[{"content": "Read A.txt", "proof": "file_read", "target": "A.txt"}],
     )
     evidence = [
-        ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="call-a",
+        ToolExecutionEvidence("file_read", True, "read_only", "read_only", evidence_id="call-a",
                               result={"path": "A.txt", "content": "first"},
-                              action_receipts=(ActionReceipt("file", "A.txt", "file_read", True),)),
-        ToolExecutionEvidence("todo_write", True, "external_write", "reconcilable", tool_call_id="admin"),
-        ToolExecutionEvidence("file_read", False, "read_only", "read_only", tool_call_id="failed"),
+                              action_receipts=(ActionReceipt("file", "A.txt", "file_read", True,
+                                                             version="v1", complete=True),)),
+        ToolExecutionEvidence("todo_write", True, "external_write", "reconcilable", evidence_id="admin"),
+        ToolExecutionEvidence("file_read", False, "read_only", "read_only", evidence_id="failed"),
     ]
     verify = PlanEvidence.for_dispatch(evidence, "Read A.txt")
-    evidence.append(ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="late"))
+    evidence.append(ToolExecutionEvidence("file_read", True, "read_only", "read_only", evidence_id="late"))
 
     async def close(refs):
         return await store.mutate_run_plan(
@@ -236,7 +237,7 @@ async def test_session_cancellation_waits_for_the_latest_plan_mutation(tmp_path,
     await store.initialize()
     created = await store.mutate_run_plan(
         "s", run_id="r", plan_id=None, expected_version=0,
-        item_mutations=[{"content": "Work", "status": "in_progress"}],
+        item_mutations=[{"content": "Work", "proof": "final_response", "status": "in_progress"}],
     )
     persist = store._persist_run_plan
     entered, proceed = asyncio.Event(), asyncio.Event()
@@ -250,7 +251,7 @@ async def test_session_cancellation_waits_for_the_latest_plan_mutation(tmp_path,
     monkeypatch.setattr(store, "_persist_run_plan", delayed_write)
     mutation = asyncio.create_task(store.mutate_run_plan(
         "s", run_id="r", plan_id=created.plan_id, expected_version=created.version,
-        item_mutations=[{"content": "Check the outcome", "status": "pending"}],
+        item_mutations=[{"content": "Check the outcome", "proof": "final_response", "status": "pending"}],
     ))
     await asyncio.wait_for(entered.wait(), timeout=2)
     cancel = asyncio.create_task(store.cancel_run_plan("s", run_id="r"))
@@ -263,3 +264,22 @@ async def test_session_cancellation_waits_for_the_latest_plan_mutation(tmp_path,
     assert current is not None and current.version == created.version + 2
     assert current.status.value == "cancelled"
     assert [item.status for item in current.items] == [TodoStatus.CANCELLED] * 2
+
+
+@pytest.mark.asyncio
+async def test_proof_is_declared_once_and_cannot_be_relaxed_to_prose():
+    store = ControlSessionStore()
+    await store.initialize()
+    common = dict(session_id="s", run_id="r")
+    with pytest.raises(RunPlanError, match="proof"):
+        await store.mutate_run_plan(**common, plan_id=None, expected_version=0,
+                                    item_mutations=[{"content": "Read A.txt"}])
+    plan = await store.mutate_run_plan(
+        **common, plan_id=None, expected_version=0, required=True,
+        item_mutations=[{"content": "Descripción libre", "proof": "file_read", "target": "A.txt"}],
+    )
+    for patch in ({"proof": "final_response"}, {"target": "B.txt"}, {"target": ""}):
+        with pytest.raises(RunPlanError, match="cannot change"):
+            await store.mutate_run_plan(**common, plan_id=plan.plan_id, expected_version=plan.version,
+                                        item_mutations=[{"id": plan.items[0].id, **patch}])
+    assert store.current_run_plan("s", run_id="r") == plan

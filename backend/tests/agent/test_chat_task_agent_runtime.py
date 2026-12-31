@@ -783,7 +783,7 @@ async def test_add_fact_replace_cancels_owned_children_and_plan(control_store) -
     assert root is not None
     await plans.mutate_run_plan(
         "s-chat", run_id=root.run_id, plan_id=None, expected_version=0,
-        item_mutations=[{"content": "Finish", "status": "in_progress"}],
+        item_mutations=[{"content": "Finish", "proof": "final_response", "status": "in_progress"}],
     )
     replacement_fact = _admitted_follow_up("Work on checkout instead.", turn_id="turn-2")
     replacement_fact.payload["run_disposition"] = "replace"

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
+
 from magi.control.run_plan import FINAL_RESPONSE_EVIDENCE_REF, USER_INPUT_EVIDENCE_REF
 
-from .action_receipts import action_coverage
+from .action_binding import RECEIPT_TOOLS, ActionReceipt
+from .action_receipts import current_receipts
 from .evidence import ToolExecutionEvidence
-from .instructions import RunInstructions
 
 
 _GOVERNANCE = frozenset({
@@ -35,14 +38,65 @@ class PlanEvidence:
             refs.add(USER_INPUT_EVIDENCE_REF)
         return cls(tuple(evidence), frozenset(refs))
 
-    def __call__(self, content: str, refs: tuple[str, ...]) -> bool:
-        available = {
-            reference
-            for item in self.tools
-            if item.success and not item.uncertain and item.tool_name not in _GOVERNANCE
-            for reference in (item.evidence_id, item.tool_call_id)
-            if reference and reference not in _TEXT
-        }
-        if not refs or not set(refs).issubset(available | self.text_refs):
+    def __call__(self, proof: str, target: str, refs: tuple[str, ...]) -> bool:
+        cited = [item for item in self.tools if item.evidence_id in refs]
+        if len(cited) != len(refs) or {item.evidence_id for item in cited} != set(refs):
             return False
-        return not action_coverage(RunInstructions(content), list(self.tools), refs=refs).missing
+        if not all(_eligible(item) for item in cited):
+            return False
+        if proof in _TEXT:
+            return not target and proof in self.text_refs
+        if not refs:
+            return False
+        if proof == "tool":
+            return bool(target) and target not in RECEIPT_TOOLS and all(item.tool_name == target for item in cited)
+        if not target or not all(
+            any(_matches(proof, target, row) for row in item.action_receipts) for item in cited
+        ):
+            return False
+        return any(
+            _matches(proof, target, row)
+            and (row.kind != "file" or proof == "file_excerpt"
+                 or (row.version and row.offset == 0 and row.complete))
+            for row, _ in current_receipts(self.tools, refs)
+        )
+
+
+def _matches(proof: str, target: str, row: ActionReceipt) -> bool:
+    if not row.confirmed:
+        return False
+    if proof == "attachment":
+        return row.operation == "read_chat_attachment" and target == row.target
+    if proof in {"file_read", "file_excerpt"}:
+        if row.operation != "file_read" or (proof == "file_excerpt" and row.range_end <= row.offset):
+            return False
+        proof = "file"
+    if proof in {"file", "save"}:
+        target = resolve_path_from_workspace(target, workspace=row.workspace)
+    return proof == row.kind and target == row.target
+
+
+def _eligible(item: ToolExecutionEvidence) -> bool:
+    return item.success and not item.uncertain and item.tool_name not in _GOVERNANCE
+
+
+def plan_reference(item: ToolExecutionEvidence) -> str:
+    """Expose the exact, host-issued citation while a model can maintain a plan."""
+    if not _eligible(item):
+        return ""
+    confirmed = []
+    for row in item.action_receipts:
+        if not row.confirmed:
+            continue
+        proof: str = row.kind
+        if row.kind == "file":
+            if row.operation == "read_chat_attachment":
+                proof = "attachment"
+            else:
+                proof = "file_read" if row.complete and row.offset == 0 else "file_excerpt"
+        confirmed.append({"proof": proof, "target": row.target})
+    if not confirmed and item.tool_name not in RECEIPT_TOOLS:
+        confirmed.append({"proof": "tool", "target": item.tool_name})
+    if not confirmed:
+        return ""
+    return json.dumps({"evidence_ref": item.evidence_id, "confirmed": confirmed}, ensure_ascii=False) + "\n"

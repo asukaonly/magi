@@ -6,11 +6,17 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal, get_args
 
 
 USER_INPUT_EVIDENCE_REF = "user_input"
 FINAL_RESPONSE_EVIDENCE_REF = "final_response"
+
+
+TodoProof = Literal[
+    "user_input", "final_response", "file_read", "file_excerpt", "attachment",
+    "save", "send", "task", "reminder", "tool",
+]
 
 
 class PlanStatus(str, Enum):
@@ -54,6 +60,8 @@ class RunPlanVersionConflict(RunPlanError):
 class TodoItem:
     id: str
     content: str
+    proof: str
+    target: str = ""
     status: TodoStatus = TodoStatus.PENDING
     required: bool = True
     evidence_refs: tuple[str, ...] = ()
@@ -61,14 +69,12 @@ class TodoItem:
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     updated_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
 
-    @property
-    def title(self) -> str:
-        return self.content
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "content": self.content,
+            "proof": self.proof,
+            "target": self.target,
             "status": self.status.value,
             "required": self.required,
             "evidence_refs": list(self.evidence_refs),
@@ -79,7 +85,7 @@ class TodoItem:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "TodoItem":
-        content = str(payload.get("content") or payload.get("title") or "").strip()
+        content = _text(payload, "content")
         if not content:
             raise RunPlanError("each todo item requires non-empty content")
         status = _enum_value(
@@ -95,10 +101,13 @@ class TodoItem:
         )
         evidence_refs = _normalize_refs(payload.get("evidence_refs"))
         blocked_reason = str(payload.get("blocked_reason") or "").strip() or None
-        _validate_todo_terminal_fields(status, evidence_refs, blocked_reason)
+        proof = _text(payload, "proof")
+        _validate_todo_terminal_fields(status, proof, evidence_refs, blocked_reason)
         return cls(
             id=str(payload.get("id") or uuid.uuid4().hex),
             content=content,
+            proof=proof,
+            target=_text(payload, "target"),
             status=status,
             required=bool(payload.get("required", True)),
             evidence_refs=evidence_refs,
@@ -108,11 +117,12 @@ class TodoItem:
         )
 
     def apply(self, mutation: dict[str, Any], *, now_ms: int) -> "TodoItem":
-        content = (
-            str(mutation["content"]).strip()
-            if "content" in mutation
-            else self.content
-        )
+        content = _text(mutation, "content", self.content)
+        if _text(mutation, "proof", self.proof) != self.proof:
+            raise RunPlanError("todo proof cannot change")
+        target = _text(mutation, "target", self.target)
+        if self.target and target != self.target:
+            raise RunPlanError("todo target cannot change")
         if not content:
             raise RunPlanError("todo content must not be empty")
         status = (
@@ -131,10 +141,11 @@ class TodoItem:
             if "blocked_reason" in mutation
             else self.blocked_reason
         )
-        _validate_todo_terminal_fields(status, evidence_refs, blocked_reason)
+        _validate_todo_terminal_fields(status, self.proof, evidence_refs, blocked_reason)
         return replace(
             self,
             content=content,
+            target=target,
             status=status,
             required=(
                 bool(mutation["required"])
@@ -242,15 +253,13 @@ def apply_plan_mutation(
         if item_id:
             item = items.get(item_id)
             if item is None:
-                if not str(mutation.get("content") or mutation.get("title") or "").strip():
-                    raise RunPlanError(f"unknown todo id: {item_id}")
-                payload = {**mutation, "id": item_id, "updated_at_ms": now_ms}
-                items[item_id] = TodoItem.from_dict(payload)
-            else:
-                items[item_id] = item.apply(mutation, now_ms=now_ms)
+                raise RunPlanError(f"unknown todo id: {item_id}")
+            items[item_id] = item.apply(mutation, now_ms=now_ms)
             continue
         payload = {**mutation, "id": uuid.uuid4().hex, "updated_at_ms": now_ms}
         new_item = TodoItem.from_dict(payload)
+        if new_item.proof not in get_args(TodoProof):
+            raise RunPlanError("each new todo requires a proof type")
         items[new_item.id] = new_item
 
     resolved_items = tuple(items.values())
@@ -338,6 +347,7 @@ def _validate_todo_transition(previous: TodoStatus, target: TodoStatus) -> None:
     allowed = {
         TodoStatus.PENDING: {
             TodoStatus.PENDING,
+            TodoStatus.COMPLETED,
             TodoStatus.IN_PROGRESS,
             TodoStatus.BLOCKED,
             TodoStatus.SKIPPED,
@@ -352,6 +362,7 @@ def _validate_todo_transition(previous: TodoStatus, target: TodoStatus) -> None:
         },
         TodoStatus.BLOCKED: {
             TodoStatus.BLOCKED,
+            TodoStatus.COMPLETED,
             TodoStatus.IN_PROGRESS,
             TodoStatus.SKIPPED,
             TodoStatus.CANCELLED,
@@ -365,13 +376,22 @@ def _validate_todo_transition(previous: TodoStatus, target: TodoStatus) -> None:
 
 def _validate_todo_terminal_fields(
     status: TodoStatus,
+    proof: str,
     evidence_refs: tuple[str, ...],
     blocked_reason: str | None,
 ) -> None:
-    if status is TodoStatus.COMPLETED and not evidence_refs:
+    if (status is TodoStatus.COMPLETED and not evidence_refs
+            and proof not in {USER_INPUT_EVIDENCE_REF, FINAL_RESPONSE_EVIDENCE_REF}):
         raise RunPlanError("completed todo requires at least one evidence_ref")
     if status is TodoStatus.BLOCKED and blocked_reason is None:
         raise RunPlanError("blocked todo requires blocked_reason")
+
+
+def _text(payload: dict[str, Any], key: str, default: str = "") -> str:
+    value = payload.get(key, default)
+    if not isinstance(value, str):
+        raise RunPlanError(f"todo {key} must be a string")
+    return value.strip()
 
 
 def _normalize_refs(value: Any) -> tuple[str, ...]:
@@ -379,13 +399,9 @@ def _normalize_refs(value: Any) -> tuple[str, ...]:
         return ()
     if not isinstance(value, (list, tuple)):
         raise RunPlanError("evidence_refs must be a list")
-    return tuple(
-        dict.fromkeys(
-            str(item).strip()
-            for item in value
-            if str(item).strip()
-        )
-    )
+    if not all(isinstance(item, str) and item.strip() for item in value):
+        raise RunPlanError("evidence_refs must contain non-empty strings")
+    return tuple(dict.fromkeys(item.strip() for item in value))
 
 
 def _timestamp_ms(value: Any, *, default: int) -> int:
@@ -411,6 +427,7 @@ __all__ = [
     "RunPlanError",
     "RunPlanVersionConflict",
     "TodoItem",
+    "TodoProof",
     "TodoStatus",
     "apply_plan_mutation",
 ]

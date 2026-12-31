@@ -438,18 +438,6 @@ def test_stricter_read_constraint_is_independent_of_order_and_needs_complete_cov
     ]) is None
 
 
-def test_direct_plan_items_require_their_own_receipt():
-    from magi.agent.execution.plan_evidence import PlanEvidence
-
-    a, b = _read("/work/A.txt"), _read("/work/B.txt")
-    verifier = PlanEvidence.for_dispatch([a, b], user_input="Read A.txt")
-    assert not verifier("Read A.txt", ("final_response",))
-    assert not verifier("Read A.txt", (b.evidence_id,))
-    assert verifier("Read A.txt", (a.evidence_id,))
-    assert not verifier("Read A.txt and B.txt", (a.evidence_id,))
-    assert verifier("Read A.txt and B.txt", (a.evidence_id, b.evidence_id))
-
-
 @pytest.mark.parametrize("claim", ["已设置。", "已设置，消息已发送。", "好的。"])
 def test_partial_message_never_echoes_invented_success_or_drops_completed_work(claim):
     from magi.agent.execution.function_calling.responses import blocked_outcome_message

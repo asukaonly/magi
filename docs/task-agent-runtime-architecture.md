@@ -1551,7 +1551,7 @@ independent unnamed requests still require separate evidence. Questions,
 explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer
 a recipient from a pronoun. These checks do not decide access or choose tools.
 
-The input and plan vocabulary lives in `control/actions/`. It produces typed
+The input vocabulary lives in `control/actions/`. It produces typed
 constraints for both the original request and independent assertions in the
 proposed reply. A comma or conjunction alone does not introduce another
 assertion. Keep a time with the action it qualifies unless the next phrase
@@ -1957,7 +1957,21 @@ keeps the condition and source evidence inspectable.
 
 The model uses `todo_write` when a user-visible plan materially helps execution.
 The runtime owns plan ID, version, transition validation, and optimistic
-concurrency. Plan items may be patched rather than replacing the whole plan.
+concurrency. A new item declares a single result type in `proof`. Its `content`
+is display text in any language. Neither the evidence type nor the `target`,
+once supplied, may change. A pending item may complete directly with proof.
+A rejected mutation has no effect and leaves the previous version editable.
+
+When `todo_write` is available, each eligible observation exposes its host
+`evidence_ref` and the result types and targets it can support. Completion
+checks cited IDs from earlier decisions against the current run at mutation
+and again at delivery. File reads require continuous displayed coverage of
+the identified revision, excerpts need a displayed range, and attachment
+IDs are separate from workspace paths. A task mutation proves a task change.
+Only a synchronized notification proves a reminder. A generic observation
+names the tool and cannot replace a domain receipt. Text references identify
+actual owner input or a nonempty final response without requiring a fabricated
+tool citation. They cannot discharge an execution item. A description is never parsed to infer a proof or target.
 
 Important invariants:
 

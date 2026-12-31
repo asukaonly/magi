@@ -159,14 +159,15 @@ class FunctionCallingToolBatchJournal:
             observation = self._driver.postprocessor.project_tool_result(
                 tool_name=record.tool_call.name, result=result, evidence_ref=evidence.evidence_id,
             )
-            state.messages.append(observation.message)
             receipts = observation.receipts
             if result.delegated_reads:
                 receipts = requested_child_reads(
                     result.delegated_reads, result.data, state.instructions.text, ctx.execution_workspace,
                 )
             evidence = replace(evidence, action_receipts=receipts, released_records=observation.released_records)
-        state.tool_evidence.append(evidence)
+            state.observe(evidence, observation.message)
+        else:
+            state.tool_evidence.append(evidence)
         if not stopped and state.model_context_port is not None:
             await state.model_context_port.commit(
                 messages=state.messages,

@@ -365,7 +365,7 @@ def test_required_plan_blocks_completion_while_todo_is_pending() -> None:
         expected_version=0,
         required=True,
         status=None,
-        item_mutations=[{"content": "Verify behavior"}],
+        item_mutations=[{"content": "Verify behavior", "proof": "tool", "target": "verify"}],
     )
 
     decision = CompletionGate().evaluate(
@@ -408,7 +408,7 @@ def test_completed_required_todo_must_reference_current_run_evidence() -> None:
         status=None,
         item_mutations=[
             {
-                "content": "Verify behavior",
+                "content": "Verify behavior", "proof": "tool", "target": "verify",
                 "status": "completed",
                 "evidence_refs": ["different-run"],
             }
@@ -432,7 +432,7 @@ def test_completed_required_todo_must_reference_current_run_evidence() -> None:
         status=None,
         item_mutations=[
             {
-                "content": "Verify behavior",
+                "content": "Verify behavior", "proof": "tool", "target": "verify",
                 "status": "completed",
                 "evidence_refs": ["evidence-1"],
             }
@@ -458,7 +458,7 @@ def test_plan_completion_rejects_failed_and_governance_only_evidence() -> None:
         status=None,
         item_mutations=[
             {
-                "content": "Make the requested change",
+                "content": "Make the requested change", "proof": "save", "target": "a",
                 "status": "completed",
                 "evidence_refs": ["todo-evidence", "failed-evidence"],
             }
@@ -495,7 +495,7 @@ def test_text_plan_can_reference_actual_current_input_or_answer(reference):
     plan = apply_plan_mutation(
         None, session_id="session-1", run_id="run-1", plan_id=None,
         expected_version=0, required=True, status=None,
-        item_mutations=[{"content": "Explain the supplied text", "status": "completed", "evidence_refs": [reference]}],
+        item_mutations=[{"content": "Explain the supplied text", "proof": reference, "status": "completed"}],
     )
     gate = CompletionGate()
     arguments = dict(policy=CompletionPolicy(), repair_iterations=0, run_plan=plan)

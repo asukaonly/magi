@@ -200,9 +200,8 @@ class ReadObservation:
         observation = host.postprocessor.project_tool_result(
             tool_name=self.call.name, result=self.result, evidence_ref=self.evidence.evidence_id,
         )
-        state.tool_evidence.append(replace(self.evidence, released_records=observation.released_records))
-        # Both messages refer to the same call. They enter the working surface together.
-        state.messages.extend([read_call_message(self.call), observation.message])
+        state.messages.append(read_call_message(self.call))
+        state.observe(replace(self.evidence, released_records=observation.released_records), observation.message)
         state.message_payload = host._extract_assistant_message_payload_from_tool_results([self.result])
         return FunctionCallingStepOutcome(status="continue", iteration=state.iteration)
 

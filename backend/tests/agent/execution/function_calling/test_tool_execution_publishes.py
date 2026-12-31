@@ -279,6 +279,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
 @pytest.mark.asyncio
 async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime, monkeypatch, tmp_path):
     from magi.agent.execution.plan_evidence import PlanEvidence
+    from magi.tools.effect_ledger import ToolEffectState
     from magi.agent.execution.evidence import ToolExecutionEvidence
     from magi.control.session_store import ControlSessionStore
     from magi.control.tools.todo_write_tool import TodoWriteTool
@@ -302,7 +303,7 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
         )
         assert result.success and result.action_receipts[0].confirmed
         reads.append(ToolExecutionEvidence(
-            "file_read", True, "read_only", "read_only", tool_call_id=name, result=result.data,
+            "file_read", True, "read_only", "read_only", evidence_id=name, result=result.data,
             action_receipts=result.action_receipts,
         ))
     settled = PlanEvidence.for_dispatch(reads, "Read A.txt")
@@ -312,7 +313,10 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
             instructions=RunInstructions(""),
             tool_call=ToolCall(id=f"close-{ref}", name="todo_write", arguments={
                 "expected_version": 0, "required": True,
-                "items": [{"status": "completed", "content": "Read A.txt", "evidence_refs": [ref]}],
+                "items": [{
+                    "status": "completed", "content": "Read A.txt", "proof": "file_read",
+                    "target": "A.txt", "evidence_refs": [ref],
+                }],
             }),
             user_id="user-1", session_id="session-1", turn_id="turn-1", execution_preset="chat",
             execution_agent_id="chat:user-1", execution_workspace=None, run_id="run-1", plan_evidence=settled,
@@ -320,6 +324,7 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
 
     rejected = await call("made-up")
     assert not rejected.success and "evidence" in rejected.error
+    assert rejected.effect_state is ToolEffectState.FAILED_NO_EFFECT
     assert plans.current_run_plan("session-1", run_id="run-1") is None
     unrelated = await call("B.txt")
     assert not unrelated.success and plans.current_run_plan("session-1", run_id="run-1") is None

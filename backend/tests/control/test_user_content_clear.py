@@ -107,7 +107,7 @@ async def test_clear_rejects_permission_waiters_without_late_resolved_event() ->
         run_id="run-1",
         plan_id=None,
         expected_version=0,
-        item_mutations=[{"title": "secret todo"}],
+        item_mutations=[{"content": "secret todo", "proof": "final_response"}],
     )
     await store.open_ask(
         "session-1",

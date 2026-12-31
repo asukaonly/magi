@@ -231,8 +231,8 @@ async def test_text_only_plan_can_complete_through_loop_without_tool_evidence() 
     plan = apply_plan_mutation(
         None, session_id="s1", run_id="r1", plan_id=None, expected_version=0,
         required=True, status=None, item_mutations=[
-            {"content": "Use the supplied facts", "status": "completed", "evidence_refs": ["user_input"]},
-            {"content": "Write the explanation", "status": "completed", "evidence_refs": ["final_response"]},
+            {"content": "Use the supplied facts", "proof": "user_input", "status": "completed"},
+            {"content": "Write the explanation", "proof": "final_response", "status": "completed"},
         ],
     )
     run_input = AgentRunRequest(
@@ -319,7 +319,7 @@ async def test_ungrounded_required_todo_reports_repair_exhaustion_once(cap: int)
     plan = apply_plan_mutation(
         None, session_id="s1", run_id="r1", plan_id=None, expected_version=0,
         required=True, status=None, item_mutations=[
-            {"content": "Check the file", "status": "completed", "evidence_refs": ["other-run"]},
+            {"content": "Check the file", "proof": "file_read", "status": "completed", "evidence_refs": ["other-run"]},
         ],
     )
     request = AgentRunRequest(

@@ -456,14 +456,14 @@ def _evaluate_required_plan(
         for item in plan.items
         if item.required
         and item.status is TodoStatus.COMPLETED
-        and not verify_item(item.content, item.evidence_refs)
+        and not verify_item(item.proof, item.target, item.evidence_refs)
     ]
     if ungrounded:
         return CompletionDecision(
             outcome=CompletionOutcome.CONTINUE,
             reason_code="todo_evidence_missing",
             observations=(
-                "Attach a tool evidence_ref, user_input, or final_response from this run to every completed required todo.",
+                "Provide the declared text or the matching evidence_ref and target for each required item.",
             ),
             evidence_refs=refs,
         )

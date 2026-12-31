@@ -264,7 +264,7 @@ class ControlSessionStore:
         required: bool | None = None,
         status: str | None = None,
         item_mutations: Iterable[dict[str, Any]] = (),
-        verify_item: Callable[[str, tuple[str, ...]], bool] | None = None,
+        verify_item: Callable[[str, str, tuple[str, ...]], bool] | None = None,
     ) -> RunPlan:
         """Apply one optimistic, versioned plan mutation."""
         normalized_session_id = str(session_id or "").strip()
@@ -289,10 +289,10 @@ class ControlSessionStore:
                 for item in plan.items:
                     if item.status is not TodoStatus.COMPLETED or previous.get(item.id) == item:
                         continue
-                    if verify_item is None or not verify_item(item.content, item.evidence_refs):
+                    if verify_item is None or not verify_item(item.proof, item.target, item.evidence_refs):
                         raise RunPlanError(
                             "Each completed item must cite matching current-run evidence. "
-                            "Use a settled tool observation or an applicable text reference."
+                            "Cite the matching evidence_ref and target. Text needs no ID."
                         )
                 await self._persist_run_plan(plan)
                 entry.run_plans[normalized_run_id] = plan

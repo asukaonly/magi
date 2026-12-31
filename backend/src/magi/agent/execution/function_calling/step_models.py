@@ -7,6 +7,7 @@ from typing import Any
 
 from ..action_receipts import ActionCoverage
 from ..instructions import RunInstructions
+from ..plan_evidence import plan_reference
 from ..tool_metadata import ToolEffectClass
 from ..task_budget import task_step_limit
 from ..tool_progress import ToolProgress
@@ -63,6 +64,13 @@ class FunctionCallingStepState:
     run_plan_reader: RunPlanReader | None = None
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
+
+    def observe(self, evidence: ToolExecutionEvidence, message: dict[str, Any]) -> None:
+        """Keep the model citation and the evidence admitted for the next decision together."""
+        if "todo_write" in self.selected_tool_names:
+            message = {**message, "content": plan_reference(evidence) + message["content"]}
+        self.tool_evidence.append(evidence)
+        self.messages.append(message)
 
     @property
     def hold_answer(self) -> bool:

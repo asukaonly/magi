@@ -46,7 +46,7 @@ async def test_foreground_stop_cannot_switch_owners_at_cancellation(
     for store in plans, unrelated_plans:
         await store.mutate_run_plan(
             "session-1", run_id=run_id, plan_id=None, expected_version=0,
-            required=True, item_mutations=[{"content": "Review", "status": "in_progress"}],
+            required=True, item_mutations=[{"content": "Review", "proof": "final_response", "status": "in_progress"}],
         )
     monkeypatch.setattr(tool_registry, "get_tool", lambda _name: unrelated_children)
     monkeypatch.setattr("magi.control.provider.resolve_control_session_store", lambda: unrelated_plans)

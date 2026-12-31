@@ -2,22 +2,56 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from magi.control.provider import resolve_control_session_store
 from magi.core.logger import get_logger
 from magi.core.tool_context import ToolExecutionContext
 from magi.control.session_store import ControlSessionClearedError
-from magi.control.run_plan import RunPlanError
+from magi.control.run_plan import RunPlanError, TodoProof, TodoStatus
 from magi_plugin_sdk.tools import (
-    ParameterType,
     Tool,
-    ToolParameter,
+    ToolExecutionContext as PublicToolExecutionContext,
     ToolResult,
     ToolSchema,
 )
 
 logger = get_logger(__name__)
+
+
+class _ItemPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str | None = None
+    content: str | None = None
+    proof: TodoProof | None = Field(default=None, description=(
+        "Result to prove. Use reminder for a registered notification, task for a task change, "
+        "file_read for a whole file, tool for other tools, final_response for writing."
+    ))
+    target: str | None = Field(default=None, description=(
+        "Path, attachment ID, recipient, or tool name for proof=tool. For new tasks and reminders, "
+        "omit until the result returns the task or schedule ID. Omit for text."
+    ))
+    status: TodoStatus | None = Field(default=None, strict=False)
+    required: bool | None = None
+    evidence_refs: list[str] | None = Field(default=None, description=(
+        "Use only earlier evidence_ref IDs. Required at completion except for user_input and final_response."
+    ))
+    blocked_reason: str | None = None
+
+
+class _PlanMutation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    plan_id: str | None = None
+    expected_version: int = Field(ge=0)
+    required: bool | None = None
+    status: Literal["active", "blocked", "cancelled"] | None = None
+    items: list[_ItemPatch]
+
+
+def _rejected(error: str) -> ToolResult:
+    return ToolResult(success=False, error=error, error_code="PLAN_REJECTED", metadata={"effect_state": "none"})
 
 
 class TodoWriteTool(Tool):
@@ -27,137 +61,52 @@ class TodoWriteTool(Tool):
         self.schema = ToolSchema(
             name="todo_write",
             description=(
-                "Create or update the current run plan. The runtime owns IDs, "
-                "versions, and state transitions. Create with expected_version=0 "
-                "and no plan_id. For every later mutation, send the returned "
-                "plan_id and version. Items are patches, not a full replacement. "
-                "A completed item must cite evidence_refs returned by earlier "
-                "tool observations, user_input for facts supplied in this run, or "
-                "final_response for a text deliverable in the final answer. Text "
-                "references do not verify external actions or saved files. "
-                "At most one item may be in_progress."
+                "Create a plan with expected_version=0 and no plan_id. Update using the returned "
+                "plan_id and version. New items require content and proof. Patch existing items by id. "
+                "Use one item per result. Proof and set target are fixed. At most one item may be in_progress."
             ),
             category="control",
             effect_class="external_write",
             effect_replay_policy="reconcilable",
-            parameters=[
-                ToolParameter(
-                    name="plan_id",
-                    type=ParameterType.STRING,
-                    description="Plan ID returned by the first mutation.",
-                    required=False,
-                ),
-                ToolParameter(
-                    name="expected_version",
-                    type=ParameterType.INTEGER,
-                    description="0 when creating; otherwise the last returned version.",
-                    required=True,
-                ),
-                ToolParameter(
-                    name="required",
-                    type=ParameterType.BOOLEAN,
-                    description="Whether Completion Gate must enforce this plan.",
-                    required=False,
-                ),
-                ToolParameter(
-                    name="status",
-                    type=ParameterType.STRING,
-                    description="Optional plan state: active, blocked, or cancelled.",
-                    required=False,
-                    enum=["active", "blocked", "cancelled"],
-                ),
-                ToolParameter(
-                    name="items",
-                    type=ParameterType.ARRAY,
-                    array_item_type=ParameterType.OBJECT,
-                    description=(
-                        "Todo patches. New items omit id and require content. Existing "
-                        "items use the returned id. Optional fields: content, required, "
-                        "status (pending, in_progress, completed, blocked, skipped, "
-                        "cancelled), evidence_refs, blocked_reason."
-                    ),
-                    required=True,
-                ),
-            ],
+            input_schema=_PlanMutation.model_json_schema(),
             tags=["control", "todo"],
             timeout=5,
         )
 
     async def execute(
         self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        parameters: dict[str, Any],
+        context: PublicToolExecutionContext,
     ) -> ToolResult:
-        raw_sid = context.env_vars.get("session_id")
-        sid = str(raw_sid or "").strip()
-        if not sid:
-            return ToolResult(
-                success=False,
-                error="todo_write requires an active session",
-            )
+        if not isinstance(context, ToolExecutionContext):
+            return _rejected("todo_write requires host execution context")
+        sid = str(context.env_vars.get("session_id") or "").strip()
         run_id = str(context.env_vars.get("run_id") or "").strip()
-        if not run_id:
-            return ToolResult(
-                success=False,
-                error="todo_write requires an active run",
-            )
-        raw_items = parameters.get("items")
-        if not isinstance(raw_items, list):
-            return ToolResult(
-                success=False,
-                error="todo_write requires 'items' to be a list",
-            )
-        for raw in raw_items:
-            if not isinstance(raw, dict):
-                return ToolResult(
-                    success=False,
-                    error="each todo mutation must be an object",
-                )
+        if not sid or not run_id:
+            return _rejected("todo_write requires an active session and run")
         try:
-            expected_version = int(parameters.get("expected_version"))
-        except (TypeError, ValueError):
-            return ToolResult(
-                success=False,
-                error="todo_write requires integer expected_version",
-            )
-
+            mutation = _PlanMutation.model_validate(parameters)
+        except ValidationError as exc:
+            return _rejected(str(exc.errors(include_input=False, include_url=False)))
         try:
             store = resolve_control_session_store()
         except RuntimeError as exc:
-            return ToolResult(success=False, error=str(exc))
+            return _rejected(str(exc))
         try:
-            async with store.user_content_operation():
-                plan = await store.mutate_run_plan(
-                    sid,
-                    run_id=run_id,
-                    plan_id=str(parameters.get("plan_id") or "").strip() or None,
-                    expected_version=expected_version,
-                    required=(
-                        bool(parameters["required"])
-                        if "required" in parameters
-                        else None
-                    ),
-                    status=str(parameters.get("status") or "").strip() or None,
-                    item_mutations=[dict(item) for item in raw_items],
-                    verify_item=context.verify_plan_item,
-                )
-                logger.info(
-                    "todo_write.mutated",
-                    session_id=sid,
-                    run_id=run_id,
-                    plan_id=plan.plan_id,
-                    version=plan.version,
-                    count=len(plan.items),
-                    in_progress=sum(
-                        1 for item in plan.items if item.status.value == "in_progress"
-                    ),
-                )
+            plan = await store.mutate_run_plan(
+                sid,
+                run_id=run_id,
+                plan_id=mutation.plan_id,
+                expected_version=mutation.expected_version,
+                required=mutation.required,
+                status=mutation.status,
+                item_mutations=[item.model_dump(mode="json", exclude_none=True) for item in mutation.items],
+                verify_item=context.verify_plan_item,
+            )
         except (ControlSessionClearedError, RunPlanError) as exc:
-            return ToolResult(success=False, error=str(exc))
-        return ToolResult(
-            success=True,
-            data=plan.to_dict(),
-        )
+            return _rejected(str(exc))
+        logger.info("todo_write.mutated", session_id=sid, run_id=run_id, plan_id=plan.plan_id, version=plan.version)
+        return ToolResult(success=True, data=plan.to_dict())
 
 
 __all__ = ["TodoWriteTool"]

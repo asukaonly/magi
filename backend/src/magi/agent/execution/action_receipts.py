@@ -91,15 +91,15 @@ def _read_coverage(pages: list[_BoundReceipt]) -> _BoundReceipt:
     return replace(first, range_end=end, complete=complete), entry
 
 
-def _current(
-    evidence: list[ToolExecutionEvidence], refs: tuple[str, ...] | None,
+def current_receipts(
+    evidence: Sequence[ToolExecutionEvidence], refs: tuple[str, ...] | None,
 ) -> list[_BoundReceipt]:
     latest: dict[tuple[str, str], _BoundReceipt] = {}
     reads: dict[tuple[str, str], list[_BoundReceipt]] = {}
     deliveries: dict[str, _BoundReceipt] = {}
     observed: set[str] = set()
     for item in evidence:
-        cited = refs is None or any(key in refs for key in (item.tool_call_id, item.evidence_id))
+        cited = refs is None or item.evidence_id in refs
         for receipt in item.action_receipts:
             settled = receipt.confirmed and item.success and not item.uncertain
             if receipt.kind == "send":
@@ -131,7 +131,7 @@ def _current(
 def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
     """Collect only current, fully displayed file revisions observed by this executor."""
     return tuple(
-        receipt for receipt, source in _current(evidence, None)
+        receipt for receipt, source in current_receipts(evidence, None)
         if source.tool_name == "file_read" and receipt.operation == "file_read"
         and receipt.version and receipt.offset == 0 and receipt.complete
     )
@@ -231,7 +231,7 @@ def action_coverage(
     review = review_assertions(instructions.text, reply, goals)
     if not (goals or review.claims):
         return ActionCoverage((), read_scope=scope)
-    available = _current(evidence, refs)
+    available = current_receipts(evidence, refs)
     # A later time query cannot move the reference point of an earlier registration.
     clocks: dict[str, tuple[float, str]] = {}
     current: tuple[float, str] | None = None
