@@ -6,15 +6,16 @@ import asyncio
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from ...memory.history_governance import governance_revision
+from ...memory.album_editions import album_revision
 from ...memory.l2.experiences.curation import digest
 from ...memory.personal_history import HistoryChanged, PersonalHistory
+from .editions import receipt, reopen
 from .material import Materials, MaterialScope
 from .materials import read_materials
 from .passages import local_passages, views
 from .review_editor import ReviewEditor, project
 
-Intent = Literal["read", "prepare", "select"]
+Intent = Literal["read", "prepare", "select", "open"]
 
 
 @dataclass(slots=True)
@@ -64,9 +65,9 @@ async def _run(
     memory = history.memory
     period = scope.period
     async with memory.memory_operation_guard():
-        revision = await governance_revision(memory)
+        revision = await album_revision(memory)
         materials = await read_materials(history, scope)
-        if revision != await governance_revision(memory):
+        if revision != await album_revision(memory):
             raise HistoryChanged
         result: dict[str, Any] = {
             "start": period.start,
@@ -75,9 +76,15 @@ async def _run(
             "passages": [],
             "offer": None,
             "blocked": None,
+            "receipt": None,
         }
+        if intent == "open":
+            result["passages"] = views(await reopen(history, materials, token, revision))
+            return result
         if intent == "read":
-            result["passages"] = views(local_passages(materials.originals, period.zone))
+            groups = local_passages(materials.originals, period.zone)
+            result["passages"] = views(groups)
+            result["receipt"] = receipt(history, revision, materials, groups)
             return result
         rows = materials.permitted
         incomplete = any(row.partial and row.family in scope.share for row in materials.coverage)
@@ -101,10 +108,10 @@ async def _run(
             if (
                 memory.memory_clear_in_progress()
                 or getattr(memory, "scenario_llm_pool", None) is not pool
-                or revision != await governance_revision(memory)
+                or revision != await album_revision(memory)
                 or await read_materials(history, scope) != materials
                 or getattr(memory, "scenario_llm_pool", None) is not pool
-                or revision != await governance_revision(memory)
+                or revision != await album_revision(memory)
             ):
                 raise HistoryChanged
 
@@ -118,6 +125,7 @@ async def _run(
         check=verify,
     )
     result["passages"] = views(groups)
+    result["receipt"] = receipt(history, revision, materials, groups)
     return result
 
 
@@ -128,7 +136,7 @@ async def review(
     token: str | None,
 ) -> dict[str, Any]:
     if intent != "select":
-        return await _run(history, scope, intent, "")
+        return await _run(history, scope, intent, token or "")
     if not token or token in _ACTIVE:
         raise HistoryChanged
     task = asyncio.create_task(_run(history, scope, intent, token))

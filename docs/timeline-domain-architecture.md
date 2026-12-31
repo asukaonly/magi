@@ -77,7 +77,30 @@ unselected originals. No memory clear barrier is held over the network.
 The model call times out after 90 seconds. The authenticated
 `POST /timeline/album/review/cancel` consumes a pending handle or cancels
 the ongoing selection. It cannot recall a request already received by the
-provider. The application does not cache request bodies or results.
+provider. The application does not cache request bodies.
+
+### Saving a closed month
+
+The owner can save one arrangement per authenticated device, month and
+time zone. Only complete reads with at least one passage issue a one-use
+save handle. This in-memory handle holds ordinals and a fingerprint and
+expires after one hour. An independent `POST /timeline/album/edition`
+checks status, saves or removes an arrangement. Replacement and removal
+require the current version. A save reconstructs the approved inputs and
+checks their revision again inside the write transaction. A rolling range
+or an open month cannot be saved.
+
+The shared memory database stores internal L1 event references, family
+names, group ordinals and digests. It stores no copied excerpts, captions,
+prompts or endpoint details for this feature. A local reading depends on
+its readable originals. A model result depends on all shared inputs,
+including unselected ones. Sealing, withdrawing or suppressing an input
+withdraws the corresponding arrangement. Undo cannot restore the old
+arrangement. Reopening with `intent=open` requires the original scope and
+version. It rechecks each dependency under current permissions and
+resolves the original groups without a model. Later arrivals cannot shift
+their ordinals. Missing or changed evidence blocks the whole edition.
+Removing an edition leaves owner notes, source data and experiences intact.
 
 ### Passive and compact album selection
 

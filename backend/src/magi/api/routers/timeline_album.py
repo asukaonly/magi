@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...memory.period_originals import ReviewPeriod
 from ...timeline.album.coverage import check_coverage
+from ...timeline.album.editions import EditionIntent, edition_action
 from ...timeline.album.imports import import_months
 from ...timeline.album.material import Family, Kind, MaterialScope
 from ...timeline.album.observations import Section
@@ -175,9 +176,11 @@ class ReviewRequest(AlbumWindow):
 
     @model_validator(mode="after")
     def permissions(self) -> ReviewRequest:
-        if (self.intent == "select") != bool(self.token):
+        if (self.intent in {"open", "select"}) != bool(self.token):
             raise ValueError("Review requires a one-time approval")
-        if (self.intent != "read") != bool(self.share):
+        if self.intent == "open" and (self.recent_through or self.interval().end > time.time()):
+            raise ValueError("Choose a completed calendar month")
+        if self.intent != "open" and (self.intent != "read") != bool(self.share):
             raise ValueError("The model requires explicit source grants")
         if len(set(self.read)) != len(self.read) or len(set(self.share)) != len(self.share):
             raise ValueError("Repeated source")
@@ -230,6 +233,55 @@ class ReviewView(BaseModel):
     )
     offer: ReviewOffer | None
     blocked: Block | None
+    receipt: ReviewToken | None
+
+
+class EditionRequest(AlbumWindow):
+    intent: EditionIntent
+    receipt: ReviewToken | None = None
+    previous: ReviewToken | None = None
+
+    @model_validator(mode="after")
+    def valid_edition(self) -> EditionRequest:
+        if self.recent_through or self.interval().end > time.time():
+            raise ValueError("Choose a completed calendar month")
+        if (self.intent == "save") != bool(self.receipt):
+            raise ValueError("Saving requires a current result")
+        if self.intent == "remove" and not self.previous:
+            raise ValueError("Removing requires an edition")
+        if self.intent == "status" and self.previous:
+            raise ValueError("Unexpected edition")
+        return self
+
+
+class EditionDescription(BaseModel):
+    version: ReviewToken
+    read: list[Family]
+    share: list[Family]
+
+
+class EditionView(BaseModel):
+    edition: EditionDescription | None
+
+
+@timeline_album_router.post(
+    "/album/edition", response_model=EditionView, dependencies=[Depends(check_expected_data_epoch)]
+)
+async def month_edition(
+    request: Request, response: Response, body: EditionRequest
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "edition": await _result(
+            edition_action(
+                _history(request),
+                body.interval(),
+                body.intent,
+                token=body.receipt,
+                previous=body.previous,
+            )
+        )
+    }
 
 
 @timeline_album_router.post(

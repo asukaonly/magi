@@ -208,6 +208,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/album": {"POST"},
         "/album/review": {"POST"},
         "/album/review/cancel": {"POST"},
+        "/album/edition": {"POST"},
         "/album/imports": {"POST"},
         "/keeps": {"POST"},
         "/keeps/read": {"POST"},
