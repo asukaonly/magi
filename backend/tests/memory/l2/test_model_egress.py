@@ -91,12 +91,32 @@ async def test_all_private_and_private_resolution_emit_no_request():
             event_window=L2EventWindow(events=[L2BatchEvent("id", "PRIVATE_ONLY", metadata_json=PRIVATE)]),
             focal_subject=SELF,
         )
-        resolution = await service.resolve_entity(
-            mention=L2EntityResolutionMention("PRIVATE_ONLY", context_text="quoted text", source_metadata=PRIVATE),
-            candidate_entities=[L2EntityCandidate("alice", "Alice", "person")],
-        )
-        assert not result.has_content and resolution.decision == "unresolved"
+        resolutions = await service.resolve_entities_batch(items=[
+            L2BatchEntityResolutionItem(
+                "hidden", L2EntityResolutionMention("PRIVATE_ONLY", context_text="quoted text", source_metadata=PRIVATE),
+                [L2EntityCandidate("alice", "Alice", "person")],
+            ),
+        ])
+        assert not result.has_content and resolutions["hidden"].decision == "unresolved"
         assert bodies == []
+
+
+async def test_only_disclosed_mentions_can_receive_a_resolution():
+    response = {"resolutions": [
+        {"mention_key": "hidden", "decision": "create_new_candidate", "confidence": 1},
+        {"mention_key": "one", "decision": "match", "matched_entity_id": "bob", "confidence": 1},
+        {"mention_key": "two", "decision": "match", "matched_entity_id": "bob", "confidence": 0.93},
+    ]}
+    async with model(responses=[response]) as (pool, bodies):
+        results = await L2LLMService(pool).resolve_entities_batch(items=[
+            L2BatchEntityResolutionItem("hidden", L2EntityResolutionMention("PRIVATE_ONLY", source_metadata=PRIVATE), []),
+            L2BatchEntityResolutionItem("one", L2EntityResolutionMention("Alice"), []),
+            L2BatchEntityResolutionItem("two", L2EntityResolutionMention("Bob"), [L2EntityCandidate("bob", "Bob", "person")]),
+        ])
+        assert len(bodies) == 1 and "PRIVATE_ONLY" not in bodies[0]
+        assert results["hidden"].decision == "unresolved"
+        assert results["one"].decision == "unresolved"
+        assert results["two"].matched_entity_id == "bob"
 
 
 async def test_mixed_entity_resolution_omits_only_private_mentions():

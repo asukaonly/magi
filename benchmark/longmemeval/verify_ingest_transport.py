@@ -84,6 +84,7 @@ async def capture(variant: str, home: Path) -> dict[str, str]:
     from magi.config.models import LLMScenario
     from magi.llm.factory import create_scenario_llm_pool
     from magi.memory.l2.entities.models import (
+        L2BatchEntityResolutionItem,
         L2EntityCandidate,
         L2EntityResolutionMention,
     )
@@ -144,11 +145,12 @@ async def capture(variant: str, home: Path) -> dict[str, str]:
                 event_window=window,
                 focal_subject={"entity_ref": "user:fixture", "entity_type": "user"},
             ),
-            "l2_entity_resolution": lambda: l2.resolve_entity(
-                mention=L2EntityResolutionMention(
-                    mention_text="Person", context_text=FIXTURE
-                ),
-                candidate_entities=[L2EntityCandidate("sample", "Person", "person")],
+            "l2_entity_resolution": lambda: l2.resolve_entities_batch(
+                items=[L2BatchEntityResolutionItem(
+                    "sample",
+                    L2EntityResolutionMention(mention_text="Person", context_text=FIXTURE),
+                    [L2EntityCandidate("sample", "Person", "person")],
+                )],
                 source="chat",
             ),
             "l3_prose": lambda: l3._model_client.call_prose_model(pack),

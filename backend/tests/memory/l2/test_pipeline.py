@@ -765,29 +765,24 @@ async def test_low_confidence_resolution_is_returned_as_unresolved():
     )
     service = L2LLMService(_FakeScenarioPool(_FakeAdapter(response)))
 
-    resolution = await service.resolve_entity(
-        mention=L2EntityResolutionMention(
-            mention_text="魔都",
-            entity_type="place",
-            context_text="我好喜欢魔都",
-        ),
-        candidate_entities=[
-            L2EntityCandidate(
-                entity_id="place:shanghai",
-                canonical_name="Shanghai",
-                entity_type="place",
-            )
-        ],
-    )
+    from magi.memory.l2.models import L2BatchEntityResolutionItem
 
+    results = await service.resolve_entities_batch(items=[
+        L2BatchEntityResolutionItem(
+            mention_key="place",
+            mention=L2EntityResolutionMention(mention_text="魔都", entity_type="place", context_text="我好喜欢魔都"),
+            candidate_entities=[L2EntityCandidate("place:shanghai", "Shanghai", "place")],
+        ),
+    ])
+    resolution = results["place"]
     assert isinstance(resolution, L2EntityResolution)
     assert resolution.decision == "unresolved"
     assert resolution.matched_entity_id is None
 
 
 @pytest.mark.asyncio
-async def test_batch_entity_resolution_single_item_delegates():
-    """Single-item batch should delegate to non-batch resolve_entity."""
+async def test_single_disclosed_mention_uses_compact_prompt():
+    """A single disclosed mention uses the compact response shape."""
     from magi.memory.l2.llm_service import L2LLMService
     from magi.memory.l2.models import (
         L2BatchEntityResolutionItem,
@@ -3916,7 +3911,7 @@ class TestEntityTypeFiltering:
 
 
 class TestSameNameEntityDedup:
-    """Tests for same-name entity dedup in _resolve_entity_id."""
+    """Same-name candidates keep their existing catalog identity."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

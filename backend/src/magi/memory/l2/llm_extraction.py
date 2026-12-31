@@ -13,6 +13,7 @@ from .chat_intent import ground_remember_requests
 from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
 from .prompt_evidence_refs import evidence_ref_labels, restore_evidence_refs
+from .llm_json_client import L2LLMJsonClientMixin
 from .llm_priority import l2_llm_priority_for_event_window
 from .self_report_review import review_self_report_claims
 from .pipeline.claim_grounding import (
@@ -30,7 +31,7 @@ from .pipeline.prompts import (
 logger = get_logger(__name__)
 
 
-class L2LLMExtractionMixin:
+class L2LLMExtractionMixin(L2LLMJsonClientMixin):
     """Execute the L2 fact extraction prompt."""
 
     async def extract_phase1(
@@ -72,8 +73,8 @@ class L2LLMExtractionMixin:
     ) -> L2Phase1Result:
         started_at = time.perf_counter()
         event_ids = list(event_window.event_ids)
-        session_id = self._non_empty_text(event_window.summary.session_id)
-        user_id = self._non_empty_text(event_window.summary.user_id)
+        session_id = event_window.summary.session_id
+        user_id = event_window.summary.user_id
         logger.info(
             "L2 Phase 1 extraction started",
             event_ids=event_ids,

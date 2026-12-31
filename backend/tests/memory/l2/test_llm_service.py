@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.core.model_priority import LLMRequestPriority
+from magi.memory.l2.models import L2BatchEntityResolutionItem, L2EntityResolutionMention
 from _shared.self_report_review import supported_review_response
 
 
@@ -408,11 +409,19 @@ def test_extraction_source_selects_request_priority(
     assert limiter.calls[0]["priority"] is expected
 
 
+def _cafe() -> L2BatchEntityResolutionItem:
+    return L2BatchEntityResolutionItem(
+        mention_key="cafe",
+        mention=L2EntityResolutionMention(mention_text="Quiet Cafe", entity_type="place"),
+        candidate_entities=[],
+    )
+
+
 def test_chat_source_entity_resolution_uses_medium_priority_limiter(
     monkeypatch: pytest.MonkeyPatch,
 ):
     from magi.memory.l2.llm_service import L2LLMService
-    from magi.memory.l2.models import L2EntityCandidate, L2EntityResolutionMention
+    from magi.memory.l2.models import L2EntityCandidate
 
     limiter = _install_recording_limiter(monkeypatch)
     adapter = _FakeAdapter(
@@ -432,23 +441,11 @@ def test_chat_source_entity_resolution_uses_medium_priority_limiter(
     )
     service = L2LLMService(_FakeScenarioPool(adapter))
 
-    asyncio.run(
-        service.resolve_entity(
-            mention=L2EntityResolutionMention(
-                mention_text="Quiet Cafe",
-                entity_type="place",
-                context_text="I like Quiet Cafe.",
-            ),
-            candidate_entities=[
-                L2EntityCandidate(
-                    entity_id="place:cafe",
-                    canonical_name="Quiet Cafe",
-                    entity_type="place",
-                )
-            ],
-            source="chat",
-        )
-    )
+    item = _cafe()
+    item.mention.context_text = "I like Quiet Cafe."
+    item.candidate_entities.append(L2EntityCandidate("place:cafe", "Quiet Cafe", "place"))
+    result = asyncio.run(service.resolve_entities_batch(items=[item], source="chat"))
+    assert result["cafe"].matched_entity_id == "place:cafe"
 
     assert limiter.calls[-1]["priority"] is LLMRequestPriority.MEDIUM
 
@@ -471,34 +468,22 @@ def test_chat_source_entity_resolution_uses_medium_priority_limiter(
 def test_invalid_structured_responses_raise_after_retry(case_first_response, case_retry_response):
     from magi.memory.l2.llm_json_client import L2InvalidJsonResponseError
     from magi.memory.l2.llm_service import L2LLMService
-    from magi.memory.l2.models import L2EntityResolutionMention
 
     adapter = _FakeAdapter([case_first_response, case_retry_response])
     service = L2LLMService(_FakeScenarioPool(adapter))
     with pytest.raises(L2InvalidJsonResponseError):
-        asyncio.run(
-            service.resolve_entity(
-                mention=L2EntityResolutionMention(mention_text="Quiet Cafe", entity_type="place"),
-                candidate_entities=[],
-            )
-        )
+        asyncio.run(service.resolve_entities_batch(items=[_cafe()]))
     assert len(adapter.calls) == 2
 
 
 def test_missing_adapter_raises_instead_of_becoming_empty_result():
     from magi.memory.l2.llm_json_client import L2LLMUnavailableError
     from magi.memory.l2.llm_service import L2LLMService
-    from magi.memory.l2.models import L2EntityResolutionMention
 
     service = L2LLMService(None)
 
     with pytest.raises(L2LLMUnavailableError):
-        asyncio.run(
-            service.resolve_entity(
-                mention=L2EntityResolutionMention(mention_text="Quiet Cafe", entity_type="place"),
-                candidate_entities=[],
-            )
-        )
+        asyncio.run(service.resolve_entities_batch(items=[_cafe()]))
 
 
 def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
@@ -506,7 +491,6 @@ def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
 
     from magi.memory.l2.llm_json_client import L2LLMCallError
     from magi.memory.l2.llm_service import L2LLMService
-    from magi.memory.l2.models import L2EntityResolutionMention
 
     service = L2LLMService(_FakeScenarioPool(_FakeAdapter([RuntimeError("provider failed")])))
     provider_logger = Mock()
@@ -518,12 +502,7 @@ def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
     monkeypatch.setattr("magi.memory.l2.llm_json_client.logger", l2_logger)
 
     with pytest.raises(L2LLMCallError) as caught:
-        asyncio.run(
-            service.resolve_entity(
-                mention=L2EntityResolutionMention(mention_text="Quiet Cafe", entity_type="place"),
-                candidate_entities=[],
-            )
-        )
+        asyncio.run(service.resolve_entities_batch(items=[_cafe()]))
     provider_logger.error.assert_called_once()
     provider_fields = provider_logger.error.call_args.kwargs
     l2_fields = l2_logger.warning.call_args.kwargs
@@ -535,18 +514,11 @@ def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
 @pytest.mark.parametrize("invalid", ["not-json", "{}", '{"resolution": []}'])
 def test_invalid_resolution_response_is_retried_once_with_original_context(invalid):
     from magi.memory.l2.llm_service import L2LLMService
-    from magi.memory.l2.models import L2EntityResolutionMention
 
     adapter = _FakeAdapter([invalid, '{"resolution": {"decision": "unresolved"}}'])
     service = L2LLMService(_FakeScenarioPool(adapter))
 
-    resolution = asyncio.run(
-        service.resolve_entity(
-            mention=L2EntityResolutionMention(mention_text="Quiet Cafe", entity_type="place"),
-            candidate_entities=[],
-        )
-    )
-
+    resolution = asyncio.run(service.resolve_entities_batch(items=[_cafe()]))["cafe"]
     assert resolution.decision == "unresolved"
     assert len(adapter.calls) == 2
     first, retry = (call["messages"] for call in adapter.calls)

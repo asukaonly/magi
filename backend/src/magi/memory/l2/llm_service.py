@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from ...llm import LLMScenario, ScenarioLLMPool
 from ...llm.foreground import background_delay
-from .llm_common import L2LLMCommonMixin
 from .llm_entity_resolution import L2LLMEntityResolutionMixin
 from .llm_extraction import L2LLMExtractionMixin
-from .llm_json_client import L2LLMJsonClientMixin
 
 
 class L2LLMService(
-    L2LLMJsonClientMixin,
-    L2LLMCommonMixin,
     L2LLMExtractionMixin,
     L2LLMEntityResolutionMixin,
 ):
@@ -30,7 +26,6 @@ class L2LLMService(
 
 __all__ = [
     "L2LLMService",
-    "L2LLMCommonMixin",
     "L2LLMExtractionMixin",
     "L2LLMEntityResolutionMixin",
 ]

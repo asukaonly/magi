@@ -146,6 +146,9 @@ before dispatch.
 Phase 1 recalls relevant catalog candidates with aliases and bounded original
 source context. A batch sends identical event text once and groups the mentions
 that use it. Each mention keeps its own key, candidates and candidate evidence.
+Single and multiple mentions use the same resolution entry point and decision
+checks. Only keys sent to the current recipient may receive a match or a
+new-identity decision. Undisclosed and omitted mentions remain unresolved.
 Supplemental resolution permits cross-type candidates and
 applies validated matches to concrete entities as well as concepts. A returned
 ID must belong to the supplied candidate set. Explicitly distinct objects may
