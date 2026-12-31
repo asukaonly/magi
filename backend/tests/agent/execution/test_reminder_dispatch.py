@@ -68,6 +68,57 @@ async def reminder_runtime(runtime_paths_with_schema, monkeypatch):
         await chat.shutdown()
 
 
+@pytest.mark.asyncio
+async def test_list_schedules_can_prove_a_lookup_but_not_a_registration(reminder_runtime):
+    from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
+    from magi.agent.execution.function_calling.step_tool_batch import FunctionCallingToolBatchExecutor
+    from magi.agent.execution.instructions import RunInstructions
+    from magi.agent.execution.plan_evidence import PlanEvidence
+    from magi.control.common import InteractionBroker
+    from magi.control.permission.classifier import RiskClassifier
+    from magi.control.permission.gateway import PermissionGateway
+    from magi.control.permission.rules import PermissionRuleStore
+    from magi.control.run_control import null_run_control
+    from magi.control.settings import ControlSettings
+    from magi.control.tools import TodoWriteTool
+
+    rules = PermissionRuleStore(db_path=None)
+    await rules.initialize()
+    gateway = PermissionGateway(
+        classifier=RiskClassifier(), rules=rules, broker=InteractionBroker(), settings_provider=ControlSettings,
+    )
+    registry = ToolRegistry()
+    registry.register(ScheduleTool)
+    registry.register(TodoWriteTool)
+    host = FunctionCallingOrchestrator(
+        permission_gateway=gateway, tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    names = ["schedule", "todo_write"]
+    state = FunctionCallingStepState(
+        [], "", host._build_tools_parameter(names), RunInstructions("List my schedules."), selected_tool_names=names,
+    )
+    ctx = StepExecutionContext(
+        instructions=state.instructions, user_id="local_user", session_id="session", turn_id="turn", run_id="r",
+        run_revision=0, execution_preset="chat", execution_agent_id="chat", execution_workspace=None,
+    )
+    use = UseContext.capture(owner_id="local_user", sender_ref="local_user", persona_id=None,
+                             visibility_scope=OWNER_PRIVATE, purpose="chat")
+    with bind_use(use):
+        records, _ = await FunctionCallingToolBatchExecutor(host)._execute_tool_batch(
+            state=state, iteration=1, iteration_started_at_ms=None, cancel_token=null_run_control().abort_token,
+            tool_calls=[ToolCall("list", "schedule", {"action": "list"})], ctx=ctx,
+        )
+    assert records[0].result.success, records[0].result.error
+    observation, = state.tool_evidence
+    assert observation.effect_class == "read_only" and not observation.operation_ref
+    ref = (observation.evidence_id,)
+    proof = PlanEvidence.for_dispatch(state.tool_evidence, "")
+    assert proof("tool", "schedule", ref)
+    assert not proof("schedule", "one", ref) and not proof("reminder", "one", ref)
+    assert json.loads(state.messages[-1]["content"].splitlines()[0])["evidence_ref"] == ref[0]
+
+
 def _reminder_call(tool, due, schedule_id=None):
     if tool == "personal_task_update":
         args = {

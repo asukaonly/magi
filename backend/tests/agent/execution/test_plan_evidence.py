@@ -24,6 +24,7 @@ def test_cited_file_must_match_target_extent_and_current_revision():
     verify = PlanEvidence.for_dispatch([first, last, unrelated], "Write an example about reading.")
     assert verify("file_read", "A.txt", ("a", "b"))
     assert verify("file_excerpt", "./A.txt", (first.evidence_id,))
+    assert not verify("tool", "file_read", (first.evidence_id,))
     for refs in [("a",), ("b",), ("c",), ("a", "b", "c"), ("final_response",)]:
         assert not verify("file_read", "A.txt", refs)
     for change in (page("later", version="two"), page("later", end=10, start=6)):
@@ -49,6 +50,8 @@ def test_tool_reference_cannot_change_proof_kind_or_alias_another_call():
     assert verify("task", "one", ("task",))
     assert not verify("task", "one", ("other",))
     assert not verify("reminder", "one", ("task",))
+    missing = replace(operation, action_receipts=())
+    assert not PlanEvidence.for_dispatch([missing], "")("tool", "personal_task_update", ("task",))
     assert not verify("task", "two", ("task",))
     assert verify.bind_target("task", "", ("task",)) == "one"
     assert not verify("task", "", ("task",))

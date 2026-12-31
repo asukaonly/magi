@@ -9,6 +9,8 @@ from _shared.chat_inputs import accept_chat_input
 from _shared.chat_stores import build_chat_reader
 from _shared.capability_tools import invoke_tool
 from magi.agent.execution.action_binding import bind_actions
+from magi.agent.execution.evidence import ToolExecutionEvidence
+from magi.agent.execution.plan_evidence import PlanEvidence
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling.types import ToolCallResult
 from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
@@ -93,6 +95,12 @@ async def test_older_files_are_discoverable_via_production_manifest_and_reader(s
     seen = FunctionCallingPostprocessor().project_tool_result("read_chat_attachment", call, evidence_ref="a")
     assert json.loads(seen.message["content"])["data"]["references"] == page.data["references"]
     assert not seen.receipts
+    listing = ToolExecutionEvidence(
+        "read_chat_attachment", True, "read_only", "read_only", action_receipts=seen.receipts, result=page.data,
+    )
+    proof = PlanEvidence.for_dispatch([listing], "")
+    assert proof("tool", "read_chat_attachment", (listing.evidence_id,))
+    assert not proof("attachment", "att-0", (listing.evidence_id,))
     result = await invoke_tool(tool, {"attachment_id": "att-0"}, context)
     assert result.success and "file 0" in str(result.data)
     for implied in ({"session_id": "other"}, {"attachment_id": "att-0"}, {"before": "invalid"}):

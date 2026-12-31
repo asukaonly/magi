@@ -61,7 +61,7 @@ class PlanEvidence:
         if not refs:
             return False
         if proof == "tool":
-            return bool(target) and target not in RECEIPT_TOOLS and all(item.tool_name == target for item in cited)
+            return bool(target) and all(item.tool_name == target and _tool_proof(item) for item in cited)
         if not target or not all(
             any(_matches(proof, target, row) for row in item.action_receipts) for item in cited
         ):
@@ -88,6 +88,11 @@ def _matches(proof: str, target: str, row: ActionReceipt) -> bool:
     return proof == row.kind and target == row.target
 
 
+def _tool_proof(item: ToolExecutionEvidence) -> bool:
+    """A read-only listing proves the query, never a change or the contents of a listed object."""
+    return item.tool_name not in RECEIPT_TOOLS or (item.effect_class == "read_only" and not item.action_receipts)
+
+
 def _eligible(item: ToolExecutionEvidence) -> bool:
     return item.success and not item.uncertain and item.tool_name not in _GOVERNANCE
 
@@ -107,7 +112,7 @@ def plan_reference(item: ToolExecutionEvidence) -> str:
             else:
                 proof = "file_read" if row.complete and row.offset == 0 else "file_excerpt"
         confirmed.append({"proof": proof, "target": row.target})
-    if not confirmed and item.tool_name not in RECEIPT_TOOLS:
+    if not confirmed and _tool_proof(item):
         confirmed.append({"proof": "tool", "target": item.tool_name})
     if not confirmed:
         return ""
