@@ -211,7 +211,6 @@ class TestSourceIngestionGatewayPublishes:
                 "tags": ["j-pop", "electropop"],
                 "entities": [{"id": "entity-1"}],
                 "fact_hints": [{"subject_ref": "user:self"}],
-                "relation_candidates": [relation],
             }
             if rich
             else None

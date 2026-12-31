@@ -943,7 +943,11 @@ Entity hints are passed through the ingestion gateway as `structured_entity_hint
 
 `fact_hints` are the preferred L2 structured-fact path. They let the source describe high-confidence SPO-style facts while the host still owns evidence classification, profile allowlists, conflict handling, and persistence. Passive observations should normally emit interaction evidence (`VIEWED`, `LISTENED`, `USED`, `VISITED`) rather than direct preference claims.
 
-`relation_candidates` describe domain relation projections. They must not bypass L2 admission; sources should express cognition evidence as `fact_hints` so it follows the same evidence classification and governance.
+The gateway carries domain relations only in `SourceEventEmitted.relation_candidates`.
+The host derives structured hints from source entities, explicit `fact_hints` and
+filtered relation candidates. Display metadata cannot supply or restore those
+hints. An explicit fact takes precedence over a candidate for the same subject,
+predicate and object. Both paths require L2 admission.
 
 Tags are never a substitute for fact evidence. A tag, page category, or weak co-occurrence may help search or UI grouping, but it must not be promoted into a user preference unless the source has a stable, explainable signal such as an explicit favorite/subscription list, configuration export, or repeated interaction that is later aggregated by host-owned derived rules.
 

@@ -138,7 +138,6 @@ async def test_scheduler_commits_real_l1_and_connection_identity_without_changin
                 "entities": [],
                 "tags": [],
                 "fact_hints": [],
-                "relation_candidates": [],
             }
         assert emitted.output_dict["narration"]["body"] == "First note"
         assert emitted.output_dict["source_type"] == "notes"

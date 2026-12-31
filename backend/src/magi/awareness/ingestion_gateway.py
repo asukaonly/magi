@@ -192,7 +192,7 @@ class SourceIngestionGateway:
             projection_dict=projection.to_dict(),
             occurred_at=output.occurred_at,
             owner_user_id=owner_user_id,
-            relation_candidates=self._relation_candidates(metadata),
+            relation_candidates=tuple(metadata.relation_candidates) if metadata else (),
             allowed_edge_whitelist=tuple(allowed_edge_whitelist or ()),
             source_fingerprint=prepared.source_fingerprint,
             idempotency_key=host_idempotency_key if host_idempotency_key is not None else prepared.idempotency_key,
@@ -252,15 +252,8 @@ class SourceIngestionGateway:
         return {
             "entities": list(metadata.entities or []),
             "tags": list(metadata.tags or []),
-            "relation_candidates": list(metadata.relation_candidates or []),
             "fact_hints": list(metadata.fact_hints or []),
         }
-
-    @staticmethod
-    def _relation_candidates(metadata: SourceOutputMetadata | None) -> tuple[Any, ...]:
-        if metadata is not None and metadata.relation_candidates:
-            return tuple(metadata.relation_candidates)
-        return ()
 
     async def _publish_source_event(
         self,

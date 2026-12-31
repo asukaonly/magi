@@ -39,7 +39,7 @@ def build_source_activity_snapshot(
         "privacy_labels": list(domain_payload.get("privacy_labels", [])),
         "processing_status": {
             "stored": True,
-            "analyzed": bool(metadata.get("relation_candidates") or metadata.get("fact_hints")),
+            "analyzed": bool(payload.relation_candidates or metadata.get("fact_hints")),
         },
         "provenance": dict(output.get("provenance") or {}),
     }

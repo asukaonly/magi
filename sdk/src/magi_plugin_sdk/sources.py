@@ -249,9 +249,8 @@ class SourceOutputMetadata:
     # never become active commitments or reminders without user acceptance.
     # Keys must remain stable across revisions of the same source object.
     task_proposals: list[dict[str, Any]] = field(default_factory=list)
-    # Legacy/timeline compatibility path for older relation projections. New
-    # sources should prefer fact_hints for L2 cognition so source facts pass
-    # through the same evidence-governed admission and conflict handling.
+    # Domain relations are projected as evidence subject to the source edge
+    # filter and L2 admission. Use fact_hints for explicit cognition evidence.
     relation_candidates: list[dict[str, Any]] = field(default_factory=list)
 
 

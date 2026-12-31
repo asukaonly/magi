@@ -27,7 +27,7 @@ def make_source_event_payload(**overrides: Any) -> SourceEventEmitted:
         context=TaskContext(None, None, None, "user-1"),
         source_id="screen_time",
         output_dict=output_dict,
-        metadata_dict={"entities": [], "tags": [], "relation_candidates": [], "fact_hints": []},
+        metadata_dict={"entities": [], "tags": [], "fact_hints": []},
         policy_dict=SourceMemoryPolicy(
             memory_domain="external_activity",
             ingest_target="l1_only",

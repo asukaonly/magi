@@ -32,7 +32,6 @@ def build_source_memory_event(
 ) -> MemoryEvent:
     """Construct canonical MemoryEvent from a source SourceEventEmitted payload."""
     output = dict(payload.output_dict or {})
-    metadata = dict(payload.metadata_dict or {})
     projection = dict(payload.projection_dict or {})
     policy_data = dict(payload.policy_dict or {})
     activity_snapshot = build_source_activity_snapshot(payload, event_id=event_id)
@@ -41,7 +40,6 @@ def build_source_memory_event(
     metadata_json = _build_memory_metadata(
         payload=payload,
         output=output,
-        metadata=metadata,
         projection=projection,
         policy_data=policy_data,
         activity_snapshot=activity_snapshot,
@@ -126,7 +124,6 @@ def _build_memory_metadata(
     *,
     payload: SourceEventEmitted,
     output: Mapping[str, Any],
-    metadata: Mapping[str, Any],
     projection: Mapping[str, Any],
     policy_data: Mapping[str, Any],
     activity_snapshot: Mapping[str, Any],
@@ -137,7 +134,7 @@ def _build_memory_metadata(
     metadata_json.update(dict(projection.get("metadata") or {}))
     _add_l2_batch_policy(metadata_json, payload.l2_batch_policy_dict or {})
     _add_activity_snapshot(metadata_json, activity_snapshot, content)
-    _add_structured_hints(metadata_json, metadata, payload=payload)
+    _add_structured_hints(metadata_json, payload)
     _add_policy_metadata(metadata_json, policy_data, output)
     metadata_json["memory_owner_user_id"] = owner_user_id
     return metadata_json
@@ -176,60 +173,39 @@ def _add_activity_snapshot(
         metadata_json["processing_status"] = dict(activity_snapshot["processing_status"])
 
 
-def _add_structured_hints(
-    metadata_json: MutableMapping[str, Any],
-    metadata: Mapping[str, Any],
-    *,
-    payload: SourceEventEmitted | None = None,
-) -> None:
-    entity_hints = metadata.get("entities") or []
-    if entity_hints:
-        metadata_json["structured_entity_hints"] = list(entity_hints)
-    graph_hints: list[dict[str, Any]] = [
-        dict(hint) for hint in (metadata.get("fact_hints") or []) if isinstance(hint, Mapping)
-    ]
-
-    relation_candidates: list[Mapping[str, Any]] = []
-    if payload is not None and payload.relation_candidates:
-        relation_candidates.extend(
-            item for item in payload.relation_candidates if isinstance(item, Mapping)
-        )
-    elif metadata.get("relation_candidates"):
-        relation_candidates.extend(
-            item for item in metadata.get("relation_candidates", []) if isinstance(item, Mapping)
-        )
-
-    allowed_whitelist = (
-        {
-            str(edge).strip().upper()
-            for edge in payload.allowed_edge_whitelist
-            if str(edge).strip()
-        }
-        if payload is not None and payload.allowed_edge_whitelist
-        else None
+def _relation_key(hint: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(hint.get("subject_ref") or hint.get("subject_id") or "user:self").strip(),
+        str(hint.get("predicate") or "").strip().upper(),
+        str(hint.get("object_ref") or hint.get("object_id") or "").strip(),
     )
 
-    seen_keys = {
-        (
-            str(item.get("predicate") or "").strip().upper(),
-            str(item.get("object_ref") or item.get("object_id") or "").strip(),
-        )
-        for item in graph_hints
-    }
-    for candidate in relation_candidates:
-        predicate = str(candidate.get("predicate") or "").strip().upper()
-        object_ref = str(candidate.get("object_ref") or candidate.get("object_id") or "").strip()
-        if not predicate or not object_ref:
+
+def _add_structured_hints(
+    metadata_json: MutableMapping[str, Any],
+    payload: SourceEventEmitted,
+) -> None:
+    metadata = payload.metadata_dict or {}
+    # These keys belong to the host projection, never to the source display payload.
+    metadata_json.pop("structured_entity_hints", None)
+    metadata_json.pop("structured_graph_hints", None)
+    if metadata.get("entities"):
+        metadata_json["structured_entity_hints"] = list(metadata["entities"])
+    graph_hints = [
+        dict(hint) for hint in (metadata.get("fact_hints") or []) if isinstance(hint, Mapping)
+    ]
+    allowed = {edge.strip().upper() for edge in payload.allowed_edge_whitelist}
+    seen = {_relation_key(hint) for hint in graph_hints}
+    for candidate in payload.relation_candidates:
+        if not isinstance(candidate, Mapping):
             continue
-        if allowed_whitelist is not None and predicate not in allowed_whitelist:
+        key = _relation_key(candidate)
+        subject_ref, predicate, object_ref = key
+        if not predicate or not object_ref or key in seen:
             continue
-        dedupe_key = (predicate, object_ref)
-        if dedupe_key in seen_keys:
+        if allowed and predicate not in allowed:
             continue
-        seen_keys.add(dedupe_key)
-        subject_ref = str(
-            candidate.get("subject_ref") or candidate.get("subject_id") or "user:self"
-        ).strip()
+        seen.add(key)
         hint_entry: dict[str, Any] = {
             "subject_ref": subject_ref,
             "subject_type": str(candidate.get("subject_type") or "user").strip() or "user",

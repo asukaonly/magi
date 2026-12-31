@@ -62,9 +62,13 @@ def test_source_activity_snapshot_preserves_display_fields(with_metadata: bool) 
         metadata = {
             "entities": [{"name": "Design"}],
             "tags": ["work", "review"],
-            "relation_candidates": [{"predicate": "USES"}],
         }
-    payload = make_source_event_payload(output_dict=output, payload=output, metadata_dict=metadata)
+    payload = make_source_event_payload(
+        output_dict=output,
+        payload=output,
+        metadata_dict=metadata,
+        relation_candidates=({"predicate": "USES"},) if with_metadata else (),
+    )
 
     event = build_source_memory_event(payload, event_id="event-1")
     snapshot = event.metadata_json["activity_snapshot"]
@@ -159,13 +163,49 @@ def test_build_source_memory_event_with_l2_batch_policy() -> None:
     assert me.metadata_json["l2_batch_max_wait_seconds"] == 60
 
 
+def test_empty_source_hints_cannot_be_repopulated_by_untyped_metadata() -> None:
+    relation = {"predicate": "USES", "object_id": "tool:chrome"}
+    base = make_source_event_payload()
+    event = build_source_memory_event(
+        make_source_event_payload(
+            metadata_dict={"relation_candidates": [relation]},
+            output_dict={
+                **base.output_dict,
+                "domain_payload": {"structured_entity_hints": [{"id": "old"}]},
+            },
+            projection_dict={
+                **base.projection_dict,
+                "metadata": {"structured_graph_hints": [relation]},
+            },
+        ),
+        event_id="empty",
+    )
+    assert not event.metadata_json["activity_snapshot"]["processing_status"]["analyzed"]
+    assert not event.metadata_json.get("structured_graph_hints")
+    assert not event.metadata_json.get("structured_entity_hints")
+
+
+def test_relation_projection_deduplicates_only_same_subject_predicate_and_object() -> None:
+    relation = {"predicate": "USES", "object_id": "tool:chrome"}
+    other = {**relation, "subject_id": "user:other"}
+    fact = {"subject_ref": "user:self", "predicate": "uses", "object_ref": "tool:chrome"}
+    payload = make_source_event_payload(
+        metadata_dict={"fact_hints": [fact]},
+        relation_candidates=(relation, other, other, {**other, "predicate": "LIKES"}),
+        allowed_edge_whitelist=("uses",),
+    )
+    event = build_source_memory_event(payload, event_id="shared")
+    hints = event.metadata_json["structured_graph_hints"]
+    assert hints[0] == fact
+    assert [(h["subject_ref"], h["predicate"]) for h in hints[1:]] == [("user:other", "USES")]
+
+
 def test_build_source_memory_event_with_relation_hints() -> None:
     payload = make_source_event_payload(
         metadata_dict={
             "entities": [{"id": "e1", "type": "topic"}],
             "tags": ["x"],
             "fact_hints": [{"predicate": "uses", "object_id": "tool:chrome"}],
-            "relation_candidates": [],
         },
     )
     me = build_source_memory_event(payload, event_id="evt-3")
