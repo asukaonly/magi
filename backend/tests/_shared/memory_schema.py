@@ -109,6 +109,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v86_timeline_reflections.py",
     "v87_timeline_seals.py",
     "v88_sealed_turn_members.py",
+    "v89_album_editions.py",
 )
 
 

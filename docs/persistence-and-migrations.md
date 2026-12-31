@@ -1076,6 +1076,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `memory_shared` | `v86_timeline_reflections` | link a present-day manual entry to one exact original. Withdrawal detaches without deleting the new text. Downgrade removes the links alone |
 | `memory_shared` | `v87_timeline_seals` | Reversible owner references for sealed originals. Triggered revisions withdraw stale search results, month previews and pending selections. Edited manual notes retain their seal. |
 | `memory_shared` | `v88_sealed_turn_members` | Store event IDs for sealed chat turns. If the displayed message is withdrawn, keep a surviving member behind the same seal. Startup indexes existing turns before forget recovery. Downgrade drops membership and loses this protection on subsequent deletions. |
+| `memory_shared` | `v89_album_editions` | Save one reference-only reading per owner device and closed local month. Index every input, including unselected records, to withdraw affected editions on seals, corrections, omissions and source or note withdrawal. Full clear and downgrade discard the arrangements. Neither action deletes their originals through these tables. |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 | `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |
 

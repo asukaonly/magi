@@ -44,6 +44,8 @@ _L4_USER_TABLES = (
 )
 
 _SHARED_AUXILIARY_USER_TABLES = (
+    "timeline_album_inputs",
+    "timeline_album_editions",
     "timeline_keeps",
     "timeline_reflections",
     "timeline_seal_members",
