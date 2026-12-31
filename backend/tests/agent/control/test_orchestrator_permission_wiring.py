@@ -702,3 +702,80 @@ async def test_equivalent_write_does_not_prompt_twice_after_denial(tmp_path, mon
         "PERMISSION_DENIED", "REPEATED_FAILED_TOOL_CALL", "PERMISSION_DENIED",
     ]
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, supplied, allow, asks", [
+    (PermissionMode.HIGH_ONLY, True, False, False),
+    (PermissionMode.HIGH_ONLY, False, False, True),
+    (PermissionMode.HIGH_ONLY, False, True, True),
+    (PermissionMode.OFF, False, False, False),
+    (PermissionMode.ALL, True, False, True),
+])
+async def test_file_destination_affects_risk_without_overriding_the_selected_policy(
+    ledger, tmp_path, monkeypatch, mode, supplied, allow, asks,
+):
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(FileWriteTool)
+    registry.bind_tool_effect_ledger(ledger)
+    prompt = AsyncMock(return_value=UserPromptResponse(allow=allow))
+    host = _orchestrator(registry=registry, gateway=await _make_gateway(mode=mode, prompter=prompt))
+    path = "docs/" + "s" * 167 + "-draft 1.md"
+    proposed = path if supplied else path.replace("draft 1", "draft1")
+    target = tmp_path / proposed
+    args = {"path": str(target), "content": "Draft", "create_dirs": True}
+    # Evaluate the actual hook-approved proposal, not the path at the previous boundary.
+    monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", AsyncMock(return_value=HookDecision(
+        outcome=HookOutcome.MODIFY, modified_arguments=args,
+    )))
+    result = await host._execute_tool_call(
+        instructions=RunInstructions(f'Save to "{path}"').append("Use the short draft"),
+        tool_call=ToolCall("write", "file_write", {**args, "path": path}),
+        user_id="u", session_id="s", turn_id="t", execution_preset="chat",
+        execution_agent_id="a", execution_workspace=str(tmp_path), run_id="run",
+    )
+    assert prompt.await_count == int(asks)
+    if asks:
+        request = prompt.await_args.args[0]
+        assert request.arguments == args
+        assert ("unverified_destination" in request.signals) is not supplied
+        if not supplied:
+            assert request.preview == str(target)
+    if asks and not allow:
+        assert result.error_code == "PERMISSION_DENIED"
+        assert not target.parent.exists() and not result.action_receipts
+    else:
+        assert result.success and target.read_text() == "Draft"
+        assert result.action_receipts[0].confirmed and result.action_receipts[0].target == str(target)
+
+
+@pytest.mark.asyncio
+async def test_observed_workspace_file_keeps_ordinary_write_risk(ledger, tmp_path):
+    from magi.agent.execution.evidence import ToolExecutionEvidence
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+    from magi.tools.registry import ToolRegistry
+
+    target = tmp_path / "draft.txt"
+    target.write_text("Draft")
+    registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(ledger)
+    registry.register(FileReadTool)
+    registry.register(FileWriteTool)
+    prompt = AsyncMock(return_value=UserPromptResponse(allow=False))
+    host = _orchestrator(registry=registry, gateway=await _make_gateway(mode=PermissionMode.HIGH_ONLY, prompter=prompt))
+    ctx = dict(
+        instructions=RunInstructions("Update the draft."), user_id="u", session_id="s", turn_id="t",
+        execution_preset="chat", execution_agent_id="a", execution_workspace=str(tmp_path), run_id="run",
+    )
+    read = await host._execute_tool_call(tool_call=ToolCall("read", "file_read", {"path": "draft.txt"}), **ctx)
+    page = host.postprocessor.project_tool_result(tool_name="file_read", result=read, evidence_ref="read")
+    observation = ToolExecutionEvidence("file_read", True, "read_only", "read_only", action_receipts=page.receipts)
+    saved = await host._execute_tool_call(
+        tool_call=ToolCall("save", "file_write", {"path": str(target), "content": "Final"}), evidence=(observation,), **ctx,
+    )
+    assert saved.success and target.read_text() == "Final"
+    prompt.assert_not_awaited()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from magi.control.permission import PermissionDecision, PermissionGateway, ToolOrigin
+from magi.control.permission.contracts import EMPTY_PERMISSION_EVIDENCE, PermissionEvidence
 from magi.core.tool_context import ToolExecutionContext
 from magi.core.tool_scope import binds_approval_to_tool
 from magi.tools.recipient_binding import RecipientRegistry, pin_recipient
@@ -30,7 +31,7 @@ async def authorize_tool(
     context: ToolExecutionContext | None,
     target: object | None = None,
     skill_preapproved: bool = False,
-    memory_basis: str | None = None,
+    evidence: PermissionEvidence = EMPTY_PERMISSION_EVIDENCE,
 ) -> PermissionDecision:
     """Evaluate the final arguments and bind fresh approval to the actual recipient."""
     if target is None and (binds_approval_to_tool(tool_name, arguments) or tool_name in {"bash", "powershell"}):
@@ -54,7 +55,7 @@ async def authorize_tool(
         tool_risk_level=metadata.get("permission_risk"),
         tool_risk_authoritative=bool(metadata.get("permission_risk_authoritative", False)),
         skill_preapproved=skill_preapproved,
-        memory_basis=memory_basis,
+        evidence=evidence,
     )
     if context is not None and decision.allowed and decision.source == "user":
         context.confirm_invocation(tool_name, arguments, target=target)

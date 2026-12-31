@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from magi.control.cancel import CancelToken
+from magi.control.permission.contracts import EMPTY_PERMISSION_EVIDENCE, PermissionEvidence
 from ..instructions import RunInstructions
 from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
@@ -66,7 +67,7 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
         execution_context: ToolExecutionContext | None = None,
-        memory_basis: str | None = None,
+        evidence: PermissionEvidence = EMPTY_PERMISSION_EVIDENCE,
     ) -> ToolCallResult | None: ...
 
     def _resolve_scan_root_path(self, path_value: Any, execution_workspace: str | None) -> str: ...

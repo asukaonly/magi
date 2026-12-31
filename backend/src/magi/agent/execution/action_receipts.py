@@ -72,7 +72,7 @@ def current_receipts(
     return [*latest.values(), *deliveries, *(_read_coverage(pages) for pages in reads.values() if pages)]
 
 
-def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
+def observed_file_reads(evidence: Sequence[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
     """Collect only current, fully displayed file revisions observed by this executor."""
     return tuple(
         receipt for receipt, source in current_receipts(evidence, None)

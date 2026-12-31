@@ -7,14 +7,18 @@ import logging
 import time
 from functools import partial
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.tools import ToolResult
+from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
+from magi.control.permission.contracts import PermissionEvidence
 from magi.core.tool_context import ToolExecutionContext
 from magi.runtime_trace.ids import tool_span_id
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..action_receipts import observed_file_reads
 from ..memory_proposal import InputBasis, UnverifiedInput, verify_proposal
 from ..child_context import ChildLaunchContext
 from ..child_result import ForegroundDelivery
@@ -200,6 +204,26 @@ class _RegisteredToolExecutor:
         context.protect_input(request.tool_name, guarded, current)
         return basis
 
+    @staticmethod
+    def _unverified_destination(request: _RegisteredToolExecutionRequest, arguments: dict[str, Any]) -> bool:
+        """Raise risk for destinations absent from both owner input and observed reads."""
+        if request.tool_name != "file_write":
+            return False
+        path = arguments.get("path")
+        if not isinstance(path, str) or not path:
+            return False
+        root = request.workspace_root
+        file = Path(path)
+        spellings = {path, file.as_posix()}
+        if file.is_absolute() and file.is_relative_to(root):
+            relative = file.relative_to(root)
+            spellings.update((str(relative), relative.as_posix()))
+        inputs = (request.instructions.initial, *request.instructions.follow_ups)
+        if any(value in message for message in inputs for value in spellings):
+            return False
+        resolved = resolve_path_from_workspace(path, workspace=root)
+        return not any(row.target == resolved for row in observed_file_reads(request.evidence))
+
     async def _check_permission_gateway(
         self,
         *,
@@ -217,7 +241,10 @@ class _RegisteredToolExecutor:
             turn_id=request.turn_id,
             workspace=context.workspace,
             execution_context=context,
-            memory_basis=basis.preview() if basis else None,
+            evidence=PermissionEvidence(
+                memory_basis=basis.preview() if basis else None,
+                unverified_destination=self._unverified_destination(request, arguments),
+            ),
             execution_preset=request.execution_preset,
             start_time=request.start_time,
             skill_preapproval_rules=request.skill_preapproval_rules,

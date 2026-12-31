@@ -44,9 +44,11 @@ from ..settings import (
     SessionControlOverride,
     resolve_effective_settings,
 )
-from .classifier import ClassificationResult, RiskClassifier
+from .classifier import ClassificationResult, RiskClassifier, RiskSignal
 from .contracts import (
+    EMPTY_PERMISSION_EVIDENCE,
     PermissionDecision,
+    PermissionEvidence,
     PermissionOutcome,
     PermissionRequest,
     PermissionRule,
@@ -96,7 +98,7 @@ class _GateContext:
     tool_risk_authoritative: bool
     tool_effect_class: str
     skill_preapproved: bool
-    memory_basis: str | None
+    evidence: PermissionEvidence
 
 
 class PermissionPrompter(Protocol):
@@ -212,11 +214,11 @@ class PermissionGateway:
         tool_risk_authoritative: bool = False,
         tool_effect_class: str = "unknown",
         skill_preapproved: bool = False,
-        memory_basis: str | None = None,
+        evidence: PermissionEvidence = EMPTY_PERMISSION_EVIDENCE,
     ) -> PermissionDecision:
         """Evaluate a single tool invocation."""
         started = time.time()
-        decision = await self._gate_impl(
+        context = _GateContext(
             tool_name=tool_name,
             arguments=arguments,
             agent_id=agent_id,
@@ -229,8 +231,9 @@ class PermissionGateway:
             tool_risk_authoritative=tool_risk_authoritative,
             tool_effect_class=tool_effect_class,
             skill_preapproved=skill_preapproved,
-            memory_basis=memory_basis,
+            evidence=evidence,
         )
+        decision = await self._gate_impl(context)
         logger.info(
             "permission.decision",
             tool=tool_name,
@@ -247,38 +250,7 @@ class PermissionGateway:
         )
         return decision
 
-    async def _gate_impl(
-        self,
-        *,
-        tool_name: str,
-        arguments: dict[str, Any],
-        agent_id: str,
-        origin: ToolOrigin,
-        session_id: str | None,
-        turn_id: str | None,
-        workspace: str | None,
-        tool_is_dangerous: bool,
-        tool_risk_level: RiskLevel | str | None,
-        tool_risk_authoritative: bool,
-        tool_effect_class: str,
-        skill_preapproved: bool,
-        memory_basis: str | None,
-    ) -> PermissionDecision:
-        context = _GateContext(
-            tool_name=tool_name,
-            arguments=arguments,
-            agent_id=agent_id,
-            origin=origin,
-            session_id=session_id,
-            turn_id=turn_id,
-            workspace=workspace,
-            tool_is_dangerous=tool_is_dangerous,
-            tool_risk_level=tool_risk_level,
-            tool_risk_authoritative=tool_risk_authoritative,
-            tool_effect_class=tool_effect_class,
-            skill_preapproved=skill_preapproved,
-            memory_basis=memory_basis,
-        )
+    async def _gate_impl(self, context: _GateContext) -> PermissionDecision:
         for decision in (
             self._kill_list_decision(context),
             self._plan_mode_decision(context),
@@ -290,8 +262,8 @@ class PermissionGateway:
         matched_decision = self._matched_rule_decision(context)
         if matched_decision is not None and not matched_decision.allowed:
             return matched_decision
-        if (context.memory_basis and context.tool_effect_class != "read_only") or PermissionRequest.requires_single_approval(
-            tool_name, classification.level, context.arguments,
+        if (context.evidence.memory_basis and context.tool_effect_class != "read_only") or PermissionRequest.requires_single_approval(
+            context.tool_name, classification.level, context.arguments,
         ):
             return await self._ask_user(context, classification)
         if matched_decision is not None:
@@ -327,7 +299,7 @@ class PermissionGateway:
             return await self._prompt_for_decision(request, context.session_id)
         snapshot = json.dumps(request.arguments, sort_keys=True, allow_nan=False)
         decision = await self._prompt_for_decision(request, context.session_id)
-        if decision.allowed and (request.memory_basis != context.memory_basis or any(
+        if decision.allowed and (request.memory_basis != context.evidence.memory_basis or any(
             json.dumps(arguments, sort_keys=True, allow_nan=False) != snapshot
             for arguments in (context.arguments, request.arguments)
         )):
@@ -376,7 +348,7 @@ class PermissionGateway:
         )
 
     def _classify_invocation(self, context: _GateContext) -> ClassificationResult:
-        return self._classifier.classify(
+        result = self._classifier.classify(
             tool_name=context.tool_name,
             arguments=context.arguments,
             workspace=context.workspace,
@@ -384,6 +356,13 @@ class PermissionGateway:
             tool_risk_level=context.tool_risk_level,
             tool_risk_authoritative=context.tool_risk_authoritative,
         )
+        if context.evidence.unverified_destination:
+            return ClassificationResult(
+                level=max(RiskLevel.HIGH, result.level),
+                signals=[*result.signals, RiskSignal("unverified_destination", "Write target has no matching input or read")],
+                preview=context.arguments["path"],
+            )
+        return result
 
     @staticmethod
     def _skill_preapproval_decision(
@@ -481,7 +460,7 @@ class PermissionGateway:
             turn_id=context.turn_id,
             workspace=context.workspace,
             preview=classification.preview,
-            memory_basis=context.memory_basis,
+            memory_basis=context.evidence.memory_basis,
             signals=[signal.key for signal in classification.signals],
             created_at=created_at,
             timeout_seconds=prompt_timeout_seconds,

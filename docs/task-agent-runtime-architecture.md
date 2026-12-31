@@ -1185,6 +1185,15 @@ cannot bypass hard safety or plan-mode restrictions. Tests that need permissive
 execution must inject an explicit test gateway rather than relying on a runtime
 fallback.
 
+For a model-proposed `file_write`, evaluate the destination after hooks.
+A path absent from both the owner's messages and complete file reads observed
+in this run raises the risk to at least high. Compare literal spellings,
+including the workspace-relative equivalent, without inferring a request
+from surrounding words. The prompt shows the final path. This signal follows
+the ordinary permission modes, explicit rules and skill policy. A matching
+path does not establish consent or bypass any gate. Neither a proposed source
+label nor a model reply can change a permission decision.
+
 Local path validation owns the public failure category and a path-free
 explanation. The final call guard, direct registry and batch enumeration use
 the same decision. Invalid paths and patterns can be corrected. Access denied

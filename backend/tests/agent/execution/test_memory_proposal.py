@@ -500,7 +500,7 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
         async def gate(self, **kwargs):
             if kwargs["tool_name"] == "file_write":
                 assert "input_source" not in kwargs["arguments"]
-                approvals.append(kwargs.get("memory_basis"))
+                approvals.append(kwargs["evidence"].memory_basis)
             return await super().gate(**kwargs)
 
     question = "Save the selected material to reference.txt."

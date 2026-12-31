@@ -15,7 +15,9 @@ from typing import Any
 from magi.core.tool_scope import binds_approval_to_tool
 
 __all__ = [
+    "EMPTY_PERMISSION_EVIDENCE",
     "PermissionDecision",
+    "PermissionEvidence",
     "PermissionOutcome",
     "PermissionRequest",
     "PermissionRule",
@@ -31,6 +33,17 @@ __all__ = [
 #   from magi_plugin_sdk.permissions import RiskLevel
 # both resolve to the SAME object.
 from magi_plugin_sdk.permissions import RiskLevel  # noqa: F401 (re-export)
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionEvidence:
+    """Host observations at the final argument boundary. They never grant permission."""
+
+    memory_basis: str | None = field(default=None, repr=False)
+    unverified_destination: bool = False
+
+
+EMPTY_PERMISSION_EVIDENCE = PermissionEvidence()
 
 
 class PermissionScope(str, Enum):

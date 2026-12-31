@@ -16,7 +16,7 @@ from magi_plugin_sdk.tools import (
 
 from magi.commands.runner import CommandRunner
 from magi.commands.resolver import UserInvocableResolver
-from magi.control.permission.contracts import PermissionDecision, PermissionOutcome
+from magi.control.permission.contracts import PermissionDecision, PermissionEvidence, PermissionOutcome
 
 
 class _AllowingGateway:
@@ -311,7 +311,7 @@ async def test_dangerous_tool_blocked_by_gateway(transcript, resolver):
             tool_risk_level=None,
             tool_risk_authoritative=False,
             skill_preapproved=False,
-            memory_basis=None,
+            evidence=PermissionEvidence(),
         )
     ]
 
