@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping
+from datetime import datetime, timezone
+import re
 from typing import Any, Literal
 
 from ..assertion_family_policy import get_assertion_family_policy
@@ -35,6 +37,7 @@ _PROFILE_FAMILIES = frozenset(
     }
 )
 _GOAL_FALLBACK_TTL_SECONDS = 90 * 24 * 60 * 60
+_FOUR_DIGIT_YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,6 +299,18 @@ def _trait_allowed(trait_name: str, allowed_traits: frozenset[str] | None) -> bo
     )
 
 
+def _mentions_non_past_year(raw_time_expression: str, *, now: float) -> bool:
+    text = str(raw_time_expression or "").strip()
+    if not text:
+        return False
+    current_year = datetime.fromtimestamp(float(now), tz=timezone.utc).year
+    for match in _FOUR_DIGIT_YEAR_RE.finditer(text):
+        year = int(match.group(1))
+        if current_year <= year <= 2999:
+            return True
+    return False
+
+
 def _goal_terminal_reason(material: MaterializationInput) -> str | None:
     if any(claim.evidence_mode is not L2ClaimEvidenceMode.DIRECT for claim in material.claims):
         return "goal_requires_direct_self_report"
@@ -311,8 +326,6 @@ def _goal_terminal_reason(material: MaterializationInput) -> str | None:
         resolution = str(frame.get("resolution") or "unscheduled").strip().casefold()
         if claim.raw_time_expression and resolution == "low":
             return "goal_low_time_confidence"
-        if claim.raw_time_expression and resolution not in {"exact", "calendar_anchor"}:
-            return "goal_ambiguous_time"
     target_ends = [
         float(claim.target_to) for claim in material.claims if claim.target_to is not None
     ]
@@ -320,8 +333,20 @@ def _goal_terminal_reason(material: MaterializationInput) -> str | None:
         return "goal_target_expired"
     if not target_ends:
         last_observed = material.occurrence_stats.last_observed_at
-        if last_observed is not None and last_observed + _GOAL_FALLBACK_TTL_SECONDS <= material.now:
+        if (
+            last_observed is not None
+            and last_observed + _GOAL_FALLBACK_TTL_SECONDS <= material.now
+            and not any(
+                _mentions_non_past_year(claim.raw_time_expression, now=material.now)
+                for claim in material.claims
+            )
+        ):
             return "goal_target_expired"
+    for claim in material.claims:
+        frame = claim.raw_time_frame or {}
+        resolution = str(frame.get("resolution") or "unscheduled").strip().casefold()
+        if claim.raw_time_expression and resolution not in {"exact", "calendar_anchor"}:
+            return "goal_ambiguous_time"
     return None
 
 

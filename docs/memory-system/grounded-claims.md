@@ -384,7 +384,10 @@ the same goal can therefore update one lineage without creating a new identity
 for every date expression. A trusted current goal is bounded recent context whose
 expiry follows the resolved target end, or a host-owned fallback when no schedule
 was stated; ambiguous or low-confidence timing produces a review outcome, and an
-elapsed target produces an expired outcome without creating a current assertion.
+elapsed target—including a trusted historical goal whose observation has already
+passed the fallback TTL without naming a current or future calendar year—produces
+an expired outcome without creating a current assertion or a stale currentness
+review.
 
 Pending review is durable pre-materialization truth, not a tentative Assertion
 status and not a model-authored decision. One active review is keyed by subject,

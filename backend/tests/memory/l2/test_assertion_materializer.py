@@ -232,3 +232,66 @@ def test_current_goal_writes_lineage_and_target_window() -> None:
     assert decision.candidate["semantic_lineage_key"] == route.goal_lineage_key
     assert decision.candidate["target_window"]["target_to"] == NOW + 20_000
     assert decision.expires_at == NOW + 20_000
+
+
+def test_trusted_historical_goal_with_unresolved_relative_time_expires_without_review() -> None:
+    claim = _claim(
+        predicate="PLANS_TO",
+        object_ref="今天去金泽",
+        object_type="activity",
+        fact_kind="future_intent",
+    )
+    claim.raw_time_expression = "今天"
+    claim.raw_time_frame = {"raw": "今天", "resolution": "unresolved_text"}
+    route = _route(claim, object_entity_id=None)
+    old_ts = NOW - (120 * 24 * 60 * 60)
+    stats = replace(
+        _stats(route, claim),
+        first_observed_at=old_ts,
+        last_observed_at=old_ts,
+    )
+
+    decision = materialize_assertion(_input(claim, route, occurrence_stats=stats, observed_at=old_ts))
+
+    assert decision.action == "expired"
+    assert decision.reason_code == "goal_target_expired"
+
+
+def test_trusted_recent_goal_with_unresolved_time_still_requires_review() -> None:
+    claim = _claim(
+        predicate="PLANS_TO",
+        object_ref="2号出发回老家",
+        object_type="activity",
+        fact_kind="future_intent",
+    )
+    claim.raw_time_expression = "2号"
+    claim.raw_time_frame = {"raw": "2号", "resolution": "unresolved_text"}
+    route = _route(claim, object_entity_id=None)
+
+    decision = materialize_assertion(_input(claim, route))
+
+    assert decision.action == "review"
+    assert decision.reason_code == "goal_ambiguous_time"
+
+
+def test_trusted_old_goal_naming_future_year_retains_review() -> None:
+    claim = _claim(
+        predicate="PLANS_TO",
+        object_ref="2099 年秋天去一次海边",
+        object_type="activity",
+        fact_kind="future_intent",
+    )
+    claim.raw_time_expression = "2099 年秋天"
+    claim.raw_time_frame = {"raw": "2099 年秋天", "resolution": "unresolved_text"}
+    route = _route(claim, object_entity_id=None)
+    old_ts = NOW - (180 * 24 * 60 * 60)
+    stats = replace(
+        _stats(route, claim),
+        first_observed_at=old_ts,
+        last_observed_at=old_ts,
+    )
+
+    decision = materialize_assertion(_input(claim, route, occurrence_stats=stats, observed_at=old_ts))
+
+    assert decision.action == "review"
+    assert decision.reason_code == "goal_ambiguous_time"
