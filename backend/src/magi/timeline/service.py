@@ -8,8 +8,6 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
-
 from .. import i18n as core_i18n
 from ..identity import CANONICAL_LOCAL_USER
 from ..media.objects import SourceImageReader
@@ -17,6 +15,7 @@ from .assets import TimelineAssets
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..memory.personal_history import PersonalHistory
 from ..memory.sealed_originals import seal_state
+from .context_bundle_builder import TimelineContextBundleBuilder
 from .device_reads import readable_episodes
 from .cover_preferences import (
     TIMELINE_COVER_ASSET_SOURCES,
@@ -99,7 +98,6 @@ class TimelineService:
             l1_store=getattr(unified_memory, "l1", None),
             l2_store=getattr(unified_memory, "l2", None),
             l3_store=getattr(unified_memory, "l3", None),
-            l4_store=getattr(unified_memory, "l4", None),
             entity_catalog=getattr(unified_memory, "l2_entity_catalog", None),
             location_resolver=location_resolver,
             archive_search=getattr(unified_memory, "archives", None),
@@ -409,108 +407,30 @@ class TimelineService:
                 )
         return candidates
 
-    async def _context_history(self, client_id: str) -> PersonalHistory | None:
-        """Resolve retained evidence with the same device policy as the calendar."""
-        if getattr(self._unified_memory, "archives", None) is None and not await self._restricted(client_id):
-            return None
-        return self._history(client_id)
-
     async def get_event_context_bundle(self, event_ids: list[str], *, client_id: str = "local-owner") -> dict:
         """Read the exact visible members selected in a transient timeline group."""
-        return await self._viewport_builder.build_context_bundle(anchor={
+        return await TimelineContextBundleBuilder(self._history(client_id)).build(anchor={
             "anchor_id": "selection", "anchor_type": "cluster", "title": "", "summary": "",
-            "source_event_ids": list(dict.fromkeys(event_ids)),
-        }, history=await self._context_history(client_id))
+            "source_event_ids": event_ids,
+        })
 
     async def get_context_bundle(self, anchor_id: str, *, client_id: str = "local-owner") -> Optional[dict]:
-        if getattr(self._unified_memory, "l1", None) is None:
-            return None
-        history = await self._context_history(client_id)
-        if history:
-            originals = await history.originals([anchor_id], include_archived=True)
-            event = originals[0] if originals else None
-            if event is None and not anchor_id.startswith("episode:"):
-                return None
-        else:
-            event = await self._unified_memory.l1.get_user_visible_event(anchor_id)
-        if event is not None:
-            payload = self._event_to_timeline_payload(event)
-            anchor = {
-                "anchor_id": anchor_id,
-                "anchor_type": "event",
-                "title": payload["title"],
-                "summary": payload["summary"],
-                "representative_event_ids": [anchor_id],
-            }
-            return await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
-
-        if anchor_id.startswith("episode:"):
-            episode_id = anchor_id.split(":", 1)[1]
-            anchor = {
-                "anchor_id": anchor_id,
-                "anchor_type": "episode",
-                "title": episode_id.replace("_", " ").replace("-", " ").title(),
-                "summary": "",
-                "episode_id": episode_id,
-            }
-            bundle = await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
-            return bundle if not history or bundle["l1_events"] else None
-
-        anchor = {
+        builder = TimelineContextBundleBuilder(self._history(client_id))
+        bundle = await builder.build(anchor={
             "anchor_id": anchor_id,
-            "anchor_type": "cluster",
-            "title": anchor_id.replace(":", " ").title(),
+            "anchor_type": "event",
+            "representative_event_ids": [anchor_id],
+        })
+        if bundle["l1_events"]:
+            return bundle
+        if not anchor_id.startswith("episode:"):
+            return None
+        episode_id = anchor_id.removeprefix("episode:")
+        bundle = await builder.build(anchor={
+            "anchor_id": anchor_id,
+            "anchor_type": "episode",
+            "title": episode_id.replace("_", " ").replace("-", " ").title(),
             "summary": "",
-            "representative_event_ids": [],
-        }
-        return await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
-
-    @staticmethod
-    def _event_to_timeline_payload(event: dict) -> dict:
-        metadata = TimelineService._event_metadata(event)
-        activity_snapshot = activity_snapshot_from_metadata(metadata)
-        occurred_at = float(event.get("timestamp") or event.get("created_at") or 0.0)
-        return {
-            "event_id": str(event["event_id"]),
-            "source_type": str(
-                activity_snapshot.get("source_type") or event.get("source") or "memory"
-            ),
-            "source_item_id": str(
-                activity_snapshot.get("source_item_id")
-                or event.get("source_item_id")
-                or event.get("idempotency_key")
-                or ""
-            ),
-            "occurred_at": occurred_at,
-            "captured_at": float(event.get("created_at") or occurred_at),
-            "title": str(
-                activity_snapshot.get("title")
-                or event.get("event_type")
-                or core_i18n.t("timeline.raw_event.memory_title", fallback="Memory Event")
-            ),
-            "summary": str(activity_snapshot.get("summary") or event.get("content") or ""),
-            "retention_mode": str(
-                activity_snapshot.get("retention_mode")
-                or event.get("retention_class")
-                or "compressible"
-            ),
-            "raw_payload_ref": activity_snapshot.get("raw_payload_ref")
-            or metadata.get("raw_payload_ref"),
-            "content_blocks": activity_snapshot.get("content_blocks")
-            or [{"kind": "text", "value": str(event.get("content") or "")}],
-            "entities": activity_snapshot.get("entities") or [],
-            "tags": activity_snapshot.get("tags") or [],
-            "privacy_labels": activity_snapshot.get("privacy_labels") or [],
-            "processing_status": activity_snapshot.get("processing_status") or {},
-            "provenance": activity_snapshot.get("provenance") or metadata,
-        }
-
-    @staticmethod
-    def _event_metadata(event: dict[str, Any]) -> dict[str, Any]:
-        metadata = event.get("metadata")
-        if isinstance(metadata, dict):
-            return metadata
-        metadata_json = event.get("metadata_json")
-        if isinstance(metadata_json, dict):
-            return metadata_json
-        return {}
+            "episode_id": episode_id,
+        })
+        return bundle if bundle["l1_events"] else None

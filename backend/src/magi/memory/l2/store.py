@@ -244,7 +244,6 @@ class L2CognitionStore:
         self.get_relationships = self.relationships.get_relationships
         self.get_relationship = self.relationships.get_relationship
         self.find_edges_by_event_ids = self.relationships.find_edges_by_event_ids
-        self.find_edges_by_event_id = self.relationships.find_edges_by_event_id
         self.batch_get_relationships = self.relationships.batch_get_relationships
 
         self.get_tom_snapshot = self.snapshot_queries.get_tom_snapshot

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Dict, List, Optional, cast
 
 import aiosqlite
@@ -234,6 +234,7 @@ class RelationshipQueries:
             args.extend((*committed_normal_args, candidate_limit))
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
+            rows: Iterable[aiosqlite.Row | Mapping[str, Any]]
             if committed_current_read:
                 assert normal_sql is not None
                 assert probe_base_query is not None
@@ -508,6 +509,7 @@ class RelationshipQueries:
             query_args = [requested_json, *args, candidate_limit]
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
+            rows: Iterable[aiosqlite.Row | Mapping[str, Any]]
             if committed_current_read:
                 assert normal_ranked_query is not None
                 assert probe_base_args is not None
@@ -759,57 +761,26 @@ class RelationshipQueries:
                 row = await cursor.fetchone()
         return relation_row_to_dict(row) if row else None
 
-    async def find_edges_by_event_ids(self, event_ids: List[str]) -> List[Dict[str, Any]]:
-        """Return deduplicated active graph edges citing any of ``event_ids`` in one query."""
-        await self._database.initialize()
-        unique_ids = [str(eid) for eid in dict.fromkeys(event_ids) if str(eid)]
-        if not unique_ids:
+    async def find_edges_by_event_ids(self, event_ids: list[str]) -> list[dict[str, Any]]:
+        """Return the newest active edges whose evidence contains an exact event ID."""
+        if not event_ids:
             return []
-        clauses: list[str] = []
-        params: list[Any] = []
-        for eid in unique_ids:
-            escaped = eid.replace('"', '""')
-            clauses.append("evidence_event_ids LIKE ?")
-            params.append(f'%"{escaped}"%')
-        where_or = " OR ".join(clauses)
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
-                f"SELECT * FROM knowledge_graph WHERE status = 'active' AND ({where_or}) "
-                "ORDER BY updated_at DESC LIMIT 500",
-                tuple(params),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        wanted = set(unique_ids)
-        seen_triples: set[str] = set()
-        results: list[dict[str, Any]] = []
-        for row in rows:
-            triple_id = str(row["triple_id"])
-            if triple_id in seen_triples:
-                continue
-            evidence = set(json.loads(row["evidence_event_ids"] or "[]"))
-            if evidence & wanted:
-                seen_triples.add(triple_id)
-                results.append(relation_row_to_dict(row))
-        return results
-
-    async def find_edges_by_event_id(self, event_id: str) -> List[Dict[str, Any]]:
-        """Return graph edges that cite a specific event as evidence."""
         await self._database.initialize()
-        escaped = str(event_id).replace('"', '""')
-        pattern = f'%"{escaped}"%'
-        async with sqlite_connection_async(self._database.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path, profile="readonly") as db:
             db.row_factory = aiosqlite.Row
-            async with db.execute(
-                "SELECT * FROM knowledge_graph WHERE evidence_event_ids LIKE ? AND status = 'active' ORDER BY updated_at DESC LIMIT 500",
-                (pattern,),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        return [
-            relation_row_to_dict(row)
-            for row in rows
-            if event_id in json.loads(row["evidence_event_ids"] or "[]")
-        ]
+            rows = await db.execute_fetchall(
+                """SELECT * FROM knowledge_graph AS edge
+                   WHERE edge.status = 'active' AND EXISTS (
+                       SELECT 1 FROM json_each(
+                           CASE WHEN json_valid(edge.evidence_event_ids)
+                                THEN edge.evidence_event_ids ELSE '[]' END
+                       ) AS evidence
+                       WHERE evidence.value IN (SELECT value FROM json_each(?))
+                   )
+                   ORDER BY edge.updated_at DESC LIMIT 500""",
+                (json.dumps(event_ids),),
+            )
+        return [relation_row_to_dict(row) for row in rows]
 
     async def batch_get_relationships(
         self,

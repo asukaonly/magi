@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -22,7 +22,7 @@ from magi.memory.event_contracts import (
 from magi.memory.l3.models import L3Candidate
 from magi.memory.personal_history import PersonalHistory
 from magi.memory.unified_store import MemoryStoreTuning
-from magi.timeline.context_bundle_builder import TimelineContextBundleBuilder
+from _shared.timeline import add_timeline_event
 from magi.timeline.service import TimelineService
 from magi.timeline.viewport_builder import TimelineViewportBuilder
 
@@ -224,55 +224,23 @@ async def test_source_image_uses_exact_original_and_rechecks_visibility(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_context_bundle_builder_batches_l1_and_l2_edge_lookups() -> None:
-    fake_l1 = SimpleNamespace(
-        fetch_events=AsyncMock(
-            return_value=[
-                {"event_id": "e1", "timestamp": 100.0, "source": "chat", "content": "one"},
-                {"event_id": "e2", "timestamp": 110.0, "source": "chat", "content": "two"},
-                {"event_id": "e3", "timestamp": 120.0, "source": "chat", "content": "three"},
-            ]
-        ),
-        get_user_visible_event=AsyncMock(side_effect=AssertionError("must batch instead of N+1")),
-    )
-    fake_l2 = SimpleNamespace(
-        list_tom_assertions=AsyncMock(return_value=[]),
-        find_edges_by_event_ids=AsyncMock(
-            return_value=[
-                {
-                    "triple_id": "t1",
-                    "subject_id": "user:self",
-                    "predicate": "LIKES",
-                    "object_id": "topic:jazz",
-                    "evidence_event_ids": ["e1", "e2"],
-                }
-            ]
-        ),
-        find_edges_by_event_id=AsyncMock(side_effect=AssertionError("must batch instead of N+1")),
-    )
-    fake_l4 = SimpleNamespace(
-        get_all_skills=AsyncMock(side_effect=AssertionError("must not attach unrelated global L4 skills")),
-    )
-    builder = TimelineContextBundleBuilder(
-        l1_store=fake_l1,
-        l2_store=fake_l2,
-        l3_store=None,
-        l4_store=fake_l4,
-    )
-    bundle = await builder.build(
-        anchor={
-            "anchor_id": "cluster:1",
-            "anchor_type": "cluster",
-            "title": "Evening",
-            "summary": "Evening activity",
-            "source_event_ids": ["e1", "e2", "e3"],
-        }
-    )
-    assert len(bundle["l1_events"]) == 3
-    assert len(bundle["l2_state_evidence"]) == 1
-    assert bundle["l4_related_procedures"] == []
-    fake_l1.fetch_events.assert_awaited_once()
-    fake_l2.find_edges_by_event_ids.assert_awaited_once_with(["e1", "e2", "e3"])
+async def test_context_bundle_builder_batches_l1_and_l2_edge_lookups(context_memory) -> None:
+    ids = ["e1", "e2", "e3"]
+    for key in ids:
+        await add_timeline_event(context_memory, key)
+    service = TimelineService(context_memory)
+    l1, l2 = context_memory.l1, context_memory.l2
+    with (
+        patch.object(l1, "fetch_events", wraps=l1.fetch_events) as fetch,
+        patch.object(l2, "find_edges_by_event_ids", wraps=l2.find_edges_by_event_ids) as edges,
+    ):
+        bundle = await service.get_event_context_bundle(ids)
+        assert len(bundle["l1_events"]) == 3
+        fetch.assert_awaited_once()
+        edges.assert_awaited_once_with(ids)
+        fetch.reset_mock()
+        await service.get_context_bundle(ids[0])
+        fetch.assert_awaited_once()
 
 
 @pytest.mark.asyncio

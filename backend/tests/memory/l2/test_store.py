@@ -2436,8 +2436,18 @@ async def test_upsert_edge_generates_natural_summary_when_evidence_text_empty(tm
 
 
 @pytest.mark.asyncio
-async def test_find_edges_by_event_id_uses_sqlite_like(tmp_path):
-    """find_edges_by_event_id should use SQL LIKE instead of loading all rows."""
+@pytest.mark.parametrize(
+    "ids,expected",
+    [
+        (['evt_"find"%'], ["food:ramen"]),
+        (["evt%"], []),
+        (["evt-find-1", "evt-find-2", "evt-find-1", "evt-find-3"], ["food:ramen", "food:sushi"]),
+        ([f"id:{idx}" for idx in range(1100)] + ["evt-find-3"], ["food:sushi"]),
+        ([], []),
+    ],
+    ids=["quoted-id", "wildcard-is-literal", "distinct-edges", "large-batch", "empty"],
+)
+async def test_find_edges_by_event_ids_matches_exact_json_members(tmp_path, ids, expected):
     from magi.memory.l2.store import L2CognitionStore
 
     store = L2CognitionStore(db_path=str(tmp_path / "l2.db"))
@@ -2449,7 +2459,7 @@ async def test_find_edges_by_event_id_uses_sqlite_like(tmp_path):
         predicate="LIKES",
         object_id="food:ramen",
         object_type="food",
-        evidence_event_ids=["evt-find-1", "evt-find-2"],
+        evidence_event_ids=["evt-find-1", "evt-find-2", 'evt_"find"%'],
         confidence=0.5,
         observed_at=1710000000.0,
         source_type="chat",
@@ -2466,20 +2476,8 @@ async def test_find_edges_by_event_id_uses_sqlite_like(tmp_path):
         source_type="chat",
     )
 
-    results = await store.find_edges_by_event_id("evt-find-1")
-    assert len(results) == 1
-    assert results[0]["object_id"] == "food:ramen"
-
-    results = await store.find_edges_by_event_id("evt-find-2")
-    assert len(results) == 1
-    assert results[0]["object_id"] == "food:ramen"
-
-    results = await store.find_edges_by_event_id("evt-find-3")
-    assert len(results) == 1
-    assert results[0]["object_id"] == "food:sushi"
-
-    results = await store.find_edges_by_event_id("evt-find-999")
-    assert len(results) == 0
+    results = await store.find_edges_by_event_ids(ids)
+    assert sorted(row["object_id"] for row in results) == expected
 
 
 @pytest.mark.asyncio

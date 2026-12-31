@@ -1,108 +1,44 @@
 from __future__ import annotations
 
-from magi.timeline.context_bundle_builder import TimelineContextBundleBuilder
+import time
+
+from _shared.timeline import add_timeline_event, build_timeline_service
+from magi.memory.l3.models import L3Candidate
 
 
-class _FakeL1Store:
-    async def get_user_visible_event(self, event_id: str):  # type: ignore[no-untyped-def]
-        if event_id == "evt-1":
-            return {
-                "event_id": "evt-1",
-                "idempotency_key": "chat_msg:turn-1:user",
-                "timestamp": 100.0,
-                "source": "chat",
-                "content": "Discussed the timeline redesign.",
-                "metadata": {
-                    "activity_snapshot": {
-                        "title": "Chat planning",
-                        "summary": "Discussed semantic zoom.",
-                    }
-                },
-            }
-        return None
-
-
-class _FakeL2Store:
-    async def list_tom_assertions(self, **kwargs):  # type: ignore[no-untyped-def]
-        return [
-            {
-                "assertion_id": "assertion-1",
-                "entity_id": "user:u1",
-                "trait_name": "mood",
-                "trait_value": "focused",
-                "confidence_score": 0.8,
-                "evidence_events": ["evt-1"],
-            },
-            {
-                "assertion_id": "assertion-2",
-                "entity_id": "user:other",
-                "trait_name": "mood",
-                "trait_value": "distracted",
-                "confidence_score": 0.2,
-                "evidence_events": ["evt-9"],
-            },
-        ]
-
-    async def find_edges_by_event_id(self, event_id: str):  # type: ignore[no-untyped-def]
-        if event_id != "evt-1":
-            return []
-        return [
-            {
-                "triple_id": "edge-1",
-                "subject_id": "user:u1",
-                "predicate": "LIKES",
-                "object_id": "person:asuka",
-                "evidence_event_ids": ["evt-1"],
-            }
-        ]
-
-
-class _FakeL3Store:
-    async def list_summaries(self, *, limit: int = 100):  # type: ignore[no-untyped-def]
-        return [
-            {
-                "summary_id": "summary-1",
-                "summary_category": "day",
-                "content": "Focus remained high.",
-                "source_event_ids": ["evt-1"],
-            }
-        ]
-
-
-class _FakeL4Store:
-    async def get_all_skills(self, *, limit: int = 100):  # type: ignore[no-untyped-def]
-        return [
-            {
-                "skill_id": "skill-1",
-                "skill_name": "Deep work loop",
-                "success_rate": 0.81,
-            }
-        ]
-
-
-async def test_context_bundle_builder_collects_cross_layer_evidence() -> None:
-    builder = TimelineContextBundleBuilder(
-        l1_store=_FakeL1Store(),
-        l2_store=_FakeL2Store(),
-        l3_store=_FakeL3Store(),
-        l4_store=_FakeL4Store(),
+async def test_context_bundle_builder_collects_cross_layer_evidence(context_memory) -> None:
+    await add_timeline_event(context_memory, "evt-1", source="chat")
+    await add_timeline_event(context_memory, "evt-9", owner="other")
+    now = time.time()
+    l2 = context_memory.l2
+    for trait, ids in (("balance", ["evt-1"]), ("private", ["evt-1", "evt-9"])):
+        await l2.upsert_assertion_candidate({
+            "entity_id": "user:self", "entity_type": "user", "trait_family": "preference",
+            "trait_name": trait, "trait_value": "focused", "confidence_score": 0.8,
+            "evidence_events": ids, "volatility_index": 0.3, "source_domain": "chat",
+            "inference_depth": "explicit", "validation_state": "tentative",
+            "first_inferred_at": now, "last_validated_at": now,
+        })
+        await context_memory.l3.upsert_candidate(
+            candidate=L3Candidate(
+                summary_type="temporal", summary_category="day", content=trait, source_event_ids=ids,
+            ),
+            summary_overrides={"period_start": now - 3600, "period_end": now + 3600},
+        )
+        now += 86400
+    edge_id = await l2.upsert_knowledge_edge(
+        subject_id="user:self", subject_type="user", predicate="LIKES", object_id="person:friend",
+        object_type="person", evidence_event_ids=["evt-1"], confidence=0.85,
+        observed_at=1700, source_type="chat",
     )
 
-    bundle = await builder.build(
-        anchor={
-            "anchor_id": "cluster:0",
-            "anchor_type": "cluster",
-            "title": "Deep work",
-            "summary": "A focused planning stretch.",
-            "representative_event_ids": ["evt-1"],
-        }
-    )
-
-    assert bundle["anchor"]["anchor_id"] == "cluster:0"
+    bundle = await build_timeline_service(context_memory).get_event_context_bundle(["evt-1"])
+    assert bundle["anchor"]["anchor_id"] == "selection"
     assert [event["event_id"] for event in bundle["l1_events"]] == ["evt-1"]
     assert "episode_id" not in bundle
-    assert bundle["l1_events"][0]["source_item_id"] == "chat_msg:turn-1:user"
-    assert bundle["l2_state_evidence"][0]["assertion_id"] == "assertion-1"
-    assert bundle["l2_state_evidence"][1]["triple_id"] == "edge-1"
-    assert bundle["l3_reflections"][0]["summary_id"] == "summary-1"
+    assert bundle["l1_events"][0]["source_item_id"] == "evt-1"
+    assertion, edge = bundle["l2_state_evidence"]
+    assert assertion["trait_name"] == "balance"
+    assert edge["triple_id"] == edge_id
+    assert [row["content"] for row in bundle["l3_reflections"]] == ["balance"]
     assert bundle["l4_related_procedures"] == []

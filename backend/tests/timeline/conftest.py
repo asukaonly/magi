@@ -22,3 +22,19 @@ async def l2_store_with_schema(tmp_path):
     store = L2CognitionStore(db_path=db_path)
     await store.initialize()
     return store
+
+
+@pytest_asyncio.fixture
+async def context_memory(tmp_path):
+    from _shared.memory_stores import build_memory_store
+    from magi.memory.unified_store import MemoryStoreTuning
+
+    store = build_memory_store(
+        persist_dir=str(tmp_path), enable_l0=False, enable_l3=True, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, enable_l2_vectors=False, enable_l3_vectors=False),
+    )
+    await store.initialize(start_workers=False)
+    try:
+        yield store
+    finally:
+        await store.shutdown()

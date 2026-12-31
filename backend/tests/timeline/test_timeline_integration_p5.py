@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from _shared.timeline import add_timeline_event
+from magi.identity import CANONICAL_LOCAL_USER
+from magi.memory.personal_history import PersonalHistory
 from magi.timeline.cluster_builder import TimelineClusterBuilder
 from magi.timeline.context_bundle_builder import TimelineContextBundleBuilder
 from magi.timeline.viewport_builder import TimelineViewportBuilder
@@ -82,56 +85,19 @@ class TestClusterBuilderEpisodes:
 # ── context_bundle_builder: episode-aware ─────────────────────────
 
 
-class _FakeL1:
-    async def get_user_visible_event(self, event_id: str) -> dict[str, Any] | None:
-        return {
-            "event_id": event_id,
-            "timestamp": 100.0,
-            "source": "chat",
-            "content": f"Content of {event_id}",
-            "metadata": {
-                "activity_snapshot": {
-                    "title": f"Title {event_id}",
-                    "summary": f"Summary {event_id}",
-                }
-            },
-        }
-
-
-class _FakeL2WithEpisodes:
-    async def list_episode_events(self, episode_id: str) -> list[dict[str, Any]]:
-        if episode_id == "ep-1":
-            return [{"event_id": "ev1"}, {"event_id": "ev2"}]
-        return []
-
-    async def find_edges_by_event_id(self, event_id: str) -> list[dict[str, Any]]:
-        return []
-
-    async def list_tom_assertions(self, **kwargs: Any) -> list[dict[str, Any]]:
-        return []
-
-
-class _FakeL3:
-    async def list_summaries(self, *, limit: int = 100) -> list[dict[str, Any]]:
-        return []
-
-
-class TestContextBundleEpisode:
-    @pytest.mark.asyncio
-    async def test_episode_anchor_loads_member_events(self):
-        builder = TimelineContextBundleBuilder(
-            l1_store=_FakeL1(),
-            l2_store=_FakeL2WithEpisodes(),
-            l3_store=_FakeL3(),
-        )
-        anchor = {"episode_id": "ep-1", "user_label": "My Trip", "user_note": "Great time"}
-
-        bundle = await builder.build(anchor=anchor)
-
-        assert bundle["episode_id"] == "ep-1"
-        assert bundle["user_label"] == "My Trip"
-        assert bundle["user_note"] == "Great time"
-        assert [event["event_id"] for event in bundle["l1_events"]] == ["ev1", "ev2"]
+async def test_episode_anchor_loads_member_events(context_memory) -> None:
+    await add_timeline_event(context_memory, "ev1")
+    await add_timeline_event(context_memory, "ev2")
+    await context_memory.l2.create_episode(episode_id="ep-1", status="active", time_start=1000, time_end=2000)
+    await context_memory.l2.add_episode_events(episode_id="ep-1", event_ids=["ev1", "ev2"])
+    history = PersonalHistory(context_memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
+    bundle = await TimelineContextBundleBuilder(history).build(anchor={
+        "episode_id": "ep-1", "user_label": "My Trip", "user_note": "Great time",
+    })
+    assert bundle["episode_id"] == "ep-1"
+    assert bundle["user_label"] == "My Trip"
+    assert bundle["user_note"] == "Great time"
+    assert [event["event_id"] for event in bundle["l1_events"]] == ["ev1", "ev2"]
 
 
 # ── viewport_builder: episodes + state_transitions ────────────────

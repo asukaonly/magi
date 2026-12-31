@@ -19,7 +19,6 @@ from ..memory.l2.experiences.authority import intersect_episode_members
 from ..memory.personal_history import HistoryChanged, PersonalHistory
 from ..memory.sealed_originals import seal_state
 from .cluster_builder import TimelineClusterBuilder
-from .context_bundle_builder import TimelineContextBundleBuilder
 from .device_reads import readable_sources
 from .presentation_text import display_text, readable_label
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
@@ -95,7 +94,6 @@ class TimelineViewportBuilder:
         l1_store: Any,
         l2_store: Any | None = None,
         l3_store: Any | None = None,
-        l4_store: Any | None = None,
         entity_catalog: Any | None = None,
         location_resolver: Any | None = None,
         archive_search: Any | None = None,
@@ -103,7 +101,6 @@ class TimelineViewportBuilder:
         self._l1 = l1_store
         self._l2 = l2_store
         self._l3 = l3_store
-        self._l4 = l4_store
         self._archives = archive_search
         # Prefer canonical entity names to summary sentences in theme chips.
         self._entity_catalog = entity_catalog
@@ -116,12 +113,6 @@ class TimelineViewportBuilder:
         self._cluster_builder = TimelineClusterBuilder()
         self._cluster_presentation_builder = TimelineClusterPresentationBuilder()
         self._query_interpreter = TimelineQueryInterpreter()
-        self._context_bundle_builder = TimelineContextBundleBuilder(
-            l1_store=l1_store,
-            l2_store=l2_store,
-            l3_store=l3_store,
-            l4_store=l4_store,
-        )
         # Theme card assembly is split out to viewport_themes.py — see
         # that module for the priority order (entities → reflections →
         # cluster labels). Stateless across calls; constructed once with
@@ -469,11 +460,6 @@ class TimelineViewportBuilder:
             "reflections": derived.reflections if scale == "month" else [],
             "raw_events": derived.raw_events,
         }
-
-    async def build_context_bundle(
-        self, *, anchor: dict[str, Any], history: PersonalHistory | None = None,
-    ) -> dict[str, Any]:
-        return await self._context_bundle_builder.build(anchor=anchor, history=history)
 
     async def _load_events(
         self, *, start: float, end: float, history: PersonalHistory | None,

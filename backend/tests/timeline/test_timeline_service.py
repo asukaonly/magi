@@ -1,75 +1,45 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
 import pytest
 
-from _shared.timeline import build_timeline_service
+from _shared.timeline import add_timeline_event, build_timeline_service
 
 
-@pytest.mark.asyncio
-async def test_get_context_bundle_resolves_episode_anchor() -> None:
-    class _FakeL1:
-        async def get_user_visible_event(self, event_id: str):  # type: ignore[no-untyped-def]
-            if event_id != "evt-1":
-                return None
-            return {
-                "event_id": "evt-1",
-                "timestamp": 100.0,
-                "source": "chat",
-                "content": "Episode evidence",
-                "metadata": {
-                    "activity_snapshot": {
-                        "title": "Episode event",
-                        "summary": "Episode evidence summary.",
-                    }
-                },
-            }
-
-    class _FakeL2:
-        async def list_episode_events(self, episode_id: str):  # type: ignore[no-untyped-def]
-            if episode_id == "ep-1":
-                return [{"event_id": "evt-1"}]
-            return []
-
-        async def find_edges_by_event_id(self, event_id: str):  # type: ignore[no-untyped-def]
-            return []
-
-    unified_memory = SimpleNamespace(
-        l1=_FakeL1(),
-        l2=_FakeL2(),
-        l3=None,
-        l4=None,
+async def test_episode_context_includes_late_evidence_and_requires_every_member(context_memory) -> None:
+    ids = [f"member-{idx:02d}" for idx in range(25)]
+    for key in ids:
+        await add_timeline_event(context_memory, key)
+    await context_memory.l2.create_episode(episode_id="ep-1", status="active", time_start=1000, time_end=2000)
+    await context_memory.l2.add_episode_events(episode_id="ep-1", event_ids=ids)
+    await context_memory.l2.upsert_knowledge_edge(
+        subject_id="user:self", subject_type="user", predicate="USES",
+        object_id="software:sqlite", object_type="software", evidence_event_ids=[ids[-1]],
+        confidence=0.85, observed_at=1700, source_type="chat",
     )
-    service = build_timeline_service(unified_memory)
-
+    service = build_timeline_service(context_memory)
     bundle = await service.get_context_bundle("episode:ep-1")
-
-    assert bundle is not None
     assert bundle["episode_id"] == "ep-1"
     assert bundle["anchor"]["anchor_type"] == "episode"
-    assert bundle["l1_events"][0]["event_id"] == "evt-1"
+    assert [event["event_id"] for event in bundle["l1_events"]] == ids
+    assert [edge["evidence_events"] for edge in bundle["l2_state_evidence"]] == [[ids[-1]]]
+
+    await add_timeline_event(context_memory, "private", owner="other")
+    await context_memory.l2.add_episode_events(episode_id="ep-1", event_ids=["private"])
+    assert await service.get_context_bundle("episode:ep-1") is None
 
 
-@pytest.mark.asyncio
-async def test_get_context_bundle_does_not_read_hidden_event_content() -> None:
-    l1 = SimpleNamespace(
-        get_event=AsyncMock(
-            return_value={
-                "event_id": "evt-deleted",
-                "content": "Deleted private content",
-            }
-        ),
-        get_user_visible_event=AsyncMock(return_value=None),
-    )
-    unified_memory = SimpleNamespace(l1=l1, l2=None, l3=None, l4=None)
-    service = build_timeline_service(unified_memory)
-
-    bundle = await service.get_context_bundle("evt-deleted")
-
-    assert bundle is not None
-    assert bundle["l1_events"] == []
-    assert "Deleted private content" not in str(bundle)
-    l1.get_user_visible_event.assert_awaited_once_with("evt-deleted")
-    l1.get_event.assert_not_awaited()
+@pytest.mark.parametrize("archives", [True, False])
+async def test_missing_archive_reader_does_not_change_owner_visibility(context_memory, archives, monkeypatch):
+    await add_timeline_event(context_memory, "other", owner="other")
+    await add_timeline_event(context_memory, "mine")
+    await add_timeline_event(context_memory, "deleted")
+    await context_memory.forget_known_source_events(["deleted"], reason="withdraw")
+    if not archives:
+        monkeypatch.setattr(context_memory, "archives", None)
+    service = build_timeline_service(context_memory)
+    assert await service.get_context_bundle("other") is None
+    assert await service.get_context_bundle("deleted") is None
+    group = await service.get_event_context_bundle(["other", "deleted", "mine"])
+    assert group["anchor"]["source_event_ids"] == ["mine"]
+    detail = await service.get_context_bundle("mine")
+    assert detail["anchor"]["summary"] == detail["l1_events"][0]["summary"]

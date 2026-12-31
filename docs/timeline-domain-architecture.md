@@ -305,7 +305,7 @@ GET /timeline/viewport
 
 GET /timeline/context/{anchor_id}
   → TimelineContextBundleBuilder
-  → cross-layer detail payload (L1 events, L2 evidence, L3 reflections, L4 procedures, chat excerpts)
+  → cross-layer detail payload (L1 events, L2 evidence, L3 reflections, chat excerpts)
 
 POST /timeline/context {event_ids}
   → exact transient-cluster membership, bounded to the viewport event limit
@@ -323,7 +323,8 @@ that metadata to present retained events in the viewport.
 The source projection records relation candidates as structured evidence
 with the committed L1 event. L2 owns profile checks, projection, promotion
 and withdrawal of the resulting relations. Timeline reads these relations
-through the evidence IDs on visible events. A repeated source delivery
+by matching exact evidence IDs across all visible members in one query.
+The result limit applies to matched edges only. A repeated source delivery
 uses the same revision identity and creates no additional timeline write.
 
 The host projection layer also enforces each source output's
@@ -432,7 +433,7 @@ Assembled by `TimelineContextBundleBuilder` for UI detail panels:
 - `l1_events` — L1 event previews for the anchor period
 - `l2_state_evidence` — assertions and graph edges
 - `l3_reflections` — relevant reflections
-- `l4_related_procedures` — procedural memory matches
+- `l4_related_procedures` — empty, global procedures have no event lineage
 - `chat_excerpts` — related chat turns
 
 Transient clusters carry complete `source_event_ids` separately from their small
@@ -913,7 +914,10 @@ Returns `TimelineQueryInterpretation` with residual terms and search filters.
 
 ### `context_bundle_builder.py` — TimelineContextBundleBuilder
 
-Assembles rich detail payloads anchored by event or cluster. Pulls data across L1, L2, L3, L4, and chat. Episode-backed anchors fetch all member events and relationships.
+The service binds each detail request to `PersonalHistory`, including on hosts
+without archives. A single visible L1 preview supplies the event anchor and
+its content. Groups omit hidden members. Episodes require every member to
+be visible. L2 and L3 evidence must pass full lineage checks.
 
 ### `retention.py`
 
