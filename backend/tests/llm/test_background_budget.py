@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.config import get_config
+
 from magi.agent.execution.failures import execution_failure_code
 from magi.llm import background_budget
 from magi.llm.background_budget import (
@@ -23,7 +25,7 @@ def ledger(tmp_path, ensure_db_schema, monkeypatch):
     ensure_db_schema("llm_usage", str(path))
     store = LLMUsageStore(path)
     guard = BackgroundLLMBudgetGuard(usage_store=store)
-    monkeypatch.setattr(guard, "_configured_budget", lambda: 10)
+    monkeypatch.setattr(get_config().agent.memory, "background_llm_daily_token_budget", 10)
     monkeypatch.setattr(background_budget, "_budget_guard", guard)
     return store, guard
 
@@ -74,7 +76,7 @@ async def test_accounted_origin_reaches_the_real_usage_event(ledger, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_unknown_success_is_not_free_and_does_not_affect_foreground(ledger):
+async def test_unknown_success_is_not_free_and_does_not_affect_foreground(ledger, monkeypatch):
     store, guard = ledger
     for kind, success in (("chat:response", True), ("memory:l2Xinteractive", True), ("memory:l3_failed", False)):
         await store.record_call({"request_id": kind, "request_kind": kind, "success": success})
@@ -85,8 +87,10 @@ async def test_unknown_success_is_not_free_and_does_not_affect_foreground(ledger
     status = await guard.status()
     assert status["blocked"] and not status["usage_available"] and not status["exceeded"]
     assert (await guard.check("chat:response")).allowed
-    assert (await guard.check("personal_tasks:watch", budget_override=0)).allowed
     assert (await guard.check("memory:l2_extract", now=decision.reset_at + 1)).allowed
+    monkeypatch.setattr(get_config().agent.memory, "background_llm_daily_token_budget", 0)
+    assert (await guard.check("personal_tasks:watch")).allowed
+    assert not (await guard.status())["enabled"]
 
 
 @pytest.mark.asyncio
@@ -96,3 +100,21 @@ async def test_unavailable_usage_store_blocks_only_governed_work(ledger, monkeyp
     denied = await guard.check("background:batch:model")
     assert not denied.allowed and denied.used_tokens is None
     assert (await guard.check("memory:hybrid_retrieval_intent")).allowed
+
+
+@pytest.mark.asyncio
+async def test_unavailable_settings_cannot_disable_the_background_cap(monkeypatch):
+    def unavailable():
+        raise OSError("Budget settings unavailable")
+
+    invoke = AsyncMock(return_value=ProviderResponse(content="ok"))
+    bridge = LLMProviderBridge(SimpleNamespace(is_plugin_provider=True, model_name="test", invoke_response=invoke))
+    monkeypatch.setattr(type(bridge._operations), "_emit_usage_event", AsyncMock())
+    monkeypatch.setattr(background_budget, "get_config", unavailable)
+    with unattended_model_scope("scheduled"), pytest.raises(OSError, match="Budget settings"):
+        await bridge.chat("system", [], event_context={"request_kind": "function_calling:final_response"})
+    invoke.assert_not_awaited()
+    with pytest.raises(OSError, match="Budget settings"):
+        await BackgroundLLMBudgetGuard().status()
+    await bridge.chat("system", [], event_context={"request_kind": "chat:response"})
+    invoke.assert_awaited_once()

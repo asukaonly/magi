@@ -148,21 +148,6 @@ class BackgroundLLMBudgetGuard:
         self._cached_day = None
         self._cached_at = 0.0
 
-    def _resolve_store(self) -> LLMUsageStore | None:
-        if self._usage_store is not None:
-            return self._usage_store
-        try:
-            return get_llm_usage_store()
-        except Exception:
-            return None
-
-    @staticmethod
-    def _configured_budget() -> int:
-        try:
-            return int(get_config().agent.memory.background_llm_daily_token_budget or 0)
-        except Exception:
-            return 0
-
     async def get_today_background_tokens(self, *, now: float | None = None) -> int | None:
         current = float(now if now is not None else time.time())
         day_key, day_start, _reset_at = _local_day_window(current)
@@ -173,10 +158,8 @@ class BackgroundLLMBudgetGuard:
         ):
             return self._cached_tokens
 
-        store = self._resolve_store()
-        if store is None:
-            return None
         try:
+            store = self._usage_store if self._usage_store is not None else get_llm_usage_store()
             used = await store.get_tokens_since(
                 since_ts=day_start,
                 until_ts=current + 1.0,
@@ -189,7 +172,7 @@ class BackgroundLLMBudgetGuard:
             return None
         self._cached_day = day_key
         self._cached_at = current
-        self._cached_tokens = int(used)
+        self._cached_tokens = used
         return self._cached_tokens
 
     async def check(
@@ -197,33 +180,14 @@ class BackgroundLLMBudgetGuard:
         request_kind: str | None,
         *,
         now: float | None = None,
-        budget_override: int | None = None,
     ) -> BackgroundBudgetDecision:
         """Check whether a call for ``request_kind`` fits inside today's budget."""
         current = float(now if now is not None else time.time())
         _day_key, _day_start, reset_at = _local_day_window(current)
-        budget = (
-            max(0, int(budget_override))
-            if budget_override is not None
-            else max(0, self._configured_budget())
-        )
-        if not is_background_request_kind(request_kind):
+        budget = get_config().agent.memory.background_llm_daily_token_budget if is_background_request_kind(request_kind) else 0
+        if not budget:
             return BackgroundBudgetDecision(
-                allowed=True,
-                used_tokens=0,
-                budget_tokens=budget,
-                reset_at=reset_at,
-                reason=None,
-                request_kind=request_kind,
-            )
-        if budget <= 0:
-            return BackgroundBudgetDecision(
-                allowed=True,
-                used_tokens=0,
-                budget_tokens=0,
-                reset_at=reset_at,
-                reason=None,
-                request_kind=request_kind,
+                allowed=True, used_tokens=0, budget_tokens=0, reset_at=reset_at, request_kind=request_kind,
             )
 
         used_tokens = await self.get_today_background_tokens(now=current)
@@ -265,16 +229,11 @@ class BackgroundLLMBudgetGuard:
         self,
         *,
         now: float | None = None,
-        budget_override: int | None = None,
     ) -> dict[str, Any]:
         """Return structured budget status for API and Usage UI display."""
         current = float(now if now is not None else time.time())
         _day_key, _day_start, reset_at = _local_day_window(current)
-        budget = (
-            max(0, int(budget_override))
-            if budget_override is not None
-            else max(0, self._configured_budget())
-        )
+        budget = get_config().agent.memory.background_llm_daily_token_budget
         used_tokens = await self.get_today_background_tokens(now=current)
         return {
             "enabled": budget > 0,

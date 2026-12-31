@@ -17,6 +17,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+from magi.config import get_config
 import pytest_asyncio
 
 from magi.agent.post_turn_understanding import PostTurnUnderstandingService
@@ -167,7 +169,7 @@ async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(r
             "usage_available": True, "total_tokens": tokens,
         })
     guard = background_budget.BackgroundLLMBudgetGuard(usage_store=usage)
-    monkeypatch.setattr(guard, "_configured_budget", lambda: 35)
+    monkeypatch.setattr(get_config().agent.memory, "background_llm_daily_token_budget", 35)
     monkeypatch.setattr(background_budget, "_budget_guard", guard)
     decision = await guard.check(kind)
     assert not decision.allowed and decision.used_tokens == 35

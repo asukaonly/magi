@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.config import get_config
+
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm.background_budget import (
     BackgroundBudgetExceededError,
@@ -292,7 +294,7 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
     )
 
     guard = BackgroundLLMBudgetGuard(usage_store=store, cache_ttl_seconds=0.0)
-    monkeypatch.setattr(guard, "_configured_budget", lambda: 500)
+    monkeypatch.setattr(get_config().agent.memory, "background_llm_daily_token_budget", 500)
     set_background_llm_budget_guard(guard)
     try:
         # Foreground chat & online retrieval are NEVER blocked
