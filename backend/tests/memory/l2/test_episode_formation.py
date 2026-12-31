@@ -275,3 +275,43 @@ async def test_assign_events_splits_multi_day_batch_by_time_gap(tmp_path):
     assert (episodes[1]["time_start"], episodes[1]["time_end"]) == (day2, day2 + 600.0)
     assert episodes[1]["source_event_count"] == 2
     assert episodes[1]["primary_entity_ids"] == ["entity:kanazawa"]
+
+
+@pytest.mark.asyncio
+async def test_consolidate_promotes_recently_imported_historical_episode_immediately(tmp_path):
+    """A freshly imported episode whose events ended in the past is already closed and matures immediately."""
+    from magi.memory.l2.store import L2CognitionStore
+
+    store = L2CognitionStore(db_path=str(tmp_path / "l2.db"))
+    await store.initialize()
+
+    now = _time.time()
+    # Imported right now (created_at = now), but events happened 1 year ago.
+    await store.create_episode(
+        episode_id="ep-historical",
+        episode_type="session",
+        time_start=now - (365 * 86400) - 1800,
+        time_end=now - (365 * 86400),
+        primary_entity_ids=["entity:a", "entity:b"],
+        source_event_count=4,
+    )
+    # Live episode occurring right now must remain candidate.
+    await store.create_episode(
+        episode_id="ep-live",
+        episode_type="conversation",
+        time_start=now - 300,
+        time_end=now,
+        primary_entity_ids=["entity:a"],
+        source_event_count=4,
+    )
+    for ep_id in ("ep-historical", "ep-live"):
+        await store.add_episode_events(
+            episode_id=ep_id,
+            event_ids=[f"{ep_id}:{i}" for i in range(4)],
+        )
+
+    stats = await consolidate_episodes(store)
+    assert stats.promoted == 1
+    assert stats.promoted_episode_ids == ["ep-historical"]
+    assert (await store.get_episode(episode_id="ep-historical"))["status"] == "active"
+    assert (await store.get_episode(episode_id="ep-live"))["status"] == "candidate"

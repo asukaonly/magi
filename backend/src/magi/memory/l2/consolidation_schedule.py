@@ -67,7 +67,10 @@ async def handle_l2_consolidation(
             episodic_summary_stats=episodic_summary_stats,
         )
         result.stats["duration_seconds"] = round(time.monotonic() - started, 3)
-        return result
+
+    if episodic_summary_stats.deferred > 0 and episodic_summary_stats.generated > 0:
+        await _schedule_deferred_summary_backfill()
+    return result
 
 
 def _l2_consolidation_skip_result() -> ScheduledExecutionResult | None:
@@ -182,7 +185,12 @@ def _l2_consolidation_success_result(
     )
 
 
-async def request_l2_consolidation(scheduler: SchedulerService, *, reason: str) -> bool:
+async def request_l2_consolidation(
+    scheduler: SchedulerService,
+    *,
+    reason: str,
+    delay_seconds: float = 30.0,
+) -> bool:
     """Coalesce import/manual requests into one bounded scheduled run."""
     if _l2_consolidation_skip_result() is not None:
         return False
@@ -190,10 +198,29 @@ async def request_l2_consolidation(scheduler: SchedulerService, *, reason: str) 
         schedule_id="memory-l2-consolidate:requested",
         target_type=ScheduledTargetType.MEMORY_L2_CONSOLIDATE,
         target_key=TARGET_KEY_L2_CONSOLIDATE,
-        run_at=time.time() + 30.0,
+        run_at=time.time() + max(0.0, float(delay_seconds)),
         target_payload={"reason": reason},
     )
     return True
+
+
+async def _schedule_deferred_summary_backfill() -> bool:
+    """Schedule one bounded follow-up when summary backfill deferred remaining episodes."""
+    try:
+        from ...scheduler.service import _get_scheduler_service
+
+        scheduler = _get_scheduler_service()
+    except RuntimeError:
+        return False
+    try:
+        return await request_l2_consolidation(
+            scheduler,
+            reason="episodic_summary_backfill",
+            delay_seconds=60.0,
+        )
+    except Exception as exc:
+        logger.debug("Deferred episodic summary follow-up scheduling skipped: %s", exc)
+        return False
 
 
 class L2ConsolidationScheduleContrib:

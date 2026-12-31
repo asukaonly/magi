@@ -182,3 +182,55 @@ async def test_scheduled_backfill_resumes_without_new_promotions(tmp_path):
     second = await _generate_episodic_summaries(stores=stores, promoted_episode_ids=[])
     assert (second.generated, second.attempted, second.deferred) == (2, 2, 0)
     assert l3.generate_episodic_summary.await_count == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "summary_result,expect_rescheduled",
+    [
+        ({"generated": 8, "attempted": 8, "deferred": 4, "errors": []}, True),
+        ({"generated": 0, "attempted": 8, "deferred": 4, "errors": ["boom"]}, False),
+        ({"generated": 3, "attempted": 3, "deferred": 0, "errors": []}, False),
+    ],
+)
+async def test_consolidation_handler_schedules_followup_only_on_deferred_progress(
+    summary_result, expect_rescheduled
+):
+    from magi.memory.l2.consolidation_schedule import handle_l2_consolidation
+    from magi.memory.l2.episode_formation import EpisodeConsolidationStats
+
+    l2_store = MagicMock()
+    l2_store.list_episodes = AsyncMock(return_value=[{"episode_id": "ep-1"}])
+    l3_store = MagicMock()
+    l3_store.generate_missing_episodic_summaries = AsyncMock(return_value=summary_result)
+    unified_mock = MagicMock()
+    unified_mock.l2 = l2_store
+    unified_mock.l2_pipeline = MagicMock(cognition_store=l2_store)
+    unified_mock.l1 = MagicMock()
+    unified_mock.l3 = l3_store
+
+    fake_scheduler = MagicMock()
+    fake_scheduler.schedule_once_earliest = AsyncMock()
+
+    with (
+        patch(
+            "magi.memory.l2.consolidation_schedule.get_unified_memory", return_value=unified_mock
+        ),
+        patch("magi.memory.l2.consolidation_schedule.get_config", return_value=_build_config()),
+        patch(
+            "magi.memory.l2.episode_formation.consolidate_episodes",
+            new=AsyncMock(return_value=EpisodeConsolidationStats(promoted=1)),
+        ),
+        patch(
+            "magi.scheduler.service._get_scheduler_service",
+            return_value=fake_scheduler,
+        ),
+    ):
+        await handle_l2_consolidation(_make_dummy_context())
+
+    if expect_rescheduled:
+        fake_scheduler.schedule_once_earliest.assert_awaited_once()
+        kwargs = fake_scheduler.schedule_once_earliest.await_args.kwargs
+        assert kwargs["target_payload"] == {"reason": "episodic_summary_backfill"}
+    else:
+        fake_scheduler.schedule_once_earliest.assert_not_called()

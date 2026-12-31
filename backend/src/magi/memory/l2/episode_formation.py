@@ -419,9 +419,13 @@ def _should_promote_candidate(
     now: float,
     policy: MemoryL2EpisodeSettings,
 ) -> bool:
-    age: float = now - episode["created_at"]
-    event_count: int = episode["source_event_count"]
-    return event_count >= policy.min_events_to_promote and age >= policy.min_age_to_promote_seconds
+    event_count = int(episode.get("source_event_count") or 0)
+    if event_count < policy.min_events_to_promote:
+        return False
+    created_age = now - float(episode.get("created_at") or now)
+    time_end = float(episode.get("time_end") or 0.0)
+    elapsed_since_end = (now - time_end) if time_end > 0 else 0.0
+    return max(created_age, elapsed_since_end) >= policy.min_age_to_promote_seconds
 
 
 async def _promote_candidate(
