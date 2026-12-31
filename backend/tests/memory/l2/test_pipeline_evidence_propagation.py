@@ -15,6 +15,9 @@ from _shared.memory_events import projected_event
 import time
 from types import SimpleNamespace
 
+import pytest
+from magi_plugin_sdk import ExtractionProfileSpec
+
 from magi.events.events import EventTypes
 from magi.memory.evidence import EvidenceClass
 
@@ -33,14 +36,15 @@ def _classification(label: str) -> SimpleNamespace:
     return SimpleNamespace(evidence_class=label)
 
 
-def test_structured_graph_candidates_include_evidence_class():
+@pytest.mark.parametrize("structured", [None, [], ["FOLLOWS"]])
+def test_structured_graph_candidates_include_evidence_class(structured):
     """`_build_structured_graph_candidates` must stamp `evidence_class` on prepared edges.
 
     The direct-write path also persists to `knowledge_graph` (via
     `_direct_write_graph_candidates` → `_upsert_knowledge_edges`), so it must
     carry the evidence_class too.
     """
-    from magi.memory.l2.ontology import PREDICATE_REGISTRY
+    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
     from magi.memory.l2.pipeline import L2Pipeline
 
     pipeline = L2Pipeline(None)
@@ -65,11 +69,12 @@ def test_structured_graph_candidates_include_evidence_class():
         ]
     }
 
-    profile = SimpleNamespace(
-        allow_graph=True,
-        effective_structured_allowed_entity_types=frozenset({"person"}),
-        effective_structured_allowed_predicates=PREDICATE_REGISTRY,
+    spec = ExtractionProfileSpec(
+        profile_id="source.contacts", source_types=["contacts"],
+        allowed_entity_types=["person"], allowed_predicates=["FOLLOWS"],
+        structured_allowed_predicates=structured,
     )
+    profile = build_extraction_profile_registry([spec])[spec.profile_id]
     policy = SimpleNamespace(allow_graph_write=True, graph_scope="full")
 
     prepared, _rejected = pipeline.graph_hints.build_structured_graph_candidates(
@@ -81,5 +86,8 @@ def test_structured_graph_candidates_include_evidence_class():
         classification=classification,
     )
 
+    if structured == []:
+        assert prepared == []
+        return
     assert len(prepared) == 1
     assert prepared[0]["evidence_class"] == EvidenceClass.USER_SELF_REPORT.label

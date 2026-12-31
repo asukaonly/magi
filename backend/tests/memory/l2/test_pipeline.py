@@ -1697,53 +1697,6 @@ async def test_write_event_entity_links_uses_mention_scoped_event_ids():
 
 
 @pytest.mark.asyncio
-async def test_prepare_unified_graph_candidates_rejects_generic_preference_domain_questions():
-    from magi.memory.evidence import PolicyDecision
-    from magi.memory.l2.extraction_profiles import ExtractionProfile
-    from magi.memory.l2.models import L2GraphCandidate
-
-    with tempfile.TemporaryDirectory() as temp_dir:
-        pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
-        try:
-            event = _make_memory_event(event_id="evt-pref-generic", content="我喜欢什么天气")
-            prepared, rejected_count = pipeline.graph_validation._prepare_unified_graph_candidates(
-                event=event,
-                profile=ExtractionProfile(profile_id="chat.user_message"),
-                policy=PolicyDecision(
-                    allow_entity_extraction=True,
-                    allow_graph_write=True,
-                    allow_assertion_write=True,
-                    allow_snapshot_impact=True,
-                    l1_retrieval_scope="fact_authoritative",
-                    graph_scope="full",
-                    evidence_weight=1.0,
-                    count_as_new_evidence=True,
-                    require_source_backlink=False,
-                ),
-                resolved_mentions=[],
-                resolved_context_refs=[],
-                evidence_event_ids=[event.event_id],
-                raw_candidates=[
-                    L2GraphCandidate(
-                        subject_ref="self",
-                        subject_type="user",
-                        predicate="LIKES",
-                        object_ref="weather_state:weather-state",
-                        object_type="weather_state",
-                        fact_kind="stable_preference",
-                        polarity="positive",
-                        confidence=0.88,
-                    )
-                ],
-            )
-
-            assert prepared == []
-            assert rejected_count == 1
-        finally:
-            await pipeline.shutdown()
-
-
-@pytest.mark.asyncio
 async def test_extract_worker_uses_recent_session_context_in_mention_prompt():
     from magi.memory.l2.pipeline.prompts import PHASE1_EXTRACT_SYSTEM_PROMPT
 
@@ -3706,6 +3659,7 @@ class TestEntityTypeFiltering:
     @pytest.mark.parametrize(
         "allowed,expected",
         [
+            (frozenset(), set()),
             (frozenset({"software"}), {("GitHub", "software")}),
             (None, {("GitHub", "software"), ("SQLite", "technology")}),
         ],
@@ -3925,15 +3879,13 @@ class TestEntityTypeFiltering:
 
     def test_phase1_projection_rejects_low_value_open_predicate_but_keeps_stable_custom_predicate(self):
         from magi.memory.l2.models import L2Phase1FactClaim, L2Phase1Result
-        from magi.memory.l2.ontology import PREDICATE_REGISTRY
+        from magi.memory.l2.extraction_profiles import ExtractionProfile
         from magi.memory.l2.pipeline import L2Pipeline
 
         pipeline = L2Pipeline(None)
         event = _make_memory_event(event_id="evt-open-predicate", content="Magi 维护 core-tools 插件")
-        profile = SimpleNamespace(
-            allow_graph=True,
-            effective_structured_allowed_entity_types=frozenset({"product", "software"}),
-            effective_structured_allowed_predicates=PREDICATE_REGISTRY,
+        profile = ExtractionProfile(
+            profile_id="source.tools", allowed_entity_types=frozenset({"product", "software"}),
         )
         phase1_result = L2Phase1Result(
             fact_claims=[
@@ -3963,11 +3915,8 @@ class TestEntityTypeFiltering:
             phase1_result=phase1_result,
             semantic_routes=_routes(phase1_result.fact_claims, {"claim:2": "product:magi"}),
             claim_sources=_sources(phase1_result.fact_claims, event),
-            event=event,
             profile=profile,
-            resolved_mentions=[],
             evidence_event_ids=["evt-open-predicate"],
-            catalog_name_index={},
         )
 
         assert len(rejected_outcomes) == 1
@@ -4249,12 +4198,12 @@ class TestGraphCatalogNameIndex:
                 evidence_event_ids=[event.event_id],
                 evidence_events=[event],
             )
-            catalog_name_index = await pipeline.entity_evidence.build_catalog_name_index()
+            from magi.memory.l2.extraction_profiles import ExtractionProfile
 
-            class _FakeProfile:
-                allow_graph = True
-                effective_structured_allowed_entity_types = frozenset({"media"})
-                effective_structured_allowed_predicates = frozenset({"LISTENED"})
+            profile = ExtractionProfile(
+                profile_id="source.music", allowed_entity_types=frozenset({"media"}),
+                allowed_predicates=frozenset({"LISTENED"}),
+            )
 
             invented_claim = L2Phase1FactClaim(
                 claim_id="claim:1",
@@ -4271,11 +4220,8 @@ class TestGraphCatalogNameIndex:
                 phase1_result=L2Phase1Result(fact_claims=[invented_claim]),
                 semantic_routes=_routes([invented_claim], {}),
                 claim_sources=_sources([invented_claim], event),
-                event=event,
-                profile=_FakeProfile(),
-                resolved_mentions=resolved_mentions,
+                profile=profile,
                 evidence_event_ids=[event.event_id],
-                catalog_name_index=catalog_name_index,
             )
 
             assert prepared == []
@@ -4298,11 +4244,8 @@ class TestGraphCatalogNameIndex:
                 phase1_result=L2Phase1Result(fact_claims=[surface_claim]),
                 semantic_routes=_routes([surface_claim], {surface_claim.claim_id: resolved_mentions[0].resolved_entity_id}),
                 claim_sources=_sources([surface_claim], event),
-                event=event,
-                profile=_FakeProfile(),
-                resolved_mentions=resolved_mentions,
+                profile=profile,
                 evidence_event_ids=[event.event_id],
-                catalog_name_index=catalog_name_index,
             )
 
             assert rejected == []

@@ -10,8 +10,7 @@ from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
-from ...context_bundle import ResolvedContextRef
-from ...models import L2GraphCandidate, ResolvedEntityMention
+from ...models import ResolvedEntityMention
 
 _PREFERENCE_PREDICATES = {"LIKES", "DISLIKES", "INTERESTED_IN"}
 
@@ -43,12 +42,31 @@ class GraphEndpointResolver:
         object_ref = self.values.non_empty_text(raw_object_ref)
         if not object_ref:
             return None
-        return self._resolve_object_ref_to_entity_id(
+        lookup_candidates = self._object_ref_lookup_candidates(
             object_ref=object_ref,
             object_type=object_type,
-            resolved_mentions=resolved_mentions,
-            resolved_context_refs=[],
-            catalog_name_index=catalog_name_index,
+        )
+
+        for candidate in lookup_candidates:
+            mention_hit = self._lookup_resolved_mention(candidate, resolved_mentions)
+            if mention_hit:
+                return mention_hit
+
+        for candidate in lookup_candidates:
+            catalog_hit = self._lookup_catalog_index(candidate, catalog_name_index)
+            if catalog_hit:
+                return catalog_hit
+
+        catalog_required = self._catalog_resolution_required(catalog_name_index)
+        if ":" in object_ref:
+            return None if catalog_required else object_ref
+
+        fallback_surface = lookup_candidates[0] if lookup_candidates else object_ref
+        if catalog_required:
+            return None
+        return self.values.build_concept_node(
+            entity_type=object_type,
+            normalized_surface=fallback_surface,
         )
 
     def should_reject_preference_graph_candidate(
@@ -80,77 +98,6 @@ class GraphEndpointResolver:
         ):
             return True
         return False
-
-    def resolve_subject_id(
-        self, *, event: MemoryEvent, raw_candidate: L2GraphCandidate
-    ) -> str | None:
-        subject_ref = self.values.non_empty_text(raw_candidate.subject_ref)
-        if subject_ref:
-            if subject_ref == "user:self":
-                return self.entity_evidence.resolve_self_entity_id(event) or subject_ref
-            return subject_ref
-        return self.entity_evidence.resolve_self_entity_id(event)
-
-    def resolve_graph_object_id(
-        self,
-        *,
-        raw_object_ref: Any,
-        object_type: str,
-        resolved_mentions: list[ResolvedEntityMention],
-        resolved_context_refs: list[ResolvedContextRef],
-        catalog_name_index: dict[str, str] | None = None,
-    ) -> str | None:
-        object_ref = self.values.non_empty_text(raw_object_ref)
-        if not object_ref:
-            return None
-        return self._resolve_object_ref_to_entity_id(
-            object_ref=object_ref,
-            object_type=object_type,
-            resolved_mentions=resolved_mentions,
-            resolved_context_refs=resolved_context_refs,
-            catalog_name_index=catalog_name_index,
-        )
-
-    def _resolve_object_ref_to_entity_id(
-        self,
-        *,
-        object_ref: str,
-        object_type: str,
-        resolved_mentions: list[ResolvedEntityMention],
-        resolved_context_refs: list[ResolvedContextRef],
-        catalog_name_index: dict[str, str] | None,
-    ) -> str | None:
-        lookup_candidates = self._object_ref_lookup_candidates(
-            object_ref=object_ref,
-            object_type=object_type,
-        )
-
-        for candidate in lookup_candidates:
-            context_hit = self._lookup_context_ref(candidate, resolved_context_refs)
-            if context_hit:
-                return context_hit
-
-        for candidate in lookup_candidates:
-            mention_hit = self._lookup_resolved_mention(candidate, resolved_mentions)
-            if mention_hit:
-                return mention_hit
-
-        for candidate in lookup_candidates:
-            catalog_hit = self._lookup_catalog_index(candidate, catalog_name_index)
-            if catalog_hit:
-                return catalog_hit
-
-        catalog_required = self._catalog_resolution_required(catalog_name_index)
-        if ":" in object_ref:
-            return None if catalog_required else object_ref
-
-        fallback_surface = lookup_candidates[0] if lookup_candidates else object_ref
-        if catalog_required:
-            return None
-        return self.values.build_concept_node(
-            entity_type=object_type,
-            normalized_surface=fallback_surface,
-        )
 
     def _catalog_resolution_required(self, catalog_name_index: dict[str, str] | None) -> bool:
         if catalog_name_index is None:
@@ -193,21 +140,6 @@ class GraphEndpointResolver:
             if text.casefold().startswith(marker):
                 return text[len(marker):].strip()
         return text
-
-    def _lookup_context_ref(
-        self,
-        candidate: str,
-        resolved_context_refs: list[ResolvedContextRef],
-    ) -> str | None:
-        candidate_casefold = candidate.casefold()
-        for context_ref in resolved_context_refs:
-            if (
-                context_ref.surface
-                and context_ref.resolved_ref
-                and context_ref.surface.casefold() == candidate_casefold
-            ):
-                return str(context_ref.resolved_ref)
-        return None
 
     def _lookup_resolved_mention(
         self,

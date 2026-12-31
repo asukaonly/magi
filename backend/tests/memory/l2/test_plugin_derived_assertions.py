@@ -101,6 +101,13 @@ def test_plugin_rule_rejects_each_scope_violation(field, invalid_value):
     assert build_graph_derived_rules_from_profiles(profiles) == ()
 
 
+def test_empty_structured_predicates_never_enable_a_derived_rule():
+    spec = _music_profile_spec()
+    spec.structured_allowed_predicates = []
+    profiles = build_extraction_profile_registry([spec])
+    assert build_graph_derived_rules_from_profiles(profiles) == ()
+
+
 def test_plugin_spec_with_unknown_object_type_is_ignored():
     profiles = build_extraction_profile_registry([
         _music_profile_spec(object_types=["media", "unknown-kind"])

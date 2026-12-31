@@ -18,7 +18,6 @@ from magi.memory.l2.pipeline.projection_flow import ClaimMaterializer
 from magi.memory.l2.pipeline.queueing import ProjectionQueues
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
-from magi.memory.l2.pipeline.validation.graph_candidates import GraphCandidateValidator
 from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
 from magi.memory.l2.pipeline.validation.structured_entity_hints import StructuredEntityHints
@@ -111,7 +110,6 @@ class L2Pipeline:
             values=self.values,
         )
         self.claims = ClaimWriter(endpoints=self.endpoints, state=self.state, values=self.values)
-        self.graph_validation = GraphCandidateValidator(endpoints=self.endpoints, values=self.values)
         self.graph_hints = StructuredGraphHints(endpoints=self.endpoints, values=self.values)
         self.facet_hints = StructuredFacetHints(endpoints=self.endpoints, values=self.values)
         self.materializer = ClaimMaterializer(

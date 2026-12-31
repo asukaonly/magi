@@ -144,7 +144,9 @@ class ExtractionProfile:
 
     @property
     def effective_structured_allowed_predicates(self) -> frozenset[str]:
-        return self.structured_allowed_predicates or self.allowed_predicates
+        if self.structured_allowed_predicates is not None:
+            return self.structured_allowed_predicates
+        return self.allowed_predicates
 
 
 DEFAULT_EXTRACTION_PROFILES: dict[str, ExtractionProfile] = {

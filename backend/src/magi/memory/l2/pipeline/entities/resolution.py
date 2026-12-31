@@ -73,7 +73,7 @@ class EntityResolver:
 
         source_events = {source.event_id: source for source in evidence_events or [event]}
         declarations = personal_alias_declarations(tuple(source_events.values()), phase1_result)
-        if allowed_entity_types and "person" not in allowed_entity_types:
+        if allowed_entity_types is not None and "person" not in allowed_entity_types:
             declarations = []
         declared_mentions = []
         owned_sources: dict[str, set[str]] = {}
@@ -425,7 +425,7 @@ class EntityResolver:
             )
             return False
 
-        if allowed_entity_types and entity_type not in allowed_entity_types:
+        if allowed_entity_types is not None and entity_type not in allowed_entity_types:
             logger.debug(
                 "L2 Phase 1 entity filtered by profile",
                 mention_text=mention_text,

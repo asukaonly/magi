@@ -2,40 +2,12 @@
 
 from types import SimpleNamespace
 
-from magi.memory.l2.extraction_profiles import ExtractionProfile
-from magi.memory.l2.models import L2Phase1FactClaim, L2Phase1Result, ResolvedEntityMention
-from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
+import pytest
+from magi_plugin_sdk import ExtractionProfileSpec
 
-
-class _ProjectionValues:
-    def normalize_predicate(self, raw_value: object) -> str | None:
-        return str(raw_value or "").strip().upper() or None
-
-    def normalize_entity_type(self, raw_value: object) -> str | None:
-        return str(raw_value or "").strip().casefold() or None
-
-    def _resolve_grounded_subject_id(self, *, event: object, subject_ref: object) -> str | None:
-        _ = event
-        return str(subject_ref or "").strip() or None
-
-    def _resolve_grounded_object_id(
-        self,
-        *,
-        raw_object_ref: object,
-        object_type: str | None,
-        resolved_mentions: list[ResolvedEntityMention],
-        catalog_name_index: dict[str, str] | None = None,
-    ) -> str | None:
-        _ = (object_type, resolved_mentions, catalog_name_index)
-        value = str(raw_object_ref or "").strip()
-        return value if ":" in value else None
-
-    def _should_reject_preference_graph_candidate(self, **kwargs: object) -> bool:
-        _ = kwargs
-        return False
-
-    def non_empty_text(self, value: object) -> str | None:
-        return str(value or "").strip() or None
+from magi.memory.l2.extraction_profiles import ExtractionProfile, build_extraction_profile_registry
+from magi.memory.l2.models import L2Phase1FactClaim, L2Phase1Result
+from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _profile(*, allow_assertion: bool = True) -> ExtractionProfile:
@@ -50,7 +22,17 @@ def _profile(*, allow_assertion: bool = True) -> ExtractionProfile:
     )
 
 
-def test_phase1_claim_projects_directly_to_graph_candidate() -> None:
+@pytest.mark.parametrize(
+    "entities,predicates,structured,accepted",
+    [(["group"], ["LIKES"], [], True), ([], ["LIKES"], ["LIKES"], False), (["group"], [], ["LIKES"], False)],
+)
+def test_phase1_claim_uses_only_the_model_allowlists(entities, predicates, structured, accepted) -> None:
+    spec = ExtractionProfileSpec(
+        profile_id="source.music", source_types=["music"],
+        allowed_entity_types=entities, allowed_predicates=predicates,
+        structured_allowed_entity_types=["group"], structured_allowed_predicates=structured,
+    )
+    profile = build_extraction_profile_registry([spec])[spec.profile_id]
     claim = L2Phase1FactClaim(
         claim_id="claim:diiv",
         subject_ref="user:u1",
@@ -67,16 +49,18 @@ def test_phase1_claim_projects_directly_to_graph_candidate() -> None:
         target_to=1_800_100_000.0,
     )
 
-    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+    candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
-        event=SimpleNamespace(timestamp=1_700_000_000.0, source="chat"),
         evidence_event_ids=["evt-diiv"],
-        resolved_mentions=[],
-        profile=_profile(),
+        profile=profile,
     )
 
+    if not accepted:
+        assert candidates == []
+        assert [item.reason_code for item in outcomes] == ["graph_shape_not_allowed"]
+        return
     assert outcomes == []
     assert candidates == [
         {
@@ -121,13 +105,11 @@ def test_future_plan_is_assertion_only_and_never_uses_target_window_as_fact_vali
         structured_allowed_predicates=frozenset({"PLANS_TO"}),
     )
 
-    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+    candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
-        event=SimpleNamespace(timestamp=1_700_000_000.0, source="chat"),
         evidence_event_ids=["evt-goal"],
-        resolved_mentions=[],
         profile=profile,
     )
 
@@ -151,13 +133,11 @@ def test_one_off_preference_stays_out_of_reusable_graph_relationships() -> None:
         confidence=0.8,
     )
 
-    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+    candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
-        event=SimpleNamespace(timestamp=1_700_000_000.0, source="history_import"),
         evidence_event_ids=["evt-trip"],
-        resolved_mentions=[],
         profile=_profile(),
     )
 
@@ -176,13 +156,11 @@ def test_phase1_graph_projection_rejects_missing_support() -> None:
         object_type="group",
     )
 
-    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+    candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
-        event=SimpleNamespace(timestamp=1_700_000_000.0, source="chat"),
         evidence_event_ids=["evt-diiv"],
-        resolved_mentions=[],
         profile=_profile(),
     )
 
@@ -208,13 +186,11 @@ def test_negative_predicate_never_becomes_a_positive_graph_edge() -> None:
             "temporal_cue": "recent",
         })
         claim.claim_id = "claim:negative"
-        candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+        candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
             phase1_result=L2Phase1Result(fact_claims=[claim]),
             semantic_routes=_routes([claim]),
             claim_sources=_sources([claim]),
-            event=SimpleNamespace(timestamp=1_700_000_000.0, source="chat"),
             evidence_event_ids=["evt-negative"],
-            resolved_mentions=[],
             profile=_profile(),
         )
         assert candidates == []
@@ -257,12 +233,11 @@ def test_graph_projection_obeys_route_rejection_instead_of_reinterpreting_claim(
         object_ref="group:diiv", object_type="group", fact_kind="future_intent",
         supporting_event_ids=["evt-diiv"], evidence_text="我打算听 DIIV",
     )
-    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
+    candidates, outcomes = L2Pipeline(None).claim_graph.project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
-        event=SimpleNamespace(timestamp=1_700_000_000.0, source="chat"),
-        evidence_event_ids=["evt-diiv"], resolved_mentions=[], profile=_profile(),
+        evidence_event_ids=["evt-diiv"], profile=_profile(),
     )
     assert candidates == []
     assert outcomes[0].reason_code == "predicate_fact_kind_mismatch"

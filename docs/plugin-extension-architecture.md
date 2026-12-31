@@ -1130,7 +1130,7 @@ Key fields:
 
 - `allowed_entity_types`: LLM-extracted entities with types outside this set are filtered out before catalog registration.
 - `allowed_predicates`: LLM-extracted graph edges with predicates outside this set are dropped.
-- `structured_allowed_*`: allowlists for source-owned structured hints; these can be broader or narrower than LLM-facing extraction allowlists.
+- `structured_allowed_*`: allowlists for source-owned structured hints. Each omitted list inherits its model-facing counterpart. An explicit empty list permits no values. Grounded model claims use the model-facing lists even when structured hints have different permissions.
 - `materialize_unreferenced_entity_hints` controls whether a structured entity hint can enter the catalog and Phase 1 context without a same-event graph reference. Passive external activity defaults to deferring these hints. An authoritative catalog plugin can opt in with `true`. Type and passive display-text checks still apply.
 - `allow_assertion`: master switch for direct Claim-to-Assertion materialization from this profile. Host-owned graph-derived rules remain separate and must be declared through `derived_assertion_specs`.
 - `allowed_assertion_families`: canonical assertion families this source may materialize or derive. Current families are `stress`, `mood`, `engagement`, `trigger`, `relationship_shift`, `group_atmosphere`, `public_sentiment`, `identity_profile`, `communication_profile`, `preference_profile`, `interest_profile`, `project_profile`, `goal_profile`, `routine_profile`, and `state_profile`.

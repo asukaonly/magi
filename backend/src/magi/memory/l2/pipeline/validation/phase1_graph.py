@@ -7,9 +7,8 @@ from typing import Any, Mapping
 
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
-from ....event_contracts import MemoryEvent
 from ...extraction_profiles import ExtractionProfile
-from ...models import L2Phase1Result, ResolvedEntityMention
+from ...models import L2Phase1FactClaim, L2Phase1Result
 from ...ontology import (
     PREDICATE_REGISTRY,
     is_low_value_open_predicate,
@@ -33,11 +32,8 @@ class ClaimGraphProjector:
         *,
         phase1_result: L2Phase1Result,
         semantic_routes: Mapping[str, SemanticRouteDecision],
-        event: MemoryEvent,
         evidence_event_ids: list[str],
-        resolved_mentions: list[ResolvedEntityMention],
         profile: ExtractionProfile,
-        catalog_name_index: dict[str, str] | None = None,
         claim_sources: Mapping[str, ClaimGraphSource],
     ) -> tuple[list[dict[str, Any]], list[ClaimProjectionOutcomeDraft]]:
         candidates: list[dict[str, Any]] = []
@@ -46,11 +42,8 @@ class ClaimGraphProjector:
             candidate, reason_code = self._project_phase1_claim(
                 claim=claim,
                 route=semantic_routes.get(claim.claim_id),
-                event=event,
                 evidence_event_ids=evidence_event_ids,
-                resolved_mentions=resolved_mentions,
                 profile=profile,
-                catalog_name_index=catalog_name_index,
                 source=claim_sources.get(claim.claim_id),
             )
             if candidate is None:
@@ -65,9 +58,9 @@ class ClaimGraphProjector:
                 )
                 rejected_outcomes.append(
                     ClaimProjectionOutcomeDraft(
-                        claim_id=str(getattr(claim, "claim_id", "") or ""),
+                        claim_id=claim.claim_id,
                         target_kind="relationship",
-                        target_id=f"predicate:{str(getattr(claim, 'predicate', '') or '').strip().upper()}",
+                        target_id=f"predicate:{claim.predicate.strip().upper()}",
                         outcome=outcome,
                         reason_code=reason_code or "graph_candidate_rejected",
                     )
@@ -79,18 +72,15 @@ class ClaimGraphProjector:
     def _project_phase1_claim(
         self,
         *,
-        claim: Any,
+        claim: L2Phase1FactClaim,
         route: SemanticRouteDecision | None,
-        event: MemoryEvent,
         evidence_event_ids: list[str],
-        resolved_mentions: list[ResolvedEntityMention],
         profile: ExtractionProfile,
-        catalog_name_index: dict[str, str] | None,
         source: ClaimGraphSource | None,
     ) -> tuple[dict[str, Any] | None, str | None]:
         if not profile.allow_graph:
             return None, "graph_projection_disabled"
-        claim_id = str(getattr(claim, "claim_id", "") or "").strip()
+        claim_id = claim.claim_id.strip()
         if not claim_id:
             return None, "missing_claim_identity"
         supporting_event_ids = validate_supporting_event_ids(
@@ -143,8 +133,8 @@ class ClaimGraphProjector:
             "extraction_method": "llm_phase1_grounded",
             "evidence_text": claim.evidence_text or "",
             "evidence_class": source.evidence_class,
-            "valid_from": getattr(claim, "fact_valid_from", None),
-            "valid_to": getattr(claim, "fact_valid_to", None),
+            "valid_from": claim.fact_valid_from,
+            "valid_to": claim.fact_valid_to,
         }, None
 
     @staticmethod
@@ -156,9 +146,9 @@ class ClaimGraphProjector:
     ) -> bool:
         if not predicate or not object_type:
             return False
-        if object_type not in profile.effective_structured_allowed_entity_types:
+        if object_type not in profile.allowed_entity_types:
             return False
-        allowed_predicates = profile.effective_structured_allowed_predicates
+        allowed_predicates = profile.allowed_predicates
         if predicate not in allowed_predicates and not (
             allowed_predicates >= PREDICATE_REGISTRY and is_valid_open_predicate(predicate)
         ):

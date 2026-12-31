@@ -19,9 +19,6 @@ from .batch_models import (
     derive_projection_attempt_key,
     projection_attempt_descriptor_json,
 )
-from .candidate_models import (
-    L2GraphCandidate,
-)
 from .entities.models import (
     L2BatchEntityResolutionItem,
     L2EntityCandidate,
@@ -75,7 +72,6 @@ __all__ = [
     "L2EventWindow",
     "L2EventWindowSummary",
     "L2FocalEntityRef",
-    "L2GraphCandidate",
     "L2HistoryContext",
     "L2KnowledgeEdgeWrite",
     "L2PendingBatchBucket",

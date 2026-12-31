@@ -160,10 +160,7 @@ class ClaimMaterializer:
         graph_candidates, graph_rejections = self.claim_graph.project_phase1_graph_candidates(
             phase1_result=phase1_flow.phase1_result,
             semantic_routes=phase1_flow.semantic_routes,
-            event=batch.stored_event,
             evidence_event_ids=batch.batch_event_ids,
-            resolved_mentions=phase1_flow.resolved_mentions,
-            catalog_name_index=batch.catalog_name_index,
             profile=batch.extraction_profile,
             claim_sources=resolve_claim_graph_sources(phase1_flow.phase1_result.fact_claims, batch.eligible_events),
         )
