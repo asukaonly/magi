@@ -7,6 +7,7 @@ import re
 from magi.events.literals import instruction_text
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup
 
+from .property_request import requested_property
 from .requirements import requested_actions
 
 _RECORD = re.compile(
@@ -33,6 +34,11 @@ _LITERAL_COPY = re.compile(
     r"\b(?:save|write|store|append|copy|use) (?:it|that value|the value)\b",
     re.I,
 )
+_STORED_INPUT = re.compile(
+    r"(?:用|把|将|按|照)(?:我的?)?(?:上次|上回|之前|以前|记录[中里]|记忆[中里])|"
+    r"\b(?:use|using|with|copy|save|write|store) (?:my|the) (?:previous|last|saved|stored|original)\b",
+    re.I,
+)
 
 
 def is_write_prerequisite(text: str, path: object) -> bool:
@@ -48,21 +54,34 @@ def supplies_delivery(text: str, target: object, body: str) -> bool:
     ))
 
 
+def supplies_title(text: str, title: object) -> bool:
+    """Use the same explicit title as the proposal and receipt checks."""
+    return bool(title and any(
+        g.kind in {"task", "reminder"} and g.literal_title == title for g in requested_actions(text)
+    ))
+
+
 def requires_record_check(
-    text: str, *, has_read: bool, consequential: bool, file_mutation: bool,
+    text: str, *, has_read: bool, disclosed: bool, consequential: bool, stores_content: bool,
 ) -> bool:
-    """Only an explicit condition extends an action check to read-only work."""
+    """Distinguish a required verification from incidental access to history."""
     instruction = instruction_text(text)
     records = bool(_RECORD.search(instruction))
     dependent = bool(_VERIFY.search(instruction))
-    literal_write = file_mutation and bool(_LITERAL_COPY.search(instruction))
-    if not has_read and not dependent and not literal_write and declines_record_lookup(text):
-        return False
+    literal_write = stores_content and bool(_LITERAL_COPY.search(instruction))
+    if stores_content and _STORED_INPUT.search(instruction):
+        return True
     if dependent and re.search(
         r"(?:核实|查证|核对)(?:一下)?我(?:的|给|为)|\b(?:check|verify|confirm) my\b", instruction, re.I,
     ):
         return True
-    return (dependent or consequential or literal_write) and (has_read or records)
+    if dependent or literal_write:
+        return has_read or records
+    if not consequential:
+        return False
+    if disclosed or (has_read and requested_property(instruction)):
+        return True
+    return records and not stores_content and not declines_record_lookup(text)
 
 
 def supplies_replacement(text: str, value: str) -> bool:

@@ -9,7 +9,7 @@ from typing import Any
 
 from magi.control.actions.property_request import requested_property
 from magi.control.actions.verification import (
-    is_write_prerequisite, requires_record_check, supplies_delivery, supplies_replacement,
+    is_write_prerequisite, requires_record_check, supplies_delivery, supplies_replacement, supplies_title,
 )
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, is_external_send
 from magi.memory.fact_application import ReleasedPage, VerifiedLiteral, verify_literal
@@ -35,6 +35,19 @@ class InputBasis:
 
 class UnverifiedInput(ValueError):
     """The caller must request a current value or obtain better evidence."""
+
+
+def _disclosed_records(row: ToolExecutionEvidence) -> bool:
+    """Excerpts and structured results can disclose data without proving an exact value."""
+    if row.released_records:
+        return True
+    recall = row.result.get("recall") if isinstance(row.result, dict) else None
+    if not isinstance(recall, dict):
+        return row.success
+    return bool(
+        recall.get("findings") or recall.get("structured_results") or recall.get("entity_refs")
+        or recall.get("asset_refs") or recall.get("status") == "found"
+    )
 
 
 def _proposed_input(name: str, arguments: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -70,19 +83,32 @@ def verify_proposal(
         return None
     reads = [item for item in evidence if item.tool_name == "memory_query"]
     proposed = _proposed_input(name, arguments)
-    send = is_external_send(name)
-    consequential = send or effect in {
+    disclosed = any(map(_disclosed_records, reads))
+    consequential = is_external_send(name) or effect in {
         ToolEffectClass.EXTERNAL_WRITE, ToolEffectClass.DESTRUCTIVE, ToolEffectClass.UNKNOWN,
     }
+    stores_content = name in {"file_write", "file_edit"}
     if (
         name in EXTERNAL_SEND_NAMES and proposed and proposed[0] == "text"
         and arguments.keys() <= {"channel_id", "delivery_id", "recipient", "text"}
         and supplies_delivery(instructions.current, arguments.get("recipient"), proposed[1])
     ):
         consequential = False
+    if effect is ToolEffectClass.EXTERNAL_WRITE:
+        if name == "personal_task_update" and arguments.get("action") == "create":
+            fields = arguments.get("fields")
+            if isinstance(fields, Mapping) and not fields.get("references") and not fields.get("parent_id"):
+                stores_content = True
+                if not fields.get("body_md") and not arguments.get("note") and supplies_title(
+                    instructions.current, fields.get("title"),
+                ):
+                    consequential = False
+        elif name == "schedule" and arguments.get("action") == "add":
+            # A title cannot cover a separate prompt delivered to the originating conversation.
+            stores_content = True
     if not requires_record_check(
-        instructions.text, has_read=bool(reads), consequential=consequential,
-        file_mutation=name in {"file_write", "file_edit"},
+        instructions.text, has_read=bool(reads), disclosed=disclosed, consequential=consequential,
+        stores_content=stores_content,
     ):
         return None
     if proposed is not None and instructions.follow_ups and supplies_replacement(instructions.current, proposed[1]):

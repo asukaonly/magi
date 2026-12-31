@@ -2283,6 +2283,16 @@ Formatting a local report does not require a literal match unless the
 request conditions the operation on verification. An unrelated lookup
 cannot supply or change a fully user-specified recipient and quoted message.
 The normal approval and receipt checks still apply to that delivery.
+
+A failed or empty memory lookup alone introduces no stored input into an
+independent reminder. An explicit condition to verify or reuse a stored value
+still requires evidence. Distinguish referring to earlier work in a new
+task from asking to copy a value from that work. Once records are exposed,
+a literal personal task title supplied in the current instruction can stand
+on its own only for a new item without additional content or links. It
+cannot establish a background prompt for a schedule or authorize a change
+to another item.
+
 The execution owner checks the final arguments after hook edits, before
 approval, then binds the exact payload and instruction revision through
 registry validation. The source owner rechecks correction and withdrawal

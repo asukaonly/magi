@@ -395,6 +395,146 @@ def test_independent_literal_from_owner_does_not_borrow_an_unrelated_read():
             )
 
 
+def _task(title, **fields):
+    return {
+        "action": "create", "request_id": "create-1", "expected_version": 0,
+        "fields": {"title": title, "remind_at": "2026-12-31T10:05:00+08:00", "timezone": "Asia/Shanghai", **fields},
+    }
+
+
+def _schedule(prompt, title="喝水", **target):
+    return {
+        "action": "add",
+        "schedule": {
+            "title": title,
+            "trigger": {"trigger_type": "once", "config": {"run_at": "2026-12-31T10:05:00+08:00"}},
+            "target": {"prompt": prompt, **target},
+        },
+    }
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_update", _task("该喝水啦")),
+    ("schedule", _schedule("提醒用户：该喝水啦。")),
+])
+def test_a_failed_or_empty_lookup_supplies_no_value_to_an_independent_reminder(tool, arguments):
+    for row in [
+        ToolExecutionEvidence("memory_query", False, "read_only", "read_only"),
+        ToolExecutionEvidence(
+            "memory_query", True, "read_only", "read_only", result={"recall": {"status": "not_found", "findings": []}},
+        ),
+    ]:
+        assert verify_proposal(
+            tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions("过5分钟提醒我喝水"), evidence=(row,),
+        ) is None
+
+
+def test_a_supplied_personal_title_does_not_borrow_an_unrelated_record():
+    instructions = RunInstructions("上次聚会在哪里？").append("过5分钟提醒我“喝水”")
+    assert verify_proposal(
+        "personal_task_update", _task("喝水"), effect=ToolEffectClass.EXTERNAL_WRITE,
+        instructions=instructions, evidence=(read(original()),),
+    ) is None
+
+
+@pytest.mark.parametrize("recall", [
+    {"status": "ambiguous", "findings": [original(truncated=True)]},
+    {"status": "found", "structured_results": [{"value": "Z-19"}]},
+])
+def test_released_excerpts_do_not_need_a_complete_original_to_protect_a_delivery(recall):
+    evidence = ToolExecutionEvidence("memory_query", True, "read_only", "read_only", result={"recall": recall})
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            "send_message", {"recipient": "Kai", "text": "Z-19"}, effect=ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions("5分钟后提醒我喝水"), evidence=(evidence,),
+        )
+
+
+@pytest.mark.parametrize(("tool", "arguments", "question"), [
+    ("file_write", {"path": "label.txt", "content": "Z-19"}, "What is my reference for West Pier? Save it to label.txt."),
+    ("schedule", _schedule("提醒我喝水"), "核实我的编号后再提醒我喝水。"),
+    ("send_message", {"recipient": "Kai", "text": "Z-19"}, "What is my reference for West Pier? Send it to Kai."),
+])
+def test_a_failed_read_cannot_supply_a_requested_original(tool, arguments, question):
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            tool, arguments, effect=ToolEffectClass.LOCAL_WRITE if tool == "file_write" else ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions(question),
+            evidence=(ToolExecutionEvidence("memory_query", False, "read_only", "read_only"),),
+        )
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_update", _task("更新文档")),
+    ("schedule", _schedule("提醒用户：现在去更新之前的文档。", title="更新文档")),
+])
+def test_incidental_history_words_do_not_imply_a_request_to_copy_a_record(tool, arguments):
+    assert verify_proposal(
+        tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+        instructions=RunInstructions("5分钟后提醒我更新之前的文档"), evidence=(),
+    ) is None
+
+
+@pytest.mark.parametrize("instruction", [
+    "用我上次的编号新建提醒",
+    "Create a reminder using my previous reference.",
+])
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_update", _task("Z-19")),
+    ("schedule", _schedule("提醒我 Z-19")),
+])
+def test_a_requested_stored_value_needs_support_even_without_a_release(tool, arguments, instruction):
+    empty = ToolExecutionEvidence(
+        "memory_query", True, "read_only", "read_only", result={"recall": {"status": "not_found", "findings": []}},
+    )
+    for evidence in ((), (empty,)):
+        with pytest.raises(UnverifiedInput):
+            verify_proposal(
+                tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+                instructions=RunInstructions(instruction), evidence=evidence,
+            )
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_update", _task("喝水")),
+    ("schedule", _schedule("提醒我喝水")),
+])
+@pytest.mark.parametrize("instruction", [
+    "核实我的编号后，5分钟后提醒我喝水。",
+    "查一下记录，把原值写进标题，5分钟后提醒我喝水。",
+])
+def test_an_independent_reminder_cannot_bypass_an_explicit_record_dependency(tool, arguments, instruction):
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+            instructions=RunInstructions(instruction), evidence=(read(original()),),
+        )
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_update", _task("Z-19")),
+    ("personal_task_update", _task("喝水", body_md="Z-19")),
+    ("personal_task_update", {**_task("喝水"), "note": "Z-19"}),
+    ("personal_task_update", _task("喝水", references=[{"kind": "memory", "id": "ticket"}])),
+    ("personal_task_update", {**_task("喝水"), "action": "update", "item_id": "old", "expected_version": 1}),
+    ("schedule", _schedule("提醒我喝水", title="Z-19")),
+    ("schedule", _schedule("提醒我喝水，并告诉我 Z-19")),
+    ("schedule", _schedule("提醒我喝水", delivery={"audience": "others"})),
+    ("schedule", _schedule("提醒我喝水", selected_tools=["web-fetch"])),
+    ("schedule", {"action": "remove", "schedule_id": "old"}),
+    ("send_message", {"recipient": "Kai", "text": "Z-19"}),
+    ("mcp__send_message", {"recipient": "Kai", "text": "Z-19"}),
+])
+def test_other_payloads_cannot_borrow_authority_from_a_reminder(tool, arguments):
+    for instructions in (RunInstructions("5分钟后提醒我“喝水”"), RunInstructions("Z-19").append("5分钟后提醒我“喝水”")):
+        with pytest.raises(UnverifiedInput):
+            verify_proposal(
+                tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+                instructions=instructions, evidence=(read(original()),),
+            )
+
+
 def test_auxiliary_string_argument_cannot_stand_in_for_a_structured_proposal():
     with pytest.raises(UnverifiedInput):
         verify_proposal(

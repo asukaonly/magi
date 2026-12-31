@@ -289,6 +289,14 @@ Literal targets keep their own meaning.
 
 ### Verified action inputs
 
+Track lookup attempts separately from disclosure. A failed or empty
+lookup cannot establish a value and does not make an independent action
+memory-derived. A partial result, excerpt, entity, asset or structured
+result can disclose information even when it cannot establish a usable
+literal. The [execution owner](../task-agent-runtime-architecture.md)
+checks whether the instruction explicitly depends on records and whether
+the proposed payload could carry disclosed content.
+
 An original can support discussion without proving a current parameter.
 For exact reuse, the memory owner requires a complete released L1 self-report
 from the current instruction, a matching subject and property, and one
