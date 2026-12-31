@@ -19,8 +19,13 @@ async def test_conditional_mutations_update_live_jobs_and_preserve_paused_defini
         assert first.revision > 0
         initial_job = service._scheduler.get_job(first.schedule_id)
         assert initial_job is not None
+        service._scheduler.remove_job(initial_job.id)
+        with pytest.raises(ScheduleConflictError):
+            await service.schedule(definition, create_only=True, expected_revision=first.revision - 1)
+        assert service._scheduler.get_job(initial_job.id) is None
         repeated = await service.schedule(definition, create_only=True)
         assert repeated.revision == first.revision
+        assert service._scheduler.get_job(initial_job.id) is not None
 
         paused = await service.schedule(replace(first, enabled=False), expected_revision=first.revision)
         assert paused.revision > first.revision

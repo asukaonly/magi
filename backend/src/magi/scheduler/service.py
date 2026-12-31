@@ -6,7 +6,7 @@ import asyncio
 import dataclasses
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal, TypeVar
 from zoneinfo import ZoneInfo
@@ -256,22 +256,16 @@ class SchedulerService:
     ) -> ScheduleDefinition:
         async with self._schedule_lock:
             existing = await self._repository.get_schedule(definition.schedule_id)
+            unchanged = existing is not None and existing.same_configuration_as(definition)
             if create_only:
                 fingerprint = await self._repository.get_creation_fingerprint(definition.schedule_id)
-                if fingerprint is not None:
-                    if (
-                        fingerprint != schedule_creation_fingerprint(definition) or existing is None
-                        or not existing.same_configuration_as(definition)
-                    ):
-                        raise ScheduleConflictError("Schedule creation was already accepted; reload the schedule list")
-                    if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, existing.job_id or existing.schedule_id)) is None:
-                        await self._upsert_job(existing)
-                    return existing
+                if fingerprint is None and existing is not None:
+                    raise ScheduleConflictError("Schedule identifier is already in use")
+                if fingerprint is not None and (not unchanged or fingerprint != schedule_creation_fingerprint(definition)):
+                    raise ScheduleConflictError("Schedule creation was already accepted; reload the schedule list")
             if expected_revision is not None and (existing is None or existing.revision != expected_revision):
                 raise ScheduleConflictError("Schedule changed on the center")
-            if create_only and existing is not None:
-                raise ScheduleConflictError("Schedule identifier is already in use")
-            if existing is not None and existing.same_configuration_as(definition):
+            if existing is not None and unchanged:
                 job_id = existing.job_id or existing.schedule_id
                 if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, job_id)) is None:
                     await self._upsert_job(existing)
@@ -289,10 +283,8 @@ class SchedulerService:
             if definition.enabled:
                 await self._upsert_job(definition, preserve_next_run=existing is not None and existing.trigger == definition.trigger)
             else:
-                try:
+                with suppress(JobLookupError):
                     await self._scheduler_call(self._scheduler.remove_job, definition.job_id or definition.schedule_id)
-                except JobLookupError:
-                    pass
             return await self._readback(definition)
 
     async def _readback(self, definition: ScheduleDefinition) -> ScheduleDefinition:
@@ -444,10 +436,8 @@ class SchedulerService:
         if schedule is not None and (key := interval_cadence_hash(schedule)) is not None:
             self._interval_deadlines.pop(key, None)
         job_id = schedule.job_id if schedule is not None else schedule_id
-        try:
+        with suppress(JobLookupError):
             await self._scheduler_call(self._scheduler.remove_job, job_id)
-        except JobLookupError:
-            pass
         if schedule is not None:
             await self._repository.clear_target_schedule_binding(
                 schedule.target_type, schedule.target_key
