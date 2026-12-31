@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from magi.events.literals import QUOTED, mask_quoted, quoted_literal
+from magi.events.literals import QUOTED, instruction_text, mask_quoted, quoted_literal
 
 from .calendar import without_calendar
 from .goals import TASK_CREATE, Action, ActionGoal
@@ -427,21 +427,21 @@ def action_requirements(text: str) -> ActionRequirements:
     return ActionRequirements(tuple(_read_requirements(goals, limits)), tuple(forbidden))
 
 
-def current_action_text(text: str) -> str:
-    """Retain the conditions on the write, excluding work for the future self."""
-    def header(part: re.Match[str]) -> str:
-        clause = part[0]
+def action_conditions(text: str) -> str:
+    """Exclude quoted and future work from prerequisites for every tool in this revision."""
+    def current(clause: str) -> str:
         for verb in _predicates(clause):
             head, rest = clause[:verb.end], clause[verb.end:]
             if verb.kind == "reminder" and head.endswith("提醒我"):
                 return head
-            if verb.creates_task(clause) and rest.lstrip().startswith((":", "：")):
-                return head
             if verb.creates_task(clause) or (verb.kind == "reminder" and head.lower().endswith("remind me")):
+                body = rest.lstrip()
+                if body.startswith((":", "：")) and not body[1:].lstrip().lower().startswith(("标题", "title")):
+                    return head
                 return head + rest.lower().partition(" to ")[0]
         return clause
 
-    return re.sub(r"[^，,。；;！？!?\n.]+", header, text)
+    return "".join(current(part) for part in re.split(r"([，,。；;！？!?\n.])", instruction_text(text)))
 
 
 def requested_actions(text: str) -> tuple[ActionGoal, ...]:

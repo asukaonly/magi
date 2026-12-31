@@ -8,7 +8,7 @@ from typing import Any
 
 from magi.control.actions.assertions import requires_claim_review
 from magi.control.actions.goals import ActionGoal
-from magi.control.actions.requirements import ActionRequirements, action_requirements, requested_actions
+from magi.control.actions.requirements import ActionRequirements, action_conditions, action_requirements, requested_actions
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,10 @@ class RunInstructions:
     def actions(self) -> ActionRequirements:
         """Share constraints within this revision only. Never cache owner text globally."""
         return action_requirements(self.text)
+
+    @cached_property
+    def conditions(self) -> str:
+        return action_conditions(self.text)
 
     @cached_property
     def hold_answer(self) -> bool:

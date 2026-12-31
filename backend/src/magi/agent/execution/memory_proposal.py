@@ -109,7 +109,7 @@ def verify_proposal(
     ):
         consequential = False
     if not requires_record_check(
-        instructions.text, has_read=bool(reads), disclosed=any(map(_disclosed_records, reads)),
+        instructions.conditions, has_read=bool(reads), disclosed=any(map(_disclosed_records, reads)),
         consequential=consequential, stores_content=stores_content,
     ):
         return None

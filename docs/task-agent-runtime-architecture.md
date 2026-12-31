@@ -2318,7 +2318,10 @@ The normal approval and receipt checks still apply to that delivery.
 A failed or empty memory lookup alone introduces no stored input into an
 independent reminder. An explicit condition to verify or reuse a stored value
 still requires evidence. Distinguish referring to earlier work in a new
-task from asking to copy a value from that work. Once records are exposed,
+task from asking to copy a value from that work. The same distinction applies
+to preparatory reads, including a search for existing tasks. A field assignment
+or separate instruction to verify a value remains a current condition.
+Once records are exposed,
 a literal personal task title supplied in the current instruction can stand
 on its own only for a new item without additional content or links. It
 cannot establish a background prompt for a schedule or authorize a change

@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import re
 
-from magi.events.literals import instruction_text
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup
 
 from .property_request import requested_property
-from .requirements import current_action_text
 
 _RECORD = re.compile(
     r"(?:查|从|核对|验证|参考)(?:阅|看|我的)?(?:以往|保存的|聊天|历史)?记录|记忆|历史记录|之前(?:说|选|提|给|告诉)|上次|上回|原值|之前的|以前的|核对记录|"
@@ -42,12 +40,9 @@ _STORED_INPUT = re.compile(
 
 
 def requires_record_check(
-    text: str, *, has_read: bool, disclosed: bool, consequential: bool, stores_content: bool,
+    instruction: str, *, has_read: bool, disclosed: bool, consequential: bool, stores_content: bool,
 ) -> bool:
     """Distinguish a required verification from incidental access to history."""
-    instruction = instruction_text(text)
-    if stores_content:
-        instruction = current_action_text(instruction)
     records = bool(_RECORD.search(instruction))
     dependent = bool(_VERIFY.search(instruction))
     literal_write = stores_content and bool(_LITERAL_COPY.search(instruction))
@@ -63,7 +58,7 @@ def requires_record_check(
         return False
     if disclosed or (has_read and requested_property(instruction)):
         return True
-    return records and not stores_content and not declines_record_lookup(text)
+    return records and not stores_content and not declines_record_lookup(instruction)
 
 
 def supplies_replacement(text: str, value: str) -> bool:

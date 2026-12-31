@@ -466,6 +466,8 @@ def test_a_failed_read_cannot_supply_a_requested_original(tool, arguments, quest
 
 
 @pytest.mark.parametrize(("tool", "arguments"), [
+    ("personal_task_query", {"search": "回复小王"}),
+    ("current_time", {}),
     ("personal_task_update", _task("更新文档")),
     ("schedule", _schedule("提醒用户：现在去更新之前的文档。", title="更新文档")),
 ])
@@ -481,15 +483,31 @@ def test_a_failed_read_cannot_supply_a_requested_original(tool, arguments, quest
     "Remind me to use my previous outline in 5 minutes.",
 ])
 def test_incidental_history_words_do_not_imply_a_request_to_copy_a_record(tool, arguments, instruction):
+    effect = ToolEffectClass.READ_ONLY if tool in {"personal_task_query", "current_time"} else ToolEffectClass.EXTERNAL_WRITE
     assert verify_proposal(
-        tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
+        tool, arguments, effect=effect,
         instructions=RunInstructions(instruction), evidence=(),
     ) is None
 
 
 @pytest.mark.parametrize("instruction", [
+    "新建待办：核实我的编号再回复小王。核实我的证件号后发给小李。",
+    "提醒我去喝水，然后核实我的编号再发给小李。",
+    "Create a task to check my number. Verify my ticket before sending it to Kai.",
+])
+def test_verification_on_an_independent_command_survives_a_task_body(instruction):
+    with pytest.raises(UnverifiedInput):
+        verify_proposal(
+            "send_message", {"recipient": "Kai" if instruction.isascii() else "小李", "text": "Z-19"},
+            effect=ToolEffectClass.EXTERNAL_WRITE, instructions=RunInstructions(instruction), evidence=(),
+        )
+
+
+@pytest.mark.parametrize("instruction", [
     "用我上次的编号新建提醒",
     "新建待办，标题用我上次的编号",
+    "新建待办：标题用我上次的编号",
+    "Create a task: title using my previous reference.",
     "Create a task using my previous reference.",
     "5分钟后提醒我喝水，标题用我上次的编号。",
     "Create a reminder using my previous reference.",
