@@ -73,7 +73,7 @@ def _portable_limit(text: str) -> str:
     if all_personas:
         statement = statement[all_personas.end():].strip()
         if len(statement) <= 96 and _LIMIT.match(statement) and not re.search(
-            r"[，,；;。.!！\n]|因为|由于|所以|但是|不过|但|而且|也可以|\b(?:but|because|and|since)\b", statement, re.I,
+            r"[，,；;。.!！\n]|因为|由于|所以|不过|但|而且|也可以|\b(?:but|because|and|since)\b", statement, re.I,
         ):
             return statement
         return ""

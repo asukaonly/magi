@@ -62,7 +62,7 @@ _FORGET_EN = re.compile(
     re.I,
 )
 _NON_TOPIC = re.compile(
-    r"吗|了么|了吗|然后|顺便|另外|并且|以及|但是|不过|如果|会怎样|会怎么样|"
+    r"吗|了么|然后|顺便|另外|并且|以及|但是|不过|如果|会怎样|会怎么样|"
     r"提醒|并帮|不要|除了|所有|全部|[和与]|"
     r"\b(?:and|or|but|except|unless|if|then|all|everything)\b",
     re.I,

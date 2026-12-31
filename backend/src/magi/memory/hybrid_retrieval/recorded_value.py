@@ -21,7 +21,7 @@ _OTHER = re.compile(
     r"\b(?:how to|how many|when|where|which|live|valid|previous|before|old|all|first|not|no|earliest|days?)\b", re.I,
 )
 _UNCERTAIN = re.compile(
-    r"[?？]|不确定|可能|未来|未知|不清楚|忘了|已作废|已失效|有误|错误|停用|作废|无效|不是|预计|即将|旧密码|过期"
+    r"[?？]|不确定|可能|未来|未知|不清楚|忘了|已失效|有误|错误|停用|作废|无效|不是|预计|即将|旧密码|过期"
     r"|\b(?:maybe|probably|unknown|not|never|incorrect|invalid|wrong|expires?|expired|future|will|expected|estimate)\b", re.I,
 )
 _VALUE = re.compile(
@@ -187,9 +187,9 @@ def check_measurements(
         )
         incompatible = not dimension.search(text) and any(other.search(text) for other in _DIMENSIONS)
         different_medium = (
-            bool(re.search(r"air temperature|气温|空气温度", query, re.I))
+            bool(re.search(r"air temperature|气温", query, re.I))
             and bool(re.search(r"water temperature|水温", text))
-            and not re.search(r"air temperature|气温|空气温度", text)
+            and not re.search(r"air temperature|气温", text)
         )
         different_axis = (
             bool(re.search(r"height|高度", query, re.I)) and bool(re.search(r"width|diameter|直径|宽度", text))

@@ -9,7 +9,7 @@ from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup
 from .property_request import requested_property
 
 _RECORD = re.compile(
-    r"(?:查|从|核对|验证|参考)(?:阅|看|我的)?(?:以往|保存的|聊天|历史)?记录|记忆|历史记录|之前(?:说|选|提|给|告诉)|上次|上回|原值|之前的|以前的|核对记录|"
+    r"(?:查|从|核对|验证|参考)(?:阅|看|我的)?(?:以往|保存的|聊天|历史)?记录|记忆|历史记录|之前(?:说|选|提|给|告诉)|上次|上回|原值|之前的|以前的|"
     r"\b(?:my (?:records?|history)|memor(?:y|ies)|previously|last time|original value|on file)\b", re.I,
 )
 _VERIFY = re.compile(

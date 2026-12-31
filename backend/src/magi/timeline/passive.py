@@ -26,8 +26,8 @@ WEB_SOURCES = frozenset(
 # This is additional defense for calendar labels. The album never promotes a raw
 # browser title, even when the source applied no labels and no pattern matches.
 _SENSITIVE = re.compile(
-    r"porn|nsfw|xvideos|xnxx|onlyfans|xxx|成人(?:内容|视频|网站)|色情|情色|成人视频|裸聊|"
-    r"密码|验证码|私密|无痕|隐私浏览|病历|诊断报告|银行账户|支付密码|"
+    r"porn|nsfw|xvideos|xnxx|onlyfans|xxx|成人(?:内容|视频|网站)|色情|情色|裸聊|"
+    r"密码|验证码|私密|无痕|隐私浏览|病历|诊断报告|银行账户|"
     r"\b(?:incognito|private browsing|inprivate|passwords?|passcodes?|one.time.code|"
     r"medical records?|bank statements?|adult videos?|explicit content)\b",
     re.I,
