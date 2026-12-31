@@ -187,9 +187,11 @@ class _SkillToolExecutor:
                 snapshot = self._snapshot_result(result, trace)
                 self._record_result_span(span, snapshot)
                 await self._dispatch_post_hook(request, workspace_root, arguments, snapshot)
-                return self._to_tool_call_result(request, snapshot)
+                receipt = self._to_tool_call_result(request, snapshot)
             except Exception as exc:
-                return self._handle_exception(span, request, trace, exc)
+                receipt = self._handle_exception(span, request, trace, exc)
+            receipt.dispatched_arguments = arguments
+            return receipt
 
     @staticmethod
     def _set_initial_span_attributes(

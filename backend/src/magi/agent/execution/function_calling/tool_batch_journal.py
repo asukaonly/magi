@@ -21,20 +21,6 @@ from .types import ToolCall, ToolCallResult
 logger = get_logger(__name__)
 
 MAX_RUNTIME_STATUS_CHARS = 2_000
-_ADMISSION_REJECTION_CODES = frozenset(
-    {
-        "ACCESS_DENIED",
-        "AUTH_REQUIRED",
-        "PERMISSION_DENIED",
-        "POLICY_BLOCKED",
-        "READ_ONLY",
-        "ROLE_NOT_ALLOWED",
-        "TOOL_EFFECT_ALREADY_COMPLETED",
-        "TOOL_EFFECT_IDENTITY_REQUIRED",
-        "TOOL_EFFECT_LEDGER_UNAVAILABLE",
-        "TOOL_EFFECT_UNCERTAIN",
-    }
-)
 
 
 @dataclass(slots=True)
@@ -203,7 +189,7 @@ class FunctionCallingToolBatchJournal:
             execution_agent_id=ctx.execution_agent_id,
         )
         if state.journal is not None:
-            if _tool_execution_was_admitted(result):
+            if result.dispatched_arguments is not None or result.effect_state is not None:
                 await state.journal.append(
                     AgentRunEventType.TOOL_EFFECT_ADMITTED,
                     step_index=iteration,
@@ -374,10 +360,6 @@ def _normalize_runtime_status_text(value: Any) -> str:
     if len(text) <= MAX_RUNTIME_STATUS_CHARS:
         return text
     return f"{text[:MAX_RUNTIME_STATUS_CHARS].rstrip()}..."
-
-
-def _tool_execution_was_admitted(result: ToolCallResult) -> bool:
-    return result.effect_state is not None or str(result.error_code or "").strip().upper() not in _ADMISSION_REJECTION_CODES
 
 
 __all__ = [

@@ -139,6 +139,46 @@ async def test_tool_evidence_uses_authorized_action_after_hooks(
 
 
 @pytest.mark.asyncio
+async def test_only_dispatched_proposals_are_admitted_to_the_journal(runtime, monkeypatch):
+    from magi.agent.execution.function_calling.step_tool_batch import FunctionCallingToolBatchExecutor
+    from magi.agent.execution.journal import AgentRunJournal
+    from magi.control.run_control import null_run_control
+    from magi.runtime_trace.run_events import AgentRunEventType
+
+    host, bus = runtime
+    monkeypatch.setattr("magi.hooks.dispatch.dispatch_hook", AsyncMock(
+        side_effect=[HookDecision.deny("Rejected"), HookDecision.cont(), HookDecision.cont()],
+    ))
+    state = FunctionCallingStepState(
+        instructions=RunInstructions("Echo"), messages=[], effective_system_prompt="system",
+        tools=host._build_tools_parameter(["echo"]),
+        journal=AgentRunJournal(run_id="r", user_id="u", session_id="s", turn_id="t"),
+    )
+    calls = [
+        ToolCall("denied", "echo", {"text": "first"}),
+        ToolCall("repeat", "echo", {"text": "first"}),
+        ToolCall("unoffered", "other", {}),
+        ToolCall("accepted", "echo", {"text": "second"}),
+    ]
+    records, _ = await FunctionCallingToolBatchExecutor(host)._execute_tool_batch(
+        state=state, iteration=1, iteration_started_at_ms=None, cancel_token=null_run_control().abort_token,
+        tool_calls=calls, ctx=StepExecutionContext(
+            instructions=state.instructions, user_id="u", session_id="s", turn_id="t",
+            run_id="r", run_revision=0, execution_preset="chat", execution_agent_id="chat", execution_workspace=None,
+        ),
+    )
+    assert [r.result.error_code for r in records] == [
+        "HOOK_DENIED", "REPEATED_FAILED_TOOL_CALL", "TOOL_NOT_OFFERED", None,
+    ]
+    assert records[-1].result.data == "second"
+    bus.publish.assert_awaited_once()
+    assert [
+        event.payload["tool_call_id"] for event in state.journal.events
+        if event.event_type is AgentRunEventType.TOOL_EFFECT_ADMITTED
+    ] == ["accepted"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("when", ["admission", "during", "settling"])
 async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_schema, monkeypatch, when):
     import asyncio

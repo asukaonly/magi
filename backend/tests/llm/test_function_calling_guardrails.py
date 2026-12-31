@@ -399,6 +399,7 @@ async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path
     )
 
     assert result.success is True
+    assert result.dispatched_arguments == {"path": "src"}
     assert len(skill_runner.calls) == 1
     recorded_call = skill_runner.calls[0]
     assert recorded_call["skill_name"] == "demo"

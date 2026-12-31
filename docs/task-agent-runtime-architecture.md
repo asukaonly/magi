@@ -583,7 +583,10 @@ Slash recognition is owned before the model-facing run:
   ledger are still current after waiting for clear or validation. A replacement
   never inherits approval, even when the same tool object is installed again.
   Execution evidence uses the admitted effect metadata through post-hooks and
-  teardown. Direct commands carry the `user` trigger and require no model generation.
+  teardown. The model run journal records effect admission only when the
+  invocation carries dispatch arguments or a ledger outcome. Rejected proposals
+  retain their result without a fabricated admission. Arguments stay out of
+  the admission event. Direct commands carry the `user` trigger and require no model generation.
   A command rechecks availability before dispatch, records the effective
   arguments with the result and leaves unknown effects for reconciliation.
   Chat owns command admission. A client submission key names one immutable
