@@ -150,15 +150,20 @@ before dispatch.
 
 Phase 1 recalls relevant catalog candidates with aliases and bounded original
 source context. A batch sends identical event text once and groups the mentions
-that use it. Each mention keeps its own key, candidates and candidate evidence.
+that use it. Each mention keeps its own key, candidates and candidate evidence,
+and binds its disambiguation context and structured hints to the exact batch
+events that contain that mention rather than only the final event of the batch.
 Single and multiple mentions use the same resolution entry point and decision
 checks. Only keys sent to the current recipient may receive a match or a
 new-identity decision. Undisclosed and omitted mentions remain unresolved.
 Supplemental resolution permits cross-type candidates and
 applies validated matches to concrete entities as well as concepts. A returned
-ID must belong to the supplied candidate set. Explicitly distinct objects may
-allocate independent opaque identities; unresolved ambiguity does not. Display
-names and categories are not allocation keys, even for two homonyms in the same
+ID must belong to the supplied candidate set. Explicitly distinct objects—and
+concrete grounded mentions with no competing catalog candidates and no invalid
+explicit ID—may allocate independent opaque identities; unresolved ambiguity
+does not. Claim-referenced grounded entities may allocate with moderate
+confidence while unreferenced standalone mentions retain the stricter high-confidence
+threshold. Display names and categories are not allocation keys, even for two homonyms in the same
 event. Resolution memoization is scoped to evidence and the individual local
 mention, never a global name-to-object binding. Subsequent extraction resolves
 against catalog evidence instead of reproducing an ID from text. Host allocation

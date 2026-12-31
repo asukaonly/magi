@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from magi.memory.l2.entities.catalog import L2EntityCatalog
-from magi.memory.l2.models import L2BatchEvent, L2EntityResolution, L2Phase1Entity, L2Phase1Result
+from magi.memory.l2.models import (
+    L2BatchEvent,
+    L2EntityResolution,
+    L2Phase1Entity,
+    L2Phase1FactClaim,
+    L2Phase1Result,
+)
 from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.l2.pipeline.entities.mention_evidence import PendingEntityResolution
 from magi.memory.l2.storage.utils import normalize_store_entity_ref
@@ -181,3 +187,88 @@ async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
         item.resolved_entity_id for item in first
     ]
     assert batches == [["0", "1"]]
+
+
+@pytest.mark.asyncio
+async def test_multi_event_batch_passes_mention_event_context_to_llm_resolution(pipeline):
+    await pipeline.state.entity_catalog.upsert_entity(
+        entity_id="place:kanazawa", canonical_name="金泽", entity_type="place"
+    )
+    captured_contexts: list[str] = []
+
+    async def resolve(*, items, **kwargs):
+        captured_contexts.extend(item.mention.context_text for item in items)
+        return {
+            item.mention_key: L2EntityResolution(
+                decision="match", matched_entity_id="place:kanazawa", confidence=0.95
+            )
+            for item in items
+        }
+
+    pipeline.state.llm_service = SimpleNamespace(resolve_entities_batch=resolve)
+    early_event = L2BatchEvent("evt-early", "今天去金泽玩了一圈")
+    late_event = L2BatchEvent("evt-late", "晚饭准备吃点清淡的")
+
+    resolved = await pipeline.entities.resolve_phase1_entities(
+        late_event,
+        L2Phase1Result(
+            entities=[L2Phase1Entity(surface="金泽", entity_type="place", confidence=0.95)]
+        ),
+        evidence_event_ids=[early_event.event_id, late_event.event_id],
+        evidence_events=[early_event, late_event],
+    )
+
+    assert captured_contexts == ["今天去金泽玩了一圈"]
+    assert [item.resolved_entity_id for item in resolved] == ["place:kanazawa"]
+
+
+@pytest.mark.asyncio
+async def test_unambiguous_new_entity_allocates_without_competing_candidates(pipeline):
+    event = L2BatchEvent("evt-kenrokuen", "去了兼六园，挺好看的")
+    resolved = await pipeline.entities.resolve_phase1_entities(
+        event,
+        L2Phase1Result(
+            entities=[
+                L2Phase1Entity(
+                    surface="兼六园",
+                    entity_type="place",
+                    is_new=False,
+                    confidence=0.95,
+                )
+            ]
+        ),
+        evidence_event_ids=[event.event_id],
+        evidence_events=[event],
+    )
+    assert len(resolved) == 1
+    assert resolved[0].resolved_entity_id is not None
+    assert len(await pipeline.state.entity_catalog.list_entities(limit=None)) == 1
+
+
+@pytest.mark.asyncio
+async def test_claim_referenced_entity_uses_lower_allocation_floor_than_standalone(pipeline):
+    event = L2BatchEvent("evt-hw", "我家里用的是 cx4121，顺便提到了一个随便说说的名词")
+    resolved = await pipeline.entities.resolve_phase1_entities(
+        event,
+        L2Phase1Result(
+            entities=[
+                L2Phase1Entity(surface="cx4121", entity_type="hardware", confidence=0.72),
+                L2Phase1Entity(surface="随便说说的名词", entity_type="concept", confidence=0.72),
+            ],
+            fact_claims=[
+                L2Phase1FactClaim(
+                    subject_ref="user:self",
+                    predicate="OWNS",
+                    object_ref="cx4121",
+                    object_type="hardware",
+                    evidence_text="我家里用的是 cx4121",
+                    supporting_event_ids=[event.event_id],
+                )
+            ],
+        ),
+        evidence_event_ids=[event.event_id],
+        evidence_events=[event],
+    )
+    by_surface = {item.mention_text: item.resolved_entity_id for item in resolved}
+    assert by_surface["cx4121"] is not None
+    assert by_surface["随便说说的名词"] is None

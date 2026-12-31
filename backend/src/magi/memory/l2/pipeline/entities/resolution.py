@@ -38,6 +38,24 @@ from .person_aliases import explicitly_selected_person, personal_alias_declarati
 
 logger = get_logger(__name__)
 
+_STANDALONE_ENTITY_ALLOCATION_CONFIDENCE = 0.9
+_CLAIM_REFERENCED_ENTITY_ALLOCATION_CONFIDENCE = 0.5
+
+
+def _claim_referenced_entity_surfaces(phase1_result: L2Phase1Result) -> set[str]:
+    surfaces: set[str] = set()
+    for claim in phase1_result.fact_claims:
+        for raw in (
+            claim.object_ref,
+            claim.object_surface,
+            claim.subject_ref,
+            claim.subject_surface,
+        ):
+            normalized = normalized_entity_name(str(raw or ""))
+            if normalized:
+                surfaces.add(normalized)
+    return surfaces
+
 
 @dataclass(eq=False)
 class EntityResolver:
@@ -197,6 +215,7 @@ class EntityResolver:
         pending: list[PendingEntityResolution] = []
         llm_batch_items: list[L2BatchEntityResolutionItem] = []
         context_only_mentions: list[ResolvedEntityMention] = []
+        claim_referenced_surfaces = _claim_referenced_entity_surfaces(phase1_result)
         for entity_index, entity in enumerate(phase1_result.entities):
             pending_item = self._build_phase1_entity_resolution_candidate(
                 entity=entity,
@@ -206,6 +225,10 @@ class EntityResolver:
             )
             if pending_item is None:
                 continue
+            pending_item.referenced_by_claim = bool(
+                normalized_entity_name(pending_item.mention_text) in claim_referenced_surfaces
+                or normalized_entity_name(pending_item.normalized_surface) in claim_referenced_surfaces
+            )
             pending_item.local_mention_key = str(entity_index)
             if projection_leases:
                 from ...batch_models import derive_projection_attempt_key
@@ -253,10 +276,12 @@ class EntityResolver:
                 source for source in evidence_events or [event]
                 if source.event_id in pending_item.source_event_ids
             ]
+            mention_sources = sources or [event]
             with entity_query_sources(sources, resolution=True):
                 await self._resolve_phase1_entity_candidate_locally(
                     pending_item,
                     event=event,
+                    mention_sources=mention_sources,
                     llm_batch_items=llm_batch_items,
                 )
             pending.append(pending_item)
@@ -442,22 +467,28 @@ class EntityResolver:
         pending_item: PendingEntityResolution,
         *,
         event: MemoryEvent | L2BatchEvent,
+        mention_sources: Sequence[MemoryEvent | L2BatchEvent] | None = None,
         llm_batch_items: list[L2BatchEntityResolutionItem],
     ) -> None:
-        for hint in (event.metadata_json or {}).get("structured_entity_hints", []):
-            if (
-                isinstance(hint, dict)
-                and hint.get("source_entity_key")
-                and normalized_entity_name(str(hint.get("mention_text") or ""))
-                == normalized_entity_name(pending_item.mention_text)
-                and hint.get("entity_type") == pending_item.entity_type
-            ):
-                hint_id = entity_hint_id(hint, source=event.source, event_id=event.event_id)
-                if await self._bind_existing(pending_item, hint_id, pending_item.mention_confidence):
-                    return
+        active_sources = list(mention_sources) if mention_sources else [event]
+        for source_event in active_sources:
+            for hint in (source_event.metadata_json or {}).get("structured_entity_hints", []):
+                if (
+                    isinstance(hint, dict)
+                    and hint.get("source_entity_key")
+                    and normalized_entity_name(str(hint.get("mention_text") or ""))
+                    == normalized_entity_name(pending_item.mention_text)
+                    and hint.get("entity_type") == pending_item.entity_type
+                ):
+                    hint_id = entity_hint_id(
+                        hint, source=source_event.source, event_id=source_event.event_id
+                    )
+                    if await self._bind_existing(pending_item, hint_id, pending_item.mention_confidence):
+                        return
         if pending_item.entity.resolved_id:
             if await self._bind_existing(pending_item, pending_item.entity.resolved_id, pending_item.mention_confidence):
                 return
+            pending_item.had_invalid_resolved_id = True
             pending_item.entity.resolved_id = None
 
         cached = self.state.cached_resolution(pending_item.cache_key)
@@ -476,6 +507,7 @@ class EntityResolver:
         await self._queue_phase1_entity_llm_resolution(
             pending_item,
             event=event,
+            mention_sources=active_sources,
             llm_batch_items=llm_batch_items,
         )
 
@@ -484,6 +516,7 @@ class EntityResolver:
         pending_item: PendingEntityResolution,
         *,
         event: MemoryEvent | L2BatchEvent,
+        mention_sources: Sequence[MemoryEvent | L2BatchEvent] | None = None,
         llm_batch_items: list[L2BatchEntityResolutionItem],
     ) -> None:
         if self.state.llm_service is None or not pending_item.entity_type:
@@ -494,10 +527,19 @@ class EntityResolver:
             entity_type=pending_item.entity_type,
             limit=20,
         )
+        pending_item.had_catalog_candidates = bool(candidate_entities)
         if not candidate_entities:
             return
 
-        candidate_entities = await self.entity_evidence.enrich_resolution_candidates(candidate_entities, current_texts=[event.content])
+        active_sources = list(mention_sources) if mention_sources else [event]
+        current_texts = list(
+            dict.fromkeys(
+                source.content for source in active_sources if str(source.content or "").strip()
+            )
+        ) or [event.content]
+        candidate_entities = await self.entity_evidence.enrich_resolution_candidates(
+            candidate_entities, current_texts=current_texts
+        )
         if not candidate_entities:
             return
         mention_key = f"{len(llm_batch_items)}"
@@ -508,8 +550,8 @@ class EntityResolver:
                 mention=L2EntityResolutionMention(
                     mention_text=pending_item.mention_text,
                     entity_type=pending_item.entity_type,
-                    context_text=event.content,
-                    source_metadata=event.metadata_json or {},
+                    context_text="\n".join(current_texts),
+                    source_metadata=active_sources[0].metadata_json or {},
                 ),
                 candidate_entities=[
                     L2EntityCandidate.from_dict(item) for item in candidate_entities
@@ -587,11 +629,30 @@ class EntityResolver:
         *,
         projection_leases: tuple[L2ProjectionLease, ...],
     ) -> None:
-        if not pending_item.entity.is_new:
+        if pending_item.had_invalid_resolved_id:
+            pending_item.resolved_confidence = 0.0
+            return
+        allow_new_allocation = pending_item.entity.is_new
+        if not allow_new_allocation and not pending_item.had_catalog_candidates:
+            if self.state.llm_service is not None:
+                allow_new_allocation = True
+            elif pending_item.entity_type:
+                existing_candidates = await self.catalog.find_resolution_candidates(
+                    pending_item.mention_text,
+                    entity_type=pending_item.entity_type,
+                    limit=1,
+                )
+                allow_new_allocation = not existing_candidates
+        if not allow_new_allocation:
             pending_item.resolved_confidence = 0.0
             return
         pending_item.resolved_confidence = pending_item.mention_confidence or None
-        if not pending_item.entity_type or pending_item.mention_confidence < 0.9:
+        min_confidence = (
+            _CLAIM_REFERENCED_ENTITY_ALLOCATION_CONFIDENCE
+            if pending_item.referenced_by_claim
+            else _STANDALONE_ENTITY_ALLOCATION_CONFIDENCE
+        )
+        if not pending_item.entity_type or pending_item.mention_confidence < min_confidence:
             return
         pending_item.resolved_entity_id = await allocate_identity(
             self.catalog, canonical_name=pending_item.normalized_surface, entity_type=pending_item.entity_type,

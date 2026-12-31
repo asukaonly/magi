@@ -24,6 +24,9 @@ class PendingEntityResolution:
     source_event_ids: tuple[str, ...] = ()
     local_mention_key: str = ""
     allocation_key: str = field(default_factory=lambda: uuid.uuid4().hex)
+    had_invalid_resolved_id: bool = False
+    had_catalog_candidates: bool = False
+    referenced_by_claim: bool = False
 
     @property
     def cache_key(self) -> tuple[str, str | None]:
