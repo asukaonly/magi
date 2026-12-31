@@ -133,7 +133,7 @@ def blocked_delivery(
         key = "plan_incomplete"
     elif reason_code == "plan_governance_unavailable":
         key = "plan_unavailable"
-    elif reason_code == "action_failed":
+    elif reason_code in {"action_denied", "action_failed"}:
         key = reason_code
     else:
         key = "unconfirmed"

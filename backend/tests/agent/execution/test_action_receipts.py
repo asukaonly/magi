@@ -72,6 +72,15 @@ def test_failed_operation_cannot_borrow_another_result_or_become_a_repair(answer
     assert evaluate([replace(failed, effect_state=ToolEffectState.SUCCEEDED)]).reason_code == "failed_after_commit"
 
 
+def test_authority_denial_is_not_an_effect_or_cleared_by_another_operation():
+    denied = replace(
+        change(ok=False), error_code="PERMISSION_DENIED", effect_state=None, action_receipts=(),
+    )
+    assert EffectCounts.collect([denied]) == EffectCounts()
+    assert evaluate([denied, change("other")], answer="Done.").reason_code == "action_denied"
+    assert evaluate([denied, change()]).outcome is CompletionOutcome.COMPLETE
+
+
 def test_task_has_its_own_receipt_while_reminder_is_pending_or_superseded():
     pending = change(pending=True)
     assert evaluate([pending]).reason_code == "reminder_pending"

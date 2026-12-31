@@ -8,6 +8,7 @@ from typing import Any, Coroutine
 
 from ....core.logger import get_logger
 from magi.control.cancel import CancelToken
+from ..evidence import AUTHORITY_DENIED
 from ..plan_evidence import PlanEvidence
 from ..memory_proposal import requires_source
 from ..tool_metadata import resolve_tool_capability_metadata
@@ -31,7 +32,6 @@ logger = get_logger(__name__)
 _SUPPRESS_TOOL = {
     "NO_PROVIDERS_CONFIGURED", "PROVIDER_CHALLENGE", "PROVIDER_NOT_CONFIGURED", "TOOL_EFFECT_UNCERTAIN",
 }
-_AUTHORITY_DENIED = {"AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
 _TERMINAL_EFFECT = {
     "TOOL_EFFECT_ALREADY_COMPLETED", "TOOL_EFFECT_IDENTITY_REQUIRED",
     "TOOL_EFFECT_LEDGER_UNAVAILABLE", "TOOL_EFFECT_UNCERTAIN",
@@ -45,7 +45,7 @@ def _can_replan(state: FunctionCallingStepState, failures: list[ToolCallResult])
         code = (result.error_code or "").strip().upper()
         if code in _TERMINAL_EFFECT:
             return False
-        if code in _AUTHORITY_DENIED or code in _SUPPRESS_TOOL:
+        if code in AUTHORITY_DENIED or code in _SUPPRESS_TOOL:
             denied.add(result.tool_name)
     return not denied or any(tool["function"]["name"] not in denied for tool in state.tools)
 

@@ -617,7 +617,8 @@ async def test_discover_then_request_and_verify_real_workspace_write(runtime, tm
             assert len(seen) == 4
         else:
             assert not target.exists()
-            assert result.status != "completed"
+            assert result.status == "blocked" and result.failure_reason == "action_denied"
+            assert result.delivery_status == "none" and not result.effects.applied
         assert all(len(tools) <= 3 for tools in seen)
     finally:
         await rules.close()

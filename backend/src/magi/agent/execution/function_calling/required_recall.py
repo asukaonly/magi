@@ -18,7 +18,7 @@ from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from magi.memory.retrieval_budget import retained_read_deadline
 from magi.runtime_trace.run_events import AgentRunEventType
 
-from ..evidence import ToolExecutionEvidence
+from ..evidence import AUTHORITY_DENIED, ToolExecutionEvidence
 from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
 from .responses import blocked_lookup, replace_stream_text
 from .run_input import AgentRunRequest
@@ -27,7 +27,7 @@ from .step_tool_batch import FunctionCallingToolBatchExecutor
 from .types import ToolCall, ToolCallResult
 
 _TRANSIENT = {"TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE"}
-_DENIED = {"ACCESS_DENIED", "AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
+_DENIED = AUTHORITY_DENIED | {"ACCESS_DENIED"}
 _UNAVAILABLE = {"CAPABILITY_UNAVAILABLE", "TOOL_NOT_FOUND", "UNKNOWN_TOOL", "TOOL_DISABLED"}
 
 

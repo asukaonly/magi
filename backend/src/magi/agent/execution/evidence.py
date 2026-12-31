@@ -20,6 +20,9 @@ from .contracts import EvidenceRef
 from magi.tools.effect_ledger import ToolEffectState
 
 
+AUTHORITY_DENIED = frozenset({"AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"})
+
+
 def text_evidence_ref(reference: str, text: str) -> EvidenceRef:
     """Identify the current run's supplied input or proposed text deliverable."""
     return EvidenceRef(

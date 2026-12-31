@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from .action_binding import ActionReceipt
-from .evidence import ToolExecutionEvidence
+from .evidence import AUTHORITY_DENIED, ToolExecutionEvidence
 
 
 _BoundReceipt = tuple[ActionReceipt, ToolExecutionEvidence]
@@ -76,16 +76,16 @@ def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionRe
 
 def incomplete_operation(evidence: Sequence[ToolExecutionEvidence]) -> str | None:
     """Track outstanding commands without interpreting user or assistant text."""
-    failed: set[str] = set()
+    failed: dict[str, str] = {}
     pending: set[str] = set()
     for item in evidence:
         if item.operation_ref:
             if not item.success:
-                failed.add(item.operation_ref)
+                failed[item.operation_ref] = "action_denied" if item.error_code in AUTHORITY_DENIED else "action_failed"
             elif not any(row.confirmed for row in item.action_receipts):
                 return "unverified_effect"
             else:
-                failed.discard(item.operation_ref)
+                failed.pop(item.operation_ref, None)
         if item.success:
             for receipt in item.action_receipts:
                 if receipt.kind == "reminder":
@@ -95,4 +95,4 @@ def incomplete_operation(evidence: Sequence[ToolExecutionEvidence]) -> str | Non
                         pending.discard(receipt.target)
     if pending:
         return "reminder_pending"
-    return "action_failed" if failed else None
+    return next(iter(failed.values()), None)

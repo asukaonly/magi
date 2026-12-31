@@ -1476,8 +1476,9 @@ It must not trigger another create. A reported write with no matching readback
 is uncertain. The host never reruns the write to obtain a better answer.
 
 The registry marks the invocation immediately before entering the tool.
-Superseded proposals and validation or approval rejections remain in the
-trace but create no outstanding operation. The execution journal tracks
+Superseded or structurally invalid proposals remain in the trace but
+create no outstanding operation. A denied write remains blocked until the
+same command is authorized and succeeds. The refusal creates no effect. The execution journal tracks
 failed writes separately from text delivery and read observations. A
 successful retry resolves the same command by its final authorized arguments
 or by the durable task request, action and item identity. A clock lookup, successful discovery or unrelated operation cannot

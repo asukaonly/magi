@@ -12,7 +12,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from ..action_binding import RECEIPT_TOOLS
 from ..context_fingerprint import stable_hash
 from ..tool_progress import BatchProgress
-from ..evidence import ToolExecutionEvidence
+from ..evidence import AUTHORITY_DENIED, ToolExecutionEvidence
 from magi.tools.effect_ledger import ToolEffectState
 from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
 from .child_instructions import child_payloads, current_child_reads, with_instruction_coverage
@@ -142,10 +142,11 @@ class FunctionCallingToolBatchJournal:
             record.tool_call.name,
         )
         operation_ref = None
-        # Only native calls that reached execution are operations. Validation
-        # and approval rejections stay visible in the tool trace.
-        args = result.dispatched_arguments
-        if args is not None and metadata.name in RECEIPT_TOOLS and metadata.effect_class is not ToolEffectClass.READ_ONLY:
+        # Rejection by the owner is a decision about the proposed write.
+        # A schema error or a superseded proposal is not.
+        if (metadata.name in RECEIPT_TOOLS and metadata.effect_class is not ToolEffectClass.READ_ONLY
+                and (result.dispatched_arguments is not None or result.error_code in AUTHORITY_DENIED)):
+            args = record.observed_call.arguments
             request_id = args.get("request_id") if metadata.name == "personal_task_update" else None
             operation_ref = stable_hash(
                 [metadata.name, args.get("action"), args.get("item_id"), request_id]
