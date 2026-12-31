@@ -1474,8 +1474,10 @@ and withdrawals as standalone commands. Each independent prohibition also
 withdraws its own earlier request.
 Concrete paths, recipients, task IDs and requested status, quoted content and
 explicit titles, weekdays, calendar dates, elapsed durations, clocks and
-zones must match current-run evidence. Vague times cannot certify a precise
-instant. Only a quoted title operand or labeled title supplies a literal
+zones must match current-run evidence. Treat an ISO timestamp as one calendar
+expression when locating an instruction. Its offset and date belong to the
+same clock in both a proposal and a displayed receipt. Vague times cannot
+certify a precise instant. Only a quoted title operand or labeled title supplies a literal
 title. Leave the wording of an ordinary reminder to the model. Do not turn
 the words left after removing a command and a date into an equality check.
 A name quoted inside an activity need not be the title. Treat the body of

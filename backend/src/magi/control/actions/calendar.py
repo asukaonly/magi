@@ -10,11 +10,14 @@ from zoneinfo import ZoneInfo
 
 _ZONE = re.compile(
     r"北京时间|中国时间|日本时间|东京时间|上海时间|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?"
+    r"|(?<=\d{2}:\d{2})(?:[+-]\d{2}:\d{2}|Z)"
     r"|(?:Asia|America|Europe|Australia|Africa|Pacific|Atlantic|Indian)/[a-zA-Z_/-]+", re.I,
 )
 _NAMED = {"北京时间": "Asia/Shanghai", "中国时间": "Asia/Shanghai", "上海时间": "Asia/Shanghai",
           "日本时间": "Asia/Tokyo", "东京时间": "Asia/Tokyo"}
-_DATE = re.compile(r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]|(\d{4})-(\d{1,2})-(\d{1,2})")
+_DATE = re.compile(
+    r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]|(\d{4})-(\d{1,2})-(\d{1,2})(?:T(?=\d{2}:))?"
+)
 _RELATIVE = re.compile(r"大后天|后天|明天|明早|明晚|今天|今晚|today|tomorrow|tonight", re.I)
 _DAYS = {"大后天": 3, "后天": 2, "明天": 1, "明早": 1, "明晚": 1, "tomorrow": 1}
 _CLOCK = re.compile(
@@ -35,7 +38,6 @@ _WEEKDAY = re.compile(
     r"|\b(?:(this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I,
 )
 _DAYS_EN = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_OFFSET = re.compile(r"(?<=\d)[+-]\d{2}:\d{2}")
 _VAGUE = re.compile(
     r"上午|下午|早上|中午|晚上|凌晨|(?:过一?|一)会儿?|晚一点|稍后|过几天|过一阵|每(?:天|周|月|年)|(?:纽约|巴黎|伦敦|美国|当地)时间"
     r"|\b(?:soon|later|shortly|every|daily|weekly|monthly|PST|PDT|EST|EDT|CST)\b", re.I,
@@ -43,14 +45,18 @@ _VAGUE = re.compile(
 
 
 def _timezone(name: str) -> tzinfo:
-    if name.startswith(("+", "-")) or name.upper().startswith(("UTC", "GMT")):
-        offset = re.sub("UTC|GMT|:", "", name.upper()) or "+0"
-        parts = offset[1:]
-        hours, minutes = (int(parts[:-2]), int(parts[-2:])) if len(parts) > 2 else (int(parts), 0)
-        if minutes > 59:
-            raise ValueError("Invalid timezone minutes")
-        return timezone(timedelta(hours=hours, minutes=minutes) * (-1 if offset[0] == "-" else 1))
-    return ZoneInfo(_NAMED.get(name, name))
+    if name.upper() in {"Z", "UTC", "GMT"}:
+        return timezone.utc
+    if name.upper().startswith(("UTC+", "UTC-", "GMT+", "GMT-")):
+        name = name[3:]
+    if not name.startswith(("+", "-")):
+        return ZoneInfo(_NAMED.get(name, name))
+    offset = name.replace(":", "")
+    if len(offset) <= 3:
+        offset += "00"
+    zone = datetime.strptime(offset.zfill(5), "%z").tzinfo
+    assert zone is not None
+    return zone
 
 
 def _number(value: str | None) -> int:
@@ -131,10 +137,10 @@ class Calendar:
 
     @classmethod
     def parse(cls, text: str) -> Calendar:
-        zones = tuple(m[0] for m in _ZONE.finditer(text)) + tuple(_OFFSET.findall(text))
+        zones = tuple(_ZONE.findall(text))
         # A Chinese weekday and hour can be adjacent ("周三十点"). Resolve
         # the day before recognizing numerals in the clock.
-        clocks = _WEEKDAY.sub(" ", _DURATION.sub(" ", _OFFSET.sub("", _ZONE.sub("", text))))
+        clocks = _WEEKDAY.sub(" ", _DURATION.sub(" ", _ZONE.sub(" ", text)))
         dates: list[tuple[int | None, int, int]] = []
         for value in _DATE.finditer(text):
             year, month, day = value.groups()[:3] if value[2] else value.groups()[3:]
@@ -206,6 +212,6 @@ def starts_with_calendar(text: str) -> bool:
 
 def without_calendar(text: str) -> str:
     """Mask calendar spans without moving verb or object offsets."""
-    for pattern in (_ZONE, _OFFSET, _DATE, _WEEKDAY, _DURATION, _CLOCK, _RELATIVE, _VAGUE):
+    for pattern in (_ZONE, _DATE, _WEEKDAY, _DURATION, _CLOCK, _RELATIVE, _VAGUE):
         text = pattern.sub(lambda match: " " * len(match[0]), text)
     return text
