@@ -248,30 +248,13 @@ def _tool_loop_fact(*, revision: int = 0) -> FactRecord:
     )
 
 
-def test_chat_task_agent_streaming_enabled_reads_streaming_preference(monkeypatch) -> None:
-    calls: list[tuple[str, object]] = []
-
-    def fake_get_user_preference(key: str, default: object = None) -> object:
-        calls.append((key, default))
-        return False
-
-    monkeypatch.setattr(chat_task_agent_module, "get_user_preference", fake_get_user_preference)
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
-
-    assert agent._streaming_enabled("u-chat") is False
-    assert calls == [("streaming_chat_enabled", False)]
-
-
-def test_chat_task_agent_disables_streaming_when_rhythm_is_enabled(monkeypatch) -> None:
-    monkeypatch.setattr(
-        chat_task_agent_module,
-        "get_user_preference",
-        lambda key, default=None: True if key == "streaming_chat_enabled" else default,
-    )
-    monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: True)
-    agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
-
-    assert agent._streaming_enabled("u-chat") is False
+@pytest.mark.parametrize(("streaming", "rhythm", "expected"), [
+    (False, False, False), (True, True, False), (True, False, True),
+])
+def test_chat_prepares_one_streaming_preference(monkeypatch, streaming, rhythm, expected) -> None:
+    monkeypatch.setattr(chat_task_agent_module, "get_user_preference", {"streaming_chat_enabled": streaming}.get)
+    monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: rhythm)
+    assert chat_task_agent_module._resolve_chat_runtime_preferences().streaming_chat_enabled is expected
 
 
 def test_chat_task_agent_reports_postprocess_retry_as_inflight(
@@ -509,11 +492,8 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
-    monkeypatch.setattr(
-        chat_task_agent_module,
-        "get_user_preference",
-        lambda key, default=None: enabled if key == "streaming_chat_enabled" else default,
-    )
+    # Preferences can change while a turn is running.
+    monkeypatch.setattr(chat_task_agent_module, "get_user_preference", {"streaming_chat_enabled": not enabled}.get)
     monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: False)
     emitted = AsyncMock()
     coordinator = SimpleNamespace(execute_request=AsyncMock(side_effect=error))
@@ -531,6 +511,7 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
         history=[],
         latest_user_message="hello",
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        streaming_chat_enabled=enabled,
         latest_payload=SimpleNamespace(turn_id=turn_id),
         conversation_history=[],
     )
@@ -582,7 +563,8 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
 
     from unittest.mock import AsyncMock
     emitted = AsyncMock()
-    monkeypatch.setattr(agent, "_streaming_enabled", lambda _: True)
+    monkeypatch.setattr(chat_task_agent_module, "get_user_preference", {"streaming_chat_enabled": True}.get)
+    monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: False)
     agent._coordinator = _FakeCoordinator()
     agent._preview_publisher = SimpleNamespace(dispatch_stream_chunk=emitted)
 
@@ -591,6 +573,8 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     first_fact.runtime_command_id = 101
     first_context = await agent.build_context(await agent.merge_facts([first_fact]))
     assert first_context.active_run.run_id is not None
+    assert first_context.streaming_chat_enabled
+    monkeypatch.setattr(chat_task_agent_module, "is_conversation_rhythm_enabled", lambda: True)
 
     result = await agent.execute_request(
         first_context,
@@ -603,6 +587,7 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
         emitted.assert_not_awaited()
         assert result.response_text == ""
     else:
+        assert result.streamed
         assert (await chat_store.get_turn("turn-1")).status == "failed"
         delivery = await chat_store.get_user_turn_delivery(turn_id="turn-1")
         assert delivery.delivery_state == "terminal"
@@ -618,6 +603,7 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(
     second_fact.delivery_attempt_no = 0
     second_fact.runtime_command_id = 102
     second_context = await agent.build_context(await agent.merge_facts([second_fact]))
+    assert not second_context.streaming_chat_enabled
 
     # The second admitted message owns a fresh root.
     assert second_context.active_run.run_id is not None

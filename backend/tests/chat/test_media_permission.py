@@ -17,6 +17,7 @@ from magi.agent.task_agents.handlers.contracts import ChatReplyContext, Prepared
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.attachment_storage import LocalChatAttachmentStorage
 from magi.chat.task_agent import chat_task_agent
+from magi.config.models import AppConfig
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
 from magi.control.run_control import null_run_control
 from magi.core.chat_assets.mutations import run_chat_asset_mutation
@@ -31,9 +32,10 @@ _PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY
 @pytest.mark.parametrize("reply", [False, True])
 async def test_image_permission_reaches_both_provider_formats(monkeypatch, permission, vision, reply):
     preferences = {} if permission is None else {"allow_media_grounding_for_conversation": permission}
-    core = SimpleNamespace(capabilities=SimpleNamespace(vision=vision))
+    config = AppConfig()
+    config.llm.selections["core"].capabilities.vision = vision
     monkeypatch.setattr(chat_task_agent, "get_user_preference", preferences.get)
-    monkeypatch.setattr(chat_task_agent, "get_config", lambda: SimpleNamespace(llm=SimpleNamespace(selections={"core": core})))
+    monkeypatch.setattr(chat_task_agent, "get_config", lambda: config)
     monkeypatch.setattr(chat_task_agent, "is_conversation_rhythm_enabled", lambda: False)
     prefs = chat_task_agent._resolve_chat_runtime_preferences()
     image = await run_chat_asset_mutation(

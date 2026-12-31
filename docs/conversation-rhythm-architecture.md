@@ -23,7 +23,9 @@ afterthought when the answer naturally supports that shape.
   expressive modes; persona-aware variation belongs to the main reply prompt.
 - Natural reply rhythm and token streaming are mutually exclusive. Enabling
   either setting disables the other, and backend execution enforces the same
-  rule even if configuration is edited outside the Settings UI.
+  rule even if configuration is edited outside the Settings UI. Chat preparation
+  resolves streaming eligibility once per turn. The model handler and preview
+  publisher use the same snapshot, including on provider errors.
 - Every visible segment must carry real information or conversational value.
   Empty filler, fake hesitation, and forced follow-up questions are product bugs.
 - Simple factual requests should stay single-message by default.

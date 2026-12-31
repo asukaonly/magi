@@ -551,7 +551,7 @@ class ChatTaskAgent(
             and context.session_id
             and turn_id
             and self._preview_publisher is not None
-            and self._streaming_enabled(context.user_id)
+            and context.streaming_chat_enabled
         ):
             sink = ChatPreviewStream(
                 self._preview_publisher,
@@ -600,15 +600,6 @@ class ChatTaskAgent(
         finally:
             if sink is not None:
                 await sink.close()
-
-    def _streaming_enabled(self, _user_id: str) -> bool:
-        try:
-            return (
-                bool(get_user_preference("streaming_chat_enabled", False))
-                and not is_conversation_rhythm_enabled()
-            )
-        except Exception:
-            return False
 
     async def finalize_result(self, context: ChatRuntimeContext, result: ExecutionResult) -> None:
         try:
@@ -685,22 +676,15 @@ class ChatTaskAgent(
 
 
 def _resolve_chat_runtime_preferences() -> _ChatRuntimePreferences:
-    streaming_chat_enabled = bool(get_user_preference("streaming_chat_enabled", False))
-    if is_conversation_rhythm_enabled():
-        streaming_chat_enabled = False
-    core_selection = get_config().llm.selections.get("core")
-    core_model_supports_vision = bool(
-        getattr(getattr(core_selection, "capabilities", None), "vision", False)
-    )
-    core_model_supports_tool_calls = bool(
-        getattr(getattr(core_selection, "capabilities", None), "tool_calling", True)
-    )
+    capabilities = get_config().llm.selections["core"].capabilities
     return _ChatRuntimePreferences(
-        streaming_chat_enabled=streaming_chat_enabled,
+        streaming_chat_enabled=(
+            get_user_preference("streaming_chat_enabled", False) is True and not is_conversation_rhythm_enabled()
+        ),
         allow_media_grounding_for_conversation=(
             get_user_preference("allow_media_grounding_for_conversation", DEFAULT_ALLOW_MEDIA_GROUNDING)
             is True
         ),
-        core_model_supports_vision=core_model_supports_vision,
-        core_model_supports_tool_calls=core_model_supports_tool_calls,
+        core_model_supports_vision=capabilities.vision,
+        core_model_supports_tool_calls=capabilities.tool_calling,
     )
