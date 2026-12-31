@@ -43,6 +43,7 @@ class Fact:
     detail: str = ""
     # These keys never leave the service. Rebind verified links per model request.
     object_key: str = ""
+    artist_key: str = ""
     message_key: str = ""
     reply_to: str = ""
     origin: str = ""

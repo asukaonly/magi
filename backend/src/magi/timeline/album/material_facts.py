@@ -176,19 +176,17 @@ def _track(event: Event, zone: ZoneInfo, provenance: dict[str, Any]) -> Fact | N
         return None
     if album and provenance.get("album_name", album) != album:
         return None
-    origin = row.origin
-    if origin == "other" and provenance.get("origin") in ("playlist", "manual", "liked", "local"):
-        origin = provenance["origin"]
     return Fact(
         "track",
         row.label,
         artist,
         object_key=digest([row.stream, row.object_id]),
+        artist_key=row.artist_key,
         album=album,
         disc=row.disc,
         position=row.position,
-        origin=origin,
-        weak=origin in ("radio", "playlist"),
+        origin=row.origin,
+        weak=row.queued,
     )
 
 

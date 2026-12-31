@@ -76,8 +76,11 @@ typed text, music details and temporary same-object numbers. Only repeated
 verified keys get a number. The auxiliary model returns zero to ten groups
 of one to five unique row numbers. The host resolves every member in date
 order, rejects fabricated or duplicated references and never renders
-generated prose. An independent music passage needs a non-queue return
-across local dates. No playback or visit is asserted. The JSON transport
+generated prose. An independent music passage needs track or artist IDs
+from the same source connection on different local dates, separated by
+at least five minutes. Names alone cannot join artists. The local reader
+checks tracks first and groups unused titles by artist. Neither radio nor
+playlist updates qualify as returns. No playback or visit is asserted. The JSON transport
 can retry a rate limit and make one format repair with static feedback.
 Every dispatch and the final response revalidate the full material, even
 unselected originals. No memory clear barrier is held over the network.
@@ -151,7 +154,7 @@ queue alone, aliases, the apparent duration of a cache update and a liked
 flag alone do not establish a deliberate listen. Count records rather than
 claiming playback, preference or attention.
 
-Radio tracks cannot supply an endpoint or satisfy the cross-day test.
+Radio and playlist tracks cannot supply an endpoint or satisfy the cross-day test.
 A displayed selection allows at most two music groups and two web
 groups, even when one family could fill all four positions. The model
 shortlist is broader. Project links may carry a checked page category

@@ -22,7 +22,9 @@ from ..period_text import preview_text
 MUSIC_SOURCES = frozenset({"netease_music", "music", "apple_music", "spotify", "qq_music"})
 Kind = Literal["music", "genre", "project", "reading"]
 Section = Literal["overview", "code", "reviews", "issues", "changes", "releases", "checks", "docs"]
-Origin = Literal["radio", "search", "artist", "album", "other"]
+Origin = Literal[
+    "radio", "playlist", "search", "artist", "album", "manual", "liked", "local", "other"
+]
 Stream = tuple[str, str, str]
 
 _REPOSITORIES = {"github.com", "gitlab.com", "gitee.com"}
@@ -67,6 +69,36 @@ class Observation:
     album_key: str | None = None
     disc: int | None = None
     position: int | None = None
+    artist_key: str = ""
+
+    @property
+    def queued(self) -> bool:
+        return self.origin in ("radio", "playlist")
+
+
+_MUSIC_ORIGINS: dict[str, Origin] = {
+    "search": "search",
+    "artist": "artist",
+    "album": "album",
+    "manual": "manual",
+    "liked": "liked",
+    "likeMusic": "liked",
+    "local": "local",
+}
+
+
+def _origin(raw: object, typed: object) -> Origin:
+    # Queue evidence wins if two different source fields disagree.
+    for value in (raw, typed):
+        if value in ("userfm", "fm", "radio", "autoplay", "queue", "personal_fm"):
+            return "radio"
+    for value in (raw, typed):
+        if value in ("playlist", "myCreatePlaylist", "playlistHandoff"):
+            return "playlist"
+    for value in (typed, raw):
+        if isinstance(value, str) and value in _MUSIC_ORIGINS:
+            return _MUSIC_ORIGINS[value]
+    return "other"
 
 
 def single_navigation(provenance: dict[str, object], count: int | None) -> bool:
@@ -280,15 +312,6 @@ def observation(
         typed_origin = fields.get("music.origin", prov.get("origin"))
         if typed_origin != prov.get("origin", typed_origin):
             return None
-        origin: Origin = "other"
-        if raw_origin in ("userfm", "fm", "radio", "autoplay", "queue") or typed_origin in (
-            "radio",
-            "personal_fm",
-            "queue",
-        ):
-            origin = "radio"
-        elif raw_origin in ("search", "artist", "album"):
-            origin = raw_origin
         genre = fields.get("music.genre")
         album_id = fields.get("music.album_id")
         if album_id and str(prov.get("album_id", "")) != album_id:
@@ -303,11 +326,14 @@ def observation(
             artist or facts.title,
             track,
             facts.title,
-            origin,
+            _origin(raw_origin, typed_origin),
             genre if _plain(genre) else None,
             album_key=digest(["album", album_id]) if album_id else None,
             disc=_position(prov.get("disc_number")),
             position=_position(prov.get("track_number")),
+            artist_key=digest([source, connection, "artist", artist_id])
+            if artist and artist_id
+            else "",
         )
     # Aggregates are the same in both arms. A display-only original must not even
     # contribute an occurrence count, a date or a baseline to a model-eligible group.

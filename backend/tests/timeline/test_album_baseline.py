@@ -45,6 +45,7 @@ def test_share_uses_days_not_counts_and_requires_coverage_each_month_in_the_same
     assert compare_groups(groups, now, last + before[:6]) == groups
     for field in [
         dict(origin="radio"),
+        dict(origin="playlist"),
         dict(stream=("other", "a", "")),
         dict(stream=("netease_music", "b", "")),
     ]:

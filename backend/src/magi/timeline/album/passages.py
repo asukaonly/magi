@@ -23,15 +23,17 @@ def _worth_reading(group: Passage, zone: ZoneInfo) -> bool:
     if any(row.family != "music" for row in group):
         return True
     # A one-off play or an autoplay queue cannot carry a standalone passage.
-    days: dict[str, set[str]] = defaultdict(set)
+    first: dict[str, Original] = {}
     for row in group:
         fact = row.fact
         if fact.weak:
             continue
-        for key in (fact.object_key, fact.detail.casefold()):
+        for key in (fact.object_key, fact.artist_key):
             if key:
-                days[key].add(_day(row, zone))
-    return any(len(values) > 1 for values in days.values())
+                start = first.setdefault(key, row)
+                if row.timestamp - start.timestamp >= 300 and _day(row, zone) != _day(start, zone):
+                    return True
+    return False
 
 
 def problems(raw: dict[str, Any], *, count: int) -> list[str]:
@@ -84,10 +86,14 @@ def local_passages(rows: Passage, zone: ZoneInfo) -> Passages:
         buckets[row.family, key].append(row)
 
     ranked: list[tuple[int, Passage]] = []
+    artists: dict[str, list[Original]] = defaultdict(list)
     for bucket in buckets.values():
         group = _spread(bucket, zone)
         first = group[0]
         if not _worth_reading(group, zone):
+            for row in bucket:
+                if row.fact.artist_key:
+                    artists[row.fact.artist_key].append(row)
             continue
         if first.family in ("notes", "chat"):
             priority = 0 if len(group) > 1 else 1
@@ -98,6 +104,12 @@ def local_passages(rows: Passage, zone: ZoneInfo) -> Passages:
         else:
             continue
         ranked.append((priority, group))
+    # Prefer the track if it returned. Remaining tracks may show a return
+    # to one verified artist without reusing any of those originals.
+    for tracks in artists.values():
+        group = _spread(sorted(tracks, key=lambda row: row.timestamp), zone)
+        if _worth_reading(group, zone):
+            ranked.append((2, group))
     ranked.sort(key=lambda pair: (pair[0], -pair[1][-1].timestamp))
     return tuple(
         sorted((group for _, group in ranked[:MAX_PASSAGES]), key=lambda g: g[0].timestamp)

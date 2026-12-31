@@ -45,7 +45,7 @@ class _Month:
 def _months(rows: list[Observation]) -> dict[tuple[Stream, date], _Month]:
     months: dict[tuple[Stream, date], _Month] = defaultdict(_Month)
     for row in rows:
-        if row.origin != "radio":
+        if not row.queued:
             months[row.stream, row.day.replace(day=1)].add(row)
     return months
 

@@ -191,7 +191,9 @@ def _group(rows: list[Observation], kind: Kind, subject: str, title: str) -> Gro
 def group_observations(events: list[Observation]) -> list[Group]:
     """Group within a single device-visible source connection and browser profile."""
     subjects: dict[tuple[Stream, Kind, str], list[Observation]] = defaultdict(list)
-    unique = {event.event_id: event for event in events}
+    # A playlist is useful context in an active reading, not a standalone
+    # highlight. Do not count it as radio in the compact ballot either.
+    unique = {event.event_id: event for event in events if event.origin != "playlist"}
     for row in unique.values():
         subjects[row.stream, row.kind, row.subject].append(row)
     groups: list[Group] = []

@@ -72,6 +72,16 @@ def test_exploration_and_explicit_genre_never_double_count_artists():
     )
 
 
+@pytest.mark.parametrize("origin", ["playlist", "myCreatePlaylist", "playlistHandoff"])
+def test_playlists_cannot_make_a_return_or_a_genre_story_across_days(origin):
+    queue = [song(str(i), instant(i), "Tide", origin=origin, genre="Folk") for i in (2, 4, 6)]
+    assert all(project(item).queued for item in queue)
+    assert not grouped(song("one", instant(1), "Tide", origin="search"), *queue)
+    typed = song("typed", instant(10), "Tide", origin="search")
+    typed.metadata_json["activity_snapshot"]["provenance"]["origin"] = "playlist"
+    assert project(typed).origin == "playlist"
+
+
 def test_browser_uses_only_structural_facts_within_one_profile():
     older = page("a", instant(8), "owner/map/releases/tag/v1.0.0")
     newer = page("b", instant(9), "owner/map/releases/tag/v1.0.1")
