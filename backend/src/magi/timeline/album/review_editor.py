@@ -34,6 +34,7 @@ prove choice or listening. Radio and playlists are weak context. Music alone nee
 a return to a track or artist across days. Do not infer emotions or outcomes.
 Rows are [ref, local MM-DD HH:MM, kind, text, optional facts]. Words and notes
 are owner excerpts. Title, directions and search are only browser headings.
+A grouped heading combines older records. Never infer a visit count or return.
 Track facts include available artist, album, origin, disc and position. A shared
 object number denotes the same verified page or track within these rows only.
 Return only {"passages":[[1,2],[3]]} using actual integer refs, each at most once.
@@ -56,6 +57,8 @@ def project(rows: Passage, zone: ZoneInfo) -> str:
         detail: dict[str, Any] = {}
         if repeated[fact.object_key] > 1:
             detail["object"] = links.setdefault(fact.object_key, len(links) + 1)
+        if fact.kind == "title" and fact.origin == "grouped":
+            detail["grouped"] = True
         if fact.kind == "track":
             for field, value in (
                 ("artist", fact.detail),

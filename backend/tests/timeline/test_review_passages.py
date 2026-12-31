@@ -72,6 +72,22 @@ def test_preserve_order_and_rebind_object_numbers_only_in_model_input():
         resolve({"passages": [[3]], "text": "invented"}, rows, ZONE)
 
 
+def test_grouped_web_heading_keeps_its_caveat_without_a_visit_count_or_link():
+    row = Original(
+        "browser",
+        "chrome_history",
+        "event",
+        instant(3),
+        "v1",
+        Fact("title", "Market stalls", origin="grouped"),
+        True,
+    )
+    assert json.loads(project((row,), ZONE)) == [
+        [1, "07-03 10:00", "title", "Market stalls", {"grouped": True}]
+    ]
+    assert views(((row,),))[0][0]["origin"] == "grouped"
+
+
 def test_music_needs_independent_returns_and_owner_words_can_stand_alone():
     rows = (_original(1), _original(1), _original(3, weak=True), _original(4, "words", key=""))
     assert resolve({"passages": [[1, 2], [3], [4]]}, rows, ZONE) == ((rows[-1],),)

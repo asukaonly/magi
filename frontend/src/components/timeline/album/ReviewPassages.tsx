@@ -27,6 +27,7 @@ function Original({item, lead, index, timezone, onMoment, onOriginal, onLess, di
   const date = new Date(item.timestamp * 1000);
   const day = date.toLocaleDateString(i18n.language, {timeZone:timezone,month:'short',day:'numeric',weekday:'short'});
   const label = item.kind === 'operation' ? t('timeline.book.operation.'+item.origin)
+    : item.kind === 'title' && item.origin === 'grouped' ? t('timeline.book.kind.grouped')
     : t('timeline.book.kind.'+item.kind);
   return <li className={cn('relative grid min-w-0 gap-x-5 gap-y-2 sm:grid-cols-[7.5rem_minmax(0,1fr)_2rem]', index > 0 && 'mt-5')}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-9 text-[13px] sm:block sm:pr-0">

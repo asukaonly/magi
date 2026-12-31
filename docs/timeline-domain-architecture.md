@@ -54,6 +54,7 @@ The browser grant covers checked page headings. No path, query, profile,
 URL, account ID, or body is projected. A typed route or search label is
 used only when the heading itself contains the corresponding words. Old
 merged visits can supply one heading without a page key or visit count.
+The projection and reader mark it as grouped, even in a saved edition.
 The picker cannot use these as verified repeated visits. Music rows retain
 the available artist, album, origin and ordering evidence. A playlist or
 radio update is weak context. A missing name contributes only a coverage
@@ -935,6 +936,9 @@ POST /timeline/find
 GET  /timeline/events/{event_id}/around
 POST /timeline/album
 POST /timeline/album/imports
+POST /timeline/album/review
+POST /timeline/album/review/cancel
+POST /timeline/album/edition
 POST /timeline/keeps
 GET  /timeline/suggestions
 POST /timeline/revisit-feedback

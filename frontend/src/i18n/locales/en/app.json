@@ -637,6 +637,7 @@
         "note": "Note",
         "words": "My words",
         "title": "Page title",
+        "grouped": "Grouped page title",
         "directions": "Route page",
         "search": "Search page",
         "track": "Track update"

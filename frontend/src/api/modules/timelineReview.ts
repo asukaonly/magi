@@ -93,7 +93,8 @@ function checkProjection(row: ReviewOriginal, key: ReviewFamily): void {
   } else if (key === 'git') {
     check(!row.album && operations.has(row.origin));
   } else {
-    check(!row.detail && !row.origin && !row.album);
+    const merged = row.kind === 'title' && row.origin === 'grouped';
+    check(!row.detail && !row.album && (!row.origin || merged));
   }
 }
 

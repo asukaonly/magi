@@ -74,6 +74,21 @@ it('discards unknown sources, counts, duplicate or unordered originals and unsol
   await expect(readReview(period,grant,{intent:'prepare'},signal)).rejects.toThrow();
 });
 
+it('accepts grouped headings only for browser titles and preserves them on reopen',async () => {
+  const heading: ReviewOriginal = {...row,event_id:'page',source:'chrome_history',kind:'title',origin:'grouped'};
+  const scope: ReviewGrant = {...grant,share:['chat','browser']};
+  const coverage = [view.coverage[0],{...view.coverage[1],shareable:1}];
+  const result = {...view,coverage,passages:[[heading,row]]};
+  post.mockResolvedValueOnce(result).mockResolvedValueOnce({...result,receipt:null});
+  expect((await readReview(period,scope,action,signal)).passages).toEqual(result.passages);
+  expect((await readReview(period,scope,{intent:'open',token},signal)).passages).toEqual(result.passages);
+  for (const invalid of [{...row,origin:'grouped'}, {...heading,kind:'directions'},
+    {...heading,origin:'unrecognized'}, {...heading,detail:'private path'}]) {
+    post.mockResolvedValueOnce({...result,passages:[[invalid]]});
+    await expect(readReview(period,scope,action,signal)).rejects.toThrow();
+  }
+});
+
 it('uses separate receipts and versioned control operations for closed months',async () => {
   const edition = {version:token,...grant};
   post.mockResolvedValueOnce({edition}).mockResolvedValueOnce({...view,receipt:null})
