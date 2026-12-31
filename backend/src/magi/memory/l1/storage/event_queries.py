@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import fields
 import json
 from typing import Any, Dict, List, Literal, Optional
@@ -405,6 +406,88 @@ class SqliteEventQueries(SqliteHistorySegments):
             async with db.execute(sql, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
         return [_record(row, include_metadata=include_metadata_json) for row in rows]
+
+    async def query_session_events_by_seqs(
+        self,
+        *,
+        session_id: str,
+        session_seqs: Sequence[int],
+        user_id: Optional[str] = None,
+        include_metadata_json: bool = True,
+    ) -> list[MemoryEventRecord]:
+        """Fetch active session events matching exact session_seq values."""
+        normalized_session_id = str(session_id or "").strip()
+        unique_seqs = sorted({int(seq) for seq in session_seqs if int(seq) >= 0})
+        if not normalized_session_id or not unique_seqs:
+            return []
+
+        records: list[MemoryEventRecord] = []
+        normalized_user_id = str(user_id or "").strip()
+        async with event_connection(self._db_path, profile="hot_write") as db:
+            db.row_factory = aiosqlite.Row
+            for offset in range(0, len(unique_seqs), 200):
+                chunk = unique_seqs[offset : offset + 200]
+                placeholders = ", ".join("?" for _ in chunk)
+                clauses = [
+                    "deleted_at IS NULL",
+                    "session_id = ?",
+                    f"session_seq IN ({placeholders})",
+                ]
+                args: list[Any] = [normalized_session_id, *chunk]
+                if normalized_user_id:
+                    clauses.append("user_id = ?")
+                    args.append(normalized_user_id)
+                sql = (
+                    f"SELECT {select_event_columns()} FROM {FACT_EVENTS_TABLE} "
+                    "LEFT JOIN l1_event_embedding_state USING(event_id) "
+                    f"WHERE {' AND '.join(clauses)} "
+                    "ORDER BY session_seq ASC, timestamp ASC, id ASC"
+                )
+                async with db.execute(sql, tuple(args)) as cursor:
+                    rows = await cursor.fetchall()
+                records.extend(_record(row, include_metadata=include_metadata_json) for row in rows)
+        return records
+
+    async def query_session_events_by_history_message_keys(
+        self,
+        *,
+        session_id: str,
+        message_keys: Sequence[str],
+        user_id: Optional[str] = None,
+        include_metadata_json: bool = True,
+    ) -> list[MemoryEventRecord]:
+        """Fetch active session events whose history_import.message_key matches."""
+        normalized_session_id = str(session_id or "").strip()
+        unique_keys = sorted({str(key).strip() for key in message_keys if str(key or "").strip()})
+        if not normalized_session_id or not unique_keys:
+            return []
+
+        records: list[MemoryEventRecord] = []
+        normalized_user_id = str(user_id or "").strip()
+        async with event_connection(self._db_path, profile="hot_write") as db:
+            db.row_factory = aiosqlite.Row
+            for offset in range(0, len(unique_keys), 200):
+                chunk = unique_keys[offset : offset + 200]
+                placeholders = ", ".join("?" for _ in chunk)
+                clauses = [
+                    "deleted_at IS NULL",
+                    "session_id = ?",
+                    f"json_extract(metadata_json, '$.history_import.message_key') IN ({placeholders})",
+                ]
+                args: list[Any] = [normalized_session_id, *chunk]
+                if normalized_user_id:
+                    clauses.append("user_id = ?")
+                    args.append(normalized_user_id)
+                sql = (
+                    f"SELECT {select_event_columns()} FROM {FACT_EVENTS_TABLE} "
+                    "LEFT JOIN l1_event_embedding_state USING(event_id) "
+                    f"WHERE {' AND '.join(clauses)} "
+                    "ORDER BY session_seq ASC, timestamp ASC, id ASC"
+                )
+                async with db.execute(sql, tuple(args)) as cursor:
+                    rows = await cursor.fetchall()
+                records.extend(_record(row, include_metadata=include_metadata_json) for row in rows)
+        return records
 
     async def query_events(self, query: EventQuery) -> list[MemoryEventRecord]:
         filters = {

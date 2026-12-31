@@ -121,7 +121,13 @@ profiles:
       Extract only facts supported by the current [USER] turn. Other
       participants' turns may clarify references and dialogue flow, but they
       are context rather than facts about the user. Do not attribute a
-      counterpart's preferences, identity, plans, or suggestions to the user.
+      counterpart's preferences, identity, plans, numbers, or suggestions to
+      the user. Use explicit `(replying to #...)` pointers and preceding
+      [EXTERNAL] turns strictly to resolve what the user is answering.
+      In multi-participant chats, treat copy-pasta, memes, jokes, forwarded
+      system notifications (such as one-time passwords, smart-lock or delivery
+      alerts), and advice or questions directed at others as non-asserted or
+      non-self material rather than personal facts.
       Preserve the historical meaning of words such as "today" or "next week";
       never reinterpret them relative to the current runtime clock.
 

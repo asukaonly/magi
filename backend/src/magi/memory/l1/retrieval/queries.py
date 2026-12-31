@@ -382,3 +382,51 @@ class L1EventQueryMixin(
             record, include_embedding_fields=include_embedding_fields,
             active_embedding_profile_id=active_profile,
         ) for record in records]
+
+    async def query_session_events_by_seqs(
+        self,
+        *,
+        session_id: str,
+        session_seqs: List[int],
+        user_id: Optional[str] = None,
+        include_metadata_json: bool = True,
+        include_embedding_fields: bool = True,
+    ) -> List[Dict[str, Any]]:
+        """Read active session events matching exact session_seq values."""
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        records = await host.event_repository.query_session_events_by_seqs(
+            session_id=session_id,
+            session_seqs=session_seqs,
+            user_id=user_id,
+            include_metadata_json=include_metadata_json,
+        )
+        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
+        return [host._record_to_dict(
+            record, include_embedding_fields=include_embedding_fields,
+            active_embedding_profile_id=active_profile,
+        ) for record in records]
+
+    async def query_session_events_by_history_message_keys(
+        self,
+        *,
+        session_id: str,
+        message_keys: List[str],
+        user_id: Optional[str] = None,
+        include_metadata_json: bool = True,
+        include_embedding_fields: bool = True,
+    ) -> List[Dict[str, Any]]:
+        """Read active session events matching history_import.message_key values."""
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        records = await host.event_repository.query_session_events_by_history_message_keys(
+            session_id=session_id,
+            message_keys=message_keys,
+            user_id=user_id,
+            include_metadata_json=include_metadata_json,
+        )
+        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
+        return [host._record_to_dict(
+            record, include_embedding_fields=include_embedding_fields,
+            active_embedding_profile_id=active_profile,
+        ) for record in records]

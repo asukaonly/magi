@@ -406,6 +406,7 @@ class BatchExtractor:
         context_messages = await self._load_batch_context_messages(
             event,
             policy,
+            eligible_events,
             batch_event_ids,
         )
         history_contexts = await self._load_batch_history_contexts(
@@ -420,10 +421,20 @@ class BatchExtractor:
         self,
         event: MemoryEvent,
         policy: PolicyDecision,
+        eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         batch_event_ids: list[str],
     ) -> list[dict[str, Any]]:
         if not _policy_requires_extraction_context(policy):
             return []
+        if (
+            event.source == "history_import"
+            and event.event_type == "history_import.chat"
+            and hasattr(self.context, "load_history_import_batch_context_messages")
+        ):
+            return await self.context.load_history_import_batch_context_messages(
+                [item[0] for item in eligible_events],
+                exclude_event_ids=batch_event_ids,
+            )
         return await self.context.load_context_messages(event, exclude_event_ids=batch_event_ids)
 
     async def _load_batch_history_contexts(

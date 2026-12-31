@@ -198,6 +198,33 @@ def _format_ts(ts: float, *, metadata: dict[str, Any] | None = None) -> str:
         return "unknown"
 
 
+def _history_import_field(metadata: Any, field: str) -> str | None:
+    if not isinstance(metadata, dict):
+        return None
+    history_meta = metadata.get("history_import")
+    if not isinstance(history_meta, dict):
+        return None
+    value = str(history_meta.get(field) or "").strip()
+    return value or None
+
+
+def _message_key_to_event_id_map(
+    event_window: L2EventWindow,
+    context_messages: list[dict[str, Any]] | None,
+) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for msg in context_messages or []:
+        event_id = str(msg.get("event_id") or "").strip()
+        msg_key = _history_import_field(msg.get("metadata_json"), "message_key")
+        if event_id and msg_key:
+            mapping[msg_key] = event_id
+    for event in event_window.events:
+        msg_key = _history_import_field(event.metadata_json, "message_key")
+        if event.event_id and msg_key:
+            mapping[msg_key] = event.event_id
+    return mapping
+
+
 # ---------------------------------------------------------------------------
 # Phase 1 prompt renderer
 # ---------------------------------------------------------------------------
@@ -254,11 +281,21 @@ def render_phase1_extract_prompt(
     parts.append("")
 
     # Messages to analyze
+    message_key_map = _message_key_to_event_id_map(event_window, context_messages)
     parts.append("## Messages to Analyze")
     for event in event_window.events:
         role = str(event.author_type or "user").upper()
         ts = _format_ts(event.timestamp, metadata=event.metadata_json)
-        parts.append(f"### [{role}] [#{ref_labels[event.event_id]}] {ts}")
+        parent_key = _history_import_field(event.metadata_json, "parent_message_key")
+        parent_event_id = message_key_map.get(parent_key) if parent_key else None
+        reply_suffix = (
+            f" (replying to #{ref_labels[parent_event_id]})"
+            if parent_event_id
+            and parent_event_id != event.event_id
+            and parent_event_id in ref_labels
+            else ""
+        )
+        parts.append(f"### [{role}] [#{ref_labels[event.event_id]}] {ts}{reply_suffix}")
         parts.extend(index.render_event(event))
         parts.append("")
 
