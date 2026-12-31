@@ -1,4 +1,4 @@
-"""Endpoint resolution and preference guards for L2 graph validation."""
+"""Endpoint resolution for L2 graph validation."""
 
 from __future__ import annotations
 
@@ -12,12 +12,10 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 from ....event_contracts import MemoryEvent
 from ...models import ResolvedEntityMention
 
-_PREFERENCE_PREDICATES = {"LIKES", "DISLIKES", "INTERESTED_IN"}
-
 
 @dataclass(eq=False)
 class GraphEndpointResolver:
-    """Resolve graph endpoint references and reject unsafe preference edges."""
+    """Resolve graph endpoint references."""
 
     entity_evidence: EntityEvidence
     state: PipelineState
@@ -68,36 +66,6 @@ class GraphEndpointResolver:
             entity_type=object_type,
             normalized_surface=fallback_surface,
         )
-
-    def should_reject_preference_graph_candidate(
-        self,
-        *,
-        event: MemoryEvent,
-        subject_id: str,
-        predicate: str,
-        object_id: str,
-        object_type: str,
-        raw_object_ref: str,
-        evidence_text: str | None = None,
-    ) -> bool:
-        if self.values.is_address_preference_object(
-            event_text=event.content,
-            value=raw_object_ref,
-        ):
-            return True
-        if predicate not in _PREFERENCE_PREDICATES:
-            return False
-        if self.values.looks_like_interrogative_preference_query(evidence_text if evidence_text is not None else event.content):
-            return True
-        if self.values.is_generic_preference_object_id(
-            object_id
-        ) or self.values.is_generic_preference_object_id(raw_object_ref):
-            return True
-        if self.values.is_self_like_preference_object(
-            subject_id=subject_id, object_id=object_id, object_type=object_type
-        ):
-            return True
-        return False
 
     def _catalog_resolution_required(self, catalog_name_index: dict[str, str] | None) -> bool:
         if catalog_name_index is None:

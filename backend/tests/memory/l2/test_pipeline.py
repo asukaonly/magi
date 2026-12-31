@@ -3055,45 +3055,6 @@ async def test_phase1_resolved_id_preserves_same_name_identities():
         assert {entity["entity_id"] for entity in ipad_entities} == {canonical_id, "hardware:apple-ipad-pro-(11-inch)-(3rd-generation)"}
 
 
-def test_inject_structured_graph_hints_adds_fact_claims():
-    """Source-provided graph hints should be injected as deterministic Phase 1 fact claims."""
-    from magi.memory.l2.models import L2Phase1Result
-    from magi.memory.l2.pipeline import L2Pipeline
-
-    pipeline = L2Pipeline(None)
-    event = _make_memory_event(event_id="evt-graph-hints", content="source supplied graph hints")
-    event.metadata_json = {
-        "structured_graph_hints": [
-            {
-                "assertion_mode": "asserted",
-                "subject_ref": "user:self",
-                "subject_type": "user",
-                "predicate": "USES",
-                "object_ref": "software:github",
-                "object_type": "software",
-                "fact_kind": "interaction_evidence",
-                "confidence": 0.88,
-                "evidence_text": "opened GitHub repeatedly",
-            }
-        ]
-    }
-
-    phase1_result = L2Phase1Result()
-    pipeline.entity_hints._inject_structured_graph_hints(event, phase1_result)
-
-    assert len(phase1_result.fact_claims) == 1
-    claim = phase1_result.fact_claims[0]
-    assert claim.subject_ref == "user:self"
-    assert claim.subject_type == "user"
-    assert claim.predicate == "USES"
-    assert claim.object_ref == "software:github"
-    assert claim.object_type == "software"
-    assert claim.fact_kind == "interaction_evidence"
-    assert claim.confidence == 0.88
-    assert claim.evidence_text == "opened GitHub repeatedly"
-    assert claim.supporting_event_ids == ["evt-graph-hints"]
-
-
 @pytest.mark.asyncio
 async def test_extract_worker_persists_structured_graph_hints_without_model_edges():
     from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth

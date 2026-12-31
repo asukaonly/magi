@@ -15,13 +15,7 @@ from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...entity_names import valid_entity_name
 from ...extraction_profiles import ExtractionProfile
 from ...model_egress import extraction_policy, review_source_metadata
-from ...models import (
-    L2BatchEvent,
-    L2Phase1FactClaim,
-    L2Phase1Result,
-    L2ProjectionLease,
-    StructuredGraphHint,
-)
+from ...models import L2BatchEvent, L2ProjectionLease
 from .passive_hint_guard import is_admissible_passive_structured_hint, is_passive_external_activity
 from .structured_graph_hints import structured_graph_hint_shape
 
@@ -165,16 +159,11 @@ class StructuredEntityHints:
     ) -> None:
         for hint in state.admission.graph_hints:
             for candidate in self._structured_graph_ref_candidates(hint, state=state):
-                existing_entity_id = await self._resolve_existing_structured_ref_entity_id(
-                    catalog=state.catalog,
-                    entity_ref=candidate.entity_id,
-                    entity_type=candidate.entity_type,
-                    canonical_name=candidate.canonical_name,
-                )
-                if existing_entity_id:
+                matches = await state.catalog.list_entities(entity_ids=[candidate.entity_id], limit=1)
+                if matches:
                     await self._add_existing_structured_entity_alias(
                         state,
-                        entity_id=existing_entity_id,
+                        entity_id=str(matches[0]["entity_id"]),
                         alias_text=candidate.alias_text,
                     )
                     continue
@@ -299,29 +288,6 @@ class StructuredEntityHints:
                 break
         return text.replace("_", " ").replace("-", " ").strip() or entity_ref
 
-    async def _resolve_existing_structured_ref_entity_id(
-        self,
-        *,
-        catalog: Any,
-        entity_ref: str,
-        entity_type: str,
-        canonical_name: str,
-    ) -> str | None:
-        """Resolve exact IDs only; names are candidate labels, never foreign keys."""
-        matches = await catalog.list_entities(entity_ids=[entity_ref], limit=1)
-        return str(matches[0]["entity_id"]) if matches else None
-
-    def _strip_structured_ref_type_prefix(self, *, value: str, entity_type: str) -> str:
-        text = str(value or "").strip()
-        normalized_type = str(entity_type or "").strip().casefold()
-        if not text or not normalized_type:
-            return text
-        for separator in ("-", "_", ":"):
-            marker = f"{normalized_type}{separator}"
-            if text.casefold().startswith(marker):
-                return text[len(marker) :].strip()
-        return text
-
     def inject_structured_entity_hints(
         self,
         event: MemoryEvent | L2BatchEvent,
@@ -362,70 +328,6 @@ class StructuredEntityHints:
         if injected_count:
             logger.debug(
                 "L2 structured entity hints injected as context",
-                event_id=event.event_id,
-                hint_count=len(hints),
-                injected_count=injected_count,
-            )
-
-    def _inject_structured_graph_hints(
-        self,
-        event: MemoryEvent,
-        phase1_result: L2Phase1Result,
-    ) -> None:
-        """Inject structured graph hints as deterministic Phase 1 fact claims."""
-        metadata_json = event.metadata_json
-        if not isinstance(metadata_json, dict):
-            return
-        hints = self._admission(event, None).graph_hints
-        if not hints:
-            return
-
-        existing_keys = {
-            (
-                self.values.non_empty_text(claim.subject_ref) or "",
-                self.values.normalize_predicate(claim.predicate) or "",
-                self.values.non_empty_text(claim.object_ref) or "",
-                self.values.normalize_entity_type(claim.object_type) or "",
-            )
-            for claim in phase1_result.fact_claims
-        }
-
-        injected_count = 0
-        for raw_hint in hints:
-            hint = StructuredGraphHint.from_dict(raw_hint)
-            subject_ref = self.values.non_empty_text(hint.subject_ref)
-            predicate = self.values.normalize_predicate(hint.predicate)
-            object_ref = self.values.non_empty_text(hint.object_ref)
-            object_type = self.values.normalize_entity_type(hint.object_type)
-            subject_type = self.values.non_empty_text(hint.subject_type) or "user"
-            if not subject_ref or not predicate or not object_ref or not object_type:
-                continue
-
-            hint_key = (subject_ref, predicate, object_ref, object_type)
-            if hint_key in existing_keys:
-                continue
-
-            phase1_result.fact_claims.append(
-                L2Phase1FactClaim(
-                    subject_ref=subject_ref,
-                    subject_type=subject_type,
-                    predicate=predicate,
-                    object_ref=object_ref,
-                    object_type=object_type,
-                    fact_kind=self.values.non_empty_text(hint.fact_kind) or "explicit_fact",
-                    polarity="positive",
-                    specificity="concrete",
-                    evidence_text=self.values.non_empty_text(hint.evidence_text) or "",
-                    confidence=float(hint.confidence if hint.confidence is not None else 1.0),
-                    supporting_event_ids=[event.event_id],
-                )
-            )
-            existing_keys.add(hint_key)
-            injected_count += 1
-
-        if injected_count:
-            logger.debug(
-                "L2 structured graph hints injected as fact claims",
                 event_id=event.event_id,
                 hint_count=len(hints),
                 injected_count=injected_count,

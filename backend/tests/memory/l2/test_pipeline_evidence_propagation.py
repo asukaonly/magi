@@ -1,25 +1,21 @@
-"""Phase 1 Task 4: extraction pipeline must propagate `evidence_class`.
-
-These tests target the candidate-builder helpers that construct edge dicts
-which eventually become `knowledge_graph` rows via `**candidate` unpacking
-in `_upsert_knowledge_edges`. After Task 4, every dict produced by these
-helpers must include `evidence_class=classification.evidence_class`.
-
-If the value is missing or `None`, the column on the row will stay NULL
-even after Tasks 2-3 added the column and write-path kwarg.
-"""
+"""Verify source authority and evidence on the structured graph write path."""
 
 from __future__ import annotations
 
-from _shared.memory_events import projected_event
+import asyncio
 import time
-from types import SimpleNamespace
 
 import pytest
+from _shared.memory_events import projected_event
+from _shared.memory_stores import build_memory_store
+from magi.events.domain_payloads import SourceEventEmitted, TaskContext
 from magi_plugin_sdk import ExtractionProfileSpec
 
 from magi.events.events import EventTypes
-from magi.memory.evidence import EvidenceClass
+from magi.memory.source_event_projection import build_source_memory_event
+from magi.memory.evidence import EvidenceClass, classify_event_evidence, resolve_l2_policy
+from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
+from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _make_user_event(event_id: str = "evt-user-1", content: str = "I like ramen"):
@@ -31,27 +27,9 @@ def _make_user_event(event_id: str = "evt-user-1", content: str = "I like ramen"
     )
 
 
-def _classification(label: str) -> SimpleNamespace:
-    """Minimal stand-in for `EvidenceClassification` carrying only the label."""
-    return SimpleNamespace(evidence_class=label)
-
-
 @pytest.mark.parametrize("structured", [None, [], ["FOLLOWS"]])
 def test_structured_graph_candidates_include_evidence_class(structured):
-    """`_build_structured_graph_candidates` must stamp `evidence_class` on prepared edges.
-
-    The direct-write path also persists to `knowledge_graph` (via
-    `_direct_write_graph_candidates` → `_upsert_knowledge_edges`), so it must
-    carry the evidence_class too.
-    """
-    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
-    from magi.memory.l2.pipeline import L2Pipeline
-
     pipeline = L2Pipeline(None)
-    classification = _classification(EvidenceClass.USER_SELF_REPORT.label)
-
-    # Build an event whose metadata carries a structured_graph_hint that should
-    # convert into a direct-write candidate.
     event = _make_user_event(event_id="evt-sgh", content="follow")
     event.metadata_json = {
         "structured_graph_hints": [
@@ -75,12 +53,12 @@ def test_structured_graph_candidates_include_evidence_class(structured):
         structured_allowed_predicates=structured,
     )
     profile = build_extraction_profile_registry([spec])[spec.profile_id]
-    policy = SimpleNamespace(allow_graph_write=True, graph_scope="full")
+    classification = classify_event_evidence(event)
 
     prepared, _rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
-        policy=policy,
+        policy=resolve_l2_policy(classification),
         evidence_event_ids=["evt-sgh"],
         catalog_name_index=None,
         classification=classification,
@@ -91,3 +69,57 @@ def test_structured_graph_candidates_include_evidence_class(structured):
         return
     assert len(prepared) == 1
     assert prepared[0]["evidence_class"] == EvidenceClass.USER_SELF_REPORT.label
+
+
+@pytest.mark.parametrize(
+    "predicate,origin,kind,content,accepted",
+    [
+        ("LIKES", "source_explicit", "explicit_fact", "Favorite song: What a Wonderful World", True),
+        ("LIKES", "source_explicit", "explicit_fact", "Favorite song: Why?", True),
+        ("LIKES", "source_explicit", "interaction_evidence", "Starred a song", True),
+        ("LISTENED", "source_structured", "interaction_evidence", "叫我小满", True),
+        ("LIKES", "source_structured", "interaction_evidence", "Played the song", False),
+        ("DISLIKES", "heuristic", "explicit_fact", "Skipped the song", False),
+        ("INTERESTED_IN", "source_structured", "public_topology", "Category: music", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_source_fact_authority_is_independent_of_display_text(tmp_path, predicate, origin, kind, content, accepted):
+    spec = ExtractionProfileSpec(
+        profile_id="source.music", source_types=["music"],
+        structured_allowed_entity_types=["media"], structured_allowed_predicates=[predicate],
+    )
+    event = build_source_memory_event(
+        SourceEventEmitted(
+            source_name="music", payload={}, context=TaskContext(None, None, None, "u1"),
+            owner_user_id="u1", source_id="music.library",
+            output_dict={"source_type": "music", "source_item_id": "track-1", "occurred_at": time.time()},
+            projection_dict={"summary": content, "metadata": {"allow_llm_extraction": False}},
+            policy_dict={"tom_depth": "topology_only"},
+            metadata_dict={"fact_hints": [{
+                "subject_ref": "user:self", "predicate": predicate,
+                "object_ref": "media:小满", "object_type": "media",
+                "fact_kind": kind, "origin_mode": origin,
+            }]},
+        ),
+        event_id="source-song",
+    )
+    store = build_memory_store(
+        persist_dir=str(tmp_path), enable_l0=False, enable_l3=False, enable_l4=False,
+        l2_batch_flush_interval_seconds=0, extraction_profile_provider=lambda: [spec],
+    )
+    await store.initialize()
+    try:
+        await store.ingest_event(event)
+        for _ in range(500):
+            if store.get_l2_pipeline_stats()["extract_completed"]:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("The source event was not projected")
+        edges = await store.l2.get_relationships(subject_id="user:u1")
+        assert [(edge["predicate"], edge["object_id"]) for edge in edges] == (
+            [(predicate, "media:小满")] if accepted else []
+        )
+    finally:
+        await store.shutdown()

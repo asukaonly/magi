@@ -538,6 +538,13 @@ Tags, categories, and weak co-occurrence are not fact evidence. They may help se
 - `interaction_evidence` — Real events (`VISITED`, `VIEWED`, `USES`) can typically form rule candidates directly
 - `stable_preference` — Passive sources cannot directly write; only explicit self-description, configuration exports, favorites/subscription lists qualify
 
+A structured `LIKES`, `DISLIKES` or `INTERESTED_IN` edge requires an
+explicit source signal (`origin_mode=source_explicit`, an explicit fact
+or interaction, and distinct endpoints). A play or view may
+contribute to a host-derived interest over time. The event display text
+does not determine the authority of a source fact. Source facts retain their
+own evidence and never become model-extracted Claims.
+
 `FOLLOWS` requires stronger signals than single content page visits; account pages, profile pages, follow lists, or explicit subscription lists are acceptable.
 
 **Plugin and ingestion responsibilities**:

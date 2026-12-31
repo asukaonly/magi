@@ -14,22 +14,7 @@ from ..ontology import PROFILE_SIGNAL_PREDICATES
 from ..ontology_aliases import canonicalize_predicate
 from .claim_evidence import locate_claim
 
-_GENERIC_PREFERENCE_OBJECT_SUFFIXES = {
-    "weather",
-    "weather-state",
-    "food",
-    "music",
-    "place",
-}
-
-_ADDRESS_PREFERENCE_PATTERNS = (
-    re.compile(
-        r"(?:请|麻烦|以后|之后|往后|可以|就|直接)?(?:叫我|称呼我)(?:为|作|做|成)?[\s:：'\"“”‘’「」『』]*([^\s，。,.!?！？\n]+)"
-    ),
-    re.compile(r"(?:call me|refer to me as|address me as)\s+['\"]?([^,.;!?\n]+)", re.IGNORECASE),
-)
-
-_ADDRESS_VALUE_STRIP_CHARS = " \t\r\n'\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
+_PROFILE_VALUE_STRIP_CHARS = " \t\r\n'\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
 _PROFILE_SIGNAL_VALUE_SEPARATOR_RE = re.compile(
     r"\s*(?:或者|还是|或是|以及|和|或|、|/|，|,|；|;|\bor\b|\band\b)\s*",
     re.IGNORECASE,
@@ -104,65 +89,13 @@ class ProjectionValues:
         slug = self._slugify(surface)
         return f"{entity_type}:{slug}"
 
-    def looks_like_interrogative_preference_query(self, text: str | None) -> bool:
-        normalized = str(text or "").strip().casefold()
-        if not normalized:
-            return False
-        if any(
-            marker in normalized
-            for marker in ("?", "？", "什么", "哪种", "哪类", "是不是", "吗", "么")
-        ):
-            return True
-        if any(
-            marker in normalized
-            for marker in ("你觉得", "你记得", "你知道", "guess", "do i ", "what ", "which ")
-        ):
-            return True
-        return False
-
-    def is_generic_preference_object_id(self, value: str | None) -> bool:
-        normalized = str(value or "").strip().casefold()
-        if not normalized:
-            return False
-        _, _, suffix = normalized.partition(":")
-        candidate = suffix or normalized
-        return candidate in _GENERIC_PREFERENCE_OBJECT_SUFFIXES
-
-    def _extract_address_preference_values(self, text: str | None) -> set[str]:
-        normalized = str(text or "").strip()
-        if not normalized:
-            return set()
-        values: set[str] = set()
-        for pattern in _ADDRESS_PREFERENCE_PATTERNS:
-            for match in pattern.finditer(normalized):
-                value = self._normalize_address_preference_value(match.group(1))
-                if value:
-                    values.add(value)
-        return values
-
-    def is_address_preference_object(self, *, event_text: str | None, value: str | None) -> bool:
-        candidate = self._normalize_address_preference_value(value)
-        if not candidate:
-            return False
-        return candidate in self._extract_address_preference_values(event_text)
-
-    def _normalize_address_preference_value(self, value: str | None) -> str | None:
-        text = str(value or "").strip()
-        if not text:
-            return None
-        _, _, suffix = text.partition(":")
-        candidate = suffix or text
-        candidate = candidate.strip(_ADDRESS_VALUE_STRIP_CHARS)
-        candidate = re.sub(r"\s+", " ", candidate).strip()
-        return candidate.casefold() or None
-
     def normalize_profile_signal_value(self, value: Any) -> str | None:
         text = str(value or "").strip()
         if not text:
             return None
         _, _, suffix = text.partition(":")
         candidate = suffix or text
-        candidate = candidate.strip(_ADDRESS_VALUE_STRIP_CHARS)
+        candidate = candidate.strip(_PROFILE_VALUE_STRIP_CHARS)
         candidate = re.sub(r"\s+", " ", candidate).strip()
         return candidate.casefold() or None
 
@@ -228,11 +161,6 @@ class ProjectionValues:
             if normalized_part:
                 values.add(normalized_part)
         return values
-
-    def is_self_like_preference_object(
-        self, *, subject_id: str, object_id: str, object_type: str
-    ) -> bool:
-        return object_id == subject_id
 
     def _slugify(self, value: str) -> str:
         normalized = value.strip().casefold()

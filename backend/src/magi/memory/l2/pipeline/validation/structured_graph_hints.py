@@ -22,6 +22,8 @@ from .structured_hint_common import (
     _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS,
 )
 
+_PREFERENCE_PREDICATES = {"LIKES", "DISLIKES", "INTERESTED_IN"}
+
 
 @dataclass(frozen=True, slots=True)
 class _StructuredGraphHintShape:
@@ -117,11 +119,7 @@ class StructuredGraphHints:
         )
         if endpoints is None:
             return None
-        if self._should_reject_structured_graph_hint(
-            event=event,
-            shape=shape,
-            endpoints=endpoints,
-        ):
+        if shape.predicate in _PREFERENCE_PREDICATES and endpoints.subject_id == endpoints.object_id:
             return None
         return self._structured_graph_candidate_payload(
             event=event,
@@ -158,22 +156,6 @@ class StructuredGraphHints:
         if not object_id:
             return None
         return _StructuredGraphHintEndpoints(subject_id=subject_id, object_id=object_id)
-
-    def _should_reject_structured_graph_hint(
-        self,
-        *,
-        event: MemoryEvent,
-        shape: _StructuredGraphHintShape,
-        endpoints: _StructuredGraphHintEndpoints,
-    ) -> bool:
-        return self.endpoints.should_reject_preference_graph_candidate(
-            event=event,
-            subject_id=endpoints.subject_id,
-            predicate=shape.predicate,
-            object_id=endpoints.object_id,
-            object_type=shape.object_type,
-            raw_object_ref=shape.hint.object_ref,
-        )
 
     def _structured_graph_candidate_payload(
         self,
@@ -226,13 +208,15 @@ def structured_graph_hint_shape(
         return None
     if fact_kind not in _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS:
         return None
-    if not _is_structured_graph_hint_directly_admissible(
-        values=values,
-        hint=hint,
-        predicate=predicate,
-        fact_kind=fact_kind,
-    ):
+    origin = values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
+    if origin not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
         return None
+    if predicate in _PREFERENCE_PREDICATES and (origin != "source_explicit" or fact_kind == "public_topology"):
+        return None
+    if predicate == "FOLLOWS" and fact_kind == "interaction_evidence":
+        page_kind = values.normalize_structured_graph_hint_page_kind(hint.attributes)
+        if page_kind not in _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS:
+            return None
     if profile is not None and object_type not in profile.effective_structured_allowed_entity_types:
         return None
     if profile is not None and predicate not in profile.effective_structured_allowed_predicates:
@@ -246,35 +230,6 @@ def structured_graph_hint_shape(
         predicate=predicate,
         fact_kind=fact_kind,
     )
-
-
-def _is_structured_graph_hint_directly_admissible(
-    values: ProjectionValues,
-    *,
-    hint: StructuredGraphHint,
-    predicate: str | None,
-    fact_kind: str,
-) -> bool:
-    """Return whether a source-owned graph hint may bypass LLM edge generation."""
-    canonical_predicate = values.normalize_predicate(predicate)
-    if canonical_predicate is None:
-        return False
-
-    origin_mode = values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
-    if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
-        return False
-
-    if fact_kind in {"public_topology", "explicit_fact"}:
-        return True
-
-    if fact_kind != "interaction_evidence":
-        return False
-
-    if canonical_predicate != "FOLLOWS":
-        return True
-
-    page_kind = values.normalize_structured_graph_hint_page_kind(hint.attributes)
-    return page_kind in _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS
 
 
 def _admissible_passive_endpoints(
