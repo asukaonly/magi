@@ -1,5 +1,5 @@
 import type { Components } from 'react-markdown';
-import { useState } from 'react';
+import { Children, isValidElement, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ImageOff } from 'lucide-react';
 
@@ -168,11 +168,44 @@ const structuralComponents: Components = {
   img: MarkdownImage,
 };
 
+// react-markdown emits a literal newline text node right after each <br>.
+// Under whitespace-pre-wrap (kept so single soft newlines still wrap), that
+// trailing newline would create a second blank line. Strip just that single
+// post-break newline so hard breaks stay single line breaks.
+function collapseHardBreakNewlines(children: ReactNode): ReactNode {
+  if (
+    children == null
+    || typeof children === 'string'
+    || typeof children === 'number'
+    || typeof children === 'boolean'
+  ) {
+    return children;
+  }
+  const nodes = Children.toArray(children);
+  let afterBreak = false;
+  let changed = false;
+  const normalized = nodes.map((child): ReactNode => {
+    if (afterBreak && typeof child === 'string' && /^\r?\n/.test(child)) {
+      afterBreak = false;
+      changed = true;
+      const trimmed = child.replace(/^\r?\n/, '');
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    afterBreak = isValidElement(child) && child.type === 'br';
+    return child;
+  });
+  return changed ? normalized : children;
+}
+
 // Text-flow elements whose type scale / spacing differ per density. Fenced
 // blocks are rendered by ``pre`` (via CodeBlock) reading the hast node, so the
 // ``code`` renderer below only ever styles genuine inline code.
 const comfortableTextComponents: Components = {
-  p: ({ children }) => <p className="mb-3 whitespace-pre-wrap text-sm leading-7 text-foreground last:mb-0">{children}</p>,
+  p: ({ children }) => (
+    <p className="mb-3 whitespace-pre-wrap text-sm leading-7 text-foreground last:mb-0">
+      {collapseHardBreakNewlines(children)}
+    </p>
+  ),
   ul: ({ children }) => <ul className="mb-3 list-disc space-y-2 pl-5 text-sm leading-7 text-foreground marker:text-muted-foreground">{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="mb-3 list-decimal space-y-2 pl-5 text-sm leading-7 text-foreground marker:text-muted-foreground">{children}</ol>,
   code: ({ children }) => (
@@ -187,7 +220,11 @@ const comfortableTextComponents: Components = {
 };
 
 const compactTextComponents: Components = {
-  p: ({ children }) => <p className="m-0 whitespace-pre-wrap leading-6 last:mb-0">{children}</p>,
+  p: ({ children }) => (
+    <p className="m-0 whitespace-pre-wrap leading-6 last:mb-0">
+      {collapseHardBreakNewlines(children)}
+    </p>
+  ),
   ul: ({ children }) => <ul className="my-1 list-disc space-y-1 pl-5 leading-6 marker:text-muted-foreground">{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="my-1 list-decimal space-y-1 pl-5 leading-6 marker:text-muted-foreground">{children}</ol>,
   code: ({ children }) => (

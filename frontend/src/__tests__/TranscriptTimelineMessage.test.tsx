@@ -194,6 +194,55 @@ describe('TranscriptTimelineMessage', () => {
 
     expect(screen.queryByTestId('assistant-avatar')).not.toBeInTheDocument();
     expect(screen.getByText('七号')).toHaveClass('sr-only');
+    expect(screen.getByTestId('transcript-continuation-header')).toHaveClass('absolute');
     expect(screen.getByText('顺便再补充一句。')).toBeInTheDocument();
+  });
+
+  it('renders user attachments above and outside the text bubble, and skips the text bubble for attachment-only messages', () => {
+    const { rerender } = render(
+      <TranscriptTimelineMessage
+        message={{
+          id: 'msg-user-with-image',
+          role: 'user',
+          kind: 'user',
+          content: '帮我看看这张图',
+          timestamp: 1,
+        }}
+        assistantName="Magi"
+        userNameLabel="You"
+        timestampLabel="16:20"
+        shouldReduceMotion
+        avatar={null}
+        aboveBubble={<button type="button">Thumbnail</button>}
+      />,
+    );
+
+    const body = screen.getByTestId('transcript-message-body');
+    const attachments = screen.getByTestId('transcript-user-attachments');
+    expect(attachments).toContainElement(screen.getByRole('button', { name: 'Thumbnail' }));
+    expect(body).not.toContainElement(screen.getByRole('button', { name: 'Thumbnail' }));
+    expect(body).toContainElement(screen.getByText('帮我看看这张图'));
+
+    rerender(
+      <TranscriptTimelineMessage
+        message={{
+          id: 'msg-user-image-only',
+          role: 'user',
+          kind: 'user',
+          content: '',
+          timestamp: 2,
+        }}
+        assistantName="Magi"
+        userNameLabel="You"
+        timestampLabel="16:21"
+        shouldReduceMotion
+        avatar={null}
+        aboveBubble={<button type="button">Thumbnail</button>}
+      />,
+    );
+
+    const imageOnlyBody = screen.getByTestId('transcript-message-body');
+    expect(imageOnlyBody).toContainElement(screen.getByRole('button', { name: 'Thumbnail' }));
+    expect(imageOnlyBody.className).not.toContain('chat-user-background');
   });
 });

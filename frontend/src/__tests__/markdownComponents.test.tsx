@@ -59,6 +59,33 @@ describe('shared Markdown image privacy', () => {
       'src',
       '/assets/history-image.png',
     );
-
   });
+});
+
+describe('shared Markdown line break handling', () => {
+  it.each(['comfortable', 'compact'] as const)(
+    'strips the synthetic newline after hard breaks while keeping soft newlines in %s mode',
+    (density) => {
+      const { container } = render(
+        <ReactMarkdown components={createMarkdownComponents(density)}>
+          {'幽兰戴尔：这活我能扛。  \n远坂凛：换人。\\\n鸟：啾。\n软换行'}
+        </ReactMarkdown>,
+      );
+
+      const paragraph = container.querySelector('p');
+      expect(paragraph).not.toBeNull();
+      expect(paragraph?.querySelectorAll('br')).toHaveLength(2);
+      // No leading newline immediately after any <br>, avoiding double blank lines under whitespace-pre-wrap.
+      const children = Array.from(paragraph?.childNodes ?? []);
+      children.forEach((node, index) => {
+        if (node.nodeName === 'BR') {
+          const next = children[index + 1];
+          expect(next?.nodeType).toBe(Node.TEXT_NODE);
+          expect(next?.textContent?.startsWith('\n')).toBe(false);
+        }
+      });
+      // Soft single newline inside plain text remains preserved.
+      expect(paragraph?.textContent).toContain('鸟：啾。\n软换行');
+    },
+  );
 });

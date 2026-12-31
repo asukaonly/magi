@@ -617,4 +617,62 @@ describe('TranscriptTimelineRow', () => {
     });
     expect(codeAgentApi.getDelegation).toHaveBeenCalledTimes(1);
   });
+
+  it('separates user image thumbnails above the text bubble with compact sizing', () => {
+    const onOpenImagePreview = vi.fn();
+    render(
+      <TranscriptTimelineRow
+        projectedMessage={{
+          surface: 'transcript',
+          message: {
+            id: 'msg-user-photo',
+            role: 'user',
+            kind: 'user',
+            content: '帮我看看这个头像',
+            timestamp: 1777729177195,
+            messageId: 'msg-user-photo',
+            messageKind: 'user_text',
+            turnId: 'turn-photo',
+          },
+          transcript: {
+            ...baseTranscript,
+            bubbleTop: {
+              replyTo: null,
+              attachments: [{
+                attachment_id: 'att-photo-1',
+                kind: 'image',
+                original_name: 'avatar.png',
+                storage_path: '/tmp/avatar.png',
+                size_bytes: 1024,
+              }],
+              showReplyStrip: false,
+              showAttachments: true,
+            },
+          },
+        } as any}
+        assistant={{ name: 'Magi', avatar: '' }}
+        shouldReduceMotion
+        execution={{
+          onOpenTraceDrawer: noop,
+          onRequestRunCancel: noop,
+          onRequestRunDetach: noop,
+        }}
+        interactions={{
+          currentSessionId: SESSION_ID,
+          onSetReplyTarget: noop,
+          onOpenImagePreview,
+          onOpenMessageContextMenu: noop,
+          onApplyLabelToMessage: noop,
+        }}
+      />,
+    );
+
+    const previewButton = screen.getByRole('button', { name: 'chat.attachments.openPreview' });
+    const textBubble = screen.getByTestId('transcript-message-body');
+    const attachmentsContainer = screen.getByTestId('transcript-user-attachments');
+    expect(attachmentsContainer).toContainElement(previewButton);
+    expect(textBubble).not.toContainElement(previewButton);
+    expect(textBubble).toContainElement(screen.getByText('帮我看看这个头像'));
+    expect(previewButton).toHaveClass('h-20', 'w-20');
+  });
 });

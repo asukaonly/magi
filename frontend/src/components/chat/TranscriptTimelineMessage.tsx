@@ -21,6 +21,7 @@ type TranscriptTimelineMessageProps = {
   isGroupedWithNext?: boolean;
   avatar: ReactNode;
   headerExtras?: ReactNode;
+  aboveBubble?: ReactNode;
   bubbleTop?: ReactNode;
   bubbleFooter?: ReactNode;
   runtimePanel?: ReactNode;
@@ -52,6 +53,7 @@ export const TranscriptTimelineMessage = ({
   isGroupedWithNext = false,
   avatar,
   headerExtras,
+  aboveBubble,
   bubbleTop,
   bubbleFooter,
   runtimePanel,
@@ -106,6 +108,7 @@ export const TranscriptTimelineMessage = ({
     : isGroupedWithNext
       ? 'mb-2.5'
       : 'mb-7';
+  const hasUserTextBody = Boolean(bubbleTop || displayContent || reasoningPreference || bubbleFooter);
 
   return (
   <div
@@ -113,33 +116,85 @@ export const TranscriptTimelineMessage = ({
   >
     <div className={isUserMessage ? 'flex max-w-[82%] flex-row-reverse gap-3' : 'flex w-full gap-3.5'}>
       {isUserMessage ? null : suppressAssistantIdentity ? <span aria-hidden="true" className="w-7 shrink-0" /> : avatar}
-      <div className={isUserMessage ? 'flex min-w-0 flex-col items-end' : 'flex min-w-0 flex-1 flex-col items-start'}>
-        <div className={suppressAssistantIdentity ? 'mb-0.5 flex min-h-0 items-center gap-2' : 'mb-1 flex items-center gap-2'}>
-          {isUserMessage ? (
+      <div className={isUserMessage ? 'flex min-w-0 flex-col items-end' : 'relative flex min-w-0 flex-1 flex-col items-start'}>
+        {suppressAssistantIdentity ? (
+          <div
+            data-testid="transcript-continuation-header"
+            className="pointer-events-none absolute -top-5 right-0 z-10 flex items-center gap-2 rounded-md bg-[hsl(var(--chat-surface)/0.92)] px-1.5 py-0.5 opacity-0 backdrop-blur-xs transition-opacity duration-150 group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100"
+          >
+            {headerName}
+            {headerTime}
+            {headerActions}
+          </div>
+        ) : (
+          <div className="mb-1 flex items-center gap-2">
+            {isUserMessage ? (
+              <>
+                {headerActions}
+                {headerTime}
+                {headerName}
+              </>
+            ) : (
+              <>
+                {headerName}
+                {headerTime}
+                {headerActions}
+              </>
+            )}
+          </div>
+        )}
+        {isUserMessage ? (
+          hasUserTextBody ? (
             <>
-              {headerActions}
-              {headerTime}
-              {headerName}
+              {aboveBubble ? (
+                <div data-testid="transcript-user-attachments" className="mb-1.5 flex w-full justify-end">
+                  {aboveBubble}
+                </div>
+              ) : null}
+              <div
+                data-testid="transcript-message-body"
+                role={onOpenContextMenu ? 'group' : undefined}
+                tabIndex={onOpenContextMenu ? 0 : undefined}
+                {...contextMenuTrigger}
+                className={userBubbleClass}
+              >
+                {bubbleTop}
+                {displayContent || reasoningPreference ? (
+                  <>
+                    <p className={userTextClass}>
+                      {reasoningPreference ? (
+                        <>
+                          <span className="text-primary">/{reasoningPreference}</span>
+                          {displayContent ? ' ' : null}
+                        </>
+                      ) : null}
+                      {displayContent}
+                    </p>
+                    {bubbleFooter}
+                  </>
+                ) : null}
+              </div>
             </>
           ) : (
-            <>
-              {headerName}
-              {headerTime}
-              {headerActions}
-            </>
-          )}
-        </div>
-        <div
-          data-testid="transcript-message-body"
-          role={onOpenContextMenu ? 'group' : undefined}
-          tabIndex={onOpenContextMenu ? 0 : undefined}
-          {...contextMenuTrigger}
-          className={isUserMessage
-            ? userBubbleClass
-            : assistantBodyClass}
-        >
-          {bubbleTop}
-          {message.role === 'assistant' ? (
+            <div
+              data-testid="transcript-message-body"
+              role={onOpenContextMenu ? 'group' : undefined}
+              tabIndex={onOpenContextMenu ? 0 : undefined}
+              {...contextMenuTrigger}
+              className="w-fit max-w-full"
+            >
+              {aboveBubble}
+            </div>
+          )
+        ) : (
+          <div
+            data-testid="transcript-message-body"
+            role={onOpenContextMenu ? 'group' : undefined}
+            tabIndex={onOpenContextMenu ? 0 : undefined}
+            {...contextMenuTrigger}
+            className={assistantBodyClass}
+          >
+            {bubbleTop}
             <div className={assistantTextClass}>
               {runtimePanel === undefined ? (
                 <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
@@ -149,21 +204,8 @@ export const TranscriptTimelineMessage = ({
               )}
               {bubbleFooter}
             </div>
-          ) : displayContent || reasoningPreference ? (
-            <>
-              <p className={userTextClass}>
-                {reasoningPreference ? (
-                  <>
-                    <span className="text-primary">/{reasoningPreference}</span>
-                    {displayContent ? ' ' : null}
-                  </>
-                ) : null}
-                {displayContent}
-              </p>
-              {bubbleFooter}
-            </>
-          ) : null}
-        </div>
+          </div>
+        )}
         {belowBubble}
       </div>
     </div>

@@ -20,7 +20,7 @@ import type {
   TimelineRowSharedProps,
   TranscriptTimelineInteractions,
 } from './TimelineRowShared';
-import { TranscriptBubbleTop } from './TranscriptBubbleTop';
+import { TranscriptAttachments, TranscriptBubbleTop } from './TranscriptBubbleTop';
 import { TimelineExecutionPanel } from './TimelineExecutionPanel';
 import { TranscriptHeaderActions } from './TranscriptHeaderActions';
 import { TranscriptTimelineMessage } from './TranscriptTimelineMessage';
@@ -272,6 +272,12 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
 
   // Check if we have any delegation cards at all
   const hasAnyDelegationCards = visibleDelegations.length > 0;
+  const hasReplyStrip = transcript.bubbleTop.showReplyStrip && Boolean(transcript.bubbleTop.replyTo);
+  const visibleAttachments = transcript.bubbleTop.showAttachments && Array.isArray(transcript.bubbleTop.attachments)
+    ? transcript.bubbleTop.attachments
+    : [];
+  const separateUserAttachments = message.role === 'user' && visibleAttachments.length > 0;
+  const showBubbleTop = hasReplyStrip || (!separateUserAttachments && visibleAttachments.length > 0);
 
   // Render delegation cards
   const renderDelegationCards = (aboveMessage = false) => {
@@ -334,17 +340,25 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
               />
             </>
           )}
-          bubbleTop={(
+          aboveBubble={separateUserAttachments ? (
+            <TranscriptAttachments
+              align="user"
+              attachments={visibleAttachments}
+              currentSessionId={interactions.currentSessionId}
+              onOpenImagePreview={interactions.onOpenImagePreview}
+            />
+          ) : undefined}
+          bubbleTop={showBubbleTop ? (
             <TranscriptBubbleTop
               align={message.role}
               replyTo={transcript.bubbleTop.replyTo}
               attachments={transcript.bubbleTop.attachments}
               currentSessionId={interactions.currentSessionId}
               showReplyStrip={transcript.bubbleTop.showReplyStrip}
-              showAttachments={transcript.bubbleTop.showAttachments}
+              showAttachments={!separateUserAttachments && transcript.bubbleTop.showAttachments}
               onOpenImagePreview={interactions.onOpenImagePreview}
             />
-          )}
+          ) : undefined}
           belowBubble={(
             <>
               {replyFeedback}
