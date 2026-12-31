@@ -1863,7 +1863,22 @@
     },
     {
       "method": "POST",
+      "path": "/api/timeline/album/edition",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
       "path": "/api/timeline/album/imports",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/album/review",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/album/review/cancel",
       "surface": "product"
     },
     {
