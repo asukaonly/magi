@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from _shared.memory_events import projected_event
 import pytest
+import yaml
+from pydantic import ValidationError
 from dataclasses import replace
 
 import time
@@ -175,12 +177,12 @@ def test_history_import_profiles_require_matching_source_and_event_type():
     assert document_profile.profile_id == "history_import.document"
     assert document_profile.source_types == frozenset({"history_import"})
     assert document_profile.event_types == frozenset({"history_import.document"})
-    assert document_profile.phase1_instructions is not None
-    assert "historical documents, not live chat turns" in document_profile.phase1_instructions
+    assert document_profile.extraction_instructions is not None
+    assert "historical documents, not live chat turns" in document_profile.extraction_instructions
     assert imported_chat_profile.profile_id == "history_import.chat"
     assert imported_chat_profile.event_types == frozenset({"history_import.chat"})
-    assert imported_chat_profile.phase1_instructions is not None
-    assert "not live chat messages" in imported_chat_profile.phase1_instructions
+    assert imported_chat_profile.extraction_instructions is not None
+    assert "not live chat messages" in imported_chat_profile.extraction_instructions
     assert wrong_source_profile.profile_id == "chat.user_message"
 
 
@@ -232,48 +234,47 @@ def test_plugin_profile_routing_preserves_declared_constraints(spec):
         else ASSERTION_FAMILY_ALLOWLIST
     )
     assert profile.extraction_instructions == spec.extraction_instructions
-    assert profile.phase1_instructions == spec.extraction_instructions
     assert profile.allowed_assertion_traits is None
 
 
 # ── YAML config loading ──
 
 
-def test_load_profiles_from_yaml_handles_missing_file():
-    from pathlib import Path
+def test_missing_host_registry_is_a_packaging_error(tmp_path):
     from magi.memory.l2.extraction_profiles import _load_profiles_from_yaml
 
-    profiles = _load_profiles_from_yaml(Path("/nonexistent/path.yaml"))
-    assert "chat.user_message" in profiles
+    with pytest.raises(FileNotFoundError):
+        _load_profiles_from_yaml(tmp_path / "missing.yaml")
 
 
-def test_load_profiles_from_yaml_handles_invalid_yaml(tmp_path):
-    from magi.memory.l2.extraction_profiles import _load_profiles_from_yaml
+def test_broken_host_policy_never_replaces_constraints_with_defaults(tmp_path):
+    from magi.memory.l2.extraction_profiles import _load_profiles_from_yaml, _BUILTIN_YAML_PATH
 
-    bad_file = tmp_path / "bad.yaml"
-    bad_file.write_text("profiles: not_a_dict_value: [bad", encoding="utf-8")
-    profiles = _load_profiles_from_yaml(bad_file)
-    assert "chat.user_message" in profiles
+    path = tmp_path / "profiles.yaml"
+    path.write_text("profiles: [", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError):
+        _load_profiles_from_yaml(path)
+    data = yaml.safe_load(_BUILTIN_YAML_PATH.read_text(encoding="utf-8"))
+    data["profiles"]["source.default"]["allowed_predicates"] = "misconfigured"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="allowed_predicates"):
+        _load_profiles_from_yaml(path)
+    del data["profiles"]["source.default"]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="source.default"):
+        _load_profiles_from_yaml(path)
 
 
-# ── Source source routing ──
+@pytest.mark.parametrize("profile_id,sources,types", [
+    ("source.bad_source", ["bad_source"], ["not_a_real_entity_type"]),
+    ("source.custom", [], ["media"]),
+    ("source.default", ["custom"], ["media"]),
+])
+def test_invalid_plugin_profile_never_changes_host_policies(profile_id, sources, types):
+    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry, get_extraction_profiles
 
-
-def test_invalid_plugin_profile_is_skipped():
-    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
-
-    profiles = build_extraction_profile_registry(
-        [
-            {
-                "profile_id": "source.bad_source",
-                "source_types": ["bad_source"],
-                "allowed_entity_types": ["not_a_real_entity_type"],
-            }
-        ]
-    )
-
-    assert "source.bad_source" not in profiles
-    assert "chat.user_message" in profiles
+    spec = ExtractionProfileSpec(profile_id=profile_id, source_types=sources, allowed_entity_types=types)
+    assert build_extraction_profile_registry([spec]) == get_extraction_profiles()
 
 
 def test_plugin_override_preserves_complete_host_registry_and_chat_resolution():
@@ -306,43 +307,25 @@ def test_plugin_override_preserves_complete_host_registry_and_chat_resolution():
     )
 
 
-def test_phase1_instructions_override_extraction_instructions():
+@pytest.mark.parametrize("phase1,expected", [(None, "general"), ("  scoped  ", "scoped")])
+def test_source_guidance_is_resolved_once(phase1, expected):
     from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
 
-    profiles = build_extraction_profile_registry(
-        [
-            {
-                "profile_id": "source.custom_source",
-                "source_types": ["custom_source"],
-                "allowed_entity_types": ["topic"],
-                "allowed_predicates": ["INTERESTED_IN"],
-                "extraction_instructions": "legacy instructions",
-                "phase1_instructions": "new phase one instructions",
-                "allow_assertion": False,
-            }
-        ]
+    spec = ExtractionProfileSpec(
+        profile_id="source.custom", source_types=["custom"],
+        extraction_instructions="general", phase1_instructions=phase1,
     )
-
-    profile = profiles["source.custom_source"]
-    assert profile.extraction_instructions == "new phase one instructions"
-    assert profile.phase1_instructions == "new phase one instructions"
+    profile = build_extraction_profile_registry([spec])[spec.profile_id]
+    assert profile.extraction_instructions == expected
 
 
-def test_unknown_profile_fields_are_ignored_by_the_parser():
-    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
-
-    specification = {
-        "profile_id": "source.custom",
-        "source_types": ["custom"],
-        "allowed_entity_types": ["topic"],
-        "allowed_predicates": ["INTERESTED_IN"],
-        "allow_assertion": False,
-    }
-    baseline = build_extraction_profile_registry([specification])
-    with_unknown = build_extraction_profile_registry(
-        [{**specification, "unknown_materialization_mode": "direct_write"}]
-    )
-    assert with_unknown == baseline
+def test_unknown_profile_fields_are_rejected_at_the_plugin_boundary():
+    with pytest.raises(ValidationError, match="unknown_materialization_mode"):
+        ExtractionProfileSpec.model_validate({
+            "profile_id": "source.custom",
+            "source_types": ["custom"],
+            "unknown_materialization_mode": "direct_write",
+        })
 
 
 @pytest.mark.parametrize(
@@ -380,7 +363,7 @@ def test_document_instructions_preserve_plugin_permissions(source, event_type):
     if source != "history_import":
         assert profile.allow_assertion is False
         assert profile.allowed_predicates == frozenset({"REFERENCES"})
-        assert "Keep the source restriction." in profile.phase1_instructions
+        assert "Keep the source restriction." in profile.extraction_instructions
 
 
 @pytest.mark.parametrize(
@@ -401,11 +384,9 @@ def test_document_policy_is_scoped_to_document_events(source, event_type):
 
 def _assert_conversation_overlay(actual, baseline):
     assert "message sender" in actual.extraction_instructions
-    assert actual.extraction_instructions == actual.phase1_instructions
     if baseline.extraction_instructions:
         assert actual.extraction_instructions.endswith(baseline.extraction_instructions)
-    assert replace(actual, extraction_instructions=baseline.extraction_instructions,
-                   phase1_instructions=baseline.phase1_instructions) == baseline
+    assert replace(actual, extraction_instructions=baseline.extraction_instructions) == baseline
 
 
 @pytest.mark.parametrize("source", ["codex_agent_history", "claude_code_agent_history"])

@@ -292,7 +292,7 @@ async def test_confirmed_markdown_persists_one_author_document_and_one_prompt_oc
         prompt = render_phase1_extract_prompt(
             event_window=L2EventWindow(events=[L2BatchEvent.from_dict(event.to_dict())]),
             focal_subject={"entity_ref": "user:local-user", "entity_type": "user"},
-            extraction_instructions=profile.phase1_instructions,
+            extraction_instructions=profile.extraction_instructions,
         )
         lines = [line for line in body.splitlines() if line]
         assert [line for line in prompt.splitlines() if line.startswith("[E1.S")] == [

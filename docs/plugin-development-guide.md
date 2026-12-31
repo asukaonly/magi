@@ -1238,7 +1238,7 @@ Each event source is mapped to an `ExtractionProfile` that controls L2 cognition
 - `allowed_predicates`: which predicates LLM may use (e.g., `USES`, `INTERESTED_IN`, `VIEWED`)
 - `allowed_assertion_families`: which ToM assertion families are permitted (empty disables assertions)
 - `allow_graph` / `allow_assertion`: master switches for graph and assertion writing
-- `extraction_instructions` / `phase1_instructions`: free-text instructions injected into the LLM Phase 1 prompt
+- The host uses `extraction_instructions` for the Phase 1 prompt. A nonblank `phase1_instructions` value takes precedence.
 - `derived_assertion_specs`: host-validated graph-derived assertion specs for accumulated source evidence
 
 Phase 1 instructions guide entity and grounded Claim extraction. The host then owns semantic routing and every Assertion field, including family, trait, slot, target, value, evidence, confidence, promotion horizon, lifecycle, and governance action. The host renders factual summaries directly from grounded Claims. Extraction profiles have no separate wording-model instructions. Plugins can declare derived assertion specs when they know source-specific accumulated evidence patterns, but the host still validates assertion families, traits, lifecycle, and source-tier governance.
@@ -1319,7 +1319,7 @@ derived_assertion_specs=[
 ]
 ```
 
-The host validates plugin-declared entity types, predicates, assertion families, and structured-hint allowlists against the backend L2 ontology before using a profile. Host-owned chat profiles remain in `backend/configs/l2_extraction_profiles.yaml`; source-specific profiles belong with the plugin that owns the source semantics. New source types fall back to the unrestricted `chat.user_message` default profile.
+The host validates plugin-declared entity types, predicates, assertion families, and structured-hint allowlists against the backend L2 ontology before using a profile. Host-owned chat profiles remain in `backend/configs/l2_extraction_profiles.yaml`; source-specific profiles belong with the plugin that owns the source semantics. Unmatched external activity uses the restricted `source.default` profile. The host reserves this ID.
 
 ## Declaring Settings Fields
 

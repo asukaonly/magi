@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any, Awaitable, Callable, Optional
 
 from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
@@ -33,7 +32,7 @@ from ..batching_policy import (
     DEFAULT_L2_MAX_EVENTS_PER_BATCH,
 )
 from ..entities.catalog import L2EntityCatalog
-from ..extraction_profiles import ExtractionProfile
+from ..extraction_profiles import ExtractionProfile, ExtractionProfileProvider
 from ..llm_service import L2LLMService
 from ..models import (
     L2FocalEntityRef,
@@ -71,7 +70,7 @@ class L2Pipeline:
             Callable[[MemoryEvent, list[L2FocalEntityRef]], Awaitable[None]] | None
         ) = None,
         projection_handoff_callback: Callable[[], Awaitable[int]] | None = None,
-        extraction_profile_provider: Callable[[], Iterable[Any]] | None = None,
+        extraction_profile_provider: ExtractionProfileProvider | None = None,
         batch_flush_interval_seconds: int = DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS,
         semantic_edge_builder: Optional[EntityScopedSemanticBuilder] = None,
         promotion_counter: Optional[L2PromotionCounter] = None,

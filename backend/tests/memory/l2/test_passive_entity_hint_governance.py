@@ -196,10 +196,12 @@ def test_resolve_extraction_profile_injects_passive_entity_hygiene_for_custom_pl
         phase1_instructions="Plugin-specific rules.",
         materialize_unreferenced_entity_hints=opt_in,
     )
-    profile = resolve_extraction_profile(_visit(), plugin_profile_specs=[spec])
+    from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
+
+    profile = resolve_extraction_profile(_visit(), profile_registry=build_extraction_profile_registry([spec]))
     assert profile.profile_id == spec.profile_id
-    assert profile.phase1_instructions.startswith("Passive external-activity observations")
-    assert profile.phase1_instructions.endswith(spec.phase1_instructions)
+    assert profile.extraction_instructions.startswith("Passive external-activity observations")
+    assert profile.extraction_instructions.endswith(spec.phase1_instructions)
     assert profile.allows_eager_unreferenced_entity_hints(passive_external=True) == bool(opt_in)
 
 

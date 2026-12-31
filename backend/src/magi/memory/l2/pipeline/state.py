@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from weakref import WeakValueDictionary
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
@@ -17,7 +17,7 @@ from ...l1.event_store import L1EventStore
 from ..corrections.cache_signals import projection_input_revision
 from ..batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..entities.catalog import L2EntityCatalog
-from ..extraction_profiles import ExtractionProfile, build_extraction_profile_registry
+from ..extraction_profiles import ExtractionProfile, ExtractionProfileProvider, build_extraction_profile_registry
 from ..llm_service import L2LLMService
 from ..models import (
     L2FocalEntityRef,
@@ -94,7 +94,7 @@ class PipelineState:
     )
     active_entity_callback: Callable[[MemoryEvent, list[L2FocalEntityRef]], Awaitable[None]] | None
     projection_handoff_callback: Callable[[], Awaitable[int]] | None
-    extraction_profile_provider: Callable[[], Iterable[Any]] | None
+    extraction_profile_provider: ExtractionProfileProvider | None
     batch_flush_interval_seconds: int
     extract_queue: ExtractionQueue
     reconcile_queue: EntityReviewQueue
@@ -126,7 +126,7 @@ class PipelineState:
             Callable[[MemoryEvent, list[L2FocalEntityRef]], Awaitable[None]] | None
         ) = None,
         projection_handoff_callback: Callable[[], Awaitable[int]] | None = None,
-        extraction_profile_provider: Callable[[], Iterable[Any]] | None = None,
+        extraction_profile_provider: ExtractionProfileProvider | None = None,
         batch_flush_interval_seconds: int = DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS,
         semantic_edge_builder: Optional[EntityScopedSemanticBuilder] = None,
         promotion_counter: Optional[L2PromotionCounter] = None,
@@ -167,7 +167,7 @@ class PipelineState:
     def extraction_profiles(self) -> dict[str, ExtractionProfile]:
         """Snapshot the active profiles for extraction and scheduled derivation."""
         provider = self.extraction_profile_provider
-        return build_extraction_profile_registry(provider() if provider is not None else None)
+        return build_extraction_profile_registry(provider() if provider is not None else ())
 
     def set_operation_guard_factory(self, factory: Callable[[], Any]) -> None:
         """Bind the unified clear barrier used by every pipeline job."""

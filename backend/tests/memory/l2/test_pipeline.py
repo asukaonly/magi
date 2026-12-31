@@ -2586,12 +2586,12 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
         l2_batch_flush_interval_seconds=0,
         scenario_llm_pool=_FakeScenarioPool(adapter),
         extraction_profile_provider=lambda: [
-            {
-                "profile_id": "source.test_profile",
-                "source_types": ["test_source"],
-                "allowed_predicates": ["VISITED"],
-                "allow_assertion": allow_assertion,
-            }
+            ExtractionProfileSpec(
+                profile_id="source.test_profile",
+                source_types=["test_source"],
+                allowed_predicates=["VISITED"],
+                allow_assertion=allow_assertion,
+            )
         ],
     )
     await store.initialize()
@@ -3557,17 +3557,6 @@ class TestExtractionInstructions:
         assert ("## Source-Specific Instructions" in prompt) is (instructions is not None)
         if instructions:
             assert instructions in prompt
-
-
-    @pytest.mark.parametrize(
-        "overrides,expected",
-        [({}, "original"), ({"extraction_instructions": "custom guidance"}, "custom guidance")],
-    )
-    def test_instruction_override_preserves_or_replaces_supplied_value(self, overrides, expected):
-        from magi.memory.l2.extraction_profiles import ExtractionProfile, _apply_overrides
-
-        profile = ExtractionProfile(profile_id="test", extraction_instructions="original")
-        assert _apply_overrides(profile, overrides).extraction_instructions == expected
 
 
     @pytest.mark.asyncio

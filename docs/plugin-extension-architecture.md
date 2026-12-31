@@ -1109,6 +1109,7 @@ Each event source is mapped to an `ExtractionProfile` that constrains Phase 1 ex
 class ExtractionProfile:
     profile_id: str
     source_types: frozenset[str]
+    event_types: frozenset[str]
     allowed_entity_types: frozenset[str]
     allowed_predicates: frozenset[str]
     structured_allowed_entity_types: frozenset[str] | None
@@ -1116,13 +1117,9 @@ class ExtractionProfile:
     materialize_unreferenced_entity_hints: bool | None
     allowed_assertion_families: frozenset[str]
     allowed_assertion_traits: frozenset[str] | None
-    entity_type_aliases: dict[str, str]
-    predicate_aliases: dict[str, str]
-    subject_policy: DefaultSubjectPolicy
     allow_graph: bool
     allow_assertion: bool
     extraction_instructions: str | None
-    phase1_instructions: str | None
     derived_assertion_specs: tuple[dict[str, Any], ...]
 ```
 
@@ -1136,16 +1133,18 @@ Key fields:
 - `allowed_assertion_families`: canonical assertion families this source may materialize or derive. Current families are `stress`, `mood`, `engagement`, `trigger`, `relationship_shift`, `group_atmosphere`, `public_sentiment`, `identity_profile`, `communication_profile`, `preference_profile`, `interest_profile`, `project_profile`, `goal_profile`, `routine_profile`, and `state_profile`.
 - `allowed_assertion_traits`: optional exact or namespace allowlist (`music.*`) for assertion trait names.
 - `source_types`: normalized event sources routed to this profile.
-- `phase1_instructions` / `extraction_instructions`: free-text instructions injected into the LLM Phase 1 prompt under a `## Source-Specific Instructions` section.
+- The SDK accepts general `extraction_instructions` and a more specific `phase1_instructions`. The registry selects the nonblank Phase 1 value when supplied and stores only the effective `extraction_instructions`. Authorship guidance is applied when resolving the event.
 - `derived_assertion_specs`: plugin-declared graph-derived assertion specs. The host compiles these into validated rules and runs them in the L2 derive schedule; plugins never bypass assertion lifecycle, source-tier, or conflict protection.
 
 Assertion families and assertion trait/schema identifiers are assertion-only. They must not be emitted as graph predicates, graph object refs, or concept nodes; graph admission validates this boundary before persistence. `preference_profile` covers explicit affinities and tastes, while `interest_profile` covers attention and interests; `routine_profile` covers repeated behavior rhythms and habits. Family policy is host-owned and determines default lifecycle/decay, snapshot placement, and value-localization expectations. Trust and governance decisions remain source-tier controlled, so plugin-derived inference cannot overwrite user-authored assertions.
 
 Profile mapping uses the normalized event source. Source-specific profiles are contributed by loaded plugins through `Plugin.get_extraction_profiles()` using the SDK `ExtractionProfileSpec` contract. The host owns ontology, schema validation, prompt assembly, and final write guards. Profile IDs use the `source.*` namespace for external/source-specific events so they are not confused with the product Timeline surface. External sources without a matching plugin profile use `source.default`. The host adds passive-activity entity guidance to both default and source-specific profiles for external-authored activity.
 
-Current host-owned profiles include:
-
-- `chat.user_message` - unrestricted default
+The packaged `backend/configs/l2_extraction_profiles.yaml` owns the five
+host profiles for chat, onboarding, imported documents, imported chat and
+unmatched external activity. A missing or invalid host policy fails loading.
+Plugins declare their own sources through the SDK. They cannot replace a
+host profile. Invalid source declarations are skipped individually.
 
 Plugin-contributed profiles include examples such as:
 

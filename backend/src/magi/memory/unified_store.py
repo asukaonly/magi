@@ -23,6 +23,7 @@ from .storage_usage import MemoryStorageUsage
 from .l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from .l2.embedding_worker import L2EmbeddingWorker
 from .l2.entities.catalog import L2EntityCatalog
+from .l2.extraction_profiles import ExtractionProfileProvider
 from .l2.llm_service import L2LLMService
 from .l2.pipeline import L2Pipeline
 from .l2.promotion_counter import L2PromotionCounter
@@ -104,7 +105,7 @@ class _MemoryStoreBuildContext:
     scenario_llm_pool: "ScenarioLLMPool | None"
     memory_config_getter: Callable[[], Any] | None
     temporal_summary_features_builder: Callable[..., dict[str, Any] | Awaitable[dict[str, Any]]] | None
-    extraction_profile_provider: Callable[[], Any] | None
+    extraction_profile_provider: ExtractionProfileProvider | None
 
 
 class UnifiedMemoryStore(
@@ -146,7 +147,7 @@ class UnifiedMemoryStore(
         memory_config_getter: Callable[[], Any] | None = None,
         archive_dir_path: Optional[str] = None,
         temporal_summary_features_builder: Callable[..., dict[str, Any] | Awaitable[dict[str, Any]]] | None = None,
-        extraction_profile_provider: Callable[[], Any] | None = None,
+        extraction_profile_provider: ExtractionProfileProvider | None = None,
         tuning: "MemoryStoreTuning | None" = None,
     ) -> None:
         if enable_l1 and event_repository is None:

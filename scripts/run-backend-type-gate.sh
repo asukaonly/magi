@@ -135,6 +135,8 @@ TYPE_GATE_FILES=(
   magi/memory/l1/source_facets.py
   magi/memory/l1/cognition_handoffs.py
   magi/memory/l2/batch_models.py
+  magi/memory/l2/extraction_profiles.py
+  magi/memory/l2/pipeline/runtime.py magi/memory/l2/pipeline/state.py
   magi/memory/l2/assertion_family_policy.py
   magi/memory/l2/claim_text.py
   magi/memory/l2/literal_grounding.py
