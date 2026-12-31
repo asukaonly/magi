@@ -57,13 +57,21 @@ async def source_reference_withdrawn(
 
 async def admit_event(memory_db_path: str, event: MemoryEvent) -> EventAdmission:
     """Check original and derivation eligibility under the caller's write lock."""
+    return (await admit_events(memory_db_path, [event]))[0]
+
+
+async def admit_events(memory_db_path: str, events: list[MemoryEvent]) -> list[EventAdmission]:
+    """Check each event independently using one snapshot under the write lock."""
+    decisions = []
     async with sqlite_transaction_async(memory_db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
-        time_range = await govern_source_events_by_time_range(
-            db, event_ids=(event.event_id, event.turn_id), observed_from=event.timestamp,
-        )
-        source_withdrawn = await source_reference_withdrawn(
-            db, memory_event_source_references(event),
-            turn_id=event.turn_id, accepted_at=event.created_at,
-        )
-        return EventAdmission(time_range, source_withdrawn)
+        for event in events:
+            time_range = await govern_source_events_by_time_range(
+                db, event_ids=(event.event_id, event.turn_id), observed_from=event.timestamp,
+            )
+            source_withdrawn = await source_reference_withdrawn(
+                db, memory_event_source_references(event),
+                turn_id=event.turn_id, accepted_at=event.created_at,
+            )
+            decisions.append(EventAdmission(time_range, source_withdrawn))
+    return decisions

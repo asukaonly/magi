@@ -12,7 +12,7 @@ from magi_plugin_sdk.storage import StorageCall, StorageOpened, StorageProvider
 from magi_plugin_sdk.storage_ports.event_search import (
     EventSearchOperations, LocalHistoryProvider, LocalHistoryReader,
 )
-from magi_plugin_sdk.storage_ports.events import EventStorageOperations
+from magi_plugin_sdk.storage_ports.events import EventBatchOperations, EventStorageOperations
 from magi_plugin_sdk.storage_ports.event_retention import EventRetentionOperations
 from magi_plugin_sdk.storage_errors import raise_domain_failure
 
@@ -68,6 +68,10 @@ class EventRepositoryProxy(RepositoryProxy):
 
     def __init__(self, provider: StorageProvider, opened: StorageOpened) -> None:
         super().__init__(provider, opened.session_id, "events", EventStorageOperations)
+        self.batch_writer: EventBatchOperations | None = (
+            RepositoryProxy(provider, opened.session_id, "event_batch", EventBatchOperations)
+            if "event_batch_v1" in opened.capabilities else None
+        )
         self.retention: EventRetentionOperations | None = (
             RepositoryProxy(provider, opened.session_id, "event_retention", EventRetentionOperations)
             if "event_retention_v1" in opened.capabilities else None

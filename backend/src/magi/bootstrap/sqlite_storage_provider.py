@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 from magi_plugin_sdk.storage import StorageCall, StorageCapability, StorageOpen, StorageOpened, StorageResult
 from magi_plugin_sdk.storage_dispatch import (
     RepositoryDispatcher, CHANNEL_REPOSITORY_CONTRACTS, CHANNEL_REPOSITORY_METHODS,
+    EVENT_BATCH_CONTRACTS, EVENT_BATCH_METHODS,
     EVENT_SEARCH_CONTRACTS, EVENT_SEARCH_METHODS, EVENT_RETENTION_CONTRACTS, EVENT_RETENTION_METHODS,
     EVENT_REPOSITORY_CONTRACTS, EVENT_REPOSITORY_METHODS, CHAT_REPOSITORY_CONTRACTS, CHAT_REPOSITORY_METHODS,
 )
@@ -111,10 +112,13 @@ class SqliteStorageProvider:
             path = str(self.paths.l1_memory_db_path)
             events = SqliteMemoryEventRepository(path)
             history = events
-            repositories = {"events": events, "event_search": events.scoped_search, "event_retention": events.retention}
-            methods = {**EVENT_REPOSITORY_METHODS, **EVENT_SEARCH_METHODS, **EVENT_RETENTION_METHODS}
-            contracts = {**EVENT_REPOSITORY_CONTRACTS, **EVENT_SEARCH_CONTRACTS, **EVENT_RETENTION_CONTRACTS}
-            capabilities = frozenset({"event_search_v1", "event_retention_v1"})
+            repositories = {
+                "events": events, "event_search": events.scoped_search,
+                "event_retention": events.retention, "event_batch": events,
+            }
+            methods = {**EVENT_REPOSITORY_METHODS, **EVENT_SEARCH_METHODS, **EVENT_RETENTION_METHODS, **EVENT_BATCH_METHODS}
+            contracts = {**EVENT_REPOSITORY_CONTRACTS, **EVENT_SEARCH_CONTRACTS, **EVENT_RETENTION_CONTRACTS, **EVENT_BATCH_CONTRACTS}
+            capabilities = frozenset({"event_search_v1", "event_retention_v1", "event_batch_v1"})
             transfer, snapshot = SqliteEventStateTransfer(path), EventStorageSnapshot
         else:
             writes = SqliteChatDatabase(self.paths.chat_db_path)

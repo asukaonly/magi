@@ -29,7 +29,10 @@ from ..evidence import (
 )
 from ..evidence.policy import is_profile_audit_source
 from ..event_contracts import MemoryEvent
-from .ports import EventAppend, EventEvidence, MemoryEventRepository, event_retention_port
+from .ports import (
+    EventAppend, EventAppendResult, EventEvidence, MemoryEventRepository,
+    event_batch_port, event_retention_port,
+)
 from .maintenance_contracts import EvidenceAnnotationUpdate, EvidenceBackfillQuery
 from .source_facets import extract_source_facets
 
@@ -109,6 +112,31 @@ class L1EventWriteMixin:
         """Persist a normalized memory event."""
         host = cast(L1EventWriteHostProtocol, self)
         await host.initialize()
+        command = await self._prepare_append(event)
+        result = await host.event_repository.append(command)
+        return await self._finish_append(event, result)
+
+    async def store_batch(self, events: list[MemoryEvent]) -> list[str]:
+        """Persist a bounded page, scheduling embeddings only for new facts."""
+        if not events:
+            return []
+        if len(events) > 100:
+            raise ValueError("An event write batch cannot exceed 100 entries")
+        host = cast(L1EventWriteHostProtocol, self)
+        await host.initialize()
+        writer = event_batch_port(host.event_repository)
+        if writer is None:
+            return [await self.store(event) for event in events]
+        results = await writer.append_batch([await self._prepare_append(event) for event in events])
+        if len(results) != len(events):
+            raise RuntimeError("Incomplete event batch acknowledgement")
+        return [
+            await self._finish_append(event, result)
+            for event, result in zip(events, results, strict=True)
+        ]
+
+    async def _prepare_append(self, event: MemoryEvent) -> EventAppend:
+        host = cast(L1EventWriteHostProtocol, self)
         self._log_store_attempt(event)
         evidence_values = self._resolve_event_evidence_values(event)
         logger.debug(
@@ -128,7 +156,7 @@ class L1EventWriteMixin:
             merged_metadata,
             calendar_timezone_id=calendar_timezone_id,
         )
-        result = await host.event_repository.append(EventAppend(
+        return EventAppend(
             event=event,
             evidence=EventEvidence(
                 status=EvidenceStatus(evidence_values["evidence_status"]),
@@ -141,7 +169,10 @@ class L1EventWriteMixin:
             embedding_profile_id=await host._initial_embedding_profile_id(event),
             search_text=host.get_search_text(event),
             source_facets=tuple(extract_source_facets(event)),
-        ))
+        )
+
+    async def _finish_append(self, event: MemoryEvent, result: EventAppendResult) -> str:
+        host = cast(L1EventWriteHostProtocol, self)
         event.session_seq = result.session_seq
         if not result.inserted:
             self._log_duplicate_event(event)

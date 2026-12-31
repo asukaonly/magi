@@ -38,6 +38,10 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         self.retention: EventRetentionOperations = SqliteEventRetention(db_path)
 
     @property
+    def batch_writer(self) -> SqliteMemoryEventRepository:
+        return self
+
+    @property
     def local_history(self) -> SqliteMemoryEventRepository:
         return self
 
@@ -76,17 +80,27 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         return event_record_from_mapping(dict(row)) if row is not None else None
 
     async def append(self, command: EventAppend) -> EventAppendResult:
-        event = command.event
+        return (await self.append_batch([command]))[0]
+
+    async def append_batch(self, commands: list[EventAppend]) -> list[EventAppendResult]:
+        """Serialize deduplication and side rows in one bounded transaction."""
+        if not 1 <= len(commands) <= 100:
+            raise ValueError("An event write batch requires 1 to 100 commands")
+        results = []
         async with event_connection(self._db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
-            existing = await self._existing_event(db, event)
-            if existing is not None:
-                return existing
-            session_seq = await self._resolve_event_session_seq(db, event)
-            await self._insert_fact_event_row(db, command=command, session_seq=session_seq)
-            await self._write_event_side_tables(db, command)
+            for command in commands:
+                event = command.event
+                existing = await self._existing_event(db, event)
+                if existing is not None:
+                    results.append(existing)
+                    continue
+                session_seq = await self._resolve_event_session_seq(db, event)
+                await self._insert_fact_event_row(db, command=command, session_seq=session_seq)
+                await self._write_event_side_tables(db, command)
+                results.append(EventAppendResult(event.event_id, inserted=True, session_seq=session_seq))
             await db.commit()
-        return EventAppendResult(event.event_id, inserted=True, session_seq=session_seq)
+        return results
 
     async def find_by_idempotency(
         self, *, source: str, event_type: str, idempotency_key: str,
@@ -175,7 +189,7 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         await self._insert_embedding_state(db, command)
         await self._insert_pinned_payload_if_present(db, command)
         await self._replace_source_facets(db, command)
-        await self._sync_event_fts(db, command)
+        await self._insert_event_fts(db, command)
         await project_chat_event_to_session(
             db,
             user_id=event.user_id,
@@ -223,16 +237,14 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         )
 
     @staticmethod
-    async def _sync_event_fts(
+    async def _insert_event_fts(
         db: aiosqlite.Connection,
         command: EventAppend,
     ) -> None:
         event = command.event
         tokenized = tokenize_for_fts(command.search_text)
-        await db.execute(
-            "DELETE FROM l1_events_fts WHERE event_id = ?",
-            (event.event_id,),
-        )
+        # Only newly inserted facts reach here. Purge removes their FTS rows in
+        # the same transaction. A pre-delete scans the entire virtual table.
         await db.execute(
             "INSERT INTO l1_events_fts(event_id, content) VALUES (?, ?)",
             (event.event_id, tokenized),

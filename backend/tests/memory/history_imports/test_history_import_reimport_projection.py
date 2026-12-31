@@ -121,3 +121,34 @@ async def test_delete_then_reimport_requeues_same_stable_event_for_l2(
     finally:
         await service.stop()
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_governed_import_batch_rejects_only_tombstoned_items(tmp_path: Path) -> None:
+    from _shared.memory_events import projected_event
+    from magi.memory.source_event_governance import tombstone_source_event_ids
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        async with aiosqlite.connect(tmp_path / "memory.db") as db:
+            await tombstone_source_event_ids(
+                db, event_ids=["blocked"], reason="user request", created_at=1_750_000_000,
+            )
+            await db.commit()
+        events = [
+            projected_event(
+                event_type="history_import.chat", source="history_import", author_type="user",
+                content="A dated example", user_id="local_user", session_id="sample",
+                event_id=key, correlation_id=key,
+            )
+            for key in ("before", "blocked", "after")
+        ]
+        async with memory.governed_l1_write_guard():
+            first = await memory.store_governed_l1_events_under_write_lock(events)
+            second = await memory.store_governed_l1_events_under_write_lock(events)
+        assert first == second == ["before", None, "after"]
+        assert await memory.l1.get_event("blocked") is None
+        assert await memory.l1.count_events() == 2
+    finally:
+        await memory.shutdown()

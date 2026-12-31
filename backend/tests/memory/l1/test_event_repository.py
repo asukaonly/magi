@@ -551,3 +551,34 @@ async def assert_exact_message_retirement_scope(repo):
 
 async def test_raw_message_retirement_preserves_session_ownership(repository):
     await assert_exact_message_retirement_scope(repository[0])
+
+
+@pytest.mark.asyncio
+async def test_ordered_batch_replays_and_rolls_back_as_a_unit(repository, monkeypatch):
+    repo, path = repository
+    batch = [
+        command("first", key="turn-1", sequence=4),
+        command("replayed", key="turn-1"),
+        command("second", key="turn-2", sequence=6),
+    ]
+    original = repo._write_event_side_tables
+
+    async def fail_second(db, item):
+        await original(db, item)
+        if item.event.event_id == "second":
+            raise RuntimeError("Simulated writer interruption")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "_write_event_side_tables", fail_second)
+        with pytest.raises(RuntimeError, match="interruption"):
+            await repo.append_batch(batch)
+        assert set(counts(path).values()) == {0}
+    results = await repo.append_batch(batch)
+    assert results == [
+        EventAppendResult("first", True, 4), EventAppendResult("first", False, 4),
+        EventAppendResult("second", True, 6),
+    ]
+    assert not any(r.inserted for r in await repo.append_batch(batch))
+    assert counts(path)["fact_events"] == counts(path)["l1_events_fts"] == 2
+    with pytest.raises(ValueError, match="100"):
+        await repo.append_batch(batch * 34)

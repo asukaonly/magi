@@ -36,12 +36,23 @@ from magi_plugin_sdk.storage_models.event_search import (
 from magi_plugin_sdk.storage_ports.event_search import (
     EventSearchOperations as EventSearchOperations, LocalHistoryReader as LocalHistoryReader,
 )
-from magi_plugin_sdk.storage_ports.events import EventStorageOperations
+from magi_plugin_sdk.storage_ports.events import EventBatchOperations, EventStorageOperations
 from magi_plugin_sdk.storage_ports.event_retention import EventRetentionOperations as EventRetentionOperations
 
 
 class MemoryEventRepository(EventStorageOperations, Protocol):
     """The memory domain consumes the selected session's event services."""
+
+
+@runtime_checkable
+class _BatchBinding(Protocol):
+    @property
+    def batch_writer(self) -> EventBatchOperations | None: ...
+
+
+def event_batch_port(repository: MemoryEventRepository) -> EventBatchOperations | None:
+    """Only opted-in storage sessions can accept a group of atomic writes."""
+    return repository.batch_writer if isinstance(repository, _BatchBinding) else None
 
 
 @runtime_checkable

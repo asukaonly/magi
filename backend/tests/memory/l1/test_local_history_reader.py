@@ -175,3 +175,22 @@ async def test_local_single_child_checks_use_parent_snapshot_and_fallback_for_ot
     plain = dict(by_id["single"], single_parent="single")
     assert (await HistoryChildren.prepare(host, [plain])).singles
     visible.assert_awaited_with(["single::chunk-0"])
+
+
+async def test_sqlite_event_batch_requires_declared_port_and_valid_scope(tmp_path):
+    context, module = await start(RuntimePaths(base_dir=tmp_path), StructuredStorageSettings())
+    try:
+        repository = context.memory.event_repository
+        assert repository.batch_writer is not None
+        session = next(s for s in module.sessions if "event_batch_v1" in s.opened.capabilities)
+        base = session.opened.model_copy(update={"capabilities": frozenset()})
+        assert EventRepositoryProxy(session.entry.provider, base).batch_writer is None
+        results = await repository.batch_writer.append_batch([
+            command("one", key="key"), command("two", key="key"), command("three")
+        ])
+        assert [(row.event_id, row.inserted) for row in results] == [
+            ("one", True), ("one", False), ("three", True)
+        ]
+        assert (await repository.get("three")).event.session_seq == 1
+    finally:
+        await stop(context, module)

@@ -16,6 +16,16 @@ It stores normalized events that are stable enough to participate in downstream 
 
 If a fact will later affect the system's understanding, review, or reasoning, it typically enters `L1` first.
 
+History ingestion checks each occurrence against its own source, turn and
+time-range barriers under the governed write lock. The optional storage
+capability `event_batch_v1` accepts 1–100 ordered append commands in one
+transaction. The selected SQLite provider returns the original identity and
+sequence for each replay and writes evidence, search, sequence and projection
+rows only for new events. Embeddings are scheduled after commit. Providers with
+only the base event contract use individual appends under the same admission
+rules. An interrupted job can replay an unacknowledged batch without duplicating
+facts or search entries.
+
 Key properties:
 
 - Durable fact events

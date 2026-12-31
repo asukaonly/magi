@@ -31,6 +31,12 @@ from ..storage_models.events import MemoryEvent
 from ..storage_models.source_facets import SourceFacet
 
 
+class EventBatchOperations(Protocol):
+    """Optional bounded transaction that returns one ordered result per command."""
+
+    async def append_batch(self, commands: list[EventAppend]) -> list[EventAppendResult]: ...
+
+
 class EventStorageOperations(Protocol):
     async def append(self, command: EventAppend) -> EventAppendResult:
         """Atomically deduplicate, allocate sequence, and persist all side rows."""

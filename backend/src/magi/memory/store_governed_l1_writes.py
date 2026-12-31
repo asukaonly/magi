@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from .event_admission import admit_event
+from .event_admission import admit_event, admit_events
 from .event_contracts import MemoryEvent
 
 
@@ -49,6 +49,19 @@ class UnifiedGovernedL1WriteMixin:
         event: MemoryEvent,
     ) -> Literal["time_range", "source_reference"] | None:
         return (await admit_event(self.memory_db_path, event)).rejection
+
+    async def store_governed_l1_events_under_write_lock(
+        self, events: list[MemoryEvent],
+    ) -> list[str | None]:
+        """Keep the caller's write lock through admission and the bounded append."""
+        if self.l1 is None:
+            raise RuntimeError("L1 memory is unavailable for governed projection")
+        if len(events) > 100:
+            raise ValueError("A governed write batch cannot exceed 100 events")
+        decisions = await admit_events(self.memory_db_path, events)
+        accepted = [event for event, decision in zip(events, decisions, strict=True) if not decision.rejection]
+        stored = iter(await self.l1.store_batch(accepted))
+        return [None if decision.rejection else str(next(stored)) for decision in decisions]
 
     async def store_governed_l1_event_under_write_lock(
         self,

@@ -22,7 +22,7 @@ from .storage_ports.chat import ChatRepository
 from .storage_ports.chat_reads import ChatStorageReads
 from .storage_ports.event_search import EventSearchOperations
 from .storage_ports.event_retention import EventRetentionOperations
-from .storage_ports.events import EventStorageOperations
+from .storage_ports.events import EventBatchOperations, EventStorageOperations
 from .storage_ports.outreach import (
     OutreachDeliveryLogRepository,
     OutreachOutboxRepository,
@@ -33,6 +33,8 @@ CHANNEL_REPOSITORY_CONTRACTS = {
     "binding_settings": ChannelBindingSettingsRepository, "outbox": OutreachOutboxRepository,
     "delivery_log": OutreachDeliveryLogRepository,
 }
+EVENT_BATCH_CONTRACTS = {"event_batch": EventBatchOperations}
+EVENT_BATCH_METHODS = {"event_batch": ("append_batch",)}
 EVENT_REPOSITORY_CONTRACTS = {"events": EventStorageOperations}
 EVENT_RETENTION_CONTRACTS = {"event_retention": EventRetentionOperations}
 EVENT_RETENTION_METHODS = {"event_retention": ("retire_events", "reclaim_retired_space")}
