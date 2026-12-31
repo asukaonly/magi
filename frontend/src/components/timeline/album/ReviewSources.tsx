@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, BookOpen, Check, ExternalLink, Laptop, LockKeyhole } from 'lucide-react';
 import {
-  readReview, reviewFamilies, type ReviewFamily, type ReviewGrant, type ReviewView, type ReviewWindow,
+  cancelReview, readReview, reviewFamilies, type ReviewFamily, type ReviewGrant, type ReviewView, type ReviewWindow,
 } from '@/api/modules/timelineReview';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getRuntimeGeneration } from '@/runtime/config';
 
 interface Props {
   period: ReviewWindow;
@@ -43,9 +44,11 @@ function Grants({scope, setScope}: Pick<Props, 'scope' | 'setScope'>) {
       {reviewFamilies.map(key => {
         const name = t('timeline.book.family.' + key);
         return <tr key={key}>
-          <th scope="row" className="py-3 pr-2 text-left font-medium">
-            {name}
-            <span className="mt-0.5 block text-xs font-normal leading-5 text-muted-foreground">{t('timeline.book.fields.'+key)}</span>
+          <th scope="row" className="py-2 pr-2 text-left font-medium">
+            <span className="grid items-baseline gap-x-3 gap-y-0.5 md:grid-cols-[6.5rem_minmax(0,1fr)]">
+              <span>{name}</span>
+              <span className="text-xs font-normal leading-5 text-muted-foreground">{t('timeline.book.fields.'+key)}</span>
+            </span>
           </th>
           {(['read','share'] as const).map(grant => <td className="text-center" key={grant}>
             {key === 'git' && grant === 'share'
@@ -70,18 +73,36 @@ export function ReviewSources({period, scope, setScope, onRead, onSelect}: Props
   const {t, i18n} = useTranslation('app');
   const [preview, setPreview] = useState<{scope:ReviewGrant; view?:ReviewView; expired?:boolean}>();
   const [retry, setRetry] = useState(0);
+  const submitted = useRef<string>();
   useEffect(() => {
     setPreview(undefined);
     if (!scope.share.length) return;
     const controller = new AbortController();
+    const generation = getRuntimeGeneration();
+    let token: string | undefined;
+    const revoke = () => {
+      controller.abort();
+      // Once confirmed, the reading owns cancellation of this operation.
+      if (token && submitted.current !== token && generation === getRuntimeGeneration()) {
+        void cancelReview(token).catch(() => undefined);
+      }
+      token = undefined;
+    };
     const timer = window.setTimeout(() => {
       readReview(period, scope, {intent:'prepare'}, controller.signal).then(
-        view => { if (!controller.signal.aborted) setPreview({scope,view}); },
+        view => {
+          token = view.offer?.token;
+          if (controller.signal.aborted || generation !== getRuntimeGeneration()) revoke();
+          else setPreview({scope,view});
+        },
         () => { if (!controller.signal.aborted) setPreview({scope}); },
       );
     }, 180);
-    const deadline = window.setTimeout(() => setPreview({scope, expired:true}), 280_000);
-    return () => { controller.abort(); clearTimeout(timer); clearTimeout(deadline); };
+    const deadline = window.setTimeout(() => {
+      revoke();
+      setPreview({scope, expired:true});
+    }, 280_000);
+    return () => { revoke(); clearTimeout(timer); clearTimeout(deadline); };
   }, [period, scope, retry]);
 
   const current = preview?.scope === scope ? preview : undefined;
@@ -92,9 +113,9 @@ export function ReviewSources({period, scope, setScope, onRead, onSelect}: Props
     .map(row => t('timeline.book.total',{source:t('timeline.book.family.'+row.family),n:row.shareable})).join(' · ');
   return <section aria-label={t('timeline.book.choose')}>
     <h2 className="font-editorial text-xl font-medium">{t('timeline.book.choose')}</h2>
-    <p className="mb-4 mt-1.5 max-w-prose text-[13px] leading-6 text-muted-foreground">{t('timeline.book.scope')}</p>
+    <p className="mb-3 mt-1.5 text-[13px] leading-5 text-muted-foreground">{t('timeline.book.scope')}</p>
     <Grants scope={scope} setScope={setScope}/>
-    <div role="status" className="mt-4 text-[13px] leading-6 text-muted-foreground">
+    <div role="status" className="mt-4 text-[13px] leading-5 text-muted-foreground">
       {!scope.share.length
         ? <p className="flex items-start gap-2"><LockKeyhole className="mt-1 size-3.5 shrink-0"/>{t('timeline.book.noSend')}</p>
         : offer ? <div className="rounded-xl bg-muted/60 px-4 py-3">
@@ -103,8 +124,10 @@ export function ReviewSources({period, scope, setScope, onRead, onSelect}: Props
             <span className="min-w-0 break-words">{t(offer.local ? 'timeline.book.local' : 'timeline.book.external',
               {name:offer.recipient, n:offer.count})}</span>
           </p>
-          <p className="mt-1 text-foreground/80">{included}</p>
-          <p>{t('timeline.book.cost',{n:offer.estimated_tokens.toLocaleString(i18n.language)})}</p>
+          <p className="mt-1 flex flex-wrap gap-x-3">
+            <span className="text-foreground/80">{included}</span>
+            <span>{t('timeline.book.cost',{n:offer.estimated_tokens.toLocaleString(i18n.language)})}</span>
+          </p>
           <p>{t('timeline.book.egress')}</p>
         </div> : !current ? t('timeline.book.checking') : <p>
           {current.expired ? t('timeline.album.expired') : t('timeline.book.block.'+(view?.blocked ?? 'unavailable'))}{' '}
@@ -113,11 +136,15 @@ export function ReviewSources({period, scope, setScope, onRead, onSelect}: Props
           </button>
         </p>}
     </div>
-    <div className="mt-5 flex flex-wrap items-center gap-2">
+    <div className="mt-4 flex flex-wrap items-center gap-2">
       <Button size="sm" variant={scope.share.length ? 'outline' : 'default'} disabled={!scope.read.length} onClick={onRead}>
         <BookOpen className="size-4"/>{t('timeline.book.ruleRead')}
       </Button>
-      {!!scope.share.length && <Button size="sm" disabled={!offer} onClick={() => { if (offer) onSelect(offer.token); }}>
+      {!!scope.share.length && <Button size="sm" disabled={!offer} onClick={() => {
+        if (!offer) return;
+        submitted.current = offer.token;
+        onSelect(offer.token);
+      }}>
         {t('timeline.book.send')}<ArrowRight className="size-4"/>
       </Button>}
     </div>

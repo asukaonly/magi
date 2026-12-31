@@ -595,7 +595,7 @@
       "back": "Back to quick view",
       "change": "Arrange again",
       "choose": "Which records would you like to revisit?",
-      "scope": "Pick what you want to read. To let a model group related days, also choose what it may receive. These choices apply to this review only.",
+      "scope": "Choose what to read. To let a model group related days, select what it may receive for this review.",
       "materials": "Sources",
       "here": "Read here",
       "model": "Share with model",
@@ -670,7 +670,7 @@
         "open": "Saved album"
       },
       "saved": "You saved this month",
-      "savedScope": "Recheck and show {{names}} without calling a model.",
+      "savedScope": "This edition drew from {{names}}. Opening it rechecks the originals without calling a model.",
       "open": "Read saved album",
       "save": "Save this album",
       "replace": "Replace saved album",

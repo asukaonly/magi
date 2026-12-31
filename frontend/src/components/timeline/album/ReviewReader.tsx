@@ -56,7 +56,8 @@ export function ReviewReader(props: Props) {
   const view = reading?.view;
   const writing = pending === 'save' || pending === 'remove';
   const days = new Set(view?.passages.flat().map(row => getCurrentPeriodStart('day',new Date(row.timestamp*1000))));
-  const savedNames = edition?.read.map(key => t('timeline.book.family.'+key)).join(' · ');
+  const savedNames = (edition?.share.length ? edition.share : edition?.read)
+    ?.map(key => t('timeline.book.family.'+key)).join(' · ');
 
   return <>
     <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3 text-[13px]">

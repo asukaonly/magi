@@ -93,6 +93,9 @@ The reader opens a quick view without a model. Review originals opens a
 separate source picker within the same period. Read here is distinct from
 Share with model. Choosing the latter also checks the former. Removing a
 read permission clears its model permission and invalidates the offer.
+Changing sources, closing the picker or letting an offer expire also
+requests cancellation of its unused handle from the same service. The
+server independently enforces expiry and single use if disconnected.
 Rule-based reading remains available with zero model grants. Model results
 show shared records only. The reader can expand a group to inspect every
 member, open its day or original, add a linked note, seal it, or reduce

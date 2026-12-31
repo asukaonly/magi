@@ -114,6 +114,7 @@ it('shows the approved owner words, expands all evidence, and opens the date or 
   await confirm();
   expect(calls('select')[0][1]).toEqual({month:'2024-02',timezone,...grant,token,intent:'select'});
   expect(await screen.findByText(second.text)).toBeVisible();
+  expect(network.post).not.toHaveBeenCalledWith(path+'/cancel',{token},expect.anything());
   expect(screen.queryByText(first.text)).toBeNull();
   fireEvent.click(button('Show all 3 originals'));
   fireEvent.click(screen.getByText(first.text));
@@ -136,6 +137,7 @@ it('can save, reopen locally, and remove just the arrangement with a second conf
   app.tree.unmount();
   setup();
   await open();
+  expect(await screen.findByText(/This edition drew from My words · Page titles\./)).toBeVisible();
   fireEvent.click(await screen.findByRole('button',{name:'Read saved album'}));
   expect(await screen.findByText(second.text)).toBeVisible();
   expect(calls('open')[0][1]).toEqual({month:'2024-02',timezone,...grant,intent:'open',token:version});
@@ -180,5 +182,17 @@ it('invalidates a prepared send immediately when a read grant is revoked',async(
   fireEvent.click(screen.getByLabelText('My words · Read here'));
   expect(screen.getByLabelText('My words · Share with model')).not.toBeChecked();
   expect(button('Confirm and send')).toBeDisabled();
+  expect(network.post).toHaveBeenCalledWith(path+'/cancel',{token},expect.anything());
+  expect(calls('select')).toHaveLength(0);
+});
+
+it('revokes an unused offer on exit without starting selection',async()=>{
+  const {tree}=setup();
+  await open();
+  fireEvent.click(screen.getByLabelText('My words · Share with model'));
+  fireEvent.click(screen.getByLabelText('Page titles · Share with model'));
+  await screen.findByText(/External model Fixture/);
+  tree.unmount();
+  expect(network.post).toHaveBeenCalledWith(path+'/cancel',{token},expect.anything());
   expect(calls('select')).toHaveLength(0);
 });
