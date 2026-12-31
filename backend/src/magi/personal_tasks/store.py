@@ -379,15 +379,21 @@ class PersonalTaskStore(PersonalWatchStoreMixin):
         if children and not command.cascade:
             raise TaskConflictError("Deleting a project with actions requires cascade=true")
         ids = [item.id, *children]
+        selection = (user_id, _json(ids))
+        await db.execute(
+            "DELETE FROM personal_items WHERE user_id=? AND id IN (SELECT value FROM json_each(?))", selection
+        )
+        remaining = await db.execute(
+            "SELECT 1 FROM personal_items WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) LIMIT 1", selection
+        )
+        if await remaining.fetchone():
+            raise TaskConflictError("Task deletion did not remove the complete selection")
         for item_id in ids:
             # Scrub content but retain content-free receipts so delayed creates and
             # retries cannot recreate data that the user explicitly removed.
             await db.execute(
                 "UPDATE personal_item_changes SET note='',changes_json='{}',references_json='[]' WHERE user_id=? AND item_id=?",
                 (user_id, item_id),
-            )
-            await db.execute(
-                "DELETE FROM personal_items WHERE user_id=? AND id=?", (user_id, item_id)
             )
             await self._receipt(
                 db,

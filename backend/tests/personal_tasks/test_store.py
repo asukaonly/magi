@@ -169,6 +169,31 @@ async def test_source_acceptance_refresh_and_delete_never_recreate_content(perso
 
 
 @pytest.mark.asyncio
+async def test_project_delete_rolls_back_if_a_child_remains(personal_service):
+    from contextlib import closing
+
+    project = await create(personal_service, "parent", kind="project")
+    child = await create(personal_service, "child", parent_id=project.id)
+    command = TaskMutation(
+        action="delete", item_id=project.id, request_id="remove", expected_version=project.version, cascade=True,
+    )
+    with closing(sqlite3.connect(personal_service.store.db_path)) as db:
+        db.execute("""CREATE TRIGGER keep_child BEFORE DELETE ON personal_items
+                      WHEN OLD.parent_id IS NOT NULL BEGIN
+                          UPDATE personal_items SET parent_id=NULL WHERE id=OLD.id;
+                          SELECT RAISE(IGNORE);
+                      END""")
+    with pytest.raises(TaskConflictError):
+        await personal_service.mutate("local_user", command, actor="agent")
+    with closing(sqlite3.connect(personal_service.store.db_path)) as db:
+        assert set(db.execute("SELECT id,parent_id FROM personal_items")) == {(child.id, project.id), (project.id, None)}
+        assert not db.execute("SELECT 1 FROM personal_item_changes WHERE action='delete'").fetchone()
+        db.execute("DROP TRIGGER keep_child")
+    result = await personal_service.mutate("local_user", command, actor="agent")
+    assert not result.replayed and set(result.deleted_ids) == {project.id, child.id}
+
+
+@pytest.mark.asyncio
 async def test_project_cascade_is_explicit_and_replay_returns_all_ids(personal_service):
     project = await create(personal_service, "project", kind="project")
     child = await create(personal_service, "child", parent_id=project.id)
