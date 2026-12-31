@@ -590,6 +590,20 @@ def test_file_request_and_target_parser_agree_on_quoted_names(query):
     assert not receipt_gap(query, "First", [_read("/work/release notes.markdownx")])
 
 
+@pytest.mark.parametrize(("query", "reply"), [
+    ("保存附件作为贴纸", "贴纸已加入收藏。"),
+    ("Save attachment as sticker.", "Added it to your sticker library."),
+])
+def test_sticker_attachment_is_not_a_file_destination(query, reply):
+    saved = _receipt(
+        "chat_stickers", effect="local_write",
+        args={"action": "save", "attachment_id": "a", "name": "happy"},
+        sticker={"sticker_id": "st_0123456789abcdef01234567", "name": "happy"},
+    )
+    assert requested_actions(query) == ()
+    assert receipt_gap(query, reply, [saved]) is None
+
+
 @pytest.mark.parametrize("sentence", [
     "我读 west.txt 时发现少了内容",
     "不要读 west.txt",
