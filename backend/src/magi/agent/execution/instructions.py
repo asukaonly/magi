@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any
 
+from magi.control.actions.goals import ActionGoal
+from magi.control.actions.requirements import ActionRequirements, action_requirements, requested_actions
 
-@dataclass(frozen=True, slots=True)
+
+@dataclass(frozen=True)
 class RunInstructions:
     """Count actual inbox entries. Line breaks and model messages do not revise a run."""
 
@@ -42,6 +46,20 @@ class RunInstructions:
     @property
     def text(self) -> str:
         return "\n".join((self.initial, *self.follow_ups))
+
+    @cached_property
+    def actions(self) -> ActionRequirements:
+        """Share constraints within this revision only. Never cache owner text globally."""
+        return action_requirements(self.text)
+
+    @cached_property
+    def current_goals(self) -> tuple[ActionGoal, ...]:
+        """Only the current message may independently supply a verbatim payload."""
+        return requested_actions(self.current) if self.follow_ups else self.actions.required
+
+    @cached_property
+    def action_goal_ids(self) -> tuple[str, ...]:
+        return tuple(goal.fingerprint() for goal in self.actions.required)
 
     def to_dict(self) -> dict[str, Any]:
         return {"initial": self.initial, "base_revision": self.base_revision, "follow_ups": list(self.follow_ups)}

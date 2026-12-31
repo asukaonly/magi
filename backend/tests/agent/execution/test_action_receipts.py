@@ -1082,7 +1082,7 @@ def test_a_truncated_filename_is_a_conflict_before_approval(tmp_path):
     def can_propose(path: str) -> bool:
         return consistent_with_request(
             "file_write", {"path": path, "content": "sample"},
-            user_input="Save notes.txt-other.", evidence=[], workspace=str(tmp_path),
+            instructions=RunInstructions("Save notes.txt-other."), evidence=[], workspace=str(tmp_path),
         )
 
     assert not can_propose("notes.txt")

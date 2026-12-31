@@ -2306,6 +2306,11 @@ on its own only for a new item without additional content or links. It
 cannot establish a background prompt for a schedule or authorize a change
 to another item.
 
+The immutable instruction revision owns its parsed action constraints and
+goal fingerprints. Proposal checks, evidence capture and memory input checks
+share that snapshot. A follow-up or restored checkpoint derives a new snapshot
+from owner text. Only the latest message can independently supply a payload.
+
 The execution owner checks the final arguments after hook edits, before
 approval, then binds the exact payload and instruction revision through
 registry validation. The source owner rechecks correction and withdrawal

@@ -23,6 +23,20 @@ _TARGET = "2031-01-01T10:00:00+08:00"
 _SEND = {"recipient": "小王", "text": "甲", "channel_id": "c", "delivery_id": "d"}
 
 
+def test_admission_and_evidence_share_only_the_current_revision():
+    initial = RunInstructions("发给小王“甲”。")
+    original_ids = initial.action_goal_ids
+    assert initial.current_goals is initial.actions.required
+    cancelled = initial.append("不要发给小王。")
+    assert not cancelled.action_goal_ids and not cancelled.current_goals
+    assert initial.action_goal_ids == original_ids
+    assert set(initial.to_dict()) == {"initial", "base_revision", "follow_ups"}
+    for snapshot, allowed in [(initial, True), (cancelled, False), (RunInstructions.from_dict(cancelled.to_dict()), False)]:
+        assert consistent_with_request(
+            "send_message", _SEND, instructions=snapshot, evidence=[], workspace=None,
+        ) is allowed
+
+
 @pytest.mark.parametrize(("request_text", "name", "args", "accepted"), [
     ("发给小王“甲”。", "send_message", _SEND, True),
     ("发给小王“乙”。", "send_message", _SEND, False),
@@ -40,7 +54,7 @@ _SEND = {"recipient": "小王", "text": "甲", "channel_id": "c", "delivery_id":
     }, False),
 ])
 def test_only_literal_conflicts_constrain_an_independently_authorized_change(request_text, name, args, accepted):
-    assert consistent_with_request(name, args, user_input=request_text, evidence=[], workspace="/work") is accepted
+    assert consistent_with_request(name, args, instructions=RunInstructions(request_text), evidence=[], workspace="/work") is accepted
 
 
 @pytest.mark.parametrize("tool", ["personal_task_update", "schedule"])
@@ -65,7 +79,7 @@ def test_reminder_proposal_and_confirmation_use_the_same_constraints(tool, text,
         "target": {"prompt": "提醒用户：该给外婆打电话了。"},
     }}
     args = task if tool == "personal_task_update" else schedule
-    assert consistent_with_request(tool, args, user_input=text, evidence=[_CLOCK], workspace=None) is expected
+    assert consistent_with_request(tool, args, instructions=RunInstructions(text), evidence=[_CLOCK], workspace=None) is expected
 
 
 @pytest.mark.asyncio
@@ -115,7 +129,7 @@ def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
         ("发给小王“甲”。\n改发给小李。", "小李", "甲", True),
     ]:
         assert consistent_with_request(
-            "send_message", {**_SEND, "recipient": recipient, "text": body}, user_input=request,
+            "send_message", {**_SEND, "recipient": recipient, "text": body}, instructions=RunInstructions(request),
             evidence=[], workspace=None,
         ) is accepted
 
@@ -151,7 +165,7 @@ def test_duration_constrains_an_instant_independently_of_the_display_title(reque
             "target": {"prompt": "提醒用户：时间到了。"},
         }}
         assert consistent_with_request(
-            "schedule", args, user_input=request_text, evidence=[_CLOCK], workspace=None,
+            "schedule", args, instructions=RunInstructions(request_text), evidence=[_CLOCK], workspace=None,
         ) is accepted
 
 
@@ -176,7 +190,7 @@ def test_future_work_is_not_an_immediate_command(text, kind):
         assert goal.operation == "create"
         assert consistent_with_request(
             "personal_task_update", {"action": "create", "fields": {"title": "待办", "status": "active"}},
-            user_input=text, evidence=[], workspace=None,
+            instructions=RunInstructions(text), evidence=[], workspace=None,
         )
 
 
@@ -192,5 +206,5 @@ def test_separately_requested_delivery_still_requires_its_own_target_and_body(te
     assert reminder.kind == "reminder" and not reminder.literal_title
     assert send.kind == "send" and send.target == "小王" and send.specifies_content("甲")
     assert not consistent_with_request(
-        "send_message", {**_SEND, "text": "乙"}, user_input=text, evidence=[], workspace=None,
+        "send_message", {**_SEND, "text": "乙"}, instructions=RunInstructions(text), evidence=[], workspace=None,
     )

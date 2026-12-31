@@ -8,7 +8,7 @@ from magi.events.literals import instruction_text
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup
 
 from .property_request import requested_property
-from .requirements import current_action_text, requested_actions
+from .requirements import current_action_text
 
 _RECORD = re.compile(
     r"(?:查|从|核对|验证|参考)(?:阅|看|我的)?(?:以往|保存的|聊天|历史)?记录|记忆|历史记录|之前(?:说|选|提|给|告诉)|上次|上回|原值|之前的|以前的|核对记录|"
@@ -39,26 +39,6 @@ _STORED_INPUT = re.compile(
     r"\b(?:use|using|with|copy|save|write|store) (?:my|the) (?:previous|last|saved|stored|original)\b",
     re.I,
 )
-
-
-def is_write_prerequisite(text: str, path: object) -> bool:
-    """Reading the owner's named destination is not a proposal to set its contents."""
-    return bool(path and any(g.kind == "save" and g.target == path for g in requested_actions(text)))
-
-
-def supplies_delivery(text: str, target: object, body: str) -> bool:
-    """A fully specified independent delivery need not borrow a separate fact."""
-    return bool(target and any(
-        g.kind == "send" and g.target == target and g.specifies_content(body)
-        for g in requested_actions(text)
-    ))
-
-
-def supplies_title(text: str, title: object) -> bool:
-    """Use the same explicit title as the proposal and receipt checks."""
-    return bool(title and any(
-        g.kind in {"task", "reminder"} and g.literal_title == title for g in requested_actions(text)
-    ))
 
 
 def requires_record_check(

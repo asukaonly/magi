@@ -273,7 +273,7 @@ class _RegisteredToolExecutor:
             if isinstance(guarded, ToolCallResult):
                 return ToolResult(success=False, error=guarded.error, error_code=guarded.error_code)
             if not consistent_with_request(
-                request.tool_name, guarded, user_input=request.instructions.text,
+                request.tool_name, guarded, instructions=request.instructions,
                 evidence=request.evidence, workspace=request.workspace_root,
             ):
                 return ToolResult(

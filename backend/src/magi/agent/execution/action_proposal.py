@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.control.actions.goals import Action, ActionGoal
-from magi.control.actions.requirements import action_requirements
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
 from .action_binding import registered_time
 from .action_receipts import interaction_clock
 from .evidence import ToolExecutionEvidence
+from .instructions import RunInstructions
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,19 +81,16 @@ def _consistent(
 
 
 def consistent_with_request(
-    name: str, args: Mapping[str, Any], *, user_input: str, evidence: Sequence[ToolExecutionEvidence],
+    name: str, args: Mapping[str, Any], *, instructions: RunInstructions, evidence: Sequence[ToolExecutionEvidence],
     workspace: str | None,
 ) -> bool:
     """Reject provable conflicts. An absence of conflict never grants authorization."""
-    if not user_input or name not in EXTERNAL_SEND_NAMES | {
-        "file_edit", "file_write", "personal_task_update", "schedule",
-    }:
-        return True
-    constraints = action_requirements(user_input)
+    constraints = instructions.actions
     required, forbidden = constraints.required, constraints.forbidden
     if not required and not forbidden:
         return True
     try:
+        clock = interaction_clock(evidence, time.time())
         for change in _changes(name, args):
             candidates = [goal for goal in required if goal.kind == change.kind]
             if any(
@@ -107,7 +104,6 @@ def consistent_with_request(
                 for goal in forbidden
             ):
                 return False
-            clock = interaction_clock(evidence, time.time())
             if candidates and not any(_consistent(g, change, workspace, clock) for g in candidates):
                 return False
     except (KeyError, AttributeError, ValueError, TypeError, OverflowError, OSError):

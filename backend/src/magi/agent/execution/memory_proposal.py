@@ -8,9 +8,7 @@ import json
 from typing import Any
 
 from magi.control.actions.property_request import requested_property
-from magi.control.actions.verification import (
-    is_write_prerequisite, requires_record_check, supplies_delivery, supplies_replacement, supplies_title,
-)
+from magi.control.actions.verification import requires_record_check, supplies_replacement
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, is_external_send
 from magi.memory.fact_application import ReleasedPage, VerifiedLiteral, verify_literal
 
@@ -79,36 +77,40 @@ def verify_proposal(
         "get-capabilities", "find-relevant-tools",
     }:
         return None
-    if name == "file_read" and is_write_prerequisite(instructions.text, arguments.get("path")):
+    if name == "file_read" and any(
+        g.kind == "save" and g.target and g.target == arguments.get("path") for g in instructions.actions.required
+    ):
         return None
     reads = [item for item in evidence if item.tool_name == "memory_query"]
     proposed = _proposed_input(name, arguments)
-    disclosed = any(map(_disclosed_records, reads))
     consequential = is_external_send(name) or effect in {
         ToolEffectClass.EXTERNAL_WRITE, ToolEffectClass.DESTRUCTIVE, ToolEffectClass.UNKNOWN,
     }
-    stores_content = name in {"file_write", "file_edit"}
+    fields = arguments.get("fields")
+    external = effect is ToolEffectClass.EXTERNAL_WRITE
+    creating = external and name == "personal_task_update" and arguments.get("action") == "create"
+    scheduling = external and name == "schedule" and arguments.get("action") == "add"
+    stores_content = name in {"file_write", "file_edit"} or scheduling
+    if creating and isinstance(fields, Mapping) and not fields.get("references") and not fields.get("parent_id"):
+        stores_content = True
+        # A literal can cover a standalone title, never a note, link or scheduled prompt.
+        if not fields.get("body_md") and not arguments.get("note") and any(
+            g.kind in {"task", "reminder"} and g.literal_title and g.literal_title == fields.get("title")
+            for g in instructions.current_goals
+        ):
+            consequential = False
     if (
         name in EXTERNAL_SEND_NAMES and proposed and proposed[0] == "text"
         and arguments.keys() <= {"channel_id", "delivery_id", "recipient", "text"}
-        and supplies_delivery(instructions.current, arguments.get("recipient"), proposed[1])
+        and any(
+            g.kind == "send" and g.target and g.target == arguments.get("recipient") and g.specifies_content(proposed[1])
+            for g in instructions.current_goals
+        )
     ):
         consequential = False
-    if effect is ToolEffectClass.EXTERNAL_WRITE:
-        if name == "personal_task_update" and arguments.get("action") == "create":
-            fields = arguments.get("fields")
-            if isinstance(fields, Mapping) and not fields.get("references") and not fields.get("parent_id"):
-                stores_content = True
-                if not fields.get("body_md") and not arguments.get("note") and supplies_title(
-                    instructions.current, fields.get("title"),
-                ):
-                    consequential = False
-        elif name == "schedule" and arguments.get("action") == "add":
-            # A title cannot cover a separate prompt delivered to the originating conversation.
-            stores_content = True
     if not requires_record_check(
-        instructions.text, has_read=bool(reads), disclosed=disclosed, consequential=consequential,
-        stores_content=stores_content,
+        instructions.text, has_read=bool(reads), disclosed=any(map(_disclosed_records, reads)),
+        consequential=consequential, stores_content=stores_content,
     ):
         return None
     if proposed is not None and instructions.follow_ups and supplies_replacement(instructions.current, proposed[1]):
