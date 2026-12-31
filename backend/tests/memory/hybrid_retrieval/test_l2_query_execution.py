@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.memory.hybrid_retrieval import l2_query_execution as execution
+from magi.memory.hybrid_retrieval import l2_handler as execution
 from magi.memory.hybrid_retrieval.grounding import (
     GroundedEntityCandidate,
     GroundedPredicateCandidate,
@@ -104,16 +104,16 @@ async def test_execute_returns_diagnostics_and_obeys_content_logging_policy(
         assertion_retrieval_trace={"semantic_hits": 2},
     )
     channel_reader = AsyncMock(return_value=channels)
-    monkeypatch.setattr(execution, "_build_query_plan", plan_builder)
-    monkeypatch.setattr(execution, "_retrieve_l2_channels", channel_reader)
+    host = execution.L2Handler(AsyncMock())
+    monkeypatch.setattr(host, "_build_query_plan", plan_builder)
+    monkeypatch.setattr(host, "_retrieve_l2_channels", channel_reader)
     monkeypatch.setattr(execution, "full_content_logging_enabled", lambda: full_logging)
-    host = execution.L2QueryExecutionMixin()
     conditions = L2Conditions(limit=4)
     with caplog.at_level(logging.INFO, logger=execution.__name__):
         result = await host.execute(conditions, user_id="private")
-    plan_builder.assert_awaited_once_with(host, conditions, user_id="private", time_range=None)
+    plan_builder.assert_awaited_once_with(conditions, user_id="private", time_range=None)
     channel_reader.assert_awaited_once_with(
-        host, plan, conditions, user_id="private", time_range=None
+        plan, conditions, user_id="private", time_range=None
     )
     trace = result["trace"]
     assert trace["grounding_plan"]["subject_entity_ids"] == ["user:private"]

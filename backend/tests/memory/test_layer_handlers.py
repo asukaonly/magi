@@ -479,19 +479,24 @@ class TestL2Handler:
         assert results["episodes"] == []
         store.list_episodes.assert_not_awaited()
 
-    def test_filter_by_time_range_uses_observed_at_schema_fields(self):
-        items = [
-            {"triple_id": "in", "first_observed_at": 1661990400.0, "last_observed_at": 1662114600.0},
-            {"triple_id": "out", "first_observed_at": 1664582401.0, "last_observed_at": 1664582401.0},
-        ]
+    @pytest.mark.asyncio
+    async def test_historical_range_cannot_see_a_later_relationship(self, real_l2):
+        store, catalog = real_l2
+        edge = await _persist_edge(store, "user:u1", "LIKES", "food:ramen")
+        handler = L2Handler(store, entity_catalog=catalog)
 
-        filtered = L2Handler._filter_by_time_range(
-            items,
-            TimeRange(start=1661990400.0, end=1664582399.0),
-            timestamp_keys=("last_observed_at", "first_observed_at"),
-        )
+        async def relationships(end):
+            result = await handler.execute(
+                L2Conditions(
+                    content_query="What foods do I like?", subject_hint="self", predicate_family="preference",
+                    include_tom_snapshot=False, include_relationships=True, include_assertions=False,
+                ),
+                time_range=TimeRange(start=500.0, end=end), user_id="u1",
+            )
+            return [row["triple_id"] for row in result["relationships"]]
 
-        assert [item["triple_id"] for item in filtered] == ["in"]
+        assert await relationships(900.0) == []
+        assert await relationships(1100.0) == [edge]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

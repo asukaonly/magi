@@ -254,6 +254,18 @@ class TestBuildGroundingPlan:
             ("object_type", "in", "software", "target")
         ]
 
+    @pytest.mark.parametrize("scope", ["target", "interaction", None])
+    def test_location_constraints_come_from_typed_roles_only(self, scope):
+        frame = L2SemanticFrame(query_family="affinity", subject_scope="self", answer_kind="place")
+        if scope:
+            frame.constraints.append(SemanticConstraint(scope=scope, facet="located_in", raw_value="杭州"))
+        plan = build_grounding_plan(
+            L2Conditions(content_query="我在杭州的时候喜欢去哪些咖啡馆？", semantic_frame=frame),
+            resolved_entities=[], user_id="u1",
+        )
+        locations = [(c.scope, c.value) for c in plan.object_constraints if c.field == "located_in"]
+        assert locations == ([(scope, "杭州")] if scope else [])
+
     def test_semantic_constraint_forwarded(self):
         conditions = L2Conditions(
             content_query="test",

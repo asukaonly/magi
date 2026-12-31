@@ -10,7 +10,6 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
-from magi.memory.hybrid_retrieval.l2_query_execution import _build_query_plan
 from magi.memory.hybrid_retrieval.models import L2Conditions, L2SemanticFrame
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.store import L2CognitionStore
@@ -104,8 +103,8 @@ async def test_vector_candidate_does_not_impersonate_exact_subject_mention(role_
             ),
         )
 
-        plan = await _build_query_plan(
-            L2Handler(role_store, catalog), conditions, time_range=None, user_id="u1",
+        plan = await L2Handler(role_store, catalog)._build_query_plan(
+            conditions, time_range=None, user_id="u1",
         )
 
         assert plan.subject_entity_ids == ["person:ann"]

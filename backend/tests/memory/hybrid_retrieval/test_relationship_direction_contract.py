@@ -5,7 +5,7 @@ import pytest
 
 from magi.memory.hybrid_retrieval.grounding import build_grounding_plan
 from magi.memory.hybrid_retrieval.l2_intent import _parse_semantic_frame, enrich_l2_conditions
-from magi.memory.hybrid_retrieval.l2_query_execution import _build_query_plan
+from magi.memory.hybrid_retrieval.l2_handler import L2Handler
 from magi.memory.hybrid_retrieval.models import L2Conditions
 
 
@@ -36,12 +36,14 @@ async def test_direct_handler_derives_roles_before_entity_resolution():
         "query_family": "relationship", "subject_scope": "self", "answer_kind": "person",
         "object_mentions": ["Morgan"], "relation_direction": "incoming",
     })
-    async def resolve(conditions, **kwargs):
-        assert conditions.entities == ["Morgan"]
-        assert conditions.subject_hint == "self"
-        return [{"entity_id": "person:morgan", "entity_type": "person", "surface": "Morgan", "match_source": "alias"}]
-    host = SimpleNamespace(_resolve_entities=AsyncMock(side_effect=resolve), _embedding_service=None)
-    plan = await _build_query_plan(host, L2Conditions(content_query="Morgan", semantic_frame=frame), time_range=None, user_id="u1")
+    catalog = SimpleNamespace(resolve_query_entities=AsyncMock(return_value=[
+        {"entity_id": "person:morgan", "entity_type": "person", "match_source": "alias"},
+    ]))
+    conditions = L2Conditions(content_query="Morgan", semantic_frame=frame)
+    plan = await L2Handler(AsyncMock(), catalog)._build_query_plan(conditions, time_range=None, user_id="u1")
+    assert conditions.subject_hint == "self"
+    assert conditions.entities == ["Morgan"]
+    catalog.resolve_query_entities.assert_awaited_once_with("Morgan", limit=5, entity_types=conditions.entity_types)
     assert plan.subject_entity_ids == ["user:u1"]
     assert plan.relation_direction == "incoming"
     assert plan.predicate_family == "relationship"
@@ -76,7 +78,6 @@ def test_explicit_subject_must_resolve_its_own_mention():
 ])
 async def test_unresolved_roles_never_query_all_fact_subjects(scope, mentions, objects):
     from unittest.mock import MagicMock
-    from magi.memory.hybrid_retrieval.l2_handler import L2Handler
     store = AsyncMock()
     catalog = MagicMock()
     catalog.resolve_query_entities = AsyncMock(return_value=[{

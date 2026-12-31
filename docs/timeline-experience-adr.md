@@ -48,7 +48,7 @@
 | 草稿 → 正式经历 | `draft_organizer.py:261` 为每个入选 Episode 建一章。`draft_creation.py:42–106` 已有事务创建与重试回执。`store.py` 已将用户标注版本与生成字段分开。以上均在 `memory/l2/experiences/`。 | 一个阶段可以横跨多个片段。正式经历缺少完整的成员修订、拆分、合并入口。`api/routes.py:87–110` 中已有的拆分合并属于 Episode。 |
 | 时间线 → 经历 | `timeline/viewport_builder.py`、`viewport_experiences.py:39–116` 挂接已有关系，先取最多 200 段经历，再按段读最多 500 个成员及章节，选一个匹配。`period_review.py` 已有周月聚合和 L3 摘要缺失时的基础视图。 | 大量记录下会受截断和逐条查询影响。时间相邻、周月主题、真实成员关系需要分别表达。 |
 | 回顾 → 继续整理 | `pages/Timeline.tsx:445–474` 点亮点跳到当天，整理跳到 `/memory/episodes`。`pages/memory-pages/MemoryEpisodesPage.tsx:64–72` 首批读取 100 段经历、6 条候选、20 份草稿。 | 当前场景和选中原件没有交给整理页，列表需要继续加载，返回时需要定位原段。 |
-| 经历 → 对话 | `memory/hybrid_retrieval/l2_query_execution.py` 已接入经历。`tools/builtin/memory_query_tool.py` 暴露 `experience_recall`。`context/recent_life_brief.py:373–406` 另读近期 L1 和日摘要。 | 专门检索可命中经历，不能据此认定普通闲聊会在适当时机用上它。回答材料里的证据与解释需要拆开。 |
+| 经历 → 对话 | `memory/hybrid_retrieval/l2_handler.py` 已接入经历。`tools/builtin/memory_query_tool.py` 暴露 `experience_recall`。`context/recent_life_brief.py:373–406` 另读近期 L1 和日摘要。 | 专门检索可命中经历，不能据此认定普通闲聊会在适当时机用上它。回答材料里的证据与解释需要拆开。 |
 | 删除与带走数据 | `memory/l2/governance/source_event_forgetting.py:271` 在已有事务里清理经历依赖。`memory/portability/export_experiences.py`、`memory/assets/sqlite_references.py` 已覆盖多类记录和资产。 | 拆模块时仍须同步阻断访问，补齐新依赖，覆盖草稿、排除记录、缓存、索引、导出和恢复。 |
 
 ### 1.2 实测 A · 同一组记录，处理顺序改变结果

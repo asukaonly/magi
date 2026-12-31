@@ -61,11 +61,9 @@ The codebase has partially recognized this:
   `channel_*`-prefixed `user_id` to `user:local_user` when writing
   the L2 self entity — but only at the L2 self-entity site, not at
   L1 write, chat write, runtime-trace write, or any other layer.
-- `memory/hybrid_retrieval/l2_query_frame_utils.py:62` adds a
-  `user:self` alias when the query's `user_id == DEFAULT_USER_ID` —
-  but a weixin query passes `user_id = "channel_weixin_*"`, so the
-  alias branch never fires and the read side does not collapse even
-  when the write side did. The net L2 state is half-normalized.
+- The original retrieval path added a `user:self` alias only for
+  `DEFAULT_USER_ID`. This missed channel identities even when a write
+  used the canonical owner.
 
 Five separate ad-hoc normalization sites exist across the codebase
 (synthesis, write-side collapse, read-side alias, defaults,
@@ -143,9 +141,8 @@ anything else keyed by `user_id`.
 - `memory/l2/pipeline/entities/helpers.py::_resolve_self_entity_id`:
   collapses `"self"` / `channel_*` → `user:local_user` for the L2
   self-entity catalog node. Write-side only.
-- `memory/hybrid_retrieval/l2_query_frame_utils.py::make_self_entities`:
-  adds `user:self` alias only when querying as `DEFAULT_USER_ID`.
-  Read-side, narrow trigger.
+- The former L2 query frame had a matching read-side special case for
+  `DEFAULT_USER_ID`. The active grounding plan uses the canonical caller.
 - `memory/l2/context_collector.py:27`: sets the deterministic
   pronoun-binding resolved_ref to `event.user_id` directly, with
   `"user:self"` as fallback only when user_id is empty.
@@ -335,7 +332,7 @@ existing code becomes redundant or simplifies:
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `channels/session_mapper.py:57`                                                    | `f"channel_{channel_type}_{external_user_id}"`                   | `await identity.resolve(ExternalIdentity(channel_type, external_user_id))` |
 | `memory/l2/pipeline/entities/helpers.py:202`                                       | `if raw == "self" or raw.startswith("channel_"): return "user:local_user"` | defensive-only assert; the `channel_*` branch becomes unreachable    |
-| `memory/hybrid_retrieval/l2_query_frame_utils.py:62`                               | special-case `user:self` alias only for `DEFAULT_USER_ID`        | unconditional alias (all callers now pass canonical user)            |
+| `memory/hybrid_retrieval/grounding.py::_ground_subjects` | caller-specific self aliases | bind the canonical caller ID |
 | `memory/l2/context_collector.py:27`                                                | `str(event.user_id or "user:self")`                              | always-canonical user_id; `or` fallback never fires                  |
 | `user_profile/models.py:9`                                                         | duplicated `DEFAULT_USER_ID = "local_user"`                      | re-export from `identity.defaults.CANONICAL_LOCAL_USER`              |
 | `identity/defaults.py`                                                             | canonical `CANONICAL_LOCAL_USER`                                 | single owner for the desktop default user id                         |
@@ -408,8 +405,7 @@ In dependency order:
 5. Remove the now-unreachable `channel_*` branch in
    `l2/pipeline/entities/helpers.py:202` (or downgrade to
    defensive assertion).
-6. Drop the `if user_id == DEFAULT_USER_ID` special case in
-   `l2_query_frame_utils.py:62`.
+6. Bind self queries to the canonical caller in `hybrid_retrieval/grounding.py`.
 
 Each step is a separate commit. Regression suite stays green
 throughout because `LocalUserResolver` is behavior-equivalent to

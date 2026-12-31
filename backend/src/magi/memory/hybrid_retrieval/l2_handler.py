@@ -1,55 +1,48 @@
-"""L2 knowledge graph handler for hybrid memory retrieval."""
+"""Grounded L2 retrieval over governed claims, snapshots, episodes and experiences."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import Any
 
-from .models import (
-    L2Conditions,
-    RetrievalConfig,
-    L2SemanticFrame,
-    SemanticConstraint,
-    TimeRange,
+from ...utils.diagnostic_logging import full_content_logging_enabled
+from .grounding import L2GroundingPlan, build_grounding_plan
+from .governed_l2_recall import (
+    GovernedL2RecallView,
+    governed_temporal_bounds,
 )
-from .protocols import (
-    EmbeddingServiceProtocol,
-    EntityCatalogProtocol,
-    L2StoreProtocol,
+from .l2_entity_resolution import resolve_entities
+from .l2_fusion import fuse_l2_candidates, project_candidates
+from .l2_intent import enrich_l2_conditions
+from .l2_knowledge_retriever import retrieve_knowledge
+from .predicate_resolver import resolve_predicates
+from .l2_subdomain_retrievers import (
+    retrieve_assertions,
+    retrieve_episodes,
+    retrieve_experiences,
+    retrieve_snapshots,
 )
-from .l2_edge_vectors import L2EdgeVectorSupplementMixin
-from .l2_entity_resolution import L2EntityResolutionMixin
-from .l2_relationship_queries import L2RelationshipQueryMixin
-from .l2_query_execution import L2QueryExecutionMixin
-from .l2_handler_utils import (
-    allows_object_id_filter,
-    allows_object_type_filter,
-    build_query_frame,
-    collect_candidate_object_ids,
-    collect_candidate_subject_ids,
-    dedupe_relationships,
-    filter_items_by_time_range,
-    filter_target_entities_for_family,
-    find_constraint,
-    has_global_query_constraints,
-    infer_assertion_states,
-    infer_target_entity_id,
-    infer_trait_families,
-    is_generic_entity_ref,
-    make_self_entity,
-    make_self_entities,
-    predicates_for_semantic_frame,
-    select_exact_target_entity_id,
-    select_semantic_target_entity_id,
-    select_target_entity_types,
-)
+from .models import L2Conditions, RetrievalConfig, TimeRange
+from .protocols import EmbeddingServiceProtocol, EntityCatalogProtocol, L2StoreProtocol
+from .retained_scope import current_retained_scope
 
-class L2Handler(
-    L2EntityResolutionMixin,
-    L2RelationshipQueryMixin,
-    L2EdgeVectorSupplementMixin,
-    L2QueryExecutionMixin,
-):
-    """Execute L2 knowledge graph queries from structured conditions."""
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _L2ChannelResults:
+    knowledge_edges: list[dict[str, Any]]
+    assertions: list[dict[str, Any]]
+    snapshots: list[dict[str, Any]]
+    episodes: list[dict[str, Any]]
+    experiences: list[dict[str, Any]]
+    assertion_retrieval_trace: dict[str, Any]
+
+
+class L2Handler:
+    """Resolve structured query conditions once and project the visible evidence."""
 
     def __init__(
         self,
@@ -74,172 +67,270 @@ class L2Handler(
         """Read-only access to the underlying L2 store instance."""
         return self._store
 
-    @staticmethod
-    def _filter_by_time_range(
-        items: List[Dict[str, Any]],
-        time_range: "TimeRange",
-        *,
-        timestamp_keys: tuple[str, ...] = ("observed_at", "first_observed_at"),
-    ) -> List[Dict[str, Any]]:
-        """Keep items whose timestamp falls within *time_range*.
-
-        Items without any recognizable timestamp are always kept so
-        that un-dated knowledge-graph facts are not silently discarded.
-        """
-        return filter_items_by_time_range(items, time_range, timestamp_keys=timestamp_keys)
-
-    @staticmethod
-    def _has_global_query_constraints(
-        *,
+    async def execute(
+        self,
         conditions: L2Conditions,
-        resolved_entities: list[dict[str, str]],
-        semantic_frame: L2SemanticFrame | None,
-        predicate_family: str,
-        query_frame: dict[str, Any],
-        time_range: TimeRange | None,
-        user_id: Optional[str],
-    ) -> bool:
-        return has_global_query_constraints(
-            conditions=conditions,
-            resolved_entities=resolved_entities,
-            semantic_frame=semantic_frame,
-            predicate_family=predicate_family,
-            query_frame=query_frame,
+        time_range: TimeRange | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Query L2 using the grounded hybrid retrieval pipeline.
+
+        Flow:
+        1. Resolve entities from query text
+        2. Build L2GroundingPlan (deterministic, no LLM)
+        3. Run subdomain retrievers concurrently
+        4. Fuse and rank candidates
+        5. Project back to typed output
+        """
+        plan = await self._build_query_plan(
+            conditions,
+            user_id=user_id,
+            time_range=time_range,
+        )
+
+        channels = await self._retrieve_l2_channels(
+            plan,
+            conditions,
             time_range=time_range,
             user_id=user_id,
         )
 
-    @staticmethod
-    def _predicates_for_family(family: str) -> list[str] | None:
-        """Derive predicate list from predicate_family via the canonical ontology."""
-        from ...memory.l2.ontology import predicates_for_family
+        candidates = fuse_l2_candidates(
+            plan,
+            knowledge_edges=channels.knowledge_edges,
+            assertions=channels.assertions,
+            snapshots=channels.snapshots,
+            episodes=channels.episodes,
+            top_k=conditions.limit * 2,
+        )
 
-        return predicates_for_family(family)
+        projected = project_candidates(candidates)
+        results = _build_query_results(projected, channels.experiences)
+        results["trace"] = _build_execution_trace(plan, channels, candidates, results)
 
-    @staticmethod
-    def _predicates_for_semantic_frame(semantic_frame: L2SemanticFrame) -> list[str]:
-        return predicates_for_semantic_frame(semantic_frame)
+        if full_content_logging_enabled():
+            logger.info("L2 retrieval executed | %s", results["trace"])
+        else:
+            logger.info(
+                "L2 retrieval executed | entity_cards=%d relationships=%d "
+                "assertions=%d episodes=%d experiences=%d",
+                len(results.get("entity_cards", [])),
+                len(results.get("relationships", [])),
+                len(results.get("assertions", [])),
+                len(results.get("episodes", [])),
+                len(results.get("experiences", [])),
+            )
+        return results
 
-    @staticmethod
-    def _infer_assertion_states(status_filters: list[str] | None) -> list[str] | None:
-        return infer_assertion_states(status_filters)
-
-    @staticmethod
-    def _infer_trait_families(predicate_family: str) -> list[str] | None:
-        return infer_trait_families(predicate_family)
-
-    def _infer_target_entity_id(
+    async def _build_query_plan(
         self,
-        *,
-        query_frame: dict[str, Any],
-        predicate_family: str,
-    ) -> str | None:
-        return infer_target_entity_id(query_frame=query_frame, predicate_family=predicate_family)
-
-    @staticmethod
-    def _make_self_entity(user_id: str) -> dict[str, str]:
-        return make_self_entity(user_id)
-
-    @staticmethod
-    def _make_self_entities(user_id: str) -> list[dict[str, str]]:
-        return make_self_entities(user_id)
-
-    def _build_query_frame(
-        self,
-        *,
         conditions: L2Conditions,
-        resolved_entities: list[dict[str, str]],
-        predicates: list[str] | None,
-        predicate_family: str,
-        user_id: Optional[str],
-        relation_direction: str,
-    ) -> dict[str, Any]:
-        return build_query_frame(
-            conditions=conditions,
+        *,
+        time_range: TimeRange | None,
+        user_id: str | None,
+    ) -> L2GroundingPlan:
+        enrich_l2_conditions(conditions)
+        resolved_entities = await resolve_entities(conditions, self._entity_catalog)
+
+        await resolve_predicates(conditions, embedding_service=self._embedding_service)
+
+        return build_grounding_plan(
+            conditions,
             resolved_entities=resolved_entities,
-            predicates=predicates,
-            predicate_family=predicate_family,
             user_id=user_id,
-            relation_direction=relation_direction,
+            time_range=time_range,
         )
 
-    def _filter_target_entities_for_family(
+    async def _retrieve_l2_channels(
         self,
-        *,
-        entities: list[dict[str, str]],
-        predicate_family: str,
-    ) -> list[dict[str, str]]:
-        return filter_target_entities_for_family(
-            entities=entities,
-            predicate_family=predicate_family,
-        )
-
-    def _select_exact_target_entity_id(
-        self,
-        *,
+        plan: L2GroundingPlan,
         conditions: L2Conditions,
-        predicate_family: str,
-        target_entities: list[dict[str, str]],
-    ) -> str | None:
-        return select_exact_target_entity_id(
-            conditions=conditions,
-            predicate_family=predicate_family,
-            target_entities=target_entities,
+        *,
+        time_range: TimeRange | None,
+        user_id: str | None,
+    ) -> _L2ChannelResults:
+        temporal_bounds = governed_temporal_bounds(time_range)
+        claim_store = GovernedL2RecallView(
+            self._store,
+            context_scope=plan.context_scope,
+            effective_at=temporal_bounds.effective_at,
+            effective_range=temporal_bounds.effective_range,
+            include_relationship_history=temporal_bounds.include_history,
+        )
+        knowledge_task = (
+            retrieve_knowledge(
+                plan,
+                claim_store,
+                embedding_service=self._embedding_service,
+                edge_vector_index=self._edge_vector_index,
+                l1_store=self._l1_store,
+                user_id=user_id,
+                limit=conditions.limit,
+            )
+            if conditions.include_relationships and plan.fact_abstention_reason is None
+            else _empty_list()
         )
 
-    def _select_target_entity_types(
-        self,
-        *,
-        conditions: L2Conditions,
-        predicate_family: str,
-        target_entities: list[dict[str, str]],
-    ) -> list[str] | None:
-        return select_target_entity_types(
-            conditions=conditions,
-            predicate_family=predicate_family,
-            target_entities=target_entities,
+        assertion_retrieval_trace: dict[str, Any] = {}
+        assertion_task = (
+            retrieve_assertions(
+                plan,
+                claim_store,
+                limit=conditions.limit,
+                config=self._config,
+                trace=assertion_retrieval_trace,
+                # A scoped search verifies full lineage after local ranking.
+                llm_provider_bridge=None if current_retained_scope() else self._llm_provider_bridge,
+            )
+            if conditions.include_assertions and plan.fact_abstention_reason is None
+            else _empty_list()
         )
 
-    @staticmethod
-    def _is_generic_entity_ref(entity: dict[str, str]) -> bool:
-        return is_generic_entity_ref(entity)
-
-    @staticmethod
-    def _allows_object_id_filter(*, entity_type: str, direction: str) -> bool:
-        return allows_object_id_filter(entity_type=entity_type, direction=direction)
-
-    @staticmethod
-    def _allows_object_type_filter(*, entity_type: str, direction: str) -> bool:
-        return allows_object_type_filter(entity_type=entity_type, direction=direction)
-
-    @staticmethod
-    def _find_constraint(
-        constraints: list[SemanticConstraint],
-        *,
-        scope: str,
-        facet: str,
-    ) -> SemanticConstraint | None:
-        return find_constraint(constraints, scope=scope, facet=facet)
-
-    @staticmethod
-    def _collect_candidate_subject_ids(relationships: list[dict[str, Any]]) -> list[str]:
-        return collect_candidate_subject_ids(relationships)
-
-    @staticmethod
-    def _collect_candidate_object_ids(relationships: list[dict[str, Any]]) -> list[str]:
-        return collect_candidate_object_ids(relationships)
-
-    @staticmethod
-    def _dedupe_relationships(relationships: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return dedupe_relationships(relationships)
-
-    @staticmethod
-    def _select_semantic_target_entity_id(
-        *,
-        semantic_frame: L2SemanticFrame,
-        resolved_entities: list[dict[str, str]],
-    ) -> str | None:
-        return select_semantic_target_entity_id(
-            semantic_frame=semantic_frame,
-            resolved_entities=resolved_entities,
+        snapshot_task = (
+            retrieve_snapshots(
+                plan,
+                self._store,
+            )
+            if conditions.include_tom_snapshot and plan.fact_abstention_reason is None
+            else _empty_list()
         )
+
+        episode_task = (
+            retrieve_episodes(
+                plan,
+                self._store,
+                limit=conditions.limit,
+            )
+            if conditions.include_episodes
+            else _empty_list()
+        )
+
+        experience_task = (
+            retrieve_experiences(
+                plan,
+                self._store,
+                owner=user_id,
+                limit=conditions.limit,
+            )
+            if conditions.include_experiences
+            else _empty_list()
+        )
+
+        knowledge_edges, assertions, snapshots, episodes, experiences = await asyncio.gather(
+            knowledge_task,
+            assertion_task,
+            snapshot_task,
+            episode_task,
+            experience_task,
+        )
+
+        return _L2ChannelResults(
+            knowledge_edges=knowledge_edges,
+            assertions=assertions,
+            snapshots=snapshots,
+            episodes=(
+                _merge_experience_source_episodes(episodes, experiences)
+                if conditions.include_episodes
+                else []
+            ),
+            experiences=experiences,
+            assertion_retrieval_trace=assertion_retrieval_trace,
+        )
+
+
+async def _empty_list() -> list[dict[str, Any]]:
+    return []
+
+
+def _build_query_results(
+    projected: dict[str, Any],
+    experiences: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return {
+        "entity_cards": projected.get("entity_cards", []),
+        "relationships": projected.get("relationships", []),
+        "assertions": projected.get("assertions", []),
+        "episodes": projected.get("episodes", []),
+        "experiences": experiences,
+        "state_facts": projected.get("state_facts", []),
+        "state_history": projected.get("state_history", []),
+    }
+
+
+def _build_execution_trace(
+    plan: L2GroundingPlan,
+    channels: _L2ChannelResults,
+    candidates: list[Any],
+    results: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "grounding_plan": _build_grounding_plan_trace(plan),
+        "channel_counts": {
+            "knowledge_edges": len(channels.knowledge_edges),
+            "assertions": len(channels.assertions),
+            "snapshots": len(channels.snapshots),
+            "episodes": len(channels.episodes),
+            "experiences": len(channels.experiences),
+        },
+        "assertion_retrieval": channels.assertion_retrieval_trace,
+        "fusion_candidate_count": len(candidates),
+        "output_counts": {
+            "entity_cards": len(results["entity_cards"]),
+            "relationships": len(results["relationships"]),
+            "assertions": len(results["assertions"]),
+            "episodes": len(results["episodes"]),
+            "experiences": len(results["experiences"]),
+            "state_history": len(results["state_history"]),
+        },
+    }
+
+
+def _merge_experience_source_episodes(
+    episodes: list[dict[str, Any]],
+    experiences: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    merged = list(episodes)
+    seen = {str(ep.get("episode_id") or "") for ep in merged}
+    for experience in experiences:
+        for source_episode in experience.get("source_episodes") or []:
+            episode_id = str(source_episode.get("episode_id") or "")
+            if not episode_id or episode_id in seen:
+                continue
+            episode = dict(source_episode)
+            episode["_candidate_kind"] = "episode"
+            episode["_from_experience_id"] = experience.get("experience_id")
+            merged.append(episode)
+            seen.add(episode_id)
+    return merged
+
+
+def _build_grounding_plan_trace(plan: L2GroundingPlan) -> dict[str, Any]:
+    """Build the grounding-plan slice of the L2 retrieval trace dict.
+
+    Kept as a small helper so the dict shape is easy to unit-test without
+    spinning up a full retriever. The output must remain stable: external
+    log consumers grep these keys.
+    """
+    return {
+        "query_kind": plan.query_kind,
+        "subject_scope": plan.subject_scope,
+        "fact_abstention_reason": plan.fact_abstention_reason,
+        "answer_kind": plan.answer_kind,
+        "predicate_family": plan.predicate_family,
+        "confidence": plan.confidence,
+        "temporal_mode": plan.temporal_context.mode,
+        "subject_count": len(plan.subject_candidates),
+        "object_count": len(plan.object_candidates),
+        "predicate_count": len(plan.predicate_candidates),
+        "allowed_evidence_classes": (
+            sorted(plan.allowed_evidence_classes) if plan.allowed_evidence_classes else None
+        ),
+        "evidence_focus_source": plan.evidence_focus_source,
+        "predicate_source": plan.predicate_source,
+        "subject_entity_ids": list(plan.subject_entity_ids),
+        "object_entity_ids": list(plan.object_entity_ids),
+    }
+
+
+__all__ = ["L2Handler"]

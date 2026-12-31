@@ -444,7 +444,13 @@ Scoring model: positive and negative evidence aggregate separately; direct evide
 
 Controlled facets: `platform`, `located_in`, `category`. Parsed constraints are either entity-backed (resolvable to graph entities) or facet-backed (carried in `entity_facets` sidecar).
 
-**Strategy-style execution helpers**: Query execution templates are selected by `(query_family, answer_kind)` combinations. The current implementation dispatches affinity plans through `L2SemanticRelationshipMixin` and semantic-frame helper functions rather than a standalone registry object. Extending should still be done by adding focused constraint handlers, evidence collectors, grouping/scoring helpers, or new strategy modules instead of adding large query branches.
+**Execution**. `L2Handler` resolves the typed semantic frame and entity roles
+into one `L2GroundingPlan`. Location constraints keep their supplied scope.
+A phrase about an activity or mood cannot introduce a location. The knowledge
+retriever combines graph traversal and vector candidates. Relationship and
+assertion reads pass through `GovernedL2RecallView` with the same temporal
+bounds. The handler fuses the resulting candidates and projects the trace
+from that plan.
 
 **`presence` in queries**: Creator affinity candidates are based on `presence`; `presence -> ON_PLATFORM -> software`, `presence -> PRESENCE_OF -> person/group/organization`. Default answers aggregate by identity; only explicit account/channel queries output by `presence`.
 

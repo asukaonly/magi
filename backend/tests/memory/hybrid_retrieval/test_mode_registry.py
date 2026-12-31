@@ -101,10 +101,10 @@ def test_supported_modes_build_reachable_plans_and_cap_ranked_findings(mode):
 async def test_recall_modes_execute_experience_and_evidence_policy_without_episode_substrate(
     historical_memory, monkeypatch, mode
 ):
-    from magi.memory.hybrid_retrieval import l2_query_execution
+    from magi.memory.hybrid_retrieval import l2_handler
 
-    substrate = AsyncMock(wraps=l2_query_execution.retrieve_episodes)
-    monkeypatch.setattr(l2_query_execution, "retrieve_episodes", substrate)
+    substrate = AsyncMock(wraps=l2_handler.retrieve_episodes)
+    monkeypatch.setattr(l2_handler, "retrieve_episodes", substrate)
     drafts = DraftStore(historical_memory.l2.db_path, "u1")
     created = []
     for index, (member, title) in enumerate([
