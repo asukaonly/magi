@@ -139,8 +139,15 @@ describe("first-context onboarding copy", () => {
         title: expect.any(String),
         body: expect.any(String),
         messageCount: expect.any(String),
+        selected: expect.stringContaining("{{count}}"),
+        searchLabel: expect.any(String),
+        searchPlaceholder: expect.any(String),
+        noMatches: expect.any(String),
+        showMore: expect.stringContaining("{{count}}"),
+        showLess: expect.any(String),
         empty: expect.any(String),
       });
+      expect(resource.firstContext.history.platform.rangeHint).toContain("{{timezone}}");
       expect(resource.firstContext.history.preview.kind).toEqual({
         document: expect.any(String),
         chat: expect.any(String),
