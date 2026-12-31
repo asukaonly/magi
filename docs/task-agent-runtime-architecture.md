@@ -1541,7 +1541,8 @@ external-action claim needs proof even on a read-only request, after a
 negative instruction or beside a limitation. Check a single reminder's
 displayed date, time and explicit title together, including labeled lines after
 the confirmation. Repeated descriptions of the same state do not require
-new effects. Omit quoted examples. An unsupported statement cannot erase
+new effects. For a list of reminders, check each reported trigger against a
+distinct registration. A shared heading does not require its own receipt. Omit quoted examples. An unsupported statement cannot erase
 an already verified request or cause another dispatch. Report the confirmed
 targets, omit conflicting details, and keep that response partial. Reject
 unsupported content without exposing invented destinations. Check unsettled

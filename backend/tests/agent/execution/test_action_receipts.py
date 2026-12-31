@@ -1210,6 +1210,28 @@ async def test_confirmed_progress_and_a_clarification_are_deliverable_as_partial
     assert terminal.delivery_status == "partial" and not terminal.succeeded
 
 
+@pytest.mark.parametrize(("reply", "accepted"), [
+    ("已设置提醒：09:05 喝水，09:15 起来走动。", True),
+    ("已设置提醒，09:05 喝水，09:15 走动。", True),
+    ("已设置提醒：\n09:05 喝水\n09:15 走动", True),
+    ("Reminder set: 09:05 first, 09:15 second.", True),
+    ("已设置提醒：09:15 走动，09:05 喝水。", True),
+    ("已设置：5 分钟后（09:05）提醒你喝水，15 分钟后（09:15）提醒你走动。", True),
+    ("已设置：5 分钟后提醒你喝水，10 分钟后提醒你走动。", False),
+    ("已设置提醒：09:05 喝水，09:05 走动。", False),
+    ("已设置提醒：09:05 喝水，09:16 走动。", False),
+    ("已设置提醒：09:05 喝水，09:15 起来走动，09:30 去散步。", False),
+])
+def test_each_displayed_trigger_needs_its_own_reminder_receipt(reply, accepted):
+    question = "5分钟后提醒我喝水，15分钟后提醒我走动。"
+    rows = [
+        _receipt(item={**ITEM, "title": title, "id": title, "remind_at": f"2030-12-31T09:{minute}:00+08:00"})
+        for title, minute in (("喝水", "05"), ("走动", "15"))
+    ]
+    assert (receipt_gap(question, reply, rows) is None) is accepted
+    assert receipt_gap(question, reply, rows[:1]) == "partial"
+
+
 def test_clock_and_description_stay_with_their_own_claim():
     when = datetime.fromisoformat("2030-12-31T13:39:03+08:00")
     proof = replace(

@@ -186,7 +186,7 @@ _DETAIL_LABEL = re.compile(
 
 
 def _reminder_detail(clause: str, outside: str) -> ActionGoal | None:
-    """A single reminder may be described by a header and adjacent detail lines."""
+    """A reminder may be described by a header and adjacent detail lines."""
     body = clause.replace("**", "").strip(" -*•\t。.")
     if field := _DETAIL_LABEL.fullmatch(body):
         value = field["value"].strip(' "“”「」')
@@ -227,13 +227,15 @@ _FILE_LINK = re.compile(
 )
 
 
-def _assertion_parts(reply: str, masked: str) -> Iterator[tuple[str, Action | None]]:
+def _assertion_parts(reply: str, masked: str, *, list_times: bool) -> Iterator[tuple[str, Action | None]]:
     """Independent assertions start fresh. Only an affirmative head can supply shared tense."""
     start = 0
     for separator, following in pairwise(chain(_CLAUSES.finditer(masked), (None, None))):
         if separator and separator["link"]:
             next_clause = masked[separator.end():following.start() if following else None].lstrip()
-            if not any(pattern.match(next_clause) for pattern in _CONFIRMATIONS.values()):
+            if not (list_times and starts_with_calendar(next_clause)) and not any(
+                pattern.match(next_clause) for pattern in _CONFIRMATIONS.values()
+            ):
                 continue
         end = separator.start() if separator else len(reply)
         origin, start = start, separator.end() if separator else end
@@ -257,10 +259,11 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     masked = mask_quoted(reply, fill=" ")
     claims: list[ActionGoal] = []
     details: list[ActionGoal] = []
-    single_reminder = sum(g.kind == "reminder" for g in goals) == 1
+    reminders = sum(g.kind == "reminder" for g in goals)
+    reminder_claims = details if reminders == 1 else claims
     general_claim = bool(_DONE.search(masked) or _RETRY.search(masked))
     limitation = False
-    for clause, inherited in _assertion_parts(reply, masked):
+    for clause, inherited in _assertion_parts(reply, masked, list_times=reminders > 1):
         outside = mask_quoted(clause, fill=" ").strip()
         if not outside:
             continue
@@ -269,18 +272,21 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
         if "file" in requested and _DATA_ANSWER.search(outside) and not limited:
             general_claim = True
         positives = [inherited] if inherited else [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
-        if single_reminder and not limited and not positives:
+        if reminders and not limited and not positives:
             if detail := _reminder_detail(clause, outside):
-                details.append(detail)
+                reminder_claims.append(detail)
         for kind in positives:
             targets = explicit_targets(kind, clause)
             if kind == "file" and kind not in requested and not targets:
                 continue
             for target in targets or ("",):
                 goal = ActionGoal.parse(kind, clause, target, targets=targets)
-                if single_reminder and kind == "reminder":
-                    # Repeated confirmations describe one registration.
-                    details.append(goal)
+                if kind == "reminder":
+                    # A heading for a list does not consume another registration.
+                    if reminders and not goal.literal_title and goal.calendar and not goal.calendar.has_constraint:
+                        details.append(goal)
+                    else:
+                        reminder_claims.append(goal)
                     continue
                 count = _count(outside) if kind == "send" and len(targets) < 2 else 1
                 claims.extend([goal] * min(count, len(goals) + 1))
