@@ -1,4 +1,4 @@
-"""Single-mention entity ID resolution helpers for L2Pipeline."""
+"""Catalog identity allocation for grounded Phase 1 decisions."""
 
 from __future__ import annotations
 
@@ -6,108 +6,23 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from magi.memory.l2.pipeline.model_window import projection_model_window
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from .....core.logger import get_logger
-from ....event_contracts import MemoryEvent
 from ...entities.identity import allocate_entity_id
 from ...entity_names import valid_entity_name
-from ...model_egress import bind_recipient
-from .helpers import EntityEvidence
-from ...models import L2EntityCandidate, L2EntityResolutionMention, L2ProjectionLease
+from ...models import L2ProjectionLease
 
 logger = get_logger(__name__)
 
 
 @dataclass(eq=False)
 class EntityIdentifier:
-    """Resolve one mention to an entity id and finalize catalog records."""
+    """Preserve explicit identities and allocate new catalog records."""
 
     state: PipelineState
     values: ProjectionValues
-
-    async def resolve_entity_id(
-        self,
-        *,
-        mention: dict[str, Any],
-        entity_type: Optional[str],
-        mention_text: str,
-        mention_confidence: float,
-        event: MemoryEvent,
-        source_event_ids: Iterable[str],
-        projection_leases: Iterable[L2ProjectionLease] = (),
-    ) -> tuple[Optional[str], Optional[float]]:
-        if self.state.entity_catalog is None:
-            return (None, None)
-
-        with bind_recipient(self.state.llm_service):
-            return await self._resolve_entity_id_uncached(
-                mention=mention,
-                entity_type=entity_type,
-                mention_text=mention_text,
-                mention_confidence=mention_confidence,
-                event=event,
-                source_event_ids=source_event_ids,
-                projection_leases=projection_leases,
-            )
-
-    async def _resolve_entity_id_uncached(
-        self,
-        *,
-        mention: dict[str, Any],
-        entity_type: Optional[str],
-        mention_text: str,
-        mention_confidence: float,
-        event: MemoryEvent,
-        source_event_ids: Iterable[str],
-        projection_leases: Iterable[L2ProjectionLease],
-    ) -> tuple[Optional[str], Optional[float]]:
-        assert self.state.entity_catalog is not None
-
-        if self.state.llm_service is not None and entity_type:
-            candidate_entities = await self.state.entity_catalog.find_resolution_candidates(
-                mention_text,
-                entity_type=entity_type,
-                limit=20,
-            )
-            if candidate_entities:
-                candidate_entities = await EntityEvidence(self.state, self.values).enrich_resolution_candidates(
-                    candidate_entities, current_texts=[event.content],
-                )
-                async with projection_model_window():
-                    llm_resolution = await self.state.llm_service.resolve_entity(
-                        mention=L2EntityResolutionMention(
-                            mention_text=mention_text,
-                            entity_type=entity_type,
-                            context_text=event.content,
-                            source_metadata=event.metadata_json or {},
-                        ),
-                        candidate_entities=[
-                            L2EntityCandidate.from_dict(item) for item in candidate_entities
-                        ],
-                        source=event.source,
-                    )
-                if llm_resolution.decision == "match" and llm_resolution.matched_entity_id in {
-                    item["entity_id"] for item in candidate_entities
-                }:
-                    return (
-                        str(llm_resolution.matched_entity_id),
-                        float(llm_resolution.confidence or mention_confidence),
-                    )
-                if llm_resolution.decision != "create_new_candidate":
-                    return None, llm_resolution.confidence
-                mention = {**mention, "is_new": True}
-
-        return await self.finalize_unresolved_entity(
-            mention=mention,
-            entity_type=entity_type,
-            mention_text=mention_text,
-            mention_confidence=mention_confidence,
-            source_event_ids=source_event_ids,
-            projection_leases=projection_leases,
-        )
 
     async def prefer_existing_same_name_entity(
         self,

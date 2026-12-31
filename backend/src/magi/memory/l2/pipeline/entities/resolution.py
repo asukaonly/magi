@@ -31,9 +31,7 @@ from ...models import (
     L2ProjectionLease,
     ResolvedEntityMention,
 )
-from ...ontology import is_vague_entity_reference
 from ...phase1_models import L2EntityReferentKind, PersonAliasDeclaration
-from ...storage.utils import normalize_event_ids
 from .mention_evidence import PendingEntityResolution, mention_evidence_event_ids
 from .person_aliases import explicitly_selected_person, personal_alias_declarations
 
@@ -720,81 +718,3 @@ class EntityResolver:
             confidence=pending_item.resolved_confidence,
             evidence_event_ids=mention_event_ids,
         )
-
-    async def _resolve_mentions(
-        self,
-        event: MemoryEvent,
-        mentions: list[dict[str, Any]],
-        *,
-        evidence_event_ids: list[str] | None = None,
-        projection_leases: Iterable[L2ProjectionLease] = (),
-    ) -> list[ResolvedEntityMention]:
-        if self.state.entity_catalog is None:
-            return []
-        lease_items = tuple(projection_leases)
-
-        resolved_mentions: list[ResolvedEntityMention] = []
-        for mention in mentions:
-            if not isinstance(mention, dict):
-                continue
-
-            mention_text = str(mention.get("mention_text", "")).strip()
-            if not mention_text:
-                continue
-            normalized_surface = str(mention.get("normalized_surface") or mention_text).strip()
-            entity_type = self.values.normalize_entity_type(mention.get("entity_type"))
-            if is_vague_entity_reference(mention_text) or is_vague_entity_reference(
-                normalized_surface
-            ):
-                logger.debug(
-                    "L2 mention filtered as vague reference",
-                    mention_text=mention_text,
-                    normalized_surface=normalized_surface,
-                    entity_type=entity_type,
-                    event_id=event.event_id,
-                )
-                continue
-            evidence_text = self.values.non_empty_text(mention.get("evidence_text")) or event.content
-            mention_confidence = float(mention.get("confidence", 0.0) or 0.0)
-
-            resolved_entity_id, resolved_confidence = await self.entity_ids.resolve_entity_id(
-                mention=mention,
-                entity_type=entity_type,
-                mention_text=mention_text,
-                mention_confidence=mention_confidence,
-                event=event,
-                source_event_ids=normalize_event_ids(evidence_event_ids or [event.event_id]),
-                projection_leases=lease_items,
-            )
-
-            allowed_event_ids = await self.state.entity_catalog.filter_projection_source_event_ids(
-                target_entity_id=resolved_entity_id,
-                normalized_surface=normalized_surface,
-                entity_type=entity_type,
-                event_ids=normalize_event_ids(evidence_event_ids or [event.event_id]),
-                projection_leases=lease_items,
-            )
-            if not allowed_event_ids:
-                continue
-
-            await self.state.entity_catalog.record_mention(
-                mention_text=mention_text,
-                normalized_surface=normalized_surface,
-                entity_type=entity_type,
-                evidence_event_ids=list(allowed_event_ids),
-                evidence_text=evidence_text,
-                resolved_entity_id=resolved_entity_id,
-                confidence=resolved_confidence,
-                projection_leases=lease_items,
-            )
-            resolved_mentions.append(
-                ResolvedEntityMention(
-                    mention_text=mention_text,
-                    normalized_surface=normalized_surface,
-                    entity_type=entity_type,
-                    resolved_entity_id=resolved_entity_id,
-                    confidence=resolved_confidence,
-                    evidence_event_ids=list(allowed_event_ids),
-                )
-            )
-        return resolved_mentions

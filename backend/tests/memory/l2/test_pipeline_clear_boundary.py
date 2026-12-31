@@ -130,13 +130,16 @@ async def test_pipeline_abort_drops_job_waiting_behind_clear() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> None:
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = object()  # type: ignore[assignment]
-    pipeline.state.entity_resolution_cache[("event-new:private", "person")] = (
-        "person:old",
-        0.99,
-    )
+async def test_pipeline_reset_discards_resolution_cache_and_session_state(tmp_path) -> None:
+    from magi.memory.l2.entities.catalog import L2EntityCatalog
+    from magi.memory.l2.models import L2BatchEvent, L2Phase1Entity, L2Phase1Result
+
+    catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
+    pipeline = L2Pipeline(None, entity_catalog=catalog)
+    event = L2BatchEvent("event-new", "Private")
+    key = ("event-new:0:private", "person")
+    pipeline.state.remember_resolution(key, "person:old", 0.99)
+    assert pipeline.state.cached_resolution(key) == ("person:old", 0.99)
     await pipeline.state.session_entities.add("session-old", ["person:old"])
     pipeline.state.stats.extract_completed = 3
     await pipeline.state.extract_queue.put(
@@ -156,25 +159,17 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> N
     )
 
     await pipeline.reset_after_clear()
-    uncached_calls = 0
-
-    async def resolve_uncached(**_kwargs):
-        nonlocal uncached_calls
-        uncached_calls += 1
-        return ("person:new", 0.8)
-
-    pipeline.entity_ids._resolve_entity_id_uncached = resolve_uncached  # type: ignore[method-assign]
-    result = await pipeline.entity_ids.resolve_entity_id(
-        mention={},
-        entity_type="person",
-        mention_text="private",
-        mention_confidence=0.8,
-        event=SimpleNamespace(event_id="event-new", content="", source="test"),
-        source_event_ids=["event-new"],
+    assert pipeline.state.cached_resolution(key) is None
+    mentions = await pipeline.entities.resolve_phase1_entities(
+        event,
+        L2Phase1Result(entities=[L2Phase1Entity(surface="Private", entity_type="person", confidence=0.95)]),
+        evidence_event_ids=[event.event_id],
     )
-
-    assert result == ("person:new", 0.8)
-    assert uncached_calls == 1
+    assert len(mentions) == 1
+    fresh_id = mentions[0].resolved_entity_id
+    assert fresh_id and fresh_id != "person:old"
+    assert pipeline.state.cached_resolution(key) == (fresh_id, 0.95)
+    assert [row["entity_id"] for row in await catalog.list_entities()] == [fresh_id]
     assert await pipeline.state.session_entities.take("session-old") == []
     assert pipeline.state.stats.extract_completed == 0
     assert pipeline.state.extract_queue.empty()

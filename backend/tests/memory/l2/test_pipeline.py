@@ -1580,32 +1580,25 @@ async def test_extract_worker_plumbs_place_and_type_hints_into_episode():
 
 @pytest.mark.asyncio
 async def test_resolved_mention_joins_durable_identity_and_source_evidence():
-    from magi.memory.l2.models import ResolvedEntityMention
+    from magi.memory.l2.models import L2Phase1Entity, L2Phase1Result, ResolvedEntityMention
 
     with tempfile.TemporaryDirectory() as temp_dir:
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         try:
             event = _make_memory_event(event_id="evt-resolve-mention", content="我好喜欢魔都")
-            resolved_mentions = await pipeline.entities._resolve_mentions(
+            resolved_mentions = await pipeline.entities.resolve_phase1_entities(
                 event,
-                [
-                    {
-                        "mention_text": "魔都",
-                        "normalized_surface": "魔都",
-                        "entity_type": "place",
-                        "canonical_name_hint": "上海",
-                        "alias_signals": ["魔都"],
-                        "evidence_text": "我好喜欢魔都",
-                        "confidence": 0.96,
-                    }
-                ],
+                L2Phase1Result(entities=[L2Phase1Entity(
+                    surface="魔都", normalized_name="上海", entity_type="place", confidence=0.96,
+                )]),
                 evidence_event_ids=[event.event_id],
+                evidence_events=[event],
             )
 
             assert len(resolved_mentions) == 1
             assert isinstance(resolved_mentions[0], ResolvedEntityMention)
             assert resolved_mentions[0].mention_text == "魔都"
-            assert resolved_mentions[0].normalized_surface == "魔都"
+            assert resolved_mentions[0].normalized_surface == "上海"
             entity_id = resolved_mentions[0].resolved_entity_id
             assert entity_id
             entities = await pipeline.state.entity_catalog.list_entities(limit=10)
