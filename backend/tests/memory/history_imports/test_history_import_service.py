@@ -28,7 +28,7 @@ from magi.db.migrations.memory_shared.versions.v46_history_import_adapters impor
 )
 from magi.core.operation_barrier import AsyncOperationBarrier
 from magi.memory import MemoryStoreTuning, UnifiedMemoryStore
-from magi.memory.history_imports import import_content, import_previews, import_processing
+from magi.memory.history_imports import import_content, import_processing
 from magi.memory.history_imports.service import (
     SOURCE_PREVIEW_MAX_CHARS,
     HistoryImportNotFoundError,
@@ -1450,17 +1450,17 @@ async def test_full_clear_waits_for_inflight_preview_and_removes_its_rows(
         preview_task = asyncio.create_task(service.preview_markdown_paths([str(markdown)]))
         await asyncio.wait_for(preview_reached_store.wait(), timeout=1)
 
-        clear_task = asyncio.create_task(
-            memory.clear_all_memory(
+        clear_requested = asyncio.Event()
+
+        async def clear_memory() -> None:
+            clear_requested.set()
+            await memory.clear_all_memory(
                 user_content_clear_boundaries=(service.user_content_clear_boundary,),
             )
-        )
 
-        async def wait_for_clear_request() -> None:
-            while not memory.memory_clear_in_progress():
-                await asyncio.sleep(0)
-
-        await asyncio.wait_for(wait_for_clear_request(), timeout=1)
+        clear_task = asyncio.create_task(clear_memory())
+        await asyncio.wait_for(clear_requested.wait(), timeout=1)
+        assert memory.memory_clear_in_progress()
         assert clear_task.done() is False
 
         release_preview.set()
@@ -1594,20 +1594,18 @@ async def test_clear_does_not_deadlock_between_worker_and_selection_lock_order(
     )
     await asyncio.wait_for(second_waiter_ready.wait(), timeout=1)
 
+    clear_requested = asyncio.Event()
+
     async def clear_service() -> None:
+        clear_requested.set()
         async with memory.operation_barrier.exclusive():
             async with service.user_content_clear_boundary():
                 return
 
     clear_task = asyncio.create_task(clear_service())
-
-    async def wait_for_exclusive_waiter() -> None:
-        while memory.operation_barrier._exclusive_waiters == 0:
-            await asyncio.sleep(0)
-
-    await asyncio.wait_for(wait_for_exclusive_waiter(), timeout=1)
-
     try:
+        await asyncio.wait_for(clear_requested.wait(), timeout=1)
+        assert memory.operation_barrier._exclusive_waiters == 1
         release_first_holder.set()
         with pytest.raises(
             HistoryImportValidationError,
