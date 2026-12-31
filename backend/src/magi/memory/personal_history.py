@@ -329,7 +329,9 @@ class PersonalHistory:
         visible: list[Event] = []
         partial = False
         target = query.limit
-        query = replace(query, limit=min(100, max(32, target)))
+        # L1 supports the page plus its lookahead in one call. Archive reads
+        # have a separate hard limit of 100, even when the target is 101.
+        query = replace(query, limit=min(100 if archived else 101, max(32, target)))
         while len(visible) < target:
             rows, incomplete = await self._batch(query, archived=archived)
             partial |= incomplete

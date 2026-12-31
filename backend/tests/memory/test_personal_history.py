@@ -89,6 +89,25 @@ async def test_manual_note_search_and_draft_show_distinguishing_text(history):
     assert previews["map"]["correction_status"] == "uncorrected"
 
 
+async def test_full_page_uses_one_active_lookahead_and_caps_archive_requests(history, monkeypatch):
+    for index in range(105):
+        await add(history, f"record-{index:03}")
+    requests = []
+    read = history._batch
+
+    async def observe(query, *, archived, anchor=None):
+        requests.append((archived, query.limit))
+        return await read(query, archived=archived, anchor=anchor)
+
+    monkeypatch.setattr(history, "_batch", observe)
+    first, cursor, partial = await history.page(limit=100, include_archived=True)
+    assert len(first) == 100 and cursor and not partial
+    assert requests == [(False, 101), (True, 100)]
+    last, cursor, partial = await history.page(limit=100, cursor=cursor, include_archived=True)
+    assert not cursor and not partial
+    assert [row["event_id"] for row in first + last] == [f"record-{i:03}" for i in range(104, -1, -1)]
+
+
 async def test_tied_history_and_window_continue_without_late_arrivals(history):
     ids = [f"event-{i:03}" for i in range(120)]
     for key in ids:
