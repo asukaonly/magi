@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from functools import partial as bind
 import time
 
 from ...memory.history_governance import governance_revision
@@ -89,7 +90,7 @@ async def read_materials(history: PersonalHistory, scope: MaterialScope) -> Mate
                 cutoff=now,
                 source=source,
                 pages=_SOURCE_PAGES,
-                consume=lambda row, family=family: add(row, family),
+                consume=bind(add, family=family),
             )
             if result.partial:
                 partial.add(family)

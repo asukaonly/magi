@@ -197,6 +197,7 @@ def _git(event: Event, provenance: dict[str, Any], connection: str) -> Fact | No
     if (
         not isinstance(kind, str)
         or kind not in _OPERATION
+        or not isinstance(name, str)
         or not _safe(name, 80)
         or "/" in name
         or provenance.get("sensitive_redacted")
