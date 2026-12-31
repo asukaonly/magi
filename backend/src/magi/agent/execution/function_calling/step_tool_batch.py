@@ -151,7 +151,7 @@ class FunctionCallingToolBatchExecutor:
             names = [registry.resolve_tool_name(call.name) for call in tool_calls]
             if "memory_query" in names:
                 # A proposal cannot cite a result from the same decision.
-                for call, name in zip(tool_calls, names):
+                for call, name in zip(tool_calls, names, strict=True):
                     if name == "memory_query":
                         continue
                     capability = resolve_tool_capability_metadata(registry, name, arguments=call.arguments)
