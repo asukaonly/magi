@@ -33,9 +33,8 @@ class _RecordingVectorIndex:
         self._source_guard = asyncio.Lock()
         self.upserted_entity_ids: list[str] = []
 
-    async def upsert(self, *, entity_id: str, embedding, metadata=None) -> None:
-        _ = (embedding, metadata)
-        self.upserted_entity_ids.append(entity_id)
+    async def upsert_many(self, items: list[dict]) -> None:
+        self.upserted_entity_ids.extend(item["entity_id"] for item in items)
 
     async def close(self) -> None:
         return None

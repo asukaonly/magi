@@ -68,12 +68,6 @@ class EmbeddingPipelineResult:
     execution_snapshot: _EmbeddingExecutionSnapshot
 
 
-@dataclass(slots=True)
-class _EmbeddingWriteBatch:
-    results: list[EmbeddingPipelineResult]
-    vector_items: list[dict[str, Any]]
-
-
 class MemoryEmbeddingPipeline:
     """Embed prepared chunk texts and persist them through one vector index."""
 
@@ -90,13 +84,6 @@ class MemoryEmbeddingPipeline:
         self._text_builder_version = text_builder_version
         self._evidence_reader = evidence_reader
         self.policy_skips: set[str] = set()
-
-    async def upsert_items(
-        self, items: list[EmbeddingPipelineItem]
-    ) -> list[EmbeddingPipelineResult]:
-        """Embed *items* and write all chunk vectors, with single-row fallback."""
-        results = await self.prepare_items(items)
-        return await self.persist_results(results)
 
     async def prepare_items(
         self,
@@ -217,13 +204,17 @@ class MemoryEmbeddingPipeline:
                 )
                 for result in results
             ]
-            write_batch = _EmbeddingWriteBatch(
-                results=indexed_results,
-                vector_items=self._batch_vector_items(indexed_results),
-            )
-            if not write_batch.vector_items:
+            try:
+                await self._vector_index.upsert_many(self._batch_vector_items(indexed_results))
+            except EmbeddingRebuildIdentityChangedError:
+                raise
+            except Exception as exc:
+                if self._strict_rebuild_writes():
+                    raise
+                # Remote indexes can already have journaled the entire operation.
+                logger.warning("Vector batch publication failed: %s", type(exc).__name__)
                 return []
-            return await self._persist_write_batch(write_batch)
+            return indexed_results
 
     def _build_successful_results(
         self,
@@ -285,63 +276,6 @@ class MemoryEmbeddingPipeline:
                     }
                 )
         return vector_items
-
-    async def _persist_write_batch(
-        self,
-        write_batch: _EmbeddingWriteBatch,
-    ) -> list[EmbeddingPipelineResult]:
-        try:
-            await self._vector_index.upsert_many(write_batch.vector_items)
-            return write_batch.results
-        except EmbeddingRebuildIdentityChangedError:
-            raise
-        except Exception as exc:
-            if self._strict_rebuild_writes():
-                raise
-            logger.warning(
-                "Failed batch upsert for memory embeddings, falling back to single-row writes: %s",
-                exc,
-            )
-        return await self._fallback_upsert_results(write_batch.results)
-
-    async def _fallback_upsert_results(
-        self,
-        results: list[EmbeddingPipelineResult],
-    ) -> list[EmbeddingPipelineResult]:
-        persisted_results: list[EmbeddingPipelineResult] = []
-        for result in results:
-            try:
-                for vector_item in self._single_row_vector_items(result):
-                    await self._vector_index.upsert(
-                        entity_id=str(vector_item["entity_id"]),
-                        embedding=vector_item["embedding"],
-                        metadata=vector_item.get("metadata"),
-                    )
-                persisted_results.append(result)
-            except EmbeddingRebuildIdentityChangedError:
-                raise
-            except Exception as item_exc:
-                if self._strict_rebuild_writes():
-                    raise
-                logger.warning(
-                    "Failed to upsert memory embedding chunks for %s: %s",
-                    result.parent_id,
-                    item_exc,
-                )
-        return persisted_results
-
-    def _single_row_vector_items(
-        self,
-        result: EmbeddingPipelineResult,
-    ) -> list[dict[str, Any]]:
-        return [
-            {
-                "entity_id": self._vector_entity_id(result.parent_id, chunk),
-                "embedding": embedding,
-                "metadata": {**result.metadata, "chunk_index": chunk.chunk_index},
-            }
-            for chunk, embedding in zip(result.chunks, result.embeddings, strict=True)
-        ]
 
     async def _embed_texts(self, texts: list[str]) -> list[EmbeddingResult | None]:
         if hasattr(self._embedding_service, "embed_texts"):

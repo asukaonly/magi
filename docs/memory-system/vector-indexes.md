@@ -114,6 +114,13 @@ Completed pages survive cancellation. A retry reads current eligibility
 again and can reuse those pages. The repair does not rehydrate events or
 edit archived originals.
 
+## Batch publication
+
+The pipeline submits each prepared vector batch once. A failed publication
+does not mark its parents ready or replay individual chunks. SQLite owns the
+local transaction and the remote index owns journal recovery. Ordinary
+indexing reports the failed batch. A rebuild propagates the write failure.
+
 ## Online rebuilds
 
 Vector rebuilds are online refreshes, not destructive clear-and-refill jobs. Each

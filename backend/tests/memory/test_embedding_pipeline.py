@@ -37,25 +37,6 @@ class _RecordingEmbeddingService:
         )
 
 
-class _FallbackVectorIndex:
-    def __init__(self) -> None:
-        self.upsert_many_calls: list[list[str]] = []
-        self.upsert_calls: list[str] = []
-
-    async def upsert_many(self, items: list[dict[str, object]]) -> None:
-        self.upsert_many_calls.append([str(item["entity_id"]) for item in items])
-        raise RuntimeError("force fallback")
-
-    async def upsert(self, *, entity_id: str, embedding, metadata=None) -> None:
-        _ = (embedding, metadata)
-        self.upsert_calls.append(entity_id)
-
-
-class _StrictFallbackVectorIndex(_FallbackVectorIndex):
-    def in_rebuild_session(self) -> bool:
-        return True
-
-
 class _EmptyEmbeddingService(_RecordingEmbeddingService):
     async def embed_texts(self, texts: list[str]):
         self.batch_calls.append(list(texts))
@@ -64,12 +45,22 @@ class _EmptyEmbeddingService(_RecordingEmbeddingService):
 
 class _RecordingVectorIndex:
     def __init__(self) -> None:
+        self.upsert_many_calls: list[list[str]] = []
         self.index_identities: list[str | None] = []
 
     async def upsert_many(self, items: list[dict[str, object]]) -> None:
+        self.upsert_many_calls.append([item["entity_id"] for item in items])
         self.index_identities = [
             getattr(item["embedding"], "index_identity", None) for item in items
         ]
+
+
+class _RejectedRebuildIndex(_RecordingVectorIndex):
+    def in_rebuild_session(self) -> bool:
+        return True
+
+    async def upsert_many(self, items) -> None:
+        raise RuntimeError("Rejected batch")
 
 
 class _SwitchableProfileEmbeddingService(_RecordingEmbeddingService):
@@ -138,14 +129,14 @@ def test_embedding_pipeline_partitions_items_without_canonical_chunks():
 
 
 @pytest.mark.asyncio
-async def test_embedding_pipeline_batches_chunks_and_falls_back_to_single_upserts():
+async def test_embedding_pipeline_publishes_all_chunk_parents_in_one_batch():
     from magi.memory.embedding.embedding_pipeline import (
         EmbeddingPipelineItem,
         MemoryEmbeddingPipeline,
     )
 
     embedding_service = _RecordingEmbeddingService()
-    vector_index = _FallbackVectorIndex()
+    vector_index = _RecordingVectorIndex()
     pipeline = MemoryEmbeddingPipeline(
         embedding_service=embedding_service,
         vector_index=vector_index,
@@ -190,7 +181,7 @@ async def test_embedding_pipeline_batches_chunks_and_falls_back_to_single_upsert
         ),
     ]
 
-    results = await pipeline.upsert_items(items)
+    results = await pipeline.persist_results(await pipeline.prepare_items(items))
 
     assert embedding_service.batch_calls == [
         [
@@ -205,11 +196,6 @@ async def test_embedding_pipeline_batches_chunks_and_falls_back_to_single_upsert
             "summary-1::chunk-1",
             "entity-1::chunk-0",
         ]
-    ]
-    assert vector_index.upsert_calls == [
-        "summary-1::chunk-0",
-        "summary-1::chunk-1",
-        "entity-1::chunk-0",
     ]
     assert [result.parent_id for result in results] == ["summary-1", "entity-1"]
     assert [len(result.chunks) for result in results] == [2, 1]
@@ -230,7 +216,7 @@ async def test_embedding_pipeline_stamps_index_identity_with_text_builder_versio
         text_builder_version="l3_summary_v1",
     )
 
-    await pipeline.upsert_items(
+    prepared = await pipeline.prepare_items(
         [
             EmbeddingPipelineItem(
                 parent_id="summary-1",
@@ -248,6 +234,7 @@ async def test_embedding_pipeline_stamps_index_identity_with_text_builder_versio
         ]
     )
 
+    await pipeline.persist_results(prepared)
     assert vector_index.index_identities == ["test-embedding:2:l3_summary_v1"]
 
 
@@ -258,7 +245,7 @@ async def test_embedding_pipeline_does_not_hide_rebuild_write_failures():
         MemoryEmbeddingPipeline,
     )
 
-    vector_index = _StrictFallbackVectorIndex()
+    vector_index = _RejectedRebuildIndex()
     pipeline = MemoryEmbeddingPipeline(
         embedding_service=_RecordingEmbeddingService(),
         vector_index=vector_index,
@@ -277,10 +264,8 @@ async def test_embedding_pipeline_does_not_hide_rebuild_write_failures():
         ],
     )
 
-    with pytest.raises(RuntimeError, match="force fallback"):
-        await pipeline.upsert_items([item])
-
-    assert vector_index.upsert_calls == []
+    with pytest.raises(RuntimeError, match="Rejected batch"):
+        await pipeline.persist_results(await pipeline.prepare_items([item]))
 
 
 @pytest.mark.asyncio
@@ -293,7 +278,7 @@ async def test_embedding_pipeline_rejects_missing_vectors_during_rebuild():
 
     pipeline = MemoryEmbeddingPipeline(
         embedding_service=_EmptyEmbeddingService(),
-        vector_index=_StrictFallbackVectorIndex(),
+        vector_index=_RejectedRebuildIndex(),
     )
     item = EmbeddingPipelineItem(
         parent_id="entity-1",
@@ -321,7 +306,7 @@ async def test_embedding_pipeline_can_prepare_without_mutating_vector_index():
     )
 
     embedding_service = _RecordingEmbeddingService()
-    vector_index = _FallbackVectorIndex()
+    vector_index = _RecordingVectorIndex()
     pipeline = MemoryEmbeddingPipeline(
         embedding_service=embedding_service,
         vector_index=vector_index,
@@ -344,13 +329,11 @@ async def test_embedding_pipeline_can_prepare_without_mutating_vector_index():
 
     assert [result.parent_id for result in prepared] == ["summary-prepare"]
     assert vector_index.upsert_many_calls == []
-    assert vector_index.upsert_calls == []
 
     persisted = await pipeline.persist_results(prepared)
 
     assert [result.parent_id for result in persisted] == ["summary-prepare"]
     assert vector_index.upsert_many_calls == [["summary-prepare::chunk-0"]]
-    assert vector_index.upsert_calls == ["summary-prepare::chunk-0"]
 
 
 def _profile_switch_item():
@@ -384,7 +367,7 @@ async def test_embedding_pipeline_discards_inflight_results_after_identity_chang
         text_builder_version="l3_summary_v1",
     )
 
-    write_task = asyncio.create_task(pipeline.upsert_items([_profile_switch_item()]))
+    write_task = asyncio.create_task(pipeline.prepare_items([_profile_switch_item()]))
     await asyncio.wait_for(embedding_service.embedding_started.wait(), timeout=1)
     embedding_service.profile_id = "profile-new"
     embedding_service.release_embedding.set()
@@ -505,3 +488,39 @@ async def test_embedding_pipeline_discards_results_across_coordinated_config_gen
 
     assert await pipeline.persist_results(prepared) == []
     assert vector_index.index_identities == []
+
+@pytest.mark.asyncio
+async def test_rejected_sqlite_batch_does_not_publish_a_partial_parent(tmp_path):
+    import sqlite3
+
+    from magi.memory.embedding.embedding_pipeline import EmbeddingPipelineItem, MemoryEmbeddingPipeline
+    from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
+
+    path = str(tmp_path / "vectors.db")
+    index = SqliteVectorIndexFactory(l1_db_path=path, memory_db_path=path).create("l3")
+    await index.initialize()
+    try:
+        with sqlite3.connect(path) as db:
+            db.execute("""
+                CREATE TRIGGER reject_second BEFORE INSERT ON l3_summary_chunk_vectors
+                WHEN NEW.chunk_id = 'parent::1'
+                BEGIN SELECT RAISE(ABORT, 'Rejected chunk'); END
+            """)
+        pipeline = MemoryEmbeddingPipeline(
+            embedding_service=_RecordingEmbeddingService(), vector_index=index, text_builder_version="summary-v1",
+        )
+        item = EmbeddingPipelineItem(parent_id="parent", chunks=[
+            ChunkedText(chunk_id=f"parent::{i}", text=str(i), chunk_index=i, char_start=i, char_end=i+1, token_estimate=1)
+            for i in range(2)
+        ])
+        prepared = await pipeline.prepare_items([item])
+        assert len(prepared) == 1
+        assert await pipeline.persist_results(prepared) == []
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT chunk_id FROM l3_summary_chunk_vectors").fetchall() == []
+            db.execute("DROP TRIGGER reject_second")
+        assert len(await pipeline.persist_results(await pipeline.prepare_items([item]))) == 1
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT COUNT(*) FROM l3_summary_chunk_vectors").fetchone()[0] == 2
+    finally:
+        await index.close()
