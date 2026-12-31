@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from _shared.chat_handler import assembled_prompt, chat_dependencies
+from magi.agent.task_agents.common import CapabilitySelection
 from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest, ChatRuntimeContext
 from magi.personality.turn_planner import PersonaTurnPlan
 
@@ -136,8 +137,8 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, control=None, s
         admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve(model_supports_tool_calls=False)
     prepared = PreparedAgentRunRequest(
         attachments=[], prompt_context=assembled_prompt(persona_turn_plan=layers.pop("persona_plan", None)),
-        mode=None, context=ctx, admission=admission, capabilities=SimpleNamespace(),
-        selected_tools=["memory_query"] if tools else [], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+        mode=None, context=ctx, admission=admission, capabilities=CapabilitySelection(tools=["memory_query"] if tools else []),
+        system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
         **layers,
     )
     ctrl = control or null_run_control()
@@ -428,7 +429,6 @@ async def test_policy_denial_is_not_retried(runtime, monkeypatch):
 
 
 async def run_owner_handler(runtime, question):
-    from magi.agent.task_agents.common import CapabilitySelection
     from magi.chat.task_agent.prompt_service import ChatPromptService
     from magi.chat.task_agent.memory_access import turn_memory_use
     from magi.memory.use_context import bind_use
@@ -455,7 +455,7 @@ async def run_owner_handler(runtime, question):
             tools=list(admission.capability_resolution.initial_exposed_tools), reasoning="registered tools",
         ),
     ))
-    assert "memory_query" in request.selected_tools
+    assert "memory_query" in request.capabilities.tools
     context.control = null_run_control()
     context.active_persona_id = None
     with bind_use(await turn_memory_use(context, None)) as use:

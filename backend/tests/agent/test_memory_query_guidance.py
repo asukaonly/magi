@@ -109,7 +109,7 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
     assert request.working_context.startswith("working")
     assert MEMORY_QUERY_GUIDANCE_BLOCK not in request.working_context
     assert MEMORY_QUERY_GUIDANCE_BLOCK not in request.runtime_world_state
-    assert request.selected_tools == selected_tools
+    assert request.capabilities.tools == selected_tools
     watch_guidance = "No notification is not evidence that an event did not happen"
     assert (watch_guidance in request.system_prompt) == ("personal_task_query" in selected_tools)
     assert watch_guidance not in request.working_context
@@ -122,7 +122,7 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
 
     registry = ToolRegistry()
     registry.register(MemoryQueryTool)
-    definitions = await provider_tools(registry, request.selected_tools)
+    definitions = await provider_tools(registry, request.capabilities.tools)
     assert bool(definitions) == expected_count
     schema = MemoryQueryTool().get_schema().json_input_schema()
     if expected_count:
@@ -162,7 +162,7 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
         mode=None, context=context, admission=admission,
         capabilities=CapabilitySelection(tools=["memory_query", "current_time"], reasoning="test"),
     ))
-    assert request.selected_tools == ["current_time"]
+    assert request.capabilities.tools == ["current_time"]
     assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
     assert handler._deps.context_service.calls[0]["tools"] == ["current_time"]
     request.system_prompt += SYSTEM_PROMPT_CACHE_BOUNDARY
@@ -194,7 +194,7 @@ async def test_only_registered_guided_turns_request_a_written_reply(registered: 
     assert handler._deps.context_service.calls[0]["require_text_reply"] is registered
     assert ("# First Conversation Context" in request.working_context) is registered
     assert ("[[STICKER:" not in request.system_prompt) is registered
-    assert request.selected_tools == ["current_time"]
+    assert request.capabilities.tools == ["current_time"]
 
 
 @pytest.mark.asyncio
@@ -217,7 +217,7 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
     assert admission.reported_incident is incident
     assert admission.requires_memory_evidence is not incident
     assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
-    assert request.selected_tools == tools
+    assert request.capabilities.tools == tools
     assert "without a completed query" in request.system_prompt
 
 

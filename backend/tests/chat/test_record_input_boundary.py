@@ -18,7 +18,7 @@ from agent.test_chat_postprocess_service import (
     trace_event_bus as trace_event_bus,
 )
 from chat.test_required_memory_lookup import QUESTION, _guided, chat_runtime as chat_runtime
-from magi.agent.task_agents.common import UserMessagePayload
+from magi.agent.task_agents.common import CapabilitySelection, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
@@ -92,7 +92,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
     request = PreparedAgentRunRequest(
         prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
-        capabilities=SimpleNamespace(), selected_tools=["memory_query"], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+        capabilities=CapabilitySelection(tools=["memory_query"]), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )
     with bind_use(await turn_memory_use(context, None)):
         if moment == "before":
@@ -158,7 +158,7 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     request = PreparedAgentRunRequest(
         prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
-        capabilities=SimpleNamespace(), selected_tools=["memory_query"], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+        capabilities=CapabilitySelection(tools=["memory_query"]), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )
     with bind_use(await turn_memory_use(context, None)):
         result = await handler.execute(request)
@@ -221,7 +221,7 @@ async def test_control_availability_is_announced_at_the_handler_boundary(
     request = PreparedAgentRunRequest(
         prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
-        capabilities=SimpleNamespace(), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+        capabilities=CapabilitySelection(), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )
     await agent._coordinator.execute_request(request)
     callback.assert_awaited_once()

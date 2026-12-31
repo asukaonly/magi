@@ -1029,7 +1029,10 @@ The chat handler applies the turn's media permission and core vision capability
 before preparing attachment context or reading image bytes. Both current
 attachments and explicit reply targets use this decision. Resolve reply
 attachments once under the admitted user and session. The prepared request
-carries the same attachments and assembled prompt context into execution.
+carries the same attachments, assembled prompt context and scoped capability
+selection into execution. Apply the host tool scope before prompt assembly.
+Background handoff narrows the prepared selection to the destination preset.
+Resumption also scopes checkpoint tools, including any discovered during the run.
 The context owns privacy counts and the pre-dispatch permission check,
 including when the run detaches. Historical messages
 and serialized detach checkpoints carry text references only. The generic

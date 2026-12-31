@@ -6,12 +6,13 @@ import asyncio
 import json
 from contextlib import nullcontext
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Awaitable, Callable
 
 from ....utils.message_images import with_image_references
 from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
+from ....core.tool_scope import scoped_tools
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from ....agent.turn_input import UserTurnInput
@@ -225,10 +226,8 @@ class AgentRunHandler:
 
     async def build_request(self, request: ChatExecutionRequest) -> PreparedAgentRunRequest:
         context = request.context
-        selected_tools = list(request.capabilities.tools)
         allow_lookup = _allows_memory_lookup(request)
-        if not allow_lookup:
-            selected_tools = [name for name in selected_tools if name != "memory_query"]
+        selected_tools = scoped_tools("chat", request.capabilities.tools, memory=allow_lookup)
         attachments = resolve_effective_turn_attachments(context, resolver=self._deps.attachment_resolver)
         payload = context.user_payload
         first_context_guidance = build_first_context_runtime_guidance({
@@ -245,7 +244,7 @@ class AgentRunHandler:
             selected_tools=selected_tools,
             require_text_reply=require_text_reply,
         )
-        working_context, selected_tools = self._apply_working_context_guidance(
+        working_context = self._apply_working_context_guidance(
             request=request,
             working_context=prompt_package.working_context,
             selected_tools=selected_tools,
@@ -277,13 +276,12 @@ class AgentRunHandler:
             mode=request.mode,
             context=request.context,
             admission=request.admission,
-            capabilities=request.capabilities,
+            capabilities=replace(request.capabilities, tools=selected_tools),
             prompt_context=prompt_package.prompt_context,
             attachments=attachments,
             system_prompt=system_prompt,
             runtime_world_state=prompt_package.runtime_world_state,
             working_context=working_context,
-            selected_tools=selected_tools,
             reasoning_policy=ReasoningPolicy.from_preference(
                 request.admission.reasoning_preference
             ),
@@ -359,7 +357,7 @@ class AgentRunHandler:
         working_context: str,
         selected_tools: list[str],
         memory_availability: str = "unknown",
-    ) -> tuple[str, list[str]]:
+    ) -> str:
         if "memory_query" not in selected_tools and memory_availability == "unavailable":
             working_context = f"{working_context}\n\n{MEMORY_UNAVAILABLE_GUIDANCE_BLOCK}"
 
@@ -389,7 +387,7 @@ class AgentRunHandler:
         skill_prompt = _build_inline_skill_prompt(request)
         if skill_prompt:
             working_context = f"{working_context}\n\n{skill_prompt}"
-        return working_context, selected_tools
+        return working_context
 
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
@@ -500,7 +498,7 @@ class AgentRunHandler:
             system_prompt=request.system_prompt,
             runtime_world_state=request.runtime_world_state,
             working_context=request.working_context,
-            selected_tools=request.selected_tools,
+            selected_tools=list(request.capabilities.tools),
             initial_read=request.admission.initial_read,
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,

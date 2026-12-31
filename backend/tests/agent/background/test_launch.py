@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from _shared.chat_handler import assembled_prompt
-
+from _shared.chat_handler import assembled_prompt, chat_dependencies
+from magi.context.contracts import PromptPackage
 
 from magi.agent.background import (
     BackgroundTaskManager,
@@ -26,7 +26,7 @@ from magi.agent.background.launch import (
     build_spec_from_request,
 )
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
-from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision
+from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.control.run_control import RetractRequested
 from magi.i18n import language_context
@@ -179,6 +179,28 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.budget_root == TaskBudgetRoot("chat", "turn-xyz")
     assert spec.run_id == "run-detached"
     assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz").to_dict()
+
+
+@pytest.mark.asyncio
+async def test_detach_uses_the_same_admitted_tools_as_the_foreground_run():
+    requested = ["memory_query", "trace_query", "personal_task_query", "attention_watch_update", "current_time"]
+    origin = _make_request(user_message="Do not use my memory.", tools=requested)
+    origin.admission.allow_memory_lookup = False
+    deps = chat_dependencies()
+    deps.context_service.build_prompt_package.return_value = PromptPackage(assembled_prompt(), SYSTEM_PROMPT_CACHE_BOUNDARY)
+    handler = AgentRunHandler(deps)
+    prepared = await handler.build_request(ChatExecutionRequest(
+        mode=origin.mode, context=origin.context, admission=origin.admission, capabilities=origin.capabilities,
+    ))
+    run = handler._build_agent_run_request(prepared, execution_workspace=None, turn_id="turn-1", control=None)
+    checkpoint = _make_checkpoint()
+    checkpoint.allow_memory_lookup = run.allow_memory_lookup
+    spec = build_spec_from_request(prepared, trigger=origin.context.active_run.trigger, checkpoint=checkpoint)
+    assert origin.capabilities.tools == requested
+    assert deps.context_service.build_prompt_package.await_args.kwargs["tools"] == ["current_time"]
+    assert run.selected_tools == ["current_time"]
+    assert not spec.allow_memory_lookup
+    assert BackgroundTaskSpec.from_dict(spec.to_dict()).selected_tools == run.selected_tools
 
 
 def test_build_spec_rejects_incomplete_checkpoint() -> None:

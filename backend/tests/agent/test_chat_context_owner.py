@@ -133,12 +133,12 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
 
         request = await agent.build_execution_request(context, admission, capabilities)
 
-        self.assertIn("memory_query", request.selected_tools)
+        self.assertIn("memory_query", request.capabilities.tools)
         self.assertIn("source of truth", request.system_prompt.lower())
 
         from magi.agent.task_agents.handlers.handler_helpers import MEMORY_QUERY_GUIDANCE_BLOCK
 
-        self.assertEqual(request.selected_tools, ["weather", "memory_query"])
+        self.assertEqual(request.capabilities.tools, ["weather", "memory_query"])
         self.assertEqual(request.system_prompt.count(MEMORY_QUERY_GUIDANCE_BLOCK), 1)
         self.assertTrue(request.working_context.startswith("working-context"))
         self.assertNotIn(MEMORY_QUERY_GUIDANCE_BLOCK, request.working_context)

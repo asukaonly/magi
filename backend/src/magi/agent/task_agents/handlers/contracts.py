@@ -155,7 +155,6 @@ class PreparedAgentRunRequest(ChatExecutionRequest):
     system_prompt: str = ""
     runtime_world_state: str = ""
     working_context: str = ""
-    selected_tools: list[str] = field(default_factory=list)
     reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
     context_sources: tuple[dict[str, Any], ...] = ()
     skill_preapproval_rules: tuple[ToolRule, ...] = ()

@@ -275,7 +275,7 @@ async def test_ineligible_messages_cannot_request_chat_associations(condition):
         mode=None, context=context, admission=decision, capabilities=CapabilitySelection(tools=["memory_query"]),
     ))
     if condition in {"decline", "feedback"}:
-        assert "memory_query" not in prepared.selected_tools
+        assert "memory_query" not in prepared.capabilities.tools
         assert service.build_prompt_package.await_args.kwargs["allow_implicit_memory"] is False
     assert service.build_prompt_package.await_args.kwargs["chat_association"] is None
 
