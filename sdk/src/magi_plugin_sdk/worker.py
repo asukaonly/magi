@@ -21,6 +21,7 @@ from typing import Any
 
 from .base import Plugin
 from .context import PluginContext
+from .history_transport import stream_history_import
 from .host_services import RemoteHostServices
 from .i18n import language_context
 from .runtime import (
@@ -290,6 +291,8 @@ class WorkerServer:
                 raise ProtocolError("Worker must initialize before invocation")
             elif method == "invoke":
                 payload = frame["payload"]
+                if payload["target"].startswith("get_history_importers:"):
+                    raise ProtocolError("History imports require a bounded stream")
                 if payload["target"] == "plugin" and payload["method"] == "shutdown":
                     for lease in tuple(self.source_watches):
                         await self._stop_source_watch(lease)
@@ -334,16 +337,17 @@ class WorkerServer:
                 payload = frame["payload"]
                 if len(self.streams) >= self.max_inflight:
                     raise ProtocolError("Worker stream capacity exhausted")
-                if (
-                    not payload["target"].startswith(("provider:", "object-store:"))
-                    or payload["method"] != "stream"
-                ):
+                target = payload["target"]
+                if target.startswith("get_history_importers:") and payload["method"] == "parse":
+                    iterator = stream_history_import(
+                        self.catalog.method(target, "parse"), payload["request"]
+                    )
+                elif target.startswith(("provider:", "object-store:")) and payload["method"] == "stream":
+                    iterator = self.catalog.method(target, "stream")(payload["request"])
+                    if inspect.isawaitable(iterator):
+                        iterator = await iterator
+                else:
                     raise ProtocolError("Worker stream method is not allowed")
-                iterator = self.catalog.method(payload["target"], "stream")(
-                    payload["request"]
-                )
-                if inspect.isawaitable(iterator):
-                    iterator = await iterator
                 if not hasattr(iterator, "__anext__"):
                     raise ProtocolError("Provider stream must be an async iterator")
                 stream_id = uuid.uuid4().hex

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 import uuid
 
 from magi_plugin_sdk.channels import Channel, ChannelTarget
 from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
+from magi_plugin_sdk.history_imports import HISTORY_IMPORT_PARSE_TIMEOUT_SECONDS, HistoryImportParseResult
+from magi_plugin_sdk.history_transport import receive_history_import
 from magi_plugin_sdk.audio import (
     AudioClip, AudioOutputChannel, AudioOutputTarget, AudioPlaybackReceipt, AudioTargetInfo,
 )
@@ -19,6 +22,27 @@ from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.worker_catalog import SOURCE_METHODS
 
 from .object_proxy import ObjectStoreProxy
+
+
+class HistoryImporterProxy:
+    """Keep each normalized archive under one pull deadline and close on failure."""
+
+    def __init__(self, owner: Any, target: str) -> None:
+        self.owner, self.target = owner, target
+
+    async def parse(self, paths: list[Path], **options: str | None) -> HistoryImportParseResult:
+        from .i18n import resolve_host_plugin_language
+
+        request = {
+            "paths": paths,
+            "options": options,
+            "language": resolve_host_plugin_language(),
+            "frame_limit": self.owner.limits.max_frame_bytes,
+        }
+        async with aclosing(self.owner.iter_stream(
+            self.target, request, method="parse", timeout=HISTORY_IMPORT_PARSE_TIMEOUT_SECONDS,
+        )) as chunks:
+            return await receive_history_import(chunks)
 
 
 class AsyncObjectProxy:

@@ -570,6 +570,7 @@ class ProcessPluginProxy(Plugin):
         target: str,
         request: Any,
         *,
+        method: str = "stream",
         identity: InvocationIdentity | None = None,
         timeout: float | None = None,
     ) -> Any:
@@ -579,7 +580,7 @@ class ProcessPluginProxy(Plugin):
         deadline = time.monotonic() + duration
         opened = await self.request(
             "stream_open",
-            {"target": target, "method": "stream", "request": request},
+            {"target": target, "method": method, "request": request},
             identity=identity,
             timeout=duration,
         )
@@ -588,7 +589,7 @@ class ProcessPluginProxy(Plugin):
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise PluginProcessTimeout("Provider stream deadline expired")
+                    raise PluginProcessTimeout("Plugin stream deadline expired")
                 chunk = await self.request(
                     "stream_next", {"stream_id": stream_id}, identity=identity, timeout=remaining
                 )
@@ -607,7 +608,7 @@ class ProcessPluginProxy(Plugin):
                         )
                     )
                 except (PluginProcessError, asyncio.CancelledError):
-                    self._terminate("Provider stream did not close")
+                    self._terminate("Plugin stream did not close")
 
     def _safe_args(self, value: Any) -> Any:
         from magi_plugin_sdk.sources import SourceSyncContext
@@ -1255,10 +1256,10 @@ class ProcessPluginProxy(Plugin):
         return self._channel_cache
 
     def get_history_importers(self) -> list[Any]:
-        from .process_proxies import AsyncObjectProxy
+        from .process_proxies import HistoryImporterProxy
 
         return [
-            (item["id"], AsyncObjectProxy(self, item["target"], {"parse"}), item["spec"])
+            (item["id"], HistoryImporterProxy(self, item["target"]), item["spec"])
             for item in self._catalog["get_history_importers"]
         ]
 

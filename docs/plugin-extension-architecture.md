@@ -730,6 +730,16 @@ memory authority, and owns durable/idempotent handoff. An importer package may b
 grouped visually with a related live source, but one-shot archive import and
 continuous polling remain separate contributions and lifecycles.
 
+External history parsers return the same SDK result to the worker. The host
+pulls a dedicated `parse` stream under a single 60-second deadline. Each pull
+fits the negotiated frame budget (at most 4 MiB), including its envelope and
+binary encoding. Records can span frames. The receiver verifies ordered chunks,
+source and record counts, text budgets, the SHA-256 trailer and end of stream
+before returning a result. The normalized JSON lines also have an aggregate
+320 MiB transport cap. Limit failures are distinct from an empty month range.
+The host closes the stream on cancellation or failure and never persists an
+incomplete response.
+
 Raw participant identifiers are not host identity keys. The default contract
 scopes them to one source, and the host persists an opaque namespaced identity.
 An importer may opt into export-global participant scope only when its official
@@ -750,8 +760,9 @@ walk before deep output validation, rejecting aggregate source, record, warning,
 or text limits without first expanding the complete plugin object graph on the
 service loop. Shutdown advances a host lifecycle generation before a bounded
 worker drain, so a late parser result cannot create a preview after its owning
-service has stopped. Python threads remain cooperative rather than forcibly
-terminable; hard resource isolation belongs to a future process-hosted importer.
+service has stopped. A parser thread remains cooperative. External parser
+execution is isolated in the supervised worker, whose own invocation deadline
+and cancellation grace period still apply.
 Repeated previews of the same snapshot resolve atomically to one active job.
 
 The bounded preview contract keeps up to 5,000 normalized sources selectable
