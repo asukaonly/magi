@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReviewOriginal, ReviewView } from '@/api/modules/timelineReview';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
+import type { ReviewBookmark } from '@/components/timeline/album/useReviewReading';
 import { TimelinePrivacyButton, TimelinePrivacyOutlet } from '@/components/timeline/TimelinePrivacy';
 import { APP_EVENTS } from '@/constants/events';
 import i18n from '@/i18n';
@@ -22,7 +23,7 @@ const second:ReviewOriginal = {...note,event_id:'id3',timestamp:start+86400,kind
 const third:ReviewOriginal = {...first,event_id:'id4',timestamp:start+172800,text:'Wholemeal recipe'};
 const token = 'a'.repeat(43), receipt = 'b'.repeat(43), version = 'c'.repeat(43);
 const quick = {start,end,items:[],partial:false,offer:null,comparison:null,photo_accounts:[]};
-const grant = {read:['notes','chat','browser','music'],share:['chat','browser']};
+const grant: ReviewBookmark['grant'] = {read:['notes','chat','browser','music'],share:['chat','browser']};
 const saved = {...grant,version};
 const counts = {notes:1, chat:1, browser:2, music:0};
 const coverage:ReviewView['coverage'] = (['notes','chat','browser','music'] as const).map(family => ({
@@ -36,8 +37,8 @@ const local:ReviewView = {...selection,passages:[[note]],coverage:coverage.filte
 const path='/timeline/album/review';
 const edition='/timeline/album/edition';
 
-function setup() {
-  const props = {start,end,timezone,heading:'February 2024',blind:false,trials:new Map(),
+function setup(bookmark?: ReviewBookmark) {
+  const props = {start,end,timezone,heading:'February 2024',blind:false,trials:new Map(),bookmark,
     onDay:vi.fn(),onMoment:vi.fn(),onOriginal:vi.fn(),onAddNote:vi.fn(),onWeek:vi.fn(),onRecent:vi.fn(),
     onCalendar:vi.fn(),onExperience:vi.fn(),onFind:vi.fn(),onTrial:vi.fn(),onAll:vi.fn(),onOrganize:vi.fn()};
   const tree=render(<MemoryRouter initialEntries={['/timeline']}>
@@ -81,7 +82,7 @@ beforeEach(async()=>{
     }
     if (url===path+'/cancel') return undefined;
     if (url!==path) throw new Error('Unexpected endpoint');
-    if (body.intent==='select') return waitForSelection ?? selection;
+    if (body.intent==='select' || body.intent==='resume') return waitForSelection ?? selection;
     if (body.intent==='open') return {...selection, receipt:null};
     if (body.intent==='prepare') return prepare;
     return local;
@@ -123,9 +124,36 @@ it('shows the approved owner words, expands all evidence, and opens the date or 
   expect(props.onOrganize).toHaveBeenCalledWith(['id2','id3','id4']);
   const day = new Date(second.timestamp*1000).toLocaleDateString('en',{timeZone:timezone,month:'short',day:'numeric',weekday:'short'});
   fireEvent.click(button(day));
-  expect(props.onMoment).toHaveBeenCalledWith(second.timestamp,second.event_id);
+  expect(props.onMoment).toHaveBeenCalledWith(second.timestamp,second.event_id,
+    {period:{start,end,month:'2024-02',timezone},mode:'select',grant,token:receipt,focus:second.event_id});
   await userEvent.click(button('Options for '+day));
   expect(await screen.findByRole('menuitem',{name:'Add a note today'})).toBeVisible();
+});
+
+it('rechecks a temporary group locally and reveals the returning original',async()=>{
+  setup({period:{start,end,month:'2024-02',timezone},mode:'select',grant,token:receipt,focus:first.event_id});
+  expect(await screen.findByText(first.text)).toBeVisible();
+  expect(calls('resume')[0][1]).toEqual({month:'2024-02',timezone,...grant,token:receipt,intent:'resume'});
+  expect(calls('prepare')).toHaveLength(0);
+  expect(calls('select')).toHaveLength(0);
+  fireEvent.click(button('Arrange again'));
+  expect(screen.getByLabelText('My words · Share with model')).not.toBeChecked();
+});
+
+it('never displays the old reading or retries a model if the receipt is stale',async()=>{
+  setup({period:{start,end,month:'2024-02',timezone},mode:'select',grant,token:'x'.repeat(43)});
+  expect(await screen.findByText(/previous reading expired/)).toBeVisible();
+  expect(screen.queryByText(second.text)).toBeNull();
+  expect(calls('select')).toHaveLength(0);
+});
+
+it('uses the saved version on return and does not consume a new receipt',async()=>{
+  status=saved;
+  setup({period:{start,end,month:'2024-02',timezone},mode:'open',grant,token:version});
+  expect(await screen.findByText(second.text)).toBeVisible();
+  expect(calls('open')[0][1]).toEqual({month:'2024-02',timezone,...grant,token:version,intent:'open'});
+  expect(calls('resume')).toHaveLength(0);
+  expect(calls('select')).toHaveLength(0);
 });
 
 it('can save, reopen locally, and remove just the arrangement with a second confirmation',async()=>{

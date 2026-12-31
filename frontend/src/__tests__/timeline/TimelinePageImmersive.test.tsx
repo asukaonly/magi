@@ -51,6 +51,7 @@ import { timelineApi } from "@/api/modules/timeline";
 import { manualEntriesApi, type ManualEntryCreate } from "@/api/modules/manualEntries";
 import { TimelinePage } from "@/pages/Timeline";
 import * as albums from '@/api/modules/timelineAlbum';
+import * as reviews from '@/api/modules/timelineReview';
 import { isoDateForTimestamp, monthKeyForDate, recentAlbumWindow } from '@/domain/timeline/calendarWindow';
 
 describe("TimelinePage (immersive)", () => {
@@ -267,6 +268,43 @@ describe("TimelinePage (immersive)", () => {
     expect(call.scale).toBe("day");
     expect(call.start).toBe(expectedTodayStart);
     expect(screen.getByText(/进行中|In progress/i)).toBeInTheDocument();
+  });
+
+  it('keeps a temporary reading across a day drill without storing its handle in the calendar', async () => {
+    const user = userEvent.setup();
+    const {start,end} = recentAlbumWindow();
+    const receipt = 'r'.repeat(43);
+    const text = '新种的薄荷长出了第三片叶子';
+    const quick = vi.spyOn(albums, 'requestAlbum').mockResolvedValue({
+      start,end,items:[],comparison:null,partial:false,photo_accounts:[],offer:null,
+    });
+    const reader = vi.spyOn(reviews, 'readReview').mockResolvedValue({
+      start,end,receipt,blocked:null,offer:null,
+      coverage:[{family:'notes',readable:1,shareable:0,missing_metadata:0,partial:false},
+        {family:'music',readable:0,shareable:0,missing_metadata:0,partial:false}],
+      passages:[[{event_id:'mint',source:'manual_entry',kind:'note',timestamp:start+60,text,origin:'',album:'',detail:''}]],
+    });
+    try {
+      renderPage();
+      await user.click(await screen.findByRole('button',{name:'最近的日子'}));
+      await user.click(await screen.findByRole('button',{name:'回看原件'}));
+      await user.click(await screen.findByRole('button',{name:'按规则回看'}));
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByRole('button',{name:'保存这版月册'})).toBeNull();
+      await user.click(screen.getByRole('button',{name:new Date(start*1000).toLocaleDateString('zh-CN',{dateStyle:'full'})}));
+      await waitFor(() => expect(useChatShellStore.getState().timelinePanel.scale).toBe('day'));
+      act(() => useChatShellStore.getState().timelinePanel.rememberPosition?.());
+      const serialized = JSON.stringify(useChatShellStore.getState().timelinePanel.resume);
+      expect(serialized).not.toContain(receipt);
+      expect(serialized).not.toContain(text);
+      expect(serialized).not.toContain('"share"');
+      await user.click(within(screen.getByRole('navigation')).getByRole('button',{name:'最近的日子'}));
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(reader.mock.calls.map(call=>call[2])).toEqual([{intent:'read'},{intent:'resume',token:receipt}]);
+    } finally {
+      reader.mockRestore();
+      quick.mockRestore();
+    }
   });
 
   it('keeps the last 30 days across a day drill and allows a deliberate calendar month', async () => {

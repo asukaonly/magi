@@ -685,6 +685,7 @@
         "read": "Couldn’t read your records. Please try again.",
         "select": "The model could not finish. You can use rules or confirm a new selection.",
         "open": "This album changed or an original is no longer available. Review the sources again.",
+        "resume": "The previous reading expired or its records changed. Choose the sources again.",
         "save": "Couldn’t save the album. Check the records and current version before trying again.",
         "remove": "Couldn’t remove the album. Check the current version before trying again."
       }

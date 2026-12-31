@@ -6,6 +6,7 @@ import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { SourceIconProvider } from '@/components/timeline/immersive/SourceIconProvider';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
+import type { ReviewBookmark } from '@/components/timeline/album/useReviewReading';
 import type { TrialLog } from '@/components/timeline/album/BlindReading';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useAppNavigate as useNavigate } from '@/hooks/useAppNavigate';
@@ -77,6 +78,17 @@ export const TimelinePage: React.FC = () => {
     episodeId: origin?.episodeId,
   }));
   const [trail, setTrail] = useState<ReviewLocation[]>(origin?.trail ?? []);
+  // Keep grants and handles out of the serialized calendar breadcrumb.
+  const bookmarks = useRef(new WeakMap<ReviewLocation,ReviewBookmark>());
+  const [returnReading,setReturnReading] = useState<ReviewBookmark>();
+  useEffect(() => {
+    // A mounted MonthReader owns the one-time navigation handoff from here.
+    if (returnReading) setReturnReading(undefined);
+  },[returnReading]);
+  useTimelineInvalidation(() => {
+    bookmarks.current = new WeakMap();
+    setReturnReading(undefined);
+  },{includePlugins:true});
   const [topicSelections, setTopicSelections] = useState<Record<string, string>>(origin?.topics ?? {});
   const [viewportError, setViewportError] = useState(false);
   const scope = JSON.stringify([scale, viewportStart, rolling?.through, timezone, timelineLocale]);
@@ -350,12 +362,14 @@ export const TimelinePage: React.FC = () => {
     jump(scale, alignMoment('day', picked, anchor.moment));
   }, [scale, anchor.moment, jump]);
 
-  const drill = useCallback((next: TimelineScale, moment: number, target: ReviewTarget, focusId?: string) => {
+  const drill = useCallback((next: TimelineScale, moment: number, target: ReviewTarget, focusId?: string, bookmark?: ReviewBookmark) => {
     const trigger = document.activeElement?.id;
-    setTrail(current => [...current, {
+    const entry: ReviewLocation = {
       scale, start: viewportStart, scrollTop: scrollRef.current?.scrollTop ?? 0, ...anchor, recent,
       focusId: focusId ?? (trigger?.startsWith('review-') ? trigger : undefined),
-    }]);
+    };
+    if (bookmark) bookmarks.current.set(entry,bookmark);
+    setTrail(current => [...current,entry]);
     jump(next, moment, target);
   }, [scale, viewportStart, anchor, jump, recent]);
 
@@ -368,6 +382,8 @@ export const TimelinePage: React.FC = () => {
   const returnToPeriod = (index: number) => {
     const entry = trail[index];
     if (!entry) return;
+    setReturnReading(bookmarks.current.get(entry));
+    bookmarks.current.delete(entry);
     setTrail(current => current.slice(0, index));
     setAnchor({moment: entry.moment ?? entry.start, eventId: entry.eventId, episodeId: entry.episodeId});
     setScale(entry.scale);
@@ -601,9 +617,10 @@ export const TimelinePage: React.FC = () => {
             onOrganize={handleOrganizeExperience}
             timezone={timezone} heading={dateLabel} trials={trials} blind={trialStart === viewportStart}
             importJobId={importJobId} onAll={() => setImportJobId(undefined)}
-            onDay={timestamp => drill('day', timestamp, {})}
-            onWeek={timestamp => drill('week', timestamp, {})}
-            onMoment={(timestamp,eventId) => drill('day', timestamp, {eventId})}
+            bookmark={returnReading}
+            onDay={(timestamp,mark) => drill('day', timestamp, {},undefined,mark)}
+            onWeek={(timestamp,mark) => drill('week', timestamp, {},undefined,mark)}
+            onMoment={(timestamp,eventId,mark) => drill('day', timestamp, {eventId},undefined,mark)}
             onOriginal={eventId => setHistory({eventId})} onExperience={handleOpenExperience}
             onFind={() => setHistory({initialSearch:{query:'',start:windowStart,end:viewportEnd}})}
             onAddNote={() => setEntrySheetOpen(true)}

@@ -111,6 +111,9 @@ period, source grants, visibility revision and exact input fingerprint.
 The service rereads originals and resolves the original order locally.
 It never dispatches a model or extends the expiry. A changed input or
 missing handle requires a new reading. Saved versions use `open` instead.
+Inside the mounted timeline, a day or week breadcrumb may reference
+this receipt in memory. Neither the handle nor source permissions travel
+in navigation state. Masking, unmounting or invalidation drops the link.
 
 ### Saving a closed month
 

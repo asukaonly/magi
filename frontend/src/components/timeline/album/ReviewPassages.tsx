@@ -9,6 +9,7 @@ import { Reflections } from './Reflections';
 import { SealDialog } from './SealedRecords';
 
 export interface PassageActions extends Pick<ReadingActions, 'onMoment' | 'onOriginal'> {
+  focus?: string;
   timezone: string;
   onOrganize: (ids: string[]) => void;
   onLess: (id: string) => void;
@@ -68,7 +69,7 @@ function Original({item, lead, index, timezone, onMoment, onOriginal, onLess, di
 
 function Passage({group, ...actions}: PassageActions & {group:ReviewOriginal[]}) {
   const {t} = useTranslation('app');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(() => group.some(item => item.event_id === actions.focus));
   const hidden = group.length > 2 && !expanded;
   const lead = group.find(item => item.kind === 'note' || item.kind === 'words') ?? group[0];
   const second = lead === group[group.length - 1] ? group[0] : group[group.length - 1];

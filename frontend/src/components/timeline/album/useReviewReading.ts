@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelReview, closedMonth, editionAction, readReview, type ReviewEdition, type ReviewGrant,
-  type ReviewView, type ReviewWindow,
+  type ReviewAction, type ReviewView, type ReviewWindow,
 } from '@/api/modules/timelineReview';
 import { getRuntimeGeneration } from '@/runtime/config';
 import { asEventHandler } from '@/utils/as-event-handler';
 
-type Reading = {view: ReviewView; mode: 'read' | 'select' | 'open'};
+/** Kept only in the mounted calendar. Never put this in router state or the shell store. */
+export interface ReviewBookmark {
+  period: ReviewWindow;
+  grant: ReviewGrant;
+  mode: 'read' | 'select' | 'open';
+  token: string;
+  focus?: string;
+}
+type Reading = {view: ReviewView; mode: ReviewBookmark['mode']; bookmark?: ReviewBookmark};
 type Operation = Reading['mode'] | 'save' | 'remove';
 interface Pending {
   controller: AbortController;
@@ -24,11 +32,11 @@ function stop(pending?: Pending) {
 }
 
 /** The parent remounts this session on range, device or history changes. */
-export function useReviewReading(period: ReviewWindow) {
+export function useReviewReading(period: ReviewWindow, restore?: ReviewBookmark) {
   const [scope, setScope] = useState<ReviewGrant>({read:['notes','music'],share:[]});
   const [reading, setReading] = useState<Reading>();
-  const [pending, setPending] = useState<Operation>();
-  const [error, setError] = useState<Operation>();
+  const [pending, setPending] = useState<Operation | 'resume' | undefined>(restore ? 'resume' : undefined);
+  const [error, setError] = useState<Operation | 'resume'>();
   const [edition, setEdition] = useState<ReviewEdition | null>();
   const [statusFailed, setStatusFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -39,6 +47,24 @@ export function useReviewReading(period: ReviewWindow) {
     active.current = undefined;
   }, []);
   useEffect(() => clear, [clear]);
+  useEffect(() => {
+    if (!restore) return;
+    const controller = new AbortController();
+    const generation = getRuntimeGeneration();
+    active.current = {controller,generation};
+    const action: ReviewAction = {intent:restore.mode === 'open' ? 'open' : 'resume',token:restore.token};
+    const finish = () => {
+      if (controller.signal.aborted || generation !== getRuntimeGeneration()) return false;
+      active.current = undefined;
+      setPending(undefined);
+      return true;
+    };
+    readReview(period, restore.grant, action, controller.signal).then(
+      view => { if (finish()) setReading({view,mode:restore.mode,bookmark:restore}); },
+      () => { if (finish()) setError('resume'); },
+    );
+    return () => controller.abort();
+  }, [period,restore]);
   useEffect(() => {
     if (!closedMonth(period)) return;
     const controller = new AbortController();
@@ -72,14 +98,21 @@ export function useReviewReading(period: ReviewWindow) {
         case 'read':
         case 'select':
         case 'open': {
-          const view = mode === 'read'
-            ? await readReview(period, {read:scope.read, share:[]}, {intent:'read'}, signal)
-            : mode === 'select' && token
-              ? await readReview(period, scope, {intent:'select', token}, signal)
-              : mode === 'open' && edition
-                ? await readReview(period, {read:edition.read, share:edition.share}, {intent:'open', token:edition.version}, signal)
-                : undefined;
-          if (current() && view) setReading({mode,view});
+          let action: ReviewAction;
+          let grant: ReviewGrant;
+          if (mode === 'read') {
+            action = {intent:'read'};
+            grant = {read:scope.read,share:[]};
+          } else if (mode === 'open' && edition) {
+            action = {intent:'open',token:edition.version};
+            grant = {read:edition.read,share:edition.share};
+          } else if (mode === 'select' && token) {
+            action = {intent:'select',token};
+            grant = scope;
+          } else return;
+          const view = await readReview(period,grant,action,signal);
+          const ref = mode === 'open' ? edition?.version : view.receipt;
+          if (current()) setReading({mode,view,bookmark:ref ? {period,grant,mode,token:ref} : undefined});
           break;
         }
         case 'save': {
@@ -88,7 +121,10 @@ export function useReviewReading(period: ReviewWindow) {
           const saved = await editionAction(period, {intent:'save',receipt,previous:edition?.version ?? null}, signal);
           if (current()) {
             setEdition(saved);
-            setReading({mode:'open',view:{...reading.view,receipt:null}});
+            const bookmark: ReviewBookmark | undefined = saved
+              ? {period,mode:'open',token:saved.version,grant:{read:saved.read,share:saved.share}}
+              : undefined;
+            setReading({mode:'open',view:{...reading.view,receipt:null},bookmark});
           }
           break;
         }

@@ -10,16 +10,14 @@ import { AlbumClips, type ReadingActions } from './AlbumClips';
 import { AlbumOptions } from './AlbumOptions';
 import { BlindReading } from './BlindReading';
 import { MonthCalendar } from './MonthCalendar';
-import { ReviewReader } from './ReviewReader';
+import { ReviewReader, type ReviewNavigation } from './ReviewReader';
 import { useMonthlyReading, type AlbumSession } from './useMonthlyReading';
 
-interface Props extends AlbumSession, ReadingActions {
+interface Props extends AlbumSession, Omit<ReadingActions, 'onMoment'>, ReviewNavigation {
   heading: string;
   onRecent: () => void;
   onCalendar: () => void;
   onOrganize: (ids:string[]) => void;
-  onWeek: (timestamp:number) => void;
-  onDay: (timestamp:number) => void;
   onAddNote: () => void;
   onFind: () => void;
   onTrial: (month:string) => void;
@@ -30,7 +28,12 @@ export function MonthReader(props: Props) {
   const {start, end, heading, onAddNote, onDay, onWeek} = props;
   const importsOnly = !!props.importJobId;
   const {t} = useTranslation('app');
-  const [detailed, setDetailed] = useState(false);
+  const [detailed, setDetailed] = useState<boolean | ReviewNavigation['bookmark']>(() => {
+    const original = props.bookmark?.period;
+    return !importsOnly && original && original.start === start && original.end === end &&
+      original.timezone === props.timezone && original.recent_through === props.recentThrough
+      ? props.bookmark : false;
+  });
   useTimelineInvalidation(() => setDetailed(false), {includePlugins:true});
   const {
     arranging, arrange, pending, problem, initial, accounts, photos, confirm, local, reading, omitting, less,
@@ -78,6 +81,7 @@ export function MonthReader(props: Props) {
     </header>
 
     {detailed && !importsOnly ? <ReviewReader {...props} disabled={omitting}
+      bookmark={typeof detailed === 'object' ? detailed : undefined}
       onClose={() => setDetailed(false)} onLess={id => {setDetailed(false); less(id);}}/> : <>
     {importsOnly && <p className="mb-4 text-sm text-muted-foreground">
       {t('timeline.album.importScope')}{' '}

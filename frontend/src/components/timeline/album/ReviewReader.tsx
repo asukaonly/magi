@@ -8,12 +8,17 @@ import { getCurrentPeriodStart, monthKeyForDate } from '@/domain/timeline/calend
 import { MonthCalendar, type MonthWindow } from './MonthCalendar';
 import { ReviewPassages, type PassageActions } from './ReviewPassages';
 import { ReviewSources } from './ReviewSources';
-import { useReviewReading } from './useReviewReading';
+import { useReviewReading, type ReviewBookmark } from './useReviewReading';
 
-interface Props extends MonthWindow, PassageActions {
+export interface ReviewNavigation {
+  bookmark?: ReviewBookmark;
+  onDay: (timestamp:number, bookmark?: ReviewBookmark) => void;
+  onWeek: (timestamp:number, bookmark?: ReviewBookmark) => void;
+  onMoment: (timestamp:number, id:string, bookmark?: ReviewBookmark) => void;
+}
+
+interface Props extends MonthWindow, Omit<PassageActions, 'onMoment'>, ReviewNavigation {
   recentThrough?: string;
-  onDay: (timestamp:number) => void;
-  onWeek: (timestamp:number) => void;
   onClose: () => void;
   onFind: () => void;
 }
@@ -52,7 +57,8 @@ export function ReviewReader(props: Props) {
   const period = useMemo<ReviewWindow>(() => ({
     start, end, timezone, ...(recentThrough ? {recent_through:recentThrough} : {month:monthKeyForDate(start)}),
   }), [start,end,timezone,recentThrough]);
-  const {reading,pending,error,scope,setScope,run,choose,edition,statusFailed,retry} = useReviewReading(period);
+  const {reading,pending,error,scope,setScope,run,choose,edition,statusFailed,retry} = useReviewReading(period,props.bookmark);
+  const bookmark = reading?.bookmark;
   const view = reading?.view;
   const writing = pending === 'save' || pending === 'remove';
   const days = new Set(view?.passages.flat().map(row => getCurrentPeriodStart('day',new Date(row.timestamp*1000))));
@@ -91,7 +97,8 @@ export function ReviewReader(props: Props) {
       </div>
       {view.coverage.some(row => row.partial) && <p role="status" className="mt-4 text-xs text-muted-foreground">{t('timeline.find.partial')}</p>}
       {view.passages.length
-        ? <ReviewPassages {...props} disabled={writing || props.disabled} passages={view.passages}/>
+        ? <ReviewPassages {...props} disabled={writing || props.disabled} passages={view.passages}
+            focus={bookmark?.focus} onMoment={(stamp,id) => props.onMoment(stamp,id,bookmark && {...bookmark,focus:id})}/>
         : <div className="max-w-prose py-6 text-sm leading-7 text-muted-foreground">
           <p>{t('timeline.book.empty')}</p>
           {reading.mode === 'select' && <Button variant="outline" className="mt-3" size="sm" onClick={() => run('read')}>
@@ -114,6 +121,7 @@ export function ReviewReader(props: Props) {
     {!pending && <button type="button" className="mt-4 text-sm text-primary hover:underline" onClick={onFind}>
       {t(recentThrough ? 'timeline.album.recentFind' : 'timeline.album.find')}
     </button>}
-    <MonthCalendar start={start} end={end} moments={days} onWeek={onWeek} onDay={onDay}/>
+    <MonthCalendar start={start} end={end} moments={days}
+      onWeek={stamp => onWeek(stamp,bookmark)} onDay={stamp => onDay(stamp,bookmark)}/>
   </>;
 }
