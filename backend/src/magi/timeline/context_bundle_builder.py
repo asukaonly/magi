@@ -48,26 +48,17 @@ class TimelineContextBundleBuilder:
         if anchor.get("anchor_type") == "event" and l1_events:
             preview = l1_events[0]
             anchor = {**anchor, "title": preview["title"], "summary": preview["summary"]}
-        selected = set(event_ids)
 
         l2_state_evidence: list[dict[str, Any]] = []
-        if self._l2 is not None and selected:
+        if self._l2 is not None and event_ids:
             if not episode_id:
-                assertions = await self._l2.list_tom_assertions(limit=200)
-                l2_state_evidence.extend(
-                    assertion
-                    for assertion in assertions
-                    if set(assertion.get("evidence_events") or []) & selected
-                )
+                l2_state_evidence = await self._l2.list_tom_assertions(evidence_event_ids=event_ids, limit=200)
             edges = await self._l2.find_edges_by_event_ids(event_ids)
             l2_state_evidence.extend({**edge, "evidence_events": edge["evidence_event_ids"]} for edge in edges)
 
         l3_reflections: list[dict[str, Any]] = []
-        if selected and self._l3 is not None:
-            summaries = await self._l3.list_summaries(limit=50)
-            l3_reflections = [
-                summary for summary in summaries if set(summary.get("source_event_ids") or []) & selected
-            ]
+        if self._l3 is not None and event_ids:
+            l3_reflections = await self._l3.list_summaries(source_event_ids=event_ids, limit=50)
         l2_state_evidence = await self._history.derivatives(l2_state_evidence, field="evidence_events")
         l3_reflections = await self._history.derivatives(l3_reflections)
         episode = {

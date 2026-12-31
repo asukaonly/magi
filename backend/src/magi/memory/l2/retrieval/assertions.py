@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from typing import Any, Dict, List, Optional
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ....core.sqlite_reads import fetch_sqlite_rows
-from ...sql_search import build_like_search_clause
+from ...sql_search import build_like_search_clause, evidence_filter
 from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
 from ..corrections.fingerprints import scope_matches, scope_specificity
 from ..storage.database import CognitionDatabase
@@ -261,6 +261,7 @@ class AssertionQueries:
 
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
+            rows: Iterable[aiosqlite.Row | Mapping[str, Any]]
             if committed_current_read:
                 assert normal_query is not None
                 assert probe_base_query is not None
@@ -389,7 +390,7 @@ class AssertionQueries:
             )
             async with sqlite_connection_async(self._database.db_path) as db:
                 async with db.execute(sql, (*page_args, page_size)) as result:
-                    slots = await result.fetchall()
+                    slots = list(await result.fetchall())
             if not slots:
                 return
             cursor = str(slots[-1][0])
@@ -580,6 +581,7 @@ class AssertionQueries:
             args.append(candidate_limit)
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
+            rows: Iterable[aiosqlite.Row | Mapping[str, Any]]
             if committed_current_read:
                 assert normal_ranked_query is not None
                 assert probe_base_query is not None
@@ -749,6 +751,7 @@ class AssertionQueries:
         query: str | None = None,
         status_group: KnowledgeStatusGroup | None = None,
         pending_group: PendingAssertionScope | None = None,
+        evidence_event_ids: list[str] | None = None,
         assertion_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """List ToM assertions ordered by recency.
@@ -801,6 +804,9 @@ class AssertionQueries:
         group_sql, group_args = status_group_clause(ASSERTION_STATUS_GROUP_SQL, status_group)
         query += group_sql
         args.extend(group_args)
+        evidence_sql, evidence_args = evidence_filter("evidence_events", evidence_event_ids)
+        query += evidence_sql
+        args.extend(evidence_args)
         search_sql, search_args = _assertion_list_search_clause(search_query)
         query += search_sql
         args.extend(search_args)
@@ -809,59 +815,6 @@ class AssertionQueries:
         args.append(int(offset))
 
         rows = await fetch_sqlite_rows(self._database.db_path, query, args)
-        return [assertion_row_to_dict(row) for row in rows]
-
-    async def list_assertions_for_episode(
-        self,
-        *,
-        episode_id: str,
-        limit: int = 100,
-        event_limit: int = 500,
-    ) -> List[Dict[str, Any]]:
-        """List live assertions inferred from events in an episode.
-
-        The link is derived, not stored: an assertion belongs to an episode when
-        its ``evidence_events`` JSON array overlaps the episode's membership
-        rows. Keep the event-id set bounded so this query stays a detail-page
-        lookup instead of becoming an unbounded scan.
-        """
-        await self._database.initialize()
-
-        async with sqlite_connection_async(self._database.db_path) as db:
-            async with db.execute(
-                """
-                SELECT event_id
-                FROM episode_events
-                WHERE episode_id = ?
-                ORDER BY added_at ASC
-                LIMIT ?
-                """,
-                (episode_id, int(event_limit)),
-            ) as cursor:
-                event_rows = await cursor.fetchall()
-
-        event_ids = [str(row[0]) for row in event_rows if row and row[0]]
-        if not event_ids:
-            return []
-
-        event_placeholders = ", ".join("?" for _ in event_ids)
-        status_sql, status_args = _excluded_status_clause()
-        query = f"""
-            SELECT DISTINCT a.*
-            FROM tom_trait_assertions AS a
-            JOIN json_each(a.evidence_events) AS evidence
-              ON evidence.value IN ({event_placeholders})
-            WHERE {ASSERTION_FACT_SQL}
-            {status_sql}
-            ORDER BY a.updated_at DESC
-            LIMIT ?
-        """
-        args: list[Any] = [*event_ids, *status_args, int(limit)]
-
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(query, tuple(args)) as cursor:
-                rows = await cursor.fetchall()
         return [assertion_row_to_dict(row) for row in rows]
 
     async def expire_session_decay_assertions(self, *, entity_ids: List[str]) -> int:

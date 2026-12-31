@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, cast
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
-from ...sql_search import build_like_search_clause
+from ...sql_search import build_like_search_clause, evidence_filter
 from ..corrections.fingerprints import scope_matches, scope_specificity
 from ..storage.database import CognitionDatabase
 from ..storage.rows import relation_row_to_dict
@@ -766,19 +766,12 @@ class RelationshipQueries:
         if not event_ids:
             return []
         await self._database.initialize()
+        clause, args = evidence_filter("evidence_event_ids", event_ids)
         async with sqlite_connection_async(self._database.db_path, profile="readonly") as db:
             db.row_factory = aiosqlite.Row
             rows = await db.execute_fetchall(
-                """SELECT * FROM knowledge_graph AS edge
-                   WHERE edge.status = 'active' AND EXISTS (
-                       SELECT 1 FROM json_each(
-                           CASE WHEN json_valid(edge.evidence_event_ids)
-                                THEN edge.evidence_event_ids ELSE '[]' END
-                       ) AS evidence
-                       WHERE evidence.value IN (SELECT value FROM json_each(?))
-                   )
-                   ORDER BY edge.updated_at DESC LIMIT 500""",
-                (json.dumps(event_ids),),
+                f"SELECT * FROM knowledge_graph WHERE status = 'active'{clause} ORDER BY updated_at DESC LIMIT 500",
+                args,
             )
         return [relation_row_to_dict(row) for row in rows]
 

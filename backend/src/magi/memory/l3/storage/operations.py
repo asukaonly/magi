@@ -13,7 +13,7 @@ import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ....core.sqlite_reads import fetch_sqlite_rows
-from ...sql_search import build_like_search_clause
+from ...sql_search import build_like_search_clause, evidence_filter
 from ...embedding.embedding_text_builders import build_l3_embedding_text
 from ...embedding.ports import VectorIndex
 from ...hybrid_retrieval.fts_utils import tokenize_for_fts
@@ -334,6 +334,7 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
         query: str | None = None,
         summary_type: str | None = None,
         summary_category: str | None = None,
+        source_event_ids: list[str] | None = None,
         start_time: float | None = None,
         end_time: float | None = None,
     ) -> List[Dict[str, Any]]:
@@ -354,6 +355,9 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
         if end_time is not None:
             sql += " AND COALESCE(period_start, period_end, updated_at) <= ?"
             args.append(float(end_time))
+        evidence_sql, evidence_args = evidence_filter("source_event_ids", source_event_ids)
+        sql += evidence_sql
+        args.extend(evidence_args)
         search_sql, search_args = build_like_search_clause(
             [
                 "summary_id",

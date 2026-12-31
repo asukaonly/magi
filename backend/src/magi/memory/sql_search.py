@@ -1,8 +1,9 @@
-"""Small SQL helpers for substring search over list endpoints."""
+"""SQL filters for text search and exact evidence membership."""
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+import json
+from typing import Any, Iterable, Literal
 
 
 def normalized_search_query(query: str | None) -> str:
@@ -29,3 +30,20 @@ def build_like_search_clause(fields: Iterable[str], query: str | None) -> tuple[
         for field in field_list
     ]
     return f" AND ({' OR '.join(clauses)})", [pattern] * len(clauses)
+
+
+def evidence_filter(
+    column: Literal["evidence_events", "evidence_event_ids", "source_event_ids"],
+    event_ids: list[str] | None,
+) -> tuple[str, list[str]]:
+    """Match exact event IDs before ordering or pagination. An empty selection matches nothing."""
+    if event_ids is None:
+        return "", []
+    if not event_ids:
+        return " AND 0", []
+    return f""" AND EXISTS (
+        SELECT 1 FROM json_each(
+            CASE WHEN json_valid({column}) THEN {column} ELSE '[]' END
+        ) AS evidence
+        WHERE evidence.value IN (SELECT value FROM json_each(?))
+    )""", [json.dumps(event_ids)]

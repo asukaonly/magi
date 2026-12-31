@@ -6,12 +6,15 @@ from _shared.timeline import add_timeline_event, build_timeline_service
 from magi.memory.l3.models import L3Candidate
 
 
-async def test_context_bundle_builder_collects_cross_layer_evidence(context_memory) -> None:
+async def test_context_selects_visible_evidence_before_applying_recency_limits(context_memory) -> None:
     await add_timeline_event(context_memory, "evt-1", source="chat")
     await add_timeline_event(context_memory, "evt-9", owner="other")
     now = time.time()
     l2 = context_memory.l2
-    for trait, ids in (("balance", ["evt-1"]), ("private", ["evt-1", "evt-9"])):
+    await add_timeline_event(context_memory, "unrelated")
+    claims = [("balance", ["evt-1"]), ("private", ["evt-1", "evt-9"])]
+    claims.extend((f"unrelated-{i}", ["unrelated"]) for i in range(201))
+    for i, (trait, ids) in enumerate(claims):
         await l2.upsert_assertion_candidate({
             "entity_id": "user:self", "entity_type": "user", "trait_family": "preference",
             "trait_name": trait, "trait_value": "focused", "confidence_score": 0.8,
@@ -19,6 +22,8 @@ async def test_context_bundle_builder_collects_cross_layer_evidence(context_memo
             "inference_depth": "explicit", "validation_state": "tentative",
             "first_inferred_at": now, "last_validated_at": now,
         })
+        if i > 52:
+            continue
         await context_memory.l3.upsert_candidate(
             candidate=L3Candidate(
                 summary_type="temporal", summary_category="day", content=trait, source_event_ids=ids,
@@ -32,6 +37,7 @@ async def test_context_bundle_builder_collects_cross_layer_evidence(context_memo
         observed_at=1700, source_type="chat",
     )
 
+    assert await context_memory.l3.list_summaries(source_event_ids=[]) == []
     bundle = await build_timeline_service(context_memory).get_event_context_bundle(["evt-1"])
     assert bundle["anchor"]["anchor_id"] == "selection"
     assert [event["event_id"] for event in bundle["l1_events"]] == ["evt-1"]

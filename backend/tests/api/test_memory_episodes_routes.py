@@ -189,7 +189,7 @@ def test_episode_detail_returns_events_and_inferred(app_with_mock_memory):
         return_value={"episode_id": "ep1", "status": "active", "time_start": 1, "time_end": 2}
     )
     l2.list_episode_events = AsyncMock(return_value=[{"event_id": "e1"}])
-    l2.list_assertions_for_episode = AsyncMock(
+    l2.list_tom_assertions = AsyncMock(
         return_value=[
             {
                 "assertion_id": "assert-1",
@@ -219,7 +219,7 @@ def test_episode_detail_returns_events_and_inferred(app_with_mock_memory):
     assert body["events"][0]["event_id"] == "e1"
     assert body["inferred"][0]["assertion_id"] == "assert-1"
     assert body["inferred"][0]["trait_name"] == "balance"
-    l2.list_assertions_for_episode.assert_awaited_once_with(episode_id="ep1")
+    l2.list_tom_assertions.assert_awaited_once_with(evidence_event_ids=["e1"])
 
 
 def test_episode_detail_returns_display_fields_summary_and_hydrated_events(app_with_mock_memory):
@@ -246,7 +246,7 @@ def test_episode_detail_returns_display_fields_summary_and_hydrated_events(app_w
             }
         ]
     )
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
     l3 = MagicMock()
     l3.get_episodic_summary_by_episode_id = AsyncMock(
         return_value={
@@ -315,7 +315,7 @@ def test_episode_detail_hydrates_real_l1_events_and_entity_names(app_with_mock_m
             }
         ]
     )
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
 
     class FetchOnlyL1:
         def __init__(self) -> None:
@@ -497,7 +497,7 @@ def test_merge_episode_regenerates_survivor_summary(app_with_mock_memory):
     l2.list_episode_events = AsyncMock(return_value=[{"episode_id": "target", "event_id": "e1"}])
     l2.index_episode_fts = AsyncMock()
     l2.update_episode = AsyncMock(return_value=True)
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
     episodes = {
         "target": survivor,
         "source": {"episode_id": "source", "status": "active"},
@@ -728,7 +728,7 @@ def test_split_episode_calls_store_and_regenerates_children(app_with_mock_memory
     l2.split_episode = AsyncMock(return_value={"left": left, "right": right})
     l2.index_episode_fts = AsyncMock()
     l2.update_episode = AsyncMock(return_value=True)
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
     l1 = MagicMock()
     l1.fetch_events = AsyncMock(side_effect=_fetch_events)
     l3 = MagicMock()
@@ -770,7 +770,7 @@ def test_regenerate_episode_calls_l3_and_indexes_fts(app_with_mock_memory):
     l2.list_episode_events = AsyncMock(return_value=[{"event_id": "e1"}])
     l2.index_episode_fts = AsyncMock()
     l2.update_episode = AsyncMock(return_value=True)
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
     l3 = MagicMock()
     l3.generate_episodic_summary = AsyncMock(
         return_value={
@@ -876,7 +876,7 @@ def test_add_episode_events_route_updates_memberships_and_regenerates(app_with_m
     l2.add_episode_events = AsyncMock(return_value=1)
     l2.update_episode = AsyncMock(return_value=True)
     l2.index_episode_fts = AsyncMock()
-    l2.list_assertions_for_episode = AsyncMock(return_value=[])
+    l2.list_tom_assertions = AsyncMock(return_value=[])
     l1 = MagicMock()
     l1.query_events = AsyncMock(
         return_value=[

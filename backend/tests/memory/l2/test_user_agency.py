@@ -1356,10 +1356,8 @@ async def test_forgotten_assertion_excluded_from_batch_list(store: L2CognitionSt
 
 
 @pytest.mark.asyncio
-async def test_list_assertions_for_episode_intersects_evidence(store: L2CognitionStore):
+async def test_list_assertions_intersects_only_selected_evidence(store: L2CognitionStore):
     now = time.time()
-    await store.create_episode(episode_id="ep", time_start=now - 10, time_end=now)
-    await store.add_episode_events(episode_id="ep", event_ids=["e1", "e2"])
     assertion_id = await store.upsert_assertion_candidate(
         {
             "entity_id": "user",
@@ -1397,13 +1395,14 @@ async def test_list_assertions_for_episode_intersects_evidence(store: L2Cognitio
         }
     )
 
-    rows = await store.list_assertions_for_episode(episode_id="ep")
+    assert await store.list_tom_assertions(evidence_event_ids=[]) == []
+    rows = await store.list_tom_assertions(evidence_event_ids=["e1", "e2"], limit=1)
 
     assert [row["assertion_id"] for row in rows] == [assertion_id]
     assert rows[0]["natural_summary"] == "User values balance."
 
     await store.apply_user_feedback(assertion_id=assertion_id, feedback="rejected")
-    rows_after_reject = await store.list_assertions_for_episode(episode_id="ep")
+    rows_after_reject = await store.list_tom_assertions(evidence_event_ids=["e1", "e2"], limit=1)
     assert rows_after_reject == []
 
     assert (await store.get_tom_assertion(assertion_id=unrelated_id))["status"] != "user_rejected"

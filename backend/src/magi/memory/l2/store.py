@@ -232,7 +232,6 @@ class L2CognitionStore:
         self.batch_list_current_assertions = self.assertions.batch_list_current_assertions
         self.count_tom_assertions = self.assertions.count_tom_assertions
         self.list_tom_assertions = self.assertions.list_tom_assertions
-        self.list_assertions_for_episode = self.assertions.list_assertions_for_episode
         self.expire_session_decay_assertions = self.assertions.expire_session_decay_assertions
         self.list_assertions_by_status = self.assertions.list_assertions_by_status
         self.get_tom_assertion = self.assertions.get_tom_assertion

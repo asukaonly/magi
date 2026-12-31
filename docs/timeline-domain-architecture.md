@@ -324,7 +324,7 @@ The source projection records relation candidates as structured evidence
 with the committed L1 event. L2 owns profile checks, projection, promotion
 and withdrawal of the resulting relations. Timeline reads these relations
 by matching exact evidence IDs across all visible members in one query.
-The result limit applies to matched edges only. A repeated source delivery
+Assertions, edges and summaries are filtered by evidence membership before each result limit. A repeated source delivery
 uses the same revision identity and creates no additional timeline write.
 
 The host projection layer also enforces each source output's

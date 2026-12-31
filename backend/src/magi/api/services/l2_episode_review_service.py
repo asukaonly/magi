@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
@@ -31,12 +31,16 @@ from magi.scheduler.contracts import ScheduledExecutionResult, ScheduledTargetTy
 from magi.scheduler.repository import ScheduleRepository
 from magi.utils.runtime import get_runtime_paths
 
+if TYPE_CHECKING:
+    from magi.memory.l2.store import L2CognitionStore
+
 
 class L2EpisodeReviewService:
     """Coordinate API-level episode review workflows across L1, L2, and L3."""
 
     def __init__(self, unified_memory: Any) -> None:
         self._memory = unified_memory
+        self._l2: L2CognitionStore = unified_memory.l2
 
     async def list_episodes(
         self,
@@ -54,7 +58,7 @@ class L2EpisodeReviewService:
             return {"items": [], "total": 0, "limit": limit, "offset": offset}
 
         if surface == "standout":
-            items = await self._memory.l2.list_standout_episodes(
+            items = await self._l2.list_standout_episodes(
                 period_start=time_start,
                 period_end=time_end,
                 limit=limit,
@@ -70,7 +74,7 @@ class L2EpisodeReviewService:
 
         effective_status = status_filter if status_filter is not None else "active"
         items, total = await asyncio.gather(
-            self._memory.l2.list_episodes(
+            self._l2.list_episodes(
                 status=effective_status,
                 episode_type=episode_type,
                 time_start=time_start,
@@ -79,14 +83,14 @@ class L2EpisodeReviewService:
                 limit=limit,
                 offset=offset,
             ),
-            self._memory.l2.count_episodes(status=effective_status),
+            self._l2.count_episodes(status=effective_status),
         )
         await self.attach_episode_review_fields(items)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     async def get_episode_review(self, episode_id: str) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
-        event_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        event_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         return await self.build_episode_review_response(
             episode=episode,
             event_memberships=event_memberships,
@@ -94,7 +98,7 @@ class L2EpisodeReviewService:
 
     async def regenerate_episode_review(self, episode_id: str) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
-        event_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        event_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         episode_summary = await self.regenerate_episode_summary(
             episode=episode,
             event_memberships=event_memberships,
@@ -107,7 +111,7 @@ class L2EpisodeReviewService:
 
     async def list_event_candidates(self, *, episode_id: str, limit: int) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
-        memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        memberships = await self._l2.list_episode_events(episode_id=episode_id)
         items = await self.list_event_candidate_previews(
             episode=episode,
             current_memberships=memberships,
@@ -117,7 +121,7 @@ class L2EpisodeReviewService:
 
     async def add_episode_events(self, *, episode_id: str, event_ids: list[str]) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
-        current_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        current_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         candidates = await self.list_event_candidate_previews(
             episode=episode,
             current_memberships=current_memberships,
@@ -134,7 +138,7 @@ class L2EpisodeReviewService:
                 ),
             )
 
-        await self._memory.l2.add_episode_events(
+        await self._l2.add_episode_events(
             episode_id=episode_id,
             event_ids=requested_ids,
             expected_status="active",
@@ -145,7 +149,7 @@ class L2EpisodeReviewService:
         self, *, episode_id: str, event_ids: list[str]
     ) -> dict[str, Any]:
         await self._get_episode_or_404(episode_id)
-        current_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        current_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         current_ids = [
             str(item.get("event_id") or "").strip()
             for item in current_memberships
@@ -160,7 +164,7 @@ class L2EpisodeReviewService:
                 ),
             )
 
-        await self._memory.l2.remove_episode_events(
+        await self._l2.remove_episode_events(
             episode_id=episode_id,
             event_ids=event_ids,
             expected_status="active",
@@ -188,7 +192,7 @@ class L2EpisodeReviewService:
                 detail=memory_t("memory.errors.no_fields_to_update", "No fields to update"),
             )
         await self._get_episode_or_404(episode_id)
-        ok = await self._memory.l2.update_episode(
+        ok = await self._l2.update_episode(
             episode_id=episode_id,
             expected_status="active",
             **updates,
@@ -206,7 +210,7 @@ class L2EpisodeReviewService:
         end = episode.get("time_end")
         window_start = float(start) - 24 * 60 * 60 if isinstance(start, (int, float)) else None
         window_end = float(end) + 24 * 60 * 60 if isinstance(end, (int, float)) else None
-        candidates = await self._memory.l2.list_episodes(
+        candidates = await self._l2.list_episodes(
             status="active",
             time_start=window_start,
             time_end=window_end,
@@ -245,7 +249,7 @@ class L2EpisodeReviewService:
 
         await self._get_episode_or_404(episode_id)
         await self._get_episode_or_404(absorbed_id)
-        merged = await self._memory.l2.merge_episodes(
+        merged = await self._l2.merge_episodes(
             survivor_id=episode_id,
             absorbed_id=absorbed_id,
         )
@@ -254,7 +258,7 @@ class L2EpisodeReviewService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=memory_t("memory.errors.episode_not_found", "Episode not found"),
             )
-        event_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        event_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         episode_summary = await self.try_regenerate_episode_summary(
             episode=merged,
             event_memberships=event_memberships,
@@ -285,7 +289,7 @@ class L2EpisodeReviewService:
         split_token = uuid.uuid4().hex[:8]
         left_id = f"{episode_id}_split_{split_token}_a"
         right_id = f"{episode_id}_split_{split_token}_b"
-        result = await self._memory.l2.split_episode(
+        result = await self._l2.split_episode(
             source_episode_id=episode_id,
             left_episode_id=left_id,
             right_episode_id=right_id,
@@ -305,8 +309,8 @@ class L2EpisodeReviewService:
         left_episode = result["left"]
         right_episode = result["right"]
         left_memberships, right_memberships = await asyncio.gather(
-            self._memory.l2.list_episode_events(episode_id=str(left_episode["episode_id"])),
-            self._memory.l2.list_episode_events(episode_id=str(right_episode["episode_id"])),
+            self._l2.list_episode_events(episode_id=str(left_episode["episode_id"])),
+            self._l2.list_episode_events(episode_id=str(right_episode["episode_id"])),
         )
         left_summary, right_summary = await asyncio.gather(
             self.try_regenerate_episode_summary(
@@ -387,7 +391,7 @@ class L2EpisodeReviewService:
 
         summary = await l3_store.generate_episodic_summary(
             l1_store=l1_store,
-            l2_store=self._memory.l2,
+            l2_store=self._l2,
             episode=episode,
             episode_event_ids=event_ids,
         )
@@ -400,7 +404,7 @@ class L2EpisodeReviewService:
                     "Episode summary generation failed",
                 ),
             )
-        updated = await self._memory.l2.update_episode(
+        updated = await self._l2.update_episode(
             episode_id=str(episode.get("episode_id") or ""),
             expected_status="active",
             label=episode_summary["label"],
@@ -411,13 +415,13 @@ class L2EpisodeReviewService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=memory_t("memory.errors.episode_not_found", "Episode not found"),
             )
-        await self._memory.l2.index_episode_fts(
+        await self._l2.index_episode_fts(
             episode_id=str(episode.get("episode_id") or ""),
             summary=episode_summary["content"],
             label=episode_summary["label"],
             user_label=str(episode.get("user_label") or ""),
         )
-        current = await self._memory.l2.get_episode(episode_id=str(episode.get("episode_id") or ""))
+        current = await self._l2.get_episode(episode_id=str(episode.get("episode_id") or ""))
         if current is None or str(current.get("status") or "") != "active":
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -444,8 +448,8 @@ class L2EpisodeReviewService:
                 )
         display_fields = build_episode_display_fields(episode, episode_summary)
         events = await self.serialize_episode_event_previews(event_memberships)
-        inferred = await self._memory.l2.list_assertions_for_episode(
-            episode_id=str(episode.get("episode_id") or "")
+        inferred = await self._l2.list_tom_assertions(
+            evidence_event_ids=[row["event_id"] for row in events],
         )
         return {
             **episode,
@@ -534,7 +538,7 @@ class L2EpisodeReviewService:
         break_after_event_id: str,
     ) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
-        memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        memberships = await self._l2.list_episode_events(episode_id=episode_id)
         events = await self.serialize_episode_event_previews(memberships)
         if len(events) < 2:
             raise HTTPException(
@@ -595,7 +599,7 @@ class L2EpisodeReviewService:
         }
 
     async def _refresh_after_episode_event_change(self, episode_id: str) -> dict[str, Any]:
-        updated_memberships = await self._memory.l2.list_episode_events(episode_id=episode_id)
+        updated_memberships = await self._l2.list_episode_events(episode_id=episode_id)
         updated_episode = await self._refresh_episode_after_membership_change(
             episode_id=episode_id,
             event_memberships=updated_memberships,
@@ -624,14 +628,14 @@ class L2EpisodeReviewService:
         updates: dict[str, Any] = {"source_event_count": len(event_ids)}
         events = await fetch_l1_events_by_ids(self._memory, event_ids)
         timestamps = [
-            float(event.get("timestamp"))
+            float(timestamp)
             for event in events
-            if isinstance(event.get("timestamp"), (int, float))
+            if isinstance(timestamp := event.get("timestamp"), (int, float))
         ]
         if timestamps:
             updates["time_start"] = min(timestamps)
             updates["time_end"] = max(timestamps)
-        updated = await self._memory.l2.update_episode(
+        updated = await self._l2.update_episode(
             episode_id=episode_id,
             expected_status="active",
             **updates,
@@ -644,7 +648,7 @@ class L2EpisodeReviewService:
         return await self._get_episode_or_404(episode_id)
 
     async def _get_episode_or_404(self, episode_id: str) -> dict[str, Any]:
-        episode = await self._memory.l2.get_episode(episode_id=episode_id)
+        episode = await self._l2.get_episode(episode_id=episode_id)
         if episode is None or str(episode.get("status") or "") != "active":
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
