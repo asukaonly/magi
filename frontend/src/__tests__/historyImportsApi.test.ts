@@ -43,6 +43,30 @@ describe('historyImportsApi contract', () => {
     );
   });
 
+  it('validates month selection support and sends explicit month bounds with the preview', async () => {
+    const spec = {
+      plugin_id: 'qq-history', connection_id: 'account', importer_id: 'qq_export',
+      connection_display_name: null, display_name: 'QQ', display_name_i18n: {},
+      description: '', description_i18n: {}, accepted_extensions: ['json'],
+      participant_identity_scope: 'export', export_help_url: null, month_timezone: 'Asia/Shanghai',
+    };
+    const get = vi.spyOn(api, 'get').mockResolvedValue([spec] as never);
+    expect(await historyImportsApi.listImporters()).toEqual([spec]);
+    get.mockResolvedValue([{ ...spec, month_timezone: 42 }] as never);
+    await expect(historyImportsApi.listImporters()).rejects.toThrow();
+
+    const post = vi.spyOn(api, 'post').mockResolvedValue(examples.importJob as never);
+    await historyImportsApi.previewWithImporter({
+      pluginId: 'qq-history', connectionId: 'account', importerId: 'qq_export',
+      resourceIds: ['archive'], startMonth: '2025-04', endMonth: '2025-09',
+    });
+    expect(post).toHaveBeenCalledWith(
+      '/memory/history-imports/importers/qq-history/qq_export/preview',
+      { resource_ids: ['archive'], connection_id: 'account', start_month: '2025-04', end_month: '2025-09' },
+      { timeout: 75_000 },
+    );
+  });
+
   it('uses source and participant ids for review and confirmation', async () => {
     const getSpy = vi.spyOn(api, 'get').mockResolvedValue({ ...examples.sourcePreview, source_id: 'conversation:stable-id' } as never);
     const patchSpy = vi.spyOn(api, 'patch').mockResolvedValue({ ...examples.importJob, job_id: 'him-1' } as never);

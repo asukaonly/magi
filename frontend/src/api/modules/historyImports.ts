@@ -15,7 +15,12 @@ export type HistoryImportAppendResult = LifecycleWire<'HistoryImportAppendRespon
 export type HistoryImportDetectedKind = HistoryImportJob['detected_kind'];
 export type HistoryImportStatus = HistoryImportJob['status'];
 
-export interface HistoryImporterPreviewInput {
+export interface HistoryImportMonthRange {
+  startMonth?: string;
+  endMonth?: string;
+}
+
+export interface HistoryImporterPreviewInput extends HistoryImportMonthRange {
   connectionId: string;
   pluginId: string;
   importerId: string;
@@ -49,7 +54,12 @@ export const historyImportsApi = {
   async previewWithImporter(input: HistoryImporterPreviewInput): Promise<HistoryImportJob> {
     const response = await api.post<unknown>(
       `/memory/history-imports/importers/${encodeURIComponent(input.pluginId)}/${encodeURIComponent(input.importerId)}/preview`,
-      { resource_ids: input.resourceIds, connection_id: input.connectionId },
+      {
+        resource_ids: input.resourceIds,
+        connection_id: input.connectionId,
+        ...(input.startMonth && { start_month: input.startMonth }),
+        ...(input.endMonth && { end_month: input.endMonth }),
+      },
       { timeout: HISTORY_IMPORTER_PREVIEW_TIMEOUT_MS },
     );
     return parseHistoryImportJob(response);

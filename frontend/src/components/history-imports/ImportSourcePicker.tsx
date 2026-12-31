@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   BookOpenText,
+  CalendarRange,
   ExternalLink,
   FileArchive,
   FileText,
@@ -10,12 +11,14 @@ import {
   NotebookPen,
   RotateCcw,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PluginIcon } from "@/components/plugins/PluginIcon";
 import { Button } from "@/components/ui/button";
 import { getRuntimeConfig } from "@/runtime/config";
 import { localizedPluginText } from "@/utils/plugin-display-groups";
+import { ImportMonthRange } from "./ImportMonthRange";
 import type { HistoryImportSessionModel } from "./useHistoryImportSession";
 
 type SourcePickerProps = HistoryImportSessionModel["picker"] & { translatedError: string | null };
@@ -27,6 +30,7 @@ export function ImportSourcePicker({
 }: SourcePickerProps): JSX.Element {
   const { t, i18n } = useTranslation("onboarding");
   const { mode, apiBaseUrl } = getRuntimeConfig();
+  const [rangeTarget, setRangeTarget] = useState<string | null>(null);
   const importerCount = new Map<string, number>();
   for (const { connection_id } of importers) {
     importerCount.set(connection_id, (importerCount.get(connection_id) ?? 0) + 1);
@@ -126,69 +130,97 @@ export function ImportSourcePicker({
             </div>
           ) : (
             <div className="divide-y divide-border/45">
-              {importers.map((importer) => (
-                <div
-                  key={`${importer.plugin_id}:${importer.connection_id}:${importer.importer_id}`}
-                  data-connection-id={importer.connection_id}
-                  className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-start gap-3.5">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
-                      <MessagesSquare className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold leading-6 text-foreground">
-                        {(importerCount.get(importer.connection_id) === 1 && importer.connection_display_name) || localizedPluginText(
-                          importer.display_name,
-                          importer.display_name_i18n,
-                          i18n.resolvedLanguage ?? i18n.language,
-                        )}
-                      </p>
-                      <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-                        {localizedPluginText(
-                          importer.description,
-                          importer.description_i18n,
-                          i18n.resolvedLanguage ?? i18n.language,
-                        )}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80">
-                        <span>
-                          {t("firstContext.history.platform.formats", {
-                            formats: importer.accepted_extensions
-                              .map((extension) => `.${extension.replace(/^\./, "")}`)
-                              .join(" / "),
-                          })}
+              {importers.map((importer) => {
+                const key = `${importer.plugin_id}:${importer.connection_id}:${importer.importer_id}`;
+                const expanded = rangeTarget === key;
+                const pending = action === "preview" && previewTarget === key;
+                const connectionTitle = importerCount.get(importer.connection_id) === 1 && importer.connection_display_name;
+                return (
+                  <div key={key} data-connection-id={importer.connection_id}>
+                    <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                          <MessagesSquare className="h-5 w-5" aria-hidden="true" />
                         </span>
-                        {importer.export_help_url ? (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 text-primary hover:underline"
-                            onClick={() => void openExportHelp(importer.export_help_url!)}
-                          >
-                            {t("firstContext.history.platform.help")}
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </button>
-                        ) : null}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold leading-6 text-foreground">
+                            {connectionTitle || localizedPluginText(
+                              importer.display_name,
+                              importer.display_name_i18n,
+                              i18n.resolvedLanguage ?? i18n.language,
+                            )}
+                          </p>
+                          <p className="max-w-xl text-xs leading-5 text-muted-foreground">
+                            {localizedPluginText(
+                              importer.description,
+                              importer.description_i18n,
+                              i18n.resolvedLanguage ?? i18n.language,
+                            )}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80">
+                            <span>
+                              {t("firstContext.history.platform.formats", {
+                                formats: importer.accepted_extensions
+                                  .map((extension) => `.${extension.replace(/^\./, "")}`)
+                                  .join(" / "),
+                              })}
+                            </span>
+                            {importer.export_help_url ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-primary hover:underline"
+                                onClick={() => void openExportHelp(importer.export_help_url!)}
+                              >
+                                {t("firstContext.history.platform.help")}
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
                       </div>
+                      {importer.month_timezone ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="shrink-0"
+                          aria-expanded={expanded}
+                          onClick={() => setRangeTarget(expanded ? null : key)}
+                          disabled={action !== null}
+                        >
+                          <CalendarRange className="h-4 w-4" aria-hidden="true" />
+                          {t("firstContext.history.platform.chooseRange")}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="shrink-0"
+                          onClick={() => {
+                            setRangeTarget(null);
+                            void choosePlatformExport(importer);
+                          }}
+                          disabled={action !== null}
+                        >
+                          {pending ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <FileArchive className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          {t("firstContext.history.platform.choose")}
+                        </Button>
+                      )}
                     </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="shrink-0"
-                    onClick={() => void choosePlatformExport(importer)}
-                    disabled={action !== null}
-                  >
-                    {action === "preview" &&
-                    previewTarget === `${importer.plugin_id}:${importer.connection_id}:${importer.importer_id}` ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <FileArchive className="h-4 w-4" aria-hidden="true" />
+                    {importer.month_timezone && expanded && (
+                      <ImportMonthRange
+                        timezone={importer.month_timezone}
+                        disabled={action !== null}
+                        pending={pending}
+                        onChoose={(range) => void choosePlatformExport(importer, range)}
+                      />
                     )}
-                    {t("firstContext.history.platform.choose")}
-                  </Button>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
               {installCandidates.map((candidate) => (
                 <div
                   key={candidate.plugin_id}

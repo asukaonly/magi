@@ -255,6 +255,21 @@ function groupPreview(count: number): HistoryImportJob {
   };
 }
 
+const monthlyImporter = {
+  plugin_id: "qq-history",
+  importer_id: "qq_export",
+  connection_id: "qq",
+  connection_display_name: "QQ",
+  display_name: "QQ archive",
+  display_name_i18n: {},
+  description: "Import JSON",
+  description_i18n: {},
+  accepted_extensions: ["json"],
+  participant_identity_scope: "export",
+  export_help_url: null,
+  month_timezone: "Asia/Shanghai",
+};
+
 describe("FirstContextHistoryImport", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -373,6 +388,7 @@ describe("FirstContextHistoryImport", () => {
         display_name_i18n: { "zh-CN": "ChatGPT 历史" },
         description: "Import conversations from an official ChatGPT export.",
         description_i18n: { "zh-CN": "导入官方对话记录。" },
+        month_timezone: null,
         accepted_extensions: ["zip", "json"],
         export_help_url: "https://example.com/export",
       },
@@ -487,6 +503,67 @@ describe("FirstContextHistoryImport", () => {
     expect(screen.queryByText("Shared account")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["2025-04", "2025-09", { startMonth: "2025-04", endMonth: "2025-09" }],
+    ["2025-04", "2025-04", { startMonth: "2025-04", endMonth: "2025-04" }],
+    ["2025-09", "", { startMonth: "2025-09" }],
+    ["", "2025-04", { endMonth: "2025-04" }],
+    ["", "", {}],
+  ] as const)("chooses months %s to %s before uploading an archive", async (start, end, range) => {
+    const user = userEvent.setup();
+    listImportersMock.mockResolvedValue([monthlyImporter]);
+    pickHistoryImportFilesMock.mockResolvedValue(["archive"]);
+    previewImporterMock.mockResolvedValue(groupPreview(9));
+    render(<HistoryImportFlow onJobUpdate={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "firstContext.history.platform.chooseRange" }));
+    fireEvent.change(screen.getByLabelText("firstContext.history.platform.startMonth"), { target: { value: start } });
+    fireEvent.change(screen.getByLabelText("firstContext.history.platform.endMonth"), { target: { value: end } });
+    expect(pickHistoryImportFilesMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "firstContext.history.platform.choose" }));
+    expect(pickHistoryImportFilesMock).toHaveBeenCalledWith(["json"]);
+    expect(previewImporterMock).toHaveBeenCalledWith({
+      pluginId: "qq-history", importerId: "qq_export", connectionId: "qq",
+      resourceIds: ["archive"], ...range,
+    });
+    expect(await screen.findByRole("searchbox")).toBeInTheDocument();
+  });
+
+  it("blocks reversed bounds and clears them when changing the import connection", async () => {
+    const user = userEvent.setup();
+    listImportersMock.mockResolvedValue([
+      monthlyImporter,
+      { ...monthlyImporter, connection_id: "another", connection_display_name: "Another" },
+    ]);
+    render(<HistoryImportFlow onJobUpdate={vi.fn()} />);
+    const [first, second] = await screen.findAllByRole("button", { name: "firstContext.history.platform.chooseRange" });
+    await user.click(first);
+    fireEvent.change(screen.getByLabelText("firstContext.history.platform.startMonth"), { target: { value: "2025-09" } });
+    fireEvent.change(screen.getByLabelText("firstContext.history.platform.endMonth"), { target: { value: "2025-04" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("history_importer_invalid_month_range");
+    expect(screen.getByRole("button", { name: "firstContext.history.platform.choose" })).toBeDisabled();
+    expect(pickHistoryImportFilesMock).not.toHaveBeenCalled();
+    await user.click(second);
+    expect(screen.getByLabelText("firstContext.history.platform.startMonth")).toHaveValue("");
+    expect(screen.getByLabelText("firstContext.history.platform.endMonth")).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(first).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("retains the month range for reducing an oversized preview", async () => {
+    const user = userEvent.setup();
+    listImportersMock.mockResolvedValue([monthlyImporter]);
+    pickHistoryImportFilesMock.mockResolvedValue(["archive"]);
+    previewImporterMock.mockRejectedValueOnce({ details: "history_importer_output_too_large" });
+    render(<HistoryImportFlow onJobUpdate={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "firstContext.history.platform.chooseRange" }));
+    fireEvent.change(screen.getByLabelText("firstContext.history.platform.startMonth"), { target: { value: "2025-01" } });
+    const choose = screen.getByRole("button", { name: "firstContext.history.platform.choose" });
+    await user.click(choose);
+    expect(await screen.findByRole("alert")).toHaveTextContent("history_importer_output_too_large");
+    expect(screen.getByLabelText("firstContext.history.platform.startMonth")).toHaveValue("2025-01");
+    expect(choose).toBeEnabled();
+  });
+
   it("summarizes omitted platform content without exposing warning details", async () => {
     const user = userEvent.setup();
     listImportersMock.mockResolvedValue([
@@ -498,6 +575,7 @@ describe("FirstContextHistoryImport", () => {
         display_name_i18n: {},
         description: "Import conversations from an official export.",
         description_i18n: {},
+        month_timezone: null,
         accepted_extensions: ["zip", "json"],
         export_help_url: null,
       },
@@ -539,6 +617,7 @@ describe("FirstContextHistoryImport", () => {
         display_name_i18n: {},
         description: "Import conversations from an official export.",
         description_i18n: {},
+        month_timezone: null,
         accepted_extensions: ["zip", "json"],
         export_help_url: null,
       },
@@ -610,6 +689,7 @@ describe("FirstContextHistoryImport", () => {
           display_name_i18n: {},
           description: "Import conversations from an official export.",
           description_i18n: {},
+          month_timezone: null,
           accepted_extensions: ["zip", "json"],
           export_help_url: null,
         },
@@ -1420,6 +1500,7 @@ describe("FirstContextHistoryImport", () => {
         display_name_i18n: {},
         description: "Import an account export.",
         description_i18n: {},
+        month_timezone: null,
         accepted_extensions: ["zip"],
         participant_identity_scope: "export",
         export_help_url: "https://example.com/export",
@@ -1509,6 +1590,7 @@ it("previews the selected account when one package has two import connections", 
   ].map(([connectionId, name]) => ({
     plugin_id: "chatgpt-history", importer_id: "chatgpt_export", connection_id: connectionId,
     connection_display_name: name, display_name: "ChatGPT", display_name_i18n: {},
+    month_timezone: null,
     description: "Import an export", description_i18n: {}, accepted_extensions: ["zip"],
     participant_identity_scope: "source", export_help_url: null,
   })));

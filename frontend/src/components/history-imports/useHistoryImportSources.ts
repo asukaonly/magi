@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   historyImportsApi,
   type HistoryImportJob,
+  type HistoryImportMonthRange,
   type HistoryImporterSpec,
 } from "@/api/modules/historyImports";
 import { pluginsApi, type PluginRegistryEntry } from "@/api/modules/plugins";
@@ -231,6 +232,7 @@ export function useHistoryImportSources({
 
   const choosePlatformExport = async (
     importer: HistoryImporterSpec,
+    range?: HistoryImportMonthRange,
   ): Promise<void> => {
     if (actionRef.current !== null) {
       return;
@@ -266,14 +268,16 @@ export function useHistoryImportSources({
       return;
     }
     try {
-      applyJob(
-        await historyImportsApi.previewWithImporter({
-          pluginId: importer.plugin_id,
-          connectionId: importer.connection_id,
-          importerId: importer.importer_id,
-          resourceIds: paths,
-        }),
-      );
+      const preview = await historyImportsApi.previewWithImporter({
+        pluginId: importer.plugin_id,
+        connectionId: importer.connection_id,
+        importerId: importer.importer_id,
+        resourceIds: paths,
+        ...range,
+      });
+      if (mountedRef.current) {
+        applyJob(preview);
+      }
     } catch (previewError) {
       if (mountedRef.current) {
         setError(errorReason(previewError));
