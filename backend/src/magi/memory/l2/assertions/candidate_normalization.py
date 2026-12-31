@@ -9,6 +9,7 @@ from typing import Any
 from magi import config
 
 from ...context_scope.models import normalize_context_scope
+from ...source_event_governance import normalize_source_event_ids
 from ..assertion_family_policy import get_assertion_family_policy
 from ..corrections.fingerprints import (
     assertion_claim_fingerprint,
@@ -18,7 +19,6 @@ from ..corrections.fingerprints import (
 )
 from ..storage.utils import (
     MOMENTARY_TRAITS,
-    normalize_event_ids,
     normalize_store_entity_ref,
     normalize_store_entity_type,
 )
@@ -201,9 +201,7 @@ def normalize_assertion_candidate(
     normalized_candidate.update(
         _normalized_assertion_context(candidate, normalized_candidate, now=now)
     )
-    normalized_candidate["evidence_events"] = normalize_event_ids(
-        candidate.get("evidence_events") or []
-    )
+    normalized_candidate["evidence_events"] = list(normalize_source_event_ids(candidate.get("evidence_events") or ()))
     normalized_candidate["trait_value"] = canonicalize_trait_value(candidate.get("trait_value"))
     normalized_candidate.update(_normalized_assertion_governance(normalized_candidate))
     return normalized_candidate

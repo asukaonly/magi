@@ -12,7 +12,6 @@ from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
 from ...models import L2FocalEntityRef, L2ProjectionLease, ResolvedEntityMention
 from ...projection.errors import ProjectionAttemptFencedError
-from ...storage.utils import normalize_event_ids
 
 logger = get_logger(__name__)
 
@@ -36,8 +35,7 @@ class EntityLinks:
         for mention in resolved_mentions:
             if not mention.resolved_entity_id:
                 continue
-            scoped_event_ids = normalize_event_ids(mention.evidence_event_ids)
-            for event_id in scoped_event_ids:
+            for event_id in mention.evidence_event_ids:
                 entity_mappings.append(
                     (event_id, mention.resolved_entity_id, mention.entity_type, mention.confidence)
                 )

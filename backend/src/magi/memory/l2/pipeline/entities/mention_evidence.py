@@ -10,7 +10,6 @@ from typing import Any
 
 from ....event_contracts import MemoryEvent
 from ...models import L2BatchEvent, L2Phase1Entity
-from ...storage.utils import normalize_event_ids
 
 
 @dataclass(slots=True)
@@ -55,24 +54,15 @@ def mention_evidence_event_ids(
     evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None,
     fallback_event_ids: list[str],
 ) -> list[str]:
-    matched_event_ids: list[str] = []
-    mention_candidates = {
-        unicodedata.normalize("NFKC", str(text)).strip().casefold()
-        for text in (mention_text, normalized_surface)
-        if str(text or "").strip()
-    }
-    for evidence_event in evidence_events or []:
-        content = unicodedata.normalize(
-            "NFKC",
-            str(getattr(evidence_event, "content", "") or ""),
-        ).casefold()
-        if any(candidate in content for candidate in mention_candidates):
-            event_id = str(getattr(evidence_event, "event_id", "") or "").strip()
-            if event_id:
-                matched_event_ids.append(event_id)
-    if matched_event_ids:
-        return normalize_event_ids(matched_event_ids)
-    normalized_fallback_ids = normalize_event_ids(fallback_event_ids)
     if evidence_events is None:
-        return normalized_fallback_ids
-    return []
+        return list(fallback_event_ids)
+    candidates = {
+        unicodedata.normalize("NFKC", text.strip()).casefold()
+        for text in (mention_text, normalized_surface) if text.strip()
+    }
+    matched = []
+    for event in evidence_events:
+        content = unicodedata.normalize("NFKC", event.content).casefold()
+        if any(candidate in content for candidate in candidates):
+            matched.append(event.event_id)
+    return matched

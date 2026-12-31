@@ -41,7 +41,6 @@ from ..models import (
     L2ProjectionLease,
     ResolvedEntityMention,
 )
-from ..storage.utils import normalize_event_ids
 from .chat_reply import ADDRESS_REPLY_INSTRUCTION, apply_address_reply, pending_address
 from .claim_grounding import ground_phase1_fact_claims
 from .external_dialogue_grounding import ground_phase1_external_dialogue_refs
@@ -207,7 +206,7 @@ def build_l2_extraction_plan(stored_events: list[MemoryEvent]) -> L2ExtractionPl
     return L2ExtractionPlan(
         decisions=decisions,
         eligible_decisions=eligible_decisions,
-        batch_event_ids=normalize_event_ids(decision.event.event_id for decision in eligible_decisions),
+        batch_event_ids=[decision.event.event_id for decision in eligible_decisions],
         skip_result=skip_result,
     )
 

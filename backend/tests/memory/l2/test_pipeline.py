@@ -1580,7 +1580,7 @@ async def test_resolved_mention_joins_durable_identity_and_source_evidence():
     with tempfile.TemporaryDirectory() as temp_dir:
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         try:
-            event = _make_memory_event(event_id="evt-resolve-mention", content="我好喜欢魔都")
+            event = _make_memory_event(event_id="event:evt-resolve-mention", content="我好喜欢魔都")
             resolved_mentions = await pipeline.entities.resolve_phase1_entities(
                 event,
                 L2Phase1Result(entities=[L2Phase1Entity(

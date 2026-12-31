@@ -18,7 +18,6 @@ from ...ontology import (
 from ...semantic_routing import ProjectionTarget, SemanticRouteDecision
 from ..claim_evidence import ClaimGraphSource
 from ..extraction_contracts import ClaimProjectionOutcomeDraft
-from .evidence import validate_supporting_event_ids
 
 
 @dataclass(eq=False)
@@ -83,11 +82,8 @@ class ClaimGraphProjector:
         claim_id = claim.claim_id.strip()
         if not claim_id:
             return None, "missing_claim_identity"
-        supporting_event_ids = validate_supporting_event_ids(
-            claim.supporting_event_ids,
-            evidence_event_ids,
-        )
-        if not supporting_event_ids:
+        supporting_event_ids = claim.supporting_event_ids
+        if not supporting_event_ids or not set(supporting_event_ids).issubset(evidence_event_ids):
             return None, "missing_grounded_support"
         if route is None:
             return None, "missing_semantic_route"

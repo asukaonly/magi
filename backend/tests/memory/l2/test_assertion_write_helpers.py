@@ -9,7 +9,7 @@ def test_normalize_assertion_candidate_prepares_write_shape() -> None:
             "trait_family": "",
             "trait_name": "favorite_food",
             "trait_value": {"b": 2, "a": 1},
-            "evidence_events": ["event: evt-2", "#evt-1"],
+            "evidence_events": ["event:evt-2", "#evt-1"],
             "target_entity_type": "place",
             "target_entity_id": "entity:manner_coffee",
             "target_scope": " ",
@@ -27,7 +27,7 @@ def test_normalize_assertion_candidate_prepares_write_shape() -> None:
     assert normalized["entity_type"] == "other"
     assert normalized["trait_family"] == "preference_profile"
     assert normalized["trait_value"] == '{"a": 1, "b": 2}'
-    assert normalized["evidence_events"] == ["evt-2", "evt-1"]
+    assert normalized["evidence_events"] == ["event:evt-2", "#evt-1"]
     assert normalized["target_entity_type"] == "place"
     assert normalized["target_entity_id"] == "entity:manner_coffee"
     assert normalized["target_scope"] == "global"

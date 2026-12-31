@@ -14,7 +14,6 @@ from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...extraction_profiles import ExtractionProfile
 from ...models import L2BatchEvent, StructuredGraphHint
 from ...ontology import validate_graph_candidate
-from ...storage.utils import normalize_event_ids
 from .passive_hint_guard import is_admissible_passive_structured_hint, is_passive_external_activity
 from .structured_hint_common import (
     _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS,
@@ -173,7 +172,7 @@ class StructuredGraphHints:
             "object_id": endpoints.object_id,
             "object_type": shape.object_type,
             "fact_kind": shape.fact_kind,
-            "evidence_event_ids": normalize_event_ids(evidence_event_ids or [event.event_id]),
+            "evidence_event_ids": evidence_event_ids or [event.event_id],
             "confidence": float(
                 shape.hint.confidence if shape.hint.confidence is not None else 1.0
             ),

@@ -96,3 +96,11 @@ def test_build_l2_extraction_plan_describes_skip_result() -> None:
         "evidence_class": "assistant_freeform",
         "contradiction_hint_count": 0,
     }
+
+
+def test_extraction_keeps_distinct_host_ids_with_the_same_suffix() -> None:
+    identities = ["cat", "#cat", "event:cat"]
+    plan = build_l2_extraction_plan([
+        _event(identity, author_type="user", content="I like cats.") for identity in identities
+    ])
+    assert plan.batch_event_ids == identities

@@ -147,8 +147,10 @@ def test_one_off_preference_stays_out_of_reusable_graph_relationships() -> None:
     assert outcomes[0].reason_code == "assertion_only_route"
 
 
-def test_phase1_graph_projection_rejects_missing_support() -> None:
+@pytest.mark.parametrize("support", [[], ["event:evt-diiv"], ["#evt-diiv"], ["evt-diiv", "event:evt-diiv"]])
+def test_phase1_graph_projection_rejects_missing_support(support) -> None:
     claim = L2Phase1FactClaim(
+        supporting_event_ids=support,
         claim_id="claim:diiv",
         subject_ref="user:u1",
         predicate="LIKES",
