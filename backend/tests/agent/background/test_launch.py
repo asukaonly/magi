@@ -28,6 +28,7 @@ from magi.agent.background.launch import (
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision
 from magi.agent.run_triggers import build_user_message_trigger
+from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 from magi.control.run_control import RetractRequested
 from magi.i18n import language_context
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
@@ -185,12 +186,17 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
 async def test_detach_uses_the_same_admitted_tools_as_the_foreground_run():
     requested = ["memory_query", "trace_query", "personal_task_query", "attention_watch_update", "current_time"]
     origin = _make_request(user_message="Do not use my memory.", tools=requested)
-    origin.admission.allow_memory_lookup = False
+    origin.context.user_payload.skill_invocation = {
+        "name": "review", "content_hash": "id", "rendered_prompt": "Review time.",
+        "allowed_tools": ["current_time"],
+    }
+    admission = ChatTurnAdmissionService().resolve(origin.context)
+    admission.allow_memory_lookup = False
     deps = chat_dependencies()
     deps.context_service.build_prompt_package.return_value = PromptPackage(assembled_prompt(), SYSTEM_PROMPT_CACHE_BOUNDARY)
     handler = AgentRunHandler(deps)
     prepared = await handler.build_request(ChatExecutionRequest(
-        mode=origin.mode, context=origin.context, admission=origin.admission, capabilities=origin.capabilities,
+        mode=origin.mode, context=origin.context, admission=admission, capabilities=origin.capabilities,
     ))
     run = handler._build_agent_run_request(prepared, execution_workspace=None, turn_id="turn-1", control=None)
     checkpoint = _make_checkpoint()
@@ -200,7 +206,9 @@ async def test_detach_uses_the_same_admitted_tools_as_the_foreground_run():
     assert deps.context_service.build_prompt_package.await_args.kwargs["tools"] == ["current_time"]
     assert run.selected_tools == ["current_time"]
     assert not spec.allow_memory_lookup
-    assert BackgroundTaskSpec.from_dict(spec.to_dict()).selected_tools == run.selected_tools
+    restored = BackgroundTaskSpec.from_dict(spec.to_dict())
+    assert restored.selected_tools == run.selected_tools
+    assert restored.skill_preapproval_rules == tuple(rule.display for rule in run.skill_preapproval_rules) == ("current_time",)
 
 
 def test_build_spec_rejects_incomplete_checkpoint() -> None:

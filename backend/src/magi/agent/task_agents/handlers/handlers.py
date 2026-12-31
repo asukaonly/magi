@@ -57,7 +57,6 @@ from .recall_feedback import (
 )
 from ...execution.attachment_resolver import AttachmentResolverPort
 from ....memory.use_context import current_use
-from ....skills.allowed_tools_rules import ToolRule, parse_allowed_tools
 
 logger = get_logger(__name__)
 
@@ -151,15 +150,6 @@ def _build_inline_skill_prompt(request: ChatExecutionRequest) -> str:
         f"{rendered_prompt}\n"
         "</skill>"
     )
-
-
-def _inline_skill_preapproval_rules(
-    request: ChatExecutionRequest,
-) -> tuple[ToolRule, ...]:
-    payload = request.context.user_payload
-    if payload is None or (invocation := payload.skill_invocation) is None:
-        return ()
-    return tuple(parse_allowed_tools(invocation.get("allowed_tools")))
 
 
 def _build_context_sources(
@@ -286,7 +276,6 @@ class AgentRunHandler:
                 request.admission.reasoning_preference
             ),
             context_sources=_build_context_sources(context, prompt_package, selected_tools),
-            skill_preapproval_rules=_inline_skill_preapproval_rules(request),
         )
 
     @staticmethod
@@ -524,7 +513,7 @@ class AgentRunHandler:
                 session_id=request.context.session_id,
                 run_id=run.run_id,
             ),
-            skill_preapproval_rules=request.skill_preapproval_rules,
+            skill_preapproval_rules=request.admission.skill_preapproval_rules,
             model_context_port=_build_chat_model_context_port(
                 self._deps,
                 request.context,

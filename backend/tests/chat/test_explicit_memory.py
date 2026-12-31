@@ -9,13 +9,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_handler import chat_context
+from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_memory_store
 from magi.agent.task_agents.common import (
     CapabilitySelection,
     ExecutionMode,
-    ExecutionRequest,
-    IncomingFactKind,
     UserMessagePayload,
 )
 from magi.chat.projector import ChatProjector
@@ -56,16 +56,10 @@ def test_only_standalone_user_requests_are_admitted(text):
 
 def make_request(text, *, user="owner", mode=ExecutionMode.REMEMBER):
     turn = UserMessagePayload(user_id=user, session_id="session-a", turn_id="turn-a", content=text)
-    context = SimpleNamespace(
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        latest_payload=turn,
-        latest_user_message=text,
-        session_id="session-a",
-        user_id=user,
-    )
+    context = chat_context(turn)
     admission = ChatTurnAdmissionService().resolve(context)
     assert admission.execution_mode == mode
-    return ExecutionRequest(
+    return ChatExecutionRequest(
         mode=admission.execution_mode,
         admission=admission,
         capabilities=CapabilitySelection(),

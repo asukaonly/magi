@@ -4,10 +4,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
+from _shared.chat_handler import chat_context
+from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.execution.attachment_resolver import NullAttachmentResolver
 from magi.agent.task_agents.handlers.attachment_context import resolve_effective_turn_attachments
-from magi.agent.task_agents.handlers.contracts import ChatReplyContext, ChatRuntimeContext
+from magi.agent.task_agents.handlers.contracts import ChatReplyContext
 
 _NULL_RESOLVER = NullAttachmentResolver()
 
@@ -16,13 +17,7 @@ def _context(*, attachments=None, **kwargs):
     payload = UserMessagePayload(
         user_id="user-1", session_id="session-1", content="describe", attachments=attachments or [],
     )
-    return ChatRuntimeContext(
-        user_id=payload.user_id, session_id=payload.session_id,
-        agent_id="chat", agent_type="chat", runtime_key="chat:user-1",
-        latest_fact=None, latest_payload=payload, latest_user_message=payload.content,
-        recent_facts=[], batch_facts=[], history=[], conversation_history=[],
-        incoming_fact_kind=IncomingFactKind.USER_MESSAGE, **kwargs,
-    )
+    return chat_context(payload, **kwargs)
 
 
 class _FakeReadService:

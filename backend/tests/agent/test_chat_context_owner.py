@@ -5,14 +5,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from _shared.chat_handler import assembled_prompt, chat_dependencies
+from _shared.chat_handler import assembled_prompt, chat_context, chat_dependencies
 from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest
 
 
 from magi.agent.task_agents.handlers import (
     ChatRuntimeContext,
     CapabilitySelection,
-    GenericFactPayload,
+    UserMessagePayload,
     IncomingFactKind,
     TurnAdmissionDecision,
 )
@@ -45,28 +45,13 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        context = ChatRuntimeContext(
-            latest_fact=None,
-            recent_facts=[],
-            batch_facts=[],
-            agent_id="u-chat",
-            agent_type="chat",
-            runtime_key="chat:u-chat",
-            user_id="u-chat",
-            session_id="s-1",
+        context = chat_context(
+            UserMessagePayload("u-chat", "s-1", "今天天气怎么样"),
             history=[{"role": "user", "content": "你好"}],
             conversation_history=[{"role": "user", "content": "你好"}],
-            recent_tool_errors=[],
-            latest_user_message="今天天气怎么样",
             conversation_language=ConversationLanguage("en", "zh"),
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
         )
-        admission = TurnAdmissionDecision(
-            run_kind="unified_agent_run",
-            execution_mode=None,
-            tools=["weather"],
-        )
+        admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
         capabilities = CapabilitySelection(tools=["weather"], reasoning="weather lookup")
 
         request = await agent.build_execution_request(context, admission, capabilities)
@@ -105,27 +90,12 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        context = ChatRuntimeContext(
-            latest_fact=None,
-            recent_facts=[],
-            batch_facts=[],
-            agent_id="u-chat",
-            agent_type="chat",
-            runtime_key="chat:u-chat",
-            user_id="u-chat",
-            session_id="s-1",
+        context = chat_context(
+            UserMessagePayload("u-chat", "s-1", "昨天我看了什么"),
             history=[{"role": "user", "content": "昨天我看了什么"}],
             conversation_history=[{"role": "user", "content": "昨天我看了什么"}],
-            recent_tool_errors=[],
-            latest_user_message="昨天我看了什么",
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
         )
-        admission = TurnAdmissionDecision(
-            run_kind="unified_agent_run",
-            execution_mode=None,
-            tools=["weather", "memory_query"],
-        )
+        admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
         capabilities = CapabilitySelection(
             tools=["weather", "memory_query"],
             reasoning="history lookup",
@@ -159,27 +129,12 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        context = ChatRuntimeContext(
-            latest_fact=None,
-            recent_facts=[],
-            batch_facts=[],
-            agent_id="u-chat",
-            agent_type="chat",
-            runtime_key="chat:u-chat",
-            user_id="u-chat",
-            session_id="s-1",
+        context = chat_context(
+            UserMessagePayload("u-chat", "s-1", "你还记得昨天吗"),
             history=[{"role": "user", "content": "你还记得昨天吗"}],
             conversation_history=[{"role": "user", "content": "你还记得昨天吗"}],
-            recent_tool_errors=[],
-            latest_user_message="你还记得昨天吗",
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
         )
-        admission = TurnAdmissionDecision(
-            run_kind="unified_agent_run",
-            execution_mode=None,
-            tools=[],
-        )
+        admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
         capabilities = CapabilitySelection(tools=[], reasoning="no memory capability")
 
         request = await agent.build_execution_request(context, admission, capabilities)
@@ -196,7 +151,6 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
 async def test_chat_uses_prior_visible_exchanges_only_for_l0_cooldown(tmp_path):
     from types import SimpleNamespace
 
-    from magi.agent.task_agents.handlers import UserMessagePayload
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
     from magi.context import (
         ContextAssemblyService, ContextRetrievalService, PromptContextAssembler, PromptContextRenderer,

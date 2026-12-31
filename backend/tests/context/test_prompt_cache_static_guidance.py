@@ -13,7 +13,7 @@ from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
     ChatRuntimeContext,
-    GenericFactPayload,
+    UserMessagePayload,
     IncomingFactKind,
     TurnAdmissionDecision,
 )
@@ -80,7 +80,7 @@ def _make_context(user_message: str, sticker_catalog: list[dict] | None = None) 
         sticker_catalog=list(sticker_catalog or []),
         latest_user_message=user_message,
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        latest_payload=GenericFactPayload(),
+        latest_payload=UserMessagePayload("u-cache", "s-cache", user_message),
     )
 
 
@@ -88,7 +88,7 @@ def _make_context(user_message: str, sticker_catalog: list[dict] | None = None) 
 async def test_consecutive_turns_have_identical_cached_head_and_reduced_working_context() -> None:
     agent = ChatTaskAgent(agent_id="u-cache", llm_adapter=_StubAdapter())
     tools = ["memory_query", "personal_task_query", "prepare_chat_attachments", "web-search"]
-    admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None, tools=tools)
+    admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
     capabilities = CapabilitySelection(tools=tools, reasoning="chat capabilities")
 
     req_1 = await agent.build_execution_request(
@@ -148,7 +148,7 @@ async def test_required_evidence_selects_a_written_reply_even_with_a_sticker_cat
     tools = ["memory_query", "chat_stickers"]
     question = "What was my booking code?"
     admission = TurnAdmissionDecision(
-        run_kind="unified_agent_run", execution_mode=None, tools=tools,
+        run_kind="unified_agent_run", execution_mode=None,
         initial_read=InitialRead(question, render_record_answer if explicit else None),
     )
     catalog = [{"sticker_id": "st_123456789abcdef012345678", "name": "Thanks"}]
@@ -165,7 +165,7 @@ async def test_required_evidence_selects_a_written_reply_even_with_a_sticker_cat
     assert "## Picture sticker catalog" not in request.working_context
     assert catalog[0]["sticker_id"] not in request.working_context
     assert MEMORY_QUERY_GUIDANCE_BLOCK in request.system_prompt
-    assert request.selected_tools == tools
+    assert request.capabilities.tools == tools
 
 
 def test_actual_incident_alone_changes_recall_guidance_in_the_working_context() -> None:

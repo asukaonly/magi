@@ -92,6 +92,11 @@ class ChatRuntimeContext(BaseRuntimeContext):
     def user_payload(self) -> UserMessagePayload | None:
         return self.latest_payload if isinstance(self.latest_payload, UserMessagePayload) else None
 
+    @property
+    def explicit_reply_payload(self) -> dict[str, Any] | None:
+        reply = self.reply_context
+        return reply.structured_payload if reply and reply.is_explicit_reply else None
+
 
 @dataclass(slots=True)
 class ChatReplyContext:
@@ -125,7 +130,7 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     """Domain admission plus unified-run policy for one chat fact."""
 
     ux_plan: TurnUXPlan = field(default_factory=TurnUXPlan)
-    tools: list[str] = field(default_factory=list)
+    skill_preapproval_rules: tuple[ToolRule, ...] = ()
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
     capability_resolution: CapabilityResolution | None = None
     initial_read: InitialRead | None = None
@@ -157,7 +162,6 @@ class PreparedAgentRunRequest(ChatExecutionRequest):
     working_context: str = ""
     reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
     context_sources: tuple[dict[str, Any], ...] = ()
-    skill_preapproval_rules: tuple[ToolRule, ...] = ()
 
 
 @dataclass(slots=True)

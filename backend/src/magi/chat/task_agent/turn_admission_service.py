@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from magi.agent.task_agents.common import ExecutionMode, IncomingFactKind, UserMessagePayload
+from magi.agent.task_agents.common import ExecutionMode, IncomingFactKind
 from magi.agent.task_agents.handlers.contracts import (
     ChatRuntimeContext,
     TraceDisplayMode,
@@ -12,6 +12,7 @@ from magi.agent.task_agents.handlers.contracts import (
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.core.incident_policy import reports_incident
+from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
 from .record_lookup import asks_own_reply, asks_personal_fact, record_command, refuses_read, requires_prior_statement
@@ -21,34 +22,34 @@ class ChatTurnAdmissionService:
     """Separate domain events from ordinary user turns without semantic routing."""
 
     def resolve(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
-        if context.incoming_fact_kind is IncomingFactKind.OTHER_FACT:
-            return _decision(
-                "non_user_fact",
-                ExecutionMode.FACT_ONLY,
-                "Non-user fact does not start a model-facing run.",
+        payload = context.user_payload
+        if context.incoming_fact_kind is IncomingFactKind.OTHER_FACT or payload is None:
+            return TurnAdmissionDecision(
+                run_kind="non_user_fact",
+                execution_mode=ExecutionMode.FACT_ONLY,
+                reasoning="Non-user fact does not start a model-facing run.",
             )
         initial_read = None
-        payload = context.latest_payload
-        incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
-        allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
-            isinstance(payload, UserMessagePayload)
-            and (payload.recall_feedback is not None or payload.reply_feedback_scope or refuses_read(payload))
+        incident = reports_incident(payload.content)
+        feedback = (
+            context.recall_feedback is not None
+            or payload.recall_feedback is not None
+            or payload.reply_feedback_scope is not None
         )
+        allow_memory_lookup = not feedback and not refuses_read(payload)
         if (
-            isinstance(payload, UserMessagePayload)
-            and payload.reply_feedback_scope is None
-            and not any((payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
+            not feedback and not payload.skill_invocation and not payload.interaction_kind
             and (not payload.attachments or payload.record_selection is not None)
         ):
             if not payload.attachments and explicit_memory_request(payload.content) is not None:
-                return _decision(
-                    "explicit_memory", ExecutionMode.REMEMBER,
-                    "The user requested a receipt for an explicit memory.",
+                return TurnAdmissionDecision(
+                    run_kind="explicit_memory", execution_mode=ExecutionMode.REMEMBER,
+                    reasoning="The user requested a receipt for an explicit memory.",
                 )
             if not payload.attachments and explicit_forget_topic(payload.content) is not None:
-                return _decision(
-                    "memory_withdrawal", ExecutionMode.FORGET,
-                    "The user requested withdrawal of a named personal memory.",
+                return TurnAdmissionDecision(
+                    run_kind="memory_withdrawal", execution_mode=ExecutionMode.FORGET,
+                    reasoning="The user requested withdrawal of a named personal memory.",
                 )
             if (
                 allow_memory_lookup and not incident
@@ -67,11 +68,13 @@ class ChatTurnAdmissionService:
                         asks_personal_fact(payload) or asks_own_reply(payload) or requires_prior_statement(payload)
                     ):
                         initial_read = InitialRead(payload.content)
-        return _decision(
-            "unified_agent_run",
-            None,
-            "Ordinary user turns enter the unified agent loop without classification.",
-            reasoning_preference=_reasoning_preference(context),
+        skill = payload.skill_invocation
+        return TurnAdmissionDecision(
+            run_kind="unified_agent_run",
+            execution_mode=None,
+            reasoning="Ordinary user turns enter the unified agent loop without classification.",
+            reasoning_preference=_reasoning_preference(payload.reasoning_preference),
+            skill_preapproval_rules=tuple(parse_allowed_tools(skill.get("allowed_tools"))) if skill else (),
             initial_read=initial_read,
             allow_memory_lookup=allow_memory_lookup,
             reported_incident=incident,
@@ -79,30 +82,7 @@ class ChatTurnAdmissionService:
         )
 
 
-def _decision(
-    run_kind: str,
-    mode: ExecutionMode | None,
-    reasoning: str,
-    reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO,
-    ux_plan: TurnUXPlan | None = None,
-    initial_read: InitialRead | None = None,
-    allow_memory_lookup: bool = True,
-    reported_incident: bool = False,
-) -> TurnAdmissionDecision:
-    return TurnAdmissionDecision(
-        run_kind=run_kind,
-        execution_mode=mode,
-        initial_read=initial_read,
-        allow_memory_lookup=allow_memory_lookup,
-        reported_incident=reported_incident,
-        reasoning=reasoning,
-        reasoning_preference=reasoning_preference,
-        ux_plan=ux_plan or TurnUXPlan(),
-    )
-
-
-def _reasoning_preference(context: ChatRuntimeContext) -> ReasoningPreference:
-    value = str(getattr(context.latest_payload, "reasoning_preference", "") or "").strip()
+def _reasoning_preference(value: str | None) -> ReasoningPreference:
     if not value:
         return ReasoningPreference.AUTO
     try:

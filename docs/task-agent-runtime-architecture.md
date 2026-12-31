@@ -791,6 +791,11 @@ the first model call. Its inputs are deterministic:
 - model support for tool calling, feature flags, registrations, and effect
   metadata.
 
+Admission parses the trusted inline skill rules once. Capability selection
+pins the distinct tool names. Foreground and detached execution retain the
+same argument restrictions. Only explicit reply targets contribute attachment
+resolvers and managed attachments.
+
 An SDK tool owns one JSON input schema. The execution loop selects registered
 tools, checks model invocation eligibility, resolves provider-safe names and
 builds one ordered definition list. Only the provider bridge translates that

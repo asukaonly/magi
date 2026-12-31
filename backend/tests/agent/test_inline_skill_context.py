@@ -2,11 +2,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.agent.task_agents.handlers.handlers import (
-    _build_inline_skill_prompt,
-    _inline_skill_preapproval_rules,
-)
-from magi.chat.task_agent.coordinator import _inline_skill_tools
+from _shared.chat_handler import chat_context
+from magi.agent.task_agents.common import CapabilitySelection, UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest
+from magi.agent.task_agents.handlers.handlers import _build_inline_skill_prompt
+from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+
+
+def _skill_request(invocation):
+    context = chat_context(UserMessagePayload("owner", "session-1", "review", skill_invocation=invocation))
+    return ChatExecutionRequest(
+        mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
+        capabilities=CapabilitySelection(),
+    )
 
 
 @pytest.mark.asyncio
@@ -55,9 +63,7 @@ async def test_inline_skill_prompt_renders_trusted_expansion_and_template_digest
     digest = hashlib.sha256(template.encode()).hexdigest()
     assert invocation["content_hash"] == digest
     assert invocation["rendered_prompt"] == template.replace("$0", "123")
-    request = SimpleNamespace(
-        context=SimpleNamespace(latest_payload=SimpleNamespace(skill_invocation=invocation))
-    )
+    request = _skill_request(invocation)
     prompt = _build_inline_skill_prompt(request)
     assert f'<skill name="review" sha256="{digest}">' in prompt
     assert template.replace("$0", "123") in prompt
@@ -65,31 +71,6 @@ async def test_inline_skill_prompt_renders_trusted_expansion_and_template_digest
 
 
 def test_inline_skill_prompt_rejects_incomplete_context() -> None:
-    request = SimpleNamespace(
-        context=SimpleNamespace(
-            latest_payload=SimpleNamespace(
-                skill_invocation={"name": "review", "rendered_prompt": ""}
-            )
-        )
-    )
-
+    request = _skill_request({"name": "review", "rendered_prompt": ""})
     with pytest.raises(ValueError, match="incomplete"):
         _build_inline_skill_prompt(request)
-
-
-def test_inline_skill_rules_separate_capability_names_from_argument_patterns() -> None:
-    context = SimpleNamespace(
-        latest_payload=SimpleNamespace(
-            skill_invocation={
-                "name": "review",
-                "allowed_tools": ["read_file", "bash(git diff *)"],
-            }
-        )
-    )
-    request = SimpleNamespace(context=context)
-
-    assert _inline_skill_tools(context) == ["read_file", "bash"]
-    assert [rule.display for rule in _inline_skill_preapproval_rules(request)] == [
-        "read_file",
-        "bash(git diff *)",
-    ]

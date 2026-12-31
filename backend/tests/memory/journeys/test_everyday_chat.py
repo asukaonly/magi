@@ -23,7 +23,7 @@ from _shared.capability_tools import invoke_tool
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
     ChatRuntimeContext,
-    GenericFactPayload,
+    UserMessagePayload,
     IncomingFactKind,
     TurnAdmissionDecision,
 )
@@ -136,12 +136,12 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         batch_facts=[],
         latest_user_message=question,
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-        latest_payload=GenericFactPayload(),
+        latest_payload=UserMessagePayload(USER, session, question),
     )
     tools = ["memory_query"]
     request = await agent.build_execution_request(
         context,
-        TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None, tools=tools),
+        TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None),
         CapabilitySelection(tools=tools),
     )
     assert get_effective_language() == "zh-CN"

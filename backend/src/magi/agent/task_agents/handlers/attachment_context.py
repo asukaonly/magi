@@ -58,11 +58,8 @@ def resolve_effective_turn_attachments(
     if payload := context.user_payload:
         append_items(payload.attachments)
 
-    reply_context = context.reply_context
-    if reply_context and reply_context.is_explicit_reply:
-        structured_payload = reply_context.structured_payload
-        if isinstance(structured_payload, dict):
-            append_items(structured_payload.get("attachments"), resolve_managed_payload=True)
+    if reply := context.explicit_reply_payload:
+        append_items(reply.get("attachments"), resolve_managed_payload=True)
 
     return attachments
 

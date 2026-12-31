@@ -41,7 +41,6 @@ def build_chat_coordinator(
     handler_registry = _build_handler_registry(config)
     coordinator = _build_coordinator(
         config,
-        context_parts=context_parts,
         execution_parts=execution_parts,
         handler_registry=handler_registry,
         agent_run_handler=agent_run_handler,
@@ -93,7 +92,6 @@ def _build_handler_registry(
 def _build_coordinator(
     config: ChatTaskAgentRuntimeConfig,
     *,
-    context_parts: ChatContextRuntimeParts,
     execution_parts: ChatExecutionRuntimeParts,
     handler_registry: ExecutionHandlerRegistry,
     agent_run_handler: AgentRunHandler,
@@ -107,5 +105,4 @@ def _build_coordinator(
         conversation_log=execution_parts.conversation_log,
         resolve_source=resolve_record_source,
         chat_receipt=partial(original_participation, config.chat_store) if config.chat_store is not None else None,
-        attachment_resolver=context_parts.attachment_resolver,
     )

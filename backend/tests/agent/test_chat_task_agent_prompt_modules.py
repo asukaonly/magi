@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_handler import chat_context
+
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.task_agents.handlers import (
-    ChatRuntimeContext,
     CapabilitySelection,
-    GenericFactPayload,
-    IncomingFactKind,
+    UserMessagePayload,
     TurnAdmissionDecision,
 )
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
@@ -115,27 +115,13 @@ class TestChatTaskAgentPromptModules(unittest.IsolatedAsyncioTestCase):
             hybrid_retrieval_service=_FakeHybridRetrievalService(),
         )
 
-        context = ChatRuntimeContext(
-            latest_fact=None,
-            recent_facts=[],
-            batch_facts=[],
-            agent_id="u-chat",
-            agent_type="chat",
-            runtime_key="chat:u-chat",
-            user_id="u-chat",
-            session_id="s-1",
+        context = chat_context(
+            UserMessagePayload("u-chat", "s-1", "今天天气怎么样"),
             history=[{"role": "user", "content": "你好"}],
             conversation_history=[{"role": "user", "content": "你好"}],
             sticker_catalog=[{"sticker_id": "st_0123456789abcdef01234567", "name": "开心猫"}],
-            latest_user_message="今天天气怎么样",
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
         )
-        admission = TurnAdmissionDecision(
-            run_kind="unified_agent_run",
-            execution_mode=None,
-            tools=["weather"],
-        )
+        admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
         capabilities = CapabilitySelection(tools=["weather"], reasoning="weather lookup")
 
         request = await agent.build_execution_request(context, admission, capabilities)
@@ -165,27 +151,13 @@ class TestChatTaskAgentPromptModules(unittest.IsolatedAsyncioTestCase):
             hybrid_retrieval_service=_FakeHybridRetrievalService(),
         )
 
-        context = ChatRuntimeContext(
-            latest_fact=None,
-            recent_facts=[],
-            batch_facts=[],
-            agent_id="u-chat",
-            agent_type="chat",
-            runtime_key="chat:u-chat",
-            user_id="u-chat",
-            session_id="s-1",
-            active_run=AgentRun("s-1", "run-core-contract"),
+        context = chat_context(
+            UserMessagePayload("u-chat", "s-1", "帮我查下天气"),
             history=[{"role": "user", "content": "你好"}],
             conversation_history=[{"role": "user", "content": "你好"}],
-            latest_user_message="帮我查下天气",
-            incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
+            active_run=AgentRun("s-1", "run-core-contract"),
         )
-        admission = TurnAdmissionDecision(
-            run_kind="unified_agent_run",
-            execution_mode=None,
-            tools=[],
-        )
+        admission = TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None)
         capabilities = CapabilitySelection(tools=[], reasoning="direct reply")
 
         request = await agent.build_execution_request(context, admission, capabilities)

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from magi.core.record_selection import SourceResolver
 from magi.core.logger import get_logger
-from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.task_agents.common import (
     CapabilitySelection,
@@ -19,10 +18,6 @@ from magi.agent.task_agents.handlers.contracts import (
     ChatRuntimeContext,
     PreparedAgentRunRequest,
     TurnAdmissionDecision,
-)
-from magi.agent.execution.attachment_resolver import (
-    AttachmentResolverPort,
-    NullAttachmentResolver,
 )
 from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
@@ -55,12 +50,7 @@ class ChatExecutionCoordinator:
         conversation_log: Any | None = None,
         chat_receipt: ChatReceipt | None = None,
         resolve_source: SourceResolver | None = None,
-        attachment_resolver: AttachmentResolverPort | None = None,
     ) -> None:
-        # Resolves managed attachment payloads when classifying a turn's
-        # effective attachments. Chat wires a chat-backed resolver; the null
-        # implementation keeps attachment-free runtimes independent of chat storage.
-        self._attachment_resolver = attachment_resolver or NullAttachmentResolver()
         self._handler_registry = handler_registry
         self._agent_run_handler = agent_run_handler
         self._capability_trace_callback = capability_trace_callback
@@ -118,13 +108,12 @@ class ChatExecutionCoordinator:
         if admission.execution_mode is not None:
             return CapabilitySelection(reasoning=admission.reasoning)
         resolution = self._capability_resolver.resolve(
-            pinned_tools=_inline_skill_tools(context),
+            pinned_tools=list(dict.fromkeys(rule.tool for rule in admission.skill_preapproval_rules)),
             required_tools=_attachment_resolver_tools(context),
             recent_tool_errors=context.recent_tool_errors,
             model_supports_tool_calls=context.core_model_supports_tool_calls,
         )
         admission.capability_resolution = resolution
-        admission.tools = list(resolution.initial_exposed_tools)
         capabilities = CapabilitySelection(
             tools=list(resolution.initial_exposed_tools),
             reasoning="Stable resident, default, explicit, attachment, and continuity capabilities.",
@@ -195,7 +184,7 @@ def _attachment_resolver_tools(context: ChatRuntimeContext) -> list[str]:
 
     names: list[str] = []
 
-    def collect(items: Any) -> None:
+    def collect(items: object) -> None:
         if not isinstance(items, list):
             return
         for item in items:
@@ -205,22 +194,9 @@ def _attachment_resolver_tools(context: ChatRuntimeContext) -> list[str]:
             if name and name not in names:
                 names.append(name)
 
-    latest_payload = getattr(context, "latest_payload", None)
-    collect(getattr(latest_payload, "attachments", None))
-    reply_context = getattr(context, "reply_context", None)
-    if bool(getattr(reply_context, "is_explicit_reply", False)):
-        payload = getattr(reply_context, "structured_payload", None)
-        if isinstance(payload, dict):
-            collect(payload.get("asset_refs"))
-            collect(payload.get("attachments"))
+    if payload := context.user_payload:
+        collect(payload.attachments)
+    if reply := context.explicit_reply_payload:
+        collect(reply.get("asset_refs"))
+        collect(reply.get("attachments"))
     return names
-
-
-def _inline_skill_tools(context: ChatRuntimeContext) -> list[str]:
-    payload = getattr(context, "latest_payload", None)
-    invocation = getattr(payload, "skill_invocation", None)
-    if not isinstance(invocation, dict):
-        return []
-    return list(
-        dict.fromkeys(rule.tool for rule in parse_allowed_tools(invocation.get("allowed_tools")))
-    )

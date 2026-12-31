@@ -99,7 +99,7 @@ def build_spec_from_request(
         goal=user_message,
         run_id=checkpoint.run_id,
         selected_tools=list(request.capabilities.tools),
-        skill_preapproval_rules=tuple(rules_to_strings(request.skill_preapproval_rules)),
+        skill_preapproval_rules=tuple(rules_to_strings(request.admission.skill_preapproval_rules)),
         workspace_path=workspace_path,
         trigger=trigger,
         timeout_seconds=timeout_seconds,

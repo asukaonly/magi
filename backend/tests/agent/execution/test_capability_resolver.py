@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from _shared.chat_handler import chat_context
+from magi.agent.task_agents.common import UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import ChatReplyContext
 import magi.config as config_module
 from agent.agent_run_helpers import StubToolNames
 
@@ -173,20 +177,9 @@ def test_explicit_reply_asset_tools_are_pinned_but_implicit_context_is_not() -> 
             {"asset_ref_id": "photo-2", "resolver_tool": "photo_resolver"},
         ]
     }
-    explicit = SimpleNamespace(
-        latest_payload=SimpleNamespace(attachments=[]),
-        reply_context=SimpleNamespace(
-            is_explicit_reply=True,
-            structured_payload=payload,
-        ),
-    )
-    implicit = SimpleNamespace(
-        latest_payload=SimpleNamespace(attachments=[]),
-        reply_context=SimpleNamespace(
-            is_explicit_reply=False,
-            structured_payload=payload,
-        ),
-    )
+    reply = ChatReplyContext("m", "user", "photo", True, True, structured_payload=payload)
+    explicit = chat_context(UserMessagePayload("owner", "s", "describe"), reply_context=reply)
+    implicit = replace(explicit, reply_context=replace(reply, is_explicit_reply=False))
 
     assert _attachment_resolver_tools(explicit) == ["photo_resolver"]
     assert _attachment_resolver_tools(implicit) == []
@@ -219,14 +212,8 @@ async def test_ordinary_user_text_does_not_change_initial_tool_schema() -> None:
         agent_run_handler=SimpleNamespace(),
     )
 
-    def context(message: str) -> SimpleNamespace:
-        return SimpleNamespace(
-            latest_user_message=message,
-            latest_payload=SimpleNamespace(skill_invocation=None, attachments=[]),
-            reply_context=None,
-            recent_tool_errors=[],
-            core_model_supports_tool_calls=True,
-        )
+    def context(message: str):
+        return chat_context(UserMessagePayload("owner", "s", message))
 
     first = await coordinator.resolve_capabilities(
         context("只回复收到，不要使用工具。"),
@@ -243,3 +230,20 @@ async def test_ordinary_user_text_does_not_change_initial_tool_schema() -> None:
         registry,
         second.tools,
     )
+
+
+@pytest.mark.asyncio
+async def test_inline_skill_pins_tool_names_once_and_retains_argument_rules():
+    registry = _Registry()
+    registry.tools.update({"read_file", "bash"})
+    coordinator = ChatExecutionCoordinator(
+        tool_registry=registry, handler_registry=SimpleNamespace(), agent_run_handler=SimpleNamespace(),
+    )
+    rules = ["read_file", "bash(git diff *)", "bash(git status)"]
+    context = chat_context(UserMessagePayload("owner", "s", "review", skill_invocation={
+        "name": "review", "content_hash": "id", "rendered_prompt": "Review changes.", "allowed_tools": rules,
+    }))
+    admission = await coordinator.admit_context(context)
+    await coordinator.resolve_capabilities(context, admission)
+    assert admission.capability_resolution.pinned_tools == ("read_file", "bash")
+    assert [rule.display for rule in admission.skill_preapproval_rules] == rules
