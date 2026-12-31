@@ -92,11 +92,17 @@ async def test_cloud_recall_preserves_only_bound_experience_identity(experience_
 
 @pytest.mark.parametrize("bound", [True, False])
 def test_cloud_identity_is_scoped_to_an_authorized_canonical_field(bound):
-    from magi.memory.hybrid_retrieval.model_egress import apply_llm_egress_privacy
+    from magi.memory.hybrid_retrieval.model_egress import apply_llm_egress_privacy, resolved_references
 
     key = "50dbe7fe-2366-4289-9031-933236d380bd"
     masked = "50dbe7fe-[REDACTED_CARD]d380bd"
+    assertion = "assert_211dbe291e0b4251854081556e9b125c"
+    masked_assertion = "assert_211dbe291e0b[REDACTED_CARD]e9b125c"
     payload = RetrievalPayload(
+        l2_assertions=[
+            {"assertion_id": assertion, "trait_value": assertion, "metadata": {"assertion_id": assertion}},
+            {"assertion_id": assertion + "-extra"},
+        ],
         l2_experiences=[
             {"experience_id": key, "user_note": key, "other": {"experience_id": key}},
             {"experience_id": key + "-untrusted"},
@@ -104,10 +110,18 @@ def test_cloud_identity_is_scoped_to_an_authorized_canonical_field(bound):
         l1_events=[{"event_id": "event", "metadata_json": {"experience_id": key}}],
         trace={"experience_id": key},
     )
+    references = resolved_references(payload) if bound else frozenset()
+    payload.l2_assertions.append({"assertion_id": assertion[:-1] + "a"})
     result = apply_llm_egress_privacy(
         request=RetrievalQuery(query="Kyoto", is_local_llm=False),
-        payload=payload, authorized_experience_ids=frozenset((key, key + "-untrusted")) if bound else frozenset(),
+        payload=payload, references=references,
     )
+    assert result.l2_assertions == [
+        {"assertion_id": assertion if bound else masked_assertion, "trait_value": masked_assertion,
+         "metadata": {"assertion_id": masked_assertion}},
+        {"assertion_id": masked_assertion + "-extra"},
+        {"assertion_id": masked_assertion[:-1] + "a"},
+    ]
     assert result.l2_experiences == [
         {"experience_id": key if bound else masked, "user_note": masked, "other": {"experience_id": masked}},
         {"experience_id": masked + "-untrusted"},

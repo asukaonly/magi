@@ -155,10 +155,18 @@ async def test_empty_candidate_pool_skips_model_resolution_and_construction(monk
 async def test_next_public_query_uses_refreshed_semantic_ranking_configuration(
     assertion_store, monkeypatch
 ):
+    from uuid import UUID
+
+    from magi.memory.l2.assertions import write
     from magi.memory.hybrid_retrieval import cross_encoder
     from magi.memory.hybrid_retrieval.models import IntentDecision, LayerQueryPlan, RetrievalQuery
 
-    music = await _seed(assertion_store, "music", "用户喜欢音乐", trait_value="音乐")
+    # This real assertion identifier contains a sequence that passes the card checksum.
+    identity = UUID("211dbe291e0b4251854081556e9b125c")
+    with monkeypatch.context() as scope:
+        scope.setattr(write, "uuid", SimpleNamespace(uuid4=lambda: identity))
+        music = await _seed(assertion_store, "music", "用户喜欢音乐", trait_value="音乐")
+    assert music == f"assert_{identity.hex}"
     food = await _seed(assertion_store, "food", "用户喜欢火锅", trait_value="火锅")
     seen = []
 
@@ -167,11 +175,6 @@ async def test_next_public_query_uses_refreshed_semantic_ranking_configuration(
             seen.extend(pairs)
             return [0.99 if "火锅" in text else 0.01 for _, text in pairs]
 
-    monkeypatch.setattr(
-        cross_encoder,
-        "_resolve_cross_encoder_paths",
-        lambda config: (Path("/model"), Path("/model/model.onnx")),
-    )
     resolved_configs = []
 
     def resolve_paths(config):
@@ -204,7 +207,7 @@ async def test_next_public_query_uses_refreshed_semantic_ranking_configuration(
             query_mode="exact_fact",
         )
     )
-    query = RetrievalQuery(query="音乐", user_id="local_user", query_mode="exact_fact")
+    query = RetrievalQuery(query="音乐", user_id="local_user", query_mode="exact_fact", is_local_llm=False)
     first = await service.query(query)
     assert [row["assertion_id"] for row in first.l2_assertions] == [music]
     get_scorer.assert_not_awaited()

@@ -46,14 +46,27 @@ def prepare_model_prompt(
     return policy.prepare_text(text)
 
 
-def _canonical_experience_id(value: Any) -> bool:
-    if not isinstance(value, str) or len(value) != 36:
-        return False
+_REFERENCE_FIELDS = {"l2_experiences": "experience_id", "l2_assertions": "assertion_id"}
+
+
+def _canonical_reference(field: str, value: str) -> bool:
+    assertion = field == "assertion_id"
     try:
-        parsed = UUID(value)
+        parsed = UUID(value.removeprefix("assert_") if assertion else value)
     except ValueError:
         return False
-    return parsed.version == 4 and str(parsed) == value
+    canonical = f"assert_{parsed.hex}" if assertion else str(parsed)
+    return parsed.version == 4 and value == canonical
+
+
+def resolved_references(payload: RetrievalPayload) -> frozenset[tuple[str, str]]:
+    """Capture governed IDs before structured recall can add user-controlled data."""
+    return frozenset(
+        (name, key)
+        for name, field in _REFERENCE_FIELDS.items()
+        for row in getattr(payload, name)
+        if isinstance(key := row.get(field), str) and _canonical_reference(field, key)
+    )
 
 
 def _redact_recall_record(
@@ -61,28 +74,29 @@ def _redact_recall_record(
     *,
     section: str,
     resolved_conditions: list[dict[str, str]],
-    authorized_experience_ids: frozenset[str],
+    references: frozenset[tuple[str, str]],
 ) -> tuple[Any, bool]:
     """Keep host-resolved references separate from free text and nested metadata."""
     if not isinstance(value, dict):
         return redact_structured_for_cloud(value)
 
-    references: dict[str, Any] = {}
-    if section == "l2_experiences":
-        key = value.get("experience_id")
-        if _canonical_experience_id(key) and key in authorized_experience_ids:
-            references["experience_id"] = key
-    elif section in {"trace", "l2_relationships", "l2_assertions"}:
+    preserved: dict[str, Any] = {}
+    field = _REFERENCE_FIELDS.get(section)
+    if field is not None:
+        key = value.get(field)
+        if isinstance(key, str) and (section, key) in references:
+            preserved[field] = key
+    if section in {"trace", "l2_relationships", "l2_assertions"}:
         field = "context_scope" if section == "trace" else "scope"
         scope = value.get(field)
         if isinstance(scope, dict) and isinstance(scope.get("all_of"), list):
             verified = [condition for condition in resolved_conditions if condition in scope["all_of"]]
             if verified and scope == {"all_of": verified}:
-                references[field] = {"all_of": verified}
-    if not references:
+                preserved[field] = {"all_of": verified}
+    if not preserved:
         return redact_structured_for_cloud(value)
-    clean, changed = redact_structured_for_cloud({key: item for key, item in value.items() if key not in references})
-    clean.update(references)
+    clean, changed = redact_structured_for_cloud({key: item for key, item in value.items() if key not in preserved})
+    clean.update(preserved)
     return clean, changed
 
 
@@ -90,7 +104,7 @@ def apply_llm_egress_privacy(
     *,
     request: RetrievalQuery,
     payload: RetrievalPayload,
-    authorized_experience_ids: frozenset[str] = frozenset(),
+    references: frozenset[tuple[str, str]] = frozenset(),
 ) -> RetrievalPayload:
     """Apply the same recipient policy to originals, bundled evidence, summaries and traces."""
     is_local = (
@@ -199,7 +213,7 @@ def apply_llm_egress_privacy(
             if mask:
                 row, changed = _redact_recall_record(
                     row, section=attr, resolved_conditions=resolved_conditions,
-                    authorized_experience_ids=authorized_experience_ids,
+                    references=references,
                 )
                 any_redacted = any_redacted or changed
             permitted.append(row)
@@ -207,7 +221,7 @@ def apply_llm_egress_privacy(
     if mask and payload.trace:
         payload.trace, trace_changed = _redact_recall_record(
             payload.trace, section="trace", resolved_conditions=resolved_conditions,
-            authorized_experience_ids=authorized_experience_ids,
+            references=references,
         )
         any_redacted = any_redacted or trace_changed
 

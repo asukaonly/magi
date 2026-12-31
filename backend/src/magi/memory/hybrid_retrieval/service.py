@@ -40,7 +40,7 @@ from .models import (
     RetrievalQuery,
 )
 from .model_binding import RetrievalModel
-from .model_egress import apply_llm_egress_privacy
+from .model_egress import apply_llm_egress_privacy, resolved_references
 from .manifest_selector import ManifestSelector
 from .result_fusion import ResultFusion
 from .service_execution import HybridRetrievalExecutionMixin
@@ -525,7 +525,7 @@ class HybridRetrievalService(
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         from ..experience_evidence import authorize_experiences
         payload.l2_experiences = await authorize_experiences(self._memory, payload, request, expand=False)
-        experience_ids = frozenset(row["experience_id"] for row in payload.l2_experiences)
+        references = resolved_references(payload)
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,
@@ -535,7 +535,7 @@ class HybridRetrievalService(
 
         await attach_linked_chat_context(self._memory, payload, request)
         payload = self._apply_llm_egress_privacy(
-            request=request, payload=payload, authorized_experience_ids=experience_ids,
+            request=request, payload=payload, references=references,
         )
         if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
             await self._record_fact_subject_evidence(payload, fact_subject)
